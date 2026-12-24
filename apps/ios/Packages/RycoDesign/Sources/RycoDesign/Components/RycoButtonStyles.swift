@@ -39,6 +39,8 @@ public struct RycoPrimaryButtonStyle: ButtonStyle {
   public enum Size: Sendable {
     case regular
     case compact
+    /// As wide as its container and 54 pt high: the main action of a first screen or a form.
+    case large
   }
 
   @Environment(\.isEnabled) private var isEnabled
@@ -48,10 +50,11 @@ public struct RycoPrimaryButtonStyle: ButtonStyle {
 
   public func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .rycoFont(.footnote, .bold)
+      .rycoFont(size == .large ? .body : .footnote, .bold)
       .foregroundStyle(.ryco.primaryForeground)
-      .padding(.horizontal, size == .regular ? .ryco.x5 : .ryco.x4)
+      .padding(.horizontal, size == .compact ? .ryco.x4 : .ryco.x5)
       .padding(.vertical, size == .regular ? .ryco.x3 : .ryco.x2_5)
+      .frame(maxWidth: size == .large ? .infinity : nil, minHeight: size == .large ? 54 : nil)
       .background(.ryco.primary, in: .capsule)
       .contentShape(.capsule)
       .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
@@ -63,4 +66,53 @@ extension ButtonStyle where Self == RycoPrimaryButtonStyle {
   public static func rycoPrimary(_ size: RycoPrimaryButtonStyle.Size) -> RycoPrimaryButtonStyle {
     RycoPrimaryButtonStyle(size: size)
   }
+}
+
+/// The outlined capsule beside a large primary button: the other way on.
+public struct RycoQuietButtonStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var isEnabled
+
+  public init() {}
+
+  public func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .rycoFont(.body, .bold)
+      .foregroundStyle(.ryco.foreground)
+      .padding(.horizontal, .ryco.x5)
+      .padding(.vertical, .ryco.x2_5)
+      .frame(maxWidth: .infinity, minHeight: 54)
+      .rycoSurface(.ryco.card, border: .ryco.border, in: .capsule)
+      .contentShape(.capsule)
+      .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+  }
+}
+
+extension ButtonStyle where Self == RycoQuietButtonStyle {
+  public static var rycoQuiet: RycoQuietButtonStyle { RycoQuietButtonStyle() }
+}
+
+/// A small outlined button for what can be done with a row: "Share", "Revoke".
+public struct RycoRowActionButtonStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var isEnabled
+
+  public init() {}
+
+  public func makeBody(configuration: Configuration) -> some View {
+    let isDestructive = configuration.role == .destructive
+    configuration.label
+      .rycoFont(.label, .bold)
+      .foregroundStyle(isDestructive ? .ryco.dangerForeground : .ryco.foreground)
+      .padding(.horizontal, .ryco.x3_5)
+      .frame(minHeight: 40)
+      .rycoSurface(
+        configuration.isPressed ? .ryco.subtle : .clear,
+        border: isDestructive ? .ryco.dangerBorder : .ryco.border, radius: .control
+      )
+      .contentShape(.ryco(.control))
+      .opacity(isEnabled ? 1 : 0.4)
+  }
+}
+
+extension ButtonStyle where Self == RycoRowActionButtonStyle {
+  public static var rycoRowAction: RycoRowActionButtonStyle { RycoRowActionButtonStyle() }
 }

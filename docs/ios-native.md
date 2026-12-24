@@ -310,8 +310,16 @@ tab, and the `parameters` a link gave the tab.
 
 `ryco-native://threads/<environment>/<thread>` and every other path of the table. The core reads them
 (`navigation.resolveLink`) and says what happens while the phone is locked: a workspace link waits for the
-first machine. A pairing link fills in the field and never pairs by itself. Try one with
+first machine. Try one with
 `xcrun simctl openurl <udid> '<link>'`.
+
+A pairing link, opened or scanned, only asks. `connection.reviewPairing` puts the question into the
+`connection.pairing` topic, with the host it leads to, and nothing is contacted before
+`connection.confirmPairing` names that question. The machine is asked who it is before it gets the token:
+if this phone knows it under another address, a second question names both, and only its answer changes the
+saved address. Leaving the screen is a no, until the machine has the token. When the saved machines cannot be read, nothing is paired. The token never enters a topic.
+The rules are in `features/connection/model/pairingFlow.ts`. A simulator has no camera: a Development build
+takes `RYCO_SCANNED_CODE` from the environment for what it would have read.
 
 `ryco-native://debug/design`, or the palette in Settings, opens RycoDesign's gallery in a Development build.
 
@@ -372,18 +380,19 @@ A test asks `ScratchNode` for a pairing link, a chat of its own or a message "fr
 words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …) are listed at the top of
 `scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
 
-Screenshots are
-attachments; the script exports them and prints where. Look at them there, not by tapping through a
-simulator. Give views an `accessibilityIdentifier` of the form `<feature>.<thing>`.
+Screenshots are attachments; the script exports them and prints where. Look at them there, not by
+tapping through a simulator. Give views an `accessibilityIdentifier` of the form `<feature>.<thing>`.
 
 CI does not build the app yet.
 
 ## Open
 
-- **Hub sign-in and relay.** The core only pairs directly. Still needed: passkeys, the DPoP signer over
+- **Hub sign-in and relay.** The core only pairs directly; `App/Access/` shows where sign-in goes. Still needed: passkeys, the DPoP signer over
   the `device-key` service, trust records, background stay, inflation, and passing the host's upgrade headers to the relay socket
   (the host supports them).
-- **Chats list**: pins, the message queue, the "woke" marks and hosted machines are not wired in.
+- **Chats list**: hosted machines, "Waiting to start" (tasks queued on this phone) and machines that need
+  verification are not wired in. The rows and project icons last seen are not kept for the next start. The
+  undo notice belongs to the Chats tab and the archive; other screens that archive or pin should share it.
 - **Thread**: no composer yet: `App/Thread/ThreadComposerSlot.swift` is where it goes and says what the
   conversation needs from it, and "Edit from here" is not offered until it is connected. Forks, side
   chats, goals, subagents, artifacts, find in chat, read aloud and pull request watches are not in the

@@ -53,6 +53,22 @@ public struct RycoWordmark: View {
   }
 }
 
+/// Ryco's letter mark, in the foreground color.
+public struct RycoLogo: View {
+  private let size: CGFloat
+
+  public init(size: CGFloat) { self.size = size }
+
+  public var body: some View {
+    Image("Brand/letter", bundle: .module)
+      .resizable()
+      .scaledToFit()
+      .foregroundStyle(.ryco.foreground)
+      .frame(width: size, height: size)
+      .accessibilityLabel("Ryco")
+  }
+}
+
 /// Text with every word of a search query emphasized, for search results and message matches.
 public struct RycoHighlightedText: View {
   @Environment(\.rycoTypography) private var typography

@@ -9,12 +9,14 @@ import {
   customSnoozeDayLabel,
   type CustomSnoozeDraft,
   type CustomSnoozeUnit,
-  finishCustomSnooze,
   initialCustomSnoozeDraft,
-  isCustomSnoozeRequested,
   resolveCustomSnoozeDraft,
   stepCustomSnoozeDay,
   stepCustomSnoozeTime,
+} from "@ryco/mobile-core/features/chats/model/customSnoozeDraft";
+import {
+  finishCustomSnooze,
+  isCustomSnoozeRequested,
   subscribeCustomSnooze,
 } from "./customSnoozeModel";
 

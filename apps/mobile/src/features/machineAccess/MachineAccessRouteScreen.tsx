@@ -44,8 +44,11 @@ import {
   revokeOtherClientSessionsConfirm,
   revokePairingLinkConfirm,
   type ConfirmCopy,
-} from "./machineAccessModel";
-import { directAccessErrorMessage, runDirectAccessAction } from "./machineAccessOperations";
+} from "@ryco/mobile-core/features/connection/model/machineAccessModel";
+import {
+  directAccessErrorMessage,
+  runDirectAccessAction,
+} from "@ryco/mobile-core/features/connection/model/machineAccessOperations";
 import {
   useAdvertisedEndpoints,
   useAuthAccessList,

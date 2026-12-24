@@ -1,187 +1,175 @@
-import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
-import {
-  selectProjectsAcrossEnvironments,
-  selectSidebarThreadsAcrossEnvironments,
-  selectSidebarWorktreesAcrossEnvironments,
-  useStore,
-} from "@ryco/client-runtime/state/threads";
-import { EnvironmentId } from "@ryco/contracts/base-schemas";
-import { excludeChatProjects } from "@ryco/shared/projectKind";
+import { peekProjectIconSource, readProjectIconSource } from "@ryco/client-runtime/connection";
+import { scopeThreadRef } from "@ryco/client-runtime/scoped";
+import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
 
-import { implementFeature, type Feature, type TopicValue } from "../../bridge/implement.ts";
-import { derived, every, subscribeAll } from "../../bridge/source.ts";
+import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
 import type { PhoneCore } from "../../runtime.ts";
+import { createArchive } from "./archive.ts";
 import { chatsContract } from "./contract.ts";
-import { homeEnvironmentsSource } from "./homeEnvironments.ts";
-import { createHomeSummaryStabilizer } from "./model/homeDataModel.ts";
-import { buildChatsListing, summarizeDelegatedGroup } from "./model/inboxDelegationModel.ts";
+import { createChatsList } from "./list.ts";
+import { restoreArchivedRequest } from "./model/archivedThreadsModel.ts";
 import {
-  buildInboxSections,
-  createInboxSectionStabilizer,
-  INBOX_EMPTY_COPY,
-  resolveInboxEmptyState,
-  type InboxEnvironment,
-  type InboxSection,
-  type InboxThreadRow,
-} from "./model/inboxModel.ts";
+  canStepCustomSnoozeDayBack,
+  customSnoozeDayLabel,
+  editCustomSnoozeDraft,
+  initialCustomSnoozeDraft,
+  resolveCustomSnoozeDraft,
+} from "./model/customSnoozeDraft.ts";
+import { inboxRowRequest, snoozeRowCommand } from "./model/inboxRowCommand.ts";
+import { presentUndoNotice } from "./model/sidebarUndoNoticeModel.ts";
+import { createChatsSession, newCommandId } from "./session.ts";
 
-type ListTopic = (typeof chatsContract)["topics"]["list"];
-type Params = ListTopic["params"]["Type"];
-type Row = ListTopic["lists"]["rows"]["item"]["Type"];
+const iconFailure = failureOf(chatsContract.commands.projectIcon);
 
-/** Snoozes end, threads auto-settle and limits lift with time alone. */
-const CLOCK_MS = 30_000;
+/** For a row another device changed or moved while the finger was on its way. */
+const GONE = {
+  title: "Could not update task",
+  message: "The task changed meanwhile. Check it and try again.",
+};
 
-const NO_LINEAGE = null;
-
-function wireRow(row: InboxThreadRow, parentId: string | null): Row {
-  return {
-    id: row.key,
-    environmentId: row.environmentId,
-    threadId: row.threadId,
-    parentId,
-    title: row.title,
-    context: row.contextLabel,
-    machineLabel: row.nodeLabel,
-    projectLabel: row.projectLabel,
-    state: row.state,
-    statusLabel: row.statusLabel,
-    updatedAt: row.updatedAt,
-    pinned: row.pinned,
-    woke: row.woke === true,
-    delegatedSummary: row.delegatedChildren?.length
-      ? summarizeDelegatedGroup(row.delegatedChildren).text
-      : null,
-    queueLabel: row.followUpQueue?.label ?? null,
-    providerDriver: row.providerDriver,
-    providerLabel: row.providerLabel,
-  };
-}
-
-function wireSections(sections: ReadonlyArray<InboxSection>) {
-  const rows: Row[] = [];
-  const runs = sections.map((section) => {
-    const start = rows.length;
-    for (const row of section.rows) {
-      rows.push(wireRow(row, null));
-      for (const child of row.delegatedChildren ?? []) rows.push(wireRow(child, row.key));
-    }
-    return {
-      id: section.key,
-      title: section.title,
-      count: section.rows.length,
-      rowCount: rows.length - start,
-    };
-  });
-  return { runs, rows };
-}
-
-function listSource(core: PhoneCore, params: Params) {
-  const environmentScope =
-    params.environmentId === null ? null : EnvironmentId.make(params.environmentId);
-  const environments = homeEnvironmentsSource(core);
-  const stabilizeThreads =
-    createHomeSummaryStabilizer<
-      ReturnType<typeof selectSidebarThreadsAcrossEnvironments>[number]
-    >();
-  const stabilizeSections = createInboxSectionStabilizer();
-
-  const build = derived(
-    (input: {
-      readonly environments: ReadonlyArray<InboxEnvironment>;
-      readonly projects: ReturnType<typeof selectProjectsAcrossEnvironments>;
-      readonly worktrees: ReturnType<typeof selectSidebarWorktreesAcrossEnvironments>;
-      readonly threads: ReturnType<typeof stabilizeThreads>;
-      readonly nowMs: number;
-    }): TopicValue<ListTopic> => {
-      const listed = new Set(input.environments.map((environment) => environment.environmentId));
-      const projects = input.projects.filter((project) => listed.has(project.environmentId));
-      const threads = input.threads.filter((thread) => listed.has(thread.environmentId));
-      const sections = stabilizeSections(
-        buildInboxSections({
-          projects,
-          worktrees: input.worktrees.filter((worktree) => listed.has(worktree.environmentId)),
-          threads,
-          environments: input.environments,
-          nodeScope: environmentScope,
-          projectScope: params.projectKey,
-          nowMs: input.nowMs,
-        }),
-      );
-      const listing = buildChatsListing(
-        sections,
-        params.filter,
-        new Map(
-          threads.map((thread) => [
-            scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-            "lineage" in thread ? thread.lineage : NO_LINEAGE,
-          ]),
-        ),
-      );
-      const { runs, rows } = wireSections(listing.sections);
-      const loading = input.environments.some(
-        (environment) =>
-          !environment.shellCurrent &&
-          (environment.connectionState === "connected" ||
-            environment.connectionState === "read-only" ||
-            environment.connectionState === "reconnecting"),
-      );
-      const empty =
-        rows.length > 0 || (loading && threads.length === 0)
-          ? null
-          : resolveInboxEmptyState({
-              environmentCount: input.environments.length,
-              projectCount: excludeChatProjects(projects).length,
-              threadCount: threads.filter((thread) => thread.archivedAt === null).length,
-              hasFilter:
-                params.filter !== "all" ||
-                params.environmentId !== null ||
-                params.projectKey !== null,
-            });
-      return {
-        state: {
-          loading,
-          chips: listing.chips,
-          sections: runs,
-          emptyState: empty === null ? null : { action: empty, ...INBOX_EMPTY_COPY[empty] },
-        },
-        lists: { rows },
-      };
-    },
-  );
-
-  // Read at the clock's own pace, so a store change alone never moves it.
-  let nowMs = Date.now();
-  return {
-    read: () => {
-      const state = useStore.getState();
-      return build({
-        environments: environments.read(),
-        projects: selectProjectsAcrossEnvironments(state),
-        worktrees: selectSidebarWorktreesAcrossEnvironments(state),
-        threads: stabilizeThreads(selectSidebarThreadsAcrossEnvironments(state)),
-        nowMs,
-      });
-    },
-    subscribe: (onChange: () => void) =>
-      subscribeAll(
-        [
-          environments.subscribe,
-          (listener) => useStore.subscribe(listener),
-          (listener) =>
-            every(CLOCK_MS)(() => {
-              nowMs = Date.now();
-              listener();
-            }),
-        ],
-        onChange,
-      ),
-  };
-}
+type ActionOutcome = (typeof chatsContract)["commands"]["runAction"]["result"]["Type"]["outcome"];
 
 export function chatsFeature(core: PhoneCore): Feature {
+  const session = createChatsSession(core);
+  const chats = createChatsList(session);
+  const archive = createArchive(session);
+
+  const runAction = async (rowId: string, actionId: string): Promise<ActionOutcome> => {
+    const row = chats.row(rowId);
+    const request = row && inboxRowRequest(row, actionId, { now: new Date(), newCommandId });
+    if (!row || !request) return { kind: "failed", failure: GONE };
+    switch (request.kind) {
+      case "copy-id":
+        return { kind: "copy", text: row.threadId };
+      case "pin":
+        return { kind: session.setPinned(row, request.pinned) ? "pin-changed" : "done" };
+      case "custom-snooze":
+        return { kind: "ask-snooze-time" };
+      case "send": {
+        const failure = await session.send(row, request);
+        return failure === null ? { kind: "done" } : { kind: "failed", failure };
+      }
+    }
+  };
+
   return implementFeature(chatsContract, {
-    topics: { list: (params) => listSource(core, params) },
-    commands: {},
+    topics: {
+      list: chats.source,
+      archived: archive.source,
+      undo: () => ({
+        read: () => {
+          const notice = presentUndoNotice(session.notices.read());
+          return {
+            state: {
+              notice:
+                notice === null
+                  ? null
+                  : {
+                      id: notice.id,
+                      message: notice.message,
+                      detail: notice.detail ?? null,
+                      undoLabel: notice.undoLabel,
+                      undoDisabled: notice.undoDisabled,
+                    },
+            },
+            lists: {},
+          };
+        },
+        subscribe: session.notices.subscribe,
+      }),
+    },
+    commands: {
+      selectFilter: ({ filter }) => {
+        session.selectFilter(filter);
+        return {};
+      },
+      selectMachine: ({ machineId }) => {
+        session.selectMachine(machineId);
+        return {};
+      },
+      selectProject: ({ projectId }) => {
+        session.selectProject(projectId);
+        return {};
+      },
+      clearFilters: () => {
+        session.clearFilters();
+        return {};
+      },
+      toggleShelf: ({ shelf }) => {
+        session.toggleShelf(shelf);
+        return {};
+      },
+      toggleGroup: ({ hostId }) => {
+        session.toggleHost(hostId);
+        return {};
+      },
+      showMore: () => {
+        session.showMore();
+        return {};
+      },
+      setFocused: ({ focused }) => {
+        session.focused.write(focused);
+        return {};
+      },
+      pressIn: ({ rowId }) => {
+        const row = chats.row(rowId);
+        if (row) session.prefetch.pressIn(scopeThreadRef(row.environmentId, row.threadId));
+        return {};
+      },
+      opened: ({ rowId }) => {
+        const row = chats.row(rowId);
+        if (row?.wokeAt) session.wokeSeen.mark(row.key, row.wokeAt);
+        return {};
+      },
+      runAction: async ({ rowId, actionId }) => ({ outcome: await runAction(rowId, actionId) }),
+      snoozeUntil: async ({ rowId, until }) => {
+        const row = chats.row(rowId);
+        const request = row && snoozeRowCommand(row, until, newCommandId);
+        return { failure: row && request ? await session.send(row, request) : GONE };
+      },
+      editSnooze: ({ draft, edit }) => {
+        const now = new Date();
+        const current = draft ?? initialCustomSnoozeDraft(now);
+        const next = edit === null ? current : editCustomSnoozeDraft(current, edit, now);
+        return {
+          draft: next,
+          dayLabel: customSnoozeDayLabel(next, now),
+          canStepDayBack: canStepCustomSnoozeDayBack(next, now),
+        };
+      },
+      resolveSnooze: ({ draft }) => {
+        const resolved = resolveCustomSnoozeDraft(draft, new Date());
+        return "error" in resolved
+          ? { until: null, error: resolved.error }
+          : { until: resolved.snoozedUntil, error: null };
+      },
+      restore: async ({ rowId }) => {
+        const row = archive.row(rowId);
+        const request = row && restoreArchivedRequest(row, newCommandId);
+        return { failure: row && request ? await session.send(row, request) : GONE };
+      },
+      undo: async ({ noticeId }) => ({ failure: await session.undo(noticeId) }),
+      dismissUndo: ({ noticeId }) => {
+        session.dismissUndo(noticeId);
+        return {};
+      },
+      projectIcon: async ({ environmentId, projectId, revision }) => {
+        const environment = EnvironmentId.make(environmentId);
+        const project = ProjectId.make(projectId);
+        const known = peekProjectIconSource(environment, project, revision);
+        // A custom picture's revision names its content: one known for it is never read again.
+        if (known !== undefined && revision !== null) return { source: known };
+        const api = session.readApi(environment);
+        if (api === undefined) {
+          if (known !== undefined) return { source: known };
+          throw iconFailure("unavailable", "The machine is not connected.");
+        }
+        try {
+          return { source: await readProjectIconSource(api, environment, project, revision) };
+        } catch (error) {
+          throw iconFailure("unavailable", "The machine did not answer.", error);
+        }
+      },
+    },
   });
 }

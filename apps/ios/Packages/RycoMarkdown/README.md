@@ -75,14 +75,14 @@ to `~/Library/Caches/ryco-native/markdown-renders`; look at them after changing 
 
 ## Dependencies and licenses
 
-| What | License | Where |
-| --- | --- | --- |
-| [swift-cmark](https://github.com/swiftlang/swift-cmark) 0.9.0, the parser | BSD-2-Clause, parts MIT | package dependency |
-| [Oniguruma](https://github.com/kkos/oniguruma) 6.9.10 | BSD-2-Clause | `Sources/COniguruma/oniguruma` |
-| [vscode-textmate](https://github.com/microsoft/vscode-textmate) | MIT | ported in `Highlighting/` |
-| [Shiki](https://github.com/shikijs/shiki) 4.4.3 grammars and themes | MIT | `Resources/Grammars` |
-| `@pierre/trees` file icons | Apache-2.0 | `Resources/FileIcons` |
-| [T3 Code](https://github.com/pingdotgg/t3code) markdown rules | MIT | by way of the Expo app's module |
+| What                                                                      | License                 | Where                           |
+| ------------------------------------------------------------------------- | ----------------------- | ------------------------------- |
+| [swift-cmark](https://github.com/swiftlang/swift-cmark) 0.9.0, the parser | BSD-2-Clause, parts MIT | package dependency              |
+| [Oniguruma](https://github.com/kkos/oniguruma) 6.9.10                     | BSD-2-Clause            | `Sources/COniguruma/oniguruma`  |
+| [vscode-textmate](https://github.com/microsoft/vscode-textmate)           | MIT                     | ported in `Highlighting/`       |
+| [Shiki](https://github.com/shikijs/shiki) 4.4.3 grammars and themes       | MIT                     | `Resources/Grammars`            |
+| `@pierre/trees` file icons                                                | Apache-2.0              | `Resources/FileIcons`           |
+| [T3 Code](https://github.com/pingdotgg/t3code) markdown rules             | MIT                     | by way of the Expo app's module |
 
 Oniguruma's repository was archived in 2025. It is unmodified here except for a hand-written
 `config.h`. `THIRD-PARTY-NOTICES.txt` has the notices.

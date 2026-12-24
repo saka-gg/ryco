@@ -24,7 +24,7 @@ import {
   type MachinePickerModel,
   type MachinePickerRow,
   type MachineTone,
-} from "../features/home/machinePickerModel";
+} from "@ryco/mobile-core/features/chats/model/machinePickerModel";
 import { useMachinePickerFacts } from "../features/home/useMachinePickerFacts";
 import { appMotion } from "../lib/motion";
 import { useThemeColor } from "../lib/useThemeColor";

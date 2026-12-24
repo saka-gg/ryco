@@ -27,7 +27,7 @@ import type {
 import { useState } from "react";
 
 import { readRpcClient } from "../../connection/environmentApi";
-import type { NodeSessionRole } from "../../connection/nodeRoleAccess";
+import type { NodeSessionRole } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import { useConnectionRegistry } from "../../providers/ConnectionRegistryProvider";
 import { refreshPullRequestReads } from "../../rpc/pullRequestAtoms";
 import {

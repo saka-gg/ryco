@@ -3,7 +3,7 @@ import { useKeyboardState } from "react-native-keyboard-controller";
 import { ComposerAccessMenu } from "../threads/ComposerAccessMenu";
 import { buildSessionPolicyModel } from "../threads/sessionPolicyModel";
 import type { Project } from "@ryco/client-runtime/state/threads";
-import type { ProjectEnvironment } from "../projects/projectsModel";
+import type { ProjectEnvironment } from "@ryco/mobile-core/features/chats/model/projectsModel";
 import { NewTaskProjectMenu } from "./NewTaskProjectMenu";
 import type {
   EnvironmentId,

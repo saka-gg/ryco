@@ -1,8 +1,8 @@
 import type { EnvironmentId, EnvironmentMachineKind } from "@ryco/contracts";
 import { View } from "react-native";
 
-import type { MachineTone } from "../features/home/machinePickerModel";
-import { MACHINE_KIND_SYMBOL } from "../features/nodes/machineKindModel";
+import type { MachineTone } from "@ryco/mobile-core/features/chats/model/machinePickerModel";
+import { MACHINE_KIND_SYMBOL } from "@ryco/mobile-core/features/chats/model/machineKindModel";
 import { useMachineKind } from "../features/nodes/useMachineKind";
 import { useThemeColor } from "../lib/useThemeColor";
 import { SymbolView } from "./AppSymbol";

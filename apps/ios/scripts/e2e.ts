@@ -37,7 +37,8 @@ const results = path.join(derivedData, "e2e");
 /**
  * What a running test asks of the node: `POST /pairing-link` for a link,
  * `POST /start` with `{title, text, asksFirst?, detached?}` for a chat of its own,
- * and `POST /send` with `{threadId, text}` to have a message arrive from elsewhere.
+ * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
+ * and `POST /offline` and `POST /online` to stop the node and start it again.
  * `GET /ryco-core.js` is the core of the build under test, as a script server
  * would serve it.
  */
@@ -54,6 +55,10 @@ async function startControl(node: ScratchNode) {
     if (request.url === "/start") {
       const { title, text, ...options } = JSON.parse(body) as { title: string; text: string };
       return node.startThread(title, text, options);
+    }
+    if (request.url === "/offline" || request.url === "/online") {
+      await (request.url === "/online" ? node.resume() : node.pause());
+      return "";
     }
     if (request.url === "/ryco-core.js") {
       return fs.promises.readFile(

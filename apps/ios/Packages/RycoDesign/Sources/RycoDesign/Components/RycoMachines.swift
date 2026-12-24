@@ -223,6 +223,7 @@ public struct RycoMachinePicker<ID: Hashable>: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var isPresented = false
   @State private var picks = 0
+  @State private var opensManage = false
   @Binding private var selection: ID?
   private let machines: [RycoMachine<ID>]
   private let title: String
@@ -268,11 +269,16 @@ public struct RycoMachinePicker<ID: Hashable>: View {
             selection = id
           },
           onManage: {
+            opensManage = true
             isPresented = false
-            onManage()
           })
       }
       .scrollBounceBehavior(.basedOnSize)
+      // Nothing can be presented before the popover has left.
+      .onDisappear {
+        if opensManage { onManage() }
+        opensManage = false
+      }
     }
   }
 }

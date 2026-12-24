@@ -1,0 +1,160 @@
+import {
+  appAtomRegistry,
+  getEnvironmentServerConfigsSnapshot,
+  getWsConnectionStatus,
+  getWsConnectionUiState,
+  subscribeEnvironmentServerConfigs,
+  wsConnectionStatusAtom,
+  wsConnectionStatusesForEnvironmentsAtom,
+} from "@ryco/client-runtime/rpc";
+import {
+  selectProjectsAcrossEnvironments,
+  selectSidebarThreadsAcrossEnvironments,
+  selectSidebarWorktreesAcrossEnvironments,
+  useStore,
+} from "@ryco/client-runtime/state/threads";
+import type { EnvironmentId } from "@ryco/contracts";
+
+import { derived, subscribeAll } from "../../bridge/source.ts";
+import type { PhoneCore } from "../../runtime.ts";
+import { connectionRowsSource } from "../connection/feature.ts";
+import { savedEnvironmentUiState } from "../connection/model/connectionRows.ts";
+import { homeEnvironmentsSource } from "./homeEnvironments.ts";
+import { createHomeSummaryStabilizer } from "./model/homeDataModel.ts";
+import { selectShellCurrentByEnvironmentId } from "./model/homeEnvironmentModel.ts";
+import type { InboxEnvironment } from "./model/inboxModel.ts";
+import {
+  machinePickerFactsOf,
+  type MachinePickerFacts,
+  type MachinePickerFactSources,
+} from "./model/machinePickerModel.ts";
+import {
+  isWorkspaceConnectionBusy,
+  shouldShowWorkspaceConnectionStatus,
+  workspaceConnectionStatusLabel,
+} from "./model/workspaceConnectionStatus.ts";
+import {
+  deriveWorkspaceShellSummary,
+  directWorkspaceEnvironment,
+  projectWorkspaceState,
+} from "./model/workspaceModel.ts";
+
+type Projects = ReturnType<typeof selectProjectsAcrossEnvironments>;
+type Worktrees = ReturnType<typeof selectSidebarWorktreesAcrossEnvironments>;
+type Threads = ReturnType<typeof selectSidebarThreadsAcrossEnvironments>;
+
+export type Workspace = {
+  readonly environments: ReadonlyArray<InboxEnvironment>;
+  readonly projects: Projects;
+  readonly worktrees: Worktrees;
+  readonly threads: ReadonlyArray<Threads[number]>;
+};
+
+/** The listed machines and what the store holds of them. */
+export function workspaceSource(core: Pick<PhoneCore, "registry">) {
+  const environments = homeEnvironmentsSource(core);
+  const stabilizeThreads = createHomeSummaryStabilizer<Threads[number]>();
+  const listed = derived((input: Workspace): Workspace => {
+    const ids = new Set(input.environments.map((environment) => environment.environmentId));
+    const isListed = (entry: { readonly environmentId: EnvironmentId }) =>
+      ids.has(entry.environmentId);
+    return {
+      environments: input.environments,
+      projects: input.projects.filter(isListed),
+      worktrees: input.worktrees.filter(isListed),
+      threads: input.threads.filter(isListed),
+    };
+  });
+  return {
+    read: (): Workspace => {
+      const state = useStore.getState();
+      return listed({
+        environments: environments.read(),
+        projects: selectProjectsAcrossEnvironments(state),
+        worktrees: selectSidebarWorktreesAcrossEnvironments(state),
+        threads: stabilizeThreads(selectSidebarThreadsAcrossEnvironments(state)),
+      });
+    },
+    subscribe: (listener: () => void) =>
+      subscribeAll([environments.subscribe, (changed) => useStore.subscribe(changed)], listener),
+  };
+}
+
+export type MachineFactsOf = (environmentId: EnvironmentId, label: string) => MachinePickerFacts;
+
+const NO_HUB: Pick<MachinePickerFactSources, "catalog" | "hubLastSeen"> = {
+  catalog: new Map(),
+  hubLastSeen: new Map(),
+};
+
+/** Each machine's kind, reach and last-seen time. */
+export function machineFactsSource(core: Pick<PhoneCore, "registry">) {
+  const rows = connectionRowsSource(core);
+  const factsOf = derived(
+    (input: {
+      readonly rows: ReturnType<typeof rows.read>;
+      readonly configs: MachinePickerFactSources["configs"];
+    }): MachineFactsOf => {
+      const sources: MachinePickerFactSources = {
+        ...NO_HUB,
+        direct: new Map(
+          input.rows
+            .filter((row) => !row.switchedOff)
+            .map((row) => [row.record.environmentId, row.runtime]),
+        ),
+        configs: input.configs,
+      };
+      return (environmentId, label) => machinePickerFactsOf(sources, environmentId, label);
+    },
+  );
+  return {
+    read: () => factsOf({ rows: rows.read(), configs: getEnvironmentServerConfigsSnapshot() }),
+    subscribe: (listener: () => void) =>
+      subscribeAll([rows.subscribe, subscribeEnvironmentServerConfigs], listener),
+  };
+}
+
+/** The line over the list while the workspace is not live; null otherwise. */
+export function connectionNoticeSource(core: Pick<PhoneCore, "registry">) {
+  const { catalog } = core.registry;
+  const rows = connectionRowsSource(core);
+  return {
+    /** The store's shell flags are read here; every caller listens to the threads store itself. */
+    read: () => {
+      const records = Object.values(catalog.registryStore.getState().byId);
+      const runtimeById = catalog.runtimeStore.getState().byId;
+      const statuses = appAtomRegistry.get(
+        wsConnectionStatusesForEnvironmentsAtom(records.map((record) => record.environmentId)),
+      );
+      const shellCurrent = selectShellCurrentByEnvironmentId(useStore.getState());
+      const environments = records.map((record) =>
+        directWorkspaceEnvironment(
+          record,
+          runtimeById[record.environmentId],
+          savedEnvironmentUiState(statuses, record.environmentId),
+        ),
+      );
+      const workspace = projectWorkspaceState({
+        isReady: catalog.hasHydrated(),
+        networkStatus:
+          getWsConnectionUiState(getWsConnectionStatus()) === "offline" ? "offline" : "online",
+        environments,
+        shellSummary: deriveWorkspaceShellSummary(
+          environments,
+          (environmentId) => shellCurrent[environmentId] === true,
+        ),
+      });
+      return shouldShowWorkspaceConnectionStatus(workspace)
+        ? {
+            label: workspaceConnectionStatusLabel(workspace),
+            busy: isWorkspaceConnectionBusy(workspace),
+          }
+        : null;
+    },
+    subscribe: (listener: () => void) =>
+      subscribeAll(
+        [rows.subscribe, (changed) => appAtomRegistry.subscribe(wsConnectionStatusAtom, changed)],
+        listener,
+      ),
+  };
+}

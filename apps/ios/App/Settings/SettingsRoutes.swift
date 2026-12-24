@@ -24,6 +24,8 @@ struct SettingsInboxRoute: AppRoute {
 struct SettingsArchivedRoute: AppRoute {
   static let name = NavigationRouteName.settingsArchived
   static let title = "Archived tasks"
+
+  var screen: some View { ArchivedChatsScreen() }
 }
 
 struct SettingsNotificationsRoute: AppRoute {

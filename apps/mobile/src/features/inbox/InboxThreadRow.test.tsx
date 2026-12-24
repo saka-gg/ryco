@@ -23,7 +23,7 @@ vi.mock("../../components/ChangeRequestBadge", () => ({
   ChangeRequestBadge: "ChangeRequestBadge",
 }));
 vi.mock("../../lib/useThemeColor", () => ({ useThemeColor: () => "#888888" }));
-vi.mock("../../lib/time", () => ({ relativeTime: () => "2m" }));
+vi.mock("@ryco/mobile-core/model/relativeTime", () => ({ relativeTime: () => "2m" }));
 
 import { FollowUpQueueMark } from "../../components/FollowUpQueueMark";
 import { InboxThreadRow } from "./InboxThreadRow";

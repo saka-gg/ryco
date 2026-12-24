@@ -51,6 +51,7 @@ declare class URL {
   hash: string;
   username: string;
   searchParams: {
+    delete(name: string): void;
     get(name: string): string | null;
     getAll(name: string): string[];
     has(name: string): boolean;
@@ -61,8 +62,9 @@ declare class URL {
 }
 
 declare class URLSearchParams {
-  constructor(init?: string);
+  constructor(init?: string | ReadonlyArray<readonly [string, string]>);
   append(name: string, value: string): void;
+  delete(name: string): void;
   [Symbol.iterator](): IterableIterator<[string, string]>;
   get(name: string): string | null;
   getAll(name: string): string[];

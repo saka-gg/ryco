@@ -240,7 +240,7 @@ public struct RycoNotice<Actions: View>: View {
         Text(error).rycoFont(.label).foregroundStyle(.ryco.dangerForeground)
       }
       if Actions.self != EmptyView.self {
-        RycoWrap(spacing: .ryco.x2) { actions }
+        RycoFlow(spacing: .ryco.x2) { actions }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -356,47 +356,5 @@ public struct RycoDividerLabel<Label: View>: View {
 
   private var line: some View {
     Rectangle().fill(color).frame(minWidth: 8, maxWidth: .infinity).frame(height: 1)
-  }
-}
-
-/// Lays views out in rows, starting a new row when one is full.
-public struct RycoWrap: Layout {
-  private let spacing: CGFloat
-
-  public init(spacing: CGFloat = 8) { self.spacing = spacing }
-
-  public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize
-  {
-    let frames = frames(in: proposal.width ?? .infinity, subviews: subviews)
-    return CGSize(
-      width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
-  }
-
-  public func placeSubviews(
-    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-  ) {
-    for (subview, frame) in zip(subviews, frames(in: bounds.width, subviews: subviews)) {
-      subview.place(
-        at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-        proposal: ProposedViewSize(frame.size))
-    }
-  }
-
-  private func frames(in width: CGFloat, subviews: Subviews) -> [CGRect] {
-    var origin = CGPoint.zero
-    var rowHeight: CGFloat = 0
-    return subviews.map { subview in
-      var size = subview.sizeThatFits(.unspecified)
-      size.width = min(size.width, width)
-      if origin.x > 0, origin.x + size.width > width {
-        origin = CGPoint(x: 0, y: origin.y + rowHeight + spacing)
-        rowHeight = 0
-      }
-      defer {
-        origin.x += size.width + spacing
-        rowHeight = max(rowHeight, size.height)
-      }
-      return CGRect(origin: origin, size: size)
-    }
   }
 }

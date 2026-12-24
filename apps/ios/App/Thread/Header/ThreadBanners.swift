@@ -75,7 +75,7 @@ private struct UsageLimitBanner: View {
           }
         }
         if !banner.actions.isEmpty {
-          RycoWrap(spacing: .ryco.x2) {
+          RycoFlow(spacing: .ryco.x2) {
             ForEach(banner.actions, id: \.id) { action in
               Button { actions.run(action.id, of: banner.kind) } label: {
                 Text(action.label).rycoFont(.label, .medium)

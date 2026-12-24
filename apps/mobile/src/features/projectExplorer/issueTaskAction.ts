@@ -17,7 +17,7 @@ import { mobileNodeMethodCapability } from "../../connection/nodeMethodCapabilit
 import { isCurrentMobileAnswer } from "../../rpc/mobileQueryCache";
 import { issueDetailQuery, workItemDetailQuery } from "../../rpc/projectExplorerAtoms";
 import type { MobileQueryResult } from "../../rpc/useMobileQuery";
-import { readEnvironmentMutationReady } from "../../state/environmentMutationReady";
+import { readEnvironmentMutationReady } from "@ryco/mobile-core/connection/environmentMutationReady";
 import { readEnvironmentServerConfig } from "../../state/environmentServerConfigs";
 import { selectProjectByRef, useStore, type Project } from "../../state/threadsRuntime";
 import { newLocalTaskId } from "../tasks/taskActions";

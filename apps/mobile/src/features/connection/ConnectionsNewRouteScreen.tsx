@@ -11,7 +11,7 @@ import {
   canSubmitDirectConnection,
   directRepairPrefill,
   type DirectConnectionMode,
-} from "../nodes/directConnectionMethodsModel";
+} from "@ryco/mobile-core/features/connection/model/directConnectionMethodsModel";
 import { extractPairingUrlFromQrPayload } from "@ryco/mobile-core/features/connection/model/pairing";
 import { useConnectionActions, useSavedEnvironments } from "./useConnectionController";
 

@@ -8,7 +8,7 @@ import { AppText as Text } from "../../components/AppText";
 import { DeviceIcon } from "../../components/DeviceIcon";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { ProjectEnvironment } from "../projects/projectsModel";
+import type { ProjectEnvironment } from "@ryco/mobile-core/features/chats/model/projectsModel";
 
 /** The menu row that starts a chat without a project. */
 const NO_PROJECT_ACTION_ID = "no-project";

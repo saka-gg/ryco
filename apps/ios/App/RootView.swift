@@ -27,7 +27,9 @@ struct RootView: View {
         case .hydrating:
           // Nothing to keep on screen: the launch surface would look like loading.
           if let failure { gateFailure(failure) } else { LaunchScreen() }
-        case .locked: FirstRunScreen().topicFailureBanner(model.gate)
+        case .locked:
+          StageView(stage: model.router.stage(of: .chats)) { FirstRunScreen() }
+            .topicFailureBanner(model.gate)
         case .unlocked: RootTabs().topicFailureBanner(model.gate)
         }
       }
@@ -42,7 +44,7 @@ struct RootView: View {
 /// Usually on screen for a few frames, so it has nothing that moves.
 private struct LaunchScreen: View {
   var body: some View {
-    RycoWordmark.compact
+    RycoLogo(size: 128)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .screenBackground()
       .accessibilityLabel("Ryco is loading")

@@ -12,6 +12,7 @@
  *   [secret]       asks for a key through Ryco's own tools
  *   [signin]       hands a terminal over
  *   [propose]      asks to change Ryco
+ *   [work]         works until it is stopped
  *   [fail]         the turn fails
  *
  * Anything else gets {@link AGENT_REPLY} and a stream of chunks.
@@ -115,6 +116,7 @@ async function callRyco(tool: string, input: Json): Promise<string> {
     capabilities: {},
     clientInfo: { name: "scratch-agent", version: "1" },
   });
+  // oxlint-disable-next-line ryco/no-raw-mcp-dispatch -- this is the client that calls the tools.
   return post(2, "tools/call", { name: tool, arguments: input });
 }
 
@@ -257,6 +259,9 @@ async function answerPrompt(prompt: string): Promise<string> {
           server: { transport: { type: "http", url: "https://example.com/mcp" } },
         },
       });
+      break;
+    case "work":
+      while (!cancelled) await sleep(200);
       break;
     case "fail":
       // Late enough for whoever sent this to see the turn start.

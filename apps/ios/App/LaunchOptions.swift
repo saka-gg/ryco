@@ -8,6 +8,9 @@ struct LaunchOptions {
   var coreURL: URL?
   /// Pairs with this link as soon as the core runs (`RYCO_PAIRING_URL`).
   var pairingLink: String?
+  /// What the camera "sees" when a pairing code is scanned (`RYCO_SCANNED_CODE`): a simulator
+  /// has no camera.
+  var scannedCode: String?
   /// Starts as a new install would (`RYCO_ERASE_SAVED_STATE`).
   var erasesSavedState = false
 
@@ -18,6 +21,7 @@ struct LaunchOptions {
       return LaunchOptions(
         coreURL: environment["RYCO_CORE_URL"].flatMap(URL.init(string:)),
         pairingLink: environment["RYCO_PAIRING_URL"],
+        scannedCode: environment["RYCO_SCANNED_CODE"],
         erasesSavedState: environment["RYCO_ERASE_SAVED_STATE"] != nil)
     #else
       return LaunchOptions()

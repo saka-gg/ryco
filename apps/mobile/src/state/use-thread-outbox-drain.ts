@@ -3,7 +3,10 @@ import {
   subscribeEnvironmentServerConfigs,
 } from "./environmentServerConfigs";
 import { createMobileConnectionRegistry } from "../runtime/bootstrap";
-import { readEnvironmentMutationReady, readEnvironmentShellLive } from "./environmentMutationReady";
+import {
+  readEnvironmentMutationReady,
+  readEnvironmentShellLive,
+} from "@ryco/mobile-core/connection/environmentMutationReady";
 import { useEffect } from "react";
 
 import {

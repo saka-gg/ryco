@@ -254,6 +254,20 @@ export function createSavedEnvironmentCatalog(input: {
       }),
     reset: () => runtimeStore.setState({ byId: {} }),
   });
+  let storedRead = false;
+  const readStored = async () => {
+    const records = await input.kv.getRegistry();
+    // A record written this session wins over its stored copy.
+    let next = { byId: {}, linkedById: {} } as Pick<
+      SavedEnvironmentRegistryState,
+      "byId" | "linkedById"
+    >;
+    for (const record of records) next = placeSavedEnvironmentRecord(next, record);
+    const current = registryStore.getState();
+    for (const record of allRecords(current)) next = placeSavedEnvironmentRecord(next, record);
+    registryStore.setState(next);
+    storedRead = true;
+  };
   return {
     registryStore,
     runtimeStore,
@@ -270,26 +284,23 @@ export function createSavedEnvironmentCatalog(input: {
     waitForHydration: () => {
       if (hydrated) return Promise.resolve();
       if (hydration) return hydration;
-      hydration = input.kv
-        .getRegistry()
-        .then((records) => {
-          // A record written this session wins over its stored copy.
-          let next = { byId: {}, linkedById: {} } as Pick<
-            SavedEnvironmentRegistryState,
-            "byId" | "linkedById"
-          >;
-          for (const record of records) next = placeSavedEnvironmentRecord(next, record);
-          const current = registryStore.getState();
-          for (const record of allRecords(current))
-            next = placeSavedEnvironmentRecord(next, record);
-          registryStore.setState(next);
-        })
+      hydration = readStored()
         .catch((error) => console.error("[SAVED_ENVIRONMENTS] hydrate failed", error))
         .finally(() => {
           hydration = null;
           setHydrated(true);
         });
       return hydration;
+    },
+    /**
+     * Resolves only once the stored records were read, and reads them again when
+     * that failed at the start. Hydration goes on without them, so an empty
+     * registry does not say that a machine is unknown: whoever decides by that
+     * asks here first.
+     */
+    requireStoredRecords: async (): Promise<void> => {
+      if (hydration) await hydration;
+      if (!storedRead) await readStored();
     },
     list: () =>
       Object.values(registryStore.getState().byId).toSorted((left, right) =>
@@ -311,6 +322,7 @@ export function createSavedEnvironmentCatalog(input: {
     removeBearerToken: (environmentId: EnvironmentId) => input.secretKV.remove(environmentId),
     resetForTests: () => {
       hydration = null;
+      storedRead = false;
       setHydrated(false);
       registryStore.setState({ byId: {}, linkedById: {} });
     },

@@ -10,12 +10,13 @@ import { SymbolView } from "../../components/AppSymbol";
 import { ChangeRequestBadge } from "../../components/ChangeRequestBadge";
 import { FollowUpQueueMark } from "../../components/FollowUpQueueMark";
 import { ProviderIcon } from "../../components/ProviderIcon";
-import { relativeTime } from "../../lib/time";
+import { relativeTime } from "@ryco/mobile-core/model/relativeTime";
 import { HighlightedText } from "../../components/HighlightedText";
 import type {
   InboxThreadRow as InboxThreadRowModel,
   InboxThreadState,
 } from "@ryco/mobile-core/features/chats/model/inboxModel";
+import { inboxRowText } from "@ryco/mobile-core/features/chats/model/inboxRowText";
 
 function statusDotClassName(state: InboxThreadState): string {
   switch (state) {
@@ -68,28 +69,14 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
   readonly showParent?: boolean;
 }) {
   const row = props.row;
-  const parentTitle = props.showParent !== false ? (row.parentTitle ?? null) : null;
+  const { parentTitle, status, snoozed, accessibilityLabel } = inboxRowText(row, {
+    showParent: props.showParent !== false,
+  });
   const iconColor = useThemeColor("--color-icon-subtle");
   // A chat works in one plain folder: no branch or worktree glyph to imply Git.
   const WorkspaceIcon = row.isChat ? IconFolder : row.isWorktree ? IconGitFork : IconGitBranch;
-  const showStatus = row.state !== "idle" && row.state !== "settled";
   // Set only on idle rows: the snooze ran out and this device has not opened the thread since.
   const woke = row.woke === true;
-  const accessibilityLabel = [
-    row.title,
-    parentTitle ? `Delegated from ${parentTitle}` : null,
-    row.contextLabel,
-    row.isChat ? null : row.isWorktree ? "Worktree" : "Original directory",
-    woke ? "Woke from snooze" : row.statusLabel,
-    row.roleLabel,
-    // The queue's sentence, not its short mark: "2 queued follow-ups: Paused after an error".
-    row.followUpQueue?.title,
-    row.changeRequest?.accessibilityLabel,
-    row.providerLabel ? `Provider: ${row.providerLabel}` : null,
-    row.messageMatch ? `Message match: ${row.messageMatch.snippet}` : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
 
   return (
     <Pressable
@@ -176,28 +163,19 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
           </Text>
         </View>
       </View>
-      {showStatus || woke || row.roleLabel || row.followUpQueue || row.snoozedUntil ? (
+      {status || woke || row.roleLabel || row.followUpQueue || snoozed ? (
         <View className="flex-row flex-wrap items-center gap-2">
           {woke ? <Text className="text-xs font-ryco-medium text-warning">Woke</Text> : null}
-          {showStatus ? (
+          {status ? (
             <Text className={`text-xs font-ryco-medium ${statusTextClassName(row.state)}`}>
-              {row.statusLabel}
+              {status}
             </Text>
           ) : null}
           {row.roleLabel ? (
             <Text className="text-xs text-foreground-tertiary">{row.roleLabel}</Text>
           ) : null}
           {row.followUpQueue ? <FollowUpQueueMark badge={row.followUpQueue} /> : null}
-          {row.snoozedUntil ? (
-            <Text className="text-xs text-foreground-tertiary">
-              Until{" "}
-              {new Date(row.snoozedUntil).toLocaleString(undefined, {
-                weekday: "short",
-                hour: "numeric",
-                minute: "2-digit",
-              })}
-            </Text>
-          ) : null}
+          {snoozed ? <Text className="text-xs text-foreground-tertiary">{snoozed}</Text> : null}
         </View>
       ) : null}
     </Pressable>

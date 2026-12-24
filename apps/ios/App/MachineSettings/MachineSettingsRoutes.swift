@@ -4,13 +4,17 @@ import SwiftUI
 struct SettingsMachinesRoute: AppRoute {
   static let name = NavigationRouteName.settingsMachines
   static let title = "Machines"
+
+  var screen: some View { MachinesScreen() }
 }
 
 struct SettingsMachineRoute: AppRoute {
   static let name = NavigationRouteName.settingsMachine
-  static let title = "Machine"
+  static let title = ""
 
   var environmentId: String
+
+  var screen: some View { MachineScreen(environmentId: environmentId) }
 }
 
 struct SettingsMachineProvidersRoute: AppRoute {

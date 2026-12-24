@@ -55,6 +55,24 @@ struct ScratchNode {
       "start", Chat(title: title, text: text, asksFirst: asksFirst, detached: detached))
   }
 
+  /// What a chat's agent does with its first message.
+  enum Agent: String {
+    case replies = "Say hello"
+    case asks = "[ask]"
+    case works = "[work]"
+    case fails = "[fail]"
+  }
+
+  /// Starts a chat, and waits for the reply of an agent that replies. Returns the thread's id.
+  func start(_ title: String, agent: Agent = .replies) async throws -> String {
+    try await startChat(title, agent.rawValue, detached: agent != .replies)
+  }
+
+  /// Stops the node, and starts it again as it was. Every test shares it, so bring it back.
+  func setOnline(_ isOnline: Bool) async throws {
+    _ = try await post(isOnline ? "online" : "offline", [String: String]())
+  }
+
   private func post(_ path: String, _ body: some Encodable) async throws -> String {
     var request = URLRequest(url: control.appending(path: path))
     request.httpMethod = "POST"

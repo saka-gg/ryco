@@ -34,8 +34,15 @@ export interface ScratchNode {
   ) => Promise<string>;
   /** Sends to a chat without waiting for the reply. */
   readonly sendMessage: (threadId: string, prompt: string) => Promise<void>;
+  /** Stops the server and keeps its data. */
+  readonly pause: () => Promise<void>;
+  /** Starts it again where it was. */
+  readonly resume: () => Promise<void>;
   readonly stop: () => Promise<void>;
 }
+
+/** An orange square with a white dot, to be told from the folder that stands in for no icon. */
+const PROJECT_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#f97316"/><circle cx="16" cy="16" r="7" fill="#fff"/></svg>`;
 
 /** Without the variables of the Ryco this may itself run in, which would point the CLI at it. */
 function cleanEnvironment(): NodeJS.ProcessEnv {
@@ -120,7 +127,7 @@ async function startOnFreePort(): Promise<ScratchNode> {
   const root = fs.mkdtempSync(path.join(homes, "e2e-"));
   const home = path.join(root, "home");
   const project = path.join(root, "project");
-  const agent = path.join(root, "agent");
+  const agent = path.join(root, "cursor");
   const log = path.join(root, "server.log");
   fs.mkdirSync(path.join(home, "userdata"), { recursive: true });
   fs.mkdirSync(project);
@@ -128,30 +135,42 @@ async function startOnFreePort(): Promise<ScratchNode> {
   // A secret is only written into a file Git ignores.
   await run("git", ["init", "--quiet", project], { env: cleanEnvironment() });
   fs.writeFileSync(path.join(project, ".gitignore"), ".env\n");
+  fs.writeFileSync(path.join(project, "favicon.svg"), PROJECT_ICON);
   fs.writeFileSync(agent, agentScript(), { mode: 0o755 });
   fs.writeFileSync(path.join(home, "userdata/settings.json"), JSON.stringify(settings(agent)));
 
   const env = cleanEnvironment();
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
-  const output = fs.openSync(log, "w");
-  const server = spawn(
-    process.execPath,
-    [cli, "serve", "--base-dir", home, "--host", "127.0.0.1", "--port", String(port)].concat(
-      "--no-browser",
-      "--no-keep-awake-while-working",
-    ),
-    { env, stdio: ["ignore", output, output] },
-  );
-  fs.closeSync(output);
-  const exited = new Promise<void>((resolve) => server.once("exit", () => resolve()));
+  const serve = () => {
+    const output = fs.openSync(log, "a");
+    const server = spawn(
+      process.execPath,
+      [cli, "serve", "--base-dir", home, "--host", "127.0.0.1", "--port", String(port)].concat(
+        "--no-browser",
+        "--no-keep-awake-while-working",
+      ),
+      { env, stdio: ["ignore", output, output] },
+    );
+    fs.closeSync(output);
+    return { server, exited: new Promise<void>((resolve) => server.once("exit", () => resolve())) };
+  };
+  let running = serve();
 
-  const stop = async () => {
+  const pause = async () => {
+    const { server, exited } = running;
     // This process and no other: more nodes may run on this Mac.
     server.kill("SIGTERM");
     const force = setTimeout(() => server.kill("SIGKILL"), 10_000);
     await exited;
     clearTimeout(force);
+  };
+  const resume = async () => {
+    running = serve();
+    await waitUntilReady(origin, running.server, home, log);
+  };
+  const stop = async () => {
+    await pause();
     fs.rmSync(root, { recursive: true, force: true });
   };
   const command = async (...args: ReadonlyArray<string>) => {
@@ -167,7 +186,7 @@ async function startOnFreePort(): Promise<ScratchNode> {
 
   let environmentId: string;
   try {
-    environmentId = await waitUntilReady(origin, server, home, log);
+    environmentId = await waitUntilReady(origin, running.server, home, log);
     await command("project", "add", project, "--title", "Demo project");
   } catch (error) {
     await stop();
@@ -194,6 +213,8 @@ async function startOnFreePort(): Promise<ScratchNode> {
     sendMessage: async (threadId, prompt) => {
       await command("thread", "send", threadId, prompt);
     },
+    pause,
+    resume,
     stop,
   };
 }
