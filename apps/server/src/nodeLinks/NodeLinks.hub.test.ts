@@ -6,7 +6,7 @@
 import { createServer } from "node:http";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { NodeWS } from "@effect/platform-node/NodeSocket";
-import { type AdvertisedEndpoint, EnvironmentId } from "@ryco/contracts";
+import { type AdvertisedEndpoint, EnvironmentId, ORCHESTRATION_WS_METHODS } from "@ryco/contracts";
 import {
   NodeLinkId,
   type NodeLinkHubPin,
@@ -91,6 +91,9 @@ interface Fakes {
   readonly connections: Array<"direct" | "hub">;
   /** Socket readers can stop independently of calls that use their clients. */
   readonly disconnects: Array<Effect.Effect<void>>;
+  readonly pongs: Array<Effect.Effect<void>>;
+  probes: number;
+  probeStalls: boolean;
   /** Construct the client, but fail the direct WebSocket upgrade. */
   failUpgrade: boolean;
   silentHubReader: boolean;
@@ -113,9 +116,8 @@ interface Fakes {
 }
 
 /** Clients a test can tell apart: which transport lent it. */
-const DIRECT_CLIENT: NodeLinkRpcClient = Object.create(null);
-const HUB_CLIENT: NodeLinkRpcClient = Object.create(null);
-const viaOf = (client: NodeLinkRpcClient) => (client === DIRECT_CLIENT ? "direct" : "hub");
+const viaOf = (client: NodeLinkRpcClient) =>
+  (client as NodeLinkRpcClient & { readonly via: "direct" | "hub" }).via;
 
 interface Options {
   /** This node is connected to its Hub. */
@@ -124,17 +126,33 @@ interface Options {
   readonly directFails?: boolean;
 }
 
-const socket = (fakes: Fakes, client: NodeLinkRpcClient) =>
+const socket = (fakes: Fakes, via: "direct" | "hub") =>
   Effect.gen(function* () {
     const hooks = yield* RpcClient.ConnectionHooks;
     fakes.disconnects.push(hooks.onDisconnect);
+    fakes.pongs.push(hooks.onPong ?? Effect.void);
+    const client: NodeLinkRpcClient = Object.assign(Object.create(null), {
+      via,
+      [ORCHESTRATION_WS_METHODS.getThreadShells]: ({
+        threadIds,
+      }: {
+        readonly threadIds: ReadonlyArray<string>;
+      }) =>
+        Effect.suspend(() => {
+          assert.deepStrictEqual(threadIds, []);
+          fakes.probes += 1;
+          return fakes.probeStalls
+            ? Effect.never
+            : Effect.succeed({ threads: [], remainingThreadIds: [], snapshotSequence: 1 });
+        }),
+    });
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         fakes.closed += 1;
       }),
     );
-    if (client === HUB_CLIENT && fakes.silentHubReader) return client;
-    if (client === DIRECT_CLIENT && fakes.failUpgrade) yield* hooks.onDisconnect;
+    if (via === "hub" && fakes.silentHubReader) return client;
+    if (via === "direct" && fakes.failUpgrade) yield* hooks.onDisconnect;
     else yield* hooks.onConnect;
     return client;
   });
@@ -157,14 +175,14 @@ const connectorsFor = (fakes: Fakes): NodeLinkConnectors => ({
             fakes.directInterrupted = true;
           }),
         ),
-        Effect.andThen(socket(fakes, DIRECT_CLIENT)),
+        Effect.andThen(socket(fakes, "direct")),
       );
     }),
   hub: (input) =>
     Effect.suspend(() => {
       fakes.connections.push("hub");
       fakes.hubKeys.push(nodeLinkPublicKeyOf(input.privateKeyPkcs8));
-      return fakes.hubRefusal === null ? socket(fakes, HUB_CLIENT) : Effect.fail(fakes.hubRefusal);
+      return fakes.hubRefusal === null ? socket(fakes, "hub") : Effect.fail(fakes.hubRefusal);
     }),
 });
 
@@ -225,6 +243,9 @@ const withLinks = <A, E>(
       secrets: new Map(),
       connections: [],
       disconnects: [],
+      pongs: [],
+      probes: 0,
+      probeStalls: false,
       failUpgrade: false,
       silentHubReader: false,
       hubKeys: [],
@@ -572,11 +593,18 @@ it.describe("NodeLinks through the Hub", () => {
     ),
   );
 
-  it.effect("a stalled direct attempt cannot hold up the relay past the endpoint timeout", () =>
+  it.effect("tries the relay after a stalled address before trying further direct addresses", () =>
     withLinks(
       (fakes) =>
         Effect.gen(function* () {
           yield* storeBothWays;
+          yield* (yield* NodeLinkStore).updateOutbound(LINK, (link) => ({
+            ...link,
+            endpoints: [
+              ...link.endpoints,
+              { httpBaseUrl: "http://192.168.0.2:3773", wsBaseUrl: "ws://192.168.0.2:3773" },
+            ],
+          }));
           fakes.directGate = yield* Deferred.make<void>();
           const call = (yield* NodeLinks).withPeer(LINK, (client) => Effect.succeed(viaOf(client)));
           const running = yield* call.pipe(Effect.forkChild);
@@ -588,6 +616,75 @@ it.describe("NodeLinks through the Hub", () => {
           assert.deepStrictEqual(fakes.connections, ["direct", "hub"]);
         }),
       { hub: true },
+    ),
+  );
+
+  it.effect(
+    "checks a half-open direct socket once before lending concurrent callers a fresh relay",
+    () =>
+      withLinks(
+        (fakes) =>
+          Effect.gen(function* () {
+            yield* storeBothWays;
+            const links = yield* NodeLinks;
+            const used: string[] = [];
+            const call = links.withPeer(LINK, (client) =>
+              Effect.sync(() => used.push(viaOf(client))),
+            );
+            yield* call;
+            yield* TestClock.adjust(Duration.seconds(20));
+            // The laptop slept. No disconnect was delivered and the old socket no longer answers.
+            fakes.probeStalls = true;
+            const waiting = yield* Effect.all([call, call], { concurrency: "unbounded" }).pipe(
+              Effect.forkChild,
+            );
+            yield* TestClock.adjust(Duration.seconds(4));
+            yield* Fiber.join(waiting);
+            assert.deepStrictEqual(used, ["direct", "hub", "hub"]);
+            assert.deepStrictEqual(fakes.connections, ["direct", "hub"]);
+            assert.strictEqual(fakes.probes, 1);
+            assert.strictEqual(fakes.closed, 1);
+          }),
+        { hub: true },
+      ),
+  );
+
+  it.effect("tries direct again when a preferred relay has silently stopped answering", () =>
+    withLinks(
+      (fakes) =>
+        Effect.gen(function* () {
+          yield* storeBothWays;
+          const call = (yield* NodeLinks).withPeer(LINK, (client) => Effect.succeed(viaOf(client)));
+          assert.strictEqual(yield* call, "hub");
+          yield* TestClock.adjust(Duration.seconds(20));
+          fakes.directFails = false;
+          fakes.probeStalls = true;
+          const waiting = yield* call.pipe(Effect.forkChild);
+          yield* TestClock.adjust(Duration.seconds(4));
+          assert.strictEqual(yield* Fiber.join(waiting), "direct");
+          assert.deepStrictEqual(fakes.connections, ["direct", "hub", "direct"]);
+          assert.strictEqual(fakes.closed, 1);
+        }),
+      { hub: true, directFails: true },
+    ),
+  );
+
+  it.effect("a recent pong or a successful probe keeps the connection usable", () =>
+    withLinks((fakes) =>
+      Effect.gen(function* () {
+        yield* storeDirect();
+        const call = (yield* NodeLinks).withPeer(LINK, () => Effect.void);
+        yield* call;
+        yield* TestClock.adjust(Duration.seconds(20));
+        yield* fakes.pongs[0]!;
+        yield* call;
+        assert.strictEqual(fakes.probes, 0);
+        yield* TestClock.adjust(Duration.seconds(20));
+        yield* call;
+        yield* call;
+        assert.strictEqual(fakes.probes, 1);
+        assert.deepStrictEqual(fakes.connections, ["direct"]);
+      }),
     ),
   );
 

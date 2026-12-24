@@ -6,9 +6,8 @@
  * (`followUpQueue.ts`). A thread forked or delegated from such a thread counts as well, so a
  * local hop never launders the origin.
  *
- * Agent Control keeps such threads from acting on linked nodes in turn
- * (`agentControl/linkedNodes.ts`): node A's agent may start work on node B, but B's work never
- * starts more work over a link, so two linked nodes cannot bounce tasks back and forth without end.
+ * Further linked writes require explicit approval for such chats, so linked nodes cannot
+ * bounce tasks back and forth unattended.
  *
  * The marking events outlive event-log retention: it keeps a live thread's turn starts and
  * steers that carry a link's origin (`EventLogRetention.ts`), so an old link turn never stops

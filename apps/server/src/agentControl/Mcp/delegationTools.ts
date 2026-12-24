@@ -29,6 +29,7 @@ import type {
   AgentControlMcpToolResult,
   AgentControlMcpTools,
 } from "./tools.ts";
+import type { LinkedNodeToolCall } from "./linkedNodeTools.ts";
 import { ToolFailure } from "./toolFailure.ts";
 
 const statusDescriptor: AgentControlMcpToolDescriptor = {
@@ -88,6 +89,7 @@ export interface DelegationToolDeps {
   readonly policy: Pick<AgentControlPolicyShape, "authorize" | "isEnabled">;
   readonly registry: Pick<AgentControlSessionRegistryShape, "getTurnAuthority">;
   readonly control: DelegatedTaskControl;
+  readonly loadLinked?: (() => Promise<LinkedNodeToolCall>) | null;
 }
 
 /** Private, provider-session tools only. Same wrapper pattern as the inspection tools. */
@@ -132,6 +134,7 @@ export function withDelegationTools(
       const input = yield* Schema.decodeUnknownEffect(AgentControlTaskStatusInput)(args ?? {});
       const authority = yield* exactAuthority(session);
       const result = yield* deps.control.status({
+        readNodes: session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.readNodes),
         callerThreadId: session.threadId,
         taskId: input.taskId,
         result: input.result,
@@ -160,6 +163,7 @@ export function withDelegationTools(
       yield* authorize(session, cancelDescriptor.name, authority.value.turnId);
       const input = yield* Schema.decodeUnknownEffect(AgentControlTaskCancelInput)(args);
       const { record, child, stoppedBeforeStart } = yield* deps.control.cancel({
+        readNodes: session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.readNodes),
         callerThreadId: session.threadId,
         taskId: input.taskId,
         now: new Date().toISOString(),
@@ -183,6 +187,28 @@ export function withDelegationTools(
           return: summary,
           interrupt: { requested: false, reason: "not started; it will not start" },
         });
+      if (
+        record.linkedNode &&
+        (!child ||
+          !deps.loadLinked ||
+          (activeTurnId &&
+            !(
+              record.childTurnId === activeTurnId ||
+              (record.childTurnId === null &&
+                child.latestTurn?.turnId === activeTurnId &&
+                child.latestTurn.userMessageId === record.initialMessageId)
+            )))
+      ) {
+        return textResult({
+          taskId: input.taskId,
+          return: summary,
+          interrupt: {
+            requested: false,
+            reason:
+              "The original linked turn could not be verified. Inspect its thread before interrupting.",
+          },
+        });
+      }
       if (!activeTurnId)
         return textResult({
           taskId: input.taskId,
@@ -196,11 +222,20 @@ export function withDelegationTools(
           },
         });
       // Reuse the validated, routine and audited interruptThread proposal path.
-      const interrupt = yield* base.callTool(session, AGENT_CONTROL_MCP_TOOLS.interruptThread, {
+      const interruptArgs = {
         requestId: input.requestId,
         threadId: input.taskId,
         turnId: activeTurnId,
-      });
+      };
+      const interrupt =
+        record.linkedNode && deps.loadLinked
+          ? yield* (yield* Effect.promise(deps.loadLinked))(
+              session,
+              AGENT_CONTROL_MCP_TOOLS.interruptThread,
+              { ...interruptArgs, node: record.linkedNode.environmentId },
+              record.linkedNode.linkId,
+            )
+          : yield* base.callTool(session, AGENT_CONTROL_MCP_TOOLS.interruptThread, interruptArgs);
       return textResult({
         taskId: input.taskId,
         return: summary,

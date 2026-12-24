@@ -68,6 +68,8 @@ import {
   ProjectMetadataDir,
   RuntimeMode,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  MAX_FOLLOW_UP_QUEUE_ENTRIES,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "./orchestration.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { McpServerName, McpWorkspaceId } from "./mcp.ts";
@@ -162,6 +164,8 @@ export const AgentControlProviderSessionPrincipal = Schema.Struct({
   turnId: Schema.optional(TurnId),
   /** Immutable caller privilege/scope evidence captured when the proposal is created. */
   originProjectId: Schema.optional(ProjectId),
+  /** A further hop from a chat that received linked work always needs a person. */
+  linkedOrigin: Schema.optional(Schema.Literal(true)),
   originRuntimeMode: Schema.optional(RuntimeMode),
   originEnvMode: Schema.optional(ThreadEnvMode),
   /** Audit-safe target state used to reject stale approved plans. */
@@ -306,6 +310,7 @@ export const AgentControlActionKind = Schema.Literals([
   "sendMessage",
   "interruptThread",
   "updateThread",
+  "linkedQueueChange",
   "createProject",
   "updateProject",
   "removeProject",
@@ -413,6 +418,7 @@ export const AGENT_CONTROL_ACTION_CAPABILITIES: Record<
   sendMessage: AGENT_CONTROL_CAPABILITIES.sendMessage,
   interruptThread: AGENT_CONTROL_CAPABILITIES.interruptThread,
   updateThread: AGENT_CONTROL_CAPABILITIES.updateThread,
+  linkedQueueChange: AGENT_CONTROL_CAPABILITIES.sendMessage,
   createProject: AGENT_CONTROL_CAPABILITIES.createProject,
   updateProject: AGENT_CONTROL_CAPABILITIES.updateProject,
   removeProject: AGENT_CONTROL_CAPABILITIES.removeProject,
@@ -591,6 +597,7 @@ export type AgentControlGoalStatusUpdate = typeof AgentControlGoalStatusUpdate.T
 
 export const AgentControlUpdateThreadPlan = Schema.Struct({
   kind: Schema.Literal("updateThread"),
+  node: Schema.optional(AgentControlLinkedNodeTarget),
   threadId: ThreadId,
   ...AgentControlThreadPreferences.fields,
   title: Schema.optional(AgentControlTitle),
@@ -1436,11 +1443,33 @@ export const AgentControlCopyProjectToNodePlan = Schema.Struct({
 }).pipe(rejectExcessProperties);
 export type AgentControlCopyProjectToNodePlan = typeof AgentControlCopyProjectToNodePlan.Type;
 
+export const AgentControlLinkedQueueChangePlan = Schema.Struct({
+  kind: Schema.Literal("linkedQueueChange"),
+  node: AgentControlLinkedNodeTarget,
+  threadId: ThreadId,
+  change: Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("edit"),
+      messageId: MessageId,
+      expectedRevision: PositiveInt,
+      text: TrimmedNonEmptyString.check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS)),
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("remove"),
+      messageIds: Schema.Array(MessageId).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(MAX_FOLLOW_UP_QUEUE_ENTRIES),
+      ),
+    }),
+  ]),
+}).pipe(rejectExcessProperties);
+
 export const AgentControlActionPlan = Schema.Union([
   AgentControlCreateThreadsPlan,
   AgentControlSendMessagePlan,
   AgentControlInterruptThreadPlan,
   AgentControlUpdateThreadPlan,
+  AgentControlLinkedQueueChangePlan,
   AgentControlCreateProjectPlan,
   AgentControlUpdateProjectPlan,
   AgentControlRemoveProjectPlan,

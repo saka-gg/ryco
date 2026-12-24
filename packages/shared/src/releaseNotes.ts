@@ -32,6 +32,31 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.69",
+    date: "December 23, 2026",
+    dateTime: "2026-12-23",
+    summary:
+      "Manage threads on linked machines from your current chat, check delegated work, and keep conversations up to date when a connection drops.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.69`,
+    highlights: [
+      {
+        title: "Thread controls across machines",
+        summary:
+          "Ask your agent to search chats on a linked machine, inspect subagents and code changes, or switch a thread’s model. With both machines updated, your agent can also edit or remove follow-ups it queued from this chat before they run.",
+      },
+      {
+        title: "Live chat recovery",
+        summary:
+          "If a direct connection stalls, the desktop app can switch to the Hub relay when available. Ryco also reconnects a stalled conversation or thread list when the rest of the app is still online.",
+      },
+      {
+        title: "Clearer progress on delegated work",
+        summary:
+          "Check whether a task on another machine is waiting for input or approval, read its reply, or ask your agent to cancel it. Ryco marks incomplete replies and checks that an approved request to steer or interrupt still targets the same turn.",
+      },
+    ],
+  },
+  {
     version: "0.1.68",
     date: "December 23, 2026",
     dateTime: "2026-12-23",

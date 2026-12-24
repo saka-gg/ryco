@@ -97,6 +97,12 @@ export function createEnvironmentRouteUpgrader(input: {
         if (checking !== controller) return;
         checking = null;
         if (disposed) return;
+        // An automatic reconnect may have taken another route during the probe.
+        // Its new socket should not be torn down for the old route's upgrade.
+        if (input.readActiveRouteKey() !== environmentRouteKey(active)) {
+          state = { ...state, checking: false };
+          return;
+        }
         const better = selectEnvironmentRoute(candidates, results);
         if (better === null) {
           state = recordCheckWithoutUpgrade(state, input.nowMs());

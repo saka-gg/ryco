@@ -18,6 +18,7 @@ import {
   type ThreadId,
   type TurnId,
 } from "@ryco/contracts";
+import type { NodeLinksShape } from "../nodeLinks/NodeLinksService.ts";
 import { redactDiagnosticText } from "@ryco/shared/diagnosticRedaction";
 import { Effect, Option, Schema } from "effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -74,6 +75,7 @@ export const DELEGATED_TASK_WAITING_DETAIL =
   "Waiting for a free slot: it starts when an earlier task of its request stops working.";
 
 export interface DelegatedTaskControlDeps {
+  readonly nodeLinks?: Pick<NodeLinksShape, "withPeer" | "outboundFor">;
   readonly repository: Pick<
     typeof CompletionReturnRepository.Service,
     | "get"
@@ -167,20 +169,71 @@ export const makeDelegatedTaskControl = (deps: DelegatedTaskControlDeps) => {
       return page;
     });
 
-  /**
-   * A task on a linked node: its thread is not on this node, so what the row recorded stands in
-   * for it (the worker reads it over the link, `linkedChildReturns.ts`). Its result is the
-   * captured section, whose summary the wake carries as well.
-   */
-  const describeLinked = (record: CompletionReturnRecord, acknowledged: boolean) =>
+  // Never look up a remote task id in local projections. Its stored result remains
+  // readable offline. Only an explicit single-task read polls the live node.
+  const linkedChild = (record: CompletionReturnRecord) =>
     Effect.gen(function* () {
+      if (!record.linkedNode || !deps.nodeLinks) return null;
+      const outbound = yield* deps.nodeLinks.outboundFor(record.linkedNode.environmentId);
+      if (outbound?.linkId !== record.linkedNode.linkId) return null;
+      const { linkedThreadShell } = yield* Effect.promise(() => import("./linkedNodeReads.ts"));
+      return yield* deps.nodeLinks
+        .withPeer(record.linkedNode.linkId, (client) =>
+          linkedThreadShell(client, record.childThreadId),
+        )
+        .pipe(
+          Effect.map(Option.getOrNull),
+          Effect.orElseSucceed(() => null),
+        );
+    });
+  const describeLinked = (
+    record: CompletionReturnRecord,
+    acknowledged: boolean,
+    read: { readonly live?: boolean; readonly continuation?: ResultContinuation | undefined },
+  ) =>
+    Effect.gen(function* () {
+      const child = read.live ? yield* linkedChild(record) : null;
+      const node = record.linkedNode!;
       const capture = record.capture;
       const outcome = capture?.outcome;
+      const whole = yield* Effect.gen(function* () {
+        if (!child || !deps.nodeLinks || capture?.kind !== "result") return null;
+        const { observeLinkedChild } = yield* Effect.promise(
+          () => import("./linkedChildReturns.ts"),
+        );
+        const observed = yield* deps.nodeLinks
+          .withPeer(node.linkId, (client) => observeLinkedChild(client, record, child))
+          .pipe(Effect.orElseSucceed(() => null));
+        if (
+          observed?.kind !== "settled" ||
+          observed.turnId !== record.childTurnId ||
+          observed.partial === true ||
+          !observed.replyId
+        )
+          return null;
+        return { id: observed.replyId, streaming: false, text: observed.text };
+      });
+      // Shell flags describe the current session, not a historical task. Only show them
+      // while both the latest turn and the runtime identify this still-waiting task.
+      const liveChild =
+        record.status === "waiting" &&
+        child?.archivedAt === null &&
+        child.latestTurn &&
+        child.session?.activeTurnId === child.latestTurn.turnId &&
+        (record.childTurnId === null
+          ? child.latestTurn.userMessageId === record.initialMessageId
+          : child.latestTurn.turnId === record.childTurnId)
+          ? child
+          : null;
       const state: AgentControlTaskRunState =
         record.status === "waiting"
-          ? record.childTurnId === null
-            ? "starting"
-            : "running"
+          ? liveChild?.hasPendingApprovals || liveChild?.hasPendingUserInput
+            ? "needs-you"
+            : liveChild?.session?.status === "running"
+              ? "running"
+              : record.childTurnId === null
+                ? "starting"
+                : "running"
           : outcome === "completed"
             ? "completed"
             : outcome === "error" || outcome === "start-failed"
@@ -195,24 +248,34 @@ export const makeDelegatedTaskControl = (deps: DelegatedTaskControlDeps) => {
           ? (yield* loadMessagePages).pageTaskResult({
               state: outcome,
               text: capture.section,
-              whole: null,
+              partialCapture: true,
+              whole,
               redact,
-              continuation: undefined,
+              continuation: read.continuation,
               limits: MESSAGE_PAGE_LIMITS,
             })
           : null;
+      if (read.continuation && result === null)
+        return yield* Effect.fail(new DelegatedTaskResultChanged());
       return {
+        node: { environmentId: node.environmentId, label: node.label },
         taskId: record.childThreadId,
         proposalId: record.proposalId,
-        title: null,
+        title: child ? redact(child.title).slice(0, AGENT_CONTROL_TASK_RESULT_MAX_CHARS) : null,
         return: { status: record.status, detail: record.detail, updatedAt: record.updatedAt },
         run: {
           state,
-          sessionStatus: null,
-          hasPendingApprovals: false,
-          hasPendingUserInput: false,
-          backgroundLiveness: null,
-          advanced: outcome === "advanced",
+          sessionStatus: liveChild?.session?.status ?? null,
+          hasPendingApprovals: liveChild?.hasPendingApprovals ?? false,
+          hasPendingUserInput: liveChild?.hasPendingUserInput ?? false,
+          backgroundLiveness: liveChild?.backgroundLiveness ?? null,
+          advanced:
+            outcome === "advanced" ||
+            Boolean(
+              child?.latestTurn &&
+              record.childTurnId &&
+              child.latestTurn.turnId !== record.childTurnId,
+            ),
         },
         result,
         notice:
@@ -229,14 +292,15 @@ export const makeDelegatedTaskControl = (deps: DelegatedTaskControlDeps) => {
   const describe = (
     record: CompletionReturnRecord,
     acknowledged: boolean,
-    read: { readonly whole: boolean; readonly continuation?: ResultContinuation | undefined },
+    read: {
+      readonly live: boolean;
+      readonly whole: boolean;
+      readonly continuation?: ResultContinuation | undefined;
+    },
   ) =>
     Effect.gen(function* () {
       if (record.linkedNode !== undefined) {
-        if (read.continuation !== undefined) {
-          return yield* Effect.fail(new DelegatedTaskResultChanged());
-        }
-        return yield* describeLinked(record, acknowledged);
+        return yield* describeLinked(record, acknowledged, read);
       }
       const shell = yield* deps.projections.getThreadShellById(record.childThreadId);
       const child = Option.getOrNull(shell);
@@ -333,6 +397,7 @@ export const makeDelegatedTaskControl = (deps: DelegatedTaskControlDeps) => {
     readonly result?: ResultContinuation | undefined;
     /** The caller holds exact active-turn authority for its own thread. */
     readonly exactTurn: boolean;
+    readonly readNodes?: boolean;
     readonly now: string;
   }) =>
     Effect.gen(function* () {
@@ -362,6 +427,7 @@ export const makeDelegatedTaskControl = (deps: DelegatedTaskControlDeps) => {
           : { record: row, acknowledged: false };
         tasks.push(
           yield* describe(acked.record, acked.acknowledged, {
+            live: input.taskId !== undefined && input.readNodes === true,
             whole: input.taskId !== undefined,
             continuation: input.result,
           }),
@@ -423,6 +489,7 @@ export const makeDelegatedTaskControl = (deps: DelegatedTaskControlDeps) => {
     });
 
   const cancel = (input: {
+    readonly readNodes?: boolean;
     readonly callerThreadId: ThreadId;
     readonly taskId: ThreadId;
     readonly now: string;
@@ -436,6 +503,10 @@ export const makeDelegatedTaskControl = (deps: DelegatedTaskControlDeps) => {
       });
       if (!record) return yield* Effect.fail(new DelegatedTaskNotOwned());
       if (cancelledByDelegatingChat(record)) yield* publish(record);
+      if (record.linkedNode) {
+        const child = input.readNodes ? yield* linkedChild(record) : null;
+        return { record, child, stoppedBeforeStart: false };
+      }
       const stoppedBeforeStart = cancelledByDelegatingChat(record)
         ? yield* stopUnsent(record, input.now)
         : false;

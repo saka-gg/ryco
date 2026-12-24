@@ -23,6 +23,7 @@
  *
  * @module NodeLinks
  */
+import { ORCHESTRATION_WS_METHODS } from "@ryco/contracts";
 import {
   NODE_LINK_INVITE_TTL_MINUTES,
   NODE_LINK_MAX_PER_DIRECTION,
@@ -82,6 +83,9 @@ import {
 export const NODE_LINK_IDLE_CLOSE_AFTER = Duration.minutes(1);
 /** How long one address may take to answer before the next is tried. */
 const ENDPOINT_TIMEOUT = Duration.seconds(8);
+/** Allow the normal eight-second RPC heartbeat some jitter before checking on reuse. */
+const PROBE_AFTER_MS = 12_000;
+const PROBE_TIMEOUT = Duration.seconds(3);
 /** After direct addresses failed, prefer a working relay briefly. */
 const DIRECT_RECHECK_AFTER = Duration.minutes(5);
 
@@ -191,6 +195,7 @@ const defaultConnectors: NodeLinkConnectors = {
 interface LinkSocket {
   readonly client: NodeLinkRpcClient;
   readonly disconnected: () => boolean;
+  readonly responsive: Effect.Effect<boolean>;
 }
 
 /**
@@ -204,9 +209,15 @@ const openSocket = <E>(dial: Dial<E>) =>
   Effect.gen(function* () {
     const ready = yield* Deferred.make<boolean>();
     let disconnected = false;
+    const clock = yield* Clock.Clock;
+    let lastResponseMs = clock.currentTimeMillisUnsafe();
+    const responded = Effect.sync(() => {
+      lastResponseMs = clock.currentTimeMillisUnsafe();
+    });
     const client = yield* dial.pipe(
       Effect.provideService(RpcClient.ConnectionHooks, {
-        onConnect: Deferred.succeed(ready, true).pipe(Effect.asVoid),
+        onConnect: responded.pipe(Effect.andThen(Deferred.succeed(ready, true)), Effect.asVoid),
+        onPong: responded,
         onDisconnect: Effect.sync(() => {
           disconnected = true;
         }).pipe(Effect.andThen(Deferred.succeed(ready, false)), Effect.asVoid),
@@ -221,7 +232,29 @@ const openSocket = <E>(dial: Dial<E>) =>
     if (!opened || disconnected) {
       return yield* linkError("unreachable", "The connection closed before it was ready.");
     }
-    return { client, disconnected: () => disconnected } satisfies LinkSocket;
+    // After sleep the reader can still be open while the network route is gone. Check it
+    // under the opening lock, before handing it a possibly non-repeatable request. An empty
+    // shells read returns only the projection sequence, even on a large node.
+    const responsive = Effect.gen(function* () {
+      const elapsed = clock.currentTimeMillisUnsafe() - lastResponseMs;
+      if (elapsed >= 0 && elapsed < PROBE_AFTER_MS) return true;
+      const answered = yield* client[ORCHESTRATION_WS_METHODS.getThreadShells]({
+        threadIds: [],
+      }).pipe(
+        Effect.match({
+          onSuccess: () => true,
+          // An application error also confirms the route still works.
+          onFailure: (error) => error._tag !== "RpcClientError",
+        }),
+        // The socket protocol can also surface a failed write as a defect when a
+        // close races the probe. Retire this lease rather than strand a counted user.
+        Effect.catchDefect(() => Effect.succeed(false)),
+        Effect.timeoutOrElse({ duration: PROBE_TIMEOUT, orElse: () => Effect.succeed(false) }),
+      );
+      if (answered) yield* responded;
+      return answered && !disconnected;
+    });
+    return { client, disconnected: () => disconnected, responsive } satisfies LinkSocket;
   });
 
 type HubAttempt =
@@ -240,6 +273,7 @@ const hubProblem = (problem: string, reason: "unreachable" | "rejected"): HubAtt
 });
 
 interface PooledConnection extends LinkSocket {
+  readonly transport: NodeLinkTransport;
   /** Unique per connection: how the pool tells one connection of a link from the next. */
   readonly scope: Scope.Closeable;
   readonly users: number;
@@ -801,7 +835,7 @@ export const makeNodeLinksWith = (
         );
       });
 
-    const openConnection = (linkId: NodeLinkId) =>
+    const openConnection = (linkId: NodeLinkId, silentTransport?: NodeLinkTransport) =>
       Effect.gen(function* () {
         const link = yield* store.getOutbound(linkId);
         if (link === null) {
@@ -830,14 +864,25 @@ export const makeNodeLinksWith = (
               .pipe(Effect.ignore);
           });
         const hasHub = link.transports.includes("hub");
+        const startedAt = yield* Clock.currentTimeMillis;
         const preferHub =
-          hasHub && (retryDirectAt.get(linkId) ?? 0) > (yield* Clock.currentTimeMillis);
+          hasHub &&
+          (silentTransport === "direct" ||
+            (silentTransport !== "hub" && (retryDirectAt.get(linkId) ?? 0) > startedAt));
         let hubRefused = false;
+        let triedHub = false;
         const tryHub = Effect.gen(function* () {
+          triedHub = true;
           const viaHub = yield* connectThroughHub(link);
           if (viaHub.ok) {
             yield* connected("hub", null);
-            return { ...viaHub.socket, scope: viaHub.scope };
+            if (candidates.length > 0 && (!preferHub || silentTransport === "direct")) {
+              retryDirectAt.set(
+                linkId,
+                (yield* Clock.currentTimeMillis) + Duration.toMillis(DIRECT_RECHECK_AFTER),
+              );
+            }
+            return { ...viaHub.socket, scope: viaHub.scope, transport: "hub" as const };
           }
           problems.push(viaHub.problem);
           hubRefused = viaHub.reason === "rejected";
@@ -850,6 +895,16 @@ export const makeNodeLinksWith = (
           if (opened !== null) return opened;
         }
         for (const endpoint of candidates) {
+          // A laptop may advertise several unreachable addresses. Give the relay a turn
+          // after one endpoint timeout, then keep trying the rest if the relay is down.
+          if (
+            hasHub &&
+            !triedHub &&
+            (yield* Clock.currentTimeMillis) - startedAt >= Duration.toMillis(ENDPOINT_TIMEOUT)
+          ) {
+            const opened = yield* tryHub;
+            if (opened !== null) return opened;
+          }
           const token = yield* currentToken(link, endpoint).pipe(
             Effect.catch((error) => {
               problems.push(error.message);
@@ -873,19 +928,11 @@ export const makeNodeLinksWith = (
           if (socket === null) continue;
           retryDirectAt.delete(linkId);
           yield* connected("direct", endpoint);
-          return { ...socket, scope };
+          return { ...socket, scope, transport: "direct" as const };
         }
-        if (hasHub && !preferHub) {
+        if (hasHub && !triedHub) {
           const opened = yield* tryHub;
-          if (opened !== null) {
-            if (candidates.length > 0) {
-              retryDirectAt.set(
-                linkId,
-                (yield* Clock.currentTimeMillis) + Duration.toMillis(DIRECT_RECHECK_AFTER),
-              );
-            }
-            return opened;
-          }
+          if (opened !== null) return opened;
         }
         // Refused only when nothing else may work: a direct address may come back.
         // The Hub's reason already names the target.
@@ -920,15 +967,19 @@ export const makeNodeLinksWith = (
         opening.withPermits(1)(
           Effect.gen(function* () {
             const pooled = yield* useLive(linkId, yield* Clock.currentTimeMillis);
+            let silentTransport: NodeLinkTransport | undefined;
             if (pooled !== null) {
-              if (!pooled.disconnected()) return pooled;
+              if (!pooled.disconnected()) {
+                if (yield* pooled.responsive) return pooled;
+                silentTransport = pooled.transport;
+              }
               yield* release(linkId, pooled, true);
             }
             const backoff = backoffs.get(linkId);
             if (backoff !== undefined && (yield* Clock.currentTimeMillis) < backoff.untilMs) {
               return yield* linkError(backoff.reason, backoff.message);
             }
-            const opened = yield* openConnection(linkId).pipe(
+            const opened = yield* openConnection(linkId, silentTransport).pipe(
               Effect.tapError((error) => {
                 const reason = error.reason;
                 if (reason !== "unreachable" && reason !== "rejected") return Effect.void;
