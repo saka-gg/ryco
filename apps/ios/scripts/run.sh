@@ -13,6 +13,8 @@
 # A phone needs a signing team: RYCO_IOS_APPLE_TEAM_ID in the environment or in
 # Config/Local.xcconfig. Xcode has to be signed in to it, and it has to know the
 # phone already. Builds for phones share ~/Library/Caches/ryco-native/dd/device.
+# A phone that is locked gets the app but cannot start it: the script says so and
+# exits with 0. Any other failure of the start ends it with devicectl's exit code.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
@@ -83,7 +85,5 @@ if [[ "$kind" == simulator ]]; then
     xcrun simctl launch --terminate-running-process "$target" "$bundle_id"
 else
   xcrun devicectl device install app --device "$target" "$app"
-  environment="$(node -p 'JSON.stringify({ RYCO_PAIRING_URL: process.argv[1] || undefined, RYCO_CORE_URL: process.argv[2] || undefined })' "$pair" "$core_url")"
-  xcrun devicectl device process launch --device "$target" --terminate-existing \
-    --environment-variables "$environment" "$bundle_id"
+  "$ios_dir/scripts/launch-device.sh" "$target" "$bundle_id" "$pair" "$core_url"
 fi

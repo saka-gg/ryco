@@ -696,11 +696,17 @@ describe("the Hub on the bridge", () => {
       title: "Log in or sign up",
       accountTitle: "Not signed in",
       signInMethods: [{ id: "browser", label: "Continue in browser" }],
+      signInLabel: "Continue in browser",
       account: null,
       signOut: null,
+      canSignOut: false,
       canCancel: false,
     });
-    expect(shown.machines().state.phase).toBe("signed-out");
+    expect(shown.machines().state).toMatchObject({
+      phase: "signed-out",
+      loading: false,
+      empty: { action: { id: "sign-in", label: "Continue in browser" } },
+    });
 
     expect(await phone.signIn()).toMatchObject({
       value: { displayName: expect.stringMatching(/./u) },
@@ -711,10 +717,12 @@ describe("the Hub on the bridge", () => {
         failure: null,
         title: "Connected to your Hub",
         accountTitle: shown.session().account!.displayName,
+        signInLabel: null,
+        canSignOut: true,
       });
       expect(shown.session().signOut).toMatchObject({ confirmLabel: "Sign out" });
       expect(shown.machines()).toMatchObject({
-        state: { phase: "ready", empty: null },
+        state: { phase: "ready", loading: false, empty: null },
         lists: {
           rows: [
             {
@@ -759,6 +767,104 @@ describe("the Hub on the bridge", () => {
     await vi.waitFor(() => expect(shown.machines().state.canLeave).toBe(false), WAIT);
   });
 
+  it("says what is on its way, and offers nothing while it is", async () => {
+    const { hub } = await world(0);
+    let answerDirectory = () => {};
+    const directoryHeld = new Promise<void>((resolve) => {
+      answerDirectory = resolve;
+    });
+    let answerSignOut = () => {};
+    const signOutHeld = new Promise<void>((resolve) => {
+      answerSignOut = resolve;
+    });
+    const phone = await launchPhone({
+      ...hub,
+      fetch: async (target, init) => {
+        const { pathname } = new URL(String(target));
+        if (pathname === "/api/nodes") await directoryHeld;
+        if (pathname === "/api/auth/logout") await signOutHeld;
+        return hub.fetch(target, init);
+      },
+    });
+    cleanups.push(phone.dispose);
+    cleanups.push(answerSignOut);
+    cleanups.push(answerDirectory);
+    const shown = screens(phone);
+    const signedIn = phone.signIn();
+    await eventually(() => expect(shown.machines().state.loading).toBe(true));
+    answerDirectory();
+    expect(await signedIn).toMatchObject({ value: {} });
+    await eventually(() => {
+      expect(shown.session().canSignOut).toBe(true);
+      // A Hub without machines: there is nothing here the person could tap.
+      expect(shown.machines().state).toMatchObject({
+        phase: "ready",
+        loading: false,
+        empty: { title: expect.stringMatching(/./u), action: null },
+      });
+    });
+
+    const signedOut = phone.run("hub.signOut", {});
+    await eventually(() =>
+      expect(shown.session()).toMatchObject({ phase: "signing-out", canSignOut: false }),
+    );
+    answerSignOut();
+    await signedOut;
+    await eventually(() => expect(shown.session().phase).toBe("signed-out"));
+  });
+
+  it("says on a machine's page only once what blocks it", async () => {
+    const { hub, machine, signedIn } = await world();
+    const phone = await signedIn();
+    const { mobileLinkedDirectAccessStore } =
+      await import("../src/hostedHub/linkedDirectAccessState.ts");
+    const topic = phone.subscribe("hub.machine", {
+      nodeId: hub.nodeIds[0]!,
+      environmentId: machine,
+    });
+    const page = () => phone.value<HubTopics["machine"]>(topic).state.page;
+    const notice = (text: string) =>
+      mobileLinkedDirectAccessStore.setState({ notice: { [machine]: text } });
+    notice("Something else.");
+    await eventually(() => {
+      expect(page()).toMatchObject({ blocker: null, notices: ["Something else."] });
+    });
+    phone.signal("network-path", { online: false, path: null });
+    await eventually(() => {
+      expect(page()?.blocker).not.toBeNull();
+      expect(page()?.notices).toContain("Something else.");
+    });
+    const blocker = page()!.blocker!.message;
+    notice(blocker);
+    await eventually(() => {
+      expect(page()?.blocker?.message).toBe(blocker);
+      expect(page()?.notices).not.toContain("Something else.");
+    });
+    expect(page()?.notices).not.toContain(blocker);
+  });
+
+  it("leads with verifying where a machine was not the expected one", async () => {
+    const { hub, machine, signedIn } = await world();
+    const phone = await signedIn();
+    const target = { nodeId: hub.nodeIds[0]!, environmentId: machine };
+    const topic = phone.subscribe("hub.security", target);
+    const security = () => phone.value<HubTopics["security"]>(topic).state;
+    await eventually(() => expect(security().unverifiedHub?.action?.primary).toBe(false));
+    const sessions = await import("../src/hostedHub/e2eeSession.ts");
+    const { selection, legacyPermitted } = sessions.getMobileE2eeSessionState(machine);
+    sessions.beginMobileE2eeFailClosedSelection({
+      classification: { class: "unexpected", clause: "ii" },
+      legacyPermitted,
+      markerSet: false,
+      pinVerified: false,
+      selection: selection!,
+    });
+    await eventually(() => {
+      expect(security().situation).not.toBeNull();
+      expect(security().unverifiedHub?.action).toMatchObject({ id: "verify", primary: true });
+    });
+  });
+
   it("knows no machine by one of its ids alone", async () => {
     const { hub, signedIn } = await world(2);
     const phone = await signedIn();
@@ -786,6 +892,8 @@ describe("the Hub on the bridge", () => {
     const attempt = waiting.signIn();
     await vi.waitFor(() => {
       expect(shown.session()).toMatchObject({ phase: "signing-in", canCancel: true });
+      // The account's page still leads to the screen that can cancel it.
+      expect(shown.session()).toMatchObject({ signInMethods: [], signInLabel: expect.any(String) });
     }, WAIT);
     expect(await waiting.signIn()).toMatchObject({ error: { code: "busy" } });
     await waiting.run("hub.cancelSignIn", {});
@@ -817,6 +925,7 @@ describe("the Hub on the bridge", () => {
         phase: "unavailable",
         unavailableReason: "device-security",
         signInMethods: [],
+        signInLabel: null,
         canRetry: true,
       });
     }, WAIT);
@@ -862,7 +971,10 @@ describe("the Hub on the bridge", () => {
     const shown = screens(phone);
     await vi.waitFor(() => {
       expect(shown.session()).toMatchObject({ phase: "unreachable", canRetry: true });
-      expect(shown.machines().state.phase).toBe("unreachable");
+      expect(shown.machines().state).toMatchObject({
+        phase: "unreachable",
+        empty: { action: { id: "retry", label: "Try again" } },
+      });
     }, WAIT);
     hub.setReachable(true);
     await phone.run("hub.retrySession", {});
@@ -879,8 +991,11 @@ describe("the Hub on the bridge", () => {
       expect(security()).toMatchObject({
         loading: false,
         channel: { encrypted: true, label: "Encrypted · Account trusted", symbol: "lock" },
-        unverifiedHub: { title: "No verified node on this Hub" },
-        actions: [{ id: "verify", confirm: null }],
+        unverifiedHub: {
+          title: "No verified node on this Hub",
+          action: { id: "verify", primary: false, confirm: null },
+        },
+        actions: [],
       });
     }, WAIT);
     // A step of a ceremony nobody opened.

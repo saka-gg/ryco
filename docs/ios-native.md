@@ -464,6 +464,9 @@ tab, and the `parameters` a link gave the tab.
 Both say so in one notice at the top of the screen (`App/Support/CoreNotices.swift`), unless the failure is
 on screen already. A `try?` around a command needs a comment that says why nobody has to know.
 
+Copy a pairing link, a code or a safety number with `copyText` or `UIPasteboard.putPrivately`: it stays on this phone
+and is gone after five minutes.
+
 Subscribe with `TopicReader`, or once in `onAppear`: `onAppear` and `task` also run on the way back from
 another screen, and a new store starts empty.
 
@@ -524,7 +527,8 @@ Without `--core-url` a phone needs no Mac afterwards: the core is in the app, an
 its machines from anywhere.
 
 `--build-only` stops after building and signing. Xcode signs by itself, for the phones the team already
-knows: open the project in Xcode once with a new one connected. The phone must be unlocked for the start.
+knows: open the project in Xcode once with a new one connected. A locked
+phone gets the app but cannot start it; the script says so.
 The Development build is "Ryco Native" (`dev.ryco.app.native`) and stands beside the Expo app.
 
 A phone reaches a node on your Mac only when the node listens on the network; use your own node's link
@@ -581,14 +585,14 @@ CI does not build the app yet.
 - **Chats list**: "Waiting to start" (tasks queued on this phone) is not wired in. The rows last seen are
   not kept for the next start. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it.
-- **Thread**: forks, side chats, goals, subagents, artifacts, find in chat, read aloud and pull request
-  watches are not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
+- **Thread**: forks, side chats, subagents, artifacts, find in chat, read aloud and pull request watches are
+  not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
 - **Settings**: notifications, statistics and a machine's own settings are placeholders. The appearance page
   offers choices nothing in this app follows yet: wrapped code, haptics while a reply streams, and the
   voice and speed of read aloud. The workspace page misses Expo's "Update everything".
-- **Composer** (`App/Composer`): side chats, dictation, a goal's screen, the context window's details and
+- **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing, and so is the share extension.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
@@ -608,7 +612,9 @@ CI does not build the app yet.
   (titles of failures, "It is no longer in this chat."), `App/Thread/ThreadScreen.swift` (a deleted chat),
   `App/Thread/Rows/MessageAttachments.swift`, `App/Thread/Requests` ("More below", "Submit", "Decline"),
   `App/Composer/ComposerAttachmentStrip.swift` (upload states), `App/Connection/AddDeviceSheet.swift`,
-  `AddMachineScreen.swift`, `MachineScreen.swift` and `PairingScanner.swift`, `App/Support/TopicReader.swift`,
+  `AddMachineScreen.swift`, `MachineScreen.swift` and `PairingScanner.swift`, `App/Hub/HubMachineScreen.swift` (a machine
+  nobody lists), `App/NodeSecurity/NodeVerificationScreen.swift` (no camera),
+  the titles of failures on the Hub and Access screens, `App/Support/TopicReader.swift`,
   `App/RootView.swift`, `App/AppModel.swift`, `App/Navigation/StageView.swift`, `App/Chats/ChatsScreen.swift`,
   `App/Settings/ProviderSignInView.swift`, `App/Settings/SettingsPageView.swift`. They stay English when the
   person chooses another language.

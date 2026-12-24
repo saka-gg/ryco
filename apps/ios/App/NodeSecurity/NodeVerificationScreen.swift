@@ -49,12 +49,11 @@ private struct VerificationContent: View {
           if !state.identities.isEmpty { identities }
           if let fingerprint = state.fingerprint {
             FingerprintField(entry: fingerprint) { text in
-              // Told by the topic, not by this command.
-              Task {
-                _ = try? await core.run(
-                  HubEnterFingerprintCommand(
-                    nodeId: nodeId, environmentId: environmentId, fingerprint: text))
-              }
+              // What is wrong with the text is in the topic. This fails when the step is over.
+              core.send(
+                HubEnterFingerprintCommand(
+                  nodeId: nodeId, environmentId: environmentId, fingerprint: text),
+                orSay: "The fingerprint was not taken")
             }
           }
           if let number = state.safetyNumber {
@@ -150,7 +149,9 @@ private struct VerificationContent: View {
     VStack(alignment: .leading, spacing: .ryco.x3) {
       RycoCodeGroups(number.groups).accessibilityIdentifier("verification.number")
       HStack(spacing: .ryco.x2_5) {
-        RycoCopyButton("Copy safety number", text: number.value, appearance: .bordered)
+        RycoCopyButton(
+          "Copy safety number", text: number.value, appearance: .bordered,
+          to: { UIPasteboard.general.putPrivately($0) })
         Text(number.caption)
           .rycoFont(.label, leading: .relaxed)
           .foregroundStyle(.ryco.foregroundMuted)
@@ -166,9 +167,9 @@ private struct VerificationContent: View {
         VStack(alignment: .leading, spacing: .ryco.x2) {
           Text(identity.title).rycoCapsLabel()
           Text(identity.fingerprint).rycoMono(.caption).foregroundStyle(.ryco.foreground)
+            .textSelection(.enabled)
           Text(identity.safetyNumber).rycoMono(.caption).foregroundStyle(.ryco.foregroundMuted)
         }
-        .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
         .rycoCard(padding: .ryco.x3)
       }
@@ -238,7 +239,9 @@ private struct VerificationContent: View {
 
   /// Said to the core only here: a view that merely goes away decided nothing.
   private func close() {
-    core.send(HubDismissVerificationCommand(nodeId: nodeId, environmentId: environmentId))
+    core.send(
+      HubDismissVerificationCommand(nodeId: nodeId, environmentId: environmentId),
+      orSay: "Not closed on the machine's side")
     router.close(.settingsNodeVerification)
   }
 }
@@ -249,6 +252,8 @@ private struct FingerprintField: View {
   let changed: (String) -> Void
 
   @State private var text: String
+  /// The padding around the text is part of the field, also for a finger.
+  @FocusState private var isFocused: Bool
 
   init(entry: HubFingerprintEntry, changed: @escaping (String) -> Void) {
     self.entry = entry
@@ -269,7 +274,10 @@ private struct FingerprintField: View {
       .autocorrectionDisabled()
       .padding(.horizontal, .ryco.x4)
       .padding(.vertical, .ryco.x3)
+      .frame(minHeight: 44)
+      .background { Color.clear.contentShape(.rect).onTapGesture { isFocused = true } }
       .rycoSurface(.ryco.card, border: .ryco.border)
+      .focused($isFocused)
       .accessibilityIdentifier("verification.fingerprint")
       if let error = entry.error {
         Text(error)

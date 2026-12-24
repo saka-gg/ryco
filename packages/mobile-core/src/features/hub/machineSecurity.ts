@@ -71,7 +71,18 @@ export function machineSecuritySource(reference: HubMachineReference) {
       const { view, target } = current;
       // Both lead to the ceremony; where an identity was unexpected, its own words do.
       const pairing = view.resolutions.find((action) => action.id === "start-pairing");
-      const verify = pairing ?? view.pair;
+      const verifying = pairing ?? view.pair;
+      const situation =
+        view.situationTitle === null || view.situationMessage === null
+          ? null
+          : { title: view.situationTitle, message: view.situationMessage };
+      const verify = verifying && {
+        id: "verify" as const,
+        label: verifying.label,
+        destructive: false,
+        primary: situation !== null,
+        confirm: null,
+      };
       const decisions = [...view.resolutions, view.rePair].flatMap((action) => {
         const id = action === null ? null : decisionOf(action);
         return action === null || id === null
@@ -81,6 +92,7 @@ export function machineSecuritySource(reference: HubMachineReference) {
                 id,
                 label: action.label,
                 destructive: action.destructive,
+                primary: false,
                 confirm: action.confirm === undefined ? null : confirmation(action.confirm),
               },
             ];
@@ -96,19 +108,17 @@ export function machineSecuritySource(reference: HubMachineReference) {
             label: view.channelLabel,
             message: view.channelMessage,
           },
-          situation:
-            view.situationTitle === null || view.situationMessage === null
-              ? null
-              : { title: view.situationTitle, message: view.situationMessage },
+          situation,
           unverifiedHub: view.unverifiedHub
-            ? { title: view.unverifiedHubTitle, message: view.unverifiedHubMessage }
+            ? {
+                title: view.unverifiedHubTitle,
+                message: view.unverifiedHubMessage,
+                action: verify,
+              }
             : null,
           actions: [
-            ...(verify === null
-              ? []
-              : [
-                  { id: "verify" as const, label: verify.label, destructive: false, confirm: null },
-                ]),
+            // The warning has its own button for it.
+            ...(verify === null || view.unverifiedHub ? [] : [verify]),
             ...decisions,
           ],
           diagnosticsCaption: view.diagnosticsCaption,

@@ -44,15 +44,15 @@ private struct HubSectionContent: View {
       if state.canLeave || state.canRefresh || state.canRetry {
         HStack(spacing: .ryco.x2) {
           if state.canLeave {
-            Button("All nodes") { core.send(HubLeaveMachineCommand()) }
+            Button("All nodes") { core.send(HubLeaveMachineCommand(), orSay: "Could not leave the machine") }
               .accessibilityIdentifier("hub.leave")
           }
           if state.canRefresh {
-            Button("Refresh") { core.send(HubRefreshMachinesCommand()) }
+            Button("Refresh") { core.send(HubRefreshMachinesCommand(), orSay: "Not refreshed") }
               .accessibilityIdentifier("hub.refresh")
           }
           if state.canRetry {
-            Button("Retry") { core.send(HubRetryMachineCommand()) }
+            Button("Retry") { core.send(HubRetryMachineCommand(), orSay: "Could not connect") }
               .accessibilityIdentifier("hub.retry")
           }
         }
@@ -63,19 +63,14 @@ private struct HubSectionContent: View {
     }
   }
 
-  @ViewBuilder private func emptyState(_ empty: HubNotice) -> some View {
-    Group {
-      switch state.phase {
-      case .signedOut:
-        RycoEmptyState(
-          empty.title, detail: empty.message, variant: .plain, actionTitle: "Continue in browser"
-        ) { router.open(AccessRoute()) }
-      case .unreachable:
-        RycoEmptyState(
-          empty.title, detail: empty.message, variant: .plain, actionTitle: "Try again"
-        ) { core.send(HubRetrySessionCommand()) }
-      case .starting, .unavailable, .busy, .ready:
-        RycoEmptyState(empty.title, detail: empty.message, variant: .plain)
+  private func emptyState(_ empty: HubEmptyMachines) -> some View {
+    RycoEmptyState(
+      empty.title, detail: empty.message, variant: .plain, actionTitle: empty.action?.label
+    ) {
+      switch empty.action?.id {
+      case .signIn: router.open(AccessRoute())
+      case .retry: core.send(HubRetrySessionCommand(), orSay: "Could not reach your Hub")
+      case nil: break
       }
     }
     .accessibilityIdentifier("hub.empty")

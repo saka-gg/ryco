@@ -126,6 +126,8 @@ const SecurityAction = Schema.Struct({
   ]).annotate({ identifier: "SecurityActionId" }),
   label: Schema.String,
   destructive: Schema.Boolean,
+  /** Whether it is the way out of the `situation`. */
+  primary: Schema.Boolean,
   /** Asked before it runs. */
   confirm: Schema.NullOr(Confirmation),
 }).annotate({ identifier: "SecurityAction" });
@@ -188,8 +190,12 @@ export const hubContract = defineFeature("hub", {
             identifier: "SignInMethod",
           }),
         ),
+        /** The account page's button to the screen that signs in; null when it has nothing to do there. */
+        signInLabel: Schema.NullOr(Schema.String),
         canCancel: Schema.Boolean,
         canRetry: Schema.Boolean,
+        /** False while signing out is under way. */
+        canSignOut: Schema.Boolean,
         /** Asked before signing out; null when nobody is signed in. */
         signOut: Schema.NullOr(Confirmation),
         deliveryUnknown: Schema.NullOr(DeliveryUnknown),
@@ -211,8 +217,22 @@ export const hubContract = defineFeature("hub", {
         title: Schema.String,
         /** The connection to the machine in use. */
         status: Schema.NullOr(Status),
+        /** Whether a machine that is not among the rows may still turn up. */
+        loading: Schema.Boolean,
         /** Shown in place of rows. */
-        empty: Schema.NullOr(Notice),
+        empty: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            message: Schema.String,
+            /** The button under it, or null: `sign-in` opens the sign-in, `retry` runs `retrySession`. */
+            action: Schema.NullOr(
+              Schema.Struct({
+                id: Schema.Literals(["sign-in", "retry"]).annotate({ identifier: "EmptyActionId" }),
+                label: Schema.String,
+              }).annotate({ identifier: "EmptyAction" }),
+            ),
+          }).annotate({ identifier: "EmptyMachines" }),
+        ),
         canRefresh: Schema.Boolean,
         /** Whether a machine is in use that `leaveMachine` can leave. */
         canLeave: Schema.Boolean,
@@ -249,7 +269,14 @@ export const hubContract = defineFeature("hub", {
         /** An identity this phone did not expect. Above the actions, always. */
         situation: Schema.NullOr(Notice),
         /** Stays while this phone has verified no machine on the Hub. It cannot be dismissed. */
-        unverifiedHub: Schema.NullOr(Notice),
+        unverifiedHub: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            message: Schema.String,
+            /** The button in the warning; it is not among `actions` then. */
+            action: Schema.NullOr(SecurityAction),
+          }).annotate({ identifier: "UnverifiedHub" }),
+        ),
         actions: Schema.Array(SecurityAction),
         diagnosticsCaption: Schema.String,
       }),

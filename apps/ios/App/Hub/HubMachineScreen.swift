@@ -31,7 +31,7 @@ struct HubMachineLookup: View {
       let row = machines.lists.rows.rows.first { $0.value.environmentId == environmentId }
       if let row {
         HubMachineScreen(nodeId: row.value.id, environmentId: environmentId)
-      } else if state.phase == .starting {
+      } else if state.loading {
         ProgressView().tint(.ryco.spinner)
       } else {
         MachineMissing(

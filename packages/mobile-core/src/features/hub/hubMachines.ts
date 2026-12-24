@@ -30,7 +30,12 @@ import { resolveMachineKind } from "../chats/model/machineKindModel.ts";
 import { factRow, iconLabel, machineTexts, NOTICE_CLOCK_MS } from "../connection/machines.ts";
 import { machineSettingsSummary } from "../connection/model/machineSettingsModel.ts";
 import { machineDetail, machineListRow } from "../connection/model/machinesSheetModel.ts";
-import { channelStatus, isCheckingSavedSignIn, readHubState } from "./hubSession.ts";
+import {
+  channelStatus,
+  CONTINUE_IN_BROWSER,
+  isCheckingSavedSignIn,
+  readHubState,
+} from "./hubSession.ts";
 import { subscribeChannelSessions } from "./lazy.ts";
 import { resolveExactNodeRoute } from "./model/exactNodeRouteModel.ts";
 import {
@@ -164,6 +169,8 @@ function machinePage(section: Section, trust: Trust, found: Found) {
   return {
     ...page,
     ...described,
+    // The page says what blocks it by itself.
+    notices: page.notices.filter((notice) => notice !== described.blocker?.message),
     connection: connection.map(factRow),
     securityEnabled: security,
     providersSummary: summary.providers,
@@ -189,6 +196,32 @@ function machinesPhase({ state, model }: Section) {
   return model.kind;
 }
 
+/** What stands in place of the rows, with the one thing the person can do about it. */
+function emptyMachines({ model }: Section, phase: ReturnType<typeof machinesPhase>) {
+  switch (phase) {
+    case "starting":
+      return {
+        title: "Connecting to your Hub",
+        message: "Checking this device's sign-in.",
+        action: null,
+      };
+    case "unreachable":
+      return {
+        title: "Hub unavailable",
+        message: "Ryco could not reach your Hub. Check your connection and try again.",
+        action: { id: "retry" as const, label: "Try again" },
+      };
+    default:
+      if (model.empty === null) return null;
+      return {
+        title: model.empty.title,
+        message: model.empty.detail,
+        action:
+          phase === "signed-out" ? { id: "sign-in" as const, label: CONTINUE_IN_BROWSER } : null,
+      };
+  }
+}
+
 /** The Hub's machines as rows and pages. Each subscriber's status settles on its own. */
 export function hubMachinesSource(core: PhoneCore) {
   const tracker = createSettledHostedStatusTracker();
@@ -204,15 +237,8 @@ export function hubMachinesSource(core: PhoneCore) {
           phase,
           title: "Hub nodes",
           status: ready ? { ...model.statusTone, text: model.statusText } : null,
-          empty:
-            phase === "starting"
-              ? { title: "Connecting to your Hub", message: "Checking this device's sign-in." }
-              : phase === "unreachable"
-                ? {
-                    title: "Hub unavailable",
-                    message: "Ryco could not reach your Hub. Check your connection and try again.",
-                  }
-                : model.empty && { title: model.empty.title, message: model.empty.detail },
+          loading: isDirectoryPending(),
+          empty: emptyMachines(section, phase),
           canRefresh: ready,
           canLeave: ready && model.allNodes !== undefined,
           canRetry: ready && model.retry !== undefined,
