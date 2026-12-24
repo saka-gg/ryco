@@ -9,6 +9,14 @@ import {
 } from "./computerGuidance.ts";
 
 describe("computer guidance", () => {
+  it("uses the original tool names and keeps consent guidance in original mode", () => {
+    const notes = computerToolInstructions(true);
+    expect(notes).toContain("list_windows");
+    expect(notes).toContain("get_window_state");
+    expect(notes).not.toContain("computer_get_state");
+    expect(notes).toContain("Hand authentication");
+    expect(notes).toContain("macOS security prompts");
+  });
   it("keeps core guidance concise and explains the callable batch route", () => {
     const notes = computerToolInstructions();
     expect(notes.startsWith("## Ryco Computer Use\n")).toBe(true);

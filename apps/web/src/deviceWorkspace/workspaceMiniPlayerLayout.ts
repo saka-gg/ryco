@@ -11,16 +11,10 @@ import type {
  */
 
 export const MINI_PLAYER_EDGE_GAP = 12;
-/** Height of the drag handle above the content. */
-export const MINI_PLAYER_HANDLE_HEIGHT = 28;
-/**
- * The window's height beyond its scaled content: the handle, plus whatever a
- * source draws at a fixed height (a control rail). Keeps the aspect ratio on
- * the content rather than on the whole window.
- */
-export type MiniPlayerChrome = number;
+// Three 28px buttons, two 2px gaps and 6px padding on either side.
+const MIN_SIDEBAR_WIDTH = 100;
 const DEFAULT_BOX = { width: 300, height: 560 } as const;
-const MIN_SIZE = { width: 160, height: 150 } as const;
+const MIN_SIZE = { width: 160, height: 88 } as const;
 
 export type MiniPlayerResizeDirection =
   | "north"
@@ -57,6 +51,8 @@ export interface MiniPlayerObstacles {
   } | null;
   /** Height of the header bar over the column's top edge. */
   readonly header?: number;
+  /** The right rail and any browser tile below it, relative to the chat column. */
+  readonly sidebar?: { readonly right: number; readonly bottom: number } | null;
 }
 
 const NO_OBSTACLES: MiniPlayerObstacles = { composer: null };
@@ -82,30 +78,77 @@ function floorFor(
     : container.height;
 }
 
-/** Height of the whole window (chrome included) for a content width. */
-const frameHeight = (width: number, aspect: number, chrome: MiniPlayerChrome) =>
-  width / aspect + chrome;
-
-const minimumWidth = (aspect: number, chrome: MiniPlayerChrome) =>
-  Math.max(MIN_SIZE.width, Math.max(0, MIN_SIZE.height - chrome) * aspect);
+// Allow room for the two rows of overlay controls.
+const minimumWidth = (aspect: number) => Math.max(MIN_SIZE.width, MIN_SIZE.height * aspect);
 
 function fitWidth(
   desired: number,
   aspect: number,
-  chrome: MiniPlayerChrome,
   max: WorkspaceMiniPlayerSize,
-  minimum = minimumWidth(aspect, chrome),
+  minimum = minimumWidth(aspect),
 ): WorkspaceMiniPlayerSize {
   const width = Math.min(
     Math.max(desired, minimum),
     Math.max(1, max.width),
-    Math.max(1, (max.height - chrome) * aspect),
+    Math.max(1, max.height * aspect),
   );
-  return { width: Math.round(width), height: Math.round(frameHeight(width, aspect, chrome)) };
+  return { width: Math.round(width), height: Math.round(width / aspect) };
 }
 
-function defaultWidth(aspect: number, chrome: MiniPlayerChrome): number {
-  return Math.min(DEFAULT_BOX.width, (DEFAULT_BOX.height - chrome) * aspect);
+function defaultWidth(aspect: number): number {
+  return Math.min(DEFAULT_BOX.width, DEFAULT_BOX.height * aspect);
+}
+
+/** Fit a tall device below the rail without changing its preferred floating size. */
+export function belowSidebarFrame(
+  container: WorkspaceMiniPlayerSize,
+  obstacles: MiniPlayerObstacles,
+  aspect: number,
+  width: number | null,
+  offset = 0,
+): MiniPlayerFrame | null {
+  const sidebar = obstacles.sidebar;
+  if (!sidebar) return null;
+  const gap = MINI_PLAYER_EDGE_GAP;
+  const top = Math.max(ceilingOf(obstacles), sidebar.bottom + gap);
+  const desired = Math.min(width ?? defaultWidth(aspect), sidebar.right - gap);
+  const floor =
+    floorFor({ left: sidebar.right - desired, right: sidebar.right }, container, obstacles) - gap;
+  // Round down here so a tall phone never extends past the composer.
+  const fittedWidth = Math.min(desired, Math.floor((floor - top) * aspect));
+  const size = { width: fittedWidth, height: Math.round(fittedWidth / aspect) };
+  // A short pane may have no usable room beneath the rail. Fall back to the
+  // chat without forgetting the anchor so it can return when space opens up.
+  if (size.width < MIN_SIDEBAR_WIDTH || size.height < MIN_SIZE.height) return null;
+  const sidebarOffset = Math.max(0, Math.min(offset, floor - top - size.height));
+  return { x: sidebar.right - size.width, y: top + sidebarOffset, ...size, sidebarOffset };
+}
+
+/** Dragging and arrow keys use the same snap target. Allow pulling back out to the left. */
+export function moveMiniPlayer(
+  start: MiniPlayerFrame,
+  delta: WorkspaceMiniPlayerPosition,
+  container: WorkspaceMiniPlayerSize,
+  obstacles: MiniPlayerObstacles,
+  aspect: number,
+): MiniPlayerFrame {
+  const position = { x: start.x + delta.x, y: start.y + delta.y };
+  const sidebar = obstacles.sidebar;
+  if (
+    sidebar &&
+    position.x + start.width >= sidebar.right - 6 &&
+    position.y >= sidebar.bottom - 6
+  ) {
+    const docked = belowSidebarFrame(
+      container,
+      obstacles,
+      aspect,
+      start.width,
+      position.y - sidebar.bottom - MINI_PLAYER_EDGE_GAP,
+    );
+    if (docked) return docked;
+  }
+  return resolveMiniPlayerFrame({ position, width: start.width, aspect, container, obstacles });
 }
 
 export function clampMiniPlayerPosition(
@@ -116,9 +159,14 @@ export function clampMiniPlayerPosition(
 ): WorkspaceMiniPlayerPosition {
   const gap = MINI_PLAYER_EDGE_GAP;
   const ceiling = ceilingOf(obstacles);
-  const x = Math.min(Math.max(position.x, gap), Math.max(gap, container.width - size.width - gap));
+  const chatRight = container.width - gap;
+  const sidebar = obstacles.sidebar;
+  const right = sidebar && position.y >= sidebar.bottom + gap ? sidebar.right : chatRight;
+  let x = Math.min(Math.max(position.x, gap), Math.max(gap, right - size.width));
   const floor = floorFor(spanOf(x, size.width), container, obstacles);
   const y = Math.min(Math.max(position.y, ceiling), Math.max(ceiling, floor - size.height - gap));
+  // The composer may have pushed the frame up into the sidebar's vertical span.
+  if (sidebar && y < sidebar.bottom + gap) x = Math.min(x, Math.max(gap, chatRight - size.width));
   return { x, y };
 }
 
@@ -132,13 +180,21 @@ export function resolveMiniPlayerFrame(input: {
   readonly position: WorkspaceMiniPlayerPosition | null;
   /** Content aspect ratio, width over height. */
   readonly aspect: number;
-  readonly chrome?: MiniPlayerChrome;
   readonly container: WorkspaceMiniPlayerSize;
   readonly obstacles?: MiniPlayerObstacles;
 }): MiniPlayerFrame {
   const { position, aspect, container, obstacles = NO_OBSTACLES } = input;
-  const chrome = input.chrome ?? MINI_PLAYER_HANDLE_HEIGHT;
   const gap = MINI_PLAYER_EDGE_GAP;
+  if (position?.sidebarOffset !== undefined) {
+    const docked = belowSidebarFrame(
+      container,
+      obstacles,
+      aspect,
+      input.width,
+      position.sidebarOffset,
+    );
+    if (docked) return docked;
+  }
   const span = position && input.width ? spanOf(position.x, input.width) : null;
   const available = {
     width: container.width - gap * 2,
@@ -150,9 +206,8 @@ export function resolveMiniPlayerFrame(input: {
       gap,
   };
   const size = fitWidth(
-    input.width ?? defaultWidth(aspect, chrome),
+    input.width ?? defaultWidth(aspect),
     aspect,
-    chrome,
     available,
     input.width ?? undefined,
   );
@@ -166,12 +221,10 @@ export function resizeMiniPlayer(input: {
   readonly direction: MiniPlayerResizeDirection;
   readonly delta: WorkspaceMiniPlayerPosition;
   readonly aspect: number;
-  readonly chrome?: MiniPlayerChrome;
   readonly container: WorkspaceMiniPlayerSize;
   readonly obstacles?: MiniPlayerObstacles;
 }): MiniPlayerFrame {
   const { start, direction, delta, aspect, container, obstacles = NO_OBSTACLES } = input;
-  const chrome = input.chrome ?? MINI_PLAYER_HANDLE_HEIGHT;
   const gap = MINI_PLAYER_EDGE_GAP;
   const east = direction.includes("east");
   const west = direction.includes("west");
@@ -180,17 +233,16 @@ export function resizeMiniPlayer(input: {
   const right = start.x + start.width;
   const bottom = start.y + start.height;
   const floor = floorFor(spanOf(start.x, start.width), container, obstacles);
+  const sidebar = obstacles.sidebar;
+  const edge = sidebar && start.y >= sidebar.bottom + gap ? sidebar.right : container.width - gap;
+  const ceiling =
+    sidebar && right > container.width - gap ? sidebar.bottom + gap : ceilingOf(obstacles);
   const max = {
-    width: west ? right - gap : east ? container.width - gap - start.x : container.width - gap * 2,
-    height: north
-      ? bottom - ceilingOf(obstacles)
-      : south
-        ? floor - gap - start.y
-        : floor - ceilingOf(obstacles) - gap,
+    width: west ? right - gap : east ? edge - start.x : edge - gap,
+    height: north ? bottom - ceiling : south ? floor - gap - start.y : floor - ceiling - gap,
   };
   const desiredWidth = start.width + (east ? delta.x : west ? -delta.x : 0);
-  // Compare content heights: the chrome does not scale with the window.
-  const desiredContentHeight = start.height - chrome + (south ? delta.y : north ? -delta.y : 0);
+  const desiredContentHeight = start.height + (south ? delta.y : north ? -delta.y : 0);
   const horizontal = east || west;
   const vertical = north || south;
   // Project onto the aspect-ratio diagonal; switching on the dominant axis
@@ -201,13 +253,12 @@ export function resizeMiniPlayer(input: {
       : horizontal
         ? desiredWidth
         : desiredContentHeight * aspect;
-  const size = fitWidth(
-    desired,
-    aspect,
-    chrome,
-    max,
-    Math.min(start.width, minimumWidth(aspect, chrome)),
-  );
+  const size = fitWidth(desired, aspect, max, Math.min(start.width, minimumWidth(aspect)));
+  if (start.sidebarOffset !== undefined && sidebar) {
+    const offset = north ? bottom - size.height - sidebar.bottom - gap : start.sidebarOffset;
+    const docked = belowSidebarFrame(container, obstacles, aspect, size.width, offset);
+    if (docked) return docked;
+  }
   const position = clampMiniPlayerPosition(
     { x: west ? right - size.width : start.x, y: north ? bottom - size.height : start.y },
     container,

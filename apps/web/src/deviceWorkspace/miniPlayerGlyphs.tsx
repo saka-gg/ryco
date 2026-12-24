@@ -46,3 +46,16 @@ export function CloseGlyph(props: { readonly className?: string }) {
     </svg>
   );
 }
+
+export function SidebarPlacementGlyph(props: {
+  readonly pinned: boolean;
+  readonly className?: string;
+}) {
+  return (
+    <svg {...SVG_PROPS} className={props.className}>
+      <rect x="16" y="2" width="5" height="9" rx="2.5" />
+      <rect x="9" y="15" width="12" height="7" rx="1.5" />
+      {props.pinned ? <path d="M10 4 3 11m0-7v7h7" /> : <path d="m3 4 7 7m-7 0h7V4" />}
+    </svg>
+  );
+}

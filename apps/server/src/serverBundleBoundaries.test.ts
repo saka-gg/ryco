@@ -298,13 +298,15 @@ describe("server boot import boundaries", () => {
         /\/(?:testUtils|testFixtures)\//u.test(file),
       ),
     ).toEqual([]);
-    // Native Computer use loads only when Desktop hands over a native bridge; the turn
-    // lifecycle and the tool guidance the provider reactor reads stay eager.
+    // Only the turn lifecycle stays eager. Load guidance with a Computer turn
+    // and the native tools when Desktop supplies a native bridge.
     expect(reached(/^apps\/server\/src\/computer\//u).toSorted()).toEqual([
       "apps/server/src/computer/computerTurnLifecycle.ts",
       "apps/server/src/computer/computerVisibleUse.ts",
-      "apps/server/src/computer/tools/computerGuidance.ts",
     ]);
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/computer/tools/computerGuidance.ts",
+    );
     // The Hub connector, key custody and relay E2EE build after the router serves.
     expect(
       reached(

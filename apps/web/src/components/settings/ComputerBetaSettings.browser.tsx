@@ -89,12 +89,16 @@ function fixture(options: {
     truncated: false,
     status: "available" as const,
   }));
+  const openPrivacyPane = vi.fn(async () => {});
+  const exportPrivacyProfile = vi.fn(async () => "com.example.Editor");
   const restartApp = vi.fn(async () => {});
   const setup = vi.fn(async () => state);
   const checkPermissions = vi.fn(async () => state);
   window.desktopBridge = {
     restartApp,
     computerBeta: {
+      openPrivacyPane,
+      exportPrivacyProfile,
       getState: async () => state,
       checkPermissions,
       setPreferences,
@@ -126,6 +130,8 @@ function fixture(options: {
     },
   } as unknown as EnvironmentApi);
   return {
+    openPrivacyPane,
+    exportPrivacyProfile,
     turnOn,
     checkPermissions,
     setup,
@@ -184,6 +190,13 @@ it("shows Computer Use on with live permission badges and a per-app list to revo
   expect(f.revokeApp).toHaveBeenCalledWith("safari");
   await expect.element(view.getByRole("button", { name: "Remove Safari" })).not.toBeInTheDocument();
   await expect.element(view.getByRole("button", { name: "Remove Notes" })).toBeVisible();
+  const background = view.getByRole("switch", { name: "Background only" });
+  await expect.element(background).not.toBeChecked();
+  await background.click();
+  expect(f.setPreferences).toHaveBeenLastCalledWith(
+    expect.objectContaining({ defaultEnabled: true, backgroundOnly: true }),
+  );
+  await expect.element(background).toBeChecked();
   // Turning it off leaves Agent Control alone.
   await view.getByRole("switch", { name: "Use Computer Use in every chat" }).click();
   expect(f.setPreferences).toHaveBeenLastCalledWith(
@@ -243,4 +256,34 @@ it("warns when Agent Control was turned off after setup", async () => {
   await expect
     .element(view.getByText("Agent Control is off, so agents can't use the computer."))
     .not.toBeInTheDocument();
+});
+
+it("only exports explicitly selected managed permissions and never changes local grants", async () => {
+  const f = fixture({ defaultEnabled: true });
+  const view = await render(<ComputerBetaSettings />);
+  await view.getByText("Choose permissions to preapprove").click();
+  const save = view.getByRole("button", { name: "Choose app and export…" });
+  await expect.element(save).toBeDisabled();
+  await view.getByRole("switch", { name: "Contacts" }).click();
+  await view.getByRole("switch", { name: "Automation" }).click();
+  await view.getByRole("switch", { name: "Contacts" }).click();
+  expect(f.exportPrivacyProfile).not.toHaveBeenCalled();
+  await save.click();
+  expect(f.exportPrivacyProfile).toHaveBeenCalledWith(["AppleEvents"]);
+  await expect.element(view.getByText(/Exported the profile for com.example.Editor/)).toBeVisible();
+  expect(f.setPreferences).not.toHaveBeenCalled();
+  expect(f.setupPermission).not.toHaveBeenCalled();
+});
+
+it("opens personal Mac privacy panes without requiring a driver version switch", async () => {
+  const f = fixture({ defaultEnabled: true });
+  const view = await render(<ComputerBetaSettings />);
+  await expect.element(view.getByRole("switch", { name: /Cua Driver/i })).not.toBeInTheDocument();
+  await view.getByRole("button", { name: "Automation", exact: true }).click();
+  expect(f.openPrivacyPane).toHaveBeenCalledWith("AppleEvents");
+  expect(f.exportPrivacyProfile).not.toHaveBeenCalled();
+  await view.getByRole("switch", { name: "Background only" }).click();
+  expect(f.setPreferences).toHaveBeenLastCalledWith(
+    expect.objectContaining({ backgroundOnly: true }),
+  );
 });

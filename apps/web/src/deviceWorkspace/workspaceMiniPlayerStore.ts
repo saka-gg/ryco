@@ -11,6 +11,8 @@ import { create } from "zustand";
 export interface WorkspaceMiniPlayerPosition {
   readonly x: number;
   readonly y: number;
+  /** When set, follow the sidebar's bottom and right edges as the chat changes size. */
+  readonly sidebarOffset?: number;
 }
 
 export interface WorkspaceMiniPlayerSize {
@@ -22,6 +24,7 @@ export type WorkspaceMiniPlayerSource = { readonly kind: "device"; readonly udid
 
 export interface WorkspaceMiniPlayerState {
   readonly source: WorkspaceMiniPlayerSource;
+  readonly hidden: boolean;
   /** Null until the user moves it: it then sits in the top-right corner. */
   readonly position: WorkspaceMiniPlayerPosition | null;
   readonly width: number | null;
@@ -35,11 +38,15 @@ interface WorkspaceMiniPlayerStoreState {
   readonly byThreadKey: Readonly<Record<string, WorkspaceMiniPlayerState>>;
   readonly open: (threadKey: string, source: WorkspaceMiniPlayerSource) => void;
   readonly close: (threadKey: string) => void;
+  readonly setHidden: (threadKey: string, sourceKey: string, hidden: boolean) => void;
   /** `sourceKey` guards against a drag that outlives the source it started on. */
   readonly place: (
     threadKey: string,
     sourceKey: string,
-    frame: { readonly position: WorkspaceMiniPlayerPosition; readonly width?: number },
+    frame: {
+      readonly position: WorkspaceMiniPlayerPosition | null;
+      readonly width?: number | null;
+    },
   ) => void;
 }
 
@@ -60,6 +67,7 @@ export const useWorkspaceMiniPlayerStore = create<WorkspaceMiniPlayerStoreState>
           // A new source keeps where the window was and how big.
           [threadKey]: {
             source,
+            hidden: false,
             position: current?.position ?? null,
             width: current?.width ?? null,
           },
@@ -72,14 +80,26 @@ export const useWorkspaceMiniPlayerStore = create<WorkspaceMiniPlayerStoreState>
       const { [threadKey]: _closed, ...byThreadKey } = state.byThreadKey;
       return { byThreadKey };
     }),
+  setHidden: (threadKey, sourceKey, hidden) =>
+    set((state) => {
+      const current = state.byThreadKey[threadKey];
+      if (
+        !current ||
+        workspaceMiniPlayerSourceKey(current.source) !== sourceKey ||
+        current.hidden === hidden
+      )
+        return state;
+      return { byThreadKey: { ...state.byThreadKey, [threadKey]: { ...current, hidden } } };
+    }),
   place: (threadKey, sourceKey, frame) =>
     set((state) => {
       const current = state.byThreadKey[threadKey];
       if (!current || workspaceMiniPlayerSourceKey(current.source) !== sourceKey) return state;
-      const width = frame.width ?? current.width;
+      const width = frame.width === undefined ? current.width : frame.width;
       if (
-        current.position?.x === frame.position.x &&
-        current.position.y === frame.position.y &&
+        current.position?.x === frame.position?.x &&
+        current.position?.y === frame.position?.y &&
+        current.position?.sidebarOffset === frame.position?.sidebarOffset &&
         current.width === width
       ) {
         return state;

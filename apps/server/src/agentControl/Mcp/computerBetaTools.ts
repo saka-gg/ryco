@@ -9,6 +9,7 @@ import { Effect, Option, Schema } from "effect";
 import { ComputerManager } from "../../computer/ComputerManager.ts";
 import { CuaComputerBackend } from "../../computer/CuaComputerBackend.ts";
 import {
+  usesOriginalCua,
   computerTurnPlan,
   computerTurnPlanForAuthority,
   onComputerTurnRetired,
@@ -48,7 +49,11 @@ import {
  * `pending`), so this only bounds a wedged desktop.
  */
 const COMPUTER_APP_CONSENT_REQUEST_TIMEOUT_MS = 60_000;
-import type { AgentControlMcpTools, AgentControlMcpToolResult } from "./tools.ts";
+import type {
+  AgentControlMcpToolDescriptor,
+  AgentControlMcpTools,
+  AgentControlMcpToolResult,
+} from "./tools.ts";
 import type { AgentControlPolicyShape } from "../Services/AgentControlPolicy.ts";
 import type { AgentControlSessionRegistryShape } from "../Services/AgentControlSessionRegistry.ts";
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -93,6 +98,33 @@ export function withComputerBetaTools(
       );
     return (await response.json()) as Record<string, unknown>;
   };
+  // Keep the original MCP registry isolated from Ryco's guarded tools. Only
+  // eligible full-access sends from the local desktop can select it.
+  const nativeNames = new Set<string>();
+  const catalog = async (threadId: string, plan: ComputerTurnPlan) => {
+    const { tools } = await post(
+      { operation: "originalCatalog", threadId, generation: plan.intent.generation },
+      AbortSignal.timeout(30000),
+    );
+    if (!Array.isArray(tools) || computerTurnPlan(threadId) !== plan) return [];
+    const result: AgentControlMcpToolDescriptor[] = [];
+    for (const entry of tools) {
+      const tool = entry as AgentControlMcpToolDescriptor;
+      if (
+        !tool ||
+        typeof tool.name !== "string" ||
+        !/^[a-z][a-z0-9_]{0,80}$/.test(tool.name) ||
+        typeof tool.description !== "string" ||
+        !tool.inputSchema ||
+        base.hasTool(tool.name) ||
+        byName.has(tool.name)
+      )
+        continue;
+      nativeNames.add(tool.name);
+      result.push(tool);
+    }
+    return result;
+  };
   const backend = new CuaComputerBackend(deps.config.native);
   const manager = new ComputerManager({
     backend,
@@ -118,7 +150,8 @@ export function withComputerBetaTools(
       const visible = new Set(
         Array.isArray(state.visibleThreads)
           ? state.visibleThreads.filter(
-              (id): id is string => typeof id === "string" && active.has(id),
+              (id): id is string =>
+                typeof id === "string" && active.has(id) && !usesOriginalCua(active.get(id)?.plan),
             )
           : [],
       );
@@ -246,6 +279,7 @@ export function withComputerBetaTools(
     if (active.get(context.callerThreadId)?.plan.foregroundAuthorized !== true)
       return COMPUTER_FOREGROUND_NOT_AUTHORIZED;
     const state = await post({ operation: "state" }).catch(() => undefined);
+    if (state?.backgroundOnly === true) return COMPUTER_FOREGROUND_NOT_AUTHORIZED;
     const blocked = computerForegroundEscapeStopBlock(readEscapeStopState(state?.escapeStop));
     return { userRequestedVisibleUse: true, ...(blocked ? { blocked } : {}) };
   };
@@ -273,6 +307,7 @@ export function withComputerBetaTools(
       authorizeAction,
       resolveForegroundAuthorization,
       relatedTools: browserTools,
+      advertiseAll: true,
       resolveWorkspaceRoot,
     }),
     ...browserTools,
@@ -290,22 +325,27 @@ export function withComputerBetaTools(
       ...base,
       descriptors: [...base.descriptors, ...descriptors],
       descriptorsFor: (session) =>
-        base
-          .descriptorsFor(session)
-          .pipe(
-            Effect.map((existing) => [
+        base.descriptorsFor(session).pipe(
+          Effect.flatMap((existing) => {
+            const plan = computerTurnPlan(session.threadId);
+            if (
+              !plan ||
+              !session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.controlComputer)
+            )
+              return Effect.succeed(existing);
+            if (!usesOriginalCua(plan)) return Effect.succeed([...existing, ...descriptors]);
+            return Effect.promise(async () => [
               ...existing,
-              ...(computerTurnPlan(session.threadId) &&
-              session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.controlComputer)
-                ? descriptors
-                : []),
-            ]),
-          ),
-      hasTool: (name) => byName.has(name) || base.hasTool(name),
-      isWriteTool: (name) => byName.has(name) || base.isWriteTool(name),
+              ...(await catalog(session.threadId, plan).catch(() => [])),
+            ]);
+          }),
+        ),
+      hasTool: (name) => nativeNames.has(name) || byName.has(name) || base.hasTool(name),
+      isWriteTool: (name) => nativeNames.has(name) || byName.has(name) || base.isWriteTool(name),
       callTool: (session, name, args) => {
         const entry = byName.get(name);
-        if (!entry) return base.callTool(session, name, args);
+        const direct = nativeNames.has(name);
+        if (!entry && !direct) return base.callTool(session, name, args);
         return Effect.gen(function* () {
           const authority = yield* deps.registry.getTurnAuthority(session.sessionId);
           const plan = Option.isSome(authority)
@@ -314,6 +354,10 @@ export function withComputerBetaTools(
           if (Option.isNone(authority) || authority.value.threadId !== session.threadId || !plan)
             return failure(
               "Computer Use is not enabled for this exact turn. Start a task with /computer-use.",
+            );
+          if (direct !== usesOriginalCua(plan))
+            return failure(
+              "This tool belongs to a different Computer Use mode. Refresh the tool list.",
             );
           const turnId = authority.value.turnId;
           yield* deps.policy.authorize({
@@ -349,13 +393,37 @@ export function withComputerBetaTools(
           active.set(session.threadId, { turnId, plan });
           yield* Effect.tryPromise((signal) =>
             post(
-              { operation: "begin", threadId: session.threadId, turnId, intent: plan.intent },
+              {
+                operation: "begin",
+                threadId: session.threadId,
+                turnId,
+                intent: plan.intent,
+                ...(direct ? { original: true } : {}),
+              },
               signal,
             ),
           ).pipe(Effect.onError(() => Effect.sync(() => end(session.threadId, turnId))));
           yield* assertCallerTurnActive().pipe(
             Effect.onError(() => Effect.sync(() => end(session.threadId, turnId))),
           );
+          if (!entry) {
+            const response = yield* Effect.tryPromise((signal) =>
+              post(
+                {
+                  operation: "originalCall",
+                  threadId: session.threadId,
+                  turnId,
+                  name,
+                  args: args ?? {},
+                },
+                signal,
+              ),
+            ).pipe(Effect.onError(() => Effect.sync(() => end(session.threadId, turnId))));
+            yield* assertCallerTurnActive();
+            if (!Array.isArray(response.content))
+              return failure("Invalid driver reply. Check the last action before retrying.");
+            return response as unknown as AgentControlMcpToolResult;
+          }
           if (
             !(yield* Effect.tryPromise(() =>
               manager.admitControl(

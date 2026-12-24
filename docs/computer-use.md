@@ -1,8 +1,10 @@
 # Desktop Computer Use beta
 
-Ryco's macOS Computer Use beta ports Synara 0.9.1's Cua runtime, native input mechanics, isolated browser tools, and view-only chat preview. The source is pinned to Cua 0.40.1 with Ryco's native revision 41: Synara 1.0.4's revision 40 patch (Synara PR #1915), ported by Ryco onto 0.40.1 (see `apps/desktop/patches/cua-driver/README.md`). Attribution and MIT licenses are in `docs/licenses/`.
+Ryco's macOS Computer Use beta ports Synara 0.9.1's Cua runtime, native input mechanics, isolated browser tools, and view-only chat preview. The guarded input driver is pinned to Cua 0.40.1 with Ryco’s native revision 42, which adds per-key focus checks for window-targeted background scrolling. Its base is Synara 1.0.4's revision 40 patch (Synara PR #1915), ported by Ryco onto 0.40.1 (see `apps/desktop/patches/cua-driver/README.md`). Attribution and MIT licenses are in `docs/licenses/`.
 
 [Window capture](window-capture.md) into the composer runs the same native helper with its own pending store. It shares the macOS grants but does not need this beta turned on.
+
+The macOS build also bundles the official Cua Driver 0.85.0. In guarded mode Ryco uses this binary for app and window lists, display size, cursor position and desktop overviews. It runs with a separate private socket, no overlay and a five-tool read-only manifest. Keyboard-focus queries, window element references, browser sessions and all input stay with the guarded driver. If the observer fails its identity check the guarded driver handles reads. A transport failure ends the affected read without replaying it. No standalone CuaDriver.app installation is required.
 
 ## Turn it on
 
@@ -10,9 +12,15 @@ Ryco's macOS Computer Use beta ports Synara 0.9.1's Cua runtime, native input me
 2. Optional: turn on **Input Monitoring** in the same list. It adds the physical **Escape** stop and allows foreground takeover. Without it, agents work only in the background, and **Stop** in chat and **Stop computer use** in the menu bar still end a task.
 3. Each permission shows a live badge and a **Fix** button that opens setup for that one pane. If macOS still lists an older build after an update or rebuild, settings says so: remove it from the list with −, add it again, then use **Quit & Reopen**.
 
+Enable **Background only** to keep Escape available while refusing explicit foreground takeover, including on Full Access turns. Changing this setting stops active tasks. Turning it off restores the usual foreground request and Input Monitoring checks. This setting cannot prevent an app from raising its own windows. Password managers and macOS permission dialogs still require manual interaction.
+
 The permissions belong to **Ryco Computer Use**, a small helper app inside Ryco with the Ryco icon (see below), so System Settings lists it, not Ryco. If you allowed Ryco itself before, Ryco says once that Computer Use now runs as Ryco Computer Use and opens its setup when you choose **Set up**; settings shows the same note until it is allowed. You can then remove Ryco from those lists.
 
 After that, any chat from this Mac can use the computer; you don't need a command. `/computer-use` followed by a task still works, also when **Use in every chat** is off. A chat that cannot use the computer (unsupported provider, external OpenCode, Agent Control off, setup not finished) is sent without it; a `/computer-use` task reports what blocks it instead. Turning Computer Use off leaves Agent Control on for its other uses.
+
+Drag the view-only preview anywhere in the chat above the composer. Resize it from any edge or corner. Hover or focus to expand, shrink or hide it. Use **Show Computer** to bring it back.
+
+Choose **Place below sidebar** or drag the preview to the far right below the sidebar icons. The preview fits between the icons and the composer. If space runs out, it moves into the chat until there’s room again. Choose **Return to chat** or drag it away to move it freely.
 
 Use **Stop** in the preview to end Computer authority for the task. Hiding the preview only stops its capture subscription. With Input Monitoring, physical **Escape** interrupts the current input and requires a fresh observation before another action.
 
@@ -26,7 +34,31 @@ Codex, Claude, Cursor and Copilot use their private session MCP integration. Man
 
 A queued task carries a frozen generation. Stop, changing **Use in every chat**, desktop/backend restart, and revoked turn authority invalidate older work. Turning a preference back on does not revive stopped tasks. Provider sessions rediscover the catalog when Computer availability changes.
 
-## Interaction and preview
+## Original Cua Driver on a personal Mac
+
+Ryco automatically uses the bundled Cua Driver 0.85.0 for Full Access tasks on this Mac, including **Use Computer Use in every chat** if enabled. Confirm the native sheet before the first tool call in each task. No separate installation, version switch, MCP configuration or device management is required. Approval-required turns and **Background only** use the guarded driver for input. Changing **Background only** stops running work.
+
+The original mode uses the bundled binary’s `mcp --direct --legacy-mcp` registry under its standard authorization policy. Ryco discovers the platform’s tools and passes their schemas and arguments through its private MCP connection. Start with `list_windows` and `get_window_state`, then use `click`, `scroll`, `drag`, `type_text` or the other advertised tools. Cua can refuse operations under its own policy. Platform support and the tool inventory vary.
+
+Only one original task can use the desktop at a time. A private driver process owns its references and browser state. Stop, turn retirement and desktop lifecycle changes terminate the task. Escape applies when Input Monitoring is available. Termination cannot retract dispatched input or guarantee release of held keys and buttons. Verify the last action before retrying.
+
+**Access scope.** Full Cua tools include clipboard, recording, browser and app control. Ryco’s per-app and clipboard prompts, protected-target filtering, input interruption protocol and activity history belong to guarded mode. Use guarded mode when you need those protections. The original process starts without the foreground flag. An app may still activate itself.
+
+**Personal Mac permissions** opens individual Privacy & Security panes for Automation, Contacts, Calendars, Reminders and Files and Folders. macOS lists apps after they request access. Decide each system prompt yourself. Ryco does not automatically grant system permissions.
+
+## Managed Mac permissions
+
+For a Mac enrolled in user-approved mobile device management (MDM), open **Settings → Computer Use → Managed Mac permissions → Choose permissions to preapprove**. Start with the narrowest set the app needs. The toggles select grants for one export and start off. **Choose app and export…** opens the macOS picker for the requesting signed app. For Automation, choose the receiving app in the second picker. Ryco checks each signature and includes the bundle identifier and designated code requirement.
+
+Review the resulting `.mobileconfig` with the device administrator. Deployment through the device channel grants these permissions to the selected app across the Mac, even outside Ryco. To change a deployed policy, have the administrator replace or remove it. Unselected services are omitted. Exporting another file does not revoke a deployed grant.
+
+Apple's [Privacy Preferences Policy Control schema](https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml) requires MDM for this payload and disallows manual installation. On a personal Mac use **System Settings → Privacy & Security**. Ryco never presses Allow in a system dialog. The profile does not grant camera, microphone, Screen Recording, Input Monitoring or Full Disk Access.
+
+## Guarded interaction and preview
+
+On an enabled Computer Use turn, the private MCP tool list includes all of Ryco’s guarded desktop and browser actions. Use `computer_click` with `count: 2` for a double click or `button: "right"` for a secondary click. `computer_scroll` takes pixel deltas and an observed target. `computer_drag` takes a start and end target. `computer_press_key` also handles chords. Use `computer_help` with the tool name for exact argument schemas.
+
+The tool list is curated. Driver administration, raw mouse-down/up, unrestricted scripts, direct browser debugging commands and trajectory replay are outside this interface. They cannot participate in Ryco's per-action approval and interruption protocol. Use `computer_run` for bounded steps.
 
 Native actions address an exact process/window and observed element reference. Tools include semantic text editing, selection, clicks, keys, scrolling, drag, window controls, menus, clipboard, bounded batches, and on-demand help. Driver-owned browser tools support navigation, DOM actions, dialogs, uploads and downloads within the thread's workspace. Their isolated profile is separate from Ryco Browser and paired personal profiles. `computer_paste` pastes text, or an image or file from the task's workspace, through a preserved clipboard: the driver keeps every clipboard representation (up to 16 MiB, 32 items, 128 formats) and restores it afterwards unless you copied something newer; a clipboard it cannot preserve is refused before anything changes. If a restore cannot finish, the driver puts the saved clipboard back after two minutes and refuses new pastes until then. Paste asks for the target app's approval, not the separate clipboard consent, because the agent never sees the saved clipboard; like browser uploads, it runs without a prompt under full access.
 
