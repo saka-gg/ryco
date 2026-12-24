@@ -1,13 +1,42 @@
+import { createI18nRuntime, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
+import { localeFormatters } from "@ryco/client-runtime/i18n/format";
+import { settingsUsageMessages } from "@ryco/client-runtime/i18n/messages/settingsUsage";
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatEstimatedUsd, formatModelLabel, formatUsdAxisTick } from "./statisticsFormat";
+import { statisticsFormat } from "../components/settings/statistics/useStatisticsFormat";
+import { formatModelLabel, formatUsdAxisTick } from "./statisticsFormat";
 
-describe("formatEstimatedUsd", () => {
-  it("formats across thresholds", () => {
-    expect(formatEstimatedUsd(0)).toBe("$0.00");
-    expect(formatEstimatedUsd(0.004)).toBe("<$0.01");
-    expect(formatEstimatedUsd(12.5)).toBe("$12.50");
-    expect(formatEstimatedUsd(2500)).toBe("$2,500");
+describe("statisticsFormat.estimatedUsd", () => {
+  it("formats dollar thresholds in the interface locale", async () => {
+    // Separate runtime: the pure unit project shares modules between test files.
+    const runtime = createI18nRuntime({
+      de: () => Promise.resolve({ settingsUsage: { "format.lessThan": "<{value}" } }),
+    });
+    const english = resolveLocaleSelection("en", ["en-US"]);
+    await runtime.select(english);
+    const en = statisticsFormat(
+      runtime.translator(runtime.getSnapshot(), settingsUsageMessages),
+      localeFormatters(english),
+    );
+    expect([0, 0.004, 12.5, 2500].map(en.estimatedUsd)).toEqual([
+      "$0.00",
+      "<$0.01",
+      "$12.50",
+      "$2,500",
+    ]);
+
+    const german = resolveLocaleSelection("de", ["de-DE"]);
+    await runtime.select(german);
+    const de = statisticsFormat(
+      runtime.translator(runtime.getSnapshot(), settingsUsageMessages),
+      localeFormatters(german),
+    );
+    expect([0, 0.004, 12.5, 2500].map(de.estimatedUsd)).toEqual([
+      "0,00\u00a0$",
+      "<0,01\u00a0$",
+      "12,50\u00a0$",
+      "2.500\u00a0$",
+    ]);
   });
 });
 

@@ -117,7 +117,3 @@ export function useHostResources(
   );
   return useAtomValue(hostResourcesQuery.atomFor(environmentId));
 }
-
-export function resetHostResourcesForTests(): void {
-  hostResourcesRegistry.resetForTests();
-}

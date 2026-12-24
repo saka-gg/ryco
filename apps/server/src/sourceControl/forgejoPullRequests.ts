@@ -11,7 +11,7 @@ import {
   type SourceControlCheckRollupItem,
   type SourceControlLabel,
 } from "@ryco/contracts";
-import { decodeJsonResult, formatSchemaError } from "@ryco/shared/schemaJson";
+import { decodeJsonResult } from "@ryco/shared/schemaJson";
 
 import {
   ForgejoCommentListSchema,
@@ -205,8 +205,6 @@ const ForgejoChangedFileSchema = Schema.Struct({
 export const ForgejoPullRequestListSchema = Schema.Array(ForgejoPullRequestSchema);
 export const ForgejoCommitListSchema = Schema.Array(ForgejoCommitSchema);
 export const ForgejoChangedFileListSchema = Schema.Array(ForgejoChangedFileSchema);
-
-export const formatForgejoPullRequestDecodeError = formatSchemaError;
 
 function normalizeState(input: {
   readonly state?: string | null | undefined;
