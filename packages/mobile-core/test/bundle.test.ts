@@ -17,11 +17,13 @@ import { DIRECT_ONLY } from "./support/fakeHost.ts";
 it("starts in an engine without web globals", { timeout: 60_000 }, () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ryco-core-"));
   const file = path.join(directory, "core.js");
+  const licenses = path.join(directory, "licenses.json");
   try {
-    execFileSync("node", ["scripts/build.ts", "--out", file], {
+    execFileSync("node", ["scripts/build.ts", "--out", file, "--licenses", licenses], {
       cwd: path.resolve(import.meta.dirname, ".."),
       stdio: "pipe",
     });
+    expect(fs.readFileSync(licenses, "utf8")).toContain('"name":"zustand"');
     const sent: Array<{ kind: string; body: unknown }> = [];
     const uncaught: string[] = [];
     const context = vm.createContext({
