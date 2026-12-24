@@ -246,6 +246,7 @@ export function withComputerBetaTools(
     if (active.get(context.callerThreadId)?.plan.foregroundAuthorized !== true)
       return COMPUTER_FOREGROUND_NOT_AUTHORIZED;
     const state = await post({ operation: "state" }).catch(() => undefined);
+    if (state?.backgroundOnly === true) return COMPUTER_FOREGROUND_NOT_AUTHORIZED;
     const blocked = computerForegroundEscapeStopBlock(readEscapeStopState(state?.escapeStop));
     return { userRequestedVisibleUse: true, ...(blocked ? { blocked } : {}) };
   };

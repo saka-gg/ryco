@@ -51,6 +51,9 @@ describe("native computer beta build", () => {
       args[0].endsWith("provision-cua-driver.mjs"),
     );
     expect(provision[1].slice(1)).toEqual(["--arch", "arm64", "--artifact-dir", cache]);
+    expect(
+      spawnSync.mock.calls.some(([, args]) => args[0].endsWith("provision-cua-observer.mjs")),
+    ).toBe(true);
     expect(statSync(cache).mtimeMs).toBeGreaterThan(longAgo.getTime());
   });
 });

@@ -184,6 +184,13 @@ it("shows Computer Use on with live permission badges and a per-app list to revo
   expect(f.revokeApp).toHaveBeenCalledWith("safari");
   await expect.element(view.getByRole("button", { name: "Remove Safari" })).not.toBeInTheDocument();
   await expect.element(view.getByRole("button", { name: "Remove Notes" })).toBeVisible();
+  const background = view.getByRole("switch", { name: "Background only" });
+  await expect.element(background).not.toBeChecked();
+  await background.click();
+  expect(f.setPreferences).toHaveBeenLastCalledWith(
+    expect.objectContaining({ defaultEnabled: true, backgroundOnly: true }),
+  );
+  await expect.element(background).toBeChecked();
   // Turning it off leaves Agent Control alone.
   await view.getByRole("switch", { name: "Use Computer Use in every chat" }).click();
   expect(f.setPreferences).toHaveBeenLastCalledWith(

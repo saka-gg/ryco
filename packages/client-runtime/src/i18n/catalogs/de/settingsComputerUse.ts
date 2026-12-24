@@ -125,6 +125,9 @@ export default {
   "beta.apps.removeLabel": "{app} entfernen",
   "beta.apps.remove": "Entfernen",
   "beta.apps.empty": "Noch keine.",
+  "beta.backgroundOnly": "Nur im Hintergrund",
+  "beta.backgroundOnlyDescription":
+    "Vordergrundsteuerung auch bei aktiver Eingabeüberwachung blockieren. Bei ausgeschalteter Option ist weiterhin eine ausdrückliche Anfrage nötig. Passwortmanager und macOS-Sicherheitsabfragen bleiben unter deiner Kontrolle. Eine Änderung stoppt laufende Aufgaben.",
   "beta.preview.auto": "Vorschau automatisch anzeigen",
   "beta.preview.autoDescription":
     "Öffnet eine reine Ansichtsvorschau, während ein Agent arbeitet. Sie wird nie dem Modellkontext hinzugefügt.",

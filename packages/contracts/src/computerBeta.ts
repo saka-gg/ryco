@@ -58,6 +58,7 @@ export interface ComputerBetaPreferences {
   /** Computer Use is available in every chat from this Mac without `/computer-use`. */
   defaultEnabled: boolean;
   autoPreview: boolean;
+  backgroundOnly?: boolean;
   previewSize: "compact" | "large";
   cursorColor: string | null;
 }

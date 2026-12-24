@@ -3,13 +3,18 @@
 Ryco builds the Cua driver (`cua-driver`, upstream 0.40.1) from source with two Ryco-owned patches on
 top. They started as Synara's native patches (Synara 1.0.4, PR #1915, native revision 40; MIT, Copyright
 T3 Tools Inc. and Emanuele Di Pietro, see `docs/licenses/synara-computer-use.txt`) and were ported by Ryco
-onto 0.40.1 for native revision 41. The upstream driver's license is in `docs/licenses/cua-driver.txt`;
+onto 0.40.1 for native revision 41. Revision 42 adapts [upstream #10106](https://github.com/trycua/cua/pull/10106) for repeated background scroll keys. It retains the AX element and mutation lease until the worker restores the key window and checks focus on every key-down. The upstream driver's license is in `docs/licenses/cua-driver.txt`;
 both MIT notices stay with any copy of these patches. The port's design note is
 `docs/superpowers/specs/2026-11-07-cua-driver-0.40-upgrade.md`.
 
 - `0001-ryco-native.patch`: the native extensions Ryco's Computer Use relies on. Applied on every
   platform.
 - `0002-ryco-linux-browser.patch`: the Linux browser input controls. Applied after 0001, on Linux only.
+
+The separate read-only observer is the original 0.85.0 arm64 executable. Its archive pin lives in
+`apps/desktop/src/cuaObserverRelease.json`. The macOS build downloads it independently of the patched
+cache. For offline builds set `RYCO_CUA_OBSERVER_ARCHIVE` to the matching darwin-arm64-binary tarball.
+The same SHA-256 check applies to both paths.
 
 ## What 0001 adds to upstream 0.40.1
 

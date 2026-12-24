@@ -1,14 +1,18 @@
 # Desktop Computer Use beta
 
-Ryco's macOS Computer Use beta ports Synara 0.9.1's Cua runtime, native input mechanics, isolated browser tools, and view-only chat preview. The source is pinned to Cua 0.40.1 with Ryco's native revision 41: Synara 1.0.4's revision 40 patch (Synara PR #1915), ported by Ryco onto 0.40.1 (see `apps/desktop/patches/cua-driver/README.md`). Attribution and MIT licenses are in `docs/licenses/`.
+Ryco's macOS Computer Use beta ports Synara 0.9.1's Cua runtime, native input mechanics, isolated browser tools, and view-only chat preview. The input driver is pinned to Cua 0.40.1 with Ryco’s native revision 42, which adds per-key focus checks for window-targeted background scrolling. Its base is Synara 1.0.4's revision 40 patch (Synara PR #1915), ported by Ryco onto 0.40.1 (see `apps/desktop/patches/cua-driver/README.md`). Attribution and MIT licenses are in `docs/licenses/`.
 
 [Window capture](window-capture.md) into the composer runs the same native helper with its own pending store. It shares the macOS grants but does not need this beta turned on.
+
+The macOS build also bundles the official Cua Driver 0.85.0 for app and window lists, display size and desktop overviews. It runs with a separate private socket, no overlay and a four-tool read-only manifest. Keyboard-focus queries, window element references, browser sessions and all input stay with the guarded driver. If the observer fails its identity check the guarded driver handles reads. A transport failure ends the affected read without replaying it. No standalone CuaDriver.app installation is required.
 
 ## Turn it on
 
 1. In **Settings → Computer Use**, choose **Turn on Computer Use**. It turns on Agent Control for this Mac if it is off (Computer Use's tools come through it), makes Computer Use available in every chat, and walks you through the two macOS permissions it needs: Accessibility, then Screen Recording. Grant them yourself in System Settings; Ryco notices each grant and moves on. Setup never sends a prompt.
 2. Optional: turn on **Input Monitoring** in the same list. It adds the physical **Escape** stop and allows foreground takeover. Without it, agents work only in the background, and **Stop** in chat and **Stop computer use** in the menu bar still end a task.
 3. Each permission shows a live badge and a **Fix** button that opens setup for that one pane. If macOS still lists an older build after an update or rebuild, settings says so: remove it from the list with −, add it again, then use **Quit & Reopen**.
+
+Enable **Background only** to keep Escape available while refusing explicit foreground takeover, including on Full Access turns. Changing this setting stops active tasks. Turning it off restores the usual foreground request and Input Monitoring checks. This setting cannot prevent an app from raising its own windows. Password managers and macOS permission dialogs still require manual interaction.
 
 The permissions belong to **Ryco Computer Use**, a small helper app inside Ryco with the Ryco icon (see below), so System Settings lists it, not Ryco. If you allowed Ryco itself before, Ryco says once that Computer Use now runs as Ryco Computer Use and opens its setup when you choose **Set up**; settings shows the same note until it is allowed. You can then remove Ryco from those lists.
 

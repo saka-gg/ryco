@@ -324,6 +324,18 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
         )}
       </SettingsRow>
       <SettingsRow
+        title={t("beta.backgroundOnly")}
+        description={t("beta.backgroundOnlyDescription")}
+        control={
+          <Switch
+            aria-label={t("beta.backgroundOnly")}
+            disabled={!state || busy}
+            checked={state?.preferences.backgroundOnly ?? false}
+            onCheckedChange={(value) => change({ backgroundOnly: !!value })}
+          />
+        }
+      />
+      <SettingsRow
         title={t("beta.preview.auto")}
         description={t("beta.preview.autoDescription")}
         control={

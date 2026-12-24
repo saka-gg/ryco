@@ -55,6 +55,7 @@ const SETUP_FILE = "computer-setup.json";
 const preferencesSchema = Schema.Struct({
   defaultEnabled: Schema.Boolean,
   autoPreview: Schema.Boolean,
+  backgroundOnly: Schema.optionalKey(Schema.Boolean),
   previewSize: Schema.Literals(["compact", "large"]),
   cursorColor: Schema.NullOr(Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/i))),
 });
@@ -252,6 +253,8 @@ export class DesktopComputerBeta {
     });
     this.hostOptions = {
       binaryPath: join(options.resourcesDir, "cua-driver", "cua-driver"),
+      observerPath: join(options.resourcesDir, "cua-driver", "cua-observer"),
+      backgroundOnly: () => this.preferences.backgroundOnly === true,
       // Advisory for the driver's permission report: the bundle that holds the grants.
       bundleId: target.bundleId,
       ...(grants.spawn ? { spawn: grants.spawn } : {}),
@@ -582,7 +585,11 @@ export class DesktopComputerBeta {
   update(raw: unknown): ComputerBetaState {
     const next = Schema.decodeUnknownSync(preferencesSchema)(raw);
     writeAtomically(this.settingsPath, JSON.stringify(next));
-    if (this.preferences.defaultEnabled !== next.defaultEnabled) this.stop();
+    if (
+      this.preferences.defaultEnabled !== next.defaultEnabled ||
+      !!this.preferences.backgroundOnly !== !!next.backgroundOnly
+    )
+      this.stop();
     this.preferences = next;
     this.publishState();
     return this.state();
@@ -673,6 +680,7 @@ export class DesktopComputerBeta {
       return {
         ...this.state(),
         visibleThreads: [...this.visible],
+        backgroundOnly: this.preferences.backgroundOnly === true,
         // The backend decides foreground use from this: it needs the Escape stop.
         escapeStop: { granted: this.escapeStop(), listener: this.monitor.state },
       };

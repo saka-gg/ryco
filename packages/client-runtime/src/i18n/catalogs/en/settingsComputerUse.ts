@@ -119,6 +119,9 @@ export const settingsComputerUseMessages = defineMessages("settingsComputerUse",
   "beta.apps.removeLabel": "Remove {app}",
   "beta.apps.remove": "Remove",
   "beta.apps.empty": "None yet.",
+  "beta.backgroundOnly": "Background only",
+  "beta.backgroundOnlyDescription":
+    "Block foreground takeover even when Input Monitoring is on. Turning this off still requires an explicit request. Password managers and macOS security prompts always stay under your control. Changing this stops active tasks.",
   "beta.preview.auto": "Show preview automatically",
   "beta.preview.autoDescription":
     "Open a view-only preview while an agent works. It is never added to model context.",
