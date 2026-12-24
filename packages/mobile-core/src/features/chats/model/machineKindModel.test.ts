@@ -1,7 +1,7 @@
 import type { ServerConfig } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { MACHINE_KIND_SYMBOL, resolveMachineKind } from "./machineKindModel";
+import { MACHINE_KIND_SYMBOL, resolveMachineKind } from "./machineKindModel.ts";
 
 const descriptor = (os: "darwin" | "linux" | "windows", machine?: "server" | null) => ({
   label: "node",

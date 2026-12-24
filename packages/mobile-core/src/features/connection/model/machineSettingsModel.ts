@@ -1,16 +1,8 @@
-// The Settings tab's per-machine pages: which machines they list and what each page's row
-// says. Pure, so the test can hold the summaries.
+// What the rows to a machine's settings pages say. Pure.
 
 import type { Translator } from "@ryco/client-runtime/i18n";
 import type { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
-import type { EnvironmentId, NodeSessionRole, ServerConfig } from "@ryco/contracts";
-
-export interface MachineListEntry {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly connectionState: "connected" | "reconnecting" | "offline" | "read-only";
-  readonly role?: NodeSessionRole;
-}
+import type { ServerConfig } from "@ryco/contracts";
 
 /** The Machine page's row values: providers turned on, and whether Agent Control is. */
 export function machineSettingsSummary(

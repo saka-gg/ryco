@@ -1,4 +1,4 @@
-import { directTransportLabel } from "./nodesModel";
+import { directTransportLabel } from "./nodesModel.ts";
 
 export type DirectConnectionMode = "url" | "lan" | "tailscale";
 

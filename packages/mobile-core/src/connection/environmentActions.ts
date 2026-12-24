@@ -32,6 +32,21 @@ export interface AddSavedEnvironmentInput {
   readonly pairingCode?: string;
 }
 
+/** The machine that answered at a pairing's address, before it is given the pairing token. */
+export interface FoundMachine {
+  readonly environmentId: EnvironmentId;
+  readonly httpBaseUrl: string;
+  /** This machine as it is saved now, if it is: pairing replaces its address and credential. */
+  readonly prior: SavedEnvironmentRecord | null;
+}
+
+export interface PairingGuards {
+  /** Throws to stop: nothing was sent to the machine yet and nothing is saved. */
+  readonly approve?: (found: FoundMachine) => void;
+  /** The machine and its credential are saved. A connect that fails after this undoes nothing. */
+  readonly onSaved?: (record: SavedEnvironmentRecord) => void;
+}
+
 /** One app's connection plane: its saved machines, the bearer API and the driver. */
 export interface PhoneConnectionRegistry {
   readonly catalog: ReturnType<typeof createSavedEnvironmentCatalog>;
@@ -77,6 +92,7 @@ export function createEnvironmentActions(deps: EnvironmentActionsDeps) {
 
   async function addSavedEnvironment(
     input: AddSavedEnvironmentInput,
+    guards: PairingGuards = {},
   ): Promise<SavedEnvironmentRecord> {
     const target = deps.resolvePairingTarget({
       ...(input.pairingUrl !== undefined ? { pairingUrl: input.pairingUrl } : {}),
@@ -92,6 +108,7 @@ export function createEnvironmentActions(deps: EnvironmentActionsDeps) {
 
     // The record this pairing replaces, if any: its label and creation time carry over.
     const prior = registry.catalog.get(environmentId);
+    guards.approve?.({ environmentId, httpBaseUrl: target.httpBaseUrl, prior });
 
     const bearerSession = await registry.remoteApi.bootstrapRemoteBearerSession({
       httpBaseUrl: target.httpBaseUrl,
@@ -137,6 +154,7 @@ export function createEnvironmentActions(deps: EnvironmentActionsDeps) {
     // record the replaced credential's answer over the forget above. Neither can
     // now, so forget once more before the connect reads the hint.
     registry.driver.forgetSessionHint(environmentId);
+    guards.onSaved?.(record);
     await connect(record);
     return record;
   }

@@ -96,6 +96,23 @@ describe("Hub-linked direct access in the saved catalog", () => {
 
   // A linked record is a route of its Hub machine: listing or connecting
   // environments must never see it, or the machine shows twice.
+  it("reads the registry again for who needs its records, after a failed start", async () => {
+    let fails = true;
+    let reads = 0;
+    const catalog = catalogWith(async () => {
+      reads += 1;
+      if (fails) throw new Error("locked");
+      return [RECORD];
+    });
+    await catalog.waitForHydration();
+    await expect(catalog.requireStoredRecords()).rejects.toThrow("locked");
+    fails = false;
+    await catalog.requireStoredRecords();
+    await catalog.requireStoredRecords();
+    expect(catalog.list()).toEqual([RECORD]);
+    expect(reads).toBe(3);
+  });
+
   it("keeps linked records out of the environments and stores both lists together", async () => {
     const { catalog, writes } = catalogKeeping([RECORD, LINKED]);
     await catalog.waitForHydration();

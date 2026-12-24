@@ -21,7 +21,9 @@ struct TopicReader<Topic: BridgeTopic, Content: View>: View {
   }
 
   var body: some View {
-    Group {
+    // A container of its own: a `Group` in a list gives `onChange` to each branch, and every new
+    // branch would subscribe again, forever. `TopicReaderTests` counts.
+    ZStack {
       if let store, store.topic == topic {
         switch store.status {
         case .loading: ProgressView().tint(.ryco.spinner)

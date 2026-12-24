@@ -4,7 +4,7 @@ import {
   canSubmitDirectConnection,
   DIRECT_CONNECTION_METHODS,
   directRepairPrefill,
-} from "./directConnectionMethodsModel";
+} from "./directConnectionMethodsModel.ts";
 
 describe("direct connection methods", () => {
   it("presents pairing URL, LAN, and Tailscale as direct methods", () => {

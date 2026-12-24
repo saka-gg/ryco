@@ -110,6 +110,8 @@ export function startFakeHost(
 ) {
   const storage = stored.storage ?? new Map<string, string>();
   const secrets = stored.secrets ?? new Map<string, string>();
+  /** Reading one of these fails, until it is taken out again. */
+  const unreadable = new Set<string>();
   const client = createBridgeClient();
 
   const service = (name: string, payload: { readonly key: string; readonly value?: string }) => {
@@ -135,16 +137,16 @@ export function startFakeHost(
       send: client.send,
       callService: (id, name, payload) =>
         queueMicrotask(() =>
-          client.post({
-            type: "service-result",
-            id,
-            result: service(name, JSON.parse(payload)),
-          }),
+          client.post(
+            name.endsWith(".get") && unreadable.has(JSON.parse(payload).key)
+              ? { type: "service-error", id, message: "It could not be read." }
+              : { type: "service-result", id, result: service(name, JSON.parse(payload)) },
+          ),
         ),
     },
     contracts: {},
     validateOutput: true,
   });
   client.connect(core.receive);
-  return { ...client, storage, secrets, dispose: core.dispose };
+  return { ...client, storage, secrets, unreadable, dispose: core.dispose };
 }

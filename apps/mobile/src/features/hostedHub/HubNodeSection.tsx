@@ -43,7 +43,7 @@ import { acquireBeforeNodeSecurity } from "../e2ee/acquireBeforeNodeSecurity";
 import { exactNodeRouteParams } from "../e2ee/exactNodeRouteModel";
 import { useAuthoritativeNodeTrust } from "../home/useAuthoritativeNodeTrust";
 import { MachineListRow } from "../nodes/MachineListRow";
-import type { HubMachineFacts } from "../nodes/machinesSheetModel";
+import type { HubMachineFacts } from "@ryco/mobile-core/features/connection/model/machinesSheetModel";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { useHostFreezeNowMs } from "../../state/useHostFreezeNowMs";
 import { hostedMachineTone, hostedStatusTone } from "./hostedAuthModel";

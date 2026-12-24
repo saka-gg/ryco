@@ -12,14 +12,17 @@ import {
   type SavedEnvironmentFailureKind,
 } from "@ryco/client-runtime/connection/connectFailure";
 
-import type { AppSymbolName } from "../../components/AppSymbol";
-import type { MachineTone } from "../home/machinePickerModel";
+import type { ConnectionRow } from "./connectionRows.ts";
 import {
   directConnectActionLabel,
   directNodeActions,
   directRoleLabel,
+  directTransportLabel,
   type DirectNodeAction,
-} from "./nodesModel";
+} from "./nodesModel.ts";
+
+/** How a machine is connected, as the avatar's ring and dot show it. */
+export type MachineTone = "connected" | "connecting" | "offline";
 
 export type DirectConnectionState = "connecting" | "connected" | "disconnected" | "error";
 
@@ -57,6 +60,45 @@ export interface DirectMachineFacts {
   readonly freezeNotice: string | null;
 }
 
+function endpointLabel(httpBaseUrl: string): string {
+  try {
+    return new URL(httpBaseUrl).host;
+  } catch {
+    return "Saved endpoint";
+  }
+}
+
+function transportWord(httpBaseUrl: string): DirectMachineFacts["transport"] {
+  const label = directTransportLabel(httpBaseUrl);
+  return label === "Direct" ? "Direct" : label === "LAN · Direct" ? "LAN" : "Tailscale";
+}
+
+/** What the Machines sheet knows about a machine paired directly. */
+export function directMachineFacts(input: {
+  readonly row: Omit<ConnectionRow, "displayState">;
+  readonly selected: boolean;
+  readonly freezeNotice: string | null;
+}): DirectMachineFacts {
+  const { row } = input;
+  return {
+    plane: "direct",
+    label: row.record.label,
+    host: endpointLabel(row.record.httpBaseUrl),
+    transport: transportWord(row.record.httpBaseUrl),
+    role: row.runtime.role,
+    connectionState: directMachineConnectionState(
+      row.runtime.connectionState,
+      row.runtime.lastErrorKind,
+    ),
+    statusLabel: row.statusLabel,
+    statusDetail: row.statusDetail,
+    needsRepair: row.runtime.authState === "requires-auth",
+    switchedOff: row.switchedOff,
+    selected: input.selected,
+    freezeNotice: input.freezeNotice,
+  };
+}
+
 /** What the sheet knows about a Hub node (`deriveHubNodeSectionModel`). */
 export interface HubMachineFacts {
   readonly plane: "hub";
@@ -91,25 +133,42 @@ export interface HubMachineFacts {
 
 export type MachineFacts = DirectMachineFacts | HubMachineFacts;
 
-export type MachineActionId =
-  | "use"
-  | "connect"
-  | "retry"
-  | "re-pair"
-  | "switch-on"
-  | "switch-off"
-  | "verify"
-  | "in-use"
-  | "disconnect"
-  | "add-direct"
-  | "remove-direct"
-  | "rename"
-  | "access";
+export const MACHINE_ACTION_IDS = [
+  "use",
+  "connect",
+  "retry",
+  "re-pair",
+  "switch-on",
+  "switch-off",
+  "verify",
+  "in-use",
+  "disconnect",
+  "add-direct",
+  "remove-direct",
+  "rename",
+  "access",
+] as const;
+export type MachineActionId = (typeof MACHINE_ACTION_IDS)[number];
+
+/** The SF Symbols of the actions' buttons. */
+export type MachineActionSymbol =
+  | "arrow.clockwise"
+  | "bolt.horizontal.circle"
+  | "bolt.slash"
+  | "checkmark"
+  | "checkmark.circle"
+  | "checkmark.shield"
+  | "key"
+  | "link"
+  | "pencil"
+  | "power"
+  | "qrcode.viewfinder"
+  | "wifi.slash";
 
 export interface MachineAction {
   readonly id: MachineActionId;
   readonly label: string;
-  readonly symbol: AppSymbolName;
+  readonly symbol: MachineActionSymbol;
   /** Unavailable actions keep their place, dimmed, so the row never reflows. */
   readonly enabled: boolean;
   readonly accessibilityLabel: string;
@@ -278,7 +337,7 @@ function accessibilityLabel(label: string, detail: string, facts: MachineFacts):
 function action(
   id: MachineActionId,
   label: string,
-  symbol: AppSymbolName,
+  symbol: MachineActionSymbol,
   machine: string,
   enabled = true,
   spoken?: string,
@@ -293,7 +352,7 @@ function action(
   };
 }
 
-const IN_USE_SYMBOL: AppSymbolName = "checkmark";
+const IN_USE_SYMBOL: MachineActionSymbol = "checkmark";
 
 function directActions(
   facts: DirectMachineFacts,

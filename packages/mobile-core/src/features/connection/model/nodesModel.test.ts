@@ -9,7 +9,7 @@ import {
   directNodeActions,
   directRoleLabel,
   directTransportLabel,
-} from "./nodesModel";
+} from "./nodesModel.ts";
 
 describe("Nodes model", () => {
   it("keeps Hub and direct rows in separate ordered sections", () => {
