@@ -2,6 +2,7 @@ import { EnvironmentId } from "@ryco/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { accessContract } from "../src/features/access/contract.ts";
+import type { hubContract } from "../src/features/hub/contract.ts";
 import type { threadContract } from "../src/features/thread/contract.ts";
 import { createPhoneHub, launchPhone } from "./support/hubWorld.ts";
 
@@ -217,7 +218,7 @@ describe("the Hub plane in the phone core", () => {
   it("clears the account's state on sign-out", async () => {
     const { hub, machine, signedIn } = await world();
     const phone = await signedIn();
-    await phone.hosted.hostedHubController.signOut();
+    await phone.run("hub.signOut", {});
 
     expect(phone.account()).toBe("signed-out");
     await vi.waitFor(() => {
@@ -259,5 +260,317 @@ describe("the Hub plane in the phone core", () => {
     await vi.waitFor(() => expect([...secrets.keys()]).toEqual([]), WAIT);
     await vi.waitFor(() => expect(phone.account()).toBe("signed-out"), WAIT);
     expect(phone.chatsOf(machine)).toEqual([]);
+  });
+});
+
+type HubTopics = (typeof hubContract)["topics"];
+
+describe("the Hub on the bridge", () => {
+  /** Opens the topics the sign-in screen and the Machines list show. */
+  const screens = (phone: Awaited<ReturnType<typeof launchPhone>>) => {
+    const session = phone.subscribe("hub.session", {});
+    const machines = phone.subscribe("hub.machines", {});
+    return {
+      session: () => phone.value<HubTopics["session"]>(session).state,
+      machines: () => phone.value<HubTopics["machines"]>(machines),
+    };
+  };
+
+  it("leads from the sign-in screen to the machines", async () => {
+    const { hub, machine, launch } = await world(2);
+    const phone = await launch();
+    const shown = screens(phone);
+    await vi.waitFor(() => expect(shown.session().phase).toBe("signed-out"), WAIT);
+    expect(shown.session()).toMatchObject({
+      signInMethods: [{ id: "browser", label: "Continue in browser" }],
+      account: null,
+      signOut: null,
+      canCancel: false,
+    });
+    expect(shown.machines().state.phase).toBe("signed-out");
+
+    expect(await phone.signIn()).toMatchObject({
+      value: { displayName: expect.stringMatching(/./u) },
+    });
+    await vi.waitFor(() => {
+      expect(shown.session()).toMatchObject({ phase: "signed-in", failure: null });
+      expect(shown.session().signOut).toMatchObject({ confirmLabel: "Sign out" });
+      expect(shown.machines()).toMatchObject({
+        state: { phase: "ready", empty: null },
+        lists: {
+          rows: [
+            {
+              id: hub.nodeIds[0],
+              environmentId: machine,
+              online: true,
+              trust: "account-trusted",
+              blocker: null,
+            },
+            { id: hub.nodeIds[1], environmentId: hub.environmentIds[1], online: true },
+          ],
+        },
+      });
+    }, WAIT);
+  });
+
+  it("selects a machine, whose page then says it is in use, and leaves it", async () => {
+    const { hub, signedIn } = await world(2);
+    const phone = await signedIn();
+    const shown = screens(phone);
+    const second = { nodeId: hub.nodeIds[1]!, environmentId: hub.environmentIds[1]! };
+    const page = phone.subscribe("hub.machine", second);
+    const action = () => phone.value<HubTopics["machine"]>(page).state.page?.actions[0];
+    await vi.waitFor(() => expect(action()).toMatchObject({ id: "use", enabled: true }), WAIT);
+
+    expect(await phone.run("hub.runMachineAction", { ...second, action: "use" })).toMatchObject({
+      value: {},
+    });
+    await vi.waitFor(() => {
+      expect(action()).toMatchObject({ id: "in-use", enabled: false });
+      expect(phone.session(second.environmentId)?.sessionStatus).toBe("ready");
+      expect(shown.machines().state).toMatchObject({
+        canLeave: true,
+        status: { label: "Acct trusted", tone: "info", text: "Encrypted · Account trusted" },
+      });
+    }, WAIT);
+    // The page moved on; what it offered a moment ago is refused.
+    expect(await phone.run("hub.runMachineAction", { ...second, action: "use" })).toMatchObject({
+      error: { code: "not-allowed" },
+    });
+    await phone.run("hub.leaveMachine", {});
+    await vi.waitFor(() => expect(shown.machines().state.canLeave).toBe(false), WAIT);
+  });
+
+  it("knows no machine by one of its ids alone", async () => {
+    const { hub, signedIn } = await world(2);
+    const phone = await signedIn();
+    const mixed = { nodeId: hub.nodeIds[0]!, environmentId: hub.environmentIds[1]! };
+    const page = phone.subscribe("hub.machine", mixed);
+    await vi.waitFor(() => {
+      expect(phone.value<HubTopics["machine"]>(page).state).toMatchObject({
+        loading: false,
+        page: null,
+      });
+    }, WAIT);
+    expect(await phone.run("hub.runMachineAction", { ...mixed, action: "use" })).toMatchObject({
+      error: { code: "not-allowed" },
+    });
+  });
+
+  it("says why a sign-in did not happen", async () => {
+    const { hub, launch } = await world();
+    const closed = await launch({ signInPage: () => null });
+    expect(await closed.signIn()).toMatchObject({ error: { code: "closed" } });
+    closed.dispose();
+
+    const waiting = await launch({ signInPage: () => new Promise(() => {}) });
+    const shown = screens(waiting);
+    const attempt = waiting.signIn();
+    await vi.waitFor(() => {
+      expect(shown.session()).toMatchObject({ phase: "signing-in", canCancel: true });
+    }, WAIT);
+    expect(await waiting.signIn()).toMatchObject({ error: { code: "busy" } });
+    await waiting.run("hub.cancelSignIn", {});
+    expect(await attempt).toMatchObject({ error: { code: "closed" } });
+    await vi.waitFor(() => {
+      expect(shown.session()).toMatchObject({ phase: "signed-out", failure: null });
+    }, WAIT);
+    waiting.dispose();
+
+    hub.setReachable(false);
+    const offline = await launch();
+    const offlineShown = screens(offline);
+    expect(await offline.signIn()).toMatchObject({ error: { code: "failed" } });
+    await vi.waitFor(() => {
+      expect(offlineShown.session()).toMatchObject({
+        phase: "signed-out",
+        failure: { message: expect.stringMatching(/could not be verified/u), reason: null },
+      });
+    }, WAIT);
+  });
+
+  it("offers no sign-in without a Hub or without a hardware key", async () => {
+    const { createFakeDeviceKey } = await import("./support/fakeHost.ts");
+    const { launch } = await world();
+    const phone = await launch({ deviceKey: createFakeDeviceKey(false) });
+    const shown = screens(phone);
+    await vi.waitFor(() => {
+      expect(shown.session()).toMatchObject({
+        phase: "unavailable",
+        unavailableReason: "device-security",
+        signInMethods: [],
+        canRetry: true,
+      });
+    }, WAIT);
+    expect(await phone.signIn()).toMatchObject({ error: { code: "unavailable" } });
+    phone.dispose();
+
+    vi.resetModules();
+    const direct = await import("./support/fakeHost.ts");
+    const host = direct.startFakeHost();
+    cleanups.push(host.dispose);
+    const session = host.subscribe("hub.session", {});
+    await vi.waitFor(() => {
+      expect(host.value<HubTopics["session"]>(session).state).toMatchObject({
+        phase: "unavailable",
+        unavailableReason: "not-configured",
+        canRetry: false,
+      });
+    }, WAIT);
+  });
+
+  it("blames the phone, not the network, when a saved sign-in's key is gone", async () => {
+    const { createFakeDeviceKey } = await import("./support/fakeHost.ts");
+    const { launch, signedIn } = await world();
+    const { dispose, storage, secrets, deviceSecrets } = await signedIn();
+    dispose();
+    const deviceKey = createFakeDeviceKey(false);
+    const shown = screens(await launch({ storage, secrets, deviceSecrets, deviceKey }));
+    await vi.waitFor(() => {
+      expect(shown.session()).toMatchObject({
+        phase: "unavailable",
+        unavailableReason: "device-security",
+      });
+      expect(shown.machines().state).toMatchObject({ phase: "unavailable", canRetry: false });
+    }, WAIT);
+  });
+
+  it("asks an unreachable Hub again and keeps the saved sign-in meanwhile", async () => {
+    const { hub, launch, signedIn } = await world();
+    const { dispose, storage, secrets, deviceSecrets, deviceKey } = await signedIn();
+    dispose();
+    hub.setReachable(false);
+    const phone = await launch({ storage, secrets, deviceSecrets, deviceKey });
+    const shown = screens(phone);
+    await vi.waitFor(() => {
+      expect(shown.session()).toMatchObject({ phase: "unreachable", canRetry: true });
+      expect(shown.machines().state.phase).toBe("unreachable");
+    }, WAIT);
+    hub.setReachable(true);
+    await phone.run("hub.retrySession", {});
+    await vi.waitFor(() => expect(shown.session().phase).toBe("signed-in"), WAIT);
+  });
+
+  it("verifies a machine by its fingerprint and safety number", async () => {
+    const { hub, machine, signedIn } = await world();
+    const phone = await signedIn();
+    const target = { nodeId: hub.nodeIds[0]!, environmentId: machine };
+    const securityTopic = phone.subscribe("hub.security", target);
+    const security = () => phone.value<HubTopics["security"]>(securityTopic).state;
+    await vi.waitFor(() => {
+      expect(security()).toMatchObject({
+        loading: false,
+        channel: { label: "Encrypted · Account trusted", symbol: "lock" },
+        unverifiedHub: { title: "No verified node on this Hub" },
+        actions: [{ id: "verify", confirm: null }],
+      });
+    }, WAIT);
+    // A step of a ceremony nobody opened.
+    expect(await phone.run("hub.confirmVerification", target)).toMatchObject({
+      error: { code: "not-offered" },
+    });
+
+    const topic = phone.subscribe("hub.verification", target);
+    const shown = () => phone.value<HubTopics["verification"]>(topic).state;
+    await vi.waitFor(() => {
+      expect(shown()).toMatchObject({
+        loading: false,
+        path: "approval",
+        approval: { requestLabel: "Request approval", canScan: false },
+        switchPathLabel: "Use recovery setup",
+        safetyNumber: null,
+      });
+    }, WAIT);
+    // Nothing was requested, so there is no code to scan yet.
+    expect(await phone.run("hub.approveWithCode", { ...target, code: "x" })).toMatchObject({
+      error: { code: "not-offered" },
+    });
+
+    await phone.run("hub.chooseVerificationPath", { ...target, path: "recovery" });
+    const { getMobileE2eeSessionState } = await import("../src/hostedHub/e2eeSession.ts");
+    const { fingerprint, safetyNumber } = getMobileE2eeSessionState(machine).presented!.display;
+    const wrong = `${fingerprint.slice(0, -1)}${fingerprint.endsWith("A") ? "B" : "A"}`;
+    await phone.run("hub.enterFingerprint", { ...target, fingerprint: wrong });
+    await vi.waitFor(() => {
+      expect(shown()).toMatchObject({
+        path: "recovery",
+        safetyNumber: null,
+        comparison: null,
+        fingerprint: { value: wrong, error: expect.stringMatching(/not the fingerprint/u) },
+      });
+    }, WAIT);
+    expect(
+      await phone.run("hub.acknowledgeComparison", { ...target, acknowledged: true }),
+    ).toMatchObject({ error: { code: "not-offered" } });
+
+    await phone.run("hub.enterFingerprint", { ...target, fingerprint });
+    await vi.waitFor(() => {
+      expect(shown()).toMatchObject({
+        safetyNumber: { value: safetyNumber },
+        comparison: { acknowledged: false },
+        confirmLabel: null,
+      });
+    }, WAIT);
+    // Never verified without the person's word for the comparison.
+    expect(await phone.run("hub.confirmVerification", target)).toMatchObject({
+      error: { code: "not-offered" },
+    });
+    await phone.run("hub.acknowledgeComparison", { ...target, acknowledged: true });
+    await vi.waitFor(() => expect(shown().confirmLabel).toMatch(/verify this node/u), WAIT);
+    expect(await phone.run("hub.confirmVerification", target)).toMatchObject({ value: {} });
+
+    await vi.waitFor(() => {
+      expect(security().unverifiedHub).toBeNull();
+      expect(security().actions.map((action) => action.id)).toContain("forget-identity");
+    }, WAIT);
+  });
+
+  it("asks a machine for approval, warns while it has no number to match, and withdraws the request", async () => {
+    const { hub, machine, signedIn } = await world();
+    const phone = await signedIn();
+    const target = { nodeId: hub.nodeIds[0]!, environmentId: machine };
+    const topic = phone.subscribe("hub.verification", target);
+    const shown = () => phone.value<HubTopics["verification"]>(topic).state;
+    await vi.waitFor(() => {
+      expect(shown().approval?.requestLabel).toBe("Request approval");
+      expect(shown().message).toMatch(/scan the one-time code/u);
+    }, WAIT);
+
+    expect(await phone.run("hub.requestApproval", target)).toMatchObject({ value: {} });
+    // This machine admits the phone by its account alone, so it does not present
+    // itself for the request: there is no number to compare, and nothing to approve.
+    await vi.waitFor(() => {
+      expect(shown()).toMatchObject({
+        message: expect.stringMatching(/do not approve/u),
+        messageTone: "warning",
+        approval: null,
+        safetyNumber: null,
+        cancelRequestLabel: "Cancel request",
+      });
+    }, WAIT);
+    expect(await phone.run("hub.approveWithCode", { ...target, code: "x" })).toMatchObject({
+      error: { code: "not-offered" },
+    });
+
+    expect(await phone.run("hub.cancelApprovalRequest", target)).toMatchObject({ value: {} });
+    await vi.waitFor(() => {
+      expect(shown()).toMatchObject({ cancelRequestLabel: null, safetyNumber: null, error: null });
+      expect(phone.session(machine)?.sessionStatus).toBe("ready");
+    }, WAIT);
+  });
+
+  it("clears every screen on sign-out", async () => {
+    const { signedIn } = await world();
+    const phone = await signedIn();
+    const shown = screens(phone);
+    await vi.waitFor(() => expect(shown.machines().lists.rows).toHaveLength(1), WAIT);
+    await phone.run("hub.signOut", {});
+    await vi.waitFor(() => {
+      expect(shown.session()).toMatchObject({ phase: "signed-out", account: null, signOut: null });
+      expect(shown.machines()).toMatchObject({
+        state: { phase: "signed-out", status: null },
+        lists: { rows: [] },
+      });
+    }, WAIT);
   });
 });

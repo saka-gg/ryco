@@ -51,18 +51,18 @@ const PairingMethod = Schema.Struct({
   detail: Schema.String,
 }).annotate({ identifier: "PairingMethod" });
 
-const MachineKind = Schema.Literals(ENVIRONMENT_MACHINE_KINDS).annotate({
+export const MachineKind = Schema.Literals(ENVIRONMENT_MACHINE_KINDS).annotate({
   identifier: "MachineKind",
 });
 const MachineTone = Schema.Literals(["connected", "connecting", "offline"]).annotate({
   identifier: "MachineTone",
 });
-const MachineActionId = Schema.Literals(MACHINE_ACTION_IDS).annotate({
+export const MachineActionId = Schema.Literals(MACHINE_ACTION_IDS).annotate({
   identifier: "MachineActionId",
 });
 
 /** A machine in the Machines list: it identifies and selects, its page acts. */
-const MachineRow = Schema.Struct({
+export const MachineRow = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
   kind: MachineKind,
@@ -100,14 +100,14 @@ const MachineFact = Schema.Struct({
   action: Schema.NullOr(MachineActionId),
 }).annotate({ identifier: "MachineFact" });
 
-const Confirmation = Schema.Struct({
+export const Confirmation = Schema.Struct({
   title: Schema.String,
   message: Schema.String,
   confirmLabel: Schema.String,
 }).annotate({ identifier: "Confirmation" });
 
 /** One machine's page. */
-const MachinePage = Schema.Struct({
+export const MachinePage = Schema.Struct({
   label: Schema.String,
   kind: MachineKind,
   tone: MachineTone,
@@ -135,7 +135,7 @@ const MachinePage = Schema.Struct({
   forgetFooter: Schema.String,
 }).annotate({ identifier: "MachinePage" });
 
-const IconChoice = Schema.Struct({
+export const IconChoice = Schema.Struct({
   /** Null is "Automatic". */
   kind: Schema.NullOr(MachineKind),
   label: Schema.String,

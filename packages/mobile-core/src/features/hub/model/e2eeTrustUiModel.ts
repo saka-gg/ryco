@@ -11,17 +11,17 @@ import {
   type MobileE2eeLocalDiagnostic,
   type MobileE2eeSelection,
   type MobileE2eeSessionState,
-} from "@ryco/mobile-core/hostedHub/e2eeSession";
+} from "../../../hostedHub/e2eeSession.ts";
 import {
   e2eeUnexpectedNodeResolutions,
   type E2eeTrustRecordIndex,
-} from "@ryco/mobile-core/platform/e2eeTrustModel";
+} from "../../../platform/e2eeTrustModel.ts";
 import {
   mintE2eeOwnerLegacyConsentDecision,
   mintE2eeOwnerUnresolvedLegacyConsentDecision,
   mintE2eeOwnerVerificationDecision,
   mobileE2eeTrustStore,
-} from "@ryco/mobile-core/platform/e2eeTrustStore";
+} from "../../../platform/e2eeTrustStore.ts";
 
 /**
  * Every owner-facing decision and string of the §13 trust surfaces —
@@ -30,11 +30,8 @@ import {
  * and the owner-initiated re-pair), §13.4 (the safety number), §11.4 (the local
  * diagnostics), and §2.2 / §2.3 / §12.2 (honest labeling).
  *
- * Free of `react-native` and of React, the convention `hostedAuthModel.ts`
- * documents and every hosted surface follows: the RN packages ship untranspiled
- * Flow the vp/node runner cannot parse, so a decision, a string, or a choice of
- * which action fires written inside a `.tsx` is untestable. The `.tsx` files are
- * layout.
+ * Every decision, string, and choice of which action fires is made here, once
+ * for every phone app and under test; the apps' screens are layout.
  *
  * ─────────────────────────────────────────────────────────────────────────────
  * THIS MODULE IS THE ONLY PLACE A §13.2 STEP 5 DECISION IS MINTED
@@ -293,13 +290,14 @@ export interface E2eeTrustAction {
   readonly label: string;
   readonly destructive: boolean;
   readonly confirm?: E2eeTrustConfirmation;
-  readonly run: () => void;
+  /** Where the action changes something: whether it did. */
+  readonly run: () => void | Promise<boolean>;
 }
 
 function action(
   id: E2eeTrustActionId,
   label: string,
-  run: () => void,
+  run: () => void | Promise<boolean>,
   options?: { readonly destructive?: boolean; readonly confirm?: E2eeTrustConfirmation },
 ): E2eeTrustAction {
   return {
@@ -462,7 +460,9 @@ export function deriveE2eeVerificationView(input: E2eeVerificationInput): E2eeVe
     fingerprintPlaceholder: E2EE_ENROLLMENT_FINGERPRINT_PLACEHOLDER,
     fingerprintValue: draft.enteredFingerprint,
     fingerprintError: null,
-    onChangeFingerprint: (value: string) => set({ enteredFingerprint: value, errorMessage: null }),
+    // Another fingerprint is another comparison: what was acknowledged before does not carry over.
+    onChangeFingerprint: (value: string) =>
+      set({ enteredFingerprint: value, comparisonAcknowledged: false, errorMessage: null }),
     comparisonAcknowledged: draft.comparisonAcknowledged,
     onAcknowledgeComparison: (value: boolean) => set({ comparisonAcknowledged: value }),
     errorMessage: draft.errorMessage,
@@ -524,22 +524,18 @@ export function deriveE2eeVerificationView(input: E2eeVerificationInput): E2eeVe
     // The explicit user act, as a surface property: there is no disabled button
     // to re-enable, no default to fall through, and no other construction site.
     confirm: draft.comparisonAcknowledged
-      ? action("confirm-verification", "The numbers match — verify this node", () => {
-          if (draft.busy) return;
+      ? action("confirm-verification", "The numbers match — verify this node", async () => {
+          if (draft.busy) return false;
           set({ busy: true, errorMessage: null });
-          void (async () => {
-            const failed = await confirmE2eeVerification({
-              session,
-              decidedAt: input.now(),
-            });
-            if (failed !== null) {
-              input.onDraftChange({ ...draft, busy: false, errorMessage: failed });
-              return;
-            }
-            input.onDraftChange({ ...createE2eeVerificationDraft() });
-            clearMobileE2eeTrustEvent(selection?.environmentId);
-            input.onCompleted();
-          })();
+          const failed = await confirmE2eeVerification({ session, decidedAt: input.now() });
+          if (failed !== null) {
+            input.onDraftChange({ ...draft, busy: false, errorMessage: failed });
+            return false;
+          }
+          input.onDraftChange({ ...createE2eeVerificationDraft() });
+          clearMobileE2eeTrustEvent(selection?.environmentId);
+          input.onCompleted();
+          return true;
         })
       : null,
   };
@@ -1113,9 +1109,7 @@ export function deriveE2eeSecurityView(input: E2eeSecurityInput): E2eeSecurityVi
         action(
           "record-legacy-consent",
           "Connect without encryption",
-          () => {
-            void recordE2eeLegacyConsent(session, input.now());
-          },
+          () => recordE2eeLegacyConsent(session, input.now()),
           {
             destructive: true,
             confirm: {
@@ -1155,9 +1149,7 @@ export function deriveE2eeSecurityView(input: E2eeSecurityInput): E2eeSecurityVi
         : action(
             "re-pair",
             "Forget this node's identity",
-            () => {
-              void mobileE2eeTrustStore.clearSelection(rePairIndex).catch(() => undefined);
-            },
+            () => changed(mobileE2eeTrustStore.clearSelection(rePairIndex)),
             {
               destructive: true,
               confirm: {
@@ -1172,9 +1164,7 @@ export function deriveE2eeSecurityView(input: E2eeSecurityInput): E2eeSecurityVi
       ? action(
           "destroy-unreadable-trust-state",
           "Clear this device's verification state",
-          () => {
-            void mobileE2eeTrustStore.destroyUnreadableTrustState().catch(() => undefined);
-          },
+          () => changed(mobileE2eeTrustStore.destroyUnreadableTrustState()),
           {
             destructive: true,
             confirm: {
@@ -1215,13 +1205,20 @@ function diagnosticRows(
   return Array.from(grouped.values());
 }
 
+/** Whether the trust store took the change. Why it did not is never said (see its errors). */
+const changed = (change: Promise<unknown>): Promise<boolean> =>
+  change.then(
+    () => true,
+    () => false,
+  );
+
 /** §12.1.1's per-selection legacy consent, taken as an explicit owner act. */
 async function recordE2eeLegacyConsent(
   session: MobileE2eeSessionState,
   decidedAt: number,
-): Promise<void> {
+): Promise<boolean> {
   const selection = session.selection;
-  if (selection === null) return;
+  if (selection === null) return false;
   try {
     if (selection.localNodeHandle === null) {
       const index = await mobileE2eeTrustStore.recordUnresolvedLegacyConsent(
@@ -1249,7 +1246,8 @@ async function recordE2eeLegacyConsent(
   } catch {
     // The store refuses a latched selection outright (§12.1.1), and refuses a
     // document it cannot read. Neither is worth an error carrying a selection.
-    return;
+    return false;
   }
   clearMobileE2eeTrustEvent(selection.environmentId);
+  return true;
 }

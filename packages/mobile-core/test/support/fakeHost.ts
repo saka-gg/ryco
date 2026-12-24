@@ -97,7 +97,7 @@ export function createBridgeClient() {
         const error = find("error", id);
         if (result === undefined && error === undefined) throw new Error(`${name} did not answer.`);
         return { ...result, ...error };
-      });
+      }, 15_000);
     },
   };
 }

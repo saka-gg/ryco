@@ -9,7 +9,8 @@ import {
   hostedStatusTone,
   type HostedAuthAction,
   type HostedDeliveryUnknownView,
-} from "./hostedAuthModel";
+} from "@ryco/mobile-core/features/hub/model/hostedAuthModel";
+import { hostedStatusPill } from "./hostedStatusPill";
 import type { HostedConnectionStatusIndicator } from "@ryco/client-runtime/authorization";
 
 /**
@@ -53,7 +54,7 @@ export function HostedStatusRow(props: {
   readonly indicator: HostedConnectionStatusIndicator | null;
   readonly roleLabel?: string | null;
 }) {
-  const tone = props.indicator ? hostedStatusTone(props.indicator) : null;
+  const tone = props.indicator ? hostedStatusPill(hostedStatusTone(props.indicator)) : null;
   return (
     <View className="flex-row items-center gap-2.5">
       {tone ? (

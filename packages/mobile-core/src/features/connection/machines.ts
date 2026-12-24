@@ -28,10 +28,10 @@ import {
   type MachineInfoRow,
 } from "./model/machinesSheetModel.ts";
 
-const NOTICE_CLOCK_MS = 15_000;
-const translate = sourceTranslator(mobileMachineMessages);
+export const NOTICE_CLOCK_MS = 15_000;
+export const translate = sourceTranslator(mobileMachineMessages);
 
-const iconLabel = (kind: EnvironmentMachineKind | null) =>
+export const iconLabel = (kind: EnvironmentMachineKind | null) =>
   kind === null ? "Automatic" : ENVIRONMENT_MACHINE_LABELS[kind];
 
 export const ICON_CHOICES: ReadonlyArray<{
@@ -70,7 +70,7 @@ function machineRow(input: {
   };
 }
 
-const factRow = (row: MachineInfoRow) => ({
+export const factRow = (row: MachineInfoRow) => ({
   label: row.label,
   value: row.kind === "value" ? row.value : null,
   isOn: row.kind === "toggle" ? row.value : null,
@@ -219,10 +219,18 @@ export async function setMachineIcon(
   environmentId: EnvironmentId,
   kind: EnvironmentMachineKind | null,
 ): Promise<boolean> {
+  if (machinesSource(core).page(environmentId)?.iconEditable !== true) return false;
+  return saveMachineIcon(core, environmentId, kind);
+}
+
+/** Without asking whether the page offers it. False while the machine has no connection. */
+export async function saveMachineIcon(
+  core: PhoneCore,
+  environmentId: EnvironmentId,
+  kind: EnvironmentMachineKind | null,
+): Promise<boolean> {
   const client = core.registry.driver.supervisor.read(environmentId)?.client;
-  if (client === undefined || machinesSource(core).page(environmentId)?.iconEditable !== true) {
-    return false;
-  }
+  if (client === undefined) return false;
   patchEnvironmentServerSettings(
     environmentId,
     await client.server.updateSettings({ environmentIcon: kind }),

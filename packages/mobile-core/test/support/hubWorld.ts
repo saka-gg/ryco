@@ -73,10 +73,6 @@ export async function launchPhone(hub: PhoneHub, options: Omit<FakeHostOptions, 
     account: () => hosted.hostedHubStore.getState().accountStatus,
     session: (environmentId: string) =>
       hosted.getHostedEnvironmentSessions().read(EnvironmentId.make(environmentId)),
-    signIn: async () => {
-      const { ensureMobileHostedDeviceKey } = await import("../../src/hostedHub/runtime.ts");
-      await ensureMobileHostedDeviceKey();
-      await hosted.hostedHubController.signIn();
-    },
+    signIn: () => host.run("hub.signIn", { method: "browser" }),
   };
 }

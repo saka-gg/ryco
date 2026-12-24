@@ -6,8 +6,11 @@ import { CopyTextButton } from "../../components/CopyTextButton";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
 import type { MobileE2eeIdentityDisplay } from "@ryco/mobile-core/hostedHub/e2eeSession";
-import { CLAIM_SYMBOLS } from "./e2eeTrustSymbols";
-import type { E2eeChannelClaim, E2eeTrustAction } from "./e2eeTrustUiModel";
+import { CLAIM_SYMBOLS } from "@ryco/mobile-core/features/hub/model/e2eeTrustSymbols";
+import type {
+  E2eeChannelClaim,
+  E2eeTrustAction,
+} from "@ryco/mobile-core/features/hub/model/e2eeTrustUiModel";
 
 /**
  * Presentational atoms for the §13 trust surfaces.

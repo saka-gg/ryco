@@ -1,6 +1,5 @@
 import {
   HostedHubApiError,
-  hostedHubFailureExplanation,
   PASSKEY_SESSION_REQUIRED_CODE,
   pendingEmailVerification,
   STEP_UP_REQUIRED_CODE,
@@ -9,6 +8,8 @@ import {
   type HostedHubPasskey,
   type HostedHubState,
 } from "@ryco/client-runtime/authorization";
+
+import { hostedStateErrorMessage } from "@ryco/mobile-core/features/hub/model/hostedAuthModel";
 
 import type { StatusTone } from "../../components/StatusPill";
 
@@ -651,15 +652,6 @@ function isPlausibleEmail(value: string): boolean {
   if (/\s/.test(trimmed)) return false;
   const at = trimmed.indexOf("@");
   return at > 0 && at === trimmed.lastIndexOf("@") && trimmed.indexOf(".", at) > at + 1;
-}
-
-/**
- * The hosted session's own error, as the account surface's banner shows it:
- * the runtime's message, else the bounded explanation of its failure reason.
- */
-export function hostedStateErrorMessage(state: HostedHubState): string | null {
-  if (state.errorMessage !== null) return state.errorMessage;
-  return state.errorReason ? hostedHubFailureExplanation(state.errorReason).message : null;
 }
 
 /**

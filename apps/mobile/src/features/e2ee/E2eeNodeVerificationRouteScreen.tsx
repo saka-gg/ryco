@@ -7,7 +7,7 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { E2eeActionButton, E2eeIdentityColumn, E2eeSafetyNumberCard } from "./E2eeTrustParts";
-import { E2EE_ACKNOWLEDGEMENT_SYMBOLS } from "./e2eeTrustSymbols";
+import { E2EE_ACKNOWLEDGEMENT_SYMBOLS } from "@ryco/mobile-core/features/hub/model/e2eeTrustSymbols";
 import {
   cancelE2eeApprovalRequest,
   createE2eeVerificationDraft,
@@ -21,7 +21,21 @@ import {
   requestE2eeApproval,
   shouldShowE2eeApprovalScanner,
   type E2eeApprovalRequestTone,
-} from "./e2eeTrustUiModel";
+} from "@ryco/mobile-core/features/hub/model/e2eeTrustUiModel";
+import {
+  APPROVAL_DETAIL,
+  APPROVAL_PATH_TITLE,
+  APPROVAL_TITLE,
+  CANCEL_REQUEST_LABEL,
+  CANCELLED_NOT_CONNECTED,
+  REQUEST_APPROVAL_LABEL,
+  REQUESTED_NOT_CONNECTED,
+  SCAN_APPROVAL_LABEL,
+  UNKNOWN_MACHINE,
+  USE_APPROVAL_LABEL,
+  USE_RECOVERY_LABEL,
+  VERIFIED_NOT_CONNECTED,
+} from "@ryco/mobile-core/features/hub/model/verificationCopy";
 import { useMobileE2eeSession } from "./useMobileE2eeSession";
 import { getMobileHostedConnectionCoordinator } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 import { useHostedHubStore } from "../../hostedHub/state";
@@ -123,9 +137,7 @@ export function E2eeNodeVerificationRouteScreen(props: Props) {
         );
         if (!reconnected) throw new Error("Machine reconnect refused");
       } catch {
-        setApprovalError(
-          "Verification was saved, but Ryco could not reconnect yet. Close this screen and reconnect to the node.",
-        );
+        setApprovalError(VERIFIED_NOT_CONNECTED);
         return;
       }
       navigation.goBack();
@@ -152,9 +164,7 @@ export function E2eeNodeVerificationRouteScreen(props: Props) {
       setRequestReconnectFailed(false);
     } catch {
       setRequestReconnectFailed(true);
-      setApprovalError(
-        "The approval request was saved, but Ryco could not reconnect. Try Request approval again.",
-      );
+      setApprovalError(REQUESTED_NOT_CONNECTED);
     } finally {
       setApprovalBusy(false);
     }
@@ -179,9 +189,7 @@ export function E2eeNodeVerificationRouteScreen(props: Props) {
       );
       if (!reconnected) throw new Error("Machine reconnect refused");
     } catch {
-      setCancelError(
-        "The request was cancelled, but Ryco could not reconnect yet. Close this screen and reconnect to the node.",
-      );
+      setCancelError(CANCELLED_NOT_CONNECTED);
     } finally {
       setApprovalBusy(false);
     }
@@ -191,8 +199,7 @@ export function E2eeNodeVerificationRouteScreen(props: Props) {
     return (
       <ScrollView contentInsetAdjustmentBehavior="automatic" className="flex-1 bg-screen">
         <Text className="mx-5 mt-6 font-sans text-sm leading-relaxed text-danger-foreground">
-          This verification link does not match a current machine. Open Machines and choose the
-          machine again.
+          {UNKNOWN_MACHINE}
         </Text>
       </ScrollView>
     );
@@ -206,7 +213,7 @@ export function E2eeNodeVerificationRouteScreen(props: Props) {
       keyboardShouldPersistTaps="handled"
     >
       <Text className="mx-5 mt-4 text-xl font-ryco-bold text-foreground">
-        {recoveryMode ? view.title : "Verify this device"}
+        {recoveryMode ? view.title : APPROVAL_PATH_TITLE}
       </Text>
       {view.nodeLabel ? (
         <Text className="mx-5 mt-1 font-sans text-sm text-foreground-muted">{view.nodeLabel}</Text>
@@ -223,11 +230,9 @@ export function E2eeNodeVerificationRouteScreen(props: Props) {
 
       {shouldShowE2eeApprovalScanner(view.stage) && !recoveryMode ? (
         <View className="mx-5 mt-4 rounded-2xl border border-border bg-card p-4">
-          <Text className="font-ryco-bold text-base text-foreground">Fastest: scan one code</Text>
+          <Text className="font-ryco-bold text-base text-foreground">{APPROVAL_TITLE}</Text>
           <Text className="mt-1 font-sans text-xs leading-relaxed text-foreground-muted">
-            Request approval here, approve this phone in Ryco Desktop under Node Security once its
-            safety number matches the one shown here, then scan the code Desktop shows. The code
-            works only for this phone.
+            {APPROVAL_DETAIL}
           </Text>
           {!approvalRequested ? (
             <Pressable
@@ -238,7 +243,7 @@ export function E2eeNodeVerificationRouteScreen(props: Props) {
               className="mt-3 h-11 items-center justify-center rounded-full border border-border bg-card-alt px-4 active:opacity-70 disabled:opacity-50"
             >
               <Text className="font-ryco-bold text-sm text-foreground">
-                {approvalBusy ? "Requesting…" : "Request approval"}
+                {approvalBusy ? "Requesting…" : REQUEST_APPROVAL_LABEL}
               </Text>
             </Pressable>
           ) : null}
@@ -270,7 +275,7 @@ export function E2eeNodeVerificationRouteScreen(props: Props) {
               className="mt-3 h-11 items-center justify-center rounded-full bg-primary px-4 active:opacity-70 disabled:opacity-50"
             >
               <Text className="font-ryco-bold text-sm text-primary-foreground">
-                {approvalBusy ? "Verifying…" : "Scan approval QR"}
+                {approvalBusy ? "Verifying…" : SCAN_APPROVAL_LABEL}
               </Text>
             </Pressable>
           )}
@@ -303,7 +308,9 @@ export function E2eeNodeVerificationRouteScreen(props: Props) {
             onPress={() => void cancelApproval()}
             className="mx-5 mt-3 h-11 items-center justify-center rounded-full px-4 active:opacity-70 disabled:opacity-50"
           >
-            <Text className="font-ryco-bold text-sm text-foreground-muted">Cancel request</Text>
+            <Text className="font-ryco-bold text-sm text-foreground-muted">
+              {CANCEL_REQUEST_LABEL}
+            </Text>
           </Pressable>
           {cancelError ? (
             <Text className="mx-5 mt-1 font-sans text-xs leading-relaxed text-danger-foreground">
@@ -401,12 +408,12 @@ export function E2eeNodeVerificationRouteScreen(props: Props) {
       {view.stage === "enrollment-fingerprint" ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={recoveryMode ? "Use approval QR instead" : "Use recovery setup"}
+          accessibilityLabel={recoveryMode ? USE_APPROVAL_LABEL : USE_RECOVERY_LABEL}
           onPress={() => setRecoveryMode((current) => !current)}
           className="mx-5 mt-5 h-11 items-center justify-center rounded-full px-4 active:opacity-70"
         >
           <Text className="font-ryco-bold text-sm text-foreground-muted">
-            {recoveryMode ? "Use approval QR instead" : "Use recovery setup"}
+            {recoveryMode ? USE_APPROVAL_LABEL : USE_RECOVERY_LABEL}
           </Text>
         </Pressable>
       ) : null}

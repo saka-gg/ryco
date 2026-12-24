@@ -33,7 +33,7 @@ export interface HostedConnectionStatusInput {
    */
   readonly e2eeStatus?: HostedE2eeChannelStatus;
   /** Native account enrollment gate. Omitted by Web and direct clients. */
-  readonly nativeDeviceSecurityStatus?: HostedNativeDeviceSecurityStatus;
+  readonly nativeDeviceSecurityStatus?: HostedNativeDeviceSecurityStatus | undefined;
 }
 
 export type HostedNativeDeviceSecurityStatus = "ready" | "securing" | "unavailable" | "revoked";

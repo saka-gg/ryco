@@ -14,7 +14,7 @@ import {
   hostedSelectionKey,
   type SettledHostedStatusInput,
   type SettledHostedStatusTracker,
-} from "./settledHostedStatus";
+} from "./settledHostedStatus.ts";
 
 // No react-native, no store, no runtime: the step machine is a pure module, so
 // this suite exercises it directly rather than through a screen it could not

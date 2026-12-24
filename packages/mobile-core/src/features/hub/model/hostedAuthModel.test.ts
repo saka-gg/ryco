@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@ryco/contracts";
 import {
   HOSTED_CONNECTION_STATUS_INDICATORS,
   HOSTED_CONNECTION_STATUS_TEXTS,
+  hostedHubController,
   type HostedAccountActionStatus,
   type HostedE2eeChannelStatus,
   type HostedHubState,
@@ -9,30 +10,30 @@ import {
 } from "@ryco/client-runtime/authorization";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const controller = vi.hoisted(() => ({
-  signIn: vi.fn(async () => undefined),
-  signInWithExternalProvider: vi.fn(async () => undefined),
-  signOut: vi.fn(async () => undefined),
-  bootstrap: vi.fn(async () => undefined),
-  cancelAuthentication: vi.fn(),
-  dismissRecoveryCodes: vi.fn(),
-  acknowledgeDeliveryUnknown: vi.fn(),
-}));
-
-// Mocked rather than injected: the real module configures the hosted runtime,
-// which reaches the enclave device key, SecureStore, and `expo-constants`.
-// Nothing in this suite should touch the native bridge.
-vi.mock("../../hostedHub/state", () => ({ hostedHubController: controller }));
-
 import {
   deriveHostedAccountView,
   deriveHostedBrowserSignInAction,
   deriveHostedSignInView,
   HOSTED_DEVICE_REMOVED_MESSAGE,
   hostedStatusTone,
+  HOSTED_TONES,
   type HostedAccountView,
   type HostedSignInView,
-} from "./hostedAuthModel";
+} from "./hostedAuthModel.ts";
+
+const controller = {
+  signIn: vi.spyOn(hostedHubController, "signIn").mockResolvedValue(),
+  signInWithExternalProvider: vi
+    .spyOn(hostedHubController, "signInWithExternalProvider")
+    .mockResolvedValue(),
+  signOut: vi.spyOn(hostedHubController, "signOut").mockResolvedValue(),
+  bootstrap: vi.spyOn(hostedHubController, "bootstrap").mockResolvedValue(),
+  cancelAuthentication: vi.spyOn(hostedHubController, "cancelAuthentication").mockReturnValue(),
+  dismissRecoveryCodes: vi.spyOn(hostedHubController, "dismissRecoveryCodes").mockReturnValue(),
+  acknowledgeDeliveryUnknown: vi
+    .spyOn(hostedHubController, "acknowledgeDeliveryUnknown")
+    .mockReturnValue(),
+};
 
 const ENVIRONMENT_ID = "env-1" as EnvironmentId;
 
@@ -554,17 +555,14 @@ describe("hosted status tone", () => {
   it("colours only from the runtime's indicator and never relabels it", () => {
     expect(hostedStatusTone({ shortLabel: "Online", connected: true, guarantee: "none" })).toEqual({
       label: "Online",
-      pillClassName: "bg-success-bg border border-success-border",
-      textClassName: "text-success",
+      tone: "success",
     });
     expect(
-      hostedStatusTone({ shortLabel: "Revoked", connected: false, guarantee: "none" })
-        .textClassName,
-    ).toBe("text-danger-foreground");
+      hostedStatusTone({ shortLabel: "Revoked", connected: false, guarantee: "none" }).tone,
+    ).toBe("danger");
     expect(
-      hostedStatusTone({ shortLabel: "Connecting", connected: false, guarantee: "none" })
-        .textClassName,
-    ).toBe("text-foreground-muted");
+      hostedStatusTone({ shortLabel: "Connecting", connected: false, guarantee: "none" }).tone,
+    ).toBe("neutral");
   });
 
   it("withholds the connected token from a legacy channel and never relabels it", () => {
@@ -573,16 +571,16 @@ describe("hosted status tone", () => {
     // pill reading `Legacy` is that label wearing the verified session's colour.
     const legacy = hostedStatusTone(HOSTED_CONNECTION_STATUS_INDICATORS["Legacy connection"]);
     expect(legacy.label).toBe("Legacy");
-    expect(legacy.textClassName).not.toBe("text-success");
+    expect(legacy.tone).not.toBe("success");
     const encrypted = hostedStatusTone(
       HOSTED_CONNECTION_STATUS_INDICATORS["Encrypted · Verified locally"],
     );
     expect(encrypted.label).toBe("Verified");
-    expect(encrypted.textClassName).toBe("text-success");
+    expect(encrypted.tone).toBe("success");
     // §13.1's release gate: an unverified E2EE channel is not a usable session.
-    expect(
-      hostedStatusTone(HOSTED_CONNECTION_STATUS_INDICATORS["Not verified"]).textClassName,
-    ).toBe("text-danger-foreground");
+    expect(hostedStatusTone(HOSTED_CONNECTION_STATUS_INDICATORS["Not verified"]).tone).toBe(
+      "danger",
+    );
   });
 
   it("withholds the verified session's colour from §2.2's web row", () => {
@@ -595,18 +593,18 @@ describe("hosted status tone", () => {
     const verified = hostedStatusTone(
       HOSTED_CONNECTION_STATUS_INDICATORS["Encrypted · Verified locally"],
     );
-    expect(web.textClassName).not.toBe("text-success");
-    expect(web.pillClassName).not.toBe(verified.pillClassName);
+    expect(web.tone).not.toBe("success");
+    expect(web.tone).not.toBe(verified.tone);
     expect(web).not.toEqual({ ...verified, label: web.label });
     // …and it is not the fallback's colour either: a web NX channel IS
     // encrypted, and §12.2's amber is the label for one that is not.
     const legacy = hostedStatusTone(HOSTED_CONNECTION_STATUS_INDICATORS["Legacy connection"]);
-    expect(web.pillClassName).not.toBe(legacy.pillClassName);
-    expect(web.textClassName).not.toBe(legacy.textClassName);
+    expect(web.tone).not.toBe(legacy.tone);
+    expect(web.tone).not.toBe(legacy.tone);
     // Nor the tone of a state that is not a usable connection at all: the web
     // row IS one (§13.1's release gate is native-only).
-    expect(web.textClassName).not.toBe(
-      hostedStatusTone(HOSTED_CONNECTION_STATUS_INDICATORS.connecting).textClassName,
+    expect(web.tone).not.toBe(
+      hostedStatusTone(HOSTED_CONNECTION_STATUS_INDICATORS.connecting).tone,
     );
     expect(web.label).toBe(HOSTED_CONNECTION_STATUS_INDICATORS["Encrypted web"].shortLabel);
   });
@@ -622,17 +620,14 @@ describe("hosted status tone", () => {
       // a claim or §2.2's bottom row. Written as `!== "legacy"` this admitted
       // every guarantee added later — `web` among them — by default, which is
       // exactly how the web NX row took the verified session's colour.
-      if (tone.textClassName === "text-success") {
+      if (tone.tone === "success") {
         expect(indicator.connected).toBe(true);
         expect(["none", "e2ee"], `guarantee for "${text}"`).toContain(indicator.guarantee);
       }
     }
   });
 
-  it("uses only design tokens — no hardcoded colours and no `dark:` prefixes", () => {
-    // The REAL indicators as well as the synthetic disconnected ones: keyed on
-    // `guarantee: "none"` alone this walked two of the mapper's branches and
-    // never saw the tokens a claim chooses.
+  it("reaches every tone", () => {
     const tones = [
       ...HOSTED_CONNECTION_STATUS_TEXTS.map((label) =>
         hostedStatusTone({ shortLabel: label, connected: false, guarantee: "none" }),
@@ -641,15 +636,7 @@ describe("hosted status tone", () => {
         hostedStatusTone(HOSTED_CONNECTION_STATUS_INDICATORS[text]),
       ),
     ];
-    for (const tone of tones) {
-      const classNames = `${tone.pillClassName} ${tone.textClassName}`;
-      expect(classNames).not.toMatch(/#[0-9a-f]{3,8}\b/i);
-      expect(classNames).not.toMatch(/\bdark:/);
-      expect(classNames).not.toMatch(/\brgba?\(/);
-    }
-    // Every branch of the mapper is actually exercised above, so the scan cannot
-    // pass by visiting one of them.
-    expect(new Set(tones.map((tone) => tone.pillClassName)).size).toBe(5);
+    expect(new Set(tones.map((tone) => tone.tone))).toEqual(new Set(HOSTED_TONES));
   });
 });
 

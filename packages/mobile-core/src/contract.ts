@@ -2,6 +2,7 @@ import type { FeatureContract } from "./bridge/define.ts";
 import { accessContract } from "./features/access/contract.ts";
 import { chatsContract } from "./features/chats/contract.ts";
 import { connectionContract } from "./features/connection/contract.ts";
+import { hubContract } from "./features/hub/contract.ts";
 import { navigationContract } from "./features/navigation/contract.ts";
 import { threadContract } from "./features/thread/contract.ts";
 
@@ -10,6 +11,7 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   accessContract,
   chatsContract,
   connectionContract,
+  hubContract,
   navigationContract,
   threadContract,
 ];

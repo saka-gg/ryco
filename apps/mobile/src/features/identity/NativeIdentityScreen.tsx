@@ -58,7 +58,7 @@ import { HubDomainEditor } from "../settings/HubDomainEditor";
 import {
   deriveHostedBrowserSignInAction,
   deriveHostedProviderSignInActions,
-} from "../hostedHub/hostedAuthModel";
+} from "@ryco/mobile-core/features/hub/model/hostedAuthModel";
 import {
   createNativeIdentityCompletionJournal,
   type NativeIdentityCompletionJournal,

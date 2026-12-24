@@ -28,7 +28,7 @@ import {
   CLAIM_SYMBOLS,
   E2EE_ACKNOWLEDGEMENT_SYMBOLS,
   E2EE_TRUST_SYMBOLS,
-} from "./e2eeTrustSymbols";
+} from "@ryco/mobile-core/features/hub/model/e2eeTrustSymbols";
 
 const SRC = join(import.meta.dirname, "..", "..");
 /** The Hub plane both phone apps share; the rules below hold across the two trees. */
@@ -69,7 +69,7 @@ describe("§13.2 step 5 has exactly one construction site", () => {
         join("platform", "e2eeTrustStore.ts"),
         // The one screen model, whose action is absent until the owner has
         // compared the §13.4 value on that screen.
-        join("features", "e2ee", "e2eeTrustUiModel.ts"),
+        join("features", "hub", "model", "e2eeTrustUiModel.ts"),
       ].toSorted(),
     );
   });
@@ -81,11 +81,11 @@ describe("§13.2 step 5 has exactly one construction site", () => {
     const promoting = NON_TEST_SOURCES.filter((path) => /\.promote\(/u.test(read(path))).map(
       (path) => shown(path),
     );
-    expect(promoting).toEqual([join("features", "e2ee", "e2eeTrustUiModel.ts")]);
+    expect(promoting).toEqual([join("features", "hub", "model", "e2eeTrustUiModel.ts")]);
   });
 
   it("keeps the promotion behind an action that does not exist until the owner acts", () => {
-    const model = read(join(SRC, "features", "e2ee", "e2eeTrustUiModel.ts"));
+    const model = read(join(CORE, "features", "hub", "model", "e2eeTrustUiModel.ts"));
     // The action is produced by a conditional whose test is the acknowledgement,
     // and its false arm is `null` — not a disabled button.
     expect(model).toContain("confirm: draft.comparisonAcknowledged");
@@ -259,7 +259,7 @@ describe("the react-native-free convention", () => {
 
   it("keeps the model and the session projection free of react-native", () => {
     for (const path of [
-      join(SRC, "features", "e2ee", "e2eeTrustUiModel.ts"),
+      join(CORE, "features", "hub", "model", "e2eeTrustUiModel.ts"),
       join(CORE, "hostedHub", "e2eeSession.ts"),
     ]) {
       const source = read(path);

@@ -1,3 +1,4 @@
+import type { HostedNativeDeviceSecurityStatus } from "@ryco/client-runtime/authorization";
 import type { NativeE2eeEnrollmentCoordinator } from "@ryco/client-runtime/authorization/e2ee";
 
 let coordinator: NativeE2eeEnrollmentCoordinator | null = null;
@@ -30,4 +31,20 @@ export function getMobileNativeE2eeEnrollmentState() {
 export function subscribeMobileNativeE2eeEnrollment(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** The enrollment as the shared status derivations take it. */
+export function getMobileNativeDeviceSecurityStatus(): HostedNativeDeviceSecurityStatus {
+  const { status } = getMobileNativeE2eeEnrollmentState();
+  switch (status) {
+    case "ready":
+    case "idle":
+      return "ready";
+    case "securing":
+    case "retrying":
+      return "securing";
+    case "revoked":
+    case "unavailable":
+      return status;
+  }
 }

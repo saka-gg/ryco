@@ -1,4 +1,4 @@
-import type { E2eeChannelClaim } from "./e2eeTrustUiModel";
+import type { E2eeChannelClaim } from "./e2eeTrustUiModel.ts";
 
 /**
  * The SF Symbol names the §13 trust surfaces render, and nothing else.

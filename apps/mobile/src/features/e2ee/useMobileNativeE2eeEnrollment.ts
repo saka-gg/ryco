@@ -2,26 +2,14 @@ import type { HostedNativeDeviceSecurityStatus } from "@ryco/client-runtime/auth
 import { useSyncExternalStore } from "react";
 
 import {
-  getMobileNativeE2eeEnrollmentState,
+  getMobileNativeDeviceSecurityStatus,
   subscribeMobileNativeE2eeEnrollment,
 } from "@ryco/mobile-core/hostedHub/e2eeEnrollment";
 
 export function useMobileNativeE2eeEnrollmentStatus(): HostedNativeDeviceSecurityStatus {
-  const state = useSyncExternalStore(
+  return useSyncExternalStore(
     subscribeMobileNativeE2eeEnrollment,
-    getMobileNativeE2eeEnrollmentState,
-    getMobileNativeE2eeEnrollmentState,
+    getMobileNativeDeviceSecurityStatus,
+    getMobileNativeDeviceSecurityStatus,
   );
-  switch (state.status) {
-    case "ready":
-    case "idle":
-      return "ready";
-    case "revoked":
-      return "revoked";
-    case "unavailable":
-      return "unavailable";
-    case "securing":
-    case "retrying":
-      return "securing";
-  }
 }

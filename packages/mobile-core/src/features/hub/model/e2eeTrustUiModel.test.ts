@@ -1,6 +1,3 @@
-/// <reference types="node" />
-import { createPrivateKey, sign as signBytes } from "node:crypto";
-
 import { HOSTED_E2EE_CHANNEL_STATUSES } from "@ryco/client-runtime/authorization";
 import {
   E2EE_SAFETY_NUMBER_DIGITS,
@@ -14,24 +11,11 @@ import { e2eeKeyFingerprint, formatE2eeKeyFingerprint } from "@ryco/shared/relay
 import { deriveE2eeSafetyNumber } from "@ryco/shared/relayE2eeVerificationDisplay";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-// The trust store reaches SecureStore, the plain KV, and `react-native`'s
-// `Platform`. None of that belongs in a model suite.
-vi.mock("expo-secure-store", () => ({
-  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 0xd,
-  getItemAsync: async () => null,
-  setItemAsync: async () => {},
-  deleteItemAsync: async () => {},
-}));
-vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
-vi.mock("expo-sqlite/kv-store", () => ({
-  default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
-}));
-
 import type {
   MobileE2eeIdentityDisplay,
   MobileE2eeSessionState,
-} from "@ryco/mobile-core/hostedHub/e2eeSession";
-import type { E2eeTrustClassification } from "@ryco/mobile-core/platform/e2eeTrustModel";
+} from "../../../hostedHub/e2eeSession.ts";
+import type { E2eeTrustClassification } from "../../../platform/e2eeTrustModel.ts";
 import {
   cancelE2eeApprovalRequest,
   CHANNEL_LABELS,
@@ -69,9 +53,10 @@ import {
   shouldShowE2eeApprovalScanner,
   type E2eeTrustAction,
   type E2eeVerificationDraft,
-} from "./e2eeTrustUiModel";
-import { CLAIM_SYMBOLS } from "./e2eeTrustSymbols";
-import { mobileE2eeTrustStore } from "@ryco/mobile-core/platform/e2eeTrustStore";
+} from "./e2eeTrustUiModel.ts";
+import { createPrivateKey, signBytes } from "../../../../test/support/nodeBuiltins.ts";
+import { CLAIM_SYMBOLS } from "./e2eeTrustSymbols.ts";
+import { mobileE2eeTrustStore } from "../../../platform/e2eeTrustStore.ts";
 
 const HUB = "https://hub.example.com";
 const ACCOUNT = "acct_0123456789";
@@ -382,6 +367,16 @@ describe("the explicit user act (§13.2 step 5)", () => {
     });
     view.onAcknowledgeComparison(true);
     expect(read().comparisonAcknowledged).toBe(true);
+  });
+
+  it("forgets the acknowledgement once another fingerprint is entered", () => {
+    const { view, read } = verificationView(session(), {
+      ...createE2eeVerificationDraft(),
+      enteredFingerprint: PRESENTED.fingerprint,
+      comparisonAcknowledged: true,
+    });
+    view.onChangeFingerprint(`${PRESENTED.fingerprint} `);
+    expect(read().comparisonAcknowledged).toBe(false);
   });
 });
 

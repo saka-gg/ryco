@@ -5,6 +5,8 @@ import {
   deriveHostedConnectionStatusIndicator,
   deriveHostedConnectionStatusText,
   HOSTED_CONNECTION_STATUS_INDICATORS,
+  hostedHubController,
+  hostedHubFailureExplanation,
   resolveHostedAccountCapability,
   resolveHostedRpcCapability,
   type HostedAccountActionStatus,
@@ -17,19 +19,12 @@ import {
   type HostedRpcCapability,
 } from "@ryco/client-runtime/authorization";
 
-import type { StatusTone } from "../../components/StatusPill";
-import { hostedHubController } from "../../hostedHub/state";
-import { hostedStateErrorMessage } from "./hostedAccountModel";
-
 /**
  * View models for every hosted-plane surface the native app renders.
  *
- * This module is deliberately free of `react-native` (and of React): the
- * navigation tree's route config is kept import-clean for the same reason, and
- * react-native ships untranspiled Flow that cannot load in the vp/node test
- * env. Keeping the derivation here means each surface's state machine, its
+ * This module is deliberately free of any app framework. Keeping the derivation here means each surface's state machine, its
  * bounded copy, and the controller call behind every affordance are asserted by
- * a real test rather than by inspection of a `.tsx` file.
+ * a real test, once, for every phone app that draws them.
  *
  * Two rules the derivations never break:
  *
@@ -46,6 +41,15 @@ import { hostedStateErrorMessage } from "./hostedAccountModel";
  *    status vocabulary and the account's own display name are the whole
  *    vocabulary. `hostedAuthModel.test.ts` asserts this over every surface.
  */
+
+/**
+ * The hosted session's own error, as the account surface's banner shows it:
+ * the runtime's message, else the bounded explanation of its failure reason.
+ */
+export function hostedStateErrorMessage(state: HostedHubState): string | null {
+  if (state.errorMessage !== null) return state.errorMessage;
+  return state.errorReason ? hostedHubFailureExplanation(state.errorReason).message : null;
+}
 
 /** The one node RPC the hosted account surface reports capability for. */
 const HOSTED_CAPABILITY_METHOD: string = ORCHESTRATION_WS_METHODS.dispatchCommand;
@@ -309,6 +313,14 @@ function accountStatusOf(
   return text === null ? null : { text, indicator: HOSTED_CONNECTION_STATUS_INDICATORS[text] };
 }
 
+export const HOSTED_TONES = ["success", "warning", "info", "danger", "neutral"] as const;
+export type HostedTone = (typeof HOSTED_TONES)[number];
+
+export interface HostedStatusTone {
+  readonly label: string;
+  readonly tone: HostedTone;
+}
+
 /**
  * The short labels that mean "something is wrong", as opposed to "not there
  * yet". Everything else — Connecting, Preparing, Syncing, Opening — is a
@@ -342,18 +354,13 @@ const HOSTED_ATTENTION_LABELS: ReadonlySet<string> = new Set([
  * absence of a claim and `e2ee` is the one claim the success token is for, so
  * both are left to connectedness.
  */
-function hostedClaimTone(
-  guarantee: HostedConnectionGuarantee,
-): Omit<StatusTone, "label"> | undefined {
+function hostedClaimTone(guarantee: HostedConnectionGuarantee): HostedTone | undefined {
   switch (guarantee) {
     case "legacy":
       // §12.2 requires a fallen-back channel to be labeled legacy "in every
       // user-facing surface", and a green pill reading `Legacy` is that label
       // wearing the verified session's colour.
-      return {
-        pillClassName: "bg-warning-bg border border-warning-border",
-        textClassName: "text-warning",
-      };
+      return "warning";
     case "web":
     case "account":
       // §2.2's *Web, unsigned ephemeral* row and §2.4's web ceiling: a usable,
@@ -362,10 +369,7 @@ function hostedClaimTone(
       // one remaining connected tone — informational — so the scale reads
       // legacy, then web, then verified, rather than grouping web with the row
       // §2.2 forbids it from claiming.
-      return {
-        pillClassName: "bg-accent-bg border border-accent-border",
-        textClassName: "text-accent-strong",
-      };
+      return "info";
     case "none":
     case "e2ee":
       return undefined;
@@ -376,8 +380,7 @@ function hostedClaimTone(
 }
 
 /**
- * Token-class tone for one bounded status, mirroring `connectionTone.ts` for
- * the direct plane. The label is the runtime's own short label — the tone
+ * The tone of one bounded status; the app maps it to its colours. The label is the runtime's own short label — the tone
  * chooses colour only, so a pill can never contradict the word inside it.
  *
  * THERE IS EXACTLY ONE OF THESE, AND IT READS `guarantee`. A second mapper
@@ -387,28 +390,12 @@ function hostedClaimTone(
  * positively: the success token is reachable only from a CONNECTED session
  * whose guarantee is `none` or `e2ee`. Every other claim is answered above.
  */
-export function hostedStatusTone(indicator: HostedConnectionStatusIndicator): StatusTone {
+export function hostedStatusTone(indicator: HostedConnectionStatusIndicator): HostedStatusTone {
+  const label = indicator.shortLabel;
   const claimed = hostedClaimTone(indicator.guarantee);
-  if (claimed !== undefined) return { label: indicator.shortLabel, ...claimed };
-  if (indicator.connected) {
-    return {
-      label: indicator.shortLabel,
-      pillClassName: "bg-success-bg border border-success-border",
-      textClassName: "text-success",
-    };
-  }
-  if (HOSTED_ATTENTION_LABELS.has(indicator.shortLabel)) {
-    return {
-      label: indicator.shortLabel,
-      pillClassName: "bg-danger border border-danger-border",
-      textClassName: "text-danger-foreground",
-    };
-  }
-  return {
-    label: indicator.shortLabel,
-    pillClassName: "bg-subtle",
-    textClassName: "text-foreground-muted",
-  };
+  if (claimed !== undefined) return { label, tone: claimed };
+  if (indicator.connected) return { label, tone: "success" };
+  return { label, tone: HOSTED_ATTENTION_LABELS.has(label) ? "danger" : "neutral" };
 }
 
 /**
