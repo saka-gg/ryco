@@ -4,11 +4,14 @@ import type { WorkspaceMachineCatalogEntry } from "@ryco/client-runtime/state/wo
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { getCachedHubNodeRoster, subscribeCachedHubNodeRoster } from "../../hostedHub/nodeRoster";
+import {
+  getCachedHubNodeRoster,
+  subscribeCachedHubNodeRoster,
+} from "@ryco/mobile-core/hostedHub/nodeRoster";
 import { useMobileHostedConnectionsStore } from "../../hostedHub/state";
 import { subscribeEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { useSavedEnvironments } from "../connection/useConnectionController";
-import { buildMobileNativeWorkspaceCatalog } from "../home/nativeWorkspaceCatalogModel";
+import { buildMobileNativeWorkspaceCatalog } from "@ryco/mobile-core/features/chats/model/nativeWorkspaceCatalogModel";
 import { useAuthoritativeNodeTrust } from "../home/useAuthoritativeNodeTrust";
 import {
   buildMobileNodeCatalog,

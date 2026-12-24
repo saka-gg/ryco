@@ -1,7 +1,7 @@
 import type { KVService } from "@ryco/client-runtime/platform";
 import { requireOptionalNativeModule } from "expo";
 
-import { createInstallCustody } from "../../platform/installCustody";
+import { createInstallCustody } from "@ryco/mobile-core/platform/installCustody";
 import { mobileKV } from "../../platform/kv";
 import type { RycoPushNativeModule } from "./pushKeyStore";
 

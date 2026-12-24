@@ -28,6 +28,7 @@ import type { chatsContract } from "../../src/features/chats/contract.ts";
 import { chatsFeature } from "../../src/features/chats/feature.ts";
 import { createPhoneCore } from "../../src/runtime.ts";
 import { createBridgeClient } from "./fakeHost.ts";
+import { createFakeHubDevice } from "./fakeHubHost.ts";
 
 type Topics = (typeof chatsContract)["topics"];
 type Fields = Readonly<Record<string, unknown>>;
@@ -155,6 +156,7 @@ export async function startChatsHost(storage = new Map<string, string>()) {
     secretKV: { get: async () => null, set: async () => true, remove: async () => undefined },
     frameScheduler: { scheduleFrame },
     now: () => performance.now(),
+    hub: createFakeHubDevice(),
   });
   const { catalog, driver } = core.registry;
   const { supervisor } = driver;

@@ -322,7 +322,9 @@ describe("mobile launch graph boundaries", () => {
     expect(reachable).not.toContain("apps/mobile/src/features/threads/ThreadRouteScreen.tsx");
     // Without this, a walker that silently stopped following imports would
     // pass every boundary below.
-    expect(chainsTo("src/hostedHub/runtime.ts", RELAY_E2EE_CRYPTO)).not.toEqual([]);
+    expect(
+      chainsTo("../../packages/mobile-core/src/hostedHub/runtime.ts", RELAY_E2EE_CRYPTO),
+    ).not.toEqual([]);
   });
 
   it("reaches no Effect barrel and no contracts root from the launch entry", () => {
@@ -424,7 +426,7 @@ describe("mobile launch graph boundaries", () => {
     // check itself must stay a keychain call and a storage read.
     expect(
       [...staticGraph("src/notifications/push/pushKeyCustody.ts").keys()].map(display),
-    ).toContain("apps/mobile/src/platform/installCustody.ts");
+    ).toContain("packages/mobile-core/src/platform/installCustody.ts");
     expect(
       chainsTo("src/notifications/push/pushKeyCustody.ts", [
         /^pkg:expo-notifications$/u,
@@ -440,8 +442,8 @@ describe("mobile launch graph boundaries", () => {
   it("loads the hosted relay connection and E2EE session only with the hosted runtime", () => {
     expect(
       chainsTo(LAUNCH_ENTRY, [
-        /^apps\/mobile\/src\/hostedHub\/(?:runtime|primaryConnection|relaySocket|accountE2eeAttempt|e2eeAttempt|e2eeSession)\.ts$/u,
-        /^apps\/mobile\/src\/platform\/(?:e2eeTrustStore|e2eeRelayProvider|e2eeAgreementKey|e2eeClientPrekey|e2eeSecureStore|nativeE2ee)\.ts$/u,
+        /^packages\/mobile-core\/src\/hostedHub\/(?:runtime|primaryConnection|relaySocket|accountE2eeAttempt|e2eeAttempt|e2eeSession)\.ts$/u,
+        /^packages\/mobile-core\/src\/platform\/(?:e2eeTrustStore|e2eeRelayProvider|e2eeAgreementKey|e2eeClientPrekey|e2eeSecureStore|nativeE2ee)\.ts$/u,
         // The barrel re-exports the relay engine and its CBOR codec; launch
         // modules import the light subpaths instead.
         /^packages\/client-runtime\/src\/relay\/index\.ts$/u,

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { HOSTED_LAUNCH_DECISION_DEADLINE_MS } from "@ryco/mobile-core/features/access/model/appAccess";
+
 import {
-  HOSTED_LAUNCH_DECISION_DEADLINE_MS,
   isAppAccessDecided,
   markAppAccessDecided,
   resetAppAccessDecisionForTests,

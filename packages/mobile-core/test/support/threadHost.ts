@@ -36,6 +36,7 @@ import type { threadContract } from "../../src/features/thread/contract.ts";
 import { threadFeature } from "../../src/features/thread/feature.ts";
 import { createPhoneCore } from "../../src/runtime.ts";
 import { createBridgeClient } from "./fakeHost.ts";
+import { createFakeHubDevice } from "./fakeHubHost.ts";
 
 export const ENVIRONMENT = EnvironmentId.make("environment-1");
 export const THREAD = "thread-1";
@@ -190,6 +191,7 @@ export function startThreadHost() {
     secretKV: { get: async () => null, set: async () => true, remove: async () => undefined },
     frameScheduler: { scheduleFrame },
     now: () => performance.now(),
+    hub: createFakeHubDevice(),
   });
   const { catalog, driver } = core.registry;
   const { supervisor } = driver;

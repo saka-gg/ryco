@@ -5,10 +5,10 @@ import { AppText as Text } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { useHostedHubStore } from "../../hostedHub/state";
-import { acquireMobileHostedNode } from "../../hostedHub/acquireNode";
-import { acquireBeforeNodeSecurity } from "../e2ee/acquireBeforeNodeSecurity";
+import { acquireMobileHostedNode } from "@ryco/mobile-core/hostedHub/acquireNode";
+import { acquireBeforeNodeSecurity } from "@ryco/mobile-core/features/hub/model/acquireBeforeNodeSecurity";
 import { useAuthoritativeNodeTrust } from "./useAuthoritativeNodeTrust";
-import { buildNeedsVerificationRows } from "./needsVerificationModel";
+import { buildNeedsVerificationRows } from "@ryco/mobile-core/features/chats/model/needsVerificationModel";
 
 export function NeedsVerificationSection() {
   const navigation = useNavigation();

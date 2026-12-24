@@ -10,10 +10,12 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { EnvironmentId, ORCHESTRATION_WS_METHODS, WsRpcGroup } from "@ryco/contracts";
 import { type HubSessionFrame } from "@ryco/contracts/hub-session";
 import {
+  E2eeKeysetGeneration,
   RELAY_INITIAL_LIMITS,
   RELAY_PROTOCOL_MINOR,
   type RelayChannelId,
   type RelayFrame,
+  type RelayHubGrantVerificationKey,
 } from "@ryco/contracts/relay";
 import { decodeHubSessionFrame, encodeHubSessionFrame } from "@ryco/shared/hubSessionCodec";
 import { decodeRelayFrame, encodeRelayFrame } from "@ryco/shared/relayCodec";
@@ -21,18 +23,33 @@ import { E2EE_PREKEY_LIFETIME } from "@ryco/shared/relayE2eeConstants";
 import { deriveE2eeAgreementPublicKey } from "@ryco/shared/relayE2eeKeys";
 import { encodeNodeE2eePrekeyTranscript } from "@ryco/shared/relayE2eeTranscripts";
 import { Effect, Exit, Scope, Stream } from "effect";
+import { RpcSchema } from "effect/rpc";
 import { vi } from "vite-plus/test";
 
-import { makeNodeE2eeCapabilityStatementClient } from "../../hubIdentity/NodeE2eeCapabilityStatement.ts";
+import {
+  makeNodeE2eeCapabilityStatementClient,
+  type NodeE2eeAdvertisement,
+} from "../../hubIdentity/NodeE2eeCapabilityStatement.ts";
+import {
+  effectiveNodeE2eePolicy,
+  nodeE2eeAdmissionPolicyForMode,
+  type EffectiveNodeE2eePolicy,
+} from "../../hubIdentity/NodeE2eePolicyStore.ts";
 import type { NodeE2eePrekeyCertificate } from "../../hubIdentity/NodeE2eePrekeyClient.ts";
 import { makeRpcByteSession } from "../../ws/RpcByteSession.ts";
 import { ORCHESTRATION_SHELL_SNAPSHOT_PAGE_MAX_BYTES } from "../../ws/context/constants.ts";
 import { pageShellSnapshot } from "../../ws/context/shellSnapshotPages.ts";
 import { RelayResponseCompressor } from "../../ws/relayResponseCompression.ts";
-import { makeNodeE2eeChannelAdvertiser } from "../NodeE2eeChannelAdvertiser.ts";
+import { HubConnectorE2eeStateMachine } from "../HubConnectorState.ts";
+import { makeNodeAccountGrantVerifier } from "../NodeAccountGrantVerifier.ts";
+import {
+  makeNodeE2eeChannelAdvertiser,
+  nodeE2eeAdvertisementAnnouncement,
+} from "../NodeE2eeChannelAdvertiser.ts";
 import {
   makeNodeE2eeChannelSession,
   makeNodeE2eeHandshakeRateLimiter,
+  type NodeE2eeChannelAuthorization,
 } from "../NodeE2eeChannelSession.ts";
 import {
   makeNodeE2eeRelayChannelSession,
@@ -88,10 +105,10 @@ import {
 // A relay round trip between the browser and a node therefore takes four hops,
 // which is where `relayRoundTrips = elapsed / (4 * hopDelayMs)` comes from.
 
-const HUB_ORIGIN = "https://hub.example.test";
-const ACCOUNT_ID = `acct_${"a".repeat(22)}`;
-const SESSION_ID = `sess_${"s".repeat(22)}`;
-const RELAY_VERSION = { protocolMajor: 1, protocolMinor: RELAY_PROTOCOL_MINOR } as const;
+export const HUB_ORIGIN = "https://hub.example.test";
+export const ACCOUNT_ID = `acct_${"a".repeat(22)}`;
+export const SESSION_ID = `sess_${"s".repeat(22)}`;
+export const RELAY_VERSION = { protocolMajor: 1, protocolMinor: RELAY_PROTOCOL_MINOR } as const;
 const HUB_MAX_CHANNELS = 8;
 const CLOCK_EPOCH_MS = Date.UTC(2026, 6, 20);
 const SESSION_LIFETIME_MS = 60 * 60 * 1_000;
@@ -405,7 +422,7 @@ class VirtualClock {
 // Encoding helpers
 // ---------------------------------------------------------------------------
 
-function toBytes(value: string | ArrayBufferLike | Blob | ArrayBufferView): Uint8Array {
+export function toBytes(value: string | ArrayBufferLike | Blob | ArrayBufferView): Uint8Array {
   if (typeof value === "string") return new TextEncoder().encode(value);
   if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
   if (ArrayBuffer.isView(value)) {
@@ -414,7 +431,7 @@ function toBytes(value: string | ArrayBufferLike | Blob | ArrayBufferView): Uint
   throw new Error("Unexpected Blob write in the hosted multi-node harness.");
 }
 
-function encodeRelay(frame: RelayFrame): Uint8Array {
+export function encodeRelay(frame: RelayFrame): Uint8Array {
   const encoded = encodeRelayFrame(frame);
   if (!encoded.ok) throw new Error("Test relay frame could not be encoded.");
   return encoded.value;
@@ -526,11 +543,13 @@ interface NodeChannelState {
   readonly mode: () => "negotiating" | "e2ee" | "legacy" | "closed";
 }
 
-interface FakeNode {
+export interface FakeNode {
   readonly index: number;
   readonly id: string;
   readonly channels: Map<string, NodeChannelState>;
   readonly errors: string[];
+  /** The capability statement this node stands behind now. */
+  readonly advertisement: () => Promise<NodeE2eeAdvertisement>;
   /** Hand the node one relay frame, in arrival order, as a connection would. */
   readonly deliver: (frame: RelayFrame) => void;
   readonly close: () => Promise<void>;
@@ -541,7 +560,11 @@ interface FakeNode {
  * its statement from module-level constants, so every node there would be the
  * same node; here each one has its own identity, prekey and agreement key.
  */
-function makeNodeStatements(index: number, now: () => number) {
+function makeNodeStatements(
+  index: number,
+  now: () => number,
+  policy: () => EffectiveNodeE2eePolicy,
+) {
   const suffix = idSuffix(index);
   const nodeId = nodeIdFor(index);
   const identityKeyId = `nkey_${suffix}`;
@@ -594,7 +617,7 @@ function makeNodeStatements(index: number, now: () => number) {
     }),
     prekey: async () => prekey,
     continuity: async () => ({ continuityId, chain: [] }),
-    policy: () => PERMISSIVE_POLICY,
+    policy,
     generation: () => 3,
     now,
   });
@@ -619,18 +642,84 @@ interface FakeNodeOptions {
   readonly sendToHub: (node: FakeNode, bytes: Uint8Array) => void;
   /** Called once per channel with the number of messages its shell travelled in. */
   readonly onShellServed: (channelId: string, pages: number) => void;
-  readonly readShell: HostedMultiNodeHarnessOptions["readShell"];
+  readonly readShell?: HostedMultiNodeHarnessOptions["readShell"];
   readonly now: () => number;
+  /**
+   * The Hub's key for account grants. With it the node admits a signed-in
+   * native client by its grant, and has approved no device of its own.
+   */
+  readonly accountGrantKey?: RelayHubGrantVerificationKey;
+  /** Leaves every method this node has no data for waiting, instead of failing it. */
+  readonly idleMethods?: boolean;
 }
+
+const CONNECTOR_GENERATION = 1;
+
+/** The admission of account grants, bound the way the connector binds it. */
+function makeAccountGrants(
+  key: RelayHubGrantVerificationKey,
+  options: {
+    readonly now: () => number;
+    readonly policy: () => EffectiveNodeE2eePolicy;
+    readonly authorization: NodeE2eeChannelAuthorization;
+  },
+) {
+  const state = new HubConnectorE2eeStateMachine(options.now);
+  state.begin(CONNECTOR_GENERATION, HUB_ORIGIN, RELAY_VERSION);
+  state.replaceVerifierKeys(CONNECTOR_GENERATION, {
+    type: "e2ee.verifier-keys",
+    ...RELAY_VERSION,
+    generation: E2eeKeysetGeneration.make(1),
+    keys: [key],
+  });
+  const verifier = makeNodeAccountGrantVerifier({
+    state,
+    connectorGeneration: () => CONNECTOR_GENERATION,
+    policy: options.policy,
+    authorization: options.authorization,
+  });
+  return {
+    verify: verifier.verify,
+    publish: (advertisement: NodeE2eeAdvertisement) => {
+      state.publish(CONNECTOR_GENERATION, advertisement);
+      state.acknowledge(CONNECTOR_GENERATION, advertisement.statementDigest);
+    },
+    announcement: (statementDigest: Uint8Array) => {
+      const advertisement = state.statementForDigest(CONNECTOR_GENERATION, statementDigest);
+      if (advertisement === undefined) throw new Error("The granted statement is not known.");
+      return nodeE2eeAdvertisementAnnouncement(advertisement);
+    },
+  };
+}
+
+const idleHandlers = (): Record<string, unknown> =>
+  Object.fromEntries(
+    [...WsRpcGroup.requests].map(([method, rpc]) => [
+      method,
+      () => (RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never),
+    ]),
+  );
 
 /**
  * One node as the connector builds it: a registry over a send queue, with each
  * channel an E2EE session and an RPC byte session bound to it the way the
  * connector binds them.
  */
-function createFakeNode(options: FakeNodeOptions): FakeNode {
+export function createFakeNode(options: FakeNodeOptions): FakeNode {
   const { index } = options;
-  const source = makeNodeStatements(index, options.now);
+  const admission =
+    options.accountGrantKey === undefined
+      ? PERMISSIVE_POLICY
+      : effectiveNodeE2eePolicy(nodeE2eeAdmissionPolicyForMode("compatibility"));
+  const policy = () => admission;
+  const authorization = authorizationFor(
+    options.accountGrantKey === undefined ? APPROVED : undefined,
+  );
+  const accountGrants =
+    options.accountGrantKey === undefined
+      ? undefined
+      : makeAccountGrants(options.accountGrantKey, { now: options.now, policy, authorization });
+  const source = makeNodeStatements(index, options.now, policy);
   const channels = new Map<string, NodeChannelState>();
   const errors: string[] = [];
   const scopes: Scope.Closeable[] = [];
@@ -643,7 +732,7 @@ function createFakeNode(options: FakeNodeOptions): FakeNode {
   const advertiser = makeNodeE2eeChannelAdvertiser({
     hubOrigin: HUB_ORIGIN,
     readAdvertisement: (hubOrigin) => source.statements.advertised(hubOrigin),
-    policy: () => PERMISSIVE_POLICY,
+    policy,
     recordFallback: async () => undefined,
   });
   // The same bytes the node's compressor produces, without the threadpool hop
@@ -671,11 +760,15 @@ function createFakeNode(options: FakeNodeOptions): FakeNode {
         effectiveRole,
         protocolMajor,
         protocolMinor,
+        accountGrantContext,
         send,
         admit,
         close,
       }) => {
-        const announcement = await advertiser.openChannel();
+        const announcement =
+          accountGrantContext === undefined || accountGrants === undefined
+            ? await advertiser.openChannel()
+            : accountGrants.announcement(accountGrantContext[3]);
         const e2ee = makeNodeE2eeChannelSession({
           channel: {
             hubOrigin: HUB_ORIGIN,
@@ -684,15 +777,25 @@ function createFakeNode(options: FakeNodeOptions): FakeNode {
             relayProtocolMinor: protocolMinor,
             channelOpenCapability: capability,
             channelOpenEffectiveRole: effectiveRole,
+            ...(accountGrantContext === undefined
+              ? {}
+              : {
+                  accountGrantContext: {
+                    relayTicketId: accountGrantContext[1],
+                    deviceGrantDigest: Uint8Array.from(accountGrantContext[2]),
+                    nodeCapabilityStatementDigest: Uint8Array.from(accountGrantContext[3]),
+                  },
+                }),
           },
           announcement,
           plaintextCeiling: ceiling,
           send,
           admit,
           close,
-          policy: () => PERMISSIVE_POLICY,
+          policy,
           registerPolicyChannel: permissiveRegistration,
-          authorization: authorizationFor(APPROVED),
+          authorization,
+          verifyAccountGrant: accountGrants?.verify,
           withPrekeySecret: source.withPrekeySecret,
           rateLimiter,
           now: options.now,
@@ -702,6 +805,7 @@ function createFakeNode(options: FakeNodeOptions): FakeNode {
         const handlers = WsRpcGroup.toLayer(
           Effect.succeed(
             WsRpcGroup.of({
+              ...(options.idleMethods === true ? idleHandlers() : {}),
               [ORCHESTRATION_WS_METHODS.subscribeShell]: (input: {
                 readonly snapshotDelivery?: "paged";
               }) =>
@@ -764,6 +868,14 @@ function createFakeNode(options: FakeNodeOptions): FakeNode {
     id: source.nodeId,
     channels,
     errors,
+    advertisement: async () => {
+      const result = await source.statements.advertised(HUB_ORIGIN);
+      if (result.kind !== "available") {
+        throw new Error(`Node ${index} has no statement: ${result.reason}.`);
+      }
+      accountGrants?.publish(result.advertisement);
+      return result.advertisement;
+    },
     deliver: (frame) => {
       inbound = inbound
         .then(() => registry.handle(frame))
@@ -1328,7 +1440,7 @@ function installBrowserGlobals(hub: VirtualHub): () => void {
   };
 }
 
-function selectedNodeRecord(index: number) {
+export function selectedNodeRecord(index: number) {
   const suffix = idSuffix(index);
   return {
     id: nodeIdFor(index),
@@ -1422,7 +1534,7 @@ export async function createHostedMultiNodeHarness(
         threadsPerNode,
         shellPageMaxBytes,
         now: () => Date.now(),
-        readShell: options.readShell,
+        ...(options.readShell === undefined ? {} : { readShell: options.readShell }),
         sendToHub: (node, bytes) => hub.receiveFromNode(node, bytes),
         onShellServed: (channelId, pages) => {
           const trace = hub.traces.find((candidate) => candidate.channelId === channelId);

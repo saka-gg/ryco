@@ -1,4 +1,4 @@
-import type { HostCallbacks, NativeHost } from "../native.ts";
+import type { GlobalsCallbacks, NativeHost } from "../native.ts";
 import { HostAbortController, HostAbortSignal } from "./abort.ts";
 import { createConsole } from "./console.ts";
 import { createCrypto } from "./crypto.ts";
@@ -17,7 +17,7 @@ import { createWebSocket } from "./webSocket.ts";
 export function installHostGlobals(
   target: Record<PropertyKey, unknown>,
   host: NativeHost,
-): HostCallbacks {
+): GlobalsCallbacks {
   const report = (error: unknown) =>
     host.reportError(
       error instanceof Error ? `${error.name}: ${error.message}` : String(error),

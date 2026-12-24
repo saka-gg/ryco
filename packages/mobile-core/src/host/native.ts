@@ -48,6 +48,14 @@ export interface NativeHost {
   readonly send: (kind: string, id: number, body: string) => void;
   /** Platform service calls (`host/services.ts`), answered over the bridge. */
   readonly callService: (id: number, name: string, payload: string) => void;
+  /** Ends a service call early where it waits for something (a sheet); it is still answered. */
+  readonly cancelService: (id: number) => void;
+
+  /**
+   * Inflates a relay payload off this thread: raw DEFLATE that must end exactly
+   * where `body` does and stay within the cap (docs/relay-e2ee-protocol.md §4.6).
+   */
+  readonly inflateStart: (id: number, body: Uint8Array, maxOutputBytes: number) => void;
 }
 
 /** What the polyfills give the host to call when something it was asked for happens. */
@@ -66,7 +74,12 @@ export interface HostCallbacks {
   /** The oldest unsent message left the process; lowers `bufferedAmount`. */
   readonly socketSent: (id: number) => void;
   readonly socketClosed: (id: number, code: number, reason: string, clean: boolean) => void;
+  readonly inflated: (id: number, output: ArrayBuffer) => void;
+  readonly inflateFailed: (id: number, message: string) => void;
 }
+
+/** The callbacks behind the standard globals; the rest are a service's own. */
+export type GlobalsCallbacks = Omit<HostCallbacks, "inflated" | "inflateFailed">;
 
 /** The core the bundle puts on `globalThis.__rycoCore`. */
 export interface HostedCore {

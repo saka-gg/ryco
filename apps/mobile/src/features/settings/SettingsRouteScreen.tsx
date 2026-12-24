@@ -3,7 +3,10 @@ import Constants from "expo-constants";
 import { useMemo, useSyncExternalStore } from "react";
 import { ScrollView } from "react-native";
 
-import { readCachedMobileHubProfile, subscribeMobileHubProfile } from "../../hostedHub/hubProfile";
+import {
+  readCachedMobileHubProfile,
+  subscribeMobileHubProfile,
+} from "@ryco/mobile-core/hostedHub/hubProfile";
 import { MAIN_TABS } from "@ryco/mobile-core/features/navigation/model/mainTabs";
 import {
   TabLargeTitle,

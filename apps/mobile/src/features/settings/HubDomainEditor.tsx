@@ -16,13 +16,13 @@ import {
   checkHubCapabilityWithTimeout,
   createHubCapabilityClient,
   hubCapabilityFailureText,
-} from "../../hostedHub/hubCapability";
+} from "@ryco/mobile-core/hostedHub/hubCapability";
 import {
   createHubProfile,
   normalizeHubOrigin,
   type HubOriginFailureReason,
   type HubProfile,
-} from "../../hostedHub/hubProfile";
+} from "@ryco/mobile-core/hostedHub/hubProfile";
 import { createMobileHttpClient } from "@ryco/mobile-core/platform/httpClient";
 import { useThemeColor } from "../../lib/useThemeColor";
 

@@ -8,11 +8,16 @@ import RycoRuntime
 extension PlatformServices {
   @MainActor static func system() -> PlatformServices {
     let lifecycle = AppLifecycle()
+    let keyValueStore = AppDatabases().keyValueStore()
     return PlatformServices(
-      storage: DatabaseStorage(store: AppDatabases().keyValueStore()),
+      storage: DatabaseStorage(store: keyValueStore),
       secrets: KeychainStorage(store: SecretStore()),
       deviceKey: EnclaveSigner(key: DeviceKey()),
+      deviceSecrets: EncryptionKeychain(store: E2eeSecureStore(keyValueStore: keyValueStore)),
       authorizationBrowser: SystemAuthorizationBrowser(),
+      passkeys: SystemPasskeys(),
+      backgroundTime: SystemBackgroundTime(),
+      inflater: ZlibInflater(),
       appPhase: LifecycleSource(lifecycle: lifecycle),
       networkPath: LifecycleSource(lifecycle: lifecycle))
   }
@@ -36,6 +41,24 @@ private struct KeychainStorage: SecretStorage {
     await store.set(key, secret)
   }
   func removeSecret(forKey key: String) async throws { try await store.remove(key) }
+}
+
+private struct EncryptionKeychain: DeviceSecretStorage {
+  private struct UnknownKey: Error {}
+
+  let store: E2eeSecureStore
+
+  func secret(forKey key: String) async throws -> String? { try await store.get(known(key)) }
+  func setSecret(_ secret: String, forKey key: String) async throws {
+    try await store.set(known(key), secret)
+  }
+  func removeSecret(forKey key: String) async throws { try await store.remove(known(key)) }
+
+  /// The store has to know every name, to destroy them all on a new installation.
+  private func known(_ key: String) throws -> E2eeSecureStore.Key {
+    guard let key = E2eeSecureStore.Key(rawValue: key) else { throw UnknownKey() }
+    return key
+  }
 }
 
 /// Fails in the simulator, which has no Secure Enclave. Only Hub sign-in signs.
@@ -66,6 +89,57 @@ private struct SystemAuthorizationBrowser: AuthorizationBrowser {
     case .success(let url): .init(outcome: .success, url: url)
     case .cancel: .init(outcome: .cancel, url: nil)
     }
+  }
+}
+
+private struct SystemPasskeys: PasskeyAuthenticator {
+  private let ceremony: Task<PasskeyCeremony, Never>
+
+  init() {
+    ceremony = Task { @MainActor in PasskeyCeremony() }
+  }
+
+  /// iOS 18 always has them; a build without the associated domain fails with a code.
+  let isSupported = true
+
+  func authenticate(_ request: String) async throws -> String {
+    try await answer(request) { try await ceremony.value.authenticate($0) }
+  }
+
+  func register(_ request: String) async throws -> String {
+    try await answer(request) { try await ceremony.value.register($0) }
+  }
+
+  private func answer<Request: Decodable>(
+    _ request: String, _ perform: (Request) async throws -> some Encodable
+  ) async throws -> String {
+    let request = try JSONDecoder().decode(Request.self, from: Data(request.utf8))
+    do {
+      return String(decoding: try JSONEncoder().encode(try await perform(request)), as: UTF8.self)
+    } catch let error as PasskeyError {
+      throw PasskeyFailure(code: error.rawValue)
+    }
+  }
+}
+
+private struct SystemBackgroundTime: BackgroundTime {
+  func hold() async -> HostBackgroundStayEnd {
+    let (time, over) = AsyncStream<Never>.makeStream()
+    guard let stay = await BackgroundStay.begin(onExpiring: { over.finish() }) else {
+      return .refused
+    }
+    // Ends when iOS takes the time back or the core cancels.
+    for await _ in time {}
+    stay.end()
+    return stay.expiredByPlatform ? .expired : .released
+  }
+}
+
+private struct ZlibInflater: RelayPayloadInflater {
+  private let inflater = RelayInflater()
+
+  func inflateRaw(_ body: Data, maxOutputBytes: Int) async throws -> Data {
+    try await inflater.inflateRaw(body, maxOutputBytes: maxOutputBytes)
   }
 }
 

@@ -12,13 +12,13 @@ import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import {
   encodeStoredHubNodeRoster,
   getCachedHubNodeRoster,
-  reconcileHubNodeRoster,
   setCachedHubNodeRoster,
   subscribeCachedHubNodeRoster,
   HUB_NODE_ROSTER_SCHEMA_VERSION,
   decodeStoredHubNodeRoster,
-} from "../hostedHub/nodeRoster";
-import { installHubSelectionPersistence } from "../hostedHub/selectionPersistence";
+} from "@ryco/mobile-core/hostedHub/nodeRoster";
+import { installHubRosterMirror } from "@ryco/mobile-core/hostedHub/rosterMirror";
+import { installHubSelectionPersistence } from "@ryco/mobile-core/hostedHub/selectionPersistence";
 import {
   isPreferencesHydrated,
   isThreadContentCacheEnabled,
@@ -732,18 +732,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     }, rosterDebounceMs);
   };
 
-  // Explicit Hub sign-out is a privacy boundary: cached content must not
-  // outlive the account that could read it. Everything the roster names (and
-  // the roster itself) is purged, except environments the direct plane owns.
-  // Session expiry deliberately does not purge — same account, and offline
-  // content across a re-auth is the point of the cache.
-  const purgeHostedCache = (): void => {
-    for (const record of getCachedHubNodeRoster()) {
-      if (deps.hasDirectEnvironment(record.environmentId)) continue;
-      void purgeEnvironment(record.environmentId).catch(warn("could not purge hub environment"));
-      deps.store.getState().removeEnvironmentState(record.environmentId);
-    }
-    setCachedHubNodeRoster([]);
+  const persistClearedRoster = (): void => {
     if (rosterTimer) {
       clearTimeout(rosterTimer);
       rosterTimer = null;
@@ -758,55 +747,41 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
   };
 
   const installHostedRosterMirror = (hostedStore: HostedStoreLike): void => {
-    let previousAccountStatus = hostedStore.getState().accountStatus;
     let restricted = new Set<EnvironmentId>();
-    const reconcile = () => {
-      const state = hostedStore.getState();
-      const accountStatus = state.accountStatus;
-      if (accountStatus === "signed-out" && previousAccountStatus !== "signed-out") {
-        previousAccountStatus = accountStatus;
-        purgeHostedCache();
-        return;
-      }
-      previousAccountStatus = accountStatus;
-      // Only a ready directory is authoritative; reconciling against the
-      // transient empty list of bootstrap or sign-out teardown would read as
-      // every node having been removed.
-      if (state.directoryStatus !== "ready") return;
-      const { roster, purgeEnvironmentIds, changed } = reconcileHubNodeRoster(
-        getCachedHubNodeRoster(),
-        state.nodes,
-        deps.now(),
-      );
-      if (deps.purgeOfflineReviews) {
-        const next = new Set<EnvironmentId>();
-        for (const node of roster) {
-          if (
-            node.revokedAt !== null ||
-            deps.hasDirectEnvironment(node.environmentId) ||
-            mayReadSavedReview(node.effectiveRole)
-          )
-            continue;
-          next.add(node.environmentId);
-          if (!restricted.has(node.environmentId))
-            void deps
-              .purgeOfflineReviews(node.environmentId)
-              .catch(warn("could not purge restricted reviews"));
-        }
-        restricted = next;
-      }
-      if (changed) {
-        setCachedHubNodeRoster(roster);
-        persistRosterDebounced();
-      }
-      for (const environmentId of purgeEnvironmentIds) {
-        if (deps.hasDirectEnvironment(environmentId)) continue;
-        void purgeEnvironment(environmentId).catch(warn("could not purge revoked environment"));
-        deps.store.getState().removeEnvironmentState(environmentId);
-      }
-    };
-    uninstallers.push(hostedStore.subscribe(reconcile));
-    reconcile();
+    uninstallers.push(
+      installHubRosterMirror({
+        store: hostedStore,
+        now: deps.now,
+        hasDirectEnvironment: deps.hasDirectEnvironment,
+        onReconciled: (roster) => {
+          if (!deps.purgeOfflineReviews) return;
+          const next = new Set<EnvironmentId>();
+          for (const node of roster) {
+            if (
+              node.revokedAt !== null ||
+              deps.hasDirectEnvironment(node.environmentId) ||
+              mayReadSavedReview(node.effectiveRole)
+            )
+              continue;
+            next.add(node.environmentId);
+            if (!restricted.has(node.environmentId))
+              void deps
+                .purgeOfflineReviews(node.environmentId)
+                .catch(warn("could not purge restricted reviews"));
+          }
+          restricted = next;
+        },
+        onChanged: (roster) => {
+          // A cleared roster is written at once: the account that could read it is gone.
+          if (roster.length === 0) persistClearedRoster();
+          else persistRosterDebounced();
+        },
+        forgetEnvironment: (environmentId) => {
+          void purgeEnvironment(environmentId).catch(warn("could not purge hub environment"));
+          deps.store.getState().removeEnvironmentState(environmentId);
+        },
+      }),
+    );
   };
 
   /**

@@ -1,3 +1,11 @@
+/**
+ * How long the gate waits for the hosted plane's launch check before deciding
+ * without it. A stalled Hub request otherwise holds the launch surface for its
+ * whole request deadline; the shared runtime keeps checking in the background
+ * and the gate unlocks the moment the session is revalidated.
+ */
+export const HOSTED_LAUNCH_DECISION_DEADLINE_MS = 8_000;
+
 export type AppAccess =
   | { readonly status: "hydrating" }
   | { readonly status: "locked" }

@@ -2,7 +2,7 @@ import { resolveHostedRpcCapability } from "@ryco/client-runtime/authorization";
 import type { EnvironmentId } from "@ryco/contracts";
 
 import { createMobileConnectionRegistry } from "../runtime/bootstrap";
-import { getMobileHostedConnectionCoordinator } from "./hostedConnectionCoordinator";
+import { getMobileHostedConnectionCoordinator } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 
 /**
  * Whether this phone's session on a machine may call `method` now, by the shared hosted

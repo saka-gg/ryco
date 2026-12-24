@@ -1,5 +1,6 @@
 #include "Base.xcconfig"
 
+RYCO_VARIANT = production
 RYCO_BUNDLE_ID = dev.ryco.app.native.production
 RYCO_DISPLAY_NAME = Ryco
 RYCO_URL_SCHEME = ryco-native-production

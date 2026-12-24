@@ -40,7 +40,9 @@ vi.mock("../runtime/bootstrap", () => ({
     driver: { supervisor: { read: () => fixture.connection, subscribe: fixture.subscribe } },
   }),
 }));
-vi.mock("../hostedHub/primaryEnvironment", () => ({ usePrimaryEnvironmentDescriptor: vi.fn() }));
+vi.mock("../hostedHub/usePrimaryEnvironmentDescriptor", () => ({
+  usePrimaryEnvironmentDescriptor: vi.fn(),
+}));
 vi.mock("../platform/attachmentUpload", () => ({
   mobileChatFileUploadTransport: {
     createFileUploadUrl: fixture.mint,

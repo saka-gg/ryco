@@ -8,6 +8,7 @@ import * as vm from "node:vm";
 import { expect, it } from "vite-plus/test";
 
 import type { HostedCore } from "../src/host/native.ts";
+import { DIRECT_ONLY } from "./support/fakeHost.ts";
 
 /**
  * The built script in a context as bare as JavaScriptCore's: no `TextEncoder`,
@@ -41,6 +42,8 @@ it("starts in an engine without web globals", { timeout: 60_000 }, () => {
         socketSend: () => {},
         socketClose: () => {},
         callService: () => {},
+        cancelService: () => {},
+        inflateStart: () => {},
         send: (kind: string, _id: number, body: string) =>
           sent.push({ kind, body: JSON.parse(body) }),
       },
@@ -50,7 +53,7 @@ it("starts in an engine without web globals", { timeout: 60_000 }, () => {
     );
     vm.runInContext(fs.readFileSync(file, "utf8"), context);
     const core = vm.runInContext("__rycoCore", context) as HostedCore;
-    core.start(JSON.stringify({ hostedAppUrl: null }));
+    core.start(JSON.stringify(DIRECT_ONLY));
     expect(uncaught).toEqual([]);
     expect(sent[0]).toMatchObject({ kind: "ready", body: { protocol: 1 } });
     expect(Object.keys((sent[0]?.body as { contracts: object }).contracts)).toContain("chats");

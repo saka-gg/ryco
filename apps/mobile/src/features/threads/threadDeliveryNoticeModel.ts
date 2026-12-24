@@ -7,7 +7,7 @@ import type { EnvironmentId } from "@ryco/contracts";
 import type {
   MobileHostedConnectionCoordinator,
   MobileHostedConnectionState,
-} from "../../connection/hostedConnectionCoordinator";
+} from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 
 export type ThreadDeliveryRecord = Pick<
   MobileHostedConnectionState,

@@ -42,7 +42,7 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 vi.mock("../../connection/useEnvironmentApi", () => ({ useEnvironmentApi: () => undefined }));
-vi.mock("../../connection/hostedConnectionScopes", () => ({
+vi.mock("@ryco/mobile-core/connection/hostedConnectionScopes", () => ({
   mobileHostedConnectionScopes: { retain: () => () => undefined },
 }));
 vi.mock("./usePullRequestLiveChecks", () => ({ usePullRequestLiveChecks: () => undefined }));

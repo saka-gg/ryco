@@ -21,7 +21,7 @@ import { useMessageQueueStore } from "../state/messageQueueStore";
 import { invalidateCheckpointDiffChanges } from "../rpc/checkpointDiffAtoms";
 import { invalidateProjectFilesForCheckout } from "../rpc/projectFilesAtoms";
 import { markEnvironmentSnapshotDirty } from "../persistence/environmentSnapshotPersistence";
-import { createHostedPrimaryConnectionIfLoaded } from "../hostedHub/primaryConnectionFactory";
+import { createHostedPrimaryConnectionIfLoaded } from "@ryco/mobile-core/hostedHub/primaryConnectionFactory";
 import { subscribeAppStateResume } from "./appStateResume";
 import { bindMobileClientVisibility } from "./clientVisibility";
 import { createMobileEnvironmentStateSink } from "./environmentStateSink";

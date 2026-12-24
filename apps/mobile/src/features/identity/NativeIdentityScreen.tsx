@@ -1,7 +1,7 @@
 import { getHostedHubApi } from "@ryco/client-runtime/authorization";
 import { encodeBase64Url } from "@ryco/client-runtime/relay/base64url";
 import type * as HostedIdentity from "@ryco/contracts/hosted-identity";
-import { getMobileHostedUnavailableReason } from "../../hostedHub/runtimeAvailability";
+import { getMobileHostedUnavailableReason } from "@ryco/mobile-core/hostedHub/runtimeAvailability";
 import { Image } from "expo-image";
 import * as Linking from "expo-linking";
 import { useNavigation } from "@react-navigation/native";
@@ -26,16 +26,16 @@ import {
   checkHubCapabilityWithTimeout,
   createHubCapabilityClient,
   type HubCapability,
-} from "../../hostedHub/hubCapability";
+} from "@ryco/mobile-core/hostedHub/hubCapability";
 import {
   clearMobileHubProfile,
   createHubProfile,
   readCachedMobileHubProfile,
   saveMobileHubProfile,
   type HubProfile,
-} from "../../hostedHub/hubProfile";
-import { invalidateMobileHostedRuntime } from "../../hostedHub/runtime";
-import { getMobileHostedHttpClient } from "../../hostedHub/runtimeConfig";
+} from "@ryco/mobile-core/hostedHub/hubProfile";
+import { invalidateMobileHostedRuntime } from "@ryco/mobile-core/hostedHub/runtime";
+import { getMobileHostedHttpClient } from "@ryco/mobile-core/hostedHub/runtimeConfig";
 import {
   ensureMobileHostedDeviceKey,
   ensureMobileHostedSession,
@@ -46,19 +46,19 @@ import {
 } from "../../hostedHub/state";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { mobileNativeAuthorization } from "../../platform/nativeAuthorization";
+import { mobileNativeAuthorization } from "@ryco/mobile-core/platform/nativeAuthorization";
 import { isMobileDevelopmentBuild, readMobileHostedConfig } from "../../platform/config";
 import { mobileKV } from "../../platform/kv";
 import { mobileSecretKV } from "../../platform/secretKv";
 import {
   clearMobileHostedSessionToken,
   mobileSessionCredentials,
-} from "../../platform/sessionCredentials";
+} from "@ryco/mobile-core/platform/sessionCredentials";
 import { HubDomainEditor } from "../settings/HubDomainEditor";
 import {
   deriveHostedBrowserSignInAction,
   deriveHostedProviderSignInActions,
-} from "../hostedHub/hostedAuthModel";
+} from "@ryco/mobile-core/features/hub/model/hostedAuthModel";
 import {
   createNativeIdentityCompletionJournal,
   type NativeIdentityCompletionJournal,

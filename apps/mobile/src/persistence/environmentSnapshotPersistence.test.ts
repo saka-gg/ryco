@@ -51,7 +51,7 @@ import {
   resetCachedHubNodeRosterForTests,
   setCachedHubNodeRoster,
   type CachedHubNodeRecord,
-} from "../hostedHub/nodeRoster";
+} from "@ryco/mobile-core/hostedHub/nodeRoster";
 import { useStore } from "../state/threadsRuntime";
 import {
   registerEnvironmentDevicePurge,

@@ -26,7 +26,6 @@ import {
   deriveHostedAccountManagementView,
   HOSTED_ACCOUNT_INTENTS,
   hostedAccountDraftSurvives,
-  hostedStateErrorMessage,
   isHostedPasskeySessionMessage,
   isHostedStepUpMessage,
   leaseHostedRecoveryCodeDisplay,
@@ -36,6 +35,7 @@ import {
   type HostedAccountPromptId,
   type HostedAccountPromptView,
 } from "./hostedAccountModel";
+import { hostedStateErrorMessage } from "@ryco/mobile-core/features/hub/model/hostedAuthModel";
 
 /**
  * The runtime's real refusal text, built the way the runtime builds it. The

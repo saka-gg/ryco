@@ -42,6 +42,7 @@ vi.mock("react-native-passkey", () => ({
   Passkey: { get: passkeyGet, create: passkeyCreate, isSupported: () => true },
 }));
 
+import "./hubHost";
 import { mobileAppLifecycle } from "./appLifecycle";
 import { mobileAttachmentCodec } from "./attachmentCodec";
 import { readMobileClientRuntimeConfig } from "./config";
@@ -50,10 +51,10 @@ import { mobileClock, mobileFrameScheduler } from "./frame";
 import { createMobileHttpClient } from "@ryco/mobile-core/platform/httpClient";
 import { createMobileKV } from "./kv";
 import { mobileObservability } from "./observability";
-import { mobilePasskeyCeremony } from "./passkeyCeremony";
+import { mobilePasskeyCeremony } from "@ryco/mobile-core/platform/passkeyCeremony";
 import { createMobileSecretKV, sanitizeSecretKey } from "./secretKv";
-import { createMobileSessionCredentials } from "./sessionCredentials";
-import { mobileSocket } from "./socket";
+import { createMobileSessionCredentials } from "@ryco/mobile-core/platform/sessionCredentials";
+import { mobileSocket } from "@ryco/mobile-core/platform/socket";
 
 const nodeConfig: ClientRuntimeConfigService = {
   clientMode: "standard",

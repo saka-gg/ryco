@@ -2,16 +2,32 @@ import * as Schema from "effect/Schema";
 
 import { createBridgeServer, type BridgeServer } from "./bridge/server.ts";
 import { createFeatures } from "./features.ts";
+import { createHubDevice } from "./host/hubDevice.ts";
 import type { NativeHost } from "./host/native.ts";
 import { createHostServices } from "./host/services.ts";
 import { createHostAppLifecycle } from "./host/signals.ts";
 import { createMobileHttpClient } from "./platform/httpClient.ts";
+import type { InflateRaw } from "./platform/hubHost.ts";
 import { createPhoneCore } from "./runtime.ts";
 
 /** What the host passes to `start`. */
 export const CoreConfig = Schema.Struct({
-  /** The Hub this build signs in to; null for a build that only pairs directly. */
+  /** The hosted web app, whose pairing links this build opens; null without one. */
   hostedAppUrl: Schema.NullOr(Schema.String),
+  /** The Hub this build signs in to; null for a build that only pairs directly. */
+  hub: Schema.NullOr(
+    Schema.Struct({
+      /** The Hub's public origin and nothing more. */
+      baseUrl: Schema.String,
+      /** The Hub's passkey relying party. */
+      relyingParty: Schema.String,
+    }),
+  ),
+  /** Which of the app's builds this is: it decides the sign-in callback's scheme. */
+  variant: Schema.Literals(["development", "preview", "production"]),
+  appVersion: Schema.String,
+  /** The name the Hub's consent page shows for this device. */
+  deviceLabel: Schema.String,
 });
 
 const decodeConfig = Schema.decodeUnknownSync(Schema.fromJsonString(CoreConfig));
@@ -20,7 +36,9 @@ const decodeConfig = Schema.decodeUnknownSync(Schema.fromJsonString(CoreConfig))
 const FRAME_MS = 16;
 
 export interface CoreOptions {
-  readonly host: Pick<NativeHost, "callService" | "now" | "randomUUID" | "send">;
+  readonly host: Pick<NativeHost, "callService" | "cancelService" | "now" | "randomUUID" | "send">;
+  /** Off the JavaScript thread; without it the core inflates relay payloads itself. */
+  readonly inflateRaw?: InflateRaw;
   readonly contracts: Readonly<Record<string, string>>;
   readonly validateOutput?: boolean;
 }
@@ -33,16 +51,21 @@ export function startCore(
   configJson: string,
   options: CoreOptions,
 ): Pick<BridgeServer, "dispose" | "receive"> {
-  const { hostedAppUrl } = decodeConfig(configJson);
+  const config = decodeConfig(configJson);
+  const { hostedAppUrl } = config;
   const { host } = options;
-  const { services, settle } = createHostServices(host.callService);
+  const { services, settle } = createHostServices(host);
   const { lifecycle, receive: receiveSignal } = createHostAppLifecycle();
   const scheduleFrame = (callback: () => void) => {
     setTimeout(callback, FRAME_MS);
   };
 
+  const hub = createHubDevice(services, config, options.inflateRaw ?? null);
   const core = createPhoneCore({
-    config: { clientMode: "standard", ...(hostedAppUrl === null ? {} : { hostedAppUrl }) },
+    config: {
+      clientMode: hub.build().hosted === null ? "standard" : "hosted-hub",
+      ...(hostedAppUrl === null ? {} : { hostedAppUrl }),
+    },
     httpClient: createMobileHttpClient(() => null),
     socket: {
       webSocketConstructor: (url, protocols) => {
@@ -65,6 +88,7 @@ export function startCore(
     },
     frameScheduler: { scheduleFrame },
     now: host.now,
+    hub,
   });
 
   const server = createBridgeServer({

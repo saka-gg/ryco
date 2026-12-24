@@ -23,7 +23,7 @@ import { ErrorBanner } from "../../components/ErrorBanner";
 import { OptionRow } from "../../components/OptionRow";
 import { StatusPill } from "../../components/StatusPill";
 import { updateEnvironmentServerSettings } from "../../connection/environmentApi";
-import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";

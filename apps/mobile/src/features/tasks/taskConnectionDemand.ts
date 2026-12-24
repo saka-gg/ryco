@@ -3,7 +3,7 @@ import { UNIFIED_WORKSPACE_MAX_CONNECTIONS } from "@ryco/client-runtime/state/wo
 import type { EnvironmentId } from "@ryco/contracts";
 import { useSyncExternalStore } from "react";
 
-import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import type { HostedDemandCandidates } from "../home/useHostedDemandCandidates";
 import { mobileAppLifecycle } from "../../platform/appLifecycle";
 import { createTaskConnectionDemand } from "./taskConnectionDemandModel";

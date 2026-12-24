@@ -2,7 +2,7 @@ import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import { useEnvironmentApi } from "../../connection/useEnvironmentApi";
 import { uuidv4 } from "../../lib/uuid";
 import { mobileAppLifecycle, mobileFrameScheduler } from "../../platform";

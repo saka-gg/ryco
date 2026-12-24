@@ -14,7 +14,7 @@ import {
   undoFailureAlert,
 } from "@ryco/mobile-core/features/chats/model/undoContext";
 import { createMobileConnectionRegistry } from "../runtime/bootstrap";
-import { getMobileHostedConnectionCoordinator } from "../connection/hostedConnectionCoordinator";
+import { getMobileHostedConnectionCoordinator } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 import { readEnvironmentServerConfig } from "./environmentServerConfigs";
 import { selectProjectByRef, selectSidebarThreadSummaryByRef, useStore } from "./threadsRuntime";
 import { newCommandId } from "../lib/ids";

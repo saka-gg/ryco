@@ -1,5 +1,6 @@
 #include "Base.xcconfig"
 
+RYCO_VARIANT = preview
 RYCO_BUNDLE_ID = dev.ryco.app.native.preview
 RYCO_DISPLAY_NAME = Ryco Native Preview
 RYCO_URL_SCHEME = ryco-native-preview

@@ -9,7 +9,10 @@ import { decodeBase64Url } from "@ryco/client-runtime/relay/base64url";
 import { createDpopProofSigner, type DpopPublicJwk } from "@ryco/client-runtime/relay/dpop";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createMobileSessionCredentials, HOSTED_SESSION_TOKEN_KEY } from "./sessionCredentials";
+import {
+  createMobileSessionCredentials,
+  HOSTED_SESSION_TOKEN_KEY,
+} from "@ryco/mobile-core/platform/sessionCredentials";
 
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async () => null,

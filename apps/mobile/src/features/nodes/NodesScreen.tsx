@@ -30,9 +30,9 @@ import { HOME_LIST_PADDING_BOTTOM } from "../home/homeChromeModel";
 import {
   HubNodeRenameSheet,
   HubNodeSectionView,
-  type HubNodeRowModel,
   useHubNodeSection,
 } from "../hostedHub/HubNodeSection";
+import type { HubNodeRowModel } from "@ryco/mobile-core/features/hub/model/hubMachinesModel";
 import { DeviceIconPickerSheet } from "./DeviceIconPicker";
 import { MachineDetailPage } from "./MachineDetailPage";
 import { MachineListRow } from "./MachineListRow";

@@ -5,10 +5,17 @@ import { AppText as Text } from "../../components/AppText";
 import { showConfirmDialog } from "../../components/ConfirmDialogHost";
 import { useHostedModeAvailable } from "../hostedHub/useHostedMode";
 import { E2eeActionButton, E2eeChannelCard, E2eeUnverifiedHubNotice } from "./E2eeTrustParts";
-import { exactNodeRouteParams, resolveExactNodeRoute } from "./exactNodeRouteModel";
-import { deriveE2eeSecurityView, type E2eeTrustAction } from "./e2eeTrustUiModel";
+import {
+  exactNodeRouteParams,
+  resolveExactNodeRoute,
+} from "@ryco/mobile-core/features/hub/model/exactNodeRouteModel";
+import {
+  deriveE2eeSecurityView,
+  type E2eeTrustAction,
+} from "@ryco/mobile-core/features/hub/model/e2eeTrustUiModel";
 import { useMobileE2eeSession } from "./useMobileE2eeSession";
 import { useHostedHubStore } from "../../hostedHub/state";
+import { UNKNOWN_MACHINE } from "@ryco/mobile-core/features/hub/model/verificationCopy";
 
 /**
  * The `docs/relay-e2ee-protocol.md` §13.1.1 security surface.
@@ -66,8 +73,7 @@ export function E2eeNodeSecurityRouteScreen(props: Props) {
     return (
       <ScrollView contentInsetAdjustmentBehavior="automatic" className="flex-1 bg-screen">
         <Text className="mx-5 mt-6 font-sans text-sm leading-relaxed text-danger-foreground">
-          This verification link does not match a current machine. Open Machines and choose the
-          machine again.
+          {UNKNOWN_MACHINE}
         </Text>
       </ScrollView>
     );

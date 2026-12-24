@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createHubProfile, type HubProfile } from "../hostedHub/hubProfile";
+import { createHubProfile, type HubProfile } from "@ryco/mobile-core/hostedHub/hubProfile";
 import { openHostedSignInPreview, resolveHostedSignInPreviewUrl } from "./hostedSignInPreview";
 
 function compatibleProfile(origin = "https://hub.ryco.dev"): HubProfile {

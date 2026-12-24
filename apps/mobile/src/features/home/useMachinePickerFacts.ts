@@ -1,7 +1,10 @@
 import type { EnvironmentId } from "@ryco/contracts";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
-import { getCachedHubNodeRoster, subscribeCachedHubNodeRoster } from "../../hostedHub/nodeRoster";
+import {
+  getCachedHubNodeRoster,
+  subscribeCachedHubNodeRoster,
+} from "@ryco/mobile-core/hostedHub/nodeRoster";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { useSavedEnvironments } from "../connection/useConnectionController";
 import { useMobileNodeCatalog } from "../projectCopy/mobileNodeCatalog";

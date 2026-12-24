@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { Empty, type CommandDefinition, command } from "../bridge/define.ts";
 import { encodeJson } from "../bridge/json.ts";
+import type { NativeHost } from "./native.ts";
 
 /**
  * What the core asks of the platform, by service. Each group is a Swift
@@ -18,6 +19,18 @@ const DeviceKey = Schema.Struct({
   publicKey: Schema.String,
   hardwareBacked: Schema.Boolean,
 }).annotate({ identifier: "DeviceKeyDescription" });
+
+const PasskeyRequest = Schema.Struct({
+  /** A WebAuthn options document (`platform/passkeyTranscript.ts`), as JSON. */
+  request: Schema.String,
+});
+
+const PasskeyResult = Schema.Struct({
+  /** The credential as WebAuthn JSON; null when the ceremony failed. */
+  response: Schema.NullOr(Schema.String),
+  /** One of the codes `mapNativePasskeyError` knows; null when it worked. */
+  error: Schema.NullOr(Schema.String),
+});
 
 export const HOST_SERVICES = {
   /** `KVService`: preferences and saved records. Never a secret. */
@@ -48,7 +61,20 @@ export const HOST_SERVICES = {
       result: Schema.Struct({ signature: Schema.String }),
     }),
   },
-  /** `NativeAuthorizationService.openSystemBrowser`. */
+  /**
+   * The relay encryption's keys and trust records: a Keychain service of its
+   * own, readable only while the device is unlocked and never carried to
+   * another one (docs/relay-e2ee-protocol.md §6.3). Any refusal is an error.
+   */
+  "device-secrets": {
+    get: command({ payload: Key, result: Value }),
+    set: command({
+      payload: Schema.Struct({ key: Schema.String, value: Schema.String }),
+      result: Empty,
+    }),
+    remove: command({ payload: Key, result: Empty }),
+  },
+  /** `NativeAuthorizationService.openSystemBrowser`. Cancelling the call closes the sheet. */
   "authorization-browser": {
     open: command({
       payload: Schema.Struct({ url: Schema.String, callbackUri: Schema.String }),
@@ -57,6 +83,27 @@ export const HOST_SERVICES = {
           identifier: "AuthorizationBrowserOutcome",
         }),
         url: Schema.NullOr(Schema.String),
+      }),
+    }),
+  },
+  /** The system's passkey sheet. Cancelling a call closes it. */
+  passkeys: {
+    supported: command({
+      payload: Empty,
+      result: Schema.Struct({ supported: Schema.Boolean }),
+    }),
+    get: command({ payload: PasskeyRequest, result: PasskeyResult }),
+    create: command({ payload: PasskeyRequest, result: PasskeyResult }),
+  },
+  /** Background time that keeps the Hub's connections through a short app switch. */
+  "background-stay": {
+    /** Holds the time and answers once it is over; cancelling the call gives it back. */
+    hold: command({
+      payload: Empty,
+      result: Schema.Struct({
+        end: Schema.Literals(["refused", "expired", "released"]).annotate({
+          identifier: "BackgroundStayEnd",
+        }),
       }),
     }),
   },
@@ -69,15 +116,14 @@ export type HostServices = {
     readonly [
       Method in keyof Services[Service]
     ]: Services[Service][Method] extends CommandDefinition<infer Payload, infer Result>
-      ? (payload: Payload["Type"]) => Promise<Result["Type"]>
+      ? /** Aborting `signal` asks the host to end the call early; the host still answers it. */
+        (payload: Payload["Type"], signal?: AbortSignal) => Promise<Result["Type"]>
       : never;
   };
 };
 
 /** Typed calls into the host over the bridge, each answered once. */
-export function createHostServices(
-  callService: (id: number, name: string, payload: string) => void,
-): {
+export function createHostServices(host: Pick<NativeHost, "callService" | "cancelService">): {
   readonly services: HostServices;
   readonly settle: (
     id: number,
@@ -89,13 +135,20 @@ export function createHostServices(
     number,
     { readonly resolve: (value: unknown) => void; readonly reject: (error: Error) => void }
   >();
-  const callable = (name: string, definition: CommandDefinition) => (payload: unknown) =>
-    new Promise<unknown>((resolve, reject) => {
+  const callable =
+    (name: string, definition: CommandDefinition) => (payload: unknown, signal?: AbortSignal) => {
       const id = nextId;
       nextId += 1;
-      pending.set(id, { resolve, reject });
-      callService(id, name, encodeJson(payload));
-    }).then((value) => Schema.decodeUnknownSync(definition.result)(value));
+      const cancel = () => host.cancelService(id);
+      return new Promise<unknown>((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        host.callService(id, name, encodeJson(payload));
+        if (signal?.aborted) cancel();
+        else signal?.addEventListener("abort", cancel, { once: true });
+      })
+        .finally(() => signal?.removeEventListener("abort", cancel))
+        .then((value) => Schema.decodeUnknownSync(definition.result)(value));
+    };
 
   const services = Object.fromEntries(
     Object.entries(HOST_SERVICES).map(([service, methods]) => [

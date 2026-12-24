@@ -28,9 +28,15 @@ import {
   CLAIM_SYMBOLS,
   E2EE_ACKNOWLEDGEMENT_SYMBOLS,
   E2EE_TRUST_SYMBOLS,
-} from "./e2eeTrustSymbols";
+} from "@ryco/mobile-core/features/hub/model/e2eeTrustSymbols";
 
 const SRC = join(import.meta.dirname, "..", "..");
+/** The Hub plane both phone apps share; the rules below hold across the two trees. */
+const CORE = join(SRC, "..", "..", "..", "packages", "mobile-core", "src");
+
+/** A source's path inside whichever tree holds it. */
+const shown = (path: string): string =>
+  path.startsWith(CORE) ? path.slice(CORE.length + 1) : path.slice(SRC.length + 1);
 
 function sourceFiles(directory: string): readonly string[] {
   const out: string[] = [];
@@ -49,21 +55,21 @@ function read(path: string): string {
   return readFileSync(path, "utf8");
 }
 
-const ALL_SOURCES = sourceFiles(SRC);
+const ALL_SOURCES = [...sourceFiles(SRC), ...sourceFiles(CORE)];
 const NON_TEST_SOURCES = ALL_SOURCES.filter((path) => !/\.(test|fuzz\.test)\.tsx?$/u.test(path));
 
 describe("§13.2 step 5 has exactly one construction site", () => {
   it("names the minter nowhere but its definition and this slice's model", () => {
     const referencing = NON_TEST_SOURCES.filter((path) =>
       read(path).includes("mintE2eeOwnerVerificationDecision"),
-    ).map((path) => path.slice(SRC.length + 1));
+    ).map((path) => shown(path));
     expect(referencing.toSorted()).toEqual(
       [
         // The constructor itself.
         join("platform", "e2eeTrustStore.ts"),
         // The one screen model, whose action is absent until the owner has
         // compared the §13.4 value on that screen.
-        join("features", "e2ee", "e2eeTrustUiModel.ts"),
+        join("features", "hub", "model", "e2eeTrustUiModel.ts"),
       ].toSorted(),
     );
   });
@@ -73,13 +79,13 @@ describe("§13.2 step 5 has exactly one construction site", () => {
     // would need a token it cannot mint, but a second caller is still the shape
     // this rule forbids, so the call site is bounded too.
     const promoting = NON_TEST_SOURCES.filter((path) => /\.promote\(/u.test(read(path))).map(
-      (path) => path.slice(SRC.length + 1),
+      (path) => shown(path),
     );
-    expect(promoting).toEqual([join("features", "e2ee", "e2eeTrustUiModel.ts")]);
+    expect(promoting).toEqual([join("features", "hub", "model", "e2eeTrustUiModel.ts")]);
   });
 
   it("keeps the promotion behind an action that does not exist until the owner acts", () => {
-    const model = read(join(SRC, "features", "e2ee", "e2eeTrustUiModel.ts"));
+    const model = read(join(CORE, "features", "hub", "model", "e2eeTrustUiModel.ts"));
     // The action is produced by a conditional whose test is the acknowledgement,
     // and its false arm is `null` — not a disabled button.
     expect(model).toContain("confirm: draft.comparisonAcknowledged");
@@ -94,7 +100,7 @@ describe("§13.4: the safety number is display-only", () => {
     // new place the value could be produced — including a logger.
     const importers = NON_TEST_SOURCES.filter((path) =>
       read(path).includes("deriveE2eeSafetyNumber"),
-    ).map((path) => path.slice(SRC.length + 1));
+    ).map((path) => shown(path));
     expect(importers.toSorted()).toEqual(
       [join("platform", "e2eeTrustStore.ts"), join("hostedHub", "e2eeSession.ts")].toSorted(),
     );
@@ -129,7 +135,7 @@ describe("§13.4: the safety number is display-only", () => {
       const source = read(path);
       if (!carriers.some((carrier) => carrier.test(source))) continue;
       for (const sink of sinks) {
-        expect(sink.test(source), `${path.slice(SRC.length + 1)}: ${String(sink)}`).toBe(false);
+        expect(sink.test(source), `${shown(path)}: ${String(sink)}`).toBe(false);
       }
     }
   });
@@ -138,7 +144,7 @@ describe("§13.4: the safety number is display-only", () => {
     // §13.4: the client persists no copy at all. The minter re-derives the value
     // and compares it, which is why the store names it; the stored shape and the
     // serializer must not, or the comparison input would become durable state.
-    const store = read(join(SRC, "platform", "e2eeTrustStore.ts"));
+    const store = read(join(CORE, "platform", "e2eeTrustStore.ts"));
     const stored = store.slice(
       store.indexOf("interface StoredTrustRecord"),
       store.indexOf("function serializeDocument"),
@@ -155,18 +161,19 @@ describe("§13.4: the safety number is display-only", () => {
     const importers = NON_TEST_SOURCES.filter(
       (path) =>
         (path.startsWith(join(SRC, "features", "e2ee")) ||
-          path.startsWith(join(SRC, "hostedHub"))) &&
-        /from "[^"]*platform\/observability"/u.test(read(path)),
+          path.startsWith(join(SRC, "hostedHub")) ||
+          path.startsWith(CORE)) &&
+        /from "[^"]*platform\/observability(?:\.ts)?"/u.test(read(path)),
     );
-    expect(importers.map((path) => path.slice(SRC.length + 1))).toEqual([]);
+    expect(importers.map((path) => shown(path))).toEqual([]);
   });
 
   it("never enters a §4 attempt, a handshake, or anything the wire path reads", () => {
     // The relay attempt is the one structure that reaches the protocol. Its
     // resolver may name keys and fingerprints; it must not name the display value.
-    const attempt = read(join(SRC, "hostedHub", "e2eeAttempt.ts"));
+    const attempt = read(join(CORE, "hostedHub", "e2eeAttempt.ts"));
     expect(attempt).not.toContain("safetyNumber");
-    const provider = read(join(SRC, "platform", "e2eeRelayProvider.ts"));
+    const provider = read(join(CORE, "platform", "e2eeRelayProvider.ts"));
     expect(provider).not.toContain("safetyNumber");
   });
 
@@ -228,7 +235,7 @@ describe("every SF Symbol a trust surface renders is mapped for Android", () => 
       for (const match of read(path).matchAll(/"([a-z][a-z0-9]*(?:\.[a-z0-9]+)+)"/gu)) {
         const name = match[1]!;
         seen += 1;
-        expect(declared.has(name), `${path.slice(SRC.length + 1)}: ${name}`).toBe(true);
+        expect(declared.has(name), `${shown(path)}: ${name}`).toBe(true);
       }
     }
     expect(seen).toBeGreaterThan(0);
@@ -252,8 +259,8 @@ describe("the react-native-free convention", () => {
 
   it("keeps the model and the session projection free of react-native", () => {
     for (const path of [
-      join(SRC, "features", "e2ee", "e2eeTrustUiModel.ts"),
-      join(SRC, "hostedHub", "e2eeSession.ts"),
+      join(CORE, "features", "hub", "model", "e2eeTrustUiModel.ts"),
+      join(CORE, "hostedHub", "e2eeSession.ts"),
     ]) {
       const source = read(path);
       expect(source).not.toMatch(/from "react-native"/u);
@@ -268,12 +275,12 @@ describe("the §4.4 provider is actually injected", () => {
     // tested by an earlier slice and reached nothing; this is the wiring that
     // turns it on, and it is asserted here so a refactor that drops the field
     // silently turns native E2EE back off.
-    const runtime = read(join(SRC, "hostedHub", "runtime.ts"));
+    const runtime = read(join(CORE, "hostedHub", "runtime.ts"));
     expect(runtime).toContain("providerForMobileRelaySocketContext(input.preparedSocketContext)");
     expect(runtime).toMatch(
       /createRelaySocket:[\s\S]{0,250}e2ee: providerForMobileRelaySocketContext\(input\.preparedSocketContext\)/u,
     );
-    const attempt = read(join(SRC, "hostedHub", "e2eeAttempt.ts"));
+    const attempt = read(join(CORE, "hostedHub", "e2eeAttempt.ts"));
     expect(attempt).toContain("makeMobileRelayE2eeProvider");
   });
 });

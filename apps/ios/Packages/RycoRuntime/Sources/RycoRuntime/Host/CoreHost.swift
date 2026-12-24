@@ -22,6 +22,7 @@ final class CoreHost: Sendable {
 
   func start(
     script: String, sourceURL: URL, config: String, output: EngineOutput,
+    inflater: any RelayPayloadInflater,
     onFault: @escaping @Sendable (CoreFault) -> Void
   ) {
     thread.perform { [thread, confined] in
@@ -30,8 +31,10 @@ final class CoreHost: Sendable {
       }
       let engine = JSEngine(
         output: output,
+        inflater: inflater,
         onNetworkEvent: { event in perform { $0.handle(event) } },
-        onTimer: { id in perform { $0.timerFired(id) } })
+        onTimer: { id in perform { $0.timerFired(id) } },
+        onInflated: { id, result in perform { $0.inflated(id, result) } })
       confined.engine = engine
       do throws(CoreFault) {
         try engine.start(script: script, sourceURL: sourceURL, config: config)

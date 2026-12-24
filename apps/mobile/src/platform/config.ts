@@ -1,7 +1,10 @@
 import type { ClientRuntimeConfigService } from "@ryco/client-runtime/platform";
 import Constants from "expo-constants";
 
-import { normalizeHubOrigin } from "../hostedHub/hubProfile";
+import { parseMobileHostedConfig } from "@ryco/mobile-core/platform/hostedConfig";
+import type { MobileAppVariant, MobileHostedConfig } from "@ryco/mobile-core/platform/hubHost";
+
+export type { MobileAppVariant, MobileHostedConfig };
 
 interface MobileExtraConfig {
   readonly appVariant?: string | null;
@@ -19,18 +22,6 @@ interface MobileExtraConfig {
     readonly appUrl?: string | null;
     readonly relyingParty?: string | null;
   };
-}
-
-export type MobileAppVariant = "development" | "preview" | "production";
-
-/** The validated hosted-plane configuration, or nothing at all. */
-export interface MobileHostedConfig {
-  /** The Hub public origin every bearer request URL and DPoP `htu` is built from. */
-  readonly hubOrigin: string;
-  /** Optional hosted web surface retained for shared runtime compatibility. */
-  readonly appUrl: string | null;
-  /** The Hub's advertised passkey relying party. */
-  readonly relyingParty: string;
 }
 
 function readExtra(): MobileExtraConfig {
@@ -51,12 +42,6 @@ function readHostedExtra(extra: MobileExtraConfig): MobileExtraConfig["hosted"] 
   const hosted: unknown = extra.hosted;
   if (typeof hosted !== "object" || hosted === null) return undefined;
   return hosted as MobileExtraConfig["hosted"];
-}
-
-// `http:` is tolerated only for a development build pointed at a local Hub;
-// every other variant (and an unrecognized/absent variant) requires `https:`.
-function allowsInsecureHostedOrigin(extra: MobileExtraConfig): boolean {
-  return trimmed(extra.appVariant) === "development";
 }
 
 /** The app variant determines the exact custom-scheme authorization callback. */
@@ -108,45 +93,7 @@ export function readMobilePushBuild(): MobilePushBuild {
 }
 
 export function isMobileDevelopmentBuild(): boolean {
-  return allowsInsecureHostedOrigin(readExtra());
-}
-
-function parseUrl(value: string): URL | null {
-  try {
-    return new URL(value);
-  } catch {
-    return null;
-  }
-}
-
-function hasAllowedProtocol(url: URL, allowInsecure: boolean): boolean {
-  return url.protocol === "https:" || (allowInsecure && url.protocol === "http:");
-}
-
-/**
- * The Hub origin must be an origin and nothing more: the runtime appends every
- * API pathname itself and signs that exact origin into each DPoP proof, so a
- * path, query, fragment, or embedded credential would silently desynchronize the
- * client's `htu` from the server-derived one.
- */
-function parseHostedOrigin(value: unknown, allowInsecure: boolean): string | null {
-  const normalized = normalizeHubOrigin(value, { allowInsecure });
-  return normalized.ok ? normalized.origin : null;
-}
-
-/**
- * The optional hosted web app URL may carry a path (the app need not sit at the
- * root) but never a query, fragment, or credential.
- */
-function parseHostedAppUrl(value: unknown, allowInsecure: boolean): string | null {
-  const raw = trimmed(value);
-  if (raw === undefined) return null;
-  const url = parseUrl(raw);
-  if (!url) return null;
-  if (!hasAllowedProtocol(url, allowInsecure)) return null;
-  if (url.username !== "" || url.password !== "") return null;
-  if (url.search !== "" || url.hash !== "") return null;
-  return url.toString();
+  return readMobileAppVariant() === "development";
 }
 
 /**
@@ -159,17 +106,7 @@ function parseHostedAppUrl(value: unknown, allowInsecure: boolean): string | nul
 export function readMobileHostedConfig(): MobileHostedConfig | null {
   const extra = readExtra();
   const hosted = readHostedExtra(extra);
-  if (!hosted) return null;
-  const allowInsecure = allowsInsecureHostedOrigin(extra);
-  const hubOrigin = parseHostedOrigin(hosted.hubBaseUrl, allowInsecure);
-  if (hubOrigin === null) return null;
-  const relyingParty = trimmed(hosted.relyingParty);
-  if (relyingParty === undefined) return null;
-  return {
-    hubOrigin,
-    appUrl: parseHostedAppUrl(hosted.appUrl, allowInsecure),
-    relyingParty,
-  };
+  return parseMobileHostedConfig(hosted, readMobileAppVariant());
 }
 
 /**

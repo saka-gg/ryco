@@ -151,7 +151,8 @@ can be shown. Everything else arrives as `.unexpected`, also a payload with a nu
 `signal`.
 
 **Signals** are what the app reports unasked: `app-phase` and `network-path`. **Services** are what the
-core asks of the app: storage, secrets, the device key, the sign-in browser (`host/services.ts`).
+core asks of the app: storage, secrets, the device key, the sign-in browser, passkeys, background time
+(`host/services.ts`).
 
 **Versions.** `BRIDGE_PROTOCOL_VERSION` is the envelope's. What features carry is covered by a
 fingerprint per feature: a core whose fingerprints differ from the app's does not start, and the app
@@ -225,10 +226,35 @@ do {
 RycoPlatform behind them: SQLite for storage, the Keychain for secrets, the Secure Enclave for the device
 key, the system's sign-in browser, the app phase and the network path. Tests use `.inMemory()`. A new
 service call goes into `HOST_SERVICES` in `host/services.ts`, then into `HostServiceDispatcher`. Calls to
-one service are answered in the order they were made.
+one service are answered in the order they were made. The browser, passkeys and background time wait for
+a person or the system, so they are not queued and the core can cancel them.
 
-The core does not ask for a background stay or for relay inflation yet, so RycoPlatform's
-`BackgroundStay` and `RelayInflater` wait unused for the relay.
+`device-secrets` is a Keychain service apart from `secrets`: it holds the relay encryption's keys and trust
+records, and refuses while the phone is locked. The storage keys and formats of both are the ones
+`apps/mobile` writes.
+
+### The Hub
+
+`hostedHub/` signs in, keeps the relay connections and owns their recovery, for this app and for
+`apps/mobile` alike. A Hub machine is then an environment like a paired one: `chats`, `thread` and the
+others do not know the difference. Only the Hub's own lifecycle reconnects it; the code that reconnects
+paired machines skips it.
+
+A build names its Hub in `Config/Local.xcconfig` (`RYCO_HUB_URL`, and `RYCO_HUB_RELYING_PARTY` for
+passkeys). Without one, `hub.session` says `unavailable` with `not-configured`.
+
+The `hub` feature is what the screens show:
+
+| Topic              | Screen                                                                     |
+| ------------------ | -------------------------------------------------------------------------- |
+| `hub.session`      | Sign-in and the account: what to show, the buttons, why it failed          |
+| `hub.machines`     | The Hub's machines, each with its trust and why it cannot be used          |
+| `hub.machine`      | One machine's page, with the actions it offers                             |
+| `hub.security`     | What protects the connection to it, and what to do when something is off   |
+| `hub.verification` | Verifying it: by an approval code, or by its fingerprint and safety number |
+
+A machine is always named by its node id and its environment id together. Safety numbers are shown and
+never logged. `test/hubPlane.test.ts` runs all of it against a Hub and nodes inside the process.
 
 **Relay encryption runs in JavaScript.** `docs/relay-e2ee-protocol.md`, 14.7, lets only the server and the
 desktop app install native primitives, so the core does not call `installE2eeNativePrimitives` and the host
@@ -387,16 +413,17 @@ CI does not build the app yet.
 
 ## Open
 
-- **Hub sign-in and relay.** The core only pairs directly; `App/Access/` shows where sign-in goes. Still needed: passkeys, the DPoP signer over
-  the `device-key` service, trust records, background stay, inflation, and passing the host's upgrade headers to the relay socket
-  (the host supports them).
-- **Chats list**: hosted machines, "Waiting to start" (tasks queued on this phone) and machines that need
-  verification are not wired in. The rows and project icons last seen are not kept for the next start. The
-  undo notice belongs to the Chats tab and the archive; other screens that archive or pin should share it.
+- **Hub sign-in and machines have no screens yet.** The `hub` feature has everything they show;
+  `App/Access/` shows where sign-in goes. Passkeys also need the `webcredentials:` entitlement. Email and
+  password sign-in, recovery codes, account management and who may use a machine are only in `apps/mobile`.
+- **Chats list**: "Waiting to start" (tasks queued on this phone) and Hub machines that need verification
+  are not wired in. The rows and project icons last seen are not kept for the next start. The undo notice
+  belongs to the Chats tab and the archive; other screens that archive or pin should share it.
 - **Thread**: no composer yet: `App/Thread/ThreadComposerSlot.swift` is where it goes and says what the
   conversation needs from it, and "Edit from here" is not offered until it is connected. Forks, side
   chats, goals, subagents, artifacts, find in chat, read aloud and pull request watches are not in the
-  core yet. Images open in the system's preview instead of the Expo app's gallery.
+  core yet. Images open in the system's preview instead of the Expo app's gallery. A saved chat on a Hub
+  machine that cannot be connected says "cached", not why (`threadConnectionRetarget.ts` in `apps/mobile`).
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
   pairings live in Expo's storage and would have to be migrated.

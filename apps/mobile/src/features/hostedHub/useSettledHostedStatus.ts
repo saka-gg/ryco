@@ -5,7 +5,7 @@ import {
   type SettledHostedStatus,
   type SettledHostedStatusInput,
   type SettledHostedStatusTracker,
-} from "./settledHostedStatus";
+} from "@ryco/mobile-core/features/hub/model/settledHostedStatus";
 
 /**
  * The React binding for `settledHostedStatus`, deliberately its own module.

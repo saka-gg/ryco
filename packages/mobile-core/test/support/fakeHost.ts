@@ -1,9 +1,11 @@
+import { generateKeyPairSync, sign } from "node:crypto";
+
 import { vi } from "vite-plus/test";
 
 import type { TopicDefinition } from "../../src/bridge/define.ts";
 import type { TopicValue } from "../../src/bridge/implement.ts";
 import type { CoreMessageKind, CoreMessages, ListDelta } from "../../src/bridge/protocol.ts";
-import { startCore } from "../../src/core.ts";
+import { startCore, type CoreConfig } from "../../src/core.ts";
 
 type Row = { readonly id: string };
 
@@ -95,58 +97,175 @@ export function createBridgeClient() {
         const error = find("error", id);
         if (result === undefined && error === undefined) throw new Error(`${name} did not answer.`);
         return { ...result, ...error };
-      });
+      }, 15_000);
     },
   };
 }
+
+/** A build without a Hub. */
+export const DIRECT_ONLY = {
+  hostedAppUrl: null,
+  hub: null,
+  variant: "production",
+  appVersion: "1.0.0",
+  deviceLabel: "Test phone",
+} as const satisfies typeof CoreConfig.Type;
+
+type ServiceAnswer = Promise<Record<string, unknown>> | Record<string, unknown>;
+
+interface ServicePayload {
+  readonly key: string;
+  readonly value: string;
+  readonly message: string;
+  readonly url: string;
+}
+
+/** What the person does on the sign-in page: the URL it ends with, or null when they close it. */
+export type SignInPage = (url: string) => string | null | Promise<string | null>;
+
+export interface FakeHostOptions {
+  readonly config?: typeof CoreConfig.Type;
+  readonly storage?: Map<string, string>;
+  readonly secrets?: Map<string, string>;
+  readonly deviceSecrets?: Map<string, string>;
+  readonly deviceKey?: FakeDeviceKey;
+  readonly signInPage?: SignInPage;
+}
+
+export type FakeDeviceKey = ReturnType<typeof createFakeDeviceKey>;
+
+/** A P-256 key that answers as the Secure Enclave's does. */
+export function createFakeDeviceKey(hardwareBacked = true) {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  return {
+    describe: () => ({
+      // The last 65 bytes of the SPKI encoding are the X9.63 point.
+      publicKey: publicKey.export({ format: "der", type: "spki" }).subarray(-65).toString("base64"),
+      hardwareBacked,
+    }),
+    sign: (message: string) => ({
+      signature: sign("sha256", Buffer.from(message, "base64"), {
+        key: privateKey,
+        dsaEncoding: "ieee-p1363",
+      }).toString("base64"),
+    }),
+  };
+}
+
+/** Settles with `value` once the core cancels the call. */
+const cancelled = <Value>(signal: AbortSignal, value: Value) =>
+  new Promise<Value>((resolve) => {
+    signal.addEventListener("abort", () => resolve(value), { once: true });
+  });
 
 /**
  * The real core in Node, on Node's own fetch, WebSocket and timers, with the
  * host's services in memory. Every value it sends is checked against its
  * contract.
  */
-export function startFakeHost(
-  stored: { readonly storage?: Map<string, string>; readonly secrets?: Map<string, string> } = {},
-) {
-  const storage = stored.storage ?? new Map<string, string>();
-  const secrets = stored.secrets ?? new Map<string, string>();
+export function startFakeHost(options: FakeHostOptions = {}) {
+  const storage = options.storage ?? new Map<string, string>();
+  const secrets = options.secrets ?? new Map<string, string>();
+  const deviceSecrets = options.deviceSecrets ?? new Map<string, string>();
+  const deviceKey = options.deviceKey ?? createFakeDeviceKey();
   /** Reading one of these fails, until it is taken out again. */
   const unreadable = new Set<string>();
+  /** Calls the core may still cancel. */
+  const running = new Map<number, AbortController>();
+  /** Ends each background stay the core holds, as iOS does when the time is up. */
+  const stays = new Set<() => void>();
   const client = createBridgeClient();
 
-  const service = (name: string, payload: { readonly key: string; readonly value?: string }) => {
-    const store = name.startsWith("secrets.") ? secrets : storage;
-    switch (name.split(".")[1]) {
-      case "get":
-        return { value: store.get(payload.key) ?? null };
-      case "set":
-        store.set(payload.key, payload.value!);
-        return name.startsWith("secrets.") ? { stored: true } : {};
-      case "remove":
-        store.delete(payload.key);
-        return {};
-      default:
-        throw new Error(`No service ${name}.`);
+  const store = (values: Map<string, string>, written: Record<string, unknown>) => ({
+    get: ({ key }: ServicePayload) => {
+      if (unreadable.has(key)) throw new Error("It could not be read.");
+      return { value: values.get(key) ?? null };
+    },
+    set: ({ key, value }: ServicePayload) => {
+      values.set(key, value);
+      return written;
+    },
+    remove: ({ key }: ServicePayload) => {
+      values.delete(key);
+      return {};
+    },
+  });
+  const services: Record<
+    string,
+    Record<string, (payload: ServicePayload, signal: AbortSignal) => ServiceAnswer>
+  > = {
+    storage: store(storage, {}),
+    secrets: store(secrets, { stored: true }),
+    "device-secrets": store(deviceSecrets, {}),
+    "device-key": {
+      describe: deviceKey.describe,
+      sign: ({ message }) => deviceKey.sign(message),
+    },
+    "authorization-browser": {
+      open: ({ url }, signal) =>
+        Promise.race([
+          Promise.resolve(options.signInPage?.(url) ?? null).then((answer) =>
+            answer === null
+              ? { outcome: "cancel", url: null }
+              : { outcome: "success", url: answer },
+          ),
+          cancelled(signal, { outcome: "cancel", url: null }),
+        ]),
+    },
+    passkeys: { supported: () => ({ supported: false }) },
+    "background-stay": {
+      hold: async (_payload, signal) => {
+        let expire = () => {};
+        const expired = new Promise<{ end: string }>((resolve) => {
+          expire = () => resolve({ end: "expired" });
+        });
+        stays.add(expire);
+        try {
+          return await Promise.race([expired, cancelled(signal, { end: "released" })]);
+        } finally {
+          stays.delete(expire);
+        }
+      },
+    },
+  };
+
+  const answer = async (id: number, name: string, payload: string) => {
+    const [service = "", method = ""] = name.split(".");
+    const controller = new AbortController();
+    running.set(id, controller);
+    try {
+      const call = services[service]?.[method];
+      if (call === undefined) throw new Error(`No service ${name}.`);
+      const result = await call(JSON.parse(payload), controller.signal);
+      client.post({ type: "service-result", id, result });
+    } catch (error) {
+      client.post({ type: "service-error", id, message: String(error) });
+    } finally {
+      running.delete(id);
     }
   };
 
-  const core = startCore(JSON.stringify({ hostedAppUrl: null }), {
+  const core = startCore(JSON.stringify(options.config ?? DIRECT_ONLY), {
     host: {
       now: () => performance.now(),
       randomUUID: () => crypto.randomUUID(),
       send: client.send,
-      callService: (id, name, payload) =>
-        queueMicrotask(() =>
-          client.post(
-            name.endsWith(".get") && unreadable.has(JSON.parse(payload).key)
-              ? { type: "service-error", id, message: "It could not be read." }
-              : { type: "service-result", id, result: service(name, JSON.parse(payload)) },
-          ),
-        ),
+      callService: (id, name, payload) => queueMicrotask(() => void answer(id, name, payload)),
+      cancelService: (id) => running.get(id)?.abort(),
     },
     contracts: {},
     validateOutput: true,
   });
   client.connect(core.receive);
-  return { ...client, storage, secrets, unreadable, dispose: core.dispose };
+  return {
+    ...client,
+    storage,
+    secrets,
+    deviceSecrets,
+    deviceKey,
+    unreadable,
+    stays,
+    signal: (name: string, payload: unknown) => client.post({ type: "signal", name, payload }),
+    dispose: core.dispose,
+  };
 }

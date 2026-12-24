@@ -24,6 +24,7 @@ import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import { threadFilesArriving } from "@ryco/shared/threadFork";
 
 import { derived, subscribeAll } from "../../bridge/source.ts";
+import { retainThreadDetailScopes } from "../../connection/threadDetailScopes.ts";
 import { homeEnvironmentsSource } from "../chats/homeEnvironments.ts";
 import { wsUiStateForEnvironment } from "../connection/model/connectionRows.ts";
 import type { ThreadParams } from "./contract.ts";
@@ -155,8 +156,10 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
       const blur = focused
         ? services.supervisor.focusThreadDetailView(environmentId, threadId)
         : null;
+      const releaseMachine = retainThreadDetailScopes(environmentId, threadId);
       return () => {
         blur?.();
+        releaseMachine();
         release();
       };
     },

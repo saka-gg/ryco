@@ -1,7 +1,7 @@
 import type { SecretKVService } from "@ryco/client-runtime/platform";
 import type { HubSessionIdentity } from "@ryco/contracts/hosted-identity";
 
-import type { MobileSessionCredentials } from "../../platform/sessionCredentials";
+import type { MobileSessionCredentials } from "@ryco/mobile-core/platform/sessionCredentials";
 import { isRecord } from "@ryco/shared/unknownValue";
 
 export const NATIVE_IDENTITY_COMPLETION_JOURNAL_KEY = "ryco.nativeIdentity.completion.v1";

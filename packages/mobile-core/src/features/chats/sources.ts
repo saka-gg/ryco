@@ -51,7 +51,7 @@ export type Workspace = {
 };
 
 /** The listed machines and what the store holds of them. */
-export function workspaceSource(core: Pick<PhoneCore, "registry">) {
+export function workspaceSource(core: Pick<PhoneCore, "hub" | "registry">) {
   const environments = homeEnvironmentsSource(core);
   const stabilizeThreads = createHomeSummaryStabilizer<Threads[number]>();
   const listed = derived((input: Workspace): Workspace => {

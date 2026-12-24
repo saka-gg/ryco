@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { HostCallbacks, NativeHost } from "../native.ts";
+import type { GlobalsCallbacks, NativeHost } from "../native.ts";
 import { installHostGlobals } from "./install.ts";
 
 type Globals = Record<string, never> & {
@@ -46,6 +46,8 @@ function install() {
     socketClose: vi.fn(),
     send: vi.fn(),
     callService: vi.fn(),
+    cancelService: vi.fn(),
+    inflateStart: vi.fn(),
   } satisfies NativeHost;
   const target: Record<PropertyKey, unknown> = {};
   const callbacks = installHostGlobals(target, host);
@@ -53,7 +55,7 @@ function install() {
 }
 
 let host: ReturnType<typeof install>["host"];
-let callbacks: HostCallbacks;
+let callbacks: GlobalsCallbacks;
 let globals: Globals;
 beforeEach(() => {
   ({ callbacks, globals, host } = install());

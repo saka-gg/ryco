@@ -303,11 +303,19 @@ export function createChatsList(session: ChatsSession) {
         nowMs = Date.now();
         onChange();
       };
-      // The clock only runs while the tab is in front; it is read again on the way back.
-      let stopClock = focused.read() ? every(CLOCK_MS)(tick) : null;
+      // The clock only runs, and every Hub machine is only asked for, while the tab is in front.
+      const inFront = () => {
+        const stopClock = every(CLOCK_MS)(tick);
+        const releaseMachines = core.hub.retainWorkspace();
+        return () => {
+          stopClock();
+          releaseMachines();
+        };
+      };
+      let leaveFront = focused.read() ? inFront() : null;
       const onFocus = () => {
-        stopClock?.();
-        stopClock = focused.read() ? every(CLOCK_MS)(tick) : null;
+        leaveFront?.();
+        leaveFront = focused.read() ? inFront() : null;
         if (focused.read()) tick();
         else {
           warmed = "";
@@ -338,7 +346,7 @@ export function createChatsList(session: ChatsSession) {
         subscribers -= 1;
         stop();
         stopFocus();
-        stopClock?.();
+        leaveFront?.();
         stopLifecycle();
         if (subscribers === 0) {
           warmed = "";

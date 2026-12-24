@@ -1,0 +1,147 @@
+import Foundation
+import Synchronization
+import Testing
+
+@testable import RycoRuntime
+
+/// Holds until its task is cancelled, and counts who does.
+private final class HeldTime: BackgroundTime {
+  let holding = Mutex(0)
+
+  func hold() async -> HostBackgroundStayEnd {
+    holding.withLock { $0 += 1 }
+    for await _ in AsyncStream<Never>.makeStream().stream {}
+    holding.withLock { $0 -= 1 }
+    return .released
+  }
+}
+
+private struct FakePasskeys: PasskeyAuthenticator {
+  let isSupported = true
+  func authenticate(_ request: String) -> String { "signed \(request)" }
+  func register(_ request: String) throws -> String {
+    throw PasskeyFailure(code: "UserCancelled")
+  }
+}
+
+@MainActor struct HostServiceDispatcherTests {
+  /// Reports every service reply as one line in `globalThis.replies`, which any command returns.
+  private static let replies = """
+    globalThis.replies ??= [];
+    if (message.type.startsWith("service"))
+      replies.push(message.id + " " + JSON.stringify(message.result ?? message.message));
+    if (message.type === "command")
+      send("error", message.id, { error: { code: "x", message: replies.sort().join("; ") } });
+    """
+
+  private func replies(_ core: RycoCore) async -> String {
+    do {
+      _ = try await core.run(ConnectionRemoveCommand(environmentId: ""))
+      return ""
+    } catch {
+      return error.message
+    }
+  }
+
+  private func running(_ core: RycoCore) async {
+    await core.start()
+    await eventually("the core runs") { core.phase == .running }
+  }
+
+  @Test func theHubsServicesAnswer() async throws {
+    var services = PlatformServices.inMemory()
+    services.passkeys = FakePasskeys()
+    let core = try scriptedCore(
+      start: """
+        const call = (id, name, payload) => host.callService(id, name, JSON.stringify(payload));
+        call(1, "device-secrets.set", { key: "a", value: "secret" });
+        call(2, "device-secrets.get", { key: "a" });
+        call(3, "passkeys.supported", {});
+        call(4, "passkeys.get", { request: "{}" });
+        call(5, "passkeys.create", { request: "{}" });
+        call(6, "background-stay.hold", {});
+        call(7, "secrets.get", { key: "a" });
+        """, receive: Self.replies, services: services)
+    await running(core)
+    let expected = [
+      #"1 {}"#, #"2 {"value":"secret"}"#, #"3 {"supported":true}"#,
+      #"4 {"error":null,"response":"signed {}"}"#, #"5 {"error":"UserCancelled","response":null}"#,
+      #"6 {"end":"refused"}"#, #"7 {"value":null}"#,
+    ]
+    var seen: [String] = []
+    for _ in 0..<200 where seen.count < expected.count {
+      seen = await replies(core).components(separatedBy: "; ").filter { !$0.isEmpty }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(seen.map(Self.sortedKeys) == expected)
+  }
+
+  /// JSONEncoder promises no order of keys.
+  private static func sortedKeys(_ reply: String) -> String {
+    let parts = reply.split(separator: " ", maxSplits: 1)
+    guard parts.count == 2,
+      let value = try? JSONSerialization.jsonObject(with: Data(parts[1].utf8)),
+      let sorted = try? JSONSerialization.data(withJSONObject: value, options: .sortedKeys)
+    else { return reply }
+    return "\(parts[0]) \(String(decoding: sorted, as: UTF8.self))"
+  }
+
+  @Test func aWaitingCallHoldsNothingUpAndCanBeCancelled() async throws {
+    let time = HeldTime()
+    var services = PlatformServices.inMemory()
+    services.backgroundTime = time
+    let core = try scriptedCore(
+      start: """
+        host.callService(1, "background-stay.hold", "{}");
+        host.callService(2, "background-stay.hold", "{}");
+        host.callService(3, "storage.get", '{"key":"a"}');
+        """,
+      receive: """
+        \(Self.replies)
+        if (message.type === "command") host.cancelService(1);
+        """, services: services)
+    await running(core)
+    await eventually("both hold at once") { time.holding.withLock { $0 } == 2 }
+    _ = await replies(core)
+    await eventually("only the cancelled one ends") { time.holding.withLock { $0 } == 1 }
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(await replies(core) == #"1 {"end":"released"}; 3 {"value":null}"#)
+  }
+
+  @Test func aCoreThatIsGoneWaitsForNothing() async throws {
+    let time = HeldTime()
+    var services = PlatformServices.inMemory()
+    services.backgroundTime = time
+    let core = try scriptedCore(
+      start: #"host.callService(1, "background-stay.hold", "{}");"#, services: services)
+    await running(core)
+    await eventually("the first core holds") { time.holding.withLock { $0 } == 1 }
+    await core.restart()
+    await eventually("the second core runs") { core.phase == .running }
+    // The new core uses the same request id, and its call is not the one that ended.
+    await eventually("only the new core holds") { time.holding.withLock { $0 } == 1 }
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(time.holding.withLock { $0 } == 1)
+  }
+
+  @Test func aStoppedCoreThatIsStillBusyCannotStartToWait() async throws {
+    let time = HeldTime()
+    var services = PlatformServices.inMemory()
+    services.backgroundTime = time
+    let core = try scriptedCore(
+      receive: """
+        if (message.type === "command") {
+          const end = Date.now() + 300;
+          while (Date.now() < end) {}
+          host.callService(1, "background-stay.hold", "{}");
+        }
+        """, services: services)
+    await running(core)
+    let command = Task { try await core.run(ConnectionRemoveCommand(environmentId: "")) }
+    try await Task.sleep(for: .milliseconds(50))
+    await core.restart()
+    _ = await command.result
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(time.holding.withLock { $0 } == 0)
+  }
+}

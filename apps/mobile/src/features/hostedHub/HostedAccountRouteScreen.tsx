@@ -22,13 +22,16 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import {
   deriveHostedAccountManagementView,
   hostedAccountDraftSurvives,
-  hostedStateErrorMessage,
   leaseHostedRecoveryCodeDisplay,
   type HostedAccountPromptDraft,
   type HostedAccountSection,
 } from "./hostedAccountModel";
 import { HostedAccountPrompt } from "./HostedAccountPrompt";
-import { deriveHostedAccountView, type HostedAccountRow } from "./hostedAuthModel";
+import {
+  deriveHostedAccountView,
+  hostedStateErrorMessage,
+  type HostedAccountRow,
+} from "@ryco/mobile-core/features/hub/model/hostedAuthModel";
 import { HostedPasskeyList } from "./HostedPasskeyList";
 import { HostedRecoveryCodes } from "./HostedRecoveryCodes";
 import {

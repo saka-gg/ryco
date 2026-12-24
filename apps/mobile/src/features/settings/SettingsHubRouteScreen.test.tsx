@@ -60,13 +60,13 @@ vi.mock("../../platform/hostedSignInPreview", () => ({
   openHostedSignInPreview: async () => undefined,
   resolveHostedSignInPreviewUrl: () => null,
 }));
-vi.mock("../../platform/sessionCredentials", () => ({
+vi.mock("@ryco/mobile-core/platform/sessionCredentials", () => ({
   clearMobileHostedSessionToken: async () => {
     hoisted.order.push("clear-session-token");
     await hoisted.clearMobileHostedSessionToken();
   },
 }));
-vi.mock("../../platform/e2eeTrustStore", () => ({
+vi.mock("@ryco/mobile-core/platform/e2eeTrustStore", () => ({
   mobileE2eeTrustStore: {
     forgetHubOrigin: async (origin: string) => {
       hoisted.order.push("forget-hub-origin");
@@ -74,7 +74,7 @@ vi.mock("../../platform/e2eeTrustStore", () => ({
     },
   },
 }));
-vi.mock("../../hostedHub/runtime", () => ({
+vi.mock("@ryco/mobile-core/hostedHub/runtime", () => ({
   invalidateMobileHostedRuntime: hoisted.invalidateMobileHostedRuntime,
 }));
 vi.mock("../../hostedHub/state", () => ({
@@ -89,7 +89,7 @@ import {
   resetMobileHubProfileCacheForTests,
   saveMobileHubProfile,
   type HubProfile,
-} from "../../hostedHub/hubProfile";
+} from "@ryco/mobile-core/hostedHub/hubProfile";
 import { SettingsHubRouteScreen } from "./SettingsHubRouteScreen";
 
 const CURRENT_ORIGIN = "https://hub.example.test";
