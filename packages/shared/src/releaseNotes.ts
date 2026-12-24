@@ -36,9 +36,13 @@ export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
     date: "December 24, 2026",
     dateTime: "2026-12-24",
     summary:
-      "Keep machine status up to date after reconnecting, avoid redundant work when viewing changes and syncing history, and make local agent setup clearer.",
+      "View floating computer and simulator previews in chat, keep machine status up to date after reconnecting, and avoid repeated work on changes and history.",
     releaseUrl: `${RELEASE_BASE}/v0.1.70`,
     highlights: [
+      {
+        title: "Floating computer and simulator previews",
+        summary: "Computer and simulator previews can now appear in floating panels in the chat.",
+      },
       {
         title: "Status updates after reconnecting",
         summary:
