@@ -3,12 +3,16 @@ import SwiftUI
 extension View {
   /// The system's popover in Ryco's grey, also on iPhone, up to 480 pt tall.
   ///
-  /// - Parameter width: the content's width; it narrows to the screen.
+  /// - Parameters:
+  ///   - width: the content's width; it narrows to the screen.
+  ///   - arrowEdge: the popover's side that points at the view: `.bottom` opens it above. Without
+  ///     one the system decides.
   public func rycoPopover(
-    isPresented: Binding<Bool>, width: CGFloat = 250, @ViewBuilder content: () -> some View
+    isPresented: Binding<Bool>, width: CGFloat = 250, arrowEdge: Edge? = nil,
+    @ViewBuilder content: () -> some View
   ) -> some View {
     let content = content()
-    return popover(isPresented: isPresented) {
+    return popover(isPresented: isPresented, arrowEdge: arrowEdge) {
       content
         .frame(idealWidth: width, maxWidth: width, maxHeight: 480)
         .presentationCompactAdaptation(.popover)
