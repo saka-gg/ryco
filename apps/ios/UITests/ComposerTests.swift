@@ -64,7 +64,13 @@ import XCTest
     let message = unique("Now")
     try send(message)
     let steer = app.buttons.matching(identifier: "composer.queue.steer").firstMatch
-    try waitUntil(steer, "cannot be pressed") { $0.exists && $0.isEnabled }
+    // The row comes in as the field empties, which moves it.
+    var frame = CGRect.null
+    try waitUntil(steer, "cannot be pressed") {
+      guard $0.exists, $0.isEnabled else { return false }
+      defer { frame = $0.frame }
+      return $0.frame == frame
+    }
     steer.tap()
     try require(sent(containing: message).firstMatch, "The message did not go out.")
     try waitUntil(queueRows.firstMatch, "is still queued") { !$0.exists }

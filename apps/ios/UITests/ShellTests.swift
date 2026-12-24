@@ -5,10 +5,10 @@ import XCTest
   func testAPairingSurvivesQuittingTheApp() async throws {
     let node = try ScratchNode()
     launchFresh(pairingLink: try await node.pairingLink())
-    try require(chatRow(node), "The chats list never showed the chat.", within: 30)
+    try showChatRow(node)
 
     relaunch()
-    try require(chatRow(node), "The pairing was lost with the app.", within: 30)
+    try showChatRow(node, "The pairing was lost with the app.")
     XCTAssertFalse(app.buttons["access.add-machine"].exists)
 
     // Not only remembered: connected again.
@@ -22,7 +22,7 @@ import XCTest
   func testTabsSheetsAndLinks() async throws {
     let node = try ScratchNode()
     launchFresh(pairingLink: try await node.pairingLink())
-    try require(chatRow(node), "The chats list never showed the chat.", within: 30)
+    try showChatRow(node)
     screenshotInBothAppearances("chats")
 
     for tab in ["Tasks", "Pull requests", "Usage", "Settings"] {
@@ -88,7 +88,7 @@ import XCTest
     try require(retry, "The failed list looked like loading.")
     screenshot("failed list")
     retry.tap()
-    try require(chatRow(node), "The list did not come back.", within: 30)
+    try showChatRow(node, "The list did not come back.")
 
     chatRow(node).tap()
     let reply = replies(containing: node.reply).firstMatch

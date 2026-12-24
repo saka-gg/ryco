@@ -55,7 +55,8 @@ import XCTest
     screenshotInBothAppearances("card secret")
     field.tap()
     field.typeText("not-a-real-key")
-    app.buttons["thread.secret.submit"].tap()
+    // With the keyboard and the composer the button is below what the card shows.
+    field.typeText("\n")
     XCTAssertTrue(field.waitForNonExistence(timeout: 20), "The secret was not taken.")
     screenshot("card secret answered")
   }
