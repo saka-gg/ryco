@@ -24,16 +24,19 @@ struct AddDeviceSheet: View {
       .toolbar { RycoDismissButton(.done, action: close) }
     }
     .task {
-      _ = try? await core.run(
-        ConnectionCreateDeviceCodeCommand(environmentId: environmentId, label: ""))
+      await core.attempt(
+        ConnectionCreateDeviceCodeCommand(environmentId: environmentId, label: ""),
+        orSay: noCode, failureIsShown: true)
     }
     .onDisappear {
-      Task {
-        _ = try? await core.run(ConnectionCloseDeviceCodeCommand(environmentId: environmentId))
-      }
+      core.send(
+        ConnectionCloseDeviceCodeCommand(environmentId: environmentId),
+        orSay: "The code may still work")
     }
   }
 }
+
+private let noCode = "Could not create a code"
 
 private struct AddDeviceContent: View {
   let environmentId: String
@@ -98,9 +101,10 @@ private struct AddDeviceContent: View {
     .task(id: shown) {
       let wanted = shown
       guard wanted.codeId != nil else { return }
-      let code = try? await core.run(
+      let code = await core.attempt(
         ConnectionReadDeviceCodeCommand(
-          environmentId: environmentId, endpointId: wanted.endpointId))
+          environmentId: environmentId, endpointId: wanted.endpointId),
+        orSay: "Could not show the code")
       if let code, !Task.isCancelled { read = (wanted, code) }
     }
   }
@@ -270,9 +274,8 @@ private struct AddDeviceContent: View {
   /// What went wrong shows in the topic.
   private func create(_ name: String) {
     usedName = name
-    Task {
-      _ = try? await core.run(
-        ConnectionCreateDeviceCodeCommand(environmentId: environmentId, label: name))
-    }
+    core.send(
+      ConnectionCreateDeviceCodeCommand(environmentId: environmentId, label: name),
+      orSay: noCode, failureIsShown: true)
   }
 }

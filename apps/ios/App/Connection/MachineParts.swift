@@ -1,6 +1,7 @@
 import RycoDesign
 import RycoRuntime
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The grouped rows of a machine's page.
 struct MachineGroup<Content: View>: View {
@@ -139,7 +140,13 @@ struct ConfirmationQuestion: ViewModifier {
   }
 }
 
-@MainActor func copyText(_ text: String) {
-  UIPasteboard.general.string = text
+/// Copies a pairing link, code or address: a link and a code let whoever has them in, so they stay
+/// on this device and are gone by the time a code has run out.
+@MainActor func copyText(
+  _ text: String, to pasteboard: UIPasteboard = .general, for lifetime: TimeInterval = 5 * 60
+) {
+  pasteboard.setItems(
+    [[UTType.utf8PlainText.identifier: text]],
+    options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(lifetime)])
   UINotificationFeedbackGenerator().notificationOccurred(.success)
 }

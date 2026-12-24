@@ -15,28 +15,35 @@ import SwiftUI
     var showsDesignGallery = false
   #endif
 
+  /// Links nobody has read yet, because the core does not run.
+  @ObservationIgnored private var unreadLinks: [URL] = []
+  @ObservationIgnored private var isReadingLinks = false
   /// Links that wait for the gate, oldest first.
   @ObservationIgnored private var waitingLinks: [NavigationResolveLinkCommand.Result] = []
   @ObservationIgnored private var gateStatus: AccessStatus?
 
-  init(launch: LaunchOptions) {
+  /// - Parameter core: a test's; the app makes its own.
+  init(launch: LaunchOptions, core: RycoCore? = nil) {
     #if DEBUG
       if launch.erasesSavedState { SavedState.erase() }
     #endif
     guard let embedded = Bundle.main.url(forResource: "ryco-core", withExtension: "js") else {
       preconditionFailure("scripts/embed-core.sh puts the core into every build.")
     }
-    core = RycoCore(
-      configuration: .thisBuild(
-        script: launch.coreURL.map { .remote($0) } ?? .file(embedded)),
-      services: .system())
+    let core =
+      core
+      ?? RycoCore(
+        configuration: .thisBuild(
+          script: launch.coreURL.map { .remote($0) } ?? .file(embedded)),
+        services: .system())
+    self.core = core
     gate = core.subscribe(to: AccessGateTopic())
     self.launch = launch
     // Before any link can arrive, so that its command waits for the core.
     Task { [core] in
       await core.start()
       if let link = launch.pairingLink {
-        _ = try? await core.run(ConnectionPairCommand(link: link, label: ""))
+        await core.attempt(ConnectionPairCommand(link: link, label: ""), orSay: "Could not pair")
       }
     }
   }
@@ -50,11 +57,26 @@ import SwiftUI
         return
       }
     #endif
-    // A core that does not run says so on screen; the link is lost.
-    guard let link = try? await core.run(NavigationResolveLinkCommand(url: url.absoluteString))
-    else { return }
-    waitingLinks.append(link)
-    gateDidChange()
+    unreadLinks.append(url)
+    await readLinks()
+  }
+
+  /// Has the core read the links that came, also those from before it ran.
+  func readLinks() async {
+    guard !isReadingLinks else { return }
+    isReadingLinks = true
+    defer { isReadingLinks = false }
+    while let url = unreadLinks.first {
+      do throws(CommandError<NavigationResolveLinkCommand.Failure>) {
+        waitingLinks.append(try await core.run(NavigationResolveLinkCommand(url: url.absoluteString)))
+        gateDidChange()
+      } catch {
+        // The screen says that the core does not run, and offers to start it again.
+        if error == .notRunning { return }
+        CoreNotices.shared.say("Could not open the link", detail: error.message)
+      }
+      unreadLinks.removeFirst()
+    }
   }
 
   /// Follows the links the gate held back, or drops them, as the core said to.
@@ -90,9 +112,10 @@ import SwiftUI
     case .pairing(let pairing):
       // Asks, and contacts nothing: a web page can open links too, and pairing trusts a machine.
       Task {
-        _ = try? await core.run(
-          ConnectionReviewPairingCommand(link: pairing.link, source: .opened))
-        router.showAddMachine()
+        let review = await core.attempt(
+          ConnectionReviewPairingCommand(link: pairing.link, source: .opened),
+          orSay: "Could not open the pairing link")
+        if review != nil { router.showAddMachine() }
       }
     case .unknown: router.showsUnknownLink = true
     }

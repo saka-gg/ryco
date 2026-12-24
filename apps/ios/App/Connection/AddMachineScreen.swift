@@ -42,10 +42,9 @@ private struct AddMachineContent: View {
           PairingForm(
             state: state, fields: $form, isPairing: isPairingTyped,
             scanned: { link in
-              Task {
-                _ = try? await core.run(
-                  ConnectionReviewPairingCommand(link: link, source: .scanned))
-              }
+              core.send(
+                ConnectionReviewPairingCommand(link: link, source: .scanned),
+                orSay: "Could not read the code")
             },
             pair: pairTyped)
         }
@@ -73,7 +72,8 @@ private struct AddMachineContent: View {
   /// What went wrong or has to be answered is in the topic, not in this command's error.
   private func run(_ command: some BridgeCommand) {
     Task {
-      let isPaired = (try? await core.run(command)) != nil
+      let isPaired =
+        await core.attempt(command, orSay: "Could not pair", failureIsShown: true) != nil
       isPairingTyped = false
       // The first machine opens the workspace, which closes this too. The person may also have
       // left meanwhile.
@@ -82,7 +82,7 @@ private struct AddMachineContent: View {
   }
 
   private func cancel(_ prompt: String?) {
-    Task { _ = try? await core.run(ConnectionCancelPairingCommand(promptId: prompt)) }
+    core.send(ConnectionCancelPairingCommand(promptId: prompt), orSay: "Could not cancel")
   }
 }
 

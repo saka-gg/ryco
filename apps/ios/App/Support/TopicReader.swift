@@ -34,7 +34,10 @@ struct TopicReader<Topic: BridgeTopic, Content: View>: View {
         ProgressView().tint(.ryco.spinner)
       }
     }
-    .onChange(of: topic, initial: true) { store = core.subscribe(to: topic) }
+    .onChange(of: topic, initial: true) {
+      // It may ask again when the view returns to the screen, and a new store would start over.
+      if store?.topic != topic { store = core.subscribe(to: topic) }
+    }
   }
 }
 

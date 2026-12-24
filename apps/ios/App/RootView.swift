@@ -10,6 +10,7 @@ struct RootView: View {
   var body: some View {
     content
       .onChange(of: model.gate.state?.status) { model.gateDidChange() }
+      .onChange(of: core.phase) { if core.phase == .running { Task { await model.readLinks() } } }
       #if DEBUG
         .modifier(DesignGalleryCover(model: model))
       #endif
