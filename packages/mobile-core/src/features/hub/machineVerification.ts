@@ -24,11 +24,12 @@ import {
 } from "./model/verificationCopy.ts";
 
 const NOT_OFFERED = "This step is not available right now.";
+const NUMBER_CHANGED = "The safety number changed. Compare the one shown now.";
 
 type Path = "approval" | "recovery";
 
 export class CeremonyError extends Error {
-  readonly code: "not-offered" | "failed" | "not-connected";
+  readonly code: "not-offered" | "number-changed" | "failed" | "not-connected";
 
   constructor(code: CeremonyError["code"], message: string) {
     super(message);
@@ -317,12 +318,16 @@ function createCeremony(reference: HubMachineReference) {
       error = null;
       current.recovery.onChangeFingerprint(value);
     },
-    acknowledge: (acknowledged: boolean) => {
+    /** `shown` is the number on the screen the person answered on, which may be behind this one. */
+    acknowledge: (shown: string, acknowledged: boolean) => {
       const current = view();
       if (path !== "recovery" || busy || current?.recovery.stage !== "compare") {
         throw new CeremonyError("not-offered", NOT_OFFERED);
       }
-      comparedNumber = current.recovery.presented?.safetyNumber ?? null;
+      if (shown !== current.recovery.presented?.safetyNumber) {
+        throw new CeremonyError("number-changed", NUMBER_CHANGED);
+      }
+      comparedNumber = shown;
       current.recovery.onAcknowledgeComparison(acknowledged);
     },
     confirm: () =>

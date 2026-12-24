@@ -6,6 +6,7 @@ import type { composerContract } from "../src/features/composer/contract.ts";
 import type { hubContract } from "../src/features/hub/contract.ts";
 import type { threadContract } from "../src/features/thread/contract.ts";
 import { createTestClientCache } from "./support/clientCache.ts";
+import { settle } from "./support/eventually.ts";
 import { createPhoneHub, launchPhone } from "./support/hubWorld.ts";
 
 const WAIT = { timeout: 15_000, interval: 20 };
@@ -564,7 +565,7 @@ describe("what an ended account leaves on the phone", () => {
     const { hub, signedIn } = await world();
     const { dispose, storage, secrets, deviceSecrets, deviceKey } = await signedIn();
     dispose();
-    const before = hub.requests.length;
+    const fetched = vi.spyOn(globalThis, "fetch");
     vi.resetModules();
     const { DIRECT_ONLY, startFakeHost } = await import("./support/fakeHost.ts");
     startFakeHost({
@@ -575,9 +576,10 @@ describe("what an ended account leaves on the phone", () => {
       config: { ...DIRECT_ONLY, hub: { baseUrl: hub.origin, relyingParty: "hub.example.test" } },
     }).dispose();
     await vi.dynamicImportSettled();
-    // Long enough for a session that did start to have asked the Hub.
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(hub.requests.slice(before)).toEqual([]);
+    // A session that did start asks the Hub as soon as it has read this phone's storage.
+    await settle();
+    expect(fetched).not.toHaveBeenCalled();
+    fetched.mockRestore();
   });
 
   it("removes drafts and waiting messages on sign-out", async () => {
@@ -845,7 +847,7 @@ describe("the Hub on the bridge", () => {
       });
     }, WAIT);
     expect(
-      await phone.run("hub.acknowledgeComparison", { ...target, acknowledged: true }),
+      await phone.run("hub.acknowledgeComparison", { ...target, safetyNumber, acknowledged: true }),
     ).toMatchObject({ error: { code: "not-offered" } });
 
     await phone.run("hub.enterFingerprint", { ...target, fingerprint });
@@ -860,7 +862,20 @@ describe("the Hub on the bridge", () => {
     expect(await phone.run("hub.confirmVerification", target)).toMatchObject({
       error: { code: "not-offered" },
     });
-    await phone.run("hub.acknowledgeComparison", { ...target, acknowledged: true });
+    // The word for a number that was on the screen before counts for nothing.
+    const earlier = `${safetyNumber.slice(0, -1)}${safetyNumber.endsWith("0") ? "1" : "0"}`;
+    const refused = await phone.run("hub.acknowledgeComparison", {
+      ...target,
+      safetyNumber: earlier,
+      acknowledged: true,
+    });
+    expect(refused).toMatchObject({ error: { code: "number-changed" } });
+    expect(refused.error?.message).not.toMatch(/\d/u);
+    expect(shown()).toMatchObject({ comparison: { acknowledged: false }, confirmLabel: null });
+    expect(await phone.run("hub.confirmVerification", target)).toMatchObject({
+      error: { code: "not-offered" },
+    });
+    await phone.run("hub.acknowledgeComparison", { ...target, safetyNumber, acknowledged: true });
     await vi.waitFor(() => expect(shown().confirmLabel).toMatch(/verify this node/u), WAIT);
     expect(await phone.run("hub.confirmVerification", target)).toMatchObject({ value: {} });
 

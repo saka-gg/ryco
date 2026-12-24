@@ -133,6 +133,8 @@ const SecurityAction = Schema.Struct({
 const CEREMONY_ERRORS = [
   /** The screen shows no such step now, or is closed. */
   "not-offered",
+  /** The number the person compared is not the one the machine shows now. */
+  "number-changed",
   /** Nothing was changed. */
   "failed",
   /** It was saved, and the machine is not connected again yet. */
@@ -391,7 +393,12 @@ export const hubContract = defineFeature("hub", {
     }),
     /** The person says, or takes back, that every group is the same. */
     acknowledgeComparison: command({
-      payload: Schema.Struct({ ...NodeReference, acknowledged: Schema.Boolean }),
+      payload: Schema.Struct({
+        ...NodeReference,
+        /** `safetyNumber.value` as the screen showed it when the person answered. */
+        safetyNumber: Schema.String,
+        acknowledged: Schema.Boolean,
+      }),
       result: Empty,
       errors: CEREMONY_ERRORS,
     }),

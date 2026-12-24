@@ -240,8 +240,8 @@ export function hubFeature(core: PhoneCore): Feature {
         ceremonyStep(() => ceremonies.require(reference).approveWithCode(code)),
       enterFingerprint: ({ fingerprint, ...reference }) =>
         ceremonyStep(() => ceremonies.require(reference).enterFingerprint(fingerprint)),
-      acknowledgeComparison: ({ acknowledged, ...reference }) =>
-        ceremonyStep(() => ceremonies.require(reference).acknowledge(acknowledged)),
+      acknowledgeComparison: ({ safetyNumber, acknowledged, ...reference }) =>
+        ceremonyStep(() => ceremonies.require(reference).acknowledge(safetyNumber, acknowledged)),
       confirmVerification: (reference) =>
         ceremonyStep(() => ceremonies.require(reference).confirm()),
       dismissVerification: (reference) => {
