@@ -1,3 +1,4 @@
+import { hostedHubStore } from "@ryco/client-runtime/authorization";
 import {
   getEnvironmentServerConfigsSnapshot,
   subscribeEnvironmentServerConfigs,
@@ -10,6 +11,9 @@ import { excludeChatProjects } from "@ryco/shared/projectKind";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, every, subscribeAll } from "../../bridge/source.ts";
+import { subscribeMobileNativeE2eeEnrollment } from "../../hostedHub/e2eeEnrollment.ts";
+import { subscribeHubLaunchState } from "../../hostedHub/retainedSessionAccess.ts";
+import { isAwaitingHubMachines } from "../hub/hubMachines.ts";
 import type { chatsContract } from "./contract.ts";
 import { countArchivedThreads } from "./model/archivedThreadsModel.ts";
 import { chatsHasScope, chatsListKey } from "./model/chatsState.ts";
@@ -48,6 +52,8 @@ const CLOCK_MS = 30_000;
 /** No preference turns the grouping off in this app yet. */
 const PROJECT_GROUPING = resolveHomeGroupingMode(undefined);
 
+const LOADING_MACHINES = { label: "Loading machines...", busy: true };
+
 const EMPTY_ACTIONS = {
   "connect-node": "connect-node",
   "add-project": "show-projects",
@@ -58,6 +64,8 @@ const EMPTY_ACTIONS = {
 interface ListInput extends Record<string, unknown> {
   readonly workspace: Workspace;
   readonly hydrated: boolean;
+  /** The Hub may still list a machine. */
+  readonly awaitingHub: boolean;
   readonly view: ChatsView;
   readonly pins: ReturnType<ChatsSession["pins"]["read"]>;
   readonly wokeSeen: ReturnType<ChatsSession["wokeSeen"]["read"]>;
@@ -180,8 +188,11 @@ export function createChatsList(session: ChatsSession) {
       factsOf: input.factsOf,
       now: input.nowMs,
     });
+    // Machines at hand are listed; only a phone without one waits for the Hub's.
+    const awaitingMachines = environments.length === 0 && input.awaitingHub;
     const loading =
       !input.hydrated ||
+      awaitingMachines ||
       environments.some(
         (environment) =>
           !environment.shellCurrent &&
@@ -241,7 +252,11 @@ export function createChatsList(session: ChatsSession) {
           })),
         selectedProjectId: chats.projectScope,
         connection:
-          input.noticeLabel === null ? null : { label: input.noticeLabel, busy: input.noticeBusy },
+          input.noticeLabel !== null
+            ? { label: input.noticeLabel, busy: input.noticeBusy }
+            : awaitingMachines
+              ? LOADING_MACHINES
+              : null,
         actionSets,
         pinnedCount: sections.find((section) => section.key === "pinned")?.rows.length ?? 0,
         archivedCount: countArchivedThreads(threads, chats.nodeScope),
@@ -261,6 +276,7 @@ export function createChatsList(session: ChatsSession) {
     return build({
       workspace: workspace.read(),
       hydrated: catalog.hasHydrated(),
+      awaitingHub: isAwaitingHubMachines(core.hub.trust.read()),
       view: view.read(),
       pins: pins.read(),
       wokeSeen: wokeSeen.read(),
@@ -328,6 +344,9 @@ export function createChatsList(session: ChatsSession) {
           facts.subscribe,
           notice.subscribe,
           catalog.subscribeHydration,
+          (changed) => hostedHubStore.subscribe(changed),
+          subscribeHubLaunchState,
+          subscribeMobileNativeE2eeEnrollment,
           view.subscribe,
           pins.subscribe,
           wokeSeen.subscribe,

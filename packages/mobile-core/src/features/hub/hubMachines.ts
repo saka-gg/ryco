@@ -14,6 +14,7 @@ import { every, subscribeAll } from "../../bridge/source.ts";
 import { mobileHostedConnectionsStore } from "../../connection/hostedConnectionCoordinator.ts";
 import {
   getMobileNativeDeviceSecurityStatus,
+  getMobileNativeE2eeEnrollmentState,
   subscribeMobileNativeE2eeEnrollment,
 } from "../../hostedHub/e2eeEnrollment.ts";
 import { mobileLinkedDirectAccessStore } from "../../hostedHub/linkedDirectAccessState.ts";
@@ -263,6 +264,29 @@ export function isDirectoryPending(): boolean {
     isCheckingSavedSignIn(state) ||
     (state.accountStatus === "authenticated" &&
       (state.directoryStatus === "idle" || state.directoryStatus === "loading"))
+  );
+}
+
+/**
+ * Whether the Hub still owes a machine this phone could work on: its directory
+ * is on its way, or how far a listed machine is trusted is not known yet.
+ */
+export function isAwaitingHubMachines(trust: Trust): boolean {
+  const state = readHubState();
+  // A phone without a network, or whose last check failed for good, asks nobody.
+  const stopped =
+    state.browserStatus === "offline" ||
+    (state.browserStatus === "stale" && state.accessRecoveryPending !== true);
+  if (stopped && state.nodes.length === 0) return false;
+  if (isDirectoryPending()) return true;
+  const enrolling = getMobileNativeE2eeEnrollmentState().status === "securing";
+  return (
+    state.accountStatus === "authenticated" &&
+    state.nodes.some((node) => {
+      if (node.revokedAt !== null) return false;
+      const known = trust.get(node.environmentId);
+      return known === undefined || (enrolling && known === "unverified");
+    })
   );
 }
 
