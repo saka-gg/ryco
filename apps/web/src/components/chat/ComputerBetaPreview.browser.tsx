@@ -181,7 +181,10 @@ it("fits the frame edge to edge, moves and resizes inside the chat and keeps the
   await move.hover();
   await vi.waitFor(() => expect(getComputedStyle(controls).opacity).toBe("1"));
   await view.getByTestId("chat").hover({ position: { x: 20, y: 20 } });
-  await vi.waitFor(() => expect(getComputedStyle(controls).opacity).toBe("0"));
+  // Touch emulation in another browser test can leave Chromium reporting
+  // hover: none. Keep the controls reachable on those devices.
+  const restingOpacity = window.matchMedia("(hover: hover)").matches ? "0" : "1";
+  await vi.waitFor(() => expect(getComputedStyle(controls).opacity).toBe(restingOpacity));
   const rect = () => preview.element().getBoundingClientRect();
   const chat = view.getByTestId("chat").element();
   const bounds = () => chat.getBoundingClientRect();
