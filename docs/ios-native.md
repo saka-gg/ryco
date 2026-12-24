@@ -289,8 +289,16 @@ What such a machine takes from this phone is decided in one place, for both apps
 the shared hosted policy. A feature that sends a change asks it, and never reads "connected" as "may
 change".
 
-A build names its Hub in `Config/Local.xcconfig` (`RYCO_HUB_URL`, and `RYCO_HUB_RELYING_PARTY` for
-passkeys). Without one, `hub.session` says `unavailable` with `not-configured`.
+A build names its Hub in `Config/Local.xcconfig`, by its public origin and its passkey relying party
+(`RYCO_HUB_URL` and `RYCO_HUB_RELYING_PARTY`; it needs both, see `Local.xcconfig.example`). Without them,
+`hub.session` says `unavailable` with `not-configured`. A Development build also takes both from the
+environment it is started with. The origin has to be https, with a certificate the phone trusts.
+
+Sign-in happens on the Hub's own page, in the system's browser, so every method that page offers works,
+passkeys too, without an entitlement. The browser calls back with the address
+`NATIVE_HANDOFF_CALLBACK_URIS` has for the variant. Those are the Expo app's: a Hub accepts no others, and
+iOS gives the callback only to the app that opened the page, whoever registered the scheme. The app itself
+registers `ryco-native`, and shares no Keychain or app group with the Expo app.
 
 The `hub` feature is what the screens show:
 
@@ -314,7 +322,8 @@ the Keychain asks for. It does not when signing is off, so never build with `COD
 pairing then fails, because its credential cannot be saved. `App/Ryco.entitlements` names the app's own
 access group. It stays first when others join it, because the Keychain writes new items to the first one.
 Keychain items outlive the app; `RYCO_ERASE_SAVED_STATE=1` starts a
-Development build as a new install. The simulator has no Secure Enclave, so the device key fails there.
+Development build as a new install. The device key, which signs for the Hub, needs a Secure Enclave; the
+simulator on a Mac with Apple silicon has one.
 
 ### In the JavaScript context
 
@@ -395,7 +404,8 @@ A pairing link, opened or scanned, only asks. `connection.reviewPairing` puts th
 if this phone knows it under another address, a second question names both, and only its answer changes the
 saved address. Leaving the screen is a no, until the machine has the token. When the saved machines cannot be read, nothing is paired. The token never enters a topic.
 The rules are in `features/connection/model/pairingFlow.ts`. A simulator has no camera: a Development build
-takes `RYCO_SCANNED_CODE` from the environment for what it would have read.
+takes `RYCO_SCANNED_CODE` from the environment for what it would have read, or `RYCO_SCANNED_CODE_URL` for
+where to get it at that moment.
 
 `ryco-native://debug/design`, or the palette in Settings, opens RycoDesign's gallery in a Development build.
 
@@ -426,6 +436,9 @@ node apps/ios/scripts/simulator.ts zsh
 A lock is a directory in `~/Library/Caches/ryco-native/locks/` that names the holder's process; one left by
 a process that died is taken over. `--simulator <udid>` picks one; any other than the shared two has no lock.
 
+Without `--core-url` a phone needs no Mac afterwards: the core is in the app, and with a Hub in
+`Local.xcconfig` it reaches its machines from anywhere.
+
 A phone reaches a node on your Mac only when the node listens on the network; use your own node's link
 there, not the scratch node's, which listens on 127.0.0.1.
 
@@ -446,6 +459,7 @@ written yet. `RYCO_PAIRING_URL` pairs at the start. Preview and Production ignor
 | Models, features, bridge, polyfills        | `bun run --cwd packages/mobile-core test`                |
 | The JavaScript host, stores, the real core | `apps/ios/scripts/test-runtime.sh` (on the Mac, seconds) |
 | Screens against a real node                | `node apps/ios/scripts/e2e.ts`                           |
+| The Hub's screens against a real Hub       | `node apps/ios/scripts/e2e-hub.ts` (opt-in)              |
 | The whole TypeScript side, before you push | `bun run check:changed`                                  |
 
 Prefer the first that can fail for the bug you have in mind. `e2e.ts` starts a scratch node with its own
@@ -456,6 +470,11 @@ A test asks `ScratchNode` for a pairing link, a chat of its own or a message "fr
 words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …) are listed at the top of
 `scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
 
+`e2e-hub.ts` does the same against a Hub you started for it: it enrolls the scratch node there, signs in on
+the Hub's page, verifies the machine both ways and chats over the encrypted relay. It wants the Hub's
+address, an account with a password and a command that approves the node, as arguments or from the
+environment; the top of the file lists them. Without it those tests are skipped.
+
 Screenshots are attachments; the script exports them and prints where. Look at them there, not by
 tapping through a simulator. Give views an `accessibilityIdentifier` of the form `<feature>.<thing>`.
 
@@ -463,9 +482,9 @@ CI does not build the app yet.
 
 ## Open
 
-- **Hub sign-in and machines have no screens yet.** The `hub` feature has everything they show;
-  `App/Access/` shows where sign-in goes. Passkeys also need the `webcredentials:` entitlement. Email and
-  password sign-in, recovery codes, account management and who may use a machine are only in `apps/mobile`.
+- **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
+  account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
+  would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
 - **Chats list**: "Waiting to start" (tasks queued on this phone) and Hub machines that need verification
   are not wired in. The rows last seen are not kept for the next start. Settings has no switch for
   `projectGroupingEnabled` and `sidebarAutoSettleAfterDays` yet; the list follows both. The undo notice
