@@ -450,11 +450,16 @@ a process that died is taken over. `--simulator <udid>` picks one; any other tha
 Without `--core-url` a phone needs no Mac afterwards: the core is in the app, and through the Hub it reaches
 its machines from anywhere.
 
+`--build-only` stops after building and signing. Xcode signs by itself, for the phones the team already
+knows: open the project in Xcode once with a new one connected. The phone must be unlocked for the start.
+The Development build is "Ryco Native" (`dev.ryco.app.native`) and stands beside the Expo app.
+
 A phone reaches a node on your Mac only when the node listens on the network; use your own node's link
 there, not the scratch node's, which listens on 127.0.0.1.
 
 Run `generate.sh` again after adding, moving or removing a Swift file in the app target. Build output
-goes to `~/Library/Caches/ryco-native/dd/<checkout>-<hash of its path>` (`RYCO_IOS_DERIVED_DATA` changes that).
+goes to `~/Library/Caches/ryco-native/dd/<checkout>-<hash of its path>` (`RYCO_IOS_DERIVED_DATA` changes that), for a
+phone to `~/Library/Caches/ryco-native/dd/device`.
 
 **A core from elsewhere.** A Development build started with `RYCO_CORE_URL` (`run.sh --core-url`)
 downloads the core from there instead of using the one inside the app. Any static file server over
