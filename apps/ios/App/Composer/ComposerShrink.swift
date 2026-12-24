@@ -74,9 +74,12 @@ struct ComposerFold: Layout, Animatable {
   func placeSubviews(
     in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
   ) {
+    // Invisible, it still took the touches meant for the list and its button to the latest message,
+    // also without hit testing. So it leaves the screen once it is folded.
+    let away: CGFloat = progress > 0.99 ? 2000 : 0
     for subview in subviews {
       subview.place(
-        at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading,
+        at: CGPoint(x: bounds.minX, y: bounds.maxY + away), anchor: .bottomLeading,
         proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
   }
