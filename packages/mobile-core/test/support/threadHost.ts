@@ -153,6 +153,7 @@ function createMachine() {
       getThreadWindow: vi.fn(),
       getActivityPayload: vi.fn(),
     },
+    chatAttachments: { readChunk: vi.fn() },
     threads: { answerSecretRequest: vi.fn(), answerUserActionRequest: vi.fn() },
     projects: { writeFile: vi.fn(async () => ({})) },
     agentControl: {

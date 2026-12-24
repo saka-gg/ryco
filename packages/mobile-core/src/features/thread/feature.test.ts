@@ -74,7 +74,13 @@ describe("the conversation", () => {
           title: "Fix the build",
           detail: "No messages yet. Send one to get started.",
         },
-        live: { working: false, turnId: null, arriving: false, lastSentRowId: null },
+        live: {
+          working: false,
+          turnId: null,
+          runningSince: null,
+          arriving: false,
+          lastSentRowId: null,
+        },
       },
       lists: { rows: [], steps: [] },
     });
@@ -134,6 +140,7 @@ describe("the conversation", () => {
     expect(timeline.read().state.live).toMatchObject({
       working: true,
       turnId: "turn-1",
+      runningSince: at(1),
       arriving: true,
     });
 
@@ -302,6 +309,31 @@ describe("the conversation", () => {
     expect(await host.run("readMessageText", { messageId: "long" })).toEqual({
       value: { text: "The start and the end", truncated: false },
     });
+  });
+
+  it("reads a file a message carries", async () => {
+    host.sync({
+      messages: [
+        message("user-1", "user", "Look at this", {
+          attachments: [
+            { type: "image", id: "shot", name: "shot.png", mimeType: "image/png", sizeBytes: 3 },
+          ],
+        }),
+      ],
+    });
+    const read = () => host.run("readAttachment", { messageId: "user-1", attachmentId: "shot" });
+    host.machine.chatAttachments.readChunk.mockRejectedValueOnce(new Error("gone"));
+    expect((await read()).error).toEqual({
+      code: "failed",
+      message: "This file could not be loaded.",
+    });
+    host.machine.chatAttachments.readChunk.mockResolvedValue({
+      dataBase64: "AQID",
+      offset: 0,
+      nextOffset: null,
+      totalBytes: 3,
+    });
+    expect(await read()).toEqual({ value: { base64: "AQID" } });
   });
 
   it("implements, exports and saves a plan", async () => {

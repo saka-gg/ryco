@@ -222,6 +222,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public var title: String
     public var subtitle: String
     public var machineLabel: String
+    public var projectId: String?
     public var projectLabel: String
     public var worktreeLabel: String
     public var branchLabel: String?
@@ -230,15 +231,18 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public var accessibilityLabel: String
     public var cached: Bool
     public var badge: ThreadBadge?
+    public var filesAvailable: Bool
+    public var reviewAvailable: Bool
     public var menu: [ThreadMenuSection]
     public var copyReference: String
     public var taskId: String
     public var deleteConfirmation: ThreadConfirmation
 
-    public init(title: String, subtitle: String, machineLabel: String, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, menu: [ThreadMenuSection], copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
+    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, menu: [ThreadMenuSection], copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
       self.title = title
       self.subtitle = subtitle
       self.machineLabel = machineLabel
+      self.projectId = projectId
       self.projectLabel = projectLabel
       self.worktreeLabel = worktreeLabel
       self.branchLabel = branchLabel
@@ -247,6 +251,8 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       self.accessibilityLabel = accessibilityLabel
       self.cached = cached
       self.badge = badge
+      self.filesAvailable = filesAvailable
+      self.reviewAvailable = reviewAvailable
       self.menu = menu
       self.copyReference = copyReference
       self.taskId = taskId
@@ -257,6 +263,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       case title
       case subtitle
       case machineLabel
+      case projectId
       case projectLabel
       case worktreeLabel
       case branchLabel
@@ -265,6 +272,8 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       case accessibilityLabel
       case cached
       case badge
+      case filesAvailable
+      case reviewAvailable
       case menu
       case copyReference
       case taskId
@@ -276,6 +285,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.title, forKey: .title)
       try container.encode(self.subtitle, forKey: .subtitle)
       try container.encode(self.machineLabel, forKey: .machineLabel)
+      try container.encode(self.projectId, forKey: .projectId)
       try container.encode(self.projectLabel, forKey: .projectLabel)
       try container.encode(self.worktreeLabel, forKey: .worktreeLabel)
       try container.encode(self.branchLabel, forKey: .branchLabel)
@@ -284,6 +294,8 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
       try container.encode(self.cached, forKey: .cached)
       try container.encode(self.badge, forKey: .badge)
+      try container.encode(self.filesAvailable, forKey: .filesAvailable)
+      try container.encode(self.reviewAvailable, forKey: .reviewAvailable)
       try container.encode(self.menu, forKey: .menu)
       try container.encode(self.copyReference, forKey: .copyReference)
       try container.encode(self.taskId, forKey: .taskId)
@@ -391,6 +403,34 @@ public struct ThreadReadMessageTextCommand: BridgeCommand, Codable, Hashable {
     public init(text: String, truncated: Bool) {
       self.text = text
       self.truncated = truncated
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
+public struct ThreadReadAttachmentCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var messageId: String
+  public var attachmentId: String
+
+  public init(environmentId: String, threadId: String, messageId: String, attachmentId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.messageId = messageId
+    self.attachmentId = attachmentId
+  }
+
+  public static let name = "thread.readAttachment"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var base64: String
+
+    public init(base64: String) {
+      self.base64 = base64
     }
   }
 
@@ -1541,12 +1581,14 @@ public struct ThreadOlder: Codable, Hashable, Sendable {
 public struct ThreadLive: Codable, Hashable, Sendable {
   public var working: Bool
   public var turnId: String?
+  public var runningSince: String?
   public var arriving: Bool
   public var lastSentRowId: String?
 
-  public init(working: Bool, turnId: String?, arriving: Bool, lastSentRowId: String?) {
+  public init(working: Bool, turnId: String?, runningSince: String?, arriving: Bool, lastSentRowId: String?) {
     self.working = working
     self.turnId = turnId
+    self.runningSince = runningSince
     self.arriving = arriving
     self.lastSentRowId = lastSentRowId
   }
@@ -1554,6 +1596,7 @@ public struct ThreadLive: Codable, Hashable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case working
     case turnId
+    case runningSince
     case arriving
     case lastSentRowId
   }
@@ -1562,6 +1605,7 @@ public struct ThreadLive: Codable, Hashable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.working, forKey: .working)
     try container.encode(self.turnId, forKey: .turnId)
+    try container.encode(self.runningSince, forKey: .runningSince)
     try container.encode(self.arriving, forKey: .arriving)
     try container.encode(self.lastSentRowId, forKey: .lastSentRowId)
   }
@@ -2263,5 +2307,5 @@ public struct ThreadRevertNotice: Codable, Hashable, Sendable {
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "9d409f44f1851ddf"
+  public static let fingerprint = "cb425ae3c684794f"
 }

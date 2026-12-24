@@ -163,6 +163,9 @@ export function timelineTopic(
           live: {
             working,
             turnId: view.runningTurnId,
+            runningSince: working
+              ? (thread?.latestTurn?.startedAt ?? thread?.latestTurn?.requestedAt ?? null)
+              : null,
             arriving: working && lists.rows.at(-1)?.streaming === true,
             lastSentRowId: lastSentRowId(lists.rows),
           },
