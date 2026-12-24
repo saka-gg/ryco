@@ -20,9 +20,9 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(filter, forKey: .filter)
-    try container.encode(environmentId, forKey: .environmentId)
-    try container.encode(projectKey, forKey: .projectKey)
+    try container.encode(self.filter, forKey: .filter)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.projectKey, forKey: .projectKey)
   }
 
   public static let name = "chats.list"
@@ -49,10 +49,10 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(loading, forKey: .loading)
-      try container.encode(chips, forKey: .chips)
-      try container.encode(sections, forKey: .sections)
-      try container.encode(emptyState, forKey: .emptyState)
+      try container.encode(self.loading, forKey: .loading)
+      try container.encode(self.chips, forKey: .chips)
+      try container.encode(self.sections, forKey: .sections)
+      try container.encode(self.emptyState, forKey: .emptyState)
     }
   }
 
@@ -70,11 +70,11 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
-      try rows.replace(with: snapshot.rows)
+      try self.rows.replace(with: snapshot.rows)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
-      if let change = delta.rows { try rows.apply(change) }
+      if let change = delta.rows { try self.rows.apply(change) }
     }
   }
 }
@@ -153,23 +153,23 @@ public struct ChatsRow: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(environmentId, forKey: .environmentId)
-    try container.encode(threadId, forKey: .threadId)
-    try container.encode(parentId, forKey: .parentId)
-    try container.encode(title, forKey: .title)
-    try container.encode(context, forKey: .context)
-    try container.encode(machineLabel, forKey: .machineLabel)
-    try container.encode(projectLabel, forKey: .projectLabel)
-    try container.encode(state, forKey: .state)
-    try container.encode(statusLabel, forKey: .statusLabel)
-    try container.encode(updatedAt, forKey: .updatedAt)
-    try container.encode(pinned, forKey: .pinned)
-    try container.encode(woke, forKey: .woke)
-    try container.encode(delegatedSummary, forKey: .delegatedSummary)
-    try container.encode(queueLabel, forKey: .queueLabel)
-    try container.encode(providerDriver, forKey: .providerDriver)
-    try container.encode(providerLabel, forKey: .providerLabel)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.threadId, forKey: .threadId)
+    try container.encode(self.parentId, forKey: .parentId)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.context, forKey: .context)
+    try container.encode(self.machineLabel, forKey: .machineLabel)
+    try container.encode(self.projectLabel, forKey: .projectLabel)
+    try container.encode(self.state, forKey: .state)
+    try container.encode(self.statusLabel, forKey: .statusLabel)
+    try container.encode(self.updatedAt, forKey: .updatedAt)
+    try container.encode(self.pinned, forKey: .pinned)
+    try container.encode(self.woke, forKey: .woke)
+    try container.encode(self.delegatedSummary, forKey: .delegatedSummary)
+    try container.encode(self.queueLabel, forKey: .queueLabel)
+    try container.encode(self.providerDriver, forKey: .providerDriver)
+    try container.encode(self.providerLabel, forKey: .providerLabel)
   }
 }
 
@@ -208,11 +208,11 @@ public struct ChatsChip: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(filter, forKey: .filter)
-    try container.encode(label, forKey: .label)
-    try container.encode(count, forKey: .count)
-    try container.encode(selected, forKey: .selected)
-    try container.encode(accessibilityLabel, forKey: .accessibilityLabel)
+    try container.encode(self.filter, forKey: .filter)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.count, forKey: .count)
+    try container.encode(self.selected, forKey: .selected)
+    try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
   }
 }
 
@@ -263,5 +263,5 @@ public struct ChatsEmptyState: Codable, Hashable, Sendable {
 }
 
 public enum ChatsContract {
-  public static let fingerprint = "d2da99a07a45d57f"
+  public static let fingerprint = "ef3cafe087ee2635"
 }
