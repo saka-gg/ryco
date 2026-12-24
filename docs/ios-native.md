@@ -266,6 +266,18 @@ a person or the system, and an upload takes long, so they are not queued and the
 reference, never the bytes. The core decides whether it fits and asks the app to read, upload or delete it.
 A reference is a path below Library, because an update of the app moves the container.
 
+**What stays on the phone.** Every secret is this device's alone and readable while it is unlocked; only the
+push key and the badge counts are readable after the first unlock, because the notification extension runs
+while the phone is locked. An item the Expo app saved without that limit gets it when it is read. The Keychain
+outlives the app: `KeyValueStore` marks a store it has just made, and `SecretStore` deletes every secret and
+the device key before it hands anything out under that mark. An update from the Expo app brings its store
+along, so its secrets stay. The client cache is not in backups, the key-value store (preferences, drafts,
+waiting messages) is.
+
+**The network.** `fetch` follows a redirect only inside one origin; any other fails, because the request's
+proof, headers and body would go along. Images in an agent's text come from `RemoteImages`: https only, no
+cookie, sign-in or cache, at most 12 MB.
+
 `device-secrets` is a Keychain service apart from `secrets`: it holds the relay encryption's keys and trust
 records, and refuses while the phone is locked. The storage keys and formats of both are the ones
 `apps/mobile` writes.
@@ -276,6 +288,10 @@ records, and refuses while the phone is locked. The storage keys and formats of 
 the core: `ComposerDraftSync` hands the text over when typing pauses, and takes the core's text only when the
 draft's `revision` rose. `ComposerView` goes at the bottom of a conversation; `ComposerShrink` hears how
 the conversation scrolls and decides when the composer becomes the "Message" bubble.
+
+The core hears of a picked file before the app copies it (`beginAttachments`, then `finishAttachment` for
+each). It shows the file at once and holds a send back until the copy is there. The field never locks: text
+typed while a send is on its way stays, and an input method's unfinished text is never replaced.
 
 A message goes out, joins the machine's queue or waits in the outbox on this phone; `composer.chat` says
 which, and why nothing can be sent. The composer and the outbox ask the same question before each send: is
@@ -382,6 +398,15 @@ Go to a screen with `RouteLink(ProjectIssueRoute(...)) { ... }` in a list, or `r
 stays in the sheet. A route with `isPlace` (a chat, a project) closes the sheets and replaces an open one
 of its kind. `@Environment(Stage.self)` has the stack's `scrollsToTop`, which counts taps on the open
 tab, and the `parameters` a link gave the tab.
+
+### Run a command
+
+`core.attempt(command, orSay: "Not saved")` runs it and answers nil when it failed; `core.send` does not wait.
+Both say so in one notice at the top of the screen (`App/Support/CoreNotices.swift`), unless the failure is
+on screen already. A `try?` around a command needs a comment that says why nobody has to know.
+
+Subscribe with `TopicReader`, or once in `onAppear`: `onAppear` and `task` also run on the way back from
+another screen, and a new store starts empty.
 
 ### Add a route
 
@@ -491,4 +516,24 @@ CI does not build the app yet.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
   pairings live in Expo's storage and would have to be migrated.
+- **Images in an agent's text load by themselves**, as in the other clients. A text that an agent was talked
+  into can put what it read into an image's address, and showing it tells that server. `REMOTE_IMAGES` in
+  `features/thread/commands.ts` set to `"ask"` makes every one wait for a tap; whether to is a product decision.
+- **Approvals arrive cut.** A machine sends at most 180 characters of what it asks about (`truncateDetail` in
+  `apps/server`), so the end of a longer command is on no client. The card says so; the fix is the server's.
+- **Contrast in light appearance**: `foregroundTertiary` (#8e8e93, about 2.9:1) and `placeholder` (#a3a3a3,
+  about 2.3:1) are below 4.5:1. They come from the approved design.
+- **App Transport Security is off** (`NSAllowsArbitraryLoads`): a machine paired over the local network is
+  reached over plain http at any address. The App Store asks for the reason.
+- **The privacy manifest names no collected data** (`App/PrivacyInfo.xcprivacy`). What the Hub keeps about an
+  account has to be declared there and in App Store Connect first.
+- **English text in Swift** that says a state or a failure, and so belongs in the core: `App/Thread/ThreadActions.swift`
+  (titles of failures, "It is no longer in this chat."), `App/Thread/ThreadScreen.swift` (a deleted chat),
+  `App/Thread/Rows/MessageAttachments.swift`, `App/Thread/Requests` ("More below", "Submit", "Decline"),
+  `App/Composer/ComposerAttachmentStrip.swift` (upload states), `App/Connection/AddDeviceSheet.swift`,
+  `AddMachineScreen.swift`, `MachineScreen.swift` and `PairingScanner.swift`, `App/Support/TopicReader.swift`,
+  `App/RootView.swift`, `App/AppModel.swift`, `App/Navigation/StageView.swift`, `App/Chats/ChatsScreen.swift`,
+  `App/Settings/SettingsScreen.swift`.
+- **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
+  opened and an image in the workspace are read through JavaScript whole; the host has no file for them yet.
 - Third-party notices for what the bundle contains, an app icon, and localization.
