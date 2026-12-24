@@ -387,7 +387,9 @@ CI does not build the app yet.
 - **Hub sign-in and relay.** The core only pairs directly; `App/Access/` shows where sign-in goes. Still needed: passkeys, the DPoP signer over
   the `device-key` service, trust records, background stay, inflation, and passing the host's upgrade headers to the relay socket
   (the host supports them).
-- **Chats list**: pins, the message queue, the "woke" marks and hosted machines are not wired in.
+- **Chats list**: hosted machines, "Waiting to start" (tasks queued on this phone) and machines that need
+  verification are not wired in. The rows and project icons last seen are not kept for the next start. The
+  undo notice belongs to the Chats tab and the archive; other screens that archive or pin should share it.
 - **Thread**: rows are plain text; context hand-offs show a fixed sentence. No composer, no approvals.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved

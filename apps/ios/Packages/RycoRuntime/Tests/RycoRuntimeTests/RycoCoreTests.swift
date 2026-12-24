@@ -295,8 +295,7 @@ struct BuiltCoreTests {
     let core = RycoCore(
       configuration: .init(script: .file(BuiltCore.url)), services: .inMemory())
     let status = core.subscribe(to: ConnectionStatusTopic())
-    let chats = core.subscribe(
-      to: ChatsListTopic(filter: .all, environmentId: nil, projectKey: nil))
+    let chats = core.subscribe(to: ChatsListTopic())
     await core.start()
     await eventually("the saved machines are read") { status.state?.phase == .noMachines }
     await eventually("the chats list") { chats.state != nil }

@@ -1,6 +1,6 @@
 import { WS_METHODS } from "@ryco/contracts/rpc";
 
-import { nodeRoleAllows } from "../../connection/nodeRoleAccess";
+import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import type { TerminalConnectionState } from "./terminalScreenModel";
 

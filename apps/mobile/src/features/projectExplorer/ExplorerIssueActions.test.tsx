@@ -66,7 +66,7 @@ vi.mock("../../connection/environmentApi", () => ({
 vi.mock("../../connection/nodeMethodCapability", () => ({
   mobileNodeMethodCapability: () => ({ allowed: runtime.allowed }),
 }));
-vi.mock("../../state/environmentMutationReady", () => ({
+vi.mock("@ryco/mobile-core/connection/environmentMutationReady", () => ({
   readEnvironmentMutationReady: () => runtime.ready,
 }));
 vi.mock("../../state/environmentServerConfigs", () => ({

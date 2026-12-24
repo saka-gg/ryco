@@ -1,7 +1,7 @@
 import type { ClaudeCacheObservation } from "@ryco/contracts";
 import { formatTokenCount } from "@ryco/shared/tokenCount";
 
-import { relativeTime } from "../../lib/time";
+import { relativeTime } from "@ryco/mobile-core/model/relativeTime";
 
 /**
  * Claude's observed prompt cache, as the phone shows it: a short line in the thread's context

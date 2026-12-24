@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { EnvironmentId } from "@ryco/contracts";
 import { AnchoredMenu } from "../../components/AnchoredMenu";
 import { DeviceIcon } from "../../components/DeviceIcon";
-import type { ProjectEnvironment } from "../projects/projectsModel";
+import type { ProjectEnvironment } from "@ryco/mobile-core/features/chats/model/projectsModel";
 
 const connectionLabels = {
   connected: "Ready for changes",

@@ -99,6 +99,10 @@ written in component files before and have no CSS name: `merged`, `machineConnec
 | `ProviderIcon`, `SourceControlIcon`      | `RycoProviderIcon`, `RycoSourceControlIcon`                     |
 | `MachineAvatar`, `DeviceIcon`            | `RycoMachineAvatar`, `RycoMachineIcon`                          |
 | `MachinePickerButton`                    | `RycoMachinePicker`                                             |
+| `ThreadSwipeable`                        | `RycoSwipeRow`; in a `List`, `.swipeActions`                    |
+| `TabLargeTitle`                          | `RycoLargeTitle`                                                |
+| a centered `Modal` form                  | `.rycoDialog`, `RycoChoiceRow`, `RycoStepperRow`                |
+| a pressable card row, a wrapping row     | `.buttonStyle(.rycoCard)`, `RycoFlow`                           |
 
 Main buttons use `.buttonStyle(.rycoPrimary)`; custom rows and icons use `.buttonStyle(.rycoPress)`.
 

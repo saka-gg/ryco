@@ -22,7 +22,7 @@ import { cn } from "../../lib/cn";
 import { openWebLink } from "../../lib/openWebLink";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { mobileNodeMethodCapability } from "../../connection/nodeMethodCapability";
-import { readEnvironmentMutationReady } from "../../state/environmentMutationReady";
+import { readEnvironmentMutationReady } from "@ryco/mobile-core/connection/environmentMutationReady";
 import {
   readEnvironmentServerConfig,
   useEnvironmentServerConfigs,

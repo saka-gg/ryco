@@ -26,11 +26,9 @@ public struct RycoMenu<Label: View>: View {
 
   public var body: some View {
     Menu {
-      if let title {
-        Section(title) { items }
-      } else {
-        items
-      }
+      // As an entry: the entries come in sections, and one around them all shows no title.
+      let heading = title.map { RycoMenuAction(id: "menu-title", title: $0, role: .heading) }
+      RycoMenuItems([heading].compactMap(\.self) + actions, onSelect: onSelect)
     } label: {
       label
     }
@@ -38,8 +36,6 @@ public struct RycoMenu<Label: View>: View {
       .menuActionDismissBehavior(staysOpen ? .disabled : .automatic)
     #endif
   }
-
-  private var items: some View { RycoMenuItems(actions, onSelect: onSelect) }
 }
 
 /// The entries alone, for a `.contextMenu` or a toolbar menu:

@@ -26,15 +26,13 @@ describe("the core on a fake host", () => {
     host = startFakeHost();
     expect(host.received[0]?.kind).toBe("ready");
     const status = host.subscribe("connection.status", {});
-    const chats = host.subscribe("chats.list", {
-      filter: "all",
-      environmentId: null,
-      projectKey: null,
-    });
+    const chats = host.subscribe("chats.list", {});
     await vi.waitFor(() =>
       expect(host!.value<StatusTopic>(status).state.phase).toBe("no-machines"),
     );
-    expect(host.value<ChatsTopic>(chats).state.emptyState?.action).toBe("connect-node");
+    await vi.waitFor(() =>
+      expect(host!.value<ChatsTopic>(chats).state.emptyState?.action).toBe("connect-node"),
+    );
   });
 
   it("unlocks for a machine whose credential can be read, and locks again without one", async () => {

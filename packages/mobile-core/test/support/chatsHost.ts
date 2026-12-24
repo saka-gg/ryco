@@ -1,0 +1,302 @@
+import type { EnvironmentConnection } from "@ryco/client-runtime/connection";
+import {
+  recordWsConnectionClosed,
+  recordWsConnectionOpened,
+  resetWsConnectionStateForTests,
+  writeEnvironmentServerConfig,
+  type WsRpcClient,
+} from "@ryco/client-runtime/rpc";
+import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
+import {
+  demoteEnvironmentStateToCachedSnapshot,
+  syncServerShellSnapshot,
+  useStore,
+} from "@ryco/client-runtime/state/threads";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  OrchestrationShellSnapshot,
+  type EnvironmentId as EnvironmentIdType,
+  type ServerConfig,
+} from "@ryco/contracts";
+import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
+import * as Schema from "effect/Schema";
+import { vi } from "vite-plus/test";
+
+import type { TopicDefinition } from "../../src/bridge/define.ts";
+import { createBridgeServer } from "../../src/bridge/server.ts";
+import type { chatsContract } from "../../src/features/chats/contract.ts";
+import { chatsFeature } from "../../src/features/chats/feature.ts";
+import { createPhoneCore } from "../../src/runtime.ts";
+import { createBridgeClient } from "./fakeHost.ts";
+
+type Topics = (typeof chatsContract)["topics"];
+type Fields = Readonly<Record<string, unknown>>;
+
+export const STUDIO = EnvironmentId.make("studio");
+export const LAPTOP = EnvironmentId.make("laptop");
+/** The tests' clock starts here. */
+export const NOW = Date.UTC(2026, 0, 14, 10);
+export const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
+export const rowId = (threadId: string, environmentId: EnvironmentIdType = STUDIO) =>
+  scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make(threadId)));
+
+const decodeShell = Schema.decodeUnknownSync(OrchestrationShellSnapshot);
+const MODEL = { instanceId: "codex", model: "gpt-5" };
+
+export const project = (id: string, title: string, fields: Fields = {}) => ({
+  id,
+  title,
+  workspaceRoot: `/work/${title}`,
+  defaultModelSelection: MODEL,
+  scripts: [],
+  createdAt: minutesAgo(900),
+  updatedAt: minutesAgo(900),
+  ...fields,
+});
+
+export const running = (threadId: string) => ({
+  session: {
+    threadId,
+    status: "running",
+    providerName: "codex",
+    providerInstanceId: "codex",
+    activeTurnId: "turn-1",
+    lastError: null,
+    updatedAt: minutesAgo(1),
+  },
+  latestTurn: {
+    turnId: "turn-1",
+    state: "running",
+    requestedAt: minutesAgo(1),
+    startedAt: minutesAgo(1),
+    completedAt: null,
+    assistantMessageId: null,
+  },
+});
+
+export const thread = (id: string, fields: Fields = {}) => ({
+  id,
+  projectId: "ryco",
+  title: `Chat ${id}`,
+  modelSelection: MODEL,
+  runtimeMode: "full-access",
+  branch: "main",
+  worktreePath: null,
+  latestTurn: null,
+  createdAt: minutesAgo(60),
+  updatedAt: minutesAgo(5),
+  latestUserMessageAt: minutesAgo(5),
+  session: null,
+  hasPendingApprovals: false,
+  hasPendingUserInput: false,
+  hasActionableProposedPlan: false,
+  ...fields,
+});
+
+function serverConfig(environmentId: EnvironmentIdType, label: string): ServerConfig {
+  return {
+    environment: {
+      environmentId,
+      label,
+      platform: { os: "darwin", arch: "arm64" },
+      serverVersion: "0.0.0-test",
+      capabilities: {
+        repositoryIdentity: true,
+        projectIcons: true,
+        threadTriage: true,
+        threadSettlement: true,
+        threadSidebarUndo: true,
+        threadSnooze: true,
+      },
+    },
+    auth: {
+      policy: "loopback-browser",
+      bootstrapMethods: ["one-time-token"],
+      sessionMethods: ["bearer-session-token"],
+      sessionCookieName: "ryco_session",
+    },
+    cwd: "/work",
+    keybindingsConfigPath: "/work/keybindings.json",
+    keybindings: [],
+    issues: [],
+    providers: [],
+    availableEditors: [],
+    observability: {
+      logsDirectoryPath: "/work/logs",
+      localTracingEnabled: false,
+      otlpTracesEnabled: false,
+      otlpMetricsEnabled: false,
+    },
+    settings: DEFAULT_SERVER_SETTINGS,
+  };
+}
+
+/** The chats feature over the real bridge, stores and rules, with machines in memory. */
+export async function startChatsHost(storage = new Map<string, string>()) {
+  resetWsConnectionStateForTests();
+  useStore.setState(useStore.getInitialState(), true);
+
+  const kv = {
+    getItem: async (key: string) => storage.get(key) ?? null,
+    setItem: async (key: string, value: string) => void storage.set(key, value),
+    removeItem: async (key: string) => void storage.delete(key),
+  };
+  const scheduleFrame = (callback: () => void) => queueMicrotask(callback);
+  const core = createPhoneCore({
+    config: { clientMode: "standard" },
+    httpClient: { fetch: () => Promise.reject(new Error("No network.")) },
+    socket: { webSocketConstructor: () => ({}) },
+    appLifecycle: {
+      isForeground: () => true,
+      isOnline: () => true,
+      subscribe: () => () => undefined,
+    },
+    kv,
+    secretKV: { get: async () => null, set: async () => true, remove: async () => undefined },
+    frameScheduler: { scheduleFrame },
+    now: () => performance.now(),
+  });
+  const { catalog, driver } = core.registry;
+  const { supervisor } = driver;
+  await catalog.waitForHydration();
+
+  const dispatchCommand = vi.fn(async (_command: Fields): Promise<unknown> => ({ sequence: 2 }));
+  const readIcon = vi.fn();
+  const machine: Fields = {
+    orchestration: { dispatchCommand },
+    projects: { readIcon },
+  };
+  const client = new Proxy({} as WsRpcClient, {
+    get: (_target, name) => Reflect.get(machine, name) ?? {},
+  });
+  const online = new Map<EnvironmentIdType, EnvironmentConnection>();
+  vi.spyOn(supervisor, "read").mockImplementation((id) => online.get(id) ?? null);
+  vi.spyOn(supervisor, "list").mockImplementation(() => [...online.values()]);
+  const release = vi.fn();
+  const retain = vi
+    .spyOn(supervisor, "retainThreadDetailSubscription")
+    .mockImplementation(() => release);
+
+  const bridge = createBridgeClient();
+  const logged: unknown[] = [];
+  const server = createBridgeServer({
+    features: [chatsFeature(core)],
+    send: bridge.send,
+    scheduleFrame,
+    onSignal: () => undefined,
+    onServiceReply: () => undefined,
+    epoch: "test",
+    contracts: {},
+    logError: (text, error) => logged.push(text, error),
+    validateOutput: true,
+  });
+  bridge.connect(server.receive);
+
+  const setConnected = (
+    environmentId: EnvironmentIdType,
+    connected: boolean,
+    role: "owner" | "client" = "owner",
+  ) => {
+    const metadata = { environmentId, recordGlobal: false };
+    if (connected) {
+      const generation = {};
+      const connection: Partial<EnvironmentConnection> = {
+        kind: "saved",
+        environmentId,
+        client,
+        sessionReadiness: { read: () => true, subscribe: () => () => undefined },
+        shellSnapshotReadiness: { read: () => generation, subscribe: () => () => undefined },
+      };
+      online.set(environmentId, connection as EnvironmentConnection);
+      recordWsConnectionOpened(metadata);
+    } else {
+      online.delete(environmentId);
+      recordWsConnectionClosed({ code: 1006, reason: "" }, metadata);
+    }
+    catalog.runtimeStore.getState().patch(environmentId, {
+      connectionState: connected ? "connected" : "disconnected",
+      role,
+    });
+  };
+  /** Pairs a machine; its list has not arrived yet. */
+  const addMachine = (
+    environmentId: EnvironmentIdType,
+    label: string,
+    role?: "owner" | "client",
+  ) => {
+    catalog.registryStore.setState((state) => ({
+      byId: {
+        ...state.byId,
+        [environmentId]: {
+          environmentId,
+          label,
+          httpBaseUrl: "http://127.0.0.1:9/",
+          wsBaseUrl: "ws://127.0.0.1:9/",
+          createdAt: minutesAgo(900),
+          lastConnectedAt: null,
+        },
+      },
+    }));
+    writeEnvironmentServerConfig(environmentId, serverConfig(environmentId, label));
+    setConnected(environmentId, true, role);
+  };
+  let sequence = 0;
+  /** A machine's whole list arrives. */
+  const sync = (
+    threads: ReadonlyArray<Fields>,
+    {
+      environmentId = STUDIO,
+      projects = [project("ryco", "ryco")],
+    }: {
+      readonly environmentId?: EnvironmentIdType;
+      readonly projects?: ReadonlyArray<Fields>;
+    } = {},
+  ) => {
+    sequence += 1;
+    const shell = decodeShell({
+      snapshotSequence: sequence,
+      updatedAt: minutesAgo(0),
+      projects,
+      threads,
+    });
+    useStore.setState((state) => syncServerShellSnapshot(state, shell, environmentId));
+  };
+
+  const open = <Key extends keyof Topics & string>(
+    topic: Key,
+    params: Topics[Key]["params"]["Type"],
+  ) => {
+    const id = bridge.subscribe(`chats.${topic}`, params);
+    return {
+      read: () => bridge.value<Topics[Key] & TopicDefinition>(id),
+      /** The changes sent since the snapshot. */
+      deltas: () => bridge.received.filter((sent) => sent.kind === "delta" && sent.id === id),
+      close: () => bridge.post({ type: "unsubscribe", id }),
+    };
+  };
+
+  return {
+    storage,
+    logged,
+    dispatchCommand,
+    readIcon,
+    retain,
+    release,
+    addMachine,
+    sync,
+    setConnected,
+    /** The machine went away: its last list stays, as a saved copy. */
+    goOffline: (environmentId: EnvironmentIdType) => {
+      setConnected(environmentId, false);
+      useStore.setState((state) =>
+        demoteEnvironmentStateToCachedSnapshot(state, environmentId, Date.now()),
+      );
+    },
+    open,
+    run: (command: keyof (typeof chatsContract)["commands"], payload: Fields = {}) =>
+      bridge.run(`chats.${command}`, payload),
+    /** What the machines were asked to do. */
+    commands: () => dispatchCommand.mock.calls.map(([sent]) => sent),
+    dispose: () => server.dispose(),
+  };
+}

@@ -12,6 +12,7 @@ import {
   type SavedEnvironmentFailureKind,
 } from "@ryco/client-runtime/connection/connectFailure";
 
+import type { MachineTone } from "../../chats/model/machinePickerModel.ts";
 import type { ConnectionRow } from "./connectionRows.ts";
 import {
   directConnectActionLabel,
@@ -20,9 +21,6 @@ import {
   directTransportLabel,
   type DirectNodeAction,
 } from "./nodesModel.ts";
-
-/** How a machine is connected, as the avatar's ring and dot show it. */
-export type MachineTone = "connected" | "connecting" | "offline";
 
 export type DirectConnectionState = "connecting" | "connected" | "disconnected" | "error";
 

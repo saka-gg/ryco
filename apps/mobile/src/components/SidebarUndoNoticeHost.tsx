@@ -24,7 +24,7 @@ import {
   presentUndoNotice,
   shouldDismissToast,
   type UndoNoticePresentation,
-} from "./sidebarUndoNoticeModel";
+} from "@ryco/mobile-core/features/chats/model/sidebarUndoNoticeModel";
 
 const SWIPE_TIMING = { duration: 160, reduceMotion: ReduceMotion.System };
 const ENTER_TIMING = {

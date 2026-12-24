@@ -15,7 +15,7 @@ import {
 } from "@ryco/client-runtime/state/tasks";
 import { readSharingPrivacy } from "../../state/sharingMode";
 import { readEnvironmentServerConfig } from "../../state/environmentServerConfigs";
-import { readEnvironmentMutationReady } from "../../state/environmentMutationReady";
+import { readEnvironmentMutationReady } from "@ryco/mobile-core/connection/environmentMutationReady";
 import { fullThreadEntry, selectEnvironmentState, useStore } from "../../state/threadsRuntime";
 import type { EnvironmentId, ProjectId, ScopedThreadRef, ThreadId } from "@ryco/contracts";
 import { LOCAL_TASK_ASSIGNEE_MAX_LENGTH, LOCAL_TASK_MAX_LINKS } from "@ryco/contracts/local-tasks";

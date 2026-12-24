@@ -7,7 +7,7 @@ import { AppText as Text } from "../../components/AppText";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { LoadingStrip } from "../../components/LoadingStrip";
 import { cn } from "../../lib/cn";
-import { relativeTime } from "../../lib/time";
+import { relativeTime } from "@ryco/mobile-core/model/relativeTime";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { ChipRow, FilterChip } from "../pullRequests/PullRequestParts";
 import { ISSUE_STATE_OPTIONS, type IssueListRow, type IssueStateFilter } from "./issuesModel";

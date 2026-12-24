@@ -40,6 +40,13 @@ import XCTest
     app.descendants(matching: .any)["chats.row.\(node.threadID)"].firstMatch
   }
 
+  /// VoiceOver reads a row as one: its title first, then the rest.
+  func chatRow(titled title: String) -> XCUIElement {
+    app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH 'chats.row.' AND label BEGINSWITH %@", title)
+    ).firstMatch
+  }
+
   struct Missing: LocalizedError {
     let errorDescription: String?
   }

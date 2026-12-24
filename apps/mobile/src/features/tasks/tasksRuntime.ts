@@ -16,7 +16,7 @@ import { Alert } from "react-native";
 import { subscribeAppStateResume } from "../../connection/appStateResume";
 import { readEnvironmentApi, subscribeEnvironmentApis } from "../../connection/environmentApi";
 import { createMobileConnectionRegistry } from "../../runtime/bootstrap";
-import { readEnvironmentMutationReady } from "../../state/environmentMutationReady";
+import { readEnvironmentMutationReady } from "@ryco/mobile-core/connection/environmentMutationReady";
 import { useStore } from "../../state/threadsRuntime";
 import { hydrateTaskCache, installTaskCache } from "./taskCache";
 import { isTaskMachineReachable, promoteTaskMachine } from "./taskConnectionDemand";

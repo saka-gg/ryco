@@ -8,7 +8,7 @@ import XCTest
 
     let chat = chatRow(node)
     try require(chat, "The chats list never showed the chat.", within: 30)
-    try require(app.staticTexts["Second chat"], "The second chat is missing.")
+    try require(chatRow(titled: "Second chat"), "The second chat is missing.")
     screenshot("chats")
 
     chat.tap()
@@ -39,7 +39,7 @@ import XCTest
     field.tap()
     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5))
     field.typeText(try await node.pairingLink() + "\n")
-    try require(app.staticTexts["First chat"], "The chats list never showed the chat.", within: 30)
+    try require(chatRow(titled: "First chat"), "The chats list never showed the chat.", within: 30)
   }
 
   func testLoadsTheCoreFromTheURLGivenAtLaunch() async throws {

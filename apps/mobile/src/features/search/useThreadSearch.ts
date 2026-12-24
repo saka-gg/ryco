@@ -2,7 +2,7 @@ import { useNavigation } from "@react-navigation/native";
 import { pinnedThreadKeyList } from "@ryco/client-runtime/state/threads/threadPins";
 import { useMemo, useState } from "react";
 
-import { relativeTime } from "../../lib/time";
+import { relativeTime } from "@ryco/mobile-core/model/relativeTime";
 import { openThread } from "../../navigation/openThread";
 import { usePreferences } from "../../state/preferencesStore";
 import { markSnoozeWokeSeen } from "../../state/snoozeWokeSeen";

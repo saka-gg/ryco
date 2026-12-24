@@ -13,9 +13,12 @@ import type {
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
 
-import { buildProjectDetail, buildProjectRows } from "../features/projects/projectsModel";
+import {
+  buildProjectDetail,
+  buildProjectRows,
+} from "@ryco/mobile-core/features/chats/model/projectsModel";
 import { buildInboxSections } from "@ryco/mobile-core/features/chats/model/inboxModel";
-import { buildHomeThreadGroups } from "./homeGrouping";
+import { buildHomeThreadGroups } from "@ryco/mobile-core/features/chats/model/homeGrouping";
 
 const ENV = "node-a" as EnvironmentId;
 const PROJECT = "project-a" as ProjectId;

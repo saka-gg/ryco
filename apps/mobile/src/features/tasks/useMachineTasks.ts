@@ -23,7 +23,7 @@ import {
   type Project,
   type SidebarThreadSummary,
 } from "../../state/threadsRuntime";
-import { machinePickerEnvironmentsAmong } from "../home/machinePickerModel";
+import { machinePickerEnvironmentsAmong } from "@ryco/mobile-core/features/chats/model/machinePickerModel";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { useHostedDemandCandidates } from "../home/useHostedDemandCandidates";
 import {
