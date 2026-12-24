@@ -553,17 +553,20 @@ public struct ChatsProjectIconCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var projectId: String
   public var revision: String?
+  public var acceptsSaved: Bool
 
-  public init(environmentId: String, projectId: String, revision: String?) {
+  public init(environmentId: String, projectId: String, revision: String?, acceptsSaved: Bool) {
     self.environmentId = environmentId
     self.projectId = projectId
     self.revision = revision
+    self.acceptsSaved = acceptsSaved
   }
 
   private enum CodingKeys: String, CodingKey {
     case environmentId
     case projectId
     case revision
+    case acceptsSaved
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -571,24 +574,29 @@ public struct ChatsProjectIconCommand: BridgeCommand, Codable, Hashable {
     try container.encode(self.environmentId, forKey: .environmentId)
     try container.encode(self.projectId, forKey: .projectId)
     try container.encode(self.revision, forKey: .revision)
+    try container.encode(self.acceptsSaved, forKey: .acceptsSaved)
   }
 
   public static let name = "chats.projectIcon"
 
   public struct Result: Codable, Hashable, Sendable {
     public var source: String?
+    public var current: Bool
 
-    public init(source: String?) {
+    public init(source: String?, current: Bool) {
       self.source = source
+      self.current = current
     }
 
     private enum CodingKeys: String, CodingKey {
       case source
+      case current
     }
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.source, forKey: .source)
+      try container.encode(self.current, forKey: .current)
     }
   }
 
@@ -1382,5 +1390,5 @@ public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ChatsContract {
-  public static let fingerprint = "55f3b3f2738700c0"
+  public static let fingerprint = "4aee1fdf9fd99d15"
 }

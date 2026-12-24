@@ -26,7 +26,7 @@ import {
 } from "@ryco/client-runtime/connection";
 import { forgetEnvironmentsServerState } from "@ryco/client-runtime/rpc";
 import type { EnvironmentId } from "@ryco/contracts";
-import { registerEnvironmentDevicePurge } from "../persistence/environmentDevicePurge";
+import { registerEnvironmentDevicePurge } from "@ryco/mobile-core/persistence/environmentDevicePurge";
 import { runWhenIdle } from "../navigation/idlePrewarm";
 import { mobileRuntimeStartupBarrier } from "./startupBarrier";
 

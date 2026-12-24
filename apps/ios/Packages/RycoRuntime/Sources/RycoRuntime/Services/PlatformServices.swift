@@ -29,6 +29,16 @@ public protocol DeviceKeySigner: Sendable {
   func signature(for message: Data) async throws -> Data
 }
 
+/// The SQLite file of what the machines answered. The core owns its tables
+/// (`persistence/snapshotDb.ts`) and drives its transactions, so nobody else may use the
+/// connection. Values are text, numbers and null.
+public protocol ClientCacheDatabase: Sendable {
+  func execute(_ sql: String) async throws
+  func run(_ sql: String, _ parameters: [JSONValue]) async throws
+  /// Rows by column name.
+  func all(_ sql: String, _ parameters: [JSONValue]) async throws -> [[String: JSONValue]]
+}
+
 /// `NativeAuthorizationService.openSystemBrowser`.
 public protocol AuthorizationBrowser: Sendable {
   func open(_ url: URL, callback: URL) async throws -> HostAuthorizationBrowserOpenCall.Result
@@ -50,6 +60,7 @@ public struct PlatformServices: Sendable {
   public var storage: any KeyValueStorage
   public var secrets: any SecretStorage
   public var deviceKey: any DeviceKeySigner
+  public var clientCache: any ClientCacheDatabase
   public var authorizationBrowser: any AuthorizationBrowser
   public var appPhase: any AppPhaseSource
   public var networkPath: any NetworkPathSource
@@ -58,6 +69,7 @@ public struct PlatformServices: Sendable {
     storage: any KeyValueStorage,
     secrets: any SecretStorage,
     deviceKey: any DeviceKeySigner,
+    clientCache: any ClientCacheDatabase,
     authorizationBrowser: any AuthorizationBrowser,
     appPhase: any AppPhaseSource,
     networkPath: any NetworkPathSource
@@ -65,6 +77,7 @@ public struct PlatformServices: Sendable {
     self.storage = storage
     self.secrets = secrets
     self.deviceKey = deviceKey
+    self.clientCache = clientCache
     self.authorizationBrowser = authorizationBrowser
     self.appPhase = appPhase
     self.networkPath = networkPath

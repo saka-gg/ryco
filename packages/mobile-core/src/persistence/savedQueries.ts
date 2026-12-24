@@ -2,7 +2,7 @@
 // that opts in (`persist`) is saved after each live answer and read back the
 // first time a screen watches it, so the screen shows its last answer at once
 // and refreshes behind it. The store itself (SQLite, bounds, the device
-// setting, purges) lives in persistence/savedQueryStore.ts and is installed at
+// setting, purges) lives in savedQueryStore.ts and is installed at
 // startup; this module is only the seam, so the query modules stay light on
 // the launch graph.
 import type { EnvironmentId } from "@ryco/contracts";

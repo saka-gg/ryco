@@ -3,6 +3,7 @@ import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
 
 import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
+import { loadSavedProjectIcon, saveProjectIcon } from "../../persistence/savedProjectIcons.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { createArchive } from "./archive.ts";
 import { chatsContract } from "./contract.ts";
@@ -153,19 +154,26 @@ export function chatsFeature(core: PhoneCore): Feature {
         session.dismissUndo(noticeId);
         return {};
       },
-      projectIcon: async ({ environmentId, projectId, revision }) => {
+      projectIcon: async ({ environmentId, projectId, revision, acceptsSaved }) => {
         const environment = EnvironmentId.make(environmentId);
         const project = ProjectId.make(projectId);
-        const known = peekProjectIconSource(environment, project, revision);
         // A custom picture's revision names its content: one known for it is never read again.
-        if (known !== undefined && revision !== null) return { source: known };
+        const named = revision !== null;
         const api = session.readApi(environment);
-        if (api === undefined) {
-          if (known !== undefined) return { source: known };
-          throw iconFailure("unavailable", "The machine is not connected.");
+        if (acceptsSaved || named || api === undefined) {
+          const known =
+            peekProjectIconSource(environment, project, revision) ??
+            (await loadSavedProjectIcon(environment, project, revision));
+          if (known !== undefined) return { source: known, current: named };
         }
+        if (api === undefined) throw iconFailure("unavailable", "The machine is not connected.");
         try {
-          return { source: await readProjectIconSource(api, environment, project, revision) };
+          const source = await readProjectIconSource(api, environment, project, revision);
+          // A machine forgotten or cut off meanwhile leaves nothing behind.
+          if (session.readApi(environment) === api) {
+            saveProjectIcon(environment, project, revision, source);
+          }
+          return { source, current: true };
         } catch (error) {
           throw iconFailure("unavailable", "The machine did not answer.", error);
         }

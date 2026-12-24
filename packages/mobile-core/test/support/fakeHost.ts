@@ -4,6 +4,7 @@ import type { TopicDefinition } from "../../src/bridge/define.ts";
 import type { TopicValue } from "../../src/bridge/implement.ts";
 import type { CoreMessageKind, CoreMessages, ListDelta } from "../../src/bridge/protocol.ts";
 import { startCore } from "../../src/core.ts";
+import { callClientCache, createTestClientCache } from "./clientCache.ts";
 
 type Row = { readonly id: string };
 
@@ -113,6 +114,7 @@ export function startFakeHost(
   /** Reading one of these fails, until it is taken out again. */
   const unreadable = new Set<string>();
   const client = createBridgeClient();
+  const clientCache = createTestClientCache();
 
   const service = (name: string, payload: { readonly key: string; readonly value?: string }) => {
     const store = name.startsWith("secrets.") ? secrets : storage;
@@ -136,13 +138,19 @@ export function startFakeHost(
       randomUUID: () => crypto.randomUUID(),
       send: client.send,
       callService: (id, name, payload) =>
-        queueMicrotask(() =>
-          client.post(
-            name.endsWith(".get") && unreadable.has(JSON.parse(payload).key)
-              ? { type: "service-error", id, message: "It could not be read." }
-              : { type: "service-result", id, result: service(name, JSON.parse(payload)) },
-          ),
-        ),
+        queueMicrotask(async () => {
+          try {
+            if (name.endsWith(".get") && unreadable.has(JSON.parse(payload).key)) {
+              throw new Error("It could not be read.");
+            }
+            const result = name.startsWith("client-cache.")
+              ? await callClientCache(clientCache, name, JSON.parse(payload))
+              : service(name, JSON.parse(payload));
+            client.post({ type: "service-result", id, result });
+          } catch (error) {
+            client.post({ type: "service-error", id, message: String(error) });
+          }
+        }),
     },
     contracts: {},
     validateOutput: true,

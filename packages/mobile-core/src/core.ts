@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { createBridgeServer, type BridgeServer } from "./bridge/server.ts";
 import { createFeatures } from "./features.ts";
+import { createHostClientCache } from "./host/clientCache.ts";
 import type { NativeHost } from "./host/native.ts";
 import { createHostServices } from "./host/services.ts";
 import { createHostAppLifecycle } from "./host/signals.ts";
@@ -63,6 +64,7 @@ export function startCore(
       set: async (key, value) => (await services.secrets.set({ key, value })).stored,
       remove: async (key) => void (await services.secrets.remove({ key })),
     },
+    openClientCache: createHostClientCache(services["client-cache"]),
     frameScheduler: { scheduleFrame },
     now: host.now,
   });

@@ -147,6 +147,52 @@ public struct HostDeviceKeySignCall: HostServiceCall, Codable, Hashable {
   }
 }
 
+public struct HostClientCacheExecuteCall: HostServiceCall, Codable, Hashable {
+  public var sql: String
+
+  public init(sql: String) {
+    self.sql = sql
+  }
+
+  public static let name = "client-cache.execute"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostClientCacheRunCall: HostServiceCall, Codable, Hashable {
+  public var sql: String
+  public var params: [JSONValue]
+
+  public init(sql: String, params: [JSONValue]) {
+    self.sql = sql
+    self.params = params
+  }
+
+  public static let name = "client-cache.run"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostClientCacheAllCall: HostServiceCall, Codable, Hashable {
+  public var sql: String
+  public var params: [JSONValue]
+
+  public init(sql: String, params: [JSONValue]) {
+    self.sql = sql
+    self.params = params
+  }
+
+  public static let name = "client-cache.all"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var rows: [[String: JSONValue]]
+
+    public init(rows: [[String: JSONValue]]) {
+      self.rows = rows
+    }
+  }
+}
+
 public struct HostAuthorizationBrowserOpenCall: HostServiceCall, Codable, Hashable {
   public var url: String
   public var callbackUri: String
@@ -234,5 +280,5 @@ public enum HostNetworkPathKind: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HostContract {
-  public static let fingerprint = "a191de18e58ca35c"
+  public static let fingerprint = "ada132d9f28451db"
 }

@@ -11,8 +11,8 @@ import {
   savedReviewAuthority,
   type OfflineReviewStore,
 } from "./offlineReviews";
-import { purgeEnvironmentDeviceData } from "./environmentDevicePurge";
-import { createSavedQueryStore } from "./savedQueryStore";
+import { purgeEnvironmentDeviceData } from "@ryco/mobile-core/persistence/environmentDevicePurge";
+import { createSavedQueryStore } from "@ryco/mobile-core/persistence/savedQueryStore";
 import { createTestSnapshotDb } from "./snapshotDb.testSupport";
 import type { SnapshotDb } from "./snapshotDb";
 

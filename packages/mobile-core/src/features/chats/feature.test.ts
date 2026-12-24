@@ -422,19 +422,149 @@ describe("the archive", () => {
   });
 });
 
+/** The app was closed and opened again: the same storage, a new core. */
+async function relaunch() {
+  const { storage, clientCache } = host;
+  host.dispose();
+  vi.restoreAllMocks();
+  host = await startChatsHost(storage, clientCache);
+}
+
+describe("what the tab remembers", () => {
+  it("shows the chip chosen before the relaunch, and all again once cleared", async () => {
+    const list = openList();
+    await host.run("selectFilter", { filter: "done" });
+    expect(list.read().state.filter).toBe("done");
+    expect(JSON.parse(host.storage.get("ryco.preferences")!)).toEqual({ chatsFilter: "done" });
+
+    await relaunch();
+    const again = openList();
+    await vi.waitFor(() => expect(again.read().state.filter).toBe("done"));
+    await host.run("clearFilters");
+    await vi.waitFor(() => expect(again.read().state.filter).toBe("all"));
+
+    await relaunch();
+    expect(openList().read().state.filter).toBe("all");
+  });
+
+  it("does not put the saved chip over one chosen while it loads", async () => {
+    host.dispose();
+    vi.restoreAllMocks();
+    const storage = new Map([["ryco.preferences", '{"chatsFilter":"done","baseFontSize":18}']]);
+    host = await startChatsHost(storage);
+    await host.run("selectFilter", { filter: "working" });
+    await vi.waitFor(() =>
+      expect(JSON.parse(storage.get("ryco.preferences")!)).toEqual({
+        chatsFilter: "working",
+        baseFontSize: 18,
+      }),
+    );
+    expect(openList().read().state.filter).toBe("working");
+  });
+
+  it("groups projects and settles chats as the Expo app was told to", async () => {
+    const repositoryIdentity = {
+      canonicalKey: "github.com/ryco/ryco",
+      locator: { source: "git-remote", remoteName: "origin", remoteUrl: "git@github.com:r/r.git" },
+      displayName: "ryco/ryco",
+      name: "ryco",
+    };
+    const fill = () => {
+      for (const [environmentId, label] of [
+        [STUDIO, "Studio"],
+        [LAPTOP, "Laptop"],
+      ] as const) {
+        host.addMachine(environmentId, label);
+        host.sync([thread(`old-${label}`, { updatedAt: OLD, latestUserMessageAt: OLD })], {
+          environmentId,
+          projects: [project("ryco", "ryco", { repositoryIdentity })],
+        });
+      }
+    };
+    const OLD = minutesAgo(10 * 24 * 60);
+    fill();
+    await host.run("selectFilter", { filter: "by-project" });
+    const list = openList();
+    await vi.waitFor(() => expect(list.read().lists.projects).toHaveLength(1));
+
+    host.preferences.updatePreferences({
+      projectGroupingEnabled: false,
+      sidebarAutoSettleAfterDays: null,
+    });
+    await vi.waitFor(() => expect(list.read().lists.projects).toHaveLength(2));
+
+    await relaunch();
+    fill();
+    const again = openList();
+    await vi.waitFor(() => expect(again.read().lists.projects).toHaveLength(2));
+    await host.run("selectFilter", { filter: "all" });
+    await vi.waitFor(() => expect(lines(again)[0]).toBe("Recent · 2"));
+    host.preferences.updatePreferences({ sidebarAutoSettleAfterDays: 7 });
+    await vi.waitFor(() => expect(lines(again)[0]).not.toBe("Recent · 2"));
+  });
+});
+
 describe("a project's picture", () => {
-  const icon = (revision: string | null, projectId: string) =>
-    host.run("projectIcon", { environmentId: STUDIO, projectId, revision });
+  const icon = (revision: string | null, projectId: string, acceptsSaved = true) =>
+    host.run("projectIcon", { environmentId: STUDIO, projectId, revision, acceptsSaved });
 
   it("comes from the machine once, and from memory while it is away", async () => {
     host.addMachine(STUDIO, "Studio");
     host.readIcon.mockResolvedValue({ mimeType: "image/png", dataBase64: "AA==", hash: "h" });
     const source = "data:image/png;base64,AA==";
-    expect((await icon("r1", "p1")).value).toEqual({ source });
-    expect((await icon("r1", "p1")).value).toEqual({ source });
+    expect((await icon("r1", "p1")).value).toEqual({ source, current: true });
+    expect((await icon("r1", "p1")).value).toEqual({ source, current: true });
     expect(host.readIcon).toHaveBeenCalledTimes(1);
     host.setConnected(STUDIO, false);
-    expect((await icon("r1", "p1")).value).toEqual({ source });
+    expect((await icon("r1", "p1")).value).toEqual({ source, current: true });
     expect((await icon(null, "p2")).error?.code).toBe("unavailable");
+  });
+
+  it("is not kept when the machine went away before it answered", async () => {
+    host.addMachine(STUDIO, "Studio");
+    const png = { mimeType: "image/png", dataBase64: "AA==", hash: "h" };
+    let answer = (_icon: typeof png) => {};
+    host.readIcon.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const late = icon("r1", "late");
+    await vi.waitFor(() => expect(host.readIcon).toHaveBeenCalledTimes(1));
+    host.setConnected(STUDIO, false);
+    answer(png);
+    await late;
+
+    host.setConnected(STUDIO, true);
+    host.readIcon.mockResolvedValue(png);
+    await icon("r1", "kept");
+    const kept = async () =>
+      (await host.clientCache.getAllAsync("SELECT * FROM saved_queries", [])).map((row) =>
+        JSON.stringify(row),
+      );
+    await vi.waitFor(async () => expect(await kept()).toHaveLength(1));
+    expect((await kept())[0]).toContain("kept");
+  });
+
+  it("shows the one from before the relaunch, then asks whether it changed", async () => {
+    const png = (dataBase64: string) => ({ mimeType: "image/png", dataBase64, hash: dataBase64 });
+    host.addMachine(STUDIO, "Studio");
+    host.readIcon.mockResolvedValue(png("AA=="));
+    await icon("r1", "p1");
+    await icon(null, "p2");
+    // The app keeps them after a moment, not with every answer.
+    await vi.waitFor(async () => {
+      const rows = await host.clientCache.getAllAsync("SELECT * FROM saved_queries", []);
+      expect(rows).toHaveLength(2);
+    });
+
+    await relaunch();
+    const saved = { source: "data:image/png;base64,AA==" };
+    expect((await icon("r1", "p1")).value).toEqual({ ...saved, current: true });
+    expect((await icon(null, "p2")).value).toEqual({ ...saved, current: false });
+    expect((await icon(null, "p2", false)).value).toEqual({ ...saved, current: false });
+    expect(host.readIcon).not.toHaveBeenCalled();
+
+    host.addMachine(STUDIO, "Studio");
+    host.readIcon.mockResolvedValue(png("BB=="));
+    const changed = { source: "data:image/png;base64,BB==", current: true };
+    expect((await icon(null, "p2", false)).value).toEqual(changed);
+    expect(host.readIcon).toHaveBeenCalledTimes(1);
   });
 });

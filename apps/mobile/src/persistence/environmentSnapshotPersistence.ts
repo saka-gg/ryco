@@ -38,7 +38,7 @@ import {
   type StoredEnvironmentSnapshotThread,
   ENVIRONMENT_SNAPSHOT_SCHEMA_VERSION,
 } from "./environmentSnapshotCodec";
-import { purgeEnvironmentDeviceData } from "./environmentDevicePurge";
+import { purgeEnvironmentDeviceData } from "@ryco/mobile-core/persistence/environmentDevicePurge";
 import {
   createOfflineReviewStore,
   installOfflineReviewStore,
@@ -46,12 +46,12 @@ import {
   mayReadSavedReview,
   savedReviewAuthority,
 } from "./offlineReviews";
-import { setSavedQueryStore } from "../rpc/savedQueries";
+import { setSavedQueryStore } from "@ryco/mobile-core/persistence/savedQueries";
 import {
   createSavedQueryStore,
   savedQueryBytes,
   type SavedQueryStoreHandle,
-} from "./savedQueryStore";
+} from "@ryco/mobile-core/persistence/savedQueryStore";
 import { purgeTaskCache } from "../features/tasks/taskCacheKeys";
 import {
   forgetEnvironmentSavedThreadBodies,

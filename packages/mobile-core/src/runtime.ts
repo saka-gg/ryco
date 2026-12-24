@@ -29,7 +29,10 @@ import { createPhoneEnvironmentStateSink } from "./connection/environmentStateSi
 import { createSavedEnvironmentKV } from "./connection/savedEnvironmentKv.ts";
 import { createSavedSessionHints } from "./connection/savedSessionHints.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
+import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
+import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
 import { createMobileEndpoint } from "./platform/endpoint.ts";
+import { createPreferencesStore, type PreferencesStore } from "./preferences/preferences.ts";
 
 /** The platform services the runtime is built on (`@ryco/client-runtime/platform`). */
 export interface CorePlatform {
@@ -39,6 +42,8 @@ export interface CorePlatform {
   readonly appLifecycle: AppLifecycleService;
   readonly kv: KVService;
   readonly secretKV: SecretKVService;
+  /** The database of what the machines answered (`persistence/snapshotDb.ts`). */
+  readonly openClientCache: () => Promise<SnapshotDbHandle>;
   readonly frameScheduler: FrameSchedulerService;
   readonly now: () => number;
 }
@@ -48,6 +53,9 @@ export interface PhoneCore {
   readonly platform: CorePlatform;
   readonly registry: PhoneConnectionRegistry;
   readonly environmentActions: EnvironmentActions;
+  /** The one store of them: a second would write over the first's changes. */
+  readonly preferences: PreferencesStore;
+  readonly savedContent: SavedContent;
   /** Starts connecting every saved machine once the saved records have loaded. */
   readonly start: () => () => void;
 }
@@ -104,19 +112,30 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     readUnsentThreadWork: () => ({ queuesByThreadKey: {}, draftsByThreadKey: {} }),
   });
   const registry: PhoneConnectionRegistry = { catalog, remoteApi, driver };
+  const preferences = createPreferencesStore(platform.kv);
+  preferences.hydratePreferences();
+  const savedContent = createSavedContent({
+    db: createSnapshotDb(platform.openClientCache),
+    preferences,
+    appLifecycle,
+  });
 
   return {
     platform,
     registry,
+    preferences,
+    savedContent,
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),
       // This app keeps no relay trust records yet: it only pairs directly.
       trustStore: { forgetEnvironment: async () => undefined },
+      purgeEnvironmentContent: savedContent.forgetEnvironment,
     }),
     start: () => {
       seedWsConnectionOnlineStatus(appLifecycle);
       const stops = [
+        savedContent.start(),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),
         on("offline", () => seedWsConnectionOnlineStatus(appLifecycle)),
       ];

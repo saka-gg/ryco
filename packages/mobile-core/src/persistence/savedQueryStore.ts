@@ -1,12 +1,12 @@
 import { planEvictionsToCapacity } from "@ryco/client-runtime/connection";
 import type { EnvironmentId } from "@ryco/contracts";
 
-import type { SavedQueryStore } from "../rpc/savedQueries";
-import { registerEnvironmentDevicePurge } from "./environmentDevicePurge";
-import { payloadByteLength, type SavedQueryStat, type SnapshotDb } from "./snapshotDb";
+import type { SavedQueryStore } from "./savedQueries.ts";
+import { registerEnvironmentDevicePurge } from "./environmentDevicePurge.ts";
+import { payloadByteLength, type SavedQueryStat, type SnapshotDb } from "./snapshotDb.ts";
 
 /**
- * The device side of the saved query cache (rpc/savedQueries.ts): node reads a
+ * The device side of the saved query cache (savedQueries.ts): node reads a
  * screen showed, kept so the next open shows them at once. The same rules as
  * the cached threads apply: rows live in the client-cache database, only while
  * the "Keep recent conversations on this device" setting is on (turning it

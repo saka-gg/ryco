@@ -11,7 +11,7 @@ import { KEY_SEP, type KeyedQueryEnabledInput } from "@ryco/client-runtime/rpc";
 import * as Schema from "effect/Schema";
 
 import { createMobileQueryCache } from "./mobileQueryCache";
-import { schemaSavedQueryCodec } from "./savedQueryCodec";
+import { schemaSavedQueryCodec } from "@ryco/mobile-core/persistence/savedQueryCodec";
 
 const projectSettingsCache = createMobileQueryCache("project-settings");
 

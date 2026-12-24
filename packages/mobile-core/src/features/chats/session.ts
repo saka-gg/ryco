@@ -96,6 +96,7 @@ export interface AlertCopy {
 export function createChatsSession(core: PhoneCore) {
   const { catalog, driver } = core.registry;
   const { supervisor } = driver;
+  const { preferences } = core;
   const view = createCell(openView(createChatsState()));
   // In front until the host says otherwise.
   const focused = createCell(true);
@@ -150,6 +151,16 @@ export function createChatsSession(core: PhoneCore) {
     if (chatsListKey(chats) !== chatsListKey(before.chats)) view.write(openView(chats));
   };
 
+  // The chip is a preference: chosen here, it shows and is saved; saved earlier, it shows once
+  // the preferences have loaded.
+  const showChosenFilter = () =>
+    change({
+      type: "select-filter",
+      filter: preferences.getPreferencesSnapshot().chatsFilter ?? "all",
+    });
+  showChosenFilter();
+  preferences.subscribePreferences(showChosenFilter);
+
   return {
     core,
     view,
@@ -159,14 +170,17 @@ export function createChatsSession(core: PhoneCore) {
     notices,
     prefetch,
     readApi: apis.read,
-    selectFilter: (filter: ChatsFilter) => change({ type: "select-filter", filter }),
+    selectFilter: (filter: ChatsFilter) => preferences.updatePreferences({ chatsFilter: filter }),
     selectMachine: (machineId: string | null) =>
       change({
         type: "set-node-scope",
         environmentId: machineId === null ? null : EnvironmentId.make(machineId),
       }),
     selectProject: (projectKey: string | null) => change({ type: "set-project-scope", projectKey }),
-    clearFilters: () => change({ type: "clear-filters" }),
+    clearFilters: () => {
+      change({ type: "clear-filters" });
+      preferences.updatePreferences({ chatsFilter: "all" });
+    },
     toggleShelf: (shelf: ChatsShelf) => {
       const current = view.read();
       view.write({ ...current, openShelves: toggled(current.openShelves, shelf) });
