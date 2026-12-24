@@ -1,11 +1,10 @@
-import { scopedProjectKey } from "@ryco/client-runtime/scoped";
 import {
   deriveLogicalProjectKey,
   deriveProjectGroupLabel,
   derivePhysicalProjectKey,
   derivePhysicalProjectKeyFromPath,
 } from "@ryco/client-runtime/state/workspace";
-import type { ScopedProjectRef, SidebarProjectGroupingMode } from "@ryco/contracts";
+import type { SidebarProjectGroupingMode } from "@ryco/contracts";
 
 import type { Project } from "./types";
 
@@ -51,12 +50,4 @@ export function deriveLogicalProjectKeyFromSettings(
   return deriveLogicalProjectKey(project, {
     groupingMode: resolveProjectGroupingMode(project, settings),
   });
-}
-
-export function deriveLogicalProjectKeyFromRef(
-  projectRef: ScopedProjectRef,
-  project: Pick<Project, "environmentId" | "id" | "cwd" | "repositoryIdentity"> | null | undefined,
-  options?: { readonly groupingMode?: SidebarProjectGroupingMode },
-): string {
-  return project ? deriveLogicalProjectKey(project, options) : scopedProjectKey(projectRef);
 }

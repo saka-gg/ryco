@@ -1,7 +1,6 @@
 /**
- * Numbers, money, durations and dates for Settings → Usage & cost and its statistics panels, in
- * the interface language. The same shapes as `~/lib/statisticsFormat` (compact token counts,
- * estimated dollars, "2h 15m"), which the Statistics page still formats in English.
+ * Numbers, money, durations and dates for Settings → Usage & cost and the Statistics page,
+ * in the interface language.
  */
 import { settingsUsageMessages } from "@ryco/client-runtime/i18n/messages/settingsUsage";
 import { useMemo } from "react";
