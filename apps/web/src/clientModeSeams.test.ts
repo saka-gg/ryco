@@ -113,6 +113,11 @@ describe("client-mode seams", () => {
       /hosted-hub builds/u,
     );
     expect(standard.hostedEnvironmentSessionsMode()).toBe("single");
+    const shell = standard.hostedShellLifecycle(registry, environmentId, 42);
+    expect(shell.generation).toBe(42);
+    expect(shell.readCurrent()).toBeNull();
+    expect(shell.allowsShellRecovery("restart")).toBe(false);
+    expect(shell.allowsShellRecovery("snapshot")).toBe(false);
     // No session is ever ready to adopt, so a row intent never reads a window
     // through it.
     expect(standard.isHostedEnvironmentSessionAdoptable(environmentId)).toBe(false);

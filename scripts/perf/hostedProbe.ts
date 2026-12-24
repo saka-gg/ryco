@@ -5,7 +5,7 @@ import { performance } from "node:perf_hooks";
 
 import type { Browser, BrowserContext, CDPSession, Page } from "playwright";
 
-import { collectStartupMeasures, sanitizeDiagnostic } from "./browserProbe.ts";
+import { collectStartupMeasures, sanitizeDiagnostic, socketPayloadBytes } from "./browserProbe.ts";
 import {
   CPU_PROFILE_SAMPLING_INTERVAL_US,
   createDistSourceResolver,
@@ -1235,10 +1235,27 @@ interface MutableRequest {
   frameTimesMs?: number[];
 }
 
-/** Records every request and WebSocket frame time of a page over CDP, in epoch milliseconds. */
-class NetworkRecorder {
+interface ColdLoadTraffic {
+  readonly httpResponseEncodedBytes: number;
+  readonly webSocketReceivedPayloadBytes: number;
+  readonly webSocketSentPayloadBytes: number;
+  readonly webSocketSentFrames: number;
+}
+
+const EMPTY_COLD_LOAD_TRAFFIC: ColdLoadTraffic = {
+  httpResponseEncodedBytes: 0,
+  webSocketReceivedPayloadBytes: 0,
+  webSocketSentPayloadBytes: 0,
+  webSocketSentFrames: 0,
+};
+
+/** Records every request and incoming WebSocket frame time over CDP, in epoch milliseconds. */
+export class NetworkRecorder {
   readonly #requests = new Map<string, MutableRequest>();
   #wallOffsetMs: number | null = null;
+  #receivedPayloadBytes = 0;
+  #sentPayloadBytes = 0;
+  #sentFrames = 0;
 
   constructor(session: CDPSession) {
     const epochMs = (timestamp: number) => timestamp * 1000 + (this.#wallOffsetMs ?? 0);
@@ -1292,12 +1309,35 @@ class NetworkRecorder {
       const request = this.#requests.get(event.requestId);
       if (!request?.frameTimesMs) return;
       request.frameTimesMs.push(epochMs(event.timestamp));
+      this.#receivedPayloadBytes += socketPayloadBytes(event.response);
+      // Keep the historical transferBytes series comparable. It is not a wire-byte metric.
       request.transferSize = (request.transferSize ?? 0) + event.response.payloadData.length;
+    });
+    session.on("Network.webSocketFrameSent", (event) => {
+      if (!this.#requests.get(event.requestId)?.frameTimesMs) return;
+      this.#sentPayloadBytes += socketPayloadBytes(event.response);
+      this.#sentFrames++;
     });
   }
 
   reset(): void {
     this.#requests.clear();
+    this.#receivedPayloadBytes = 0;
+    this.#sentPayloadBytes = 0;
+    this.#sentFrames = 0;
+  }
+
+  traffic(): ColdLoadTraffic {
+    let httpResponseEncodedBytes = 0;
+    for (const request of this.#requests.values()) {
+      if (request.type !== "WebSocket") httpResponseEncodedBytes += request.transferSize ?? 0;
+    }
+    return {
+      httpResponseEncodedBytes,
+      webSocketReceivedPayloadBytes: this.#receivedPayloadBytes,
+      webSocketSentPayloadBytes: this.#sentPayloadBytes,
+      webSocketSentFrames: this.#sentFrames,
+    };
   }
 
   /** Requests with times in milliseconds from `timeOriginMs` (the page's navigation start). */
@@ -1314,13 +1354,14 @@ class NetworkRecorder {
   }
 }
 
-export interface ColdLoadRun {
+export interface ColdLoadRun extends ColdLoadTraffic {
   readonly side: ProbeSide | null;
   readonly firstContent: number | null;
   readonly writable: number | null;
   readonly timedOut: boolean;
   readonly startup: Record<string, number>;
   readonly requestCount: number;
+  /** Legacy mixed metric: HTTP encoded bytes plus incoming WS payload string lengths. */
   readonly transferBytes: number;
   readonly webSocketFrames: number;
   readonly serialRoundTrips: number | null;
@@ -1351,6 +1392,10 @@ function coldLoadMetrics(run: ColdLoadRun): Record<string, number | null> {
     serialRoundTrips: run.serialRoundTrips,
     requestCount: run.requestCount,
     transferBytes: run.transferBytes,
+    httpResponseEncodedBytes: run.httpResponseEncodedBytes,
+    webSocketReceivedPayloadBytes: run.webSocketReceivedPayloadBytes,
+    webSocketSentPayloadBytes: run.webSocketSentPayloadBytes,
+    webSocketSentFrames: run.webSocketSentFrames,
     webSocketFrames: run.webSocketFrames,
     ...Object.fromEntries(
       Object.entries(run.startup).map(([name, duration]) => [`startup.${name}`, duration]),
@@ -1366,6 +1411,7 @@ function failedColdLoadRun(side: ProbeSide | null, error: string): ColdLoadRun {
     timedOut: false,
     startup: {},
     requestCount: 0,
+    ...EMPTY_COLD_LOAD_TRAFFIC,
     transferBytes: 0,
     webSocketFrames: 0,
     serialRoundTrips: null,
@@ -1435,6 +1481,7 @@ async function measureColdLoad(
       timedOut: marks.writable === undefined,
       startup: await readStartupMeasures(page),
       requestCount: requests.length,
+      ...recorder.traffic(),
       transferBytes: requests.reduce((total, request) => total + (request.transferSize ?? 0), 0),
       webSocketFrames: requests.reduce(
         (total, request) => total + (request.frameTimesMs?.length ?? 0),

@@ -24,7 +24,12 @@ import { readEnvironmentConnection, subscribeEnvironmentConnections } from "~/en
 import { readHostedRpcCapability, subscribeHostedRpcCapabilities } from "~/hostedHub/capabilities";
 import { useSharingPrivacy } from "~/sharingMode";
 import { selectEnvironmentState, useStore } from "~/store";
-import { buildTaskBoard, type BoardMachine, type BoardSource } from "./taskBoard.logic";
+import {
+  buildTaskBoard,
+  type BoardMachine,
+  type BoardSource,
+  type TaskProjectScope,
+} from "./taskBoard.logic";
 import { localTaskWriterFor, useLocalTasksSync } from "./useLocalTasks";
 
 const NO_SUMMARIES = {};
@@ -192,9 +197,9 @@ export function TaskBoardReader({ machine }: { readonly machine: BoardMachine })
   return null;
 }
 
-export function useTaskBoard() {
+export function useTaskBoard(scope?: TaskProjectScope) {
   const privacy = useSharingPrivacy();
-  const { machines } = useTaskMachines();
+  const { machines } = useTaskMachines(scope?.environmentId);
   const environments = useLocalTasksStore(
     useShallow((state) =>
       machines.map((machine) => selectLocalTasksEnvironment(state, machine.environmentId)),
@@ -233,6 +238,6 @@ export function useTaskBoard() {
       sidebarThreadSummaryById: summaries[index]!,
       worktreeById: worktrees[index],
     }));
-    return { sources, cards: buildTaskBoard(sources, privacy) };
-  }, [environments, machines, projects, summaries, worktrees, privacy]);
+    return { sources, cards: buildTaskBoard(sources, privacy, scope) };
+  }, [environments, machines, projects, summaries, worktrees, privacy, scope]);
 }

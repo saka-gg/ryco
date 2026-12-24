@@ -6,6 +6,7 @@ import {
   hostedAdmitsReadBeforeSnapshot,
   hostedSessionAdmits,
   isHostedConnectionEstablishing,
+  resolveHostedAccountCapability,
   resolveHostedEnvironmentRpcCapability,
   resolveHostedRpcCapability,
   selectHostedSharedCapabilityState,
@@ -85,6 +86,47 @@ describe("hosted UI capabilities", () => {
     expect(allowed("operator", WS_METHODS.serverGetStatistics)).toBe(false);
     expect(allowed("owner", WS_METHODS.serverGetStatistics)).toBe(true);
     expect(allowed("owner", WS_METHODS.subscribeAuthAccess)).toBe(false);
+  });
+});
+
+describe("hosted account capability", () => {
+  const current = {
+    hosted: true,
+    accountStatus: "authenticated",
+    directoryStatus: "ready",
+    browserStatus: "current",
+  } as const;
+
+  it("needs only a revalidated account and directory, no node", () => {
+    expect(resolveHostedAccountCapability(current)).toEqual({
+      hosted: true,
+      allowed: true,
+      reason: null,
+      kind: "ready",
+    });
+    expect(resolveHostedAccountCapability({ ...current, hosted: false })).toMatchObject({
+      hosted: false,
+      allowed: true,
+    });
+  });
+
+  it("is stale while the account, directory or browser is not current", () => {
+    for (const patch of [
+      { accountStatus: "session-expired" },
+      { accountStatus: "authenticating" },
+      { directoryStatus: "loading" },
+      { directoryStatus: "stale" },
+      { directoryStatus: "idle" },
+      { browserStatus: "stale" },
+      { browserStatus: "suspended" },
+      { browserStatus: "offline" },
+      { browserStatus: "checking-access" },
+    ] as const) {
+      expect(resolveHostedAccountCapability({ ...current, ...patch })).toMatchObject({
+        allowed: false,
+        kind: "stale",
+      });
+    }
   });
 });
 

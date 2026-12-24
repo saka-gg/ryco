@@ -7,6 +7,8 @@ export const sidebarMessages = defineMessages("sidebar", {
   "header.statistics": "Statistics",
   "header.openStatistics": "Open statistics",
   "header.settings": "Settings",
+  "header.back": "Go back",
+  "header.forward": "Go forward",
   "header.hideSidebar": "Hide sidebar",
   "header.showSidebar": "Show sidebar",
   "mode.showInbox": "Show Inbox sidebar",
@@ -16,12 +18,13 @@ export const sidebarMessages = defineMessages("sidebar", {
   "newThread.label": "New thread",
   "newThread.needsProject": "Add a project first",
   "destination.tasks": "Tasks",
-  "destination.tasksNeedingYou": {
-    one: "Tasks, {count} needs you",
-    other: "Tasks, {count} need you",
+  "destination.kanbanNeedingYou": {
+    one: "Kanban, {count} task needs you",
+    other: "Kanban, {count} tasks need you",
   },
   "destination.issues": "Issues",
   "destination.pullRequests": "Pull requests",
+  "destination.kanban": "Kanban",
   "destination.projects": "Projects",
   "destination.automations": "Automations",
   "destination.automationsWaiting": {

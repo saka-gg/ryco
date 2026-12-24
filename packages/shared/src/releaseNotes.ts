@@ -32,6 +32,86 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.69",
+    date: "December 23, 2026",
+    dateTime: "2026-12-23",
+    summary:
+      "Manage threads on linked machines from your current chat, check delegated work, and keep conversations up to date when a connection drops.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.69`,
+    highlights: [
+      {
+        title: "Thread controls across machines",
+        summary:
+          "Ask your agent to search chats on a linked machine, inspect subagents and code changes, or switch a thread’s model. With both machines updated, your agent can also edit or remove follow-ups it queued from this chat before they run.",
+      },
+      {
+        title: "Live chat recovery",
+        summary:
+          "If a direct connection stalls, the desktop app can switch to the Hub relay when available. Ryco also reconnects a stalled conversation or thread list when the rest of the app is still online.",
+      },
+      {
+        title: "Clearer progress on delegated work",
+        summary:
+          "Check whether a task on another machine is waiting for input or approval, read its reply, or ask your agent to cancel it. Ryco marks incomplete replies and checks that an approved request to steer or interrupt still targets the same turn.",
+      },
+    ],
+  },
+  {
+    version: "0.1.68",
+    date: "December 23, 2026",
+    dateTime: "2026-12-23",
+    summary:
+      "Organize project tasks on shared boards, choose the new Claude models, and open delegated results on the machine where the work ran.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.68`,
+    highlights: [
+      {
+        title: "Project boards and lists",
+        summary:
+          "Open Kanban to see the same project tasks as cards or a list. Preview a GitHub Projects view and copy the cards you want, or import Jira data. Edits stay in Ryco and do not change the original board.",
+      },
+      {
+        title: "Result links on the right machine",
+        summary:
+          "When delegated work finishes on another machine, its result card opens the thread on that machine. If the thread is unavailable, the card no longer links to an unrelated chat with the same ID.",
+      },
+      {
+        title: "Claude model choices",
+        summary:
+          "You can now select Claude Opus 5.6 or Sonnet 5.6. Fast Mode remains available for Opus 5.5 but is not offered for Opus 5.6.",
+      },
+      {
+        title: "Less repeated connection work",
+        summary:
+          "The desktop app no longer requests a full list of machines each time it keeps an open view connected. The iPhone app, still in development, stops checking old connections after it switches to a new one.",
+      },
+    ],
+  },
+  {
+    version: "0.1.67",
+    date: "December 19, 2026",
+    dateTime: "2026-12-19",
+    summary:
+      "The iPhone app, still in development, opens conversations faster on slow connections, and its sign-in and Hub account screens are clearer.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.67`,
+    highlights: [
+      {
+        title: "Conversations first on slow connections",
+        summary:
+          "In the iPhone app, still in development, a saved conversation appears as soon as you open it, without waiting for your other machines to load. The conversation on screen loads before older history, and long threads with many changed files open with a much smaller first download. A machine you removed no longer comes back after a restart.",
+      },
+      {
+        title: "Clearer sign-in and Hub account",
+        summary:
+          "Back and the other sign-in links stay above the keyboard, and a tap outside the field closes it. Code steps open the number pad and can fill in the code from your email, and an error from one step no longer follows you to the next. With All machines selected, the Hub account no longer shows Unavailable while everything works, and a Hub outage shows one notice instead of two.",
+      },
+      {
+        title: "Less background traffic",
+        summary:
+          "Machines no longer upload conversations to cloud history when nothing changed, and updates from delegated tasks send only what changed instead of the whole request each time.",
+      },
+    ],
+  },
+  {
     version: "0.1.66",
     date: "December 18, 2026",
     dateTime: "2026-12-18",

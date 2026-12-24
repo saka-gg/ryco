@@ -223,7 +223,7 @@ function retainDesktopWorkspaceScope(
         }
         leaseId = result.leaseId;
         renewal = globalThis.setInterval(() => {
-          void bridge.renewDesktopWorkspaceScope?.(result.leaseId).catch(() => {
+          void bridge.renewDesktopWorkspaceScope?.(result.leaseId, "ack").catch(() => {
             if (released || leaseId !== result.leaseId) return;
             // Main may have expired this lease while the renderer was asleep.
             // A mounted consumer still needs demand; acquire a fresh lease.

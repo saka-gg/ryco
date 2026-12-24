@@ -17,7 +17,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createDesktopThreadContentCache } from "./desktopThreadContentCache.ts";
 import type { DesktopSecretProtection } from "./protectedRecordStore.ts";
-import { DESKTOP_WORKSPACE_IPC } from "./desktopWorkspaceChannels.ts";
+import {
+  createDesktopWorkspaceRenewer,
+  DESKTOP_WORKSPACE_IPC,
+  DESKTOP_WORKSPACE_LEASE_EXPIRED_MESSAGE,
+  DESKTOP_WORKSPACE_LEASE_EXPIRED_REPLY,
+} from "./desktopWorkspaceChannels.ts";
 import type {
   DesktopWorkspaceClient,
   DesktopWorkspaceClientSnapshot,
@@ -250,9 +255,9 @@ describe("Desktop workspace state projections", () => {
     expect(retainScope).toHaveBeenCalledTimes(1);
   });
 
-  it("answers a state read with every snapshot and a command with none", async () => {
+  function commandClient() {
     const reply = state({ snapshotsUnchanged: true });
-    const client = {
+    return {
       snapshot: () => state(),
       refreshCatalog: vi.fn(async () => reply),
       renameDevice: vi.fn(async () => reply),
@@ -264,7 +269,10 @@ describe("Desktop workspace state projections", () => {
       purgeCache: vi.fn(async () => state()),
       verifyApproval: vi.fn(async () => state()),
     } as unknown as DesktopWorkspaceClient;
-    const handlers = createDesktopWorkspaceIpcHandlers(client);
+  }
+
+  it("answers a state read with every snapshot and a command with none", async () => {
+    const handlers = createDesktopWorkspaceIpcHandlers(commandClient());
 
     const full = await handlers.getState();
     expect(full).toEqual(projectDesktopWorkspaceFullState(state()));
@@ -299,6 +307,51 @@ describe("Desktop workspace state projections", () => {
       expect(JSON.stringify(value), name).not.toContain(bodyMarker);
       expect((value as { machines: unknown[] }).machines, name).toHaveLength(1);
     }
+  });
+
+  it("acknowledges exact, completed renewals without projecting the catalog", async () => {
+    const id = "desktop-workspace-1";
+    const catalog = vi.fn(() => [machine]);
+    const snapshot = {
+      ...state(),
+      get catalog() {
+        return catalog();
+      },
+    };
+    const client = commandClient();
+    const completion = Promise.withResolvers<DesktopWorkspaceClientSnapshot>();
+    const renewScope = vi.mocked(client.renewScope).mockResolvedValue(snapshot);
+    renewScope.mockReturnValueOnce(completion.promise);
+    const handlers = createDesktopWorkspaceIpcHandlers(client);
+    const renew = createDesktopWorkspaceRenewer(handlers.renewScope);
+
+    const ack = renew(id, "ack");
+    await Promise.resolve();
+    expect(catalog).not.toHaveBeenCalled();
+    completion.resolve(snapshot);
+    await expect(ack).resolves.toBeUndefined();
+    expect(catalog).not.toHaveBeenCalled();
+    expect(renewScope).toHaveBeenCalledExactlyOnceWith(id);
+    // The old call still gets a real, current catalog.
+    await expect(renew(id)).resolves.toEqual(projectDesktopWorkspaceSummary(state()));
+    expect(catalog).toHaveBeenCalled();
+
+    await expect(renew("invalid", "ack")).rejects.toThrow("lease is invalid");
+    expect(renewScope).toHaveBeenCalledTimes(2);
+    renewScope.mockRejectedValueOnce(new Error("renew failed"));
+    await expect(renew(id, "ack")).rejects.toThrow("renew failed");
+  });
+
+  it("ignores an older main's summary only on opt-in, but never ignores an expired lease", async () => {
+    const id = "desktop-workspace-1";
+    const summary = projectDesktopWorkspaceSummary(state());
+    const invoke = vi.fn(async (..._args: unknown[]): Promise<unknown> => summary);
+    const renew = createDesktopWorkspaceRenewer(invoke);
+    await expect(renew(id)).resolves.toBe(summary);
+    await expect(renew(id, "ack")).resolves.toBeUndefined();
+    expect(invoke.mock.calls).toEqual([[id], [id, "ack"]]);
+    invoke.mockResolvedValueOnce(DESKTOP_WORKSPACE_LEASE_EXPIRED_REPLY);
+    await expect(renew(id, "ack")).rejects.toThrow(DESKTOP_WORKSPACE_LEASE_EXPIRED_MESSAGE);
   });
 
   describe("thread content", () => {

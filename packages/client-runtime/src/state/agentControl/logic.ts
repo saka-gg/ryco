@@ -365,6 +365,7 @@ export function selectAgentControlThreadActivity(
       if (
         proposal.principal.kind !== "provider-session" ||
         proposal.principal.threadId === threadId ||
+        ("node" in proposal.plan && proposal.plan.node !== undefined) ||
         !["approved", "executing", "completed"].includes(proposal.status)
       )
         return false;

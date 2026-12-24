@@ -1926,6 +1926,7 @@ describe("thread window failures", () => {
         readonly checkpoints: number;
       };
       readonly mode: string | undefined;
+      readonly resume: () => number | null;
       readonly next: (item: unknown) => void;
       /** Fails the window the way the transport does: classified, never the raw error. */
       readonly onError: ((error: unknown) => void) | undefined;
@@ -1952,6 +1953,7 @@ describe("thread window failures", () => {
             next: (item: unknown) => void,
             options?: {
               readonly historyRecovery?: () => string;
+              readonly resumeFromSequence?: () => number | null;
               readonly onError?: (kind?: SubscriptionFailureKind) => void;
               readonly classifyFailure?: (error: unknown) => SubscriptionFailureKind;
             },
@@ -1959,8 +1961,12 @@ describe("thread window failures", () => {
             windows.push({
               limits: input.limits,
               mode: options?.historyRecovery?.(),
+              resume: () => options?.resumeFromSequence?.() ?? null,
               next,
-              onError: (error) => options?.onError?.(options.classifyFailure?.(error)),
+              onError: (error) =>
+                options?.onError?.(
+                  error === undefined ? undefined : options.classifyFailure?.(error),
+                ),
             });
             return () => undefined;
           },
@@ -1999,7 +2005,7 @@ describe("thread window failures", () => {
     });
   });
 
-  it("shrinks checkpoints too, so a window of checkpoint file lists never retries unchanged (#1371)", () => {
+  it("shrinks every collection, then backs off and retries an oversized window (#1371)", async () => {
     const thread = openThread();
     const tooLarge = new Error(
       "The response exceeded the largest message this connection can carry.",
@@ -2012,10 +2018,33 @@ describe("thread window failures", () => {
     for (let index = 1; index < asked.length; index += 1) {
       expect(asked[index]).not.toEqual(asked[index - 1]);
     }
-    expect(asked.at(-1)).toMatchObject({ messages: 10, activities: 10, checkpoints: 1 });
-    // The ladder ends: once nothing can shrink, the next failure asks no more.
+    // Once nothing can shrink, a later retry can follow a change of route or content.
+    expect(asked.at(-1)).toMatchObject({
+      messages: 1,
+      activities: 1,
+      checkpoints: 1,
+      proposedPlans: 1,
+    });
     expect(asked.length).toBeLessThan(10);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(thread.windows).toHaveLength(asked.length + 1);
     expect(thread.legacySubscriptions()).toBe(0);
+  });
+
+  it.each([
+    ["a listener failure", undefined],
+    [
+      "an oversized replay",
+      new Error("The response exceeded the largest message this connection can carry."),
+    ],
+  ])("takes a fresh snapshot after %s", async (_reason, error) => {
+    const thread = openThread();
+    const first = thread.windows[0]!;
+    first.next({ kind: "snapshot", snapshot: { snapshotSequence: 4, thread: {}, history: {} } });
+    expect(first.resume()).toBe(4);
+    first.onError?.(error);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(thread.windows[1]!.resume()).toBeNull();
   });
 
   it("retries a window the server failed to load instead of loading the whole thread", async () => {

@@ -1,6 +1,7 @@
 import { isHostedConnectionEstablishing, type HostedConnectionPhase } from "./capabilities.ts";
 import type {
   HostedBrowserStatus,
+  HostedDirectoryStatus,
   HostedRelayTransportStatus,
   HostedRycoSessionStatus,
   HostedSelectionStatus,
@@ -270,6 +271,39 @@ export function deriveHostedConnectionStatusText(
                             : selectionStatus === "offline"
                               ? "Offline"
                               : HOSTED_TRANSPORT_STATUS_TEXTS[transportStatus];
+}
+
+/**
+ * The status of the account itself while no node is selected — the phone's
+ * "All machines" — or `null` while the account and directory are current, the
+ * same condition as `resolveHostedAccountCapability`. No node connection takes
+ * part: a non-current browser and this device's security state keep the words
+ * the connection status gives them, and a directory that is not current is
+ * `Stale`, or `Synchronizing` while it loads.
+ */
+export function deriveHostedAccountStatusText(input: {
+  readonly browserStatus: HostedBrowserStatus;
+  readonly directoryStatus: HostedDirectoryStatus;
+  readonly nativeDeviceSecurityStatus?: HostedNativeDeviceSecurityStatus | undefined;
+}): HostedConnectionStatusText | null {
+  const { browserStatus, directoryStatus, nativeDeviceSecurityStatus } = input;
+  const browserCurrent = browserStatus === "current" || browserStatus === "synchronizing";
+  const deviceGated =
+    nativeDeviceSecurityStatus !== undefined && nativeDeviceSecurityStatus !== "ready";
+  if (!browserCurrent || deviceGated) {
+    return deriveHostedConnectionStatusText({
+      browserStatus,
+      sessionStatus: "closed",
+      selectionStatus: "none",
+      transportStatus: "idle",
+      ...(nativeDeviceSecurityStatus === undefined ? {} : { nativeDeviceSecurityStatus }),
+    });
+  }
+  return directoryStatus === "ready"
+    ? null
+    : directoryStatus === "stale"
+      ? "Stale"
+      : "Synchronizing";
 }
 
 export type HostedConnectionPhaseInput = HostedConnectionStatusInput & HostedConnectionPhase;

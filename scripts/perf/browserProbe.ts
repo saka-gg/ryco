@@ -530,13 +530,20 @@ function rpcRequestSource(payload: string): string | null {
   return "other";
 }
 
-/** CDP exposes text frames as Unicode and binary frames as base64. Count payloads only. */
+/** CDP exposes text frames as Unicode and other frame payloads as base64. Not wire bytes. */
+export function socketPayloadBytes(frame: {
+  readonly opcode: number;
+  readonly payloadData: string;
+}): number {
+  return Buffer.byteLength(frame.payloadData, frame.opcode === 1 ? "utf8" : "base64");
+}
+
 export function countSocketFrame(
   metrics: MutableNetworkMetrics,
   direction: "sent" | "received",
   frame: { readonly opcode: number; readonly payloadData: string },
 ): void {
-  const size = Buffer.byteLength(frame.payloadData, frame.opcode === 1 ? "utf8" : "base64");
+  const size = socketPayloadBytes(frame);
   if (direction === "sent") {
     metrics.webSocketSentFrames++;
     metrics.webSocketSentBytes += size;

@@ -33,6 +33,7 @@ export * from "./mcp.ts";
 export * from "./git.ts";
 export * from "./vcs.ts";
 export * from "./sourceControl.ts";
+export * from "./gitHubProjectBoard.ts";
 export * from "./changeRequestReview.ts";
 export * from "./pullRequestWatch.ts";
 export * from "./pullRequestWatchRpc.ts";

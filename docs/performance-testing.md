@@ -273,6 +273,15 @@ frame), followed back through the module that started each request. `serialRound
 of non-overlapping waves on that chain, and the cut list ranks its requests by their own duration
 together with the module that started them.
 
+Read hosted cold-load traffic in three separate counters: `httpResponseEncodedBytes` is CDP's
+encoded length for completed HTTP responses; `webSocketReceivedPayloadBytes` and
+`webSocketSentPayloadBytes` count decoded application payload bytes (UTF-8 text or binary).
+`webSocketFrames` counts incoming frames; `webSocketSentFrames` counts outgoing frames.
+These are not network-interface totals: they do not measure TLS/TCP/IP, WebSocket framing
+or compression savings. Historical `transferBytes` is left unchanged for compatibility:
+it mixes HTTP encoded bytes with the JS string length of incoming CDP WebSocket payloads
+(base64 for binary). Do not use it to claim bandwidth savings.
+
 A WebSocket on the critical path counts as one wave from its handshake to its last frame before
 first content, so `serialRoundTrips` counts HTTP requests and sockets, not the request/response
 exchanges inside one socket (for example authenticate, subscribe and snapshot over a relay

@@ -4,7 +4,7 @@ import type {
   PasskeyCeremonyService,
   SessionCredentialsService,
 } from "@ryco/client-runtime/platform";
-import type { EnvironmentConnectionInput } from "@ryco/client-runtime/connection";
+import * as connectionRuntime from "@ryco/client-runtime/connection";
 import {
   recordWsConnectionAttempt,
   recordWsConnectionOpened,
@@ -128,6 +128,7 @@ import {
 } from "@ryco/client-runtime/authorization";
 
 import { createHostedEnvironmentConnection } from "./primaryConnection";
+import * as routeRuntime from "./linkedDirectAccessRuntime";
 import { resetMobileHostedRuntimeConfigForTests } from "./runtimeConfig";
 import {
   readEnvironmentServerConfig,
@@ -276,6 +277,72 @@ describe("hosted environment connection", () => {
       },
     });
     await connection.dispose();
+  });
+
+  it("removes route triggers immediately on replacement, release, and disposal", async ({
+    onTestFinished,
+  }) => {
+    // Use the real connection owner and route watcher, but no network or native events.
+    const real = await vi.importActual<typeof connectionRuntime>("@ryco/client-runtime/connection");
+    const clientReconnect = vi.fn(async () => undefined);
+    const factory = vi
+      .spyOn(connectionRuntime, "createEnvironmentConnection")
+      .mockImplementation((input) =>
+        real.createEnvironmentConnection({
+          ...input,
+          client: {
+            ...input.client,
+            server: { ...input.client.server, subscribeConfig: () => () => undefined },
+            orchestration: { ...input.client.orchestration, subscribeShell: () => () => undefined },
+            terminal: { ...input.client.terminal, onEvent: () => () => undefined },
+            dispose: async () => undefined,
+            reconnect: clientReconnect,
+          },
+        }),
+      );
+    type Trigger = Parameters<typeof routeRuntime.subscribeMobileRouteTriggers>[0];
+    const active = new Set<Trigger>();
+    const subscriptions = vi
+      .spyOn(routeRuntime, "subscribeMobileRouteTriggers")
+      .mockImplementation((trigger) => {
+        active.add(trigger);
+        return () => {
+          active.delete(trigger);
+        };
+      });
+    onTestFinished(() => {
+      subscriptions.mockRestore();
+      factory.mockRestore();
+    });
+
+    const sessions = getHostedEnvironmentSessions();
+    const first = connect(studio);
+    expect(active.size).toBe(1);
+    sessions.renew(studio.environmentId);
+    expect(active.size).toBe(0);
+    const next = connect(studio);
+    expect(active.size).toBe(1);
+    await first.connection.dispose(); // Late teardown must not unregister its replacement.
+    expect(active.size).toBe(1);
+    sessions.release(studio.environmentId);
+    expect(active.size).toBe(0);
+    await next.connection.dispose();
+
+    const current = connect(studio);
+    sessions.transportStatus(studio.environmentId, current.generation, "online");
+    sessions.markSessionReady(studio.environmentId, current.generation);
+    const [queuedTrigger] = active;
+    expect(active.size).toBe(1);
+    await current.connection.dispose(); // The session record can still exist during disposal.
+    expect(sessions.isCurrentGeneration(studio.environmentId, current.generation)).toBe(true);
+    expect(active.size).toBe(0);
+    const readRoute = vi.spyOn(relay.created!.factory, "activeRouteKey");
+    onTestFinished(() => {
+      readRoute.mockRestore();
+    });
+    queuedTrigger!("network-changed"); // Already queued before the unsubscribe.
+    expect(readRoute).not.toHaveBeenCalled();
+    expect(clientReconnect).not.toHaveBeenCalled();
   });
 
   it("admits requests from its own record while another node is selected", () => {
@@ -536,7 +603,7 @@ describe("hosted environment connection", () => {
     >("@ryco/client-runtime/connection");
     let emit: (event: ServerConfigStreamEvent) => void = () => undefined;
     const connection = createRealConnection({
-      ...(connectionFactory.input as unknown as EnvironmentConnectionInput),
+      ...(connectionFactory.input as unknown as connectionRuntime.EnvironmentConnectionInput),
       client: {
         server: {
           subscribeLifecycle: () => () => undefined,

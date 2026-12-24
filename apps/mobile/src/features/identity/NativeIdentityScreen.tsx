@@ -5,16 +5,18 @@ import { getMobileHostedUnavailableReason } from "../../hostedHub/runtimeAvailab
 import { Image } from "expo-image";
 import * as Linking from "expo-linking";
 import { useNavigation } from "@react-navigation/native";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   AppState,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   View,
 } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text, AppTextInput } from "../../components/AppText";
@@ -73,6 +75,13 @@ import {
   createNativeIdentityTransactionStore,
   type NativeIdentityTransactionRecord,
 } from "./nativeIdentityTransaction";
+import {
+  nativeIdentityStepKey,
+  ONE_TIME_CODE_FIELD,
+  reduceNativeIdentityStep,
+  SIX_DIGIT_CODE_FIELD,
+  type NativeIdentityStepState,
+} from "./nativeIdentityStep";
 import { NATIVE_IDENTITY_TURNSTILE_ACTIONS, TurnstileChallenge } from "./TurnstileChallenge";
 
 type Activation = {
@@ -305,10 +314,19 @@ function EntryOption(props: { readonly label: string; readonly onPress: () => vo
 export function NativeIdentityScreen() {
   const navigation = useNavigation();
   const logoColor = useThemeColor("--color-foreground");
+  // While the keyboard is up the logo shrinks, so each step's actions (Back
+  // included) fit above it instead of behind it.
+  const keyboardVisible = useKeyboardState((state) => state.isVisible);
   const providerIconColor = useThemeColor("--color-foreground");
   const buildConfig = useMemo(readMobileHostedConfig, []);
   const development = isMobileDevelopmentBuild();
-  const [screen, setScreen] = useState<Screen>({ name: "entry" });
+  // A step change clears the previous step's error (`reduceNativeIdentityStep`).
+  const [{ screen, error }, dispatchStep] = useReducer(reduceNativeIdentityStep<Screen>, {
+    screen: { name: "entry" },
+    error: null,
+  } satisfies NativeIdentityStepState<Screen>);
+  const setScreen = (next: Screen) => dispatchStep({ type: "show", screen: next });
+  const setError = (next: string | null) => dispatchStep({ type: "error", error: next });
   const [capability, setCapability] = useState<HubCapability | null>(null);
   const [identifier, setIdentifier] = useState("");
   const [secret, setSecret] = useState("");
@@ -316,7 +334,6 @@ export function NativeIdentityScreen() {
   const [antiBotToken, setAntiBotToken] = useState<string | null>(null);
   const [pendingMailToken, setPendingMailToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editorVisible, setEditorVisible] = useState(false);
   const [profileRefreshRevision, setProfileRefreshRevision] = useState(0);
@@ -854,533 +871,573 @@ export function NativeIdentityScreen() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       className="flex-1 bg-screen"
     >
+      {/* Taps always reach the controls, the Turnstile challenge's web view
+          included, so a tap there never only closes the keyboard. A drag
+          closes it, and on iOS so does a tap on the background. Not on
+          Android: a responder there intercepts the web view's touch moves and
+          cancels the challenge's tap, and the system back gesture already
+          closes the keyboard. */}
       <ScrollView
         keyboardShouldPersistTaps="always"
-        contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 24 }}
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+        contentContainerStyle={{ flexGrow: 1 }}
       >
-        <View className="mx-auto w-full max-w-[420px]">
-          <Image
-            source={logo}
-            contentFit="contain"
-            tintColor={logoColor as string}
-            accessibilityLabel="Ryco"
-            style={{ width: 164, height: 164, alignSelf: "center", marginBottom: 32 }}
-          />
-          <Text className="text-center text-[30px] font-ryco-bold tracking-[-0.8px] text-foreground">
-            {title}
-          </Text>
-          <Text className="mx-auto mt-2 max-w-[330px] text-center text-sm leading-relaxed text-foreground-muted">
-            {savedSession.kind === "saved-session"
-              ? savedSession.detail
-              : screen.name === "recovery-codes"
-                ? "Store these somewhere safe. Each code works once."
-                : screen.name === "reset-request"
-                  ? "Verify the account before choosing a new password."
-                  : screen.name === "mailbox" || screen.name === "reset-mailbox"
-                    ? mailboxCodePrompt(screen.presentation)
-                    : "Native account access on Ryco Hub"}
-          </Text>
-          {savedSession.kind === "saved-session" ? (
-            <Text className="mx-auto mt-3 max-w-[330px] text-center text-sm leading-relaxed text-foreground-muted">
-              {savedSession.note}
+        <Pressable
+          accessible={false}
+          disabled={Platform.OS !== "ios"}
+          onPress={Keyboard.dismiss}
+          style={{ flexGrow: 1, justifyContent: "center", padding: 24 }}
+        >
+          <View className="mx-auto w-full max-w-[420px]">
+            <Image
+              source={logo}
+              contentFit="contain"
+              tintColor={logoColor as string}
+              accessibilityLabel="Ryco"
+              style={
+                keyboardVisible
+                  ? { width: 64, height: 64, alignSelf: "center", marginBottom: 16 }
+                  : { width: 164, height: 164, alignSelf: "center", marginBottom: 32 }
+              }
+            />
+            <Text className="text-center text-[30px] font-ryco-bold tracking-[-0.8px] text-foreground">
+              {title}
             </Text>
-          ) : null}
-
-          {error && savedSession.kind !== "saved-session" ? (
-            <View className="mt-5">
-              <ErrorBanner message={error} />
-            </View>
-          ) : null}
-          {notice ? <Text className="mt-4 text-center text-sm text-success">{notice}</Text> : null}
-
-          <View className="mt-7 gap-3">
+            <Text className="mx-auto mt-2 max-w-[330px] text-center text-sm leading-relaxed text-foreground-muted">
+              {savedSession.kind === "saved-session"
+                ? savedSession.detail
+                : screen.name === "recovery-codes"
+                  ? "Store these somewhere safe. Each code works once."
+                  : screen.name === "reset-request"
+                    ? "Verify the account before choosing a new password."
+                    : screen.name === "mailbox" || screen.name === "reset-mailbox"
+                      ? mailboxCodePrompt(screen.presentation)
+                      : "Native account access on Ryco Hub"}
+            </Text>
             {savedSession.kind === "saved-session" ? (
-              <>
-                <Action
-                  label="Try again"
-                  disabled={retryingSavedSession}
-                  onPress={retrySavedSession}
-                />
-                <Action
-                  label="Sign in another way"
-                  quiet
-                  onPress={() => setSignInRequested(true)}
-                />
-                <View className="mt-0.5 items-center">
-                  <EntryOption
-                    label="Add a machine"
-                    onPress={() => navigation.navigate("ConnectionsNew" as never)}
-                  />
-                </View>
-              </>
-            ) : screen.name === "entry" ? (
-              <>
-                <AppTextInput
-                  accessibilityLabel="Email or username"
-                  placeholder="Email or username"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                  value={identifier}
-                  onChangeText={setIdentifier}
-                  returnKeyType="go"
-                  onSubmitEditing={start}
-                />
-                {needsEntryAntiBot && nativePolicy && origin ? (
-                  <TurnstileChallenge
-                    origin={origin}
-                    siteKey={nativePolicy.email.antiBot.siteKey}
-                    action={NATIVE_IDENTITY_TURNSTILE_ACTIONS.emailStart}
-                    onToken={setAntiBotToken}
-                  />
-                ) : null}
-                <Action
-                  label="Continue"
-                  disabled={
-                    busy ||
-                    capability === null ||
-                    normalizedIdentifier.length === 0 ||
-                    (needsEntryAntiBot && antiBotToken === null)
-                  }
-                  onPress={start}
-                />
-                {!busy && capability === null ? (
+              <Text className="mx-auto mt-3 max-w-[330px] text-center text-sm leading-relaxed text-foreground-muted">
+                {savedSession.note}
+              </Text>
+            ) : null}
+
+            {error && savedSession.kind !== "saved-session" ? (
+              <View className="mt-5">
+                <ErrorBanner message={error} />
+              </View>
+            ) : null}
+            {notice ? (
+              <Text className="mt-4 text-center text-sm text-success">{notice}</Text>
+            ) : null}
+
+            {/* Keyed per step: each step gets fresh native fields instead of
+                the previous step's, patched (see `nativeIdentityStepKey`).
+                A later step with a field focuses it, so the keyboard stays
+                up from one typing step to the next. */}
+            <View
+              key={
+                savedSession.kind === "saved-session"
+                  ? "saved-session"
+                  : nativeIdentityStepKey(screen)
+              }
+              className="mt-7 gap-3"
+            >
+              {savedSession.kind === "saved-session" ? (
+                <>
                   <Action
-                    label="Retry Hub connection"
-                    quiet
-                    onPress={() => void refreshCapability()}
+                    label="Try again"
+                    disabled={retryingSavedSession}
+                    onPress={retrySavedSession}
                   />
-                ) : null}
-                <View className="my-1 flex-row items-center gap-3">
-                  <View className="h-px flex-1 bg-border" />
-                  <Text className="text-xs text-foreground-muted">or</Text>
-                  <View className="h-px flex-1 bg-border" />
-                </View>
-                {externalProviderActions.map((providerAction) => (
                   <Action
-                    key={providerAction.id}
-                    label={providerAction.label}
+                    label="Sign in another way"
                     quiet
-                    icon={
-                      providerAction.id === "sign-in-github" ? (
-                        <SourceControlIcon
-                          kind="github"
-                          size={20}
-                          color={providerIconColor as string}
-                        />
-                      ) : undefined
-                    }
-                    disabled={busy || providerAction.disabled}
-                    onPress={() =>
-                      void run(async () => {
-                        await providerAction.run();
-                        const hostedError = hostedHubStore.getState().errorMessage;
-                        if (hostedError) setError(hostedError);
-                      })
-                    }
+                    onPress={() => setSignInRequested(true)}
                   />
-                ))}
-                <Action
-                  label={browserSignInAction.label}
-                  quiet
-                  icon={
-                    <SymbolView
-                      name={{ ios: "safari", android: "language" }}
-                      size={19}
-                      tintColor={providerIconColor as string}
-                      type="monochrome"
-                    />
-                  }
-                  disabled={busy || capability === null || browserSignInAction.disabled}
-                  onPress={() =>
-                    void run(async () => {
-                      await browserSignInAction.run();
-                      const hostedError = hostedHubStore.getState().errorMessage;
-                      if (hostedError) setError(hostedError);
-                    })
-                  }
-                />
-                <View className="mt-0.5 items-center">
-                  <Text className="text-[11px] font-ryco-medium text-foreground-muted">
-                    Other options
-                  </Text>
-                  <View className="flex-row flex-wrap items-center justify-center gap-x-5">
-                    {nativePolicy?.login.methods.includes("recovery_code") ? (
-                      <EntryOption
-                        label="Recovery code"
-                        onPress={() => setScreen({ name: "recovery" })}
-                      />
-                    ) : null}
-                    <EntryOption label="Different Hub" onPress={() => setEditorVisible(true)} />
+                  <View className="mt-0.5 items-center">
                     <EntryOption
                       label="Add a machine"
                       onPress={() => navigation.navigate("ConnectionsNew" as never)}
                     />
                   </View>
-                </View>
-              </>
-            ) : screen.name === "mailbox" || screen.name === "reset-mailbox" ? (
-              <>
-                <AppTextInput
-                  accessibilityLabel="Six-digit email code"
-                  placeholder="000000"
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  value={secret}
-                  onChangeText={setSecret}
-                />
-                <Action
-                  label="Verify email"
-                  disabled={busy || !/^\d{6}$/.test(secret)}
-                  onPress={() => verifyMailbox(screen.name === "reset-mailbox")}
-                />
-                <Action label="Start over" quiet onPress={restart} />
-              </>
-            ) : screen.name === "username" ? (
-              <>
-                <AppTextInput
-                  accessibilityLabel="Username"
-                  placeholder="username"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={secret}
-                  onChangeText={setSecret}
-                />
-                <Action
-                  label="Continue"
-                  disabled={busy || !isUsername(secret)}
-                  onPress={() =>
-                    void run(async () => {
-                      if (screen.name !== "username") return;
-                      await getHostedHubApi().claimNativeIdentityUsername({
-                        attemptId: screen.attemptId,
-                        activationSecret: screen.activationSecret,
-                        username: secret.toLocaleLowerCase() as HostedIdentity.HubUsername,
-                      });
-                      await persistTransaction({
-                        version: 1,
-                        kind: "signup",
-                        step: "credential",
-                        origin: origin!,
-                        attemptId: screen.attemptId,
-                        attemptSecret: screen.attemptSecret,
-                        activationSecret: screen.activationSecret,
-                        expiresAt: screen.expiresAt,
-                        presentation: "verified",
-                      });
-                      setScreen({
-                        name: "credential",
-                        attemptId: screen.attemptId,
-                        attemptSecret: screen.attemptSecret,
-                        activationSecret: screen.activationSecret,
-                        expiresAt: screen.expiresAt,
-                      });
-                    })
-                  }
-                />
-                <Action label="Start over" quiet onPress={restart} />
-              </>
-            ) : screen.name === "credential" ? (
-              <>
-                <Action
-                  label="Create a passkey"
-                  disabled={
-                    busy ||
-                    nativePolicy?.signup.status !== "enabled" ||
-                    !nativePolicy.signup.primaryCredentials.includes("passkey")
-                  }
-                  onPress={() =>
-                    void run(async () => {
-                      if (screen.name !== "credential") return;
-                      await complete(
-                        await getHostedHubApi().finishNativeIdentitySignupWithPasskey({
-                          attemptId: screen.attemptId,
-                          activationSecret: screen.activationSecret,
-                          idempotencyKey: (await idempotencyKey()) as never,
-                        }),
-                      );
-                    })
-                  }
-                />
-                {nativePolicy?.signup.status === "enabled" &&
-                nativePolicy.signup.primaryCredentials.includes("password") ? (
+                </>
+              ) : screen.name === "entry" ? (
+                <>
+                  <AppTextInput
+                    accessibilityLabel="Email or username"
+                    placeholder="Email or username"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="email-address"
+                    value={identifier}
+                    onChangeText={setIdentifier}
+                    returnKeyType="go"
+                    onSubmitEditing={start}
+                  />
+                  {needsEntryAntiBot && nativePolicy && origin ? (
+                    <TurnstileChallenge
+                      origin={origin}
+                      siteKey={nativePolicy.email.antiBot.siteKey}
+                      action={NATIVE_IDENTITY_TURNSTILE_ACTIONS.emailStart}
+                      onToken={setAntiBotToken}
+                    />
+                  ) : null}
                   <Action
-                    label="Use a password instead"
+                    label="Continue"
+                    disabled={
+                      busy ||
+                      capability === null ||
+                      normalizedIdentifier.length === 0 ||
+                      (needsEntryAntiBot && antiBotToken === null)
+                    }
+                    onPress={start}
+                  />
+                  {!busy && capability === null ? (
+                    <Action
+                      label="Retry Hub connection"
+                      quiet
+                      onPress={() => void refreshCapability()}
+                    />
+                  ) : null}
+                  <View className="my-1 flex-row items-center gap-3">
+                    <View className="h-px flex-1 bg-border" />
+                    <Text className="text-xs text-foreground-muted">or</Text>
+                    <View className="h-px flex-1 bg-border" />
+                  </View>
+                  {externalProviderActions.map((providerAction) => (
+                    <Action
+                      key={providerAction.id}
+                      label={providerAction.label}
+                      quiet
+                      icon={
+                        providerAction.id === "sign-in-github" ? (
+                          <SourceControlIcon
+                            kind="github"
+                            size={20}
+                            color={providerIconColor as string}
+                          />
+                        ) : undefined
+                      }
+                      disabled={busy || providerAction.disabled}
+                      onPress={() =>
+                        void run(async () => {
+                          await providerAction.run();
+                          const hostedError = hostedHubStore.getState().errorMessage;
+                          if (hostedError) setError(hostedError);
+                        })
+                      }
+                    />
+                  ))}
+                  <Action
+                    label={browserSignInAction.label}
                     quiet
+                    icon={
+                      <SymbolView
+                        name={{ ios: "safari", android: "language" }}
+                        size={19}
+                        tintColor={providerIconColor as string}
+                        type="monochrome"
+                      />
+                    }
+                    disabled={busy || capability === null || browserSignInAction.disabled}
                     onPress={() =>
-                      setScreen({
-                        name: "password",
-                        identifier: "",
-                        purpose: "signup",
-                        attemptId: screen.attemptId,
-                        attemptSecret: screen.attemptSecret,
-                        activationSecret: screen.activationSecret,
-                        expiresAt: screen.expiresAt,
+                      void run(async () => {
+                        await browserSignInAction.run();
+                        const hostedError = hostedHubStore.getState().errorMessage;
+                        if (hostedError) setError(hostedError);
                       })
                     }
                   />
-                ) : null}
-              </>
-            ) : screen.name === "reset-request" ? (
-              <>
-                <AppTextInput
-                  accessibilityLabel="Email or username"
-                  placeholder="Email or username"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                  value={identifier}
-                  onChangeText={setIdentifier}
-                />
-                {needsResetAntiBot && nativePolicy && origin ? (
-                  <TurnstileChallenge
-                    origin={origin}
-                    siteKey={nativePolicy.email.antiBot.siteKey}
-                    action={NATIVE_IDENTITY_TURNSTILE_ACTIONS.passwordReset}
-                    onToken={setAntiBotToken}
+                  <View className="mt-0.5 items-center">
+                    <Text className="text-[11px] font-ryco-medium text-foreground-muted">
+                      Other options
+                    </Text>
+                    <View className="flex-row flex-wrap items-center justify-center gap-x-5">
+                      {nativePolicy?.login.methods.includes("recovery_code") ? (
+                        <EntryOption
+                          label="Recovery code"
+                          onPress={() => setScreen({ name: "recovery" })}
+                        />
+                      ) : null}
+                      <EntryOption label="Different Hub" onPress={() => setEditorVisible(true)} />
+                      <EntryOption
+                        label="Add a machine"
+                        onPress={() => navigation.navigate("ConnectionsNew" as never)}
+                      />
+                    </View>
+                  </View>
+                </>
+              ) : screen.name === "mailbox" || screen.name === "reset-mailbox" ? (
+                <>
+                  <AppTextInput
+                    accessibilityLabel="Six-digit email code"
+                    autoFocus
+                    placeholder="000000"
+                    {...ONE_TIME_CODE_FIELD}
+                    value={secret}
+                    onChangeText={setSecret}
                   />
-                ) : null}
-                <Action
-                  label="Send reset code"
-                  disabled={
-                    busy ||
-                    (!isEmail(normalizedIdentifier) && !isUsername(normalizedIdentifier)) ||
-                    (needsResetAntiBot && antiBotToken === null)
-                  }
-                  onPress={() =>
-                    void run(async () => {
-                      if (screen.name !== "reset-request") return;
-                      const response = await getHostedHubApi().requestNativeIdentityPasswordReset({
-                        identifier: normalizedIdentifier as HostedIdentity.HubLoginIdentifier,
-                        ...(antiBotAssertion() ? { antiBotAssertion: antiBotAssertion()! } : {}),
-                      });
-                      await persistTransaction({
-                        version: 1,
-                        kind: "password-reset",
-                        step: "mailbox",
-                        origin: origin!,
-                        attemptId: response.attemptId,
-                        attemptSecret: response.attemptSecret,
-                        expiresAt: response.expiresAt,
-                        presentation: PRIVATE_RESET_MAILBOX_PRESENTATION,
-                      });
-                      setAntiBotToken(null);
-                      setScreen({
-                        name: "reset-mailbox",
-                        ...response,
-                        presentation: passwordResetMailboxPresentation(
-                          normalizedIdentifier,
-                          isEmail(normalizedIdentifier),
-                        ),
-                      });
-                    })
-                  }
-                />
-                <Action
-                  label="Back"
-                  quiet
-                  onPress={() => {
-                    setAntiBotToken(null);
-                    setScreen(screen.previous);
-                  }}
-                />
-              </>
-            ) : screen.name === "password" ? (
-              <>
-                <AppTextInput
-                  accessibilityLabel="Password"
-                  placeholder="Password"
-                  secureTextEntry
-                  autoCapitalize="none"
-                  value={secret}
-                  onChangeText={setSecret}
-                />
-                <Action
-                  label={screen.purpose === "signup" ? "Create account" : "Log in"}
-                  disabled={busy || secret.length < 12}
-                  onPress={
-                    screen.purpose === "signup"
-                      ? () =>
-                          void run(async () => {
-                            await complete(
-                              await getHostedHubApi().finishNativeIdentitySignupWithPassword({
-                                attemptId: screen.attemptId!,
-                                activationSecret: screen.activationSecret!,
-                                password: secret,
-                                idempotencyKey: (await idempotencyKey()) as never,
-                              }),
-                            );
-                          })
-                      : submitPassword
-                  }
-                />
-                {nativePolicy?.recovery.recoveryCode &&
-                nativePolicy.login.methods.includes("recovery_code") ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setScreen({ name: "recovery" })}
-                    className="min-h-11 items-center justify-center rounded-full px-4 active:bg-subtle"
-                  >
-                    <Text className="text-sm font-ryco-bold text-foreground-muted">
-                      Use a recovery code
-                    </Text>
-                  </Pressable>
-                ) : null}
-                {nativePolicy?.recovery.passwordReset ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setIdentifier((screen.identifier || identifier).trim().toLocaleLowerCase());
-                      setAntiBotToken(null);
-                      setScreen({ name: "reset-request", previous: screen });
-                    }}
-                    className="min-h-11 items-center justify-center rounded-full px-4 active:bg-subtle"
-                  >
-                    <Text className="text-sm font-ryco-bold text-foreground-muted">
-                      Forgot password?
-                    </Text>
-                  </Pressable>
-                ) : null}
-                <Action label="Back" quiet onPress={restart} />
-              </>
-            ) : screen.name === "factor" ? (
-              <>
-                <AppTextInput
-                  accessibilityLabel={
-                    screen.factor === "totp" ? "Authenticator code" : "Email code"
-                  }
-                  placeholder="000000"
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  value={secret}
-                  onChangeText={setSecret}
-                />
-                <Action
-                  label="Log in"
-                  disabled={busy || !/^\d{6}$/.test(secret)}
-                  onPress={() =>
-                    void run(async () => {
-                      if (screen.name !== "factor") return;
-                      await complete(
-                        await getHostedHubApi().finishNativeIdentityPasswordLogin({
+                  <Action
+                    label="Verify email"
+                    disabled={busy || !/^\d{6}$/.test(secret)}
+                    onPress={() => verifyMailbox(screen.name === "reset-mailbox")}
+                  />
+                  <Action label="Start over" quiet onPress={restart} />
+                </>
+              ) : screen.name === "username" ? (
+                <>
+                  <AppTextInput
+                    accessibilityLabel="Username"
+                    autoFocus
+                    placeholder="username"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={secret}
+                    onChangeText={setSecret}
+                  />
+                  <Action
+                    label="Continue"
+                    disabled={busy || !isUsername(secret)}
+                    onPress={() =>
+                      void run(async () => {
+                        if (screen.name !== "username") return;
+                        await getHostedHubApi().claimNativeIdentityUsername({
+                          attemptId: screen.attemptId,
+                          activationSecret: screen.activationSecret,
+                          username: secret.toLocaleLowerCase() as HostedIdentity.HubUsername,
+                        });
+                        await persistTransaction({
+                          version: 1,
+                          kind: "signup",
+                          step: "credential",
+                          origin: origin!,
                           attemptId: screen.attemptId,
                           attemptSecret: screen.attemptSecret,
-                          factor: screen.factor,
-                          code: secret as never,
-                        }),
-                      );
-                    })
-                  }
-                />
-                <Action label="Start over" quiet onPress={restart} />
-              </>
-            ) : screen.name === "recovery" ? (
-              <>
-                <AppTextInput
-                  accessibilityLabel="Recovery code"
-                  placeholder="Recovery code"
-                  autoCapitalize="characters"
-                  autoCorrect={false}
-                  value={secret}
-                  onChangeText={setSecret}
-                />
-                <Action
-                  label="Use recovery code"
-                  disabled={busy || secret.trim().length === 0}
-                  onPress={() =>
-                    void run(async () => {
-                      await complete(
-                        await getHostedHubApi().signInNativeIdentityWithRecoveryCode({
-                          code: secret.trim(),
-                          idempotencyKey: (await idempotencyKey()) as never,
-                        }),
-                      );
-                    })
-                  }
-                />
-                <Action label="Back" quiet onPress={restart} />
-              </>
-            ) : screen.name === "reset-password" ? (
-              <>
-                <AppTextInput
-                  accessibilityLabel="New password"
-                  placeholder="New password"
-                  secureTextEntry
-                  value={secret}
-                  onChangeText={setSecret}
-                />
-                {screen.requiresTotp ? (
-                  <AppTextInput
-                    accessibilityLabel="Authenticator code"
-                    placeholder="Authenticator code"
-                    keyboardType="number-pad"
-                    maxLength={6}
-                    value={secondarySecret}
-                    onChangeText={setSecondarySecret}
+                          activationSecret: screen.activationSecret,
+                          expiresAt: screen.expiresAt,
+                          presentation: "verified",
+                        });
+                        setScreen({
+                          name: "credential",
+                          attemptId: screen.attemptId,
+                          attemptSecret: screen.attemptSecret,
+                          activationSecret: screen.activationSecret,
+                          expiresAt: screen.expiresAt,
+                        });
+                      })
+                    }
                   />
-                ) : null}
-                <Action
-                  label="Reset password"
-                  disabled={
-                    busy ||
-                    secret.length < 12 ||
-                    (screen.requiresTotp && !/^\d{6}$/.test(secondarySecret))
-                  }
-                  onPress={() =>
-                    void run(async () => {
-                      if (screen.name !== "reset-password") return;
-                      await getHostedHubApi().finishNativeIdentityPasswordReset({
-                        attemptId: screen.attemptId,
-                        resetSecret: screen.resetSecret,
-                        password: secret,
-                        factor: screen.requiresTotp
-                          ? { kind: "totp", code: secondarySecret as never }
-                          : { kind: "none" },
-                      });
-                      await transactionStore.clear();
-                      setNotice("Password reset. Log in with your new password.");
-                      setScreen({ name: "entry" });
-                    })
-                  }
-                />
-              </>
-            ) : screen.name === "recovery-codes" ? (
-              <>
-                <View className="rounded-2xl bg-card p-4">
-                  {screen.journal.recoveryCodes.map((code) => (
-                    <Text key={code} selectable className="py-1 text-center font-mono text-base">
-                      {code}
-                    </Text>
-                  ))}
-                </View>
-                <Action
-                  label="I saved these codes"
-                  disabled={busy}
-                  onPress={() =>
-                    void run(async () => {
-                      if (screen.name !== "recovery-codes") return;
-                      const committed = await completionJournal.acknowledgeRecovery(screen.journal);
-                      if (
-                        !committed ||
-                        !(await hostedHubController.adoptSessionCredential(() =>
-                          completionJournal.commitCredential(committed),
-                        ))
-                      ) {
-                        throw new Error("credential persistence failed");
+                  <Action label="Start over" quiet onPress={restart} />
+                </>
+              ) : screen.name === "credential" ? (
+                <>
+                  <Action
+                    label="Create a passkey"
+                    disabled={
+                      busy ||
+                      nativePolicy?.signup.status !== "enabled" ||
+                      !nativePolicy.signup.primaryCredentials.includes("passkey")
+                    }
+                    onPress={() =>
+                      void run(async () => {
+                        if (screen.name !== "credential") return;
+                        await complete(
+                          await getHostedHubApi().finishNativeIdentitySignupWithPasskey({
+                            attemptId: screen.attemptId,
+                            activationSecret: screen.activationSecret,
+                            idempotencyKey: (await idempotencyKey()) as never,
+                          }),
+                        );
+                      })
+                    }
+                  />
+                  {nativePolicy?.signup.status === "enabled" &&
+                  nativePolicy.signup.primaryCredentials.includes("password") ? (
+                    <Action
+                      label="Use a password instead"
+                      quiet
+                      onPress={() =>
+                        setScreen({
+                          name: "password",
+                          identifier: "",
+                          purpose: "signup",
+                          attemptId: screen.attemptId,
+                          attemptSecret: screen.attemptSecret,
+                          activationSecret: screen.activationSecret,
+                          expiresAt: screen.expiresAt,
+                        })
                       }
-                    })
-                  }
-                />
-              </>
+                    />
+                  ) : null}
+                </>
+              ) : screen.name === "reset-request" ? (
+                <>
+                  <AppTextInput
+                    accessibilityLabel="Email or username"
+                    placeholder="Email or username"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="email-address"
+                    value={identifier}
+                    onChangeText={setIdentifier}
+                  />
+                  {needsResetAntiBot && nativePolicy && origin ? (
+                    <TurnstileChallenge
+                      origin={origin}
+                      siteKey={nativePolicy.email.antiBot.siteKey}
+                      action={NATIVE_IDENTITY_TURNSTILE_ACTIONS.passwordReset}
+                      onToken={setAntiBotToken}
+                    />
+                  ) : null}
+                  <Action
+                    label="Send reset code"
+                    disabled={
+                      busy ||
+                      (!isEmail(normalizedIdentifier) && !isUsername(normalizedIdentifier)) ||
+                      (needsResetAntiBot && antiBotToken === null)
+                    }
+                    onPress={() =>
+                      void run(async () => {
+                        if (screen.name !== "reset-request") return;
+                        const response = await getHostedHubApi().requestNativeIdentityPasswordReset(
+                          {
+                            identifier: normalizedIdentifier as HostedIdentity.HubLoginIdentifier,
+                            ...(antiBotAssertion()
+                              ? { antiBotAssertion: antiBotAssertion()! }
+                              : {}),
+                          },
+                        );
+                        await persistTransaction({
+                          version: 1,
+                          kind: "password-reset",
+                          step: "mailbox",
+                          origin: origin!,
+                          attemptId: response.attemptId,
+                          attemptSecret: response.attemptSecret,
+                          expiresAt: response.expiresAt,
+                          presentation: PRIVATE_RESET_MAILBOX_PRESENTATION,
+                        });
+                        setAntiBotToken(null);
+                        setScreen({
+                          name: "reset-mailbox",
+                          ...response,
+                          presentation: passwordResetMailboxPresentation(
+                            normalizedIdentifier,
+                            isEmail(normalizedIdentifier),
+                          ),
+                        });
+                      })
+                    }
+                  />
+                  <Action
+                    label="Back"
+                    quiet
+                    onPress={() => {
+                      setAntiBotToken(null);
+                      setScreen(screen.previous);
+                    }}
+                  />
+                </>
+              ) : screen.name === "password" ? (
+                <>
+                  <AppTextInput
+                    accessibilityLabel="Password"
+                    autoFocus
+                    placeholder="Password"
+                    secureTextEntry
+                    autoCapitalize="none"
+                    value={secret}
+                    onChangeText={setSecret}
+                  />
+                  <Action
+                    label={screen.purpose === "signup" ? "Create account" : "Log in"}
+                    disabled={busy || secret.length < 12}
+                    onPress={
+                      screen.purpose === "signup"
+                        ? () =>
+                            void run(async () => {
+                              await complete(
+                                await getHostedHubApi().finishNativeIdentitySignupWithPassword({
+                                  attemptId: screen.attemptId!,
+                                  activationSecret: screen.activationSecret!,
+                                  password: secret,
+                                  idempotencyKey: (await idempotencyKey()) as never,
+                                }),
+                              );
+                            })
+                        : submitPassword
+                    }
+                  />
+                  {nativePolicy?.recovery.recoveryCode &&
+                  nativePolicy.login.methods.includes("recovery_code") ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setScreen({ name: "recovery" })}
+                      className="min-h-11 items-center justify-center rounded-full px-4 active:bg-subtle"
+                    >
+                      <Text className="text-sm font-ryco-bold text-foreground-muted">
+                        Use a recovery code
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {nativePolicy?.recovery.passwordReset ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setIdentifier((screen.identifier || identifier).trim().toLocaleLowerCase());
+                        setAntiBotToken(null);
+                        setScreen({ name: "reset-request", previous: screen });
+                      }}
+                      className="min-h-11 items-center justify-center rounded-full px-4 active:bg-subtle"
+                    >
+                      <Text className="text-sm font-ryco-bold text-foreground-muted">
+                        Forgot password?
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  <Action label="Back" quiet onPress={restart} />
+                </>
+              ) : screen.name === "factor" ? (
+                <>
+                  <AppTextInput
+                    accessibilityLabel={
+                      screen.factor === "totp" ? "Authenticator code" : "Email code"
+                    }
+                    autoFocus
+                    placeholder="000000"
+                    {...ONE_TIME_CODE_FIELD}
+                    value={secret}
+                    onChangeText={setSecret}
+                  />
+                  <Action
+                    label="Log in"
+                    disabled={busy || !/^\d{6}$/.test(secret)}
+                    onPress={() =>
+                      void run(async () => {
+                        if (screen.name !== "factor") return;
+                        await complete(
+                          await getHostedHubApi().finishNativeIdentityPasswordLogin({
+                            attemptId: screen.attemptId,
+                            attemptSecret: screen.attemptSecret,
+                            factor: screen.factor,
+                            code: secret as never,
+                          }),
+                        );
+                      })
+                    }
+                  />
+                  <Action label="Start over" quiet onPress={restart} />
+                </>
+              ) : screen.name === "recovery" ? (
+                <>
+                  <AppTextInput
+                    accessibilityLabel="Recovery code"
+                    autoFocus
+                    placeholder="Recovery code"
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    value={secret}
+                    onChangeText={setSecret}
+                  />
+                  <Action
+                    label="Use recovery code"
+                    disabled={busy || secret.trim().length === 0}
+                    onPress={() =>
+                      void run(async () => {
+                        await complete(
+                          await getHostedHubApi().signInNativeIdentityWithRecoveryCode({
+                            code: secret.trim(),
+                            idempotencyKey: (await idempotencyKey()) as never,
+                          }),
+                        );
+                      })
+                    }
+                  />
+                  <Action label="Back" quiet onPress={restart} />
+                </>
+              ) : screen.name === "reset-password" ? (
+                <>
+                  <AppTextInput
+                    accessibilityLabel="New password"
+                    autoFocus
+                    placeholder="New password"
+                    secureTextEntry
+                    value={secret}
+                    onChangeText={setSecret}
+                  />
+                  {screen.requiresTotp ? (
+                    <AppTextInput
+                      accessibilityLabel="Authenticator code"
+                      placeholder="Authenticator code"
+                      {...SIX_DIGIT_CODE_FIELD}
+                      value={secondarySecret}
+                      onChangeText={setSecondarySecret}
+                    />
+                  ) : null}
+                  <Action
+                    label="Reset password"
+                    disabled={
+                      busy ||
+                      secret.length < 12 ||
+                      (screen.requiresTotp && !/^\d{6}$/.test(secondarySecret))
+                    }
+                    onPress={() =>
+                      void run(async () => {
+                        if (screen.name !== "reset-password") return;
+                        await getHostedHubApi().finishNativeIdentityPasswordReset({
+                          attemptId: screen.attemptId,
+                          resetSecret: screen.resetSecret,
+                          password: secret,
+                          factor: screen.requiresTotp
+                            ? { kind: "totp", code: secondarySecret as never }
+                            : { kind: "none" },
+                        });
+                        await transactionStore.clear();
+                        setNotice("Password reset. Log in with your new password.");
+                        setScreen({ name: "entry" });
+                      })
+                    }
+                  />
+                </>
+              ) : screen.name === "recovery-codes" ? (
+                <>
+                  <View className="rounded-2xl bg-card p-4">
+                    {screen.journal.recoveryCodes.map((code) => (
+                      <Text key={code} selectable className="py-1 text-center font-mono text-base">
+                        {code}
+                      </Text>
+                    ))}
+                  </View>
+                  <Action
+                    label="I saved these codes"
+                    disabled={busy}
+                    onPress={() =>
+                      void run(async () => {
+                        if (screen.name !== "recovery-codes") return;
+                        const committed = await completionJournal.acknowledgeRecovery(
+                          screen.journal,
+                        );
+                        if (
+                          !committed ||
+                          !(await hostedHubController.adoptSessionCredential(() =>
+                            completionJournal.commitCredential(committed),
+                          ))
+                        ) {
+                          throw new Error("credential persistence failed");
+                        }
+                      })
+                    }
+                  />
+                </>
+              ) : null}
+            </View>
+
+            {busy ||
+            (savedSession.kind === "saved-session" &&
+              (savedSession.waiting || retryingSavedSession)) ? (
+              <ActivityIndicator className="mt-5" />
             ) : null}
           </View>
-
-          {busy ||
-          (savedSession.kind === "saved-session" &&
-            (savedSession.waiting || retryingSavedSession)) ? (
-            <ActivityIndicator className="mt-5" />
-          ) : null}
-        </View>
+        </Pressable>
       </ScrollView>
 
       <HubDomainEditor

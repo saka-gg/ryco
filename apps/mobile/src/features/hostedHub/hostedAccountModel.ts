@@ -1,5 +1,6 @@
 import {
   HostedHubApiError,
+  hostedHubFailureExplanation,
   PASSKEY_SESSION_REQUIRED_CODE,
   pendingEmailVerification,
   STEP_UP_REQUIRED_CODE,
@@ -653,6 +654,15 @@ function isPlausibleEmail(value: string): boolean {
 }
 
 /**
+ * The hosted session's own error, as the account surface's banner shows it:
+ * the runtime's message, else the bounded explanation of its failure reason.
+ */
+export function hostedStateErrorMessage(state: HostedHubState): string | null {
+  if (state.errorMessage !== null) return state.errorMessage;
+  return state.errorReason ? hostedHubFailureExplanation(state.errorReason).message : null;
+}
+
+/**
  * Await whatever a controller call returns. The controller resolves rather than
  * rejects, but a fake, a future signature, or a synchronous throw must not turn
  * a button press into an unhandled rejection that leaves the prompt stuck busy.
@@ -911,9 +921,19 @@ export function deriveHostedAccountManagementView(
     securityRetry,
     externalIdentityMessage,
     externalIdentityRetry,
-    // An open prompt owns its own error. Publishing it twice makes a single
-    // refusal read as two separate failures.
-    errorMessage: draft === null ? accountState.errorMessage : null,
+    // One failure, one banner. An open prompt owns its own error, and the
+    // account surface already shows the hosted session's error: with the Hub
+    // down, the background account reads fail with that same message, and
+    // publishing it twice makes a single outage read as two separate failures.
+    // An action the user ran (`errorAction`) always shows its own outcome.
+    errorMessage:
+      draft === null &&
+      !(
+        (accountState.errorAction ?? null) === null &&
+        accountState.errorMessage === hostedStateErrorMessage(state)
+      )
+        ? accountState.errorMessage
+        : null,
     busy,
     prompt: draft === null ? null : derivePrompt(input, draft, busy),
   };

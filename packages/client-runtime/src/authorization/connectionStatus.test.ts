@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  deriveHostedAccountStatusText,
   deriveHostedConnectionStatusIndicator,
   deriveHostedConnectionStatusText,
   describeHostedConnectionPhase,
@@ -117,6 +118,78 @@ describe("deriveHostedConnectionStatusText", () => {
         }),
       ),
     ).toBe("terminal failure");
+  });
+});
+
+describe("deriveHostedAccountStatusText", () => {
+  it("names nothing while the account and directory are current", () => {
+    expect(
+      deriveHostedAccountStatusText({ browserStatus: "current", directoryStatus: "ready" }),
+    ).toBe(null);
+    expect(
+      deriveHostedAccountStatusText({ browserStatus: "synchronizing", directoryStatus: "ready" }),
+    ).toBe(null);
+  });
+
+  it("names a browser that is not current as the connection status does", () => {
+    for (const browserStatus of ["offline", "checking-access", "stale", "suspended"] as const) {
+      expect(deriveHostedAccountStatusText({ browserStatus, directoryStatus: "ready" })).toBe(
+        deriveHostedConnectionStatusText({
+          browserStatus,
+          sessionStatus: "closed",
+          selectionStatus: "none",
+          transportStatus: "idle",
+        }),
+      );
+    }
+    expect(
+      deriveHostedAccountStatusText({ browserStatus: "offline", directoryStatus: "stale" }),
+    ).toBe("Offline");
+  });
+
+  it("names a directory that is not current", () => {
+    expect(
+      deriveHostedAccountStatusText({ browserStatus: "current", directoryStatus: "stale" }),
+    ).toBe("Stale");
+    expect(
+      deriveHostedAccountStatusText({ browserStatus: "current", directoryStatus: "loading" }),
+    ).toBe("Synchronizing");
+    expect(
+      deriveHostedAccountStatusText({ browserStatus: "current", directoryStatus: "idle" }),
+    ).toBe("Synchronizing");
+  });
+
+  it("names this device's security state before the directory, after the browser", () => {
+    const expected = [
+      ["securing", "Securing this device"],
+      ["unavailable", "Device encryption unavailable"],
+      ["revoked", "Device removed"],
+    ] as const;
+    for (const [nativeDeviceSecurityStatus, text] of expected) {
+      for (const directoryStatus of ["ready", "stale"] as const) {
+        expect(
+          deriveHostedAccountStatusText({
+            browserStatus: "current",
+            directoryStatus,
+            nativeDeviceSecurityStatus,
+          }),
+        ).toBe(text);
+      }
+    }
+    expect(
+      deriveHostedAccountStatusText({
+        browserStatus: "offline",
+        directoryStatus: "ready",
+        nativeDeviceSecurityStatus: "revoked",
+      }),
+    ).toBe("Offline");
+    expect(
+      deriveHostedAccountStatusText({
+        browserStatus: "current",
+        directoryStatus: "ready",
+        nativeDeviceSecurityStatus: "ready",
+      }),
+    ).toBe(null);
   });
 });
 

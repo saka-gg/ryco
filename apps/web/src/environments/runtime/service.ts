@@ -1443,6 +1443,7 @@ export async function connectDesktopWorkspaceEnvironment(
           hubEnvironmentId: input.environmentId,
           readActiveRouteKey: () => socketFactory.activeRoute,
           mayUpgrade: () => socketFactory.mayUpgrade,
+          withdrawDirectAccess: () => socketFactory.withdrawDirectAccess(),
           onRelay: () => renewDirectAccess(false),
           reconnect: () => {
             if (getEnvironmentSupervisor().read(input.environmentId) !== connection) return;

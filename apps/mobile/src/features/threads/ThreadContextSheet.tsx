@@ -146,7 +146,7 @@ export interface ThreadContextSheetActions {
   readonly openPullRequest: (() => void) | undefined;
   readonly openCacheInfo: (() => void) | undefined;
   readonly openAgents: () => void;
-  readonly openThread: (threadId: string) => void;
+  readonly openThread: (threadId: string, environmentId?: EnvironmentId) => void;
 }
 
 /**
@@ -408,7 +408,9 @@ export function ThreadContextSheet(props: {
                   key={proposal.proposalId}
                   environmentId={props.environmentId}
                   proposal={proposal}
-                  onOpenThread={(threadId) => go(() => actions.openThread(threadId))?.()}
+                  onOpenThread={(ref) =>
+                    go(() => actions.openThread(ref.threadId, ref.environmentId))?.()
+                  }
                 />
               ))
             : null}

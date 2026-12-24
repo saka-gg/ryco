@@ -471,6 +471,73 @@ describe("hosted account surface", () => {
     expect(viewer.capabilityNotice).toContain("role");
   });
 
+  it("reports the account, not a node, while no node is selected", () => {
+    // "All machines" on the phone: every machine connects on its own, the
+    // shared connection describes no node. As an operator, the App Review
+    // account's role.
+    const operator = { ...AUTHENTICATED.account!, role: "operator" as const };
+    const allMachines = {
+      ...AUTHENTICATED,
+      account: operator,
+      directoryStatus: "ready",
+      browserStatus: "current",
+    } satisfies Partial<HostedHubState>;
+    const current = accountView(allMachines);
+    expect(current.capability).toEqual({
+      hosted: true,
+      allowed: true,
+      reason: null,
+      kind: "ready",
+    });
+    expect(current.capabilityNotice).toBeNull();
+    expect(current.statusIndicator).toBeNull();
+    expect(current.statusText).toBeNull();
+    expect(current.roleLabel).toBe("Operator");
+
+    // The state a withdrawn native authorization used to leave behind: still
+    // nothing about a node to report.
+    const withdrawn = accountView({
+      ...allMachines,
+      transportStatus: "reconnecting",
+      sessionStatus: "closed",
+    });
+    expect(withdrawn.capabilityNotice).toBeNull();
+    expect(withdrawn.statusIndicator).toBeNull();
+
+    // A stale account or directory still says so.
+    const stale = accountView({ ...allMachines, browserStatus: "stale" });
+    expect(stale.capability).toMatchObject({ allowed: false, kind: "stale" });
+    expect(stale.capabilityNotice).toBe(stale.capability.reason);
+    expect(stale.statusText).toBe("Stale");
+    const offline = accountView({ ...allMachines, browserStatus: "offline" });
+    expect(offline.capabilityNotice).toBeTruthy();
+    expect(offline.statusText).toBe("Offline");
+    // The Hub stopped answering: its directory poll failed.
+    const directoryStale = accountView({ ...allMachines, directoryStatus: "stale" });
+    expect(directoryStale.capabilityNotice).toBeTruthy();
+    expect(directoryStale.statusText).toBe("Stale");
+    expect(directoryStale.statusIndicator?.connected).toBe(false);
+    const directoryLoading = accountView({ ...allMachines, directoryStatus: "loading" });
+    expect(directoryLoading.statusText).toBe("Synchronizing");
+    // This device's security state is the device's, not a node's: it still shows.
+    const securing = accountView(allMachines, { nativeDeviceSecurityStatus: "securing" });
+    expect(securing.statusText).toBe("Securing this device");
+    const deviceRemoved = accountView(allMachines, { nativeDeviceSecurityStatus: "revoked" });
+    expect(deviceRemoved.statusText).toBe("Device removed");
+    expect(accountView(allMachines, { nativeDeviceSecurityStatus: "ready" }).statusText).toBeNull();
+
+    // A selected node is still judged by its own connection.
+    const reconnecting = accountView({
+      ...AUTHENTICATED,
+      ...ONLINE_NODE,
+      transportStatus: "reconnecting",
+      sessionStatus: "stale",
+    });
+    expect(reconnecting.capability).toMatchObject({ allowed: false, kind: "stale" });
+    expect(reconnecting.capabilityNotice).toBeTruthy();
+    expect(reconnecting.statusText).toBe("Unavailable");
+  });
+
   it("carries the same mandatory delivery-unknown acknowledgement", () => {
     const view = accountView({
       ...AUTHENTICATED,

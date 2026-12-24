@@ -332,6 +332,9 @@ export interface WsRpcClient {
     readonly searchRepositories: RpcUnaryMethod<typeof WS_METHODS.sourceControlSearchRepositories>;
     readonly cloneRepository: RpcUnaryMethod<typeof WS_METHODS.sourceControlCloneRepository>;
     readonly publishRepository: RpcUnaryMethod<typeof WS_METHODS.sourceControlPublishRepository>;
+    readonly getGitHubProjectBoard: RpcUnaryMethod<
+      typeof WS_METHODS.sourceControlGetGitHubProjectBoard
+    >;
     readonly listIssues: RpcUnaryMethod<typeof WS_METHODS.sourceControlListIssues>;
     readonly getIssue: RpcUnaryMethod<typeof WS_METHODS.sourceControlGetIssue>;
     readonly searchIssues: RpcUnaryMethod<typeof WS_METHODS.sourceControlSearchIssues>;
@@ -635,6 +638,8 @@ export interface WsRpcClient {
     >;
     readonly readCliProxyHubs: RpcUnaryMethod<typeof WS_METHODS.serverReadCliProxyHubs>;
     readonly testCliProxyHub: RpcUnaryMethod<typeof WS_METHODS.serverTestCliProxyHub>;
+    readonly getKanban: RpcUnaryMethod<typeof WS_METHODS.serverGetKanban>;
+    readonly saveKanban: RpcUnaryMethod<typeof WS_METHODS.serverSaveKanban>;
     readonly listLocalTasks: RpcUnaryMethod<typeof WS_METHODS.serverListLocalTasks>;
     readonly getLocalTask: RpcUnaryMethod<typeof WS_METHODS.serverGetLocalTask>;
     readonly createLocalTask: RpcUnaryMethod<typeof WS_METHODS.serverCreateLocalTask>;
@@ -1176,6 +1181,8 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.sourceControlCloneRepository](input)),
       publishRepository: (input) =>
         transport.request((client) => client[WS_METHODS.sourceControlPublishRepository](input)),
+      getGitHubProjectBoard: (input) =>
+        transport.request((client) => client[WS_METHODS.sourceControlGetGitHubProjectBoard](input)),
       listIssues: (input) =>
         transport.request((client) => client[WS_METHODS.sourceControlListIssues](input)),
       getIssue: (input) =>
@@ -1573,6 +1580,10 @@ export function createWsRpcClient(
         nodeSettingsRpc.request((client) => client[WS_METHODS.serverReadCliProxyHubs](input)),
       testCliProxyHub: (input) =>
         nodeSettingsRpc.request((client) => client[WS_METHODS.serverTestCliProxyHub](input)),
+      getKanban: (input) =>
+        transport.request((client) => client[WS_METHODS.serverGetKanban](input)),
+      saveKanban: (input) =>
+        transport.request((client) => client[WS_METHODS.serverSaveKanban](input)),
       listLocalTasks: (input) =>
         transport.request((client) => client[WS_METHODS.serverListLocalTasks](input)),
       getLocalTask: (input) =>

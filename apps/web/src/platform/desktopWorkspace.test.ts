@@ -856,7 +856,10 @@ describe("desktop workspace connection demand", () => {
     expect(retain).toHaveBeenCalledTimes(2);
     expect(release).toHaveBeenCalledWith("lease-1");
     await vi.advanceTimersByTimeAsync(15_000);
-    expect(renew).toHaveBeenLastCalledWith("lease-2");
+    expect(renew.mock.calls).toEqual([
+      ["lease-1", "ack"],
+      ["lease-2", "ack"],
+    ]);
     expect(retain).toHaveBeenCalledTimes(2);
     releaseScope();
     stop();

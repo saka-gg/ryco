@@ -1,4 +1,4 @@
-import { linkedNodeSchemaProperty } from "../linkedNodes.ts";
+import { isLinkedNodeCall, linkedNodeSchemaProperty } from "../linkedNodes.ts";
 import { AgentControlWorkspaces } from "../workspaceLifecycle.ts";
 import { computeAgentControlPlanDigest } from "../planDigest.ts";
 import {
@@ -535,8 +535,12 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
   {
     name: AGENT_CONTROL_MCP_TOOLS.capabilities,
     description:
-      "List the currently authorized Agent Control tool catalog and configured Ryco provider instances with exact model availability.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      "List the currently authorized Agent Control tool catalog and configured Ryco provider instances with exact model availability. With node, list the linked node’s providers, models and thread tools.",
+    inputSchema: {
+      type: "object",
+      properties: { node: linkedNodeSchemaProperty },
+      additionalProperties: false,
+    },
   },
   ...(
     [
@@ -783,6 +787,7 @@ export const AGENT_CONTROL_MCP_TOOL_DESCRIPTORS: ReadonlyArray<AgentControlMcpTo
       type: "object",
       properties: {
         requestId: { type: "string", maxLength: 128 },
+        node: linkedNodeSchemaProperty,
         threadId: { type: "string", maxLength: 256 },
         title: { type: "string", minLength: 1, maxLength: 200 },
         archived: { type: "boolean" },
@@ -1298,7 +1303,9 @@ const toAutomationSummary = (automation: AgentControlAutomation, fullPrompt = fa
   };
 };
 
-const toInstanceSummary = (provider: ServerProvider): AgentControlMcpProviderInstanceSummary => {
+export const toInstanceSummary = (
+  provider: ServerProvider,
+): AgentControlMcpProviderInstanceSummary => {
   const support = agentControlSupportForDriver(provider.driver);
   const unavailableReason = !support.supported
     ? support.reason
@@ -2727,7 +2734,11 @@ export const withCompleteAgentControlCatalog = (
   callTool: (session, name, args) =>
     base.callTool(session, name, args).pipe(
       Effect.flatMap((result) => {
-        if (name !== AGENT_CONTROL_MCP_TOOLS.capabilities || result.isError)
+        if (
+          name !== AGENT_CONTROL_MCP_TOOLS.capabilities ||
+          result.isError ||
+          isLinkedNodeCall(name, args)
+        )
           return Effect.succeed(result);
         const capabilities = Schema.decodeUnknownOption(AgentControlMcpCapabilitiesResult)(
           result.structuredContent,

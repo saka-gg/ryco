@@ -5,6 +5,7 @@ import path from "node:path";
 import { Effect, Option, Stream } from "effect";
 import {
   LOCAL_TASK_MAX_FILES,
+  ProjectId,
   WS_METHODS,
   LocalTaskError,
   OrchestrationDispatchCommandError,
@@ -36,6 +37,8 @@ vi.mock("../orchestration/Normalizer.ts", () => ({
 const runMocked = <E, R>(effect: Effect.Effect<unknown, E, R>) =>
   Effect.runPromise(effect as Effect.Effect<unknown, E>);
 const methods = [
+  WS_METHODS.serverGetKanban,
+  WS_METHODS.serverSaveKanban,
   WS_METHODS.serverListLocalTasks,
   WS_METHODS.serverGetLocalTask,
   WS_METHODS.serverCreateLocalTask,
@@ -103,6 +106,8 @@ function setup(role: RpcPrincipalRole = "owner") {
   fs.mkdirSync(config.attachmentsDir);
   fs.mkdirSync(config.taskFilesDir);
   const service = {
+    getKanban: vi.fn(() => Effect.succeed({ revision: 0, boards: [] })),
+    saveKanban: vi.fn(() => Effect.succeed({ revision: 1, boards: [], changedTasks: [] })),
     getSettledDelegation: vi.fn(() => Effect.succeed(null)),
     list: vi.fn(() =>
       Effect.sync(() => {
@@ -186,12 +191,31 @@ describe("local task RPC", () => {
         ).rejects.toMatchObject({ status: 403 });
       }
       expect(calls).toEqual([]);
+      expect(service.getKanban).not.toHaveBeenCalled();
+      expect(service.saveKanban).not.toHaveBeenCalled();
       expect(service.reserveDelegation).not.toHaveBeenCalled();
       expect(service.addFile).not.toHaveBeenCalled();
       expect(service.removeFile).not.toHaveBeenCalled();
       expect(apply).not.toHaveBeenCalled();
     });
   }
+
+  it("passes the owner's layout and changes to the node task service", async () => {
+    const { service, handlers } = setup();
+    const projectId = ProjectId.make("p1");
+    const save = { projectId, expectedRevision: 0, boards: [] };
+    await expect(runMocked(handlers[WS_METHODS.serverGetKanban]({ projectId }))).resolves.toEqual({
+      revision: 0,
+      boards: [],
+    });
+    await expect(runMocked(handlers[WS_METHODS.serverSaveKanban](save))).resolves.toEqual({
+      revision: 1,
+      boards: [],
+      changedTasks: [],
+    });
+    expect(service.getKanban).toHaveBeenCalledWith({ projectId });
+    expect(service.saveKanban).toHaveBeenCalledWith(save);
+  });
 
   it("streams the node's task changes to the owner only", async () => {
     const owner = setup();

@@ -35,6 +35,16 @@ The runner needs Git, PowerShell, MSVC Build Tools, the Windows SDK, and Rustup;
 the workflow installs the pinned Node, Bun, and Rust versions. Other matrix jobs
 and npm trusted publishing retain their existing runners.
 
+The macOS build defaults to `macos-15`. Set the repository Actions variable
+`MACOS_ARM64_RUNNER` to the label of an Apple Silicon runner with the macOS 26 SDK
+or newer. Use the **macos_runner** workflow input to override that selection for
+one release. For example, an enabled Blacksmith installation can use
+`blacksmith-6vcpu-macos-26`, and an enabled Avrea installation can use
+`avrea-macos-26-8-vcpu`. Use a runner authorized to handle release signing
+credentials. If a provider cannot allocate the selected runner, dispatch a new
+run with another label after the previous run stops. A rerun keeps the original
+dispatch inputs.
+
 ## Nightly builds
 
 - Workflow: `.github/workflows/release.yml`

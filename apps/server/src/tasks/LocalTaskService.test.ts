@@ -260,6 +260,232 @@ describe("local task service", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("persists one task across project boards, including links, metadata and changes", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const tasks = yield* LocalTaskService;
+      assert.deepEqual(yield* tasks.getKanban({ projectId }), { revision: 0, boards: [] });
+      const before = (yield* tasks.list({})).position!;
+      const column = { id: "qa", title: "QA", color: "blue", taskIds: ["first", "second"] };
+      const boards = ["project", "sprint"].map((id) => ({
+        id,
+        title: "Delivery",
+        columns: [column],
+      }));
+      const links = [
+        { kind: "pr", number: 3, url: "https://github.com/acme/demo/pull/3" },
+      ] as const;
+      const kanban = { tags: ["bug"], additionalAssignees: ["Bea"], priorityLabel: "P1" };
+      const created = yield* tasks.saveKanban({
+        projectId,
+        expectedRevision: 0,
+        boards,
+        create: [
+          { ...create("first"), projectId, links, kanban },
+          { ...create("second"), projectId, state: "done" },
+        ],
+      });
+      assert.equal(created.revision, 1);
+      assert.deepEqual(
+        created.changedTasks.map((t) => t.status),
+        ["todo", "done"],
+      );
+      assert.deepEqual(created.changedTasks[0]?.links, links);
+      assert.deepEqual((yield* tasks.list({})).position, {
+        ...before,
+        sequence: before.sequence + 2,
+      });
+      const restarted = yield* makeLocalTaskService({ taskFilesDir: makeTaskFilesDir() });
+      assert.deepEqual(yield* restarted.getKanban({ projectId }), { revision: 1, boards });
+      assert.deepEqual((yield* restarted.get("first")).kanban, kanban);
+      const edited = yield* restarted.saveKanban({
+        projectId,
+        expectedRevision: 1,
+        boards: [boards[1]!],
+        update: [{ taskId: "first", expectedRevision: 0, title: "Released", state: "done" }],
+      });
+      assert.equal(edited.changedTasks[0]?.status, "done");
+      assert.deepEqual(edited.changedTasks[0]?.links, links);
+      const changed = yield* tasks.update({
+        taskId: "first",
+        expectedRevision: 1,
+        priority: "low",
+      });
+      assert.deepEqual(changed.kanban, { tags: ["bug"], additionalAssignees: ["Bea"] });
+      assert.equal(changed.title, "Released");
+      yield* tasks.saveKanban({ projectId, expectedRevision: 2, boards: [] });
+      assert.equal((yield* tasks.list({})).tasks.length, 2);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("drops stale task placements from incoming layouts after a move or deletion", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const tasks = yield* LocalTaskService;
+      const column = { id: "todo", title: "Inbox", taskIds: ["moved", "deleted", "kept"] };
+      const boards = [{ id: "sprint", title: "Test", columns: [column] }];
+      const taskForProject = (id: string) => ({ ...create(id), projectId });
+      yield* tasks.saveKanban({
+        projectId,
+        boards,
+        expectedRevision: 0,
+        create: column.taskIds.map(taskForProject),
+      });
+      yield* tasks.remove({ taskId: "deleted", expectedRevision: 0 });
+      yield* tasks.update({ taskId: "moved", expectedRevision: 0, projectId: null });
+      const current = yield* tasks.getKanban({ projectId });
+      assert.deepEqual(current.boards[0]?.columns[0]?.taskIds, ["kept"]);
+      yield* tasks.saveKanban({
+        projectId,
+        expectedRevision: current.revision,
+        boards: current.boards,
+      });
+      assert.equal((yield* tasks.getKanban({ projectId })).revision, 2);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("rejects oversized replies before committing or publishing a bulk import", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const tasks = yield* LocalTaskService;
+      const before = yield* tasks.list({});
+      const notes = "a".repeat(20_000);
+      const imported = Array.from({ length: 190 }, (_, index) => ({
+        ...create("card-" + index),
+        projectId,
+        notes,
+      }));
+      const result = yield* tasks
+        .saveKanban({ projectId, expectedRevision: 0, boards: [], create: imported })
+        .pipe(Effect.flip);
+      assert.equal(result.reason, "invalid");
+      assert.deepEqual(yield* tasks.list({}), before);
+      assert.deepEqual(yield* tasks.getKanban({ projectId }), { revision: 0, boards: [] });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("rolls back a board, its new tasks and feed on stale layouts or task conflicts", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const tasks = yield* LocalTaskService;
+      yield* tasks.create({ ...create(), projectId });
+      const board = {
+        id: "project",
+        title: "Board",
+        columns: [{ id: "a", title: "Queue", taskIds: ["task"] }],
+      };
+      const initial = { projectId, expectedRevision: 0, boards: [board] };
+      const results = yield* Effect.all(
+        [
+          tasks.saveKanban(initial).pipe(Effect.result),
+          tasks.saveKanban(initial).pipe(Effect.result),
+        ],
+        { concurrency: 2 },
+      );
+      assert.equal(results.filter((result) => result._tag === "Success").length, 1);
+      const before = (yield* tasks.list({})).position;
+      const next = {
+        projectId,
+        expectedRevision: 1,
+        boards: [{ ...board, title: "Changed" }],
+        create: [{ ...create("new"), projectId }],
+      };
+      assert.equal(
+        (yield* tasks.saveKanban({ ...next, expectedRevision: 0 }).pipe(Effect.flip)).reason,
+        "conflict",
+      );
+      assert.equal(
+        (yield* tasks
+          .saveKanban({ ...next, update: [{ taskId: "task", expectedRevision: 1, state: "done" }] })
+          .pipe(Effect.flip)).reason,
+        "conflict",
+      );
+      assert.equal(
+        (yield* tasks
+          .saveKanban({ ...next, create: [...next.create, { ...create(), projectId }] })
+          .pipe(Effect.flip)).reason,
+        "conflict",
+      );
+      assert.equal((yield* tasks.get("new").pipe(Effect.flip)).reason, "not-found");
+      assert.deepEqual(yield* tasks.getKanban({ projectId }), { revision: 1, boards: [board] });
+      assert.deepEqual((yield* tasks.list({})).position, before);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("rejects foreign tasks, missing projects and duplicate placements", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const tasks = yield* LocalTaskService;
+      const unknown = ProjectId.make("unknown");
+      yield* tasks.create(create("foreign"));
+      const input = { projectId, expectedRevision: 0, boards: [] };
+      const board = {
+        id: "project",
+        title: "One",
+        columns: [{ id: "a", title: "Inbox", taskIds: ["foreign"] }],
+      };
+      assert.equal(
+        (yield* tasks.getKanban({ projectId: unknown }).pipe(Effect.flip)).reason,
+        "invalid",
+      );
+      assert.equal(
+        (yield* tasks.saveKanban({ ...input, projectId: unknown }).pipe(Effect.flip)).reason,
+        "invalid",
+      );
+      assert.equal(
+        (yield* tasks
+          .saveKanban({
+            ...input,
+            update: [{ taskId: "foreign", expectedRevision: 0, title: "Changed" }],
+          })
+          .pipe(Effect.flip)).reason,
+        "invalid",
+      );
+      assert.equal(
+        (yield* tasks.saveKanban({ ...input, boards: [board] }).pipe(Effect.flip)).reason,
+        "conflict",
+      );
+      assert.equal(
+        (yield* tasks.saveKanban({ ...input, boards: [board, board] }).pipe(Effect.flip)).reason,
+        "invalid",
+      );
+      const duplicate = {
+        ...board,
+        columns: [...board.columns, { id: "b", title: "Duplicate", taskIds: ["foreign"] }],
+      };
+      assert.equal(
+        (yield* tasks.saveKanban({ ...input, boards: [duplicate] }).pipe(Effect.flip)).reason,
+        "invalid",
+      );
+      assert.deepEqual(yield* tasks.getKanban({ projectId }), { revision: 0, boards: [] });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps an imported foreign issue separate from the current repository's issue", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const tasks = yield* LocalTaskService;
+      const issue = {
+        kind: "issue",
+        number: 7,
+        url: "https://github.com/example/current/issues/7",
+      } as const;
+      yield* tasks.create({
+        ...create("foreign"),
+        projectId,
+        links: [{ ...issue, url: "https://github.com/example/other/issues/7" }],
+      });
+      const local = yield* tasks.create({ ...create("local"), projectId, ensureIssue: issue });
+      assert.equal(local.taskId, "local");
+      const again = yield* tasks.create({
+        ...create("again"),
+        projectId,
+        ensureIssue: { ...issue, url: issue.url + "#comment" },
+      });
+      assert.equal(again.taskId, "local");
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("atomically links and reuses an issue task across concurrent clients", () =>
     Effect.gen(function* () {
       yield* seed;

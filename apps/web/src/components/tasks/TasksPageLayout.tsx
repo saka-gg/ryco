@@ -21,7 +21,6 @@ export function TasksPageLayout(props: {
   readonly onSearchChange: (next: TasksSearch) => void;
   readonly children?: ReactNode;
 }) {
-  const t = useTranslation(tasksMessages);
   const leadingInset = usePageLeadingInsetClass(true, "pl-3");
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground">
@@ -30,32 +29,7 @@ export function TasksPageLayout(props: {
           data-tasks-page-bar
           className={cn(PAGE_BAR_CLASS, leadingInset, "pr-3", PAGE_BAR_TRAILING_WCO_INSET_CLASS)}
         >
-          <div
-            className="no-drag flex min-w-0 items-center gap-1 overflow-x-auto"
-            role="group"
-            aria-label={t("board.view")}
-          >
-            {(
-              [
-                ["list", ListTodoIcon, t("board.list")],
-                ["board", Columns3Icon, t("board.tab")],
-                ["groups", MessagesSquareIcon, t("board.groups")],
-              ] as const
-            ).map(([view, Icon, label]) => (
-              <button
-                type="button"
-                key={view}
-                aria-pressed={props.view === view}
-                className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
-                onClick={() => {
-                  if (props.view !== view) props.onSearchChange(view === "list" ? {} : { view });
-                }}
-              >
-                <Icon className="size-3.5" aria-hidden />
-                {label}
-              </button>
-            ))}
-          </div>
+          <TaskViewSwitcher view={props.view} onSearchChange={props.onSearchChange} />
         </header>
         <ScrollArea className="min-h-0 flex-1">
           <div className="px-6 pt-6 pb-24">
@@ -66,5 +40,43 @@ export function TasksPageLayout(props: {
         </ScrollArea>
       </div>
     </SidebarInset>
+  );
+}
+
+export function TaskViewSwitcher(props: {
+  readonly view: TasksPageView;
+  readonly onSearchChange: (next: TasksSearch) => void;
+  readonly projectOnly?: boolean;
+}) {
+  const t = useTranslation(tasksMessages);
+  return (
+    <div
+      className="no-drag flex min-w-0 items-center gap-1 overflow-x-auto"
+      role="group"
+      aria-label={t("board.view")}
+    >
+      {(
+        [
+          ["list", ListTodoIcon, t("board.list")],
+          ["board", Columns3Icon, t("board.tab")],
+          ["groups", MessagesSquareIcon, t("board.groups")],
+        ] as const
+      )
+        .filter(([view]) => !props.projectOnly || view !== "groups")
+        .map(([view, Icon, label]) => (
+          <button
+            type="button"
+            key={view}
+            aria-pressed={props.view === view}
+            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+            onClick={() => {
+              if (props.view !== view) props.onSearchChange(view === "list" ? {} : { view });
+            }}
+          >
+            <Icon className="size-3.5" aria-hidden />
+            {label}
+          </button>
+        ))}
+    </div>
   );
 }

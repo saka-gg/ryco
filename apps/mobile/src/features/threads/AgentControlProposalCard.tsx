@@ -2,12 +2,20 @@ import { useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import { Pressable, View } from "react-native";
 
-import type { AgentControlProposalView, EnvironmentId, ThreadId } from "@ryco/contracts";
+import { scopeThreadRef } from "@ryco/client-runtime/scoped";
+import type { AgentControlProposalView, EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
+import { useShallow } from "zustand/react/shallow";
 
 import { AppText as Text } from "../../components/AppText";
 import { ensureEnvironmentApi } from "../../connection/environmentApi";
+import { useEnvironmentApi } from "../../connection/useEnvironmentApi";
 import { runThenSettle } from "../../lib/runWhileBusy";
 import { buildAgentControlProposalCardModel } from "../../state/agentControlRuntime";
+import {
+  selectEnvironmentShellLive,
+  selectSidebarThreadSummaryByRef,
+  useStore,
+} from "../../state/threadsRuntime";
 import {
   AgentControlCopyPreview,
   useAgentControlCopyApproval,
@@ -51,7 +59,7 @@ export function AgentControlProposalCard(props: {
   /** Cached/degraded threads render the proposal but cannot decide it. */
   readonly disabled?: boolean;
   /** Opens a thread the receipt links to; defaults to pushing it (a sheet closes first). */
-  readonly onOpenThread?: (threadId: ThreadId) => void;
+  readonly onOpenThread?: (ref: ScopedThreadRef) => void;
 }) {
   const navigation = useNavigation();
   const [pending, setPending] = useState<"accept" | "reject" | null>(null);
@@ -63,10 +71,26 @@ export function AgentControlProposalCard(props: {
     model,
   });
   const decisions = copy.decisions;
-  const openThread = (threadId: ThreadId) =>
-    props.onOpenThread
-      ? props.onOpenThread(threadId)
-      : navigation.navigate("Thread", { environmentId: props.environmentId, threadId });
+  const childNode = model.completionChildNode;
+  const remoteApi = useEnvironmentApi(childNode?.environmentId ?? null);
+  // A local thread can have the same id as the remote child. Only offer the remote link
+  // if this phone already sees that exact child in the target node's live shell.
+  const visibleRemoteChildren = useStore(
+    useShallow((state) =>
+      childNode && remoteApi && selectEnvironmentShellLive(state, childNode.environmentId)
+        ? (model.completionReturns ?? [])
+            .filter((child) =>
+              selectSidebarThreadSummaryByRef(
+                state,
+                scopeThreadRef(childNode.environmentId, child.childThreadId),
+              ),
+            )
+            .map((child) => child.childThreadId)
+        : [],
+    ),
+  );
+  const openThread = (ref: ScopedThreadRef) =>
+    props.onOpenThread ? props.onOpenThread(ref) : navigation.navigate("Thread", ref);
 
   const decide = async (decision: "accept" | "reject") => {
     if (decision === "accept" && !decisions.canApprove) return;
@@ -140,16 +164,27 @@ export function AgentControlProposalCard(props: {
             Completion return · {result.status}
           </Text>
           <Text className="font-sans text-sm text-foreground-muted">{result.detail}</Text>
+          {childNode === null || visibleRemoteChildren.includes(result.childThreadId) ? (
+            <Pressable
+              accessibilityRole="link"
+              onPress={() =>
+                openThread(
+                  scopeThreadRef(
+                    childNode?.environmentId ?? props.environmentId,
+                    result.childThreadId,
+                  ),
+                )
+              }
+              className="min-h-11 justify-center"
+            >
+              <Text className="text-sm text-primary">
+                {childNode ? `Open child task on ${childNode.label}` : "Open child task"}
+              </Text>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="link"
-            onPress={() => openThread(result.childThreadId)}
-            className="min-h-11 justify-center"
-          >
-            <Text className="text-sm text-primary">Open child task</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="link"
-            onPress={() => openThread(result.parentThreadId)}
+            onPress={() => openThread(scopeThreadRef(props.environmentId, result.parentThreadId))}
             className="min-h-11 justify-center"
           >
             <Text className="text-sm text-primary">Open originating chat</Text>

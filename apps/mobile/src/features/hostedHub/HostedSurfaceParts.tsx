@@ -49,18 +49,21 @@ export function HostedPrimaryButton(props: { readonly action: HostedAuthAction }
 
 /** The Hub connection status, rendered from the runtime's own indicator. */
 export function HostedStatusRow(props: {
-  readonly indicator: HostedConnectionStatusIndicator;
+  /** Null when there is no connection to name: the row shows the role alone. */
+  readonly indicator: HostedConnectionStatusIndicator | null;
   readonly roleLabel?: string | null;
 }) {
-  const tone = hostedStatusTone(props.indicator);
+  const tone = props.indicator ? hostedStatusTone(props.indicator) : null;
   return (
     <View className="flex-row items-center gap-2.5">
-      <StatusPill
-        size="compact"
-        label={tone.label}
-        pillClassName={tone.pillClassName}
-        textClassName={tone.textClassName}
-      />
+      {tone ? (
+        <StatusPill
+          size="compact"
+          label={tone.label}
+          pillClassName={tone.pillClassName}
+          textClassName={tone.textClassName}
+        />
+      ) : null}
       {props.roleLabel ? (
         <Text className="font-sans text-xs text-foreground-muted">{props.roleLabel}</Text>
       ) : null}

@@ -1,4 +1,8 @@
 import {
+  KanbanGetInput,
+  KanbanSaveInput,
+  KanbanSaveResult,
+  KanbanSnapshot,
   LocalTask,
   LocalTaskId,
   LocalTaskError,
@@ -183,9 +187,11 @@ import {
   VcsStatusStreamEvent,
   TextGenerationError,
 } from "./git.ts";
+import { GitHubProjectBoardInput, GitHubProjectBoardSnapshot } from "./gitHubProjectBoard.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import {
   ClientOrchestrationCommand,
+  LinkedQueueMutation,
   CONTEXT_HANDOFF_WS_METHODS,
   ContextHandoffExportChunk,
   ContextHandoffExportChunkInput,
@@ -472,6 +478,8 @@ export const WS_METHODS = {
   // Thread search methods
   searchThreadMessages: "threads.searchMessages",
 
+  linkedQueueMutation: "threads.linkedQueueMutation",
+  inspectThreadTerminals: "threads.inspectTerminals",
   // Terminal methods
   terminalOpen: "terminal.open",
   terminalWrite: "terminal.write",
@@ -493,6 +501,8 @@ export const WS_METHODS = {
   serverConsumeCodexResetCredit: "server.consumeCodexResetCredit",
   serverReadCliProxyHubs: "server.readCliProxyHubs",
   serverTestCliProxyHub: "server.testCliProxyHub",
+  serverGetKanban: "server.getKanban",
+  serverSaveKanban: "server.saveKanban",
   serverListLocalTasks: "server.listLocalTasks",
   serverGetLocalTask: "server.getLocalTask",
   serverCreateLocalTask: "server.createLocalTask",
@@ -554,6 +564,7 @@ export const WS_METHODS = {
   sourceControlSearchRepositories: "sourceControl.searchRepositories",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
   sourceControlPublishRepository: "sourceControl.publishRepository",
+  sourceControlGetGitHubProjectBoard: "sourceControl.getGitHubProjectBoard",
   sourceControlListIssues: "sourceControl.listIssues",
   sourceControlGetIssue: "sourceControl.getIssue",
   sourceControlSearchIssues: "sourceControl.searchIssues",
@@ -841,6 +852,16 @@ export const WsServerGetAdvertisedEndpointsRpc = Rpc.make(WS_METHODS.serverGetAd
   error: AuthRpcError,
 });
 
+export const WsServerGetKanbanRpc = Rpc.make(WS_METHODS.serverGetKanban, {
+  payload: KanbanGetInput,
+  success: KanbanSnapshot,
+  error: Schema.Union([LocalTaskError, AuthRpcError]),
+});
+export const WsServerSaveKanbanRpc = Rpc.make(WS_METHODS.serverSaveKanban, {
+  payload: KanbanSaveInput,
+  success: KanbanSaveResult,
+  error: Schema.Union([LocalTaskError, AuthRpcError]),
+});
 export const WsServerListLocalTasksRpc = Rpc.make(WS_METHODS.serverListLocalTasks, {
   payload: LocalTaskListInput,
   success: LocalTaskListResult,
@@ -1072,6 +1093,15 @@ export const WsSourceControlPublishRepositoryRpc = Rpc.make(
     payload: SourceControlPublishRepositoryInput,
     success: SourceControlPublishRepositoryResult,
     error: Schema.Union([SourceControlRepositoryError, AuthRpcError]),
+  },
+);
+
+export const WsSourceControlGetGitHubProjectBoardRpc = Rpc.make(
+  WS_METHODS.sourceControlGetGitHubProjectBoard,
+  {
+    payload: GitHubProjectBoardInput,
+    success: GitHubProjectBoardSnapshot,
+    error: Schema.Union([SourceControlProviderError, AuthRpcError]),
   },
 );
 
@@ -1990,6 +2020,29 @@ export const WsTerminalDetachOutputRpc = Rpc.make(WS_METHODS.terminalDetachOutpu
   error: AuthRpcError,
 });
 
+export const WsLinkedQueueMutationRpc = Rpc.make(WS_METHODS.linkedQueueMutation, {
+  payload: LinkedQueueMutation,
+  success: OrchestrationRpcSchemas.dispatchCommand.output,
+  error: Schema.Union([OrchestrationDispatchCommandError, AuthRpcError]),
+});
+
+export const WsInspectThreadTerminalsRpc = Rpc.make(WS_METHODS.inspectThreadTerminals, {
+  payload: Schema.Struct({ threadId: ThreadId }),
+  success: Schema.Struct({
+    terminals: Schema.Array(
+      Schema.Struct({
+        terminalId: TerminalSessionSnapshot.fields.terminalId,
+        status: TerminalSessionSnapshot.fields.status,
+        history: Schema.String.check(Schema.isMaxLength(12000)),
+        truncated: Schema.Boolean,
+        exitCode: TerminalSessionSnapshot.fields.exitCode,
+        updatedAt: TerminalSessionSnapshot.fields.updatedAt,
+      }),
+    ).check(Schema.isMaxLength(10)),
+  }),
+  error: AuthRpcError,
+});
+
 export const WsOrchestrationDispatchCommandRpc = Rpc.make(
   ORCHESTRATION_WS_METHODS.dispatchCommand,
   {
@@ -2248,6 +2301,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsPushRegisterDeviceRpc
   | typeof WsPushUnregisterDeviceRpc
   | typeof WsPushSetPresenceRpc
+  | typeof WsServerGetKanbanRpc
+  | typeof WsServerSaveKanbanRpc
   | typeof WsServerListLocalTasksRpc
   | typeof WsServerGetLocalTaskRpc
   | typeof WsServerCreateLocalTaskRpc
@@ -2280,6 +2335,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsSourceControlSearchRepositoriesRpc
   | typeof WsSourceControlCloneRepositoryRpc
   | typeof WsSourceControlPublishRepositoryRpc
+  | typeof WsSourceControlGetGitHubProjectBoardRpc
   | typeof WsSourceControlListIssuesRpc
   | typeof WsSourceControlGetIssueRpc
   | typeof WsSourceControlSearchIssuesRpc
@@ -2396,6 +2452,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   | typeof WsNodeBrowserCommandRpc
   | typeof WsNodeBrowserInputRpc
   | typeof WsNodeBrowserSubscribeRpc
+  | typeof WsLinkedQueueMutationRpc
+  | typeof WsInspectThreadTerminalsRpc
   | typeof WsOrchestrationDispatchCommandRpc
   | typeof WsOrchestrationGetWorkflowScriptRpc
   | typeof WsOrchestrationGetTaskOutputRpc
@@ -2429,6 +2487,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsPushRegisterDeviceRpc,
   WsPushUnregisterDeviceRpc,
   WsPushSetPresenceRpc,
+  WsServerGetKanbanRpc,
+  WsServerSaveKanbanRpc,
   WsServerListLocalTasksRpc,
   WsServerGetLocalTaskRpc,
   WsServerCreateLocalTaskRpc,
@@ -2461,6 +2521,7 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsSourceControlSearchRepositoriesRpc,
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,
+  WsSourceControlGetGitHubProjectBoardRpc,
   WsSourceControlListIssuesRpc,
   WsSourceControlGetIssueRpc,
   WsSourceControlSearchIssuesRpc,
@@ -2577,6 +2638,8 @@ export const WsRpcGroup: RpcGroup.RpcGroup<
   WsNodeBrowserCommandRpc,
   WsNodeBrowserInputRpc,
   WsNodeBrowserSubscribeRpc,
+  WsLinkedQueueMutationRpc,
+  WsInspectThreadTerminalsRpc,
   WsOrchestrationDispatchCommandRpc,
   WsOrchestrationGetWorkflowScriptRpc,
   WsOrchestrationGetTaskOutputRpc,

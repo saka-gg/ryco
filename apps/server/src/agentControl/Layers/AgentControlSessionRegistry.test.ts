@@ -543,7 +543,7 @@ depthLimitedLayer("AgentControlSessionRegistry (delegation depth limit)", (it) =
     }),
   );
 
-  it.effect("withholds control of linked nodes from a thread started or steered over a link", () =>
+  it.effect("allows linked work to request further writes through the approval pipeline", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* insertThread("from-link", null);
@@ -585,7 +585,7 @@ depthLimitedLayer("AgentControlSessionRegistry (delegation depth limit)", (it) =
         });
       for (const threadId of ["from-link", "from-link-task", "steered-from-link"]) {
         const granted = yield* leased(threadId);
-        assert.notInclude(granted, AGENT_CONTROL_CAPABILITIES.controlNodes);
+        assert.include(granted, AGENT_CONTROL_CAPABILITIES.controlNodes);
         // Reads of linked nodes stay.
         assert.include(granted, AGENT_CONTROL_CAPABILITIES.readNodes);
       }

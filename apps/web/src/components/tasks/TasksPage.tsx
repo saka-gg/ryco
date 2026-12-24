@@ -75,6 +75,7 @@ import {
   type PendingTaskFile,
 } from "./taskFiles";
 import { TasksPageLayout } from "./TasksPageLayout";
+import type { TaskProjectScope } from "./taskBoard.logic";
 import type { TasksSearch } from "./tasksSearch";
 import { TasksView } from "./TasksView";
 import type {
@@ -102,18 +103,25 @@ interface TasksPageProps {
 
 export function TasksPage(props: TasksPageProps) {
   const view = props.search.view ?? "list";
-  const boardReady = useLazyComponentReady(TaskBoard, view === "board");
+
   return (
     <TasksPageLayout view={view} onSearchChange={props.onSearchChange}>
-      {view === "board" ? boardReady && <TaskBoard {...props} /> : <SelectedNodeTasks {...props} />}
+      <TaskContent {...props} />
     </TasksPageLayout>
   );
 }
 
+type ContentProps = TasksPageProps & { readonly scope?: TaskProjectScope };
+export function TaskContent(props: ContentProps) {
+  const board = props.search.view === "board";
+  const boardReady = useLazyComponentReady(TaskBoard, board);
+  return board ? boardReady && <TaskBoard {...props} /> : <SelectedNodeTasks {...props} />;
+}
+
 /** Only the checklist and groups request a connection to the selected node. */
-function SelectedNodeTasks(props: TasksPageProps) {
+function SelectedNodeTasks(props: ContentProps) {
   const t = useTranslation(tasksMessages);
-  const tasks = useTasksEnvironment();
+  const tasks = useTasksEnvironment(props.scope?.environmentId);
   useHostedNodePageDemand(tasks.environmentId);
   if (tasks.denied) {
     return (
@@ -357,11 +365,7 @@ function useTaskDraftKeys(environmentId: EnvironmentId): ReadonlySet<string> {
   return useMemo(() => new Set(key ? key.split("\n") : []), [key]);
 }
 
-function TasksPageContent(props: {
-  readonly environmentId: EnvironmentId;
-  readonly search: TasksSearch;
-  readonly onSearchChange: (next: TasksSearch) => void;
-}) {
+function TasksPageContent(props: ContentProps & { readonly environmentId: EnvironmentId }) {
   const { environmentId } = props;
   const t = useTranslation(tasksMessages);
   useLocalTasksSync(environmentId, true);
@@ -435,7 +439,8 @@ function TasksPageContent(props: {
   }
 
   // ── The tasks shown ──────────────────────────────────────────────────
-  const filterProjectId = props.search.project ? ProjectId.make(props.search.project) : null;
+  const filterProjectId =
+    props.scope?.projectId ?? (props.search.project ? ProjectId.make(props.search.project) : null);
   const slice = useMemo(
     () => ({ byEnvironment: { [environmentId]: tasksState } }),
     [environmentId, tasksState],
@@ -737,7 +742,7 @@ function TasksPageContent(props: {
       <LoadErrorPanel environmentId={environmentId} state={tasksState} />
     );
   }
-  return <TasksView model={model} handlers={handlers} />;
+  return <TasksView model={model} handlers={handlers} fixedProject={!!props.scope} />;
 }
 
 function LoadErrorPanel(props: {
