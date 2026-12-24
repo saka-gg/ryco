@@ -34,7 +34,9 @@ try {
   execFileSync("tar", ["-xzf", archive, "-C", staging, "cua-driver"]);
   const binary = join(staging, "cua-driver");
   chmodSync(binary, 0o755);
-  execFileSync("lipo", ["-verify_arch", "arm64", binary]);
+  const architectures = execFileSync("lipo", ["-archs", binary], { encoding: "utf8" }).trim();
+  if (!architectures.split(/\s+/).includes("arm64"))
+    throw new Error(`Expected an arm64 Cua driver, found ${architectures}.`);
   execFileSync("codesign", [
     "--force",
     "--identifier",
