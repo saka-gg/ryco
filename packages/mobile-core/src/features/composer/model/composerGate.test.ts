@@ -5,6 +5,7 @@ import {
   composerBlock,
   composerButtons,
   composerDelivery,
+  composerStorageProblem,
   type ComposerGateInput,
 } from "./composerGate.ts";
 
@@ -62,6 +63,26 @@ describe("the round button", () => {
       filled: "queue",
     });
     expect(composerButtons({ running: true, canStop: true, redirects: true }).filled).toBe("steer");
+  });
+});
+
+describe("what this phone cannot read of earlier launches", () => {
+  it("names what is missing, and nothing while all of it is there", () => {
+    const problem = (drafts: boolean, messages: boolean) =>
+      composerStorageProblem({ drafts, messages });
+    expect(problem(false, false)).toBeNull();
+    expect(problem(true, false)).toMatchObject({
+      missing: "drafts",
+      message: expect.stringMatching(/^Your drafts on this iPhone/u),
+    });
+    expect(problem(false, true)).toMatchObject({
+      missing: "messages",
+      message: expect.stringMatching(/^Your waiting messages on/u),
+    });
+    expect(problem(true, true)).toMatchObject({
+      missing: "both",
+      message: expect.stringMatching(/^Your drafts and waiting messages on/u),
+    });
   });
 });
 

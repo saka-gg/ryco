@@ -105,6 +105,10 @@ private struct ComposerNotices: View {
 
   var body: some View {
     let state = model.chat.state
+    if let problem = state?.storageProblem {
+      line(problem.message).foregroundStyle(.ryco.dangerForeground)
+        .accessibilityIdentifier("composer.storage")
+    }
     if let note = arrivalNote(state) {
       line(note).foregroundStyle(.ryco.foregroundMuted)
         .accessibilityIdentifier("composer.note")

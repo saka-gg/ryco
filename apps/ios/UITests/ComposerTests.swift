@@ -209,6 +209,46 @@ import XCTest
     XCTAssertEqual(sent(containing: message).count, 1, "The message was sent twice.")
   }
 
+  func testSaysThatStoredDraftsAndMessagesCannotBeRead() async throws {
+    try await changeCore(of: ScratchNode(), with: Self.unreadableStorage)
+    _ = try await openChat("Unreadable")
+    let problem = app.staticTexts["composer.storage"]
+    try require(problem, "Nothing says that the drafts are missing.")
+    XCTAssertTrue(problem.label.hasPrefix("Your drafts and waiting messages"), problem.label)
+    screenshotInBothAppearances("composer unreadable storage")
+    // Nothing but a word of warning: a message goes out all the same.
+    let message = unique("Meanwhile")
+    try send(message)
+    try require(sent(containing: message).firstMatch, "The message is not in the chat.")
+    XCTAssertTrue(problem.exists, "The warning went away unread.")
+
+    XCUIDevice.shared.press(.home)
+    app.activate()
+    XCTAssertTrue(problem.waitForNonExistence(timeout: 20), "The storage answers again.")
+  }
+
+  /// The app's storage does not answer for what the composer keeps, until the app was away once.
+  private static let unreadableStorage = """
+    (() => {
+      const host = globalThis.__rycoHost;
+      const core = globalThis.__rycoCore;
+      const { callService } = host;
+      const { receive } = core;
+      let fails = true;
+      host.callService = (id, name, payload) => {
+        const isStored = /ryco\\.(composer\\.drafts|threadOutbox)/.test(payload);
+        if (!fails || name !== "storage.get" || !isStored) return callService(id, name, payload);
+        const answer = { type: "service-error", id, message: "The storage does not answer." };
+        Promise.resolve().then(() => receive(JSON.stringify(answer)));
+      };
+      core.receive = (json) => {
+        const { type, name, payload } = JSON.parse(json);
+        if (type === "signal" && name === "app-phase" && payload.phase !== "active") fails = false;
+        receive(json);
+      };
+    })();
+    """
+
   /// The scratch node's agent cannot forget turns, so this only gets as far as being told that.
   func testOffersToEditFromAnEarlierMessage() async throws {
     _ = try await openChat("Rewind")
