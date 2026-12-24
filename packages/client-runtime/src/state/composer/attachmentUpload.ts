@@ -23,7 +23,11 @@ export type ChatFileUploadStatus =
     }
   | { readonly kind: "needsReattach"; readonly message: string };
 
-export interface ChatFileUploadRequest {
+/**
+ * `Body` is what the platform's transport sends: the bytes, or (native iPhone app) the name of a
+ * file the platform reads itself.
+ */
+export interface ChatFileUploadRequest<Body = Uint8Array> {
   readonly attachmentId: string;
   readonly threadId: ThreadId;
   readonly environmentId: EnvironmentId;
@@ -31,15 +35,15 @@ export interface ChatFileUploadRequest {
   readonly mimeType: string;
   readonly sizeBytes: number;
   /** Bytes are held transiently by the engine and never persisted. */
-  readBytes: () => Uint8Array | Promise<Uint8Array>;
+  readBytes: () => Body | Promise<Body>;
 }
 
-export interface ChatFileUploadRecord extends ChatFileUploadRequest {
+export interface ChatFileUploadRecord<Body = Uint8Array> extends ChatFileUploadRequest<Body> {
   readonly status: ChatFileUploadStatus;
 }
 
 /** Port the platform adapter implements: token minting plus raw byte transfer. */
-export interface ChatFileUploadTransport {
+export interface ChatFileUploadTransport<Body = Uint8Array> {
   createFileUploadUrl(
     input: FileAttachmentCreateUploadUrlInput & {
       readonly environmentId: EnvironmentId;
@@ -50,9 +54,19 @@ export interface ChatFileUploadTransport {
     readonly environmentId: EnvironmentId;
     readonly uploadToken: string;
     readonly signal?: AbortSignal;
-    readonly bytes: Uint8Array;
+    readonly bytes: Body;
     readonly onProgress?: (progress: number) => void;
   }): Promise<{ name?: string; mimeType?: string; sizeBytes?: number }>;
+}
+
+/** Where a file's bytes go: one POST under the token `createFileUploadUrl` minted. */
+export function buildChatAttachmentUploadUrl(input: {
+  readonly httpBaseUrl: string;
+  readonly uploadToken: string;
+}): string {
+  const url = new URL("/attachments/upload", input.httpBaseUrl);
+  url.searchParams.set("token", input.uploadToken);
+  return url.toString();
 }
 
 /** Buffer between a token expiring and a send reading it, in milliseconds. */
@@ -93,11 +107,11 @@ export function isChatFileUploadBlocking(status: ChatFileUploadStatus | undefine
   return status.kind === "pending" || status.kind === "uploading" || status.kind === "failed";
 }
 
-export interface ChatFileUploadEngine {
-  get: (attachmentId: string) => ChatFileUploadRecord | null;
-  snapshot: () => ReadonlyMap<string, ChatFileUploadRecord>;
+export interface ChatFileUploadEngine<Body = Uint8Array> {
+  get: (attachmentId: string) => ChatFileUploadRecord<Body> | null;
+  snapshot: () => ReadonlyMap<string, ChatFileUploadRecord<Body>>;
   subscribe: (listener: () => void) => () => void;
-  enqueue: (request: ChatFileUploadRequest) => void;
+  enqueue: (request: ChatFileUploadRequest<Body>) => void;
   retry: (attachmentId: string) => void;
   seedUploaded: (input: {
     attachmentId: string;
@@ -116,8 +130,8 @@ export interface ChatFileUploadEngine {
   releaseAll: () => void;
 }
 
-export function createChatFileUploadEngine(
-  transport: ChatFileUploadTransport,
+export function createChatFileUploadEngine<Body = Uint8Array>(
+  transport: ChatFileUploadTransport<Body>,
   options?: {
     nowMs?: () => number;
     /** One automatic retry per new ready generation; no timers or failure-driven loops. */
@@ -126,9 +140,9 @@ export function createChatFileUploadEngine(
       onChange: () => void,
     ) => ChatFileUploadReadiness | Promise<ChatFileUploadReadiness>;
   },
-): ChatFileUploadEngine {
+): ChatFileUploadEngine<Body> {
   const nowMs = options?.nowMs ?? (() => Date.now());
-  const records = new Map<string, ChatFileUploadRecord>();
+  const records = new Map<string, ChatFileUploadRecord<Body>>();
   const queue: string[] = [];
   interface Job {
     readiness: ChatFileUploadReadiness | null;
@@ -228,7 +242,7 @@ export function createChatFileUploadEngine(
 
   let inFlightCount = 0;
   const listeners = new Set<() => void>();
-  let snapshotCache: ReadonlyMap<string, ChatFileUploadRecord> | null = null;
+  let snapshotCache: ReadonlyMap<string, ChatFileUploadRecord<Body>> | null = null;
 
   function notify(): void {
     for (const listener of listeners) {
@@ -236,7 +250,7 @@ export function createChatFileUploadEngine(
     }
   }
 
-  function put(record: ChatFileUploadRecord): void {
+  function put(record: ChatFileUploadRecord<Body>): void {
     records.set(record.attachmentId, record);
     snapshotCache = null;
     if (record.status.kind === "uploaded" || record.status.kind === "needsReattach") {
@@ -245,7 +259,7 @@ export function createChatFileUploadEngine(
     notify();
   }
 
-  function getSnapshot(): ReadonlyMap<string, ChatFileUploadRecord> {
+  function getSnapshot(): ReadonlyMap<string, ChatFileUploadRecord<Body>> {
     if (!snapshotCache) {
       snapshotCache = new Map(records);
     }
@@ -277,7 +291,7 @@ export function createChatFileUploadEngine(
     };
     let activeRecord = record;
     const isCurrent = () => records.get(attachmentId) === activeRecord;
-    const update = (next: ChatFileUploadRecord) => {
+    const update = (next: ChatFileUploadRecord<Body>) => {
       if (!isCurrent()) return;
       activeRecord = next;
       put(next);
@@ -465,7 +479,7 @@ export function createChatFileUploadEngine(
     },
     seedUploaded: (input) => {
       cancelJob(input.attachmentId);
-      const record: ChatFileUploadRecord = {
+      const record: ChatFileUploadRecord<Body> = {
         attachmentId: input.attachmentId,
         threadId: input.threadId,
         environmentId: input.environmentId,
@@ -547,7 +561,9 @@ export function createChatFileUploadEngine(
  */
 export function deriveChatFileUploadSendBlock(input: {
   readonly attachmentIds: ReadonlyArray<string>;
-  readonly getRecord: (attachmentId: string) => ChatFileUploadRecord | null;
+  readonly getRecord: (
+    attachmentId: string,
+  ) => Pick<ChatFileUploadRecord, "name" | "status"> | null;
   readonly nowMs: number;
 }): { readonly blockReason: string | null } {
   for (const attachmentId of input.attachmentIds) {
