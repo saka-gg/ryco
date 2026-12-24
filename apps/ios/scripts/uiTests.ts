@@ -17,6 +17,8 @@ const derivedData = execFileSync(
   ["-c", 'source "$1" && printf %s "$derived_data"', "bash", path.join(ios, "scripts/env.sh")],
   { encoding: "utf8" },
 );
+/** The Development variant, which is what is tested. */
+const APP = "dev.ryco.app.native";
 const results = path.join(derivedData, "e2e");
 
 /** Requests of one run's own, by path. */
@@ -26,11 +28,13 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * What a running test asks of the node: `POST /pairing-link` for a link,
  * `POST /start` with `{title, text, asksFirst?, detached?}` for a chat of its own,
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
+ * `POST /push` with an APNs payload to have the simulator get a notification,
+ * `POST /pending-approval` with `{threadId}` for the id of what a chat waits for,
  * and `POST /offline` and `POST /online` to stop the node and start it again.
  * `GET /ryco-core.js` is the core of the build under test, as a script server
  * would serve it.
  */
-async function startControl(node: ScratchNode, requests: ControlRequests) {
+async function startControl(node: ScratchNode, simulator: string, requests: ControlRequests) {
   const answer = async (request: http.IncomingMessage): Promise<string> => {
     let body = "";
     for await (const chunk of request) body += String(chunk);
@@ -43,6 +47,13 @@ async function startControl(node: ScratchNode, requests: ControlRequests) {
     if (request.url === "/start") {
       const { title, text, ...options } = JSON.parse(body) as { title: string; text: string };
       return node.startThread(title, text, options);
+    }
+    if (request.url === "/push") {
+      execFileSync("xcrun", ["simctl", "push", simulator, APP, "-"], { input: body });
+      return "";
+    }
+    if (request.url === "/pending-approval") {
+      return node.pendingApproval((JSON.parse(body) as { threadId: string }).threadId);
     }
     if (request.url === "/offline" || request.url === "/online") {
       await (request.url === "/online" ? node.resume() : node.pause());
@@ -170,7 +181,10 @@ export async function runUITests(run: UITestRun): Promise<void> {
     const threadId = await node.startThread("First chat", "Say hello");
     await node.startThread("Second chat", "Say hello again");
     const prepared = await run.prepare?.(node, simulator.udid);
-    const control = await startControl(node, prepared?.requests ?? {});
+    // What a person allowed the app goes with it, and iOS asks a test again.
+    execFileSync("xcrun", ["simctl", "bootstatus", simulator.udid, "-b"], { stdio: "ignore" });
+    execFileSync("xcrun", ["simctl", "uninstall", simulator.udid, APP], { stdio: "ignore" });
+    const control = await startControl(node, simulator.udid, prepared?.requests ?? {});
     try {
       process.exitCode = await xcodebuild(simulator.udid, run.only, {
         RYCO_E2E_CONTROL_URL: control.url,
