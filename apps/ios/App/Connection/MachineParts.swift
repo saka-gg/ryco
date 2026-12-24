@@ -140,13 +140,20 @@ struct ConfirmationQuestion: ViewModifier {
   }
 }
 
-/// Copies a pairing link, code or address: a link and a code let whoever has them in, so they stay
-/// on this device and are gone by the time a code has run out.
+extension UIPasteboard {
+  /// For a pairing link, a code, or a number that proves who a machine is: it stays on this device
+  /// and is gone by the time a code has run out.
+  func putPrivately(_ text: String, for lifetime: TimeInterval = 5 * 60) {
+    setItems(
+      [[UTType.utf8PlainText.identifier: text]],
+      options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(lifetime)])
+  }
+}
+
+/// Copies a pairing link, code or address: a link and a code let whoever has them in.
 @MainActor func copyText(
   _ text: String, to pasteboard: UIPasteboard = .general, for lifetime: TimeInterval = 5 * 60
 ) {
-  pasteboard.setItems(
-    [[UTType.utf8PlainText.identifier: text]],
-    options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(lifetime)])
+  pasteboard.putPrivately(text, for: lifetime)
   UINotificationFeedbackGenerator().notificationOccurred(.success)
 }

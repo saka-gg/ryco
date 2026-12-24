@@ -438,6 +438,9 @@ tab, and the `parameters` a link gave the tab.
 Both say so in one notice at the top of the screen (`App/Support/CoreNotices.swift`), unless the failure is
 on screen already. A `try?` around a command needs a comment that says why nobody has to know.
 
+Copy a pairing link, a code or a safety number with `copyText` or `UIPasteboard.putPrivately`: it stays on this phone
+and is gone after five minutes.
+
 Subscribe with `TopicReader`, or once in `onAppear`: `onAppear` and `task` also run on the way back from
 another screen, and a new store starts empty.
 

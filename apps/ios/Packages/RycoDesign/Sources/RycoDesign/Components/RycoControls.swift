@@ -469,14 +469,20 @@ public struct RycoCopyButton: View {
   private let isEmpty: Bool
   private let appearance: Appearance
   private let read: @MainActor () async throws -> String
+  private let write: @MainActor (String) -> Void
   @State private var copies = 0
   @State private var isCopied = false
 
-  public init(_ title: String, text: String, appearance: Appearance = Appearance()) {
+  /// - Parameter write: where the text goes, for one that may not go just anywhere.
+  public init(
+    _ title: String, text: String, appearance: Appearance = Appearance(),
+    to write: @escaping @MainActor (String) -> Void = Self.writeToPasteboard
+  ) {
     self.title = title
     self.appearance = appearance
     isEmpty = text.isEmpty
     read = { text }
+    self.write = write
   }
 
   /// Reads the text when tapped, for a message shown only in part. Nothing is copied and no
@@ -489,13 +495,14 @@ public struct RycoCopyButton: View {
     self.appearance = appearance
     isEmpty = false
     self.read = read
+    write = Self.writeToPasteboard
   }
 
   public var body: some View {
     Button {
       Task {
         guard let text = try? await read() else { return }
-        copy(text)
+        write(text)
         isCopied = true
         copies += 1
       }
@@ -525,7 +532,7 @@ public struct RycoCopyButton: View {
       .contentShape(Rectangle().inset(by: -8))
   }
 
-  private func copy(_ text: String) {
+  @MainActor public static func writeToPasteboard(_ text: String) {
     #if canImport(UIKit)
       UIPasteboard.general.string = text
     #else

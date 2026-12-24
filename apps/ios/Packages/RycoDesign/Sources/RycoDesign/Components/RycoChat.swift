@@ -297,7 +297,8 @@ public struct RycoDecisionButtonStyle: ButtonStyle {
         isPrimary ? .ryco.primary : .clear,
         border: isPrimary ? nil : isDestructive ? .ryco.dangerBorder : .ryco.border, in: .capsule
       )
-      .contentShape(.capsule)
+      // A finger gets 44 pt. The shape is also the frame assistive technology sees.
+      .contentShape(Capsule().inset(by: isPrimary ? 0 : -1))
       .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.5)
   }
 }

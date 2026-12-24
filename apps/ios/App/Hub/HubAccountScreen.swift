@@ -19,17 +19,19 @@ struct HubAccountScreen: View {
           }
           if let unknown = state.deliveryUnknown {
             RycoWarningCard(unknown.message, actionTitle: unknown.label) {
-              core.send(HubAcknowledgeDeliveryCommand(environmentId: unknown.environmentId))
+              core.send(
+                HubAcknowledgeDeliveryCommand(environmentId: unknown.environmentId),
+                orSay: "Not confirmed")
             }
             .disabled(!unknown.enabled)
           }
-          if !state.signInMethods.isEmpty || state.phase == .signingIn {
-            Button("Continue in browser") { router.open(AccessRoute()) }
+          if let label = state.signInLabel {
+            Button(label) { router.open(AccessRoute()) }
               .buttonStyle(.rycoPrimary(.large))
               .accessibilityIdentifier("account.sign-in")
           }
           if state.canRetry {
-            Button("Try again") { core.send(HubRetrySessionCommand()) }
+            Button("Try again") { core.send(HubRetrySessionCommand(), orSay: "Could not reach your Hub") }
               .buttonStyle(.rycoPrimary(.large))
               .accessibilityIdentifier("account.retry")
           }
@@ -48,14 +50,16 @@ struct HubAccountScreen: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
-            .disabled(state.phase == .signingOut)
+            .disabled(!state.canSignOut)
             .accessibilityIdentifier("account.sign-out")
           }
         }
       }
     }
     .modifier(
-      ConfirmationQuestion(question: $signingOut) { core.send(HubSignOutCommand()) })
+      ConfirmationQuestion(question: $signingOut) {
+        core.send(HubSignOutCommand(), orSay: "Not signed out")
+      })
   }
 
   private func header(_ state: HubSessionTopic.State) -> some View {

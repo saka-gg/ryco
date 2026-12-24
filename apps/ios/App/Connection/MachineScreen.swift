@@ -200,7 +200,7 @@ struct MachinePageView<Access: View, End: View>: View {
       Text(page.statusLine).accessibilityIdentifier("machine.status")
       if let hint = page.hint { Text(hint) }
       ForEach(page.notices, id: \.self) { Text($0).foregroundStyle(.ryco.machineNotice) }
-      if let blocker, !page.notices.contains(blocker) {
+      if let blocker {
         Text(blocker)
           .foregroundStyle(.ryco.machineNotice)
           .accessibilityIdentifier("machine.blocker")
