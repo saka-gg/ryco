@@ -235,6 +235,38 @@ import Testing
     #expect(store.failure == nil)
   }
 
+  /// Each core answers a subscription with the standing commands it heard before it.
+  @Test func everyCoreHearsTheLastStandingCommandBeforeItShowsAnything() async throws {
+    let core = try scriptedCore(
+      receive: """
+        \(Self.machine)
+        if (message.type === "command")
+          globalThis.heard = [...(globalThis.heard ?? []), `${message.name}:${message.payload.focused}`];
+        if (message.type === "subscribe")
+          send("snapshot", message.id, { seq: 1, state: { phase: "ready", online: true },
+            lists: { machines: (globalThis.heard ?? []).map((text) => machine(text, "")) } });
+        """)
+    func heard() async -> [String] {
+      let store = core.subscribe(to: ConnectionStatusTopic())
+      await eventually("a snapshot") { store.state != nil }
+      return store.lists.machines.rows.map(\.id.string)
+    }
+    core.keep(ChatsSetFocusedCommand(focused: true))
+    core.keep(ChatsSetFocusedCommand(focused: false))
+    let early = core.subscribe(to: ConnectionStatusTopic())
+    await running(core)
+    await eventually("the early subscription") { early.state != nil }
+    #expect(early.lists.machines.rows.map(\.id) == ["chats.setFocused:false"])
+
+    core.keep(ChatsSetFocusedCommand(focused: true))
+    #expect(await heard() == ["chats.setFocused:false", "chats.setFocused:true"])
+
+    await core.restart()
+    await eventually("the core runs again") { core.phase == .running }
+    #expect(await heard() == ["chats.setFocused:true"])
+    #expect(early.lists.machines.rows.map(\.id) == ["chats.setFocused:true"])
+  }
+
   @Test func lettingGoOfAStoreEndsItsSubscription() async throws {
     let core = try scriptedCore(
       receive: """
