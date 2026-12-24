@@ -76,10 +76,7 @@ import XCTest
   /// Every topic fails until it is asked again, and the chat once more while it shows messages.
   func testAFailedTopicSaysSoAndCanBeRetried() async throws {
     let node = try ScratchNode()
-    let (built, _) = try await URLSession.shared.data(from: node.coreURL)
-    let core = FileManager.default.temporaryDirectory.appending(path: "failing-core.js")
-    try (Data(Self.failingTopics.utf8) + built).write(to: core)
-    app.launchEnvironment["RYCO_CORE_URL"] = core.absoluteString
+    try await changeCore(of: node, with: Self.failingTopics)
     launchFresh(pairingLink: try await node.pairingLink())
 
     let retry = app.buttons["Try again"]
@@ -113,7 +110,7 @@ import XCTest
     XCTAssertFalse(retry.exists)
   }
 
-  /// Runs before the core and changes what it sends. Deltas after a failure are kept
+  /// Changes what it sends. Deltas after a failure are kept
   /// back, because one would make the app ask again by itself.
   private static let failingTopics = """
     (() => {

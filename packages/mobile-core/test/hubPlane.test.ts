@@ -6,7 +6,7 @@ import type { composerContract } from "../src/features/composer/contract.ts";
 import type { hubContract } from "../src/features/hub/contract.ts";
 import type { threadContract } from "../src/features/thread/contract.ts";
 import { createTestClientCache } from "./support/clientCache.ts";
-import { settle } from "./support/eventually.ts";
+import { eventually, settle } from "./support/eventually.ts";
 import { createPhoneHub, launchPhone } from "./support/hubWorld.ts";
 
 const WAIT = { timeout: 15_000, interval: 20 };
@@ -941,18 +941,122 @@ describe("the Hub on the bridge", () => {
     });
     expect(refused).toMatchObject({ error: { code: "number-changed" } });
     expect(refused.error?.message).not.toMatch(/\d/u);
-    expect(shown()).toMatchObject({ comparison: { acknowledged: false }, confirmLabel: null });
+    // The screen says it too, beside the number to compare now.
+    await eventually(() =>
+      expect(shown()).toMatchObject({
+        safetyNumber: { value: safetyNumber },
+        comparison: { acknowledged: false },
+        confirmLabel: null,
+        error: refused.error?.message,
+      }),
+    );
     expect(await phone.run("hub.confirmVerification", target)).toMatchObject({
-      error: { code: "not-offered" },
+      error: { code: "number-changed" },
     });
     await phone.run("hub.acknowledgeComparison", { ...target, safetyNumber, acknowledged: true });
-    await vi.waitFor(() => expect(shown().confirmLabel).toMatch(/verify this node/u), WAIT);
+    await eventually(() => {
+      expect(shown().confirmLabel).toMatch(/verify this node/u);
+      expect(shown().error).toBeNull();
+    });
     expect(await phone.run("hub.confirmVerification", target)).toMatchObject({ value: {} });
 
     await vi.waitFor(() => {
       expect(security().unverifiedHub).toBeNull();
       expect(security().actions.map((action) => action.id)).toContain("forget-identity");
     }, WAIT);
+  });
+
+  it("asks for a new comparison when the number changes after one", async () => {
+    const { hub, machine, signedIn } = await world();
+    const phone = await signedIn();
+    const target = { nodeId: hub.nodeIds[0]!, environmentId: machine };
+    const topic = phone.subscribe("hub.verification", target);
+    const shown = () => phone.value<HubTopics["verification"]>(topic).state;
+    await eventually(() => expect(shown().switchPathLabel).toBe("Use recovery setup"));
+    await phone.run("hub.chooseVerificationPath", { ...target, path: "recovery" });
+    const sessions = await import("../src/hostedHub/e2eeSession.ts");
+    const { selection, presented, classification, legacyPermitted } =
+      sessions.getMobileE2eeSessionState(machine);
+    const { fingerprint, safetyNumber } = presented!.display;
+    await phone.run("hub.enterFingerprint", { ...target, fingerprint });
+    await phone.run("hub.acknowledgeComparison", { ...target, safetyNumber, acknowledged: true });
+    await eventually(() => expect(shown().confirmLabel).not.toBeNull());
+
+    // The same machine for another account: its fingerprint stays, the number does not.
+    sessions.beginMobileE2eeChannel({
+      classification: classification!,
+      legacyPermitted,
+      markerSet: null,
+      pinVerified: false,
+      previouslyVerified: null,
+      trustSource: "account-enrolled",
+      selection: {
+        ...selection!,
+        accountId: `${selection!.accountId}-2`,
+        clientIdentityPublicKey: selection!.clientIdentityPublicKey!,
+      },
+    });
+    await eventually(() => expect(shown().confirmLabel).toBeNull());
+    // While there is no number, none has changed.
+    expect(shown().error).toBeNull();
+    const none = new Uint8Array();
+    const { nodeIdentityPublicKey, continuityId, policyGeneration } = presented!;
+    sessions.observeMobileAccountE2eeStatement(
+      {
+        kind: "verified",
+        anchor: "none",
+        selectedSuite: 1,
+        // Only the identity and the two fields after it are read here.
+        statement: {
+          identityPublicKey: nodeIdentityPublicKey,
+          continuityId,
+          policyGeneration,
+          transcript: none,
+          signature: none,
+          hubOrigin: hub.origin,
+          nodeId: target.nodeId,
+          identityKeyId: "",
+          identityFingerprint: none,
+          e2eeVersionMin: 1,
+          e2eeVersionMax: 1,
+          suiteRegistry: [],
+          prekeyCertificate: {
+            prekeyId: "",
+            agreementPublicKey: none,
+            crossSignature: none,
+            agreementFingerprint: none,
+            createdAt: 0,
+            expiresAt: 0,
+          },
+          continuityChain: [],
+          requireE2EE: true,
+          requireApprovedClientE2EE: false,
+          admittedPatterns: [],
+          issuedAt: 0,
+          expiresAt: 0,
+        },
+      },
+      machine,
+    );
+    await eventually(() => {
+      expect(shown().safetyNumber?.value).toMatch(/\d/u);
+      expect(shown().safetyNumber?.value).not.toBe(safetyNumber);
+      expect(shown()).toMatchObject({
+        comparison: { acknowledged: false },
+        confirmLabel: null,
+        error: expect.stringMatching(/number changed/u),
+      });
+    });
+    expect(await phone.run("hub.confirmVerification", target)).toMatchObject({
+      error: { code: "number-changed" },
+    });
+    const number = shown().safetyNumber!.value;
+    const compared = { ...target, safetyNumber: number, acknowledged: true };
+    expect(await phone.run("hub.acknowledgeComparison", compared)).toMatchObject({ value: {} });
+    await eventually(() => {
+      expect(shown()).toMatchObject({ comparison: { acknowledged: true }, error: null });
+      expect(shown().confirmLabel).not.toBeNull();
+    });
   });
 
   it("asks a machine for approval, warns while it has no number to match, and withdraws the request", async () => {

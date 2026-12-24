@@ -36,4 +36,77 @@ import XCTest
     XCTAssertFalse(app.buttons["account.sign-out"].exists)
     screenshotInBothAppearances("account without a Hub")
   }
+
+  /// The core refuses an answer for a number that is not the current one any more. The screen says
+  /// so, shows the new number and wants it compared.
+  func testAChangedSafetyNumberIsComparedAgain() async throws {
+    let node = try ScratchNode()
+    try await changeCore(of: node, with: Self.changingNumber)
+    launchFresh(pairingLink: try await node.pairingLink())
+    try showChatRow(node)
+    openLink("settings/node-verification/\(node.environmentID)/a-node")
+
+    let number = app.descendants(matching: .any)["verification.number"].firstMatch
+    try require(number, "There is no number to compare.")
+    XCTAssertTrue(number.label.contains("11111"), number.label)
+    let affirm = app.descendants(matching: .any)["verification.affirm"].firstMatch
+    affirm.tap()
+    let error = app.descendants(matching: .any)["verification.error"].firstMatch
+    try require(error, "Nothing says that the number changed.")
+    XCTAssertTrue(error.label.contains("The number is another one."), error.label)
+    // The script answers with what it was told, so this is what the screen had shown.
+    XCTAssertTrue(app.staticTexts["Compared 11111 22222"].exists, "It named another number.")
+    XCTAssertTrue(number.label.contains("33333"), number.label)
+    XCTAssertEqual(affirm.value as? String, "Not checked")
+    XCTAssertFalse(app.buttons["verification.confirm"].exists, "The old answer still counts.")
+    screenshotInBothAppearances("verification changed number")
+
+    affirm.tap()
+    try require(app.buttons["verification.confirm"], "The new number cannot be confirmed.")
+    XCTAssertTrue(app.staticTexts["Compared 33333 44444"].exists, "It named another number.")
+    XCTAssertFalse(error.exists, "It still says that the number changed.")
+  }
+
+  /// Answers for the verification itself: a real one needs a Hub. The number changes once the
+  /// screen shows it, and only the core knows.
+  private static let changingNumber = """
+    (() => {
+      const host = globalThis.__rycoHost;
+      const core = globalThis.__rycoCore;
+      const { receive } = core;
+      const changed = "The number is another one.";
+      let topic = 0;
+      let seq = 0;
+      const show = (number, acknowledged, error, note) => {
+        const state = {
+          loading: false, unavailable: null, path: "recovery", title: "Compare",
+          machineLabel: "Studio", message: "Compare both numbers.", messageTone: "neutral",
+          busy: false, error, switchPathLabel: null, approval: null, cancelRequestLabel: null,
+          safetyNumber: { groups: number.split(" "), value: number, caption: "On both devices." },
+          identities: [], fingerprint: null,
+          comparison: { affirmation: "Every group is the same.", acknowledged },
+          confirmLabel: acknowledged ? "Verify" : null, notes: note ? [note] : [],
+        };
+        seq += 1;
+        const body = { seq, state, ...(seq === 1 ? { lists: {} } : {}) };
+        host.send(seq === 1 ? "snapshot" : "delta", topic, JSON.stringify(body));
+      };
+      core.receive = (json) => {
+        const message = JSON.parse(json);
+        if (message.type === "subscribe" && message.topic === "hub.verification") {
+          topic = message.id;
+          seq = 0;
+          return show("11111 22222", false, null, null);
+        }
+        if (message.name !== "hub.acknowledgeComparison") return receive(json);
+        const { safetyNumber, acknowledged } = message.payload;
+        const isCurrent = safetyNumber === "33333 44444";
+        show("33333 44444", isCurrent && acknowledged, isCurrent ? null : changed,
+          `Compared ${safetyNumber}`);
+        const error = { code: "number-changed", message: changed };
+        if (isCurrent) host.send("result", message.id, JSON.stringify({ value: {} }));
+        else host.send("error", message.id, JSON.stringify({ error }));
+      };
+    })();
+    """
 }

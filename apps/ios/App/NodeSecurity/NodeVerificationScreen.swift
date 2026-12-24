@@ -57,11 +57,13 @@ private struct VerificationContent: View {
               }
             }
           }
-          if let number = state.safetyNumber { safetyNumber(number) }
-          if let comparison = state.comparison {
-            RycoAffirmation(comparison.affirmation, isOn: acknowledged(comparison))
-              .disabled(isBusy)
-              .accessibilityIdentifier("verification.affirm")
+          if let number = state.safetyNumber {
+            safetyNumber(number)
+            if let comparison = state.comparison {
+              RycoAffirmation(comparison.affirmation, isOn: acknowledged(comparison, of: number))
+                .disabled(isBusy)
+                .accessibilityIdentifier("verification.affirm")
+            }
           }
           if let error = state.error ?? runner.error {
             RycoErrorBanner(error).accessibilityIdentifier("verification.error")
@@ -208,13 +210,18 @@ private struct VerificationContent: View {
     }
   }
 
-  private func acknowledged(_ comparison: HubComparison) -> Binding<Bool> {
+  /// The answer names the number drawn beside it: the core may know a newer one by now, and
+  /// refuses the answer then.
+  private func acknowledged(
+    _ comparison: HubComparison, of number: HubSafetyNumber
+  ) -> Binding<Bool> {
     Binding {
       comparison.acknowledged
     } set: { isOn in
       runner.run(
         HubAcknowledgeComparisonCommand(
-          nodeId: nodeId, environmentId: environmentId, acknowledged: isOn), on: core)
+          nodeId: nodeId, environmentId: environmentId, safetyNumber: number.value,
+          acknowledged: isOn), on: core)
     }
   }
 

@@ -56,6 +56,8 @@ function createCeremony(reference: HubMachineReference) {
   let draft = EMPTY_DRAFT;
   /** The number the person compared. Another account's, on the same machine, is a different one. */
   let comparedNumber: string | null = null;
+  /** The number moved on after the person compared it: said until the next answer. */
+  let numberChanged = false;
   let busy = false;
   let error: string | null = null;
   /** The request is saved but no connection carried it yet: it is offered again. */
@@ -90,11 +92,14 @@ function createCeremony(reference: HubMachineReference) {
     const sessions = channelSessions.read();
     if (target === null || model === null || sessions === null) return null;
     const session = sessions.getMobileE2eeSessionState(target.environmentId);
-    if (
-      draft.comparisonAcknowledged &&
-      comparedNumber !== session.presented?.display.safetyNumber
-    ) {
+    const number = session.presented?.display.safetyNumber;
+    if (draft.comparisonAcknowledged && comparedNumber !== number) {
       draft = { ...draft, comparisonAcknowledged: false };
+    }
+    // Without a number the connection is only being made again, which says nothing about it.
+    if (comparedNumber !== null && number !== undefined && comparedNumber !== number) {
+      comparedNumber = null;
+      numberChanged = true;
     }
     const recovery = model.deriveE2eeVerificationView({
       session,
@@ -175,6 +180,7 @@ function createCeremony(reference: HubMachineReference) {
       ...base,
       title: recovery.title,
       message: recovery.message,
+      error: numberChanged && comparing ? NUMBER_CHANGED : base.error,
       switchPathLabel: current.choosing ? USE_APPROVAL_LABEL : null,
       safetyNumber:
         comparing && presented !== null
@@ -275,6 +281,7 @@ function createCeremony(reference: HubMachineReference) {
       if (view()?.choosing !== true) throw new CeremonyError("not-offered", NOT_OFFERED);
       path = next;
       error = null;
+      numberChanged = false;
       changed();
     },
     requestApproval: () =>
@@ -316,6 +323,8 @@ function createCeremony(reference: HubMachineReference) {
         throw new CeremonyError("not-offered", NOT_OFFERED);
       }
       error = null;
+      comparedNumber = null;
+      numberChanged = false;
       current.recovery.onChangeFingerprint(value);
     },
     /** `shown` is the number on the screen the person answered on, which may be behind this one. */
@@ -325,18 +334,26 @@ function createCeremony(reference: HubMachineReference) {
         throw new CeremonyError("not-offered", NOT_OFFERED);
       }
       if (shown !== current.recovery.presented?.safetyNumber) {
+        numberChanged = true;
+        changed();
         throw new CeremonyError("number-changed", NUMBER_CHANGED);
       }
-      comparedNumber = shown;
+      comparedNumber = acknowledged ? shown : null;
+      error = null;
+      numberChanged = false;
       current.recovery.onAcknowledgeComparison(acknowledged);
     },
-    confirm: () =>
-      step(
+    confirm: async () => {
+      if (view()?.recovery.stage === "compare" && numberChanged) {
+        throw new CeremonyError("number-changed", NUMBER_CHANGED);
+      }
+      await step(
         (current) => path === "recovery" && current.recovery.confirm !== null,
         async ({ recovery }) =>
           (await recovery.confirm?.run()) === true ? null : (draft.errorMessage ?? NOT_OFFERED),
         { notConnected: VERIFIED_NOT_CONNECTED },
-      ),
+      );
+    },
     dismiss: () => {
       const target = findTarget();
       if (target !== null) {

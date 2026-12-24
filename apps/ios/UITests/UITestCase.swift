@@ -13,6 +13,15 @@ import XCTest
     app.launchEnvironment = [:]
   }
 
+  /// Has the next launch run this build's core with a script behind it, which can replace what
+  /// `__rycoHost` and `__rycoCore` do before the core starts.
+  func changeCore(of node: ScratchNode, with script: String) async throws {
+    let (built, _) = try await URLSession.shared.data(from: node.coreURL)
+    let file = FileManager.default.temporaryDirectory.appending(path: "changed-core.js")
+    try (built + Data("\n;\(script)".utf8)).write(to: file)
+    app.launchEnvironment["RYCO_CORE_URL"] = file.absoluteString
+  }
+
   /// Ends the app and starts it as a person would, with what it saved.
   func relaunch() {
     app.terminate()
