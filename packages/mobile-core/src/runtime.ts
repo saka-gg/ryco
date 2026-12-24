@@ -28,6 +28,8 @@ import { createPhoneEnvironmentDriver } from "./connection/environmentDriver.ts"
 import { createPhoneEnvironmentStateSink } from "./connection/environmentStateSink.ts";
 import { createSavedEnvironmentKV } from "./connection/savedEnvironmentKv.ts";
 import { createSavedSessionHints } from "./connection/savedSessionHints.ts";
+import type { HubDevice } from "./host/hubDevice.ts";
+import { createPhoneHub, type PhoneHub } from "./hostedHub/phoneHub.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
 import { createMobileEndpoint } from "./platform/endpoint.ts";
 
@@ -41,6 +43,8 @@ export interface CorePlatform {
   readonly secretKV: SecretKVService;
   readonly frameScheduler: FrameSchedulerService;
   readonly now: () => number;
+  /** What the Hub plane needs of the device beyond the services above. */
+  readonly hub: HubDevice;
 }
 
 /** What every feature builds on. A feature reads the shared stores beside it. */
@@ -48,7 +52,8 @@ export interface PhoneCore {
   readonly platform: CorePlatform;
   readonly registry: PhoneConnectionRegistry;
   readonly environmentActions: EnvironmentActions;
-  /** Starts connecting every saved machine once the saved records have loaded. */
+  readonly hub: PhoneHub;
+  /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
   readonly start: () => () => void;
 }
 
@@ -63,7 +68,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     clock: { now: platform.now },
     frameScheduler: platform.frameScheduler,
     observability: NOOP_OBSERVABILITY,
-    isHostedHubMode: () => false,
+    isHostedHubMode: () => platform.config.clientMode === "hosted-hub",
     // Message attachments are read over the machine's own connection.
     resolveAttachmentPreviewUrl: () => undefined,
   });
@@ -104,6 +109,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     readUnsentThreadWork: () => ({ queuesByThreadKey: {}, draftsByThreadKey: {} }),
   });
   const registry: PhoneConnectionRegistry = { catalog, remoteApi, driver };
+  const hub = createPhoneHub(platform, registry);
 
   return {
     platform,
@@ -111,14 +117,21 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),
-      // This app keeps no relay trust records yet: it only pairs directly.
-      trustStore: { forgetEnvironment: async () => undefined },
+      trustStore: {
+        // Loaded with the relay's encryption, which a phone that only pairs directly never runs.
+        forgetEnvironment: async (environmentId) =>
+          await (
+            await import("./platform/e2eeTrustStore.ts")
+          ).mobileE2eeTrustStore.forgetEnvironment(environmentId),
+      },
     }),
+    hub,
     start: () => {
       seedWsConnectionOnlineStatus(appLifecycle);
       const stops = [
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),
         on("offline", () => seedWsConnectionOnlineStatus(appLifecycle)),
+        hub.start(),
       ];
       let stopped = false;
       void catalog.waitForHydration().then(

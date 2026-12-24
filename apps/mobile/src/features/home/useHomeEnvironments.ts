@@ -20,9 +20,8 @@ import {
   homeLastSeenClock,
   selectShellCurrentByEnvironmentId,
 } from "@ryco/mobile-core/features/chats/model/homeEnvironmentModel";
-import { deriveNodeTrustByEnvironment } from "@ryco/mobile-core/features/chats/model/nodeTrustModel";
 import { useAuthoritativeNodeTrust } from "./useAuthoritativeNodeTrust";
-import { buildMobileNativeWorkspaceCatalog } from "@ryco/mobile-core/features/chats/model/nativeWorkspaceCatalogModel";
+import { hostedHomeEnvironments } from "@ryco/mobile-core/features/chats/model/hostedHomeEnvironmentsModel";
 
 export function useHomeEnvironments(options?: {
   /**
@@ -65,30 +64,25 @@ export function useHomeEnvironments(options?: {
   // cached on its inputs, so a node whose client registered after them would
   // keep reading as unavailable.
   const environmentsWithApi = useEnvironmentsWithApi();
-  const trustByEnvironmentId = useMemo(
-    () => deriveNodeTrustByEnvironment({ authoritativeTrustByEnvironmentId }),
-    [authoritativeTrustByEnvironmentId],
-  );
-  const nativeCatalog = useMemo(
+  const hostedInputs = useMemo(
     () =>
-      buildMobileNativeWorkspaceCatalog({
-        nodes: rosterNodes,
+      hostedHomeEnvironments({
+        roster: rosterNodes,
         connections: hosted.selectedNodes,
-        trustByEnvironmentId: authoritativeTrustByEnvironmentId,
         deliveryUnknownEnvironmentIds: hosted.deliveryUnknownEnvironmentIds,
+        trustByEnvironmentId: authoritativeTrustByEnvironmentId,
+        shellCurrentByEnvironmentId,
+        environmentsWithApi,
       }),
-    [authoritativeTrustByEnvironmentId, hosted, rosterNodes],
+    [
+      authoritativeTrustByEnvironmentId,
+      environmentsWithApi,
+      hosted,
+      rosterNodes,
+      shellCurrentByEnvironmentId,
+    ],
   );
   const lastSeenNow = homeLastSeenClock(options?.nowMs, rosterNodes.length);
-  const eligibleHostedEnvironmentIds = useMemo(
-    () =>
-      new Set(
-        nativeCatalog
-          .filter((machine) => machine.canReadMetadata && machine.cacheDisposition === "available")
-          .map((machine) => machine.environmentId),
-      ),
-    [nativeCatalog],
-  );
 
   return useMemo(
     () =>
@@ -99,45 +93,19 @@ export function useHomeEnvironments(options?: {
           shellCurrentByEnvironmentId,
           environmentsWithApi,
         }),
-        hosted: hosted.selectedNodes
-          .filter((connection) => eligibleHostedEnvironmentIds.has(connection.environmentId))
-          .map((connection) => ({
-            environmentId: connection.environmentId,
-            label: connection.label,
-            transportStatus: connection.transportStatus,
-            sessionStatus: connection.sessionStatus,
-            role: connection.effectiveRole,
-            shellCurrent: shellCurrentByEnvironmentId[connection.environmentId] === true,
-            apiAvailable: environmentsWithApi.has(connection.environmentId),
-          })),
-        cachedHubNodes: rosterNodes
-          .filter((node) => eligibleHostedEnvironmentIds.has(node.environmentId))
-          .map((node) => ({
-            environmentId: node.environmentId,
-            label: node.label,
-            role: node.effectiveRole,
-            revokedAt: node.revokedAt,
-            presenceOnline: node.presenceOnline,
-            lastHeartbeatAt: node.lastHeartbeatAt,
-            lastAuthenticatedAt: node.lastAuthenticatedAt,
-          })),
+        ...hostedInputs,
         cacheProvenanceEnvironmentIds,
-        deliveryUnknownEnvironmentIds: hosted.deliveryUnknownEnvironmentIds,
-        trustByEnvironmentId,
         ...(lastSeenNow === undefined ? {} : { now: lastSeenNow }),
       }),
     [
       cacheProvenanceEnvironmentIds,
       directRows,
-      eligibleHostedEnvironmentIds,
       environmentsWithApi,
-      hosted,
+      hostedInputs,
       lastSeenNow,
       reportedThreadCapabilities,
-      rosterNodes,
       shellCurrentByEnvironmentId,
       shellSettlementRules,
-      trustByEnvironmentId,
     ],
   );
 }

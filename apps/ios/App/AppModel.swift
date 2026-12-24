@@ -27,7 +27,7 @@ import SwiftUI
       preconditionFailure("scripts/embed-core.sh puts the core into every build.")
     }
     core = RycoCore(
-      configuration: CoreConfiguration(
+      configuration: .thisBuild(
         script: launch.coreURL.map { .remote($0) } ?? .file(embedded)),
       services: .system())
     gate = core.subscribe(to: AccessGateTopic())

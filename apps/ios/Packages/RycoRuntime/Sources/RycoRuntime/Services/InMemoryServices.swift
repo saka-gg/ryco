@@ -14,7 +14,11 @@ extension PlatformServices {
       storage: InMemoryKeyValueStorage(),
       secrets: InMemorySecretStorage(),
       deviceKey: InMemoryDeviceKeySigner(),
+      deviceSecrets: InMemoryDeviceSecretStorage(),
       authorizationBrowser: UnavailableAuthorizationBrowser(),
+      passkeys: UnavailablePasskeys(),
+      backgroundTime: NoBackgroundTime(),
+      inflater: UnavailableInflater(),
       appPhase: appPhase,
       networkPath: networkPath
     )
@@ -46,6 +50,16 @@ public actor InMemorySecretStorage: SecretStorage {
   public func removeSecret(forKey key: String) { secrets[key] = nil }
 }
 
+public actor InMemoryDeviceSecretStorage: DeviceSecretStorage {
+  private var secrets: [String: String] = [:]
+
+  public init() {}
+
+  public func secret(forKey key: String) -> String? { secrets[key] }
+  public func setSecret(_ secret: String, forKey key: String) { secrets[key] = secret }
+  public func removeSecret(forKey key: String) { secrets[key] = nil }
+}
+
 public struct InMemoryDeviceKeySigner: DeviceKeySigner {
   private let key = P256.Signing.PrivateKey()
 
@@ -64,6 +78,34 @@ public struct UnavailableAuthorizationBrowser: AuthorizationBrowser {
 
   public func open(_ url: URL, callback: URL) -> HostAuthorizationBrowserOpenCall.Result {
     .init(outcome: .dismiss, url: nil)
+  }
+}
+
+public struct UnavailablePasskeys: PasskeyAuthenticator {
+  public init() {}
+
+  public let isSupported = false
+  public func authenticate(_ request: String) throws -> String {
+    throw PasskeyFailure(code: "BadConfiguration")
+  }
+  public func register(_ request: String) throws -> String {
+    throw PasskeyFailure(code: "BadConfiguration")
+  }
+}
+
+/// A system that never grants background time.
+public struct NoBackgroundTime: BackgroundTime {
+  public init() {}
+
+  public func hold() -> HostBackgroundStayEnd { .refused }
+}
+
+/// Fails every payload: nothing in memory talks to a relay.
+public struct UnavailableInflater: RelayPayloadInflater {
+  public init() {}
+
+  public func inflateRaw(_ body: Data, maxOutputBytes: Int) throws -> Data {
+    throw CocoaError(.featureUnsupported)
   }
 }
 

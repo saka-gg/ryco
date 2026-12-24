@@ -1,10 +1,13 @@
 import { implementFeature, type Feature } from "../../bridge/implement.ts";
+import { subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { accessContract } from "./contract.ts";
+import { createHubLaunchFacts } from "./hubLaunchFacts.ts";
 import { deriveAppAccess } from "./model/appAccess.ts";
 import { watchDirectCredentialAccess } from "./model/directCredentialAccess.ts";
 
-export function accessFeature({ registry: { catalog } }: PhoneCore): Feature {
+export function accessFeature({ platform, registry: { catalog } }: PhoneCore): Feature {
+  const hub = createHubLaunchFacts(platform.kv);
   return implementFeature(accessContract, {
     topics: {
       gate: () => {
@@ -13,10 +16,7 @@ export function accessFeature({ registry: { catalog } }: PhoneCore): Feature {
           read: () => ({
             state: {
               status: deriveAppAccess({
-                // This core has no Hub plane yet. Hub sign-in supplies these facts
-                // the way the Expo app's AppAccessGate does.
-                hostedHydrated: true,
-                hostedSessionRevalidated: false,
+                ...hub.read(),
                 directHydrated: direct !== null,
                 directCredentialReadable: direct?.readable === true,
               }).status,
@@ -24,10 +24,17 @@ export function accessFeature({ registry: { catalog } }: PhoneCore): Feature {
             lists: {},
           }),
           subscribe: (onChange) =>
-            watchDirectCredentialAccess(catalog, (readable) => {
-              direct = { readable };
-              onChange();
-            }),
+            subscribeAll(
+              [
+                hub.subscribe,
+                (changed) =>
+                  watchDirectCredentialAccess(catalog, (readable) => {
+                    direct = { readable };
+                    changed();
+                  }),
+              ],
+              onChange,
+            ),
         };
       },
     },

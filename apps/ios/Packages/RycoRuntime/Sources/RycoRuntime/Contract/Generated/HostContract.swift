@@ -147,6 +147,59 @@ public struct HostDeviceKeySignCall: HostServiceCall, Codable, Hashable {
   }
 }
 
+public struct HostDeviceSecretsGetCall: HostServiceCall, Codable, Hashable {
+  public var key: String
+
+  public init(key: String) {
+    self.key = key
+  }
+
+  public static let name = "device-secrets.get"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var value: String?
+
+    public init(value: String?) {
+      self.value = value
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case value
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.value, forKey: .value)
+    }
+  }
+}
+
+public struct HostDeviceSecretsSetCall: HostServiceCall, Codable, Hashable {
+  public var key: String
+  public var value: String
+
+  public init(key: String, value: String) {
+    self.key = key
+    self.value = value
+  }
+
+  public static let name = "device-secrets.set"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostDeviceSecretsRemoveCall: HostServiceCall, Codable, Hashable {
+  public var key: String
+
+  public init(key: String) {
+    self.key = key
+  }
+
+  public static let name = "device-secrets.remove"
+
+  public typealias Result = EmptyResult
+}
+
 public struct HostAuthorizationBrowserOpenCall: HostServiceCall, Codable, Hashable {
   public var url: String
   public var callbackUri: String
@@ -176,6 +229,96 @@ public struct HostAuthorizationBrowserOpenCall: HostServiceCall, Codable, Hashab
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.outcome, forKey: .outcome)
       try container.encode(self.url, forKey: .url)
+    }
+  }
+}
+
+public struct HostPasskeysSupportedCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "passkeys.supported"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var supported: Bool
+
+    public init(supported: Bool) {
+      self.supported = supported
+    }
+  }
+}
+
+public struct HostPasskeysGetCall: HostServiceCall, Codable, Hashable {
+  public var request: String
+
+  public init(request: String) {
+    self.request = request
+  }
+
+  public static let name = "passkeys.get"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var response: String?
+    public var error: String?
+
+    public init(response: String?, error: String?) {
+      self.response = response
+      self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case response
+      case error
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.response, forKey: .response)
+      try container.encode(self.error, forKey: .error)
+    }
+  }
+}
+
+public struct HostPasskeysCreateCall: HostServiceCall, Codable, Hashable {
+  public var request: String
+
+  public init(request: String) {
+    self.request = request
+  }
+
+  public static let name = "passkeys.create"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var response: String?
+    public var error: String?
+
+    public init(response: String?, error: String?) {
+      self.response = response
+      self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case response
+      case error
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.response, forKey: .response)
+      try container.encode(self.error, forKey: .error)
+    }
+  }
+}
+
+public struct HostBackgroundStayHoldCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "background-stay.hold"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var end: HostBackgroundStayEnd
+
+    public init(end: HostBackgroundStayEnd) {
+      self.end = end
     }
   }
 }
@@ -220,6 +363,12 @@ public enum HostAuthorizationBrowserOutcome: String, Codable, Hashable, Sendable
   case locked
 }
 
+public enum HostBackgroundStayEnd: String, Codable, Hashable, Sendable, CaseIterable {
+  case refused
+  case expired
+  case released
+}
+
 public enum HostAppPhase: String, Codable, Hashable, Sendable, CaseIterable {
   case active
   case inactive
@@ -234,5 +383,5 @@ public enum HostNetworkPathKind: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HostContract {
-  public static let fingerprint = "a191de18e58ca35c"
+  public static let fingerprint = "6129f8df9c3501e5"
 }

@@ -26,19 +26,47 @@ public enum CoreScript: Sendable, Equatable {
   }
 }
 
+/// `CoreConfig` in packages/mobile-core/src/core.ts explains each value.
 public struct CoreConfiguration: Sendable {
+  public struct Hub: Encodable, Equatable, Sendable {
+    public var baseUrl: String
+    public var relyingParty: String
+
+    public init(baseURL: String, relyingParty: String) {
+      baseUrl = baseURL
+      self.relyingParty = relyingParty
+    }
+  }
+
+  /// Which of the app's builds this is.
+  public enum Variant: String, Encodable, Sendable {
+    case development, preview, production
+  }
+
   public var script: CoreScript
-  /// The Hub this build signs in to; nil for a build that only pairs directly.
+  /// The hosted web app, whose pairing links this build opens.
   public var hostedAppURL: URL?
+  /// The Hub this build signs in to; nil for a build that only pairs directly.
+  public var hub: Hub?
+  public var variant: Variant
+  public var appVersion: String
+  public var deviceLabel: String
   #if DEBUG
     /// Runs a core that reports no contract fingerprints: a test's script. A built
     /// core always has them, so the app never sets this.
     var allowsMissingFingerprints = false
   #endif
 
-  public init(script: CoreScript, hostedAppURL: URL? = nil) {
+  public init(
+    script: CoreScript, hostedAppURL: URL? = nil, hub: Hub? = nil, variant: Variant,
+    appVersion: String, deviceLabel: String
+  ) {
     self.script = script
     self.hostedAppURL = hostedAppURL
+    self.hub = hub
+    self.variant = variant
+    self.appVersion = appVersion
+    self.deviceLabel = deviceLabel
   }
 }
 
@@ -76,6 +104,7 @@ public struct CoreConfiguration: Sendable {
 
   /// One started core; a restart replaces it, and with it everything it still sends.
   @MainActor private final class Instance {
+    let id = UUID()
     let host = CoreHost()
     let messages = InboundMessages()
   }
@@ -96,6 +125,7 @@ public struct CoreConfiguration: Sendable {
     for task in signalTasks { task.cancel() }
     instance?.messages.close()
     instance?.host.stop()
+    if let instance { dispatcher.cancelAll(from: instance.id) }
   }
 
   // MARK: Lifecycle
@@ -118,6 +148,7 @@ public struct CoreConfiguration: Sendable {
     // still answer with a snapshot after the new one's.
     instance?.messages.close()
     instance?.host.stop()
+    if let instance { dispatcher.cancelAll(from: instance.id) }
     instance = nil
     let unanswered = commands.values
     commands = [:]
@@ -140,9 +171,10 @@ public struct CoreConfiguration: Sendable {
 
     let messages = instance.messages
     let host = instance.host
+    let id = instance.id
     let start: String
     do {
-      start = try Wire.encode(StartConfiguration(hostedAppUrl: configuration.hostedAppURL))
+      start = try Wire.encode(StartConfiguration(configuration: configuration))
     } catch {
       fail(.couldNotStart("\(error)"))
       return
@@ -162,9 +194,11 @@ public struct CoreConfiguration: Sendable {
       output: EngineOutput(
         message: { messages.post(kind: $0, id: $1, body: $2) },
         serviceCall: { [dispatcher, weak host] request in
-          dispatcher.handle(request) { [weak host] in host?.receive($0) }
+          dispatcher.handle(request, from: id) { [weak host] in host?.receive($0) }
         },
+        serviceCancel: { [dispatcher] in dispatcher.cancel($0, from: id) },
         uncaughtException: { CoreLog.error("Uncaught \($0)\n\($1)") }),
+      inflater: services.inflater,
       onFault: { [weak self, weak instance] fault in
         Task { @MainActor in
           guard let self, let instance, self.instance === instance else { return }
@@ -402,15 +436,20 @@ private struct SignalMessage<Payload: Encodable>: Encodable {
 
 /// `CoreConfig` in packages/mobile-core/src/core.ts.
 private struct StartConfiguration: Encodable {
-  let hostedAppUrl: URL?
+  let configuration: CoreConfiguration
 
+  /// What is missing is null, not absent.
   func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(hostedAppUrl, forKey: .hostedAppUrl)
+    try container.encode(configuration.hostedAppURL, forKey: .hostedAppUrl)
+    try container.encode(configuration.hub, forKey: .hub)
+    try container.encode(configuration.variant, forKey: .variant)
+    try container.encode(configuration.appVersion, forKey: .appVersion)
+    try container.encode(configuration.deviceLabel, forKey: .deviceLabel)
   }
 
   private enum CodingKeys: String, CodingKey {
-    case hostedAppUrl
+    case hostedAppUrl, hub, variant, appVersion, deviceLabel
   }
 }
 

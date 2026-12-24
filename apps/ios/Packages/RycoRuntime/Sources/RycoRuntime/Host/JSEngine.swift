@@ -7,6 +7,7 @@ struct EngineOutput: Sendable {
   /// A bridge message (`CoreMessages` in `packages/mobile-core/src/bridge/protocol.ts`).
   let message: @Sendable (_ kind: String, _ id: Int, _ body: String) -> Void
   let serviceCall: @Sendable (HostServiceRequest) -> Void
+  let serviceCancel: @Sendable (_ id: Int) -> Void
   /// An exception nothing in JavaScript caught, or (in a debug build) a rejected promise.
   let uncaughtException: @Sendable (_ message: String, _ stack: String) -> Void
 }
@@ -18,6 +19,7 @@ final class JSEngine {
   private let context: JSContext
   private let network: HostNetwork
   private let output: EngineOutput
+  private let inflater: any RelayPayloadInflater
   private var core: JSValue?
   private var callbacks: JSValue?
   private var timers: [Int: Timer] = [:]
@@ -26,10 +28,13 @@ final class JSEngine {
 
   init(
     output: EngineOutput,
+    inflater: any RelayPayloadInflater,
     onNetworkEvent: @escaping @Sendable (NetworkEvent) -> Void,
-    onTimer: @escaping @Sendable (Int) -> Void
+    onTimer: @escaping @Sendable (Int) -> Void,
+    onInflated: @escaping @Sendable (Int, Result<Data, any Error>) -> Void
   ) {
     self.output = output
+    self.inflater = inflater
     context = JSContext(virtualMachine: JSVirtualMachine())
     context.name = "Ryco core"
     #if DEBUG
@@ -45,7 +50,7 @@ final class JSEngine {
     #if DEBUG
       reportUnhandledRejections()
     #endif
-    install(onTimer: onTimer)
+    install(onTimer: onTimer, onInflated: onInflated)
   }
 
   #if DEBUG
@@ -110,6 +115,15 @@ final class JSEngine {
     callbacks?.invokeMethod("timerFired", withArguments: [id])
   }
 
+  func inflated(_ id: Int, _ result: Result<Data, any Error>) {
+    switch result {
+    case .success(let output):
+      callbacks?.invokeMethod("inflated", withArguments: [id, context.arrayBuffer(output)])
+    case .failure(let error):
+      callbacks?.invokeMethod("inflateFailed", withArguments: [id, error.localizedDescription])
+    }
+  }
+
   func handle(_ event: NetworkEvent) {
     network.settle(event)
     let call: (name: String, arguments: [Any])? =
@@ -130,7 +144,10 @@ final class JSEngine {
 
   // MARK: What JavaScript can call
 
-  private func install(onTimer: @escaping @Sendable (Int) -> Void) {
+  private func install(
+    onTimer: @escaping @Sendable (Int) -> Void,
+    onInflated: @escaping @Sendable (Int, Result<Data, any Error>) -> Void
+  ) {
     let host = JSValue(newObjectIn: context)!
     func define(_ name: String, _ function: Any) {
       host.setObject(function, forKeyedSubscript: name as NSString)
@@ -139,6 +156,7 @@ final class JSEngine {
     installTimers(define, onTimer: onTimer)
     installText(define)
     installNetwork(define)
+    installInflate(define, onInflated: onInflated)
     context.setObject(host, forKeyedSubscript: "__rycoHost" as NSString)
   }
 
@@ -164,6 +182,7 @@ final class JSEngine {
       { id, name, payload in
         output.serviceCall(.init(id: id, name: name, payload: Data(payload.utf8)))
       } as @convention(block) (Int, String, String) -> Void)
+    define("cancelService", { output.serviceCancel($0) } as @convention(block) (Int) -> Void)
     define(
       "fillRandom",
       { target in
@@ -223,6 +242,25 @@ final class JSEngine {
         // would give the percent-encoded one.
         orNull(URLComponents(string: "http://\(host)/")?.encodedHost)
       } as @convention(block) (String) -> Any)
+  }
+
+  private func installInflate(
+    _ define: Define, onInflated: @escaping @Sendable (Int, Result<Data, any Error>) -> Void
+  ) {
+    let inflater = inflater
+    define(
+      "inflateStart",
+      { id, body, maxOutputBytes in
+        let body = body.typedArrayData
+        Task {
+          do {
+            let output = try await inflater.inflateRaw(body, maxOutputBytes: maxOutputBytes)
+            onInflated(id, .success(output))
+          } catch {
+            onInflated(id, .failure(error))
+          }
+        }
+      } as @convention(block) (Int, JSValue, Int) -> Void)
   }
 
   private func installNetwork(_ define: Define) {

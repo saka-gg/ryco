@@ -9,7 +9,8 @@ import Testing
 /// Runs a script against the host functions; `report(value)` ends the test.
 /// `beforeStop` runs while the engine still lives.
 private func run(
-  _ script: String, reportStack: Bool = false, beforeStop: () async -> Void = {}
+  _ script: String, reportStack: Bool = false,
+  inflater: any RelayPayloadInflater = UnavailableInflater(), beforeStop: () async -> Void = {}
 ) async throws -> String {
   let host = CoreHost()
   defer { host.stop() }
@@ -27,9 +28,11 @@ private func run(
     output: EngineOutput(
       message: { _, _, body in continuation.yield(body) },
       serviceCall: { _ in },
+      serviceCancel: { _ in },
       uncaughtException: { message, stack in
         continuation.yield(reportStack ? stack : "uncaught \(message)")
       }),
+    inflater: inflater,
     onFault: { _ in })
   let timeout = Task {
     try await Task.sleep(for: .seconds(10))
@@ -98,6 +101,31 @@ struct JSEngineTests {
       host.clearTimer(4);
       """)
     #expect(result == "[1,2,3]")
+  }
+
+  @Test func payloadsAreInflatedOffTheThread() async throws {
+    let result = try await run(
+      """
+      const seen = [];
+      const note = (entry) => { seen.push(entry); if (seen.length === 2) report(seen.sort()); };
+      callbacks.inflated = (id, output) => note([id, hex(output)]);
+      callbacks.inflateFailed = (id, message) => note([id, message]);
+      host.inflateStart(1, new Uint8Array([9, 1, 2, 9]).subarray(1, 3), 4);
+      host.inflateStart(2, new Uint8Array([1, 2, 3]), 2);
+      """, inflater: DoublingInflater())
+    #expect(result == #"[[1,"01020102"],[2,"Too much."]]"#)
+  }
+
+  /// Answers the body twice over.
+  private struct DoublingInflater: RelayPayloadInflater {
+    struct Failure: LocalizedError {
+      let errorDescription: String? = "Too much."
+    }
+
+    func inflateRaw(_ body: Data, maxOutputBytes: Int) async throws -> Data {
+      guard body.count * 2 <= maxOutputBytes else { throw Failure() }
+      return body + body
+    }
   }
 
   @Test func anUncaughtExceptionIsReported() async throws {

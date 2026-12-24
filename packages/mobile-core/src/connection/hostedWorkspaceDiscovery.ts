@@ -1,5 +1,10 @@
 import type { EnvironmentId } from "@ryco/contracts";
 
+import {
+  mobileHostedConnectionScopes,
+  type MobileHostedScopeLeaseStore,
+} from "./hostedConnectionScopes.ts";
+
 export interface HostedWorkspaceDiscoveryCandidate {
   readonly environmentId: EnvironmentId;
   /** Authorized, trusted, online and not owned by the direct connection plane. */
@@ -113,3 +118,13 @@ export function createHostedWorkspaceDiscovery(
     reset,
   };
 }
+
+/** A Tasks surface's pre-emptible task reads are not thread work: discovery runs beside them. */
+export function hasMountedHostedWork(scopes: Pick<MobileHostedScopeLeaseStore, "list">): boolean {
+  return scopes
+    .list()
+    .some(({ scope }) => scope.type !== "workspace-discovery" && scope.type !== "local-tasks");
+}
+
+export const retainWorkspaceDiscovery = (environmentId: EnvironmentId) =>
+  mobileHostedConnectionScopes.retain(environmentId, { type: "workspace-discovery" });

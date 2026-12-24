@@ -13,6 +13,7 @@ import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 
 import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
+import { retainThreadDetailScopes } from "../../connection/threadDetailScopes.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { homeEnvironmentsSource } from "../chats/homeEnvironments.ts";
 import { inboxThreadStatus } from "../chats/model/inboxModel.ts";
@@ -83,6 +84,7 @@ function timelineSource(core: PhoneCore, params: TimelineParams) {
       const release = supervisor.retainThreadDetailSubscription(ref.environmentId, ref.threadId, {
         view: true,
       });
+      const releaseMachine = retainThreadDetailScopes(ref.environmentId, ref.threadId);
       const blur = supervisor.focusThreadDetailView(ref.environmentId, ref.threadId);
       const stop = subscribeAll(
         [environments.subscribe, (listener) => useStore.subscribe(listener)],
@@ -91,6 +93,7 @@ function timelineSource(core: PhoneCore, params: TimelineParams) {
       return () => {
         stop();
         blur();
+        releaseMachine();
         release();
       };
     },

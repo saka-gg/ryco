@@ -29,9 +29,48 @@ public protocol DeviceKeySigner: Sendable {
   func signature(for message: Data) async throws -> Data
 }
 
+/// `E2eeSecureStore`: the relay encryption's keys and trust records, which never
+/// leave this device. It throws for whatever it could not do.
+public protocol DeviceSecretStorage: Sendable {
+  func secret(forKey key: String) async throws -> String?
+  func setSecret(_ secret: String, forKey key: String) async throws
+  func removeSecret(forKey key: String) async throws
+}
+
 /// `NativeAuthorizationService.openSystemBrowser`.
 public protocol AuthorizationBrowser: Sendable {
+  /// Cancelling the task closes the sheet.
   func open(_ url: URL, callback: URL) async throws -> HostAuthorizationBrowserOpenCall.Result
+}
+
+/// The system's passkey sheet. Requests and responses are the WebAuthn JSON of
+/// `platform/passkeyTranscript.ts`. Cancelling the task closes the sheet.
+public protocol PasskeyAuthenticator: Sendable {
+  var isSupported: Bool { get }
+  /// Throws a `PasskeyFailure` for what the core knows a message for.
+  func authenticate(_ request: String) async throws -> String
+  func register(_ request: String) async throws -> String
+}
+
+public struct PasskeyFailure: Error, Equatable {
+  /// One of the codes `mapNativePasskeyError` knows.
+  public var code: String
+
+  public init(code: String) {
+    self.code = code
+  }
+}
+
+/// Background time for the Hub's connections.
+public protocol BackgroundTime: Sendable {
+  /// Returns once the time is over. Cancelling the task gives it back.
+  func hold() async -> HostBackgroundStayEnd
+}
+
+/// Inflates relay payloads off the JavaScript thread, with the rules of
+/// docs/relay-e2ee-protocol.md §4.6.
+public protocol RelayPayloadInflater: Sendable {
+  func inflateRaw(_ body: Data, maxOutputBytes: Int) async throws -> Data
 }
 
 /// The app half of `AppLifecycleService`.
@@ -50,7 +89,11 @@ public struct PlatformServices: Sendable {
   public var storage: any KeyValueStorage
   public var secrets: any SecretStorage
   public var deviceKey: any DeviceKeySigner
+  public var deviceSecrets: any DeviceSecretStorage
   public var authorizationBrowser: any AuthorizationBrowser
+  public var passkeys: any PasskeyAuthenticator
+  public var backgroundTime: any BackgroundTime
+  public var inflater: any RelayPayloadInflater
   public var appPhase: any AppPhaseSource
   public var networkPath: any NetworkPathSource
 
@@ -58,14 +101,22 @@ public struct PlatformServices: Sendable {
     storage: any KeyValueStorage,
     secrets: any SecretStorage,
     deviceKey: any DeviceKeySigner,
+    deviceSecrets: any DeviceSecretStorage,
     authorizationBrowser: any AuthorizationBrowser,
+    passkeys: any PasskeyAuthenticator,
+    backgroundTime: any BackgroundTime,
+    inflater: any RelayPayloadInflater,
     appPhase: any AppPhaseSource,
     networkPath: any NetworkPathSource
   ) {
     self.storage = storage
     self.secrets = secrets
     self.deviceKey = deviceKey
+    self.deviceSecrets = deviceSecrets
     self.authorizationBrowser = authorizationBrowser
+    self.passkeys = passkeys
+    self.backgroundTime = backgroundTime
+    self.inflater = inflater
     self.appPhase = appPhase
     self.networkPath = networkPath
   }

@@ -2,20 +2,15 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { MAX_MOBILE_HOSTED_CONNECTIONS } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
-import { createHostedWorkspaceDiscovery } from "@ryco/mobile-core/connection/hostedWorkspaceDiscovery";
+import {
+  createHostedWorkspaceDiscovery,
+  hasMountedHostedWork,
+  retainWorkspaceDiscovery,
+} from "@ryco/mobile-core/connection/hostedWorkspaceDiscovery";
 import { mobileAppLifecycle } from "../../platform/appLifecycle";
 import { useHostedDemandCandidates } from "./useHostedDemandCandidates";
 
-// A Tasks surface's pre-emptible task reads are not thread work: discovery keeps running beside them.
-const hasMountedWork = () =>
-  mobileHostedConnectionScopes
-    .list()
-    .some(
-      (entry) => entry.scope.type !== "workspace-discovery" && entry.scope.type !== "local-tasks",
-    );
-const retainDiscovery = (
-  environmentId: Parameters<typeof mobileHostedConnectionScopes.retain>[0],
-) => mobileHostedConnectionScopes.retain(environmentId, { type: "workspace-discovery" });
+const hasMountedWork = () => hasMountedHostedWork(mobileHostedConnectionScopes);
 
 /**
  * Home needs all machines' metadata, not a manually selected machine: it asks
@@ -23,7 +18,7 @@ const retainDiscovery = (
  */
 export function useHostedWorkspaceDiscovery(focused: boolean): void {
   const [discovery] = useState(() =>
-    createHostedWorkspaceDiscovery(retainDiscovery, MAX_MOBILE_HOSTED_CONNECTIONS),
+    createHostedWorkspaceDiscovery(retainWorkspaceDiscovery, MAX_MOBILE_HOSTED_CONNECTIONS),
   );
   const foreground = useSyncExternalStore(
     mobileAppLifecycle.subscribe,

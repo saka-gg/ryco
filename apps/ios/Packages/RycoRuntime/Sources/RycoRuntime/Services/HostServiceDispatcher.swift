@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 struct HostServiceRequest: Sendable {
   let id: Int
@@ -6,22 +7,39 @@ struct HostServiceRequest: Sendable {
   let payload: Data
 }
 
-/// Answers the core's service calls. Calls to one service run one after the
-/// other, so two writes to a key land in the order the core made them; a slow
-/// service (a sign-in sheet) does not hold up the others.
+/// Answers the core's service calls. Calls to a store or the device key run one
+/// after the other, so two writes to a key land in the order the core made them.
+/// A call that waits for a person or for the system runs at once and on its own,
+/// and the core may cancel it.
 ///
 /// It outlives a core: what a stopped core had asked to store is still stored,
-/// and before the next core reads it.
+/// and before the next core reads it. What a stopped core waited for ends.
 final class HostServiceDispatcher: Sendable {
   typealias Reply = @Sendable (String) -> Void
 
   private typealias Job = (request: HostServiceRequest, reply: Reply)
 
+  /// Every core counts its requests from 1.
+  private struct CallID: Hashable {
+    let core: UUID
+    let request: Int
+  }
+
+  private static let waitingServices: Set = ["authorization-browser", "passkeys", "background-stay"]
+
+  private let services: PlatformServices
   private let queues: [String: AsyncStream<Job>.Continuation]
+  private let waiting = Mutex(Waiting())
+
+  private struct Waiting {
+    var calls: [CallID: Task<Void, Never>] = [:]
+    /// A stopped core may still be running, and calling, until its thread gets to the stop.
+    var endedCores: Set<UUID> = []
+  }
 
   init(services: PlatformServices) {
     var queues: [String: AsyncStream<Job>.Continuation] = [:]
-    for service in ["storage", "secrets", "device-key", "authorization-browser"] {
+    for service in ["storage", "secrets", "device-key", "device-secrets"] {
       let (jobs, continuation) = AsyncStream<Job>.makeStream()
       queues[service] = continuation
       Task {
@@ -31,6 +49,7 @@ final class HostServiceDispatcher: Sendable {
       }
     }
     self.queues = queues
+    self.services = services
   }
 
   deinit {
@@ -38,13 +57,41 @@ final class HostServiceDispatcher: Sendable {
     for queue in queues.values { queue.finish() }
   }
 
-  func handle(_ request: HostServiceRequest, reply: @escaping Reply) {
+  func handle(_ request: HostServiceRequest, from core: UUID, reply: @escaping Reply) {
     let service = String(request.name.prefix { $0 != "." })
+    if Self.waitingServices.contains(service) {
+      let id = CallID(core: core, request: request.id)
+      waiting.withLock { waiting in
+        // Nobody is left to hear an answer, or to cancel.
+        guard !waiting.endedCores.contains(core) else { return }
+        // Its end waits for this lock, so it cannot come before the entry.
+        waiting.calls[id] = Task { [weak self, services] in
+          let answer = await Self.answer(request, services: services)
+          self?.waiting.withLock { $0.calls[id] = nil }
+          reply(answer)
+        }
+      }
+      return
+    }
     guard let queue = queues[service] else {
       reply(Self.failure(request, "The app has no service named \(service)."))
       return
     }
     queue.yield((request, reply))
+  }
+
+  /// Ends a call early where it waits; it is still answered.
+  func cancel(_ request: Int, from core: UUID) {
+    waiting.withLock { $0.calls[CallID(core: core, request: request)] }?.cancel()
+  }
+
+  /// Closes the sheets and gives back the background time of a core that is gone.
+  func cancelAll(from core: UUID) {
+    let calls = waiting.withLock { waiting in
+      waiting.endedCores.insert(core)
+      return waiting.calls.filter { $0.key.core == core }.values
+    }
+    for call in calls { call.cancel() }
   }
 
   private struct ResultMessage<Result: Encodable>: Encodable {
@@ -118,12 +165,51 @@ final class HostServiceDispatcher: Sendable {
           return .init(
             signature: try await services.deviceKey.signature(for: message).base64EncodedString())
         }
+      case HostDeviceSecretsGetCall.name:
+        return try await call(HostDeviceSecretsGetCall.self) {
+          .init(value: try await services.deviceSecrets.secret(forKey: $0.key))
+        }
+      case HostDeviceSecretsSetCall.name:
+        return try await call(HostDeviceSecretsSetCall.self) {
+          try await services.deviceSecrets.setSecret($0.value, forKey: $0.key)
+          return .init()
+        }
+      case HostDeviceSecretsRemoveCall.name:
+        return try await call(HostDeviceSecretsRemoveCall.self) {
+          try await services.deviceSecrets.removeSecret(forKey: $0.key)
+          return .init()
+        }
       case HostAuthorizationBrowserOpenCall.name:
         return try await call(HostAuthorizationBrowserOpenCall.self) {
           guard let url = URL(string: $0.url), let callback = URL(string: $0.callbackUri) else {
             throw HostServiceError.unreadable
           }
           return try await services.authorizationBrowser.open(url, callback: callback)
+        }
+      case HostPasskeysSupportedCall.name:
+        return try await call(HostPasskeysSupportedCall.self) { _ in
+          .init(supported: services.passkeys.isSupported)
+        }
+      case HostPasskeysGetCall.name:
+        return try await call(HostPasskeysGetCall.self) {
+          do {
+            return .init(
+              response: try await services.passkeys.authenticate($0.request), error: nil)
+          } catch let failure as PasskeyFailure {
+            return .init(response: nil, error: failure.code)
+          }
+        }
+      case HostPasskeysCreateCall.name:
+        return try await call(HostPasskeysCreateCall.self) {
+          do {
+            return .init(response: try await services.passkeys.register($0.request), error: nil)
+          } catch let failure as PasskeyFailure {
+            return .init(response: nil, error: failure.code)
+          }
+        }
+      case HostBackgroundStayHoldCall.name:
+        return try await call(HostBackgroundStayHoldCall.self) { _ in
+          .init(end: await services.backgroundTime.hold())
         }
       default:
         return failure(request, "The app has no service call named \(request.name).")

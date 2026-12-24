@@ -12,7 +12,7 @@ import type {
 
 import { requestSavedThreadBody } from "../persistence/savedThreadBodies";
 import { createMobileConnectionRegistry } from "../runtime/bootstrap";
-import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
+import { retainThreadDetailScopes } from "@ryco/mobile-core/connection/threadDetailScopes";
 
 // Thin wrapper over the supervisor's thread-detail retention (spec Thread-row
 // requirement: the Thread screen retains the detail subscription while mounted,
@@ -31,19 +31,9 @@ export function retainThreadDetailSubscription(
     threadId,
     options,
   );
-  const releaseConnectionDetail = mobileHostedConnectionScopes.retain(environmentId, {
-    type: "thread-detail",
-    threadId,
-  });
-  // The mounted detail reads serverConfig for the active provider/model/status
-  // surfaces. This is a separate scope because another future surface may
-  // retain provider status without retaining a thread stream.
-  const releaseProvider = mobileHostedConnectionScopes.retain(environmentId, {
-    type: "provider-status",
-  });
+  const releaseMachine = retainThreadDetailScopes(environmentId, threadId);
   return () => {
-    releaseProvider();
-    releaseConnectionDetail();
+    releaseMachine();
     releaseDetail();
   };
 }

@@ -12,14 +12,6 @@
 export const SPLASH_ACCESS_DECISION_WAIT_MS = 800;
 
 /**
- * How long the gate waits for the hosted plane's launch check before deciding
- * without it. A stalled Hub request otherwise holds the launch surface for its
- * whole request deadline; the shared runtime keeps checking in the background
- * and the gate unlocks the moment the session is revalidated.
- */
-export const HOSTED_LAUNCH_DECISION_DEADLINE_MS = 8_000;
-
-/**
  * How long an unlocked workspace waits behind the launch surface for the saved
  * workspace to be read from storage, so it opens with its threads instead of
  * an empty list. The read normally takes a fraction of this.

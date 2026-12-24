@@ -173,6 +173,7 @@ function listSource(core: PhoneCore, params: Params) {
               nowMs = Date.now();
               listener();
             }),
+          core.hub.retainWorkspace,
         ],
         onChange,
       ),
