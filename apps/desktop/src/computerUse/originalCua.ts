@@ -186,3 +186,46 @@ export class OriginalCua {
     }
   }
 }
+
+// A live tap needs the driver's exact window identity. Never infer one from
+// tool arguments, a browser page, or text in an MCP response.
+export function originalPreview(name: string, result: Message) {
+  if (
+    result.isError ||
+    !["get_window_state", "get_browser_state", "page", "get_desktop_state"].includes(name)
+  )
+    return null;
+  const state = result.structuredContent;
+  let window: { pid: number; windowId: number } | undefined;
+  if (name === "get_window_state" && state && typeof state === "object" && !Array.isArray(state)) {
+    const { pid, window_id, screenshot_frame_valid } = object(state);
+    if (screenshot_frame_valid !== false && validId(pid) && validId(window_id))
+      window = { pid, windowId: window_id };
+  }
+  const frame = Array.isArray(result.content) ? result.content.find(isPreviewImage) : undefined;
+  if (!window && !frame && name !== "get_window_state" && name !== "get_browser_state") return null;
+  const browser = name === "get_browser_state" || name === "page";
+  return {
+    window,
+    frame,
+    targetId: window ? `cua:${window.pid}:${window.windowId}` : `snapshot:${name}`,
+    label: browser ? "Browser" : "Computer",
+  };
+}
+function validId(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 0xffffffff;
+}
+
+function isPreviewImage(
+  value: unknown,
+): value is { type: "image"; mimeType: "image/jpeg" | "image/png"; data: string } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { type, mimeType, data } = object(value);
+  return (
+    type === "image" &&
+    (mimeType === "image/png" || mimeType === "image/jpeg") &&
+    typeof data === "string" &&
+    data.length > 0 &&
+    data.length <= 6 * 1024 * 1024
+  );
+}

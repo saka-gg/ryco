@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { expect, it } from "vitest";
-import { OriginalCua } from "./originalCua.ts";
+import { OriginalCua, originalPreview } from "./originalCua.ts";
 
 // Exercise the stdio boundary with a real child and no desktop permissions.
 function fixture(version = "0.85.0") {
@@ -57,4 +57,32 @@ it("refuses a different binary version", async () => {
   const { driver, exit } = fixture("0.84.0");
   await expect(driver.catalog).rejects.toThrow("identity");
   await exit;
+});
+
+it("only follows exact native windows reported by successful window state calls", () => {
+  const result = {
+    structuredContent: { pid: 123, window_id: 456 },
+    content: [{ type: "image", mimeType: "image/png", data: "YQ==" }],
+  };
+  expect(originalPreview("get_window_state", result)).toMatchObject({
+    window: { pid: 123, windowId: 456 },
+    targetId: "cua:123:456",
+    frame: { mimeType: "image/png", data: "YQ==" },
+  });
+  expect(originalPreview("get_browser_state", result)).toMatchObject({
+    window: undefined,
+    label: "Browser",
+  });
+  expect(originalPreview("click", result)).toBeNull();
+  expect(originalPreview("get_window_state", { ...result, isError: true })).toBeNull();
+  for (const window_id of [0, -1, 1.2, 2 ** 32, "456", null]) {
+    expect(
+      originalPreview("get_window_state", { structuredContent: { pid: 123, window_id } })?.window,
+    ).toBeUndefined();
+  }
+  expect(
+    originalPreview("page", {
+      content: [{ type: "image", mimeType: "image/svg+xml", data: "YQ==" }],
+    }),
+  ).toBeNull();
 });

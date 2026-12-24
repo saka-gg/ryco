@@ -18,6 +18,15 @@ describe("workspace mini-player layout", () => {
     expect(frame.height - 28).toBeCloseTo(frame.width / aspect, 0);
   });
 
+  it("can shrink a wide view-only preview while fitting both rows of controls", () => {
+    const input = { aspect: 16 / 9, container, chrome: 0 };
+    const start = resolveMiniPlayerFrame({ ...input, width: null, position: null });
+    const frame = resizeMiniPlayer({ ...input, start, direction: "west", delta: { x: 240, y: 0 } });
+    expect(frame.width).toBe(160);
+    expect(frame.height).toBe(90);
+    expect(frame.x + frame.width).toBe(start.x + start.width);
+  });
+
   it("keeps clear of the composer below it", () => {
     const frame = resolveMiniPlayerFrame({
       width: 300,

@@ -87,7 +87,8 @@ const frameHeight = (width: number, aspect: number, chrome: MiniPlayerChrome) =>
   width / aspect + chrome;
 
 const minimumWidth = (aspect: number, chrome: MiniPlayerChrome) =>
-  Math.max(MIN_SIZE.width, Math.max(0, MIN_SIZE.height - chrome) * aspect);
+  // An edge-to-edge preview needs only enough height for two rows of overlay buttons.
+  Math.max(MIN_SIZE.width, (chrome === 0 ? 88 : Math.max(0, MIN_SIZE.height - chrome)) * aspect);
 
 function fitWidth(
   desired: number,

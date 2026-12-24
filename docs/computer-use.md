@@ -1,6 +1,6 @@
 # Desktop Computer Use beta
 
-Ryco's macOS Computer Use beta ports Synara 0.9.1's Cua runtime, native input mechanics, isolated browser tools, and view-only chat preview. The default guarded input driver is pinned to Cua 0.40.1 with Ryco’s native revision 42, which adds per-key focus checks for window-targeted background scrolling. Its base is Synara 1.0.4's revision 40 patch (Synara PR #1915), ported by Ryco onto 0.40.1 (see `apps/desktop/patches/cua-driver/README.md`). Attribution and MIT licenses are in `docs/licenses/`.
+Ryco's macOS Computer Use beta ports Synara 0.9.1's Cua runtime, native input mechanics, isolated browser tools, and view-only chat preview. The guarded input driver is pinned to Cua 0.40.1 with Ryco’s native revision 42, which adds per-key focus checks for window-targeted background scrolling. Its base is Synara 1.0.4's revision 40 patch (Synara PR #1915), ported by Ryco onto 0.40.1 (see `apps/desktop/patches/cua-driver/README.md`). Attribution and MIT licenses are in `docs/licenses/`.
 
 [Window capture](window-capture.md) into the composer runs the same native helper with its own pending store. It shares the macOS grants but does not need this beta turned on.
 
@@ -18,7 +18,7 @@ The permissions belong to **Ryco Computer Use**, a small helper app inside Ryco 
 
 After that, any chat from this Mac can use the computer; you don't need a command. `/computer-use` followed by a task still works, also when **Use in every chat** is off. A chat that cannot use the computer (unsupported provider, external OpenCode, Agent Control off, setup not finished) is sent without it; a `/computer-use` task reports what blocks it instead. Turning Computer Use off leaves Agent Control on for its other uses.
 
-Use **Stop** in the preview to end Computer authority for the task. Hiding the preview only stops its capture subscription. With Input Monitoring, physical **Escape** interrupts the current input and requires a fresh observation before another action.
+Drag the view-only preview anywhere in the chat above the composer. Resize it from any edge or corner. Hover or focus to expand, shrink or hide it. Use **Show Computer** to bring it back. Use **Stop** in the preview to end Computer authority for the task. Hiding the preview only stops its capture subscription. With Input Monitoring, physical **Escape** interrupts the current input and requires a fresh observation before another action.
 
 The bundle macOS grants these permissions to is decided in one place (`apps/desktop/src/computerUse/permissionTarget.ts`): Ryco Computer Use when the build carries it, otherwise Ryco itself.
 
@@ -32,13 +32,13 @@ A queued task carries a frozen generation. Stop, changing **Use in every chat**,
 
 ## Original Cua Driver on a personal Mac
 
-In **Settings → Computer Use**, enable **Original Cua Driver 0.85.0**. Send an explicit `/computer-use` request from this Mac in Full Access and confirm the native sheet for that task. No separate installation, MCP configuration or device management is required. Automatic chat turns and approval-required turns continue using guarded mode. **Background only** disables the original mode. Changing modes stops running work.
+Ryco automatically uses the bundled Cua Driver 0.85.0 for Full Access tasks on this Mac, including **Use Computer Use in every chat** if enabled. Confirm the native sheet before the first tool call in each task. No separate installation, version switch, MCP configuration or device management is required. Approval-required turns and **Background only** use the guarded driver for input. Changing **Background only** stops running work.
 
 The original mode uses the bundled binary’s `mcp --direct --legacy-mcp` registry under its standard authorization policy. Ryco discovers the platform’s tools and passes their schemas and arguments through its private MCP connection. Start with `list_windows` and `get_window_state`, then use `click`, `scroll`, `drag`, `type_text` or the other advertised tools. Cua can refuse operations under its own policy. Platform support and the tool inventory vary.
 
 Only one original task can use the desktop at a time. A private driver process owns its references and browser state. Stop, turn retirement and desktop lifecycle changes terminate the task. Escape applies when Input Monitoring is available. Termination cannot retract dispatched input or guarantee release of held keys and buttons. Verify the last action before retrying.
 
-**Access scope.** Full Cua tools include clipboard, recording, browser and app control. Ryco’s per-app and clipboard prompts, protected-target filtering, input interruption protocol, activity history and previews belong to guarded mode. Use guarded mode when you need those protections. The original process starts without the foreground flag. An app may still activate itself.
+**Access scope.** Full Cua tools include clipboard, recording, browser and app control. Ryco’s per-app and clipboard prompts, protected-target filtering, input interruption protocol and activity history belong to guarded mode. Use guarded mode when you need those protections. The original process starts without the foreground flag. An app may still activate itself.
 
 **Personal Mac permissions** opens individual Privacy & Security panes for Automation, Contacts, Calendars, Reminders and Files and Folders. macOS lists apps after they request access. Decide each system prompt yourself. Ryco does not automatically grant system permissions.
 

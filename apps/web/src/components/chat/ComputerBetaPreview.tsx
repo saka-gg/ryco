@@ -1,33 +1,40 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ComputerBetaState, ComputerBetaUpdate } from "@ryco/contracts";
 import {
   MonitorIcon,
-  MoveIcon,
   Maximize2Icon,
   Minimize2Icon,
   XIcon,
   SquareIcon,
-  PanelBottomIcon,
+  GripIcon,
 } from "lucide-react";
+import { WorkspaceMiniPlayerFrame } from "~/deviceWorkspace/WorkspaceMiniPlayerFrame";
+import type { WorkspaceMiniPlayerPosition } from "~/deviceWorkspace/workspaceMiniPlayerStore";
 import { Button } from "../ui/button";
 import { errorMessage } from "~/lib/errorMessage";
 
 interface PreviewPresentation {
   hidden: boolean;
-  large: boolean;
-  docked: boolean;
-  position: { x: number; y: number };
+  width: number | null;
+  position: WorkspaceMiniPlayerPosition | null;
 }
+const largeWidth = 640;
+const reveal =
+  "opacity-0 transition-opacity group-hover/player:opacity-100 group-has-[:focus-visible]/player:opacity-100 [@media(hover:none)]:opacity-100";
+const control =
+  "pointer-events-auto grid size-7 shrink-0 place-items-center rounded-full bg-black/55 text-white shadow-md backdrop-blur-md hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-white";
 const presentations = new Map<string, PreviewPresentation>();
 const presentationId = (threadId: string, turnId: string) => JSON.stringify([threadId, turnId]);
 
 /** View-only local pixels. This component has no input forwarding or model attachment path. */
 export function ComputerBetaPreview({
   threadId,
-  inline = false,
+  containerRef,
+  composerRef,
 }: {
   threadId: string;
-  inline?: boolean;
+  containerRef: RefObject<HTMLElement | null>;
+  composerRef?: RefObject<HTMLElement | null>;
 }) {
   const api = window.desktopBridge?.computerBeta;
   const [state, setState] = useState<ComputerBetaState | null>(null);
@@ -35,19 +42,16 @@ export function ComputerBetaPreview({
     null,
   );
   const [hidden, setHidden] = useState(false);
-  const [large, setLarge] = useState(false);
-  const [docked, setDocked] = useState(false);
-  const [position, setPosition] = useState({ x: 16, y: 64 });
+  const [width, setWidth] = useState<number | null>(null);
+  const [position, setPosition] = useState<WorkspaceMiniPlayerPosition | null>(null);
+  const [aspect, setAspect] = useState(16 / 10);
   const [frame, setFrame] = useState<string | null>(null);
   const [status, setStatus] = useState("Waiting for an exact window or browser tab…");
   const [error, setError] = useState<string | null>(null);
-  const visibilityTarget = useRef<HTMLElement | null>(null);
-  const [inView, setInView] = useState(!inline);
   const retired = useRef(new Set<string>());
   const current = useRef<{ turnId: string; targetId?: string } | null>(null);
   const url = useRef<string | null>(null);
   const preference = useRef<ComputerBetaState | null>(null);
-  const dragging = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   useEffect(() => {
     if (!api) return;
     let mounted = true;
@@ -57,9 +61,8 @@ export function ComputerBetaPreview({
     ) => {
       const saved = presentations.get(presentationId(threadId, turnId));
       setHidden(saved?.hidden ?? preferences?.autoPreview === false);
-      setLarge(saved?.large ?? preferences?.previewSize === "large");
-      setDocked(saved?.docked ?? false);
-      setPosition(saved?.position ?? { x: 16, y: 64 });
+      setWidth(saved ? saved.width : preferences?.previewSize === "large" ? largeWidth : null);
+      setPosition(saved?.position ?? null);
     };
     const clearFrame = () => {
       if (url.current) URL.revokeObjectURL(url.current);
@@ -136,8 +139,13 @@ export function ComputerBetaPreview({
       if (update.type === "target")
         setTask({ turnId: update.turnId, targetId: update.targetId, label: update.label });
       if (update.type === "frame") {
+        setError(null);
         setStatus((previous) =>
-          previous.startsWith("Waiting for an exact") ? "Live preview · view only" : previous,
+          update.targetId.startsWith("snapshot:")
+            ? "Latest snapshot"
+            : previous.startsWith("Waiting for an exact")
+              ? "Live · view only"
+              : previous,
         );
         const next = URL.createObjectURL(
           new Blob([new Uint8Array(update.bytes)], { type: update.mimeType }),
@@ -166,173 +174,143 @@ export function ComputerBetaPreview({
   useEffect(() => {
     if (!presentationKey) return;
     presentations.delete(presentationKey);
-    presentations.set(presentationKey, { hidden, large, docked, position });
+    presentations.set(presentationKey, { hidden, width, position });
     while (presentations.size > 64) presentations.delete(presentations.keys().next().value!);
-  }, [presentationKey, hidden, large, docked, position]);
+  }, [presentationKey, hidden, width, position]);
   const previewActive = task !== null;
   useEffect(() => {
-    if (!inline) return;
-    const element = visibilityTarget.current;
-    if (!element || !previewActive || hidden) {
-      setInView(false);
-      return;
-    }
-    const observer = new IntersectionObserver(([entry]) =>
-      setInView(entry?.isIntersecting ?? false),
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [inline, previewActive, hidden]);
-  useEffect(() => {
     if (!api) return;
+    const container = containerRef.current;
+    let inView = false;
     const update = () =>
       void api
         .setPreview(
           threadId,
-          previewActive && !hidden && (!inline || inView) && document.visibilityState === "visible",
+          previewActive && !hidden && inView && document.visibilityState === "visible",
         )
         .catch(() => undefined);
-    update();
+    const observer = new IntersectionObserver(([entry]) => {
+      inView = entry?.isIntersecting ?? false;
+      update();
+    });
+    if (container && previewActive && !hidden) observer.observe(container);
+    else update();
     document.addEventListener("visibilitychange", update);
     return () => {
+      observer.disconnect();
       document.removeEventListener("visibilitychange", update);
       void api.setPreview(threadId, false).catch(() => undefined);
     };
-  }, [api, threadId, previewActive, hidden, inline, inView]);
+  }, [api, threadId, previewActive, hidden, containerRef]);
   if (!api || !task || state?.supported === false) return null;
   if (hidden)
     return (
       <Button
-        className={inline ? "mx-3 my-3" : "absolute right-4 top-16 z-20"}
+        className="absolute right-3 top-[calc(var(--chat-header-clearance,0px)+0.75rem)] z-30 rounded-full shadow-md"
         variant="outline"
-        size="sm"
+        size="icon-sm"
+        aria-label="Show Computer"
+        title="Show Computer"
         onClick={() => setHidden(false)}
       >
-        <MonitorIcon className="size-3" />
-        Show Computer
+        <MonitorIcon className="size-4" />
       </Button>
     );
+  const large = width !== null && width >= largeWidth;
+  const toggleLabel = large ? "Compact preview" : "Expand preview";
   return (
-    <section
-      ref={visibilityTarget}
-      aria-label="Computer preview"
-      className={`${inline ? "relative mx-3 my-3" : docked ? "relative mx-4 mt-3" : "absolute z-30"} overflow-hidden rounded-xl border bg-background ${inline ? "" : "shadow-xl"}`}
-      style={
-        inline || docked
-          ? {}
-          : {
-              left: position.x,
-              top: position.y,
-              width: large ? "min(720px, calc(100% - 32px))" : "min(384px, calc(100% - 32px))",
-              maxHeight: "calc(100% - 80px)",
-            }
+    <WorkspaceMiniPlayerFrame
+      key={task.turnId}
+      containerRef={containerRef}
+      {...(composerRef ? { composerRef } : {})}
+      overlay
+      label="Computer preview"
+      title={task.label}
+      bodyChrome={0}
+      aspect={aspect}
+      position={position}
+      width={width}
+      onPlace={(next) => {
+        setPosition(next.position);
+        if (next.width !== undefined) setWidth(next.width);
+      }}
+      actions={
+        <>
+          <div
+            className={`pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1.5 bg-linear-to-b from-black/50 to-transparent p-2 pb-5 text-white ${reveal}`}
+          >
+            <span className="min-w-0 flex-1 truncate pl-1 text-xs font-medium drop-shadow-md">
+              {task.label}
+            </span>
+            <button
+              type="button"
+              className={control}
+              aria-label={toggleLabel}
+              title={toggleLabel}
+              onClick={() => setWidth(large ? null : largeWidth)}
+            >
+              {large ? (
+                <Minimize2Icon className="size-3.5" />
+              ) : (
+                <Maximize2Icon className="size-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              className={control}
+              aria-label="Hide preview"
+              title="Hide preview"
+              onClick={() => setHidden(true)}
+            >
+              <XIcon className="size-4" />
+            </button>
+          </div>
+          <div
+            className={`pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 bg-linear-to-t from-black/65 to-transparent px-2 pb-2 pt-5 text-xs text-white ${error ? "" : reveal}`}
+          >
+            <button
+              type="button"
+              className={control + " bg-red-600! hover:bg-red-700!"}
+              aria-label="Stop"
+              title="Stop computer use"
+              onClick={() =>
+                void api
+                  .stopTask(threadId)
+                  .catch((cause: unknown) =>
+                    setError(errorMessage(cause, "Could not stop Computer.")),
+                  )
+              }
+            >
+              <SquareIcon className="size-3 fill-current" />
+            </button>
+            <span
+              role="status"
+              title={error ?? status}
+              className="min-w-0 flex-1 truncate drop-shadow-md"
+            >
+              {error ?? (frame ? status : "")}
+            </span>
+            <GripIcon className="size-3.5 self-end drop-shadow-md" />
+          </div>
+        </>
       }
     >
-      <header className="flex items-center gap-1 border-b px-2 py-1.5">
-        {!inline && (
-          <button
-            aria-label="Move preview"
-            className="cursor-grab touch-none p-1"
-            onPointerDown={(event) => {
-              if (docked) return;
-              event.currentTarget.setPointerCapture(event.pointerId);
-              dragging.current = {
-                x: event.clientX,
-                y: event.clientY,
-                left: position.x,
-                top: position.y,
-              };
-            }}
-            onPointerMove={(event) => {
-              const drag = dragging.current;
-              if (!drag) return;
-              const parent = event.currentTarget.closest("section")?.parentElement;
-              setPosition({
-                x: Math.max(
-                  0,
-                  Math.min(
-                    (parent?.clientWidth ?? window.innerWidth) -
-                      (event.currentTarget.closest("section")?.clientWidth ?? 384),
-                    drag.left + event.clientX - drag.x,
-                  ),
-                ),
-                y: Math.max(
-                  0,
-                  Math.min(
-                    (parent?.clientHeight ?? window.innerHeight) -
-                      (event.currentTarget.closest("section")?.clientHeight ?? 300),
-                    drag.top + event.clientY - drag.y,
-                  ),
-                ),
-              });
-            }}
-            onPointerUp={() => {
-              dragging.current = null;
-            }}
-            onPointerCancel={() => {
-              dragging.current = null;
-            }}
-          >
-            <MoveIcon className="size-3" />
-          </button>
-        )}
-        <span className="min-w-0 flex-1 truncate text-xs font-medium">{task.label}</span>
-        {!inline && (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={docked ? "Float preview" : "Dock preview"}
-            onClick={() => setDocked(!docked)}
-          >
-            <PanelBottomIcon className="size-3" />
-          </Button>
-        )}
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={large ? "Compact preview" : "Expand preview"}
-          onClick={() => setLarge(!large)}
-        >
-          {large ? <Minimize2Icon className="size-3" /> : <Maximize2Icon className="size-3" />}
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label="Hide preview"
-          onClick={() => setHidden(true)}
-        >
-          <XIcon className="size-3" />
-        </Button>
-      </header>
-      <div className="flex min-h-32 items-center justify-center bg-black/5">
-        {frame ? (
-          <img
-            src={frame}
-            alt="Live view of the agent's current target"
-            draggable={false}
-            className={`${inline && !large ? "max-h-44" : "max-h-[55vh]"} w-full object-contain pointer-events-none`}
-          />
-        ) : (
-          <p className="p-6 text-center text-xs text-muted-foreground">{status}</p>
-        )}
-      </div>
-      <footer className="flex items-center gap-2 border-t px-3 py-2">
-        <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">
-          {error ?? status}
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            void api
-              .stopTask(threadId)
-              .catch((cause: unknown) => setError(errorMessage(cause, "Could not stop Computer.")))
-          }
-        >
-          <SquareIcon className="size-3" />
-          Stop
-        </Button>
-      </footer>
-    </section>
+      {frame ? (
+        <img
+          src={frame}
+          alt="Live view of the agent's current target"
+          draggable={false}
+          className="pointer-events-none size-full object-contain"
+          onLoad={({ currentTarget: image }) => {
+            if (image.naturalWidth && image.naturalHeight)
+              setAspect(image.naturalWidth / image.naturalHeight);
+          }}
+        />
+      ) : (
+        <div className="flex size-full items-center justify-center px-6 text-center text-xs text-muted-foreground">
+          {status}
+        </div>
+      )}
+    </WorkspaceMiniPlayerFrame>
   );
 }

@@ -24,7 +24,7 @@ import {
 import type { CuaPreviewTarget } from "@ryco/shared/cuaDriverProtocol";
 import { DesktopAppSnapManager } from "../appSnapManager.ts";
 import { CuaDriverHost } from "../cuaDriverHost.ts";
-import { OriginalCua } from "./originalCua.ts";
+import { OriginalCua, originalPreview } from "./originalCua.ts";
 import { ComputerFrameTapPool } from "../computerFrameTap.ts";
 import { EscapeKillSwitchMonitor } from "../escapeKillSwitchMonitor.ts";
 import { registerComputerDesktopLifecycle } from "../computerDesktopLifecycle.ts";
@@ -56,7 +56,6 @@ const SETUP_FILE = "computer-setup.json";
 const preferencesSchema = Schema.Struct({
   defaultEnabled: Schema.Boolean,
   autoPreview: Schema.Boolean,
-  originalCua: Schema.optionalKey(Schema.Boolean),
   backgroundOnly: Schema.optionalKey(Schema.Boolean),
   previewSize: Schema.Literals(["compact", "large"]),
   cursorColor: Schema.NullOr(Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/i))),
@@ -325,7 +324,7 @@ export class DesktopComputerBeta {
         // The backend clears chat approvals given before the interruption; answers here that
         // no request collected yet are dropped too.
         pauseDesktop: (reason) => {
-          if (this.preferences.originalCua) this.stop();
+          this.stopOriginal();
           for (const task of this.tasks.values()) task.consent.discardUnclaimedAnswers();
           return this.host.pauseDesktop(reason);
         },
@@ -597,7 +596,6 @@ export class DesktopComputerBeta {
     writeAtomically(this.settingsPath, JSON.stringify(next));
     if (
       this.preferences.defaultEnabled !== next.defaultEnabled ||
-      !!this.preferences.originalCua !== !!next.originalCua ||
       !!this.preferences.backgroundOnly !== !!next.backgroundOnly
     )
       this.stop();
@@ -643,27 +641,23 @@ export class DesktopComputerBeta {
       // waits for it (the host fences input until it is ready). Only `/computer-use` reports it.
       if (!explicit) {
         void this.monitor.activate(true).catch(() => undefined);
-        return { mode: "chat", generation: this.generation(threadId) };
-      }
-      await this.monitor.activate(true);
-      if (!this.monitor.state.ready) {
-        throw new Error(
-          "The Escape listener is not ready. Check Computer Use in Settings and send again.",
-        );
+      } else {
+        await this.monitor.activate(true);
+        if (!this.monitor.state.ready) {
+          throw new Error(
+            "The Escape listener is not ready. Check Computer Use in Settings and send again.",
+          );
+        }
       }
     }
     return {
       mode: explicit ? "request" : "chat",
       generation: this.generation(threadId),
-      ...(explicit && this.originalEnabled() ? { originalCua: true as const } : {}),
+      ...(this.originalEnabled() ? { originalCua: true as const } : {}),
     };
   }
   private originalEnabled() {
-    return (
-      process.platform === "darwin" &&
-      this.preferences.originalCua === true &&
-      !this.preferences.backgroundOnly
-    );
+    return process.platform === "darwin" && !this.preferences.backgroundOnly;
   }
   private hasOriginal() {
     return [...this.tasks.values()].some(
@@ -698,10 +692,10 @@ export class DesktopComputerBeta {
     const signal = task.controller.signal;
     const answer = await dialog.showMessageBox(owner, {
       type: "warning",
-      title: "Original Cua Driver 0.85.0",
+      title: "Computer Use",
       message: "Allow full Cua tools for this task?",
       detail:
-        "This agent can control apps, read the clipboard, use browser tools and record the screen. Cua applies its standard policy. Ryco’s per-app and clipboard prompts, target checks, previews and input cleanup guarantees are unavailable in this mode. Stop ends the driver but an action may already have taken effect.",
+        "This agent can control apps, read the clipboard, use browser tools and record the screen. Cua applies its standard policy. Ryco’s per-app and clipboard prompts, target checks and input cleanup guarantees are unavailable in this mode. Stop ends the driver but an action may already have taken effect.",
       buttons: ["Cancel", "Allow for this task"],
       defaultId: 0,
       cancelId: 0,
@@ -791,8 +785,8 @@ export class DesktopComputerBeta {
       )
         throw new Error("Computer task expired or was stopped. Send a new request to resume.");
       const original = input.original === true;
-      if (original && (!this.originalEnabled() || !intent.originalCua || intent.mode !== "request"))
-        throw new Error("Original Cua requires an explicit request.");
+      if (original && (!this.originalEnabled() || !intent.originalCua))
+        throw new Error("This task is not eligible for original Cua.");
       if (this.tasks.has(key) && this.tasks.get(key)?.original !== original)
         throw new Error("Task driver changed.");
       if (!this.tasks.has(key)) {
@@ -843,6 +837,32 @@ export class DesktopComputerBeta {
       this.indicator?.touch(indicatorKey(threadId), "Cua Driver", "background");
       const result = await driver.call(name, args);
       task.controller.signal.throwIfAborted();
+      const preview = originalPreview(name, result);
+      if (preview) {
+        const { window, targetId, label, frame } = preview;
+        if (window) {
+          this.hostOptions.frameTap?.update({ task: { threadId, turnId, label }, ...window });
+        } else {
+          // clear() detaches the old tap synchronously, before it waits for exit.
+          void this.taps.clear(threadId).catch(() => undefined);
+          this.send({ type: "target", threadId, turnId, targetId, label });
+        }
+        if (
+          frame &&
+          this.visible.has(threadId) &&
+          Date.now() - this.taps.frameAt(threadId) >= 1500
+        ) {
+          this.send({
+            type: "frame",
+            threadId,
+            turnId,
+            targetId,
+            sequence: 0,
+            mimeType: frame.mimeType,
+            bytes: Buffer.from(frame.data, "base64"),
+          });
+        }
+      }
       return result;
     }
     if (operation === "consent") {

@@ -143,6 +143,8 @@ export function WorkspaceMiniPlayerFrame(props: {
   readonly aspect: number;
   /** Fixed-height parts of the body (a control rail), beyond the handle. */
   readonly bodyChrome: number;
+  /** A view-only image doubles as the drag surface, with controls over the pixels. */
+  readonly overlay?: boolean;
   readonly position: WorkspaceMiniPlayerPosition | null;
   readonly width: number | null;
   readonly onPlace: (frame: {
@@ -155,7 +157,7 @@ export function WorkspaceMiniPlayerFrame(props: {
   const { onPlace } = props;
   const container = useElementSize(props.containerRef);
   const obstacles = useComposerObstacle(props.containerRef, props.composerRef);
-  const chrome = MINI_PLAYER_HANDLE_HEIGHT + props.bodyChrome;
+  const chrome = (props.overlay ? 0 : MINI_PLAYER_HANDLE_HEIGHT) + props.bodyChrome;
   const [live, setLiveState] = useState<MiniPlayerFrame | null>(null);
   const liveRef = useRef<MiniPlayerFrame | null>(null);
   const setLive = useCallback((next: MiniPlayerFrame | null) => {
@@ -179,9 +181,14 @@ export function WorkspaceMiniPlayerFrame(props: {
 
   const begin = useCallback(
     (event: ReactPointerEvent<HTMLElement>, direction: MiniPlayerResizeDirection | null) => {
-      if (event.button !== 0 || !resolved) return;
+      if (event.button !== 0 || !resolved || gesture.current) return;
       // Buttons in the handle keep their own clicks.
-      if (direction === null && (event.target as Element).closest("button")) return;
+      if (
+        direction === null &&
+        event.target !== event.currentTarget &&
+        (event.target as Element).closest("button")
+      )
+        return;
       event.preventDefault();
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -253,33 +260,66 @@ export function WorkspaceMiniPlayerFrame(props: {
   if (!frame) return null;
   return (
     <div
-      role="dialog"
+      role={props.overlay ? "region" : "dialog"}
       aria-label={props.label}
       data-slot="workspace-mini-player"
       className={cn(
-        "absolute z-30 flex flex-col overflow-visible rounded-xl border border-border bg-card shadow-2xl",
+        "absolute z-30 flex flex-col overflow-visible rounded-xl",
+        props.overlay
+          ? "group/player select-none shadow-[0_3px_8px_#0002,0_14px_38px_#0003] [-webkit-app-region:no-drag]"
+          : "border border-border bg-card shadow-2xl",
         live && "select-none",
       )}
       style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
     >
-      <div
-        className="flex shrink-0 cursor-grab items-center gap-1 rounded-t-xl border-b border-border/60 bg-muted/40 pl-2 pr-1 active:cursor-grabbing"
-        style={{ height: MINI_PLAYER_HANDLE_HEIGHT }}
-        data-slot="workspace-mini-player-handle"
-        onPointerDown={(event) => begin(event, null)}
-        onPointerMove={move}
-        onPointerUp={end}
-        onPointerCancel={end}
-      >
-        <GripGlyph className="size-3.5 shrink-0 text-muted-foreground/70" />
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-muted-foreground">
-          {props.title}
-        </span>
-        {props.actions}
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-xl">
-        {props.children}
-      </div>
+      {props.overlay ? (
+        <div className="relative size-full overflow-hidden rounded-xl bg-card">
+          {props.children}
+          <button
+            type="button"
+            aria-label="Move preview"
+            title="Drag or use arrow keys to move"
+            className="absolute inset-0 size-full cursor-grab touch-none rounded-xl ring-1 ring-black/10 ring-inset focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:cursor-grabbing"
+            onPointerDown={(event) => begin(event, null)}
+            onPointerMove={move}
+            onPointerUp={end}
+            onPointerCancel={end}
+            onLostPointerCapture={end}
+            onKeyDown={(event) => {
+              const step = event.shiftKey ? 40 : 10;
+              const x = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+              const y = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+              if (x || y) {
+                event.preventDefault();
+                event.stopPropagation();
+                onPlace({ position: { x: frame.x + x, y: frame.y + y } });
+              }
+            }}
+          />
+          {props.actions}
+        </div>
+      ) : (
+        <>
+          <div
+            className="flex shrink-0 cursor-grab items-center gap-1 rounded-t-xl border-b border-border/60 bg-muted/40 pl-2 pr-1 active:cursor-grabbing"
+            style={{ height: MINI_PLAYER_HANDLE_HEIGHT }}
+            data-slot="workspace-mini-player-handle"
+            onPointerDown={(event) => begin(event, null)}
+            onPointerMove={move}
+            onPointerUp={end}
+            onPointerCancel={end}
+          >
+            <GripGlyph className="size-3.5 shrink-0 text-muted-foreground/70" />
+            <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-muted-foreground">
+              {props.title}
+            </span>
+            {props.actions}
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-xl">
+            {props.children}
+          </div>
+        </>
+      )}
       {MINI_PLAYER_RESIZE_DIRECTIONS.map((direction) => (
         <div
           key={direction}
@@ -291,6 +331,7 @@ export function WorkspaceMiniPlayerFrame(props: {
           onPointerMove={move}
           onPointerUp={end}
           onPointerCancel={end}
+          onLostPointerCapture={end}
         />
       ))}
     </div>

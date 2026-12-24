@@ -58,7 +58,7 @@
   pointer-events: none;
 }
 
-/* Previews (computer beta, background browser) docked under the rail. */
+/* Background browser preview docked under the rail. */
 .crown-preview-dock {
   position: absolute;
   top: 100%;

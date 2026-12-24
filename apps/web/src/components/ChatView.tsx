@@ -7275,7 +7275,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   const computerBetaPreviewReady = useLazyComponentReady(
     LazyComputerBetaPreview,
-    renderCrownRail && isLocalComputerEnvironment(activeThread?.environmentId),
+    !isPhoneTier && isLocalComputerEnvironment(activeThread?.environmentId),
     {
       onLoadError: (error, retry) => notifySurfaceLoadFailure("computer preview", error, retry),
     },
@@ -7635,21 +7635,17 @@ export default function ChatView(props: ChatViewProps) {
     return <NoActiveThreadState loading={routeThreadIsArchivedStub} />;
   }
 
-  const workspacePreview =
+  const showWorkspacePreview =
     !isPhoneTier &&
     !userActionCardPending &&
-    isLocalComputerEnvironment(activeThread.environmentId) ? (
-      <>
-        {computerBetaPreviewReady ? (
-          <LazyComputerBetaPreview key={activeThread.id} threadId={activeThread.id} inline />
-        ) : null}
-        <BackgroundBrowserPreview
-          environmentId={environmentId}
-          cwd={activeWorkspaceRoot ?? null}
-          onOpen={onOpenBrowserPanel}
-        />
-      </>
-    ) : null;
+    isLocalComputerEnvironment(activeThread.environmentId);
+  const workspacePreview = showWorkspacePreview ? (
+    <BackgroundBrowserPreview
+      environmentId={environmentId}
+      cwd={activeWorkspaceRoot ?? null}
+      onOpen={onOpenBrowserPanel}
+    />
+  ) : null;
 
   return (
     <div
@@ -7900,6 +7896,14 @@ export default function ChatView(props: ChatViewProps) {
               containerRef={chatColumnRef}
               composerRef={composerOverlayRef}
               onOpenDevicePanel={onOpenSimulatorPanel}
+            />
+          ) : null}
+          {showWorkspacePreview && computerBetaPreviewReady ? (
+            <LazyComputerBetaPreview
+              key={activeThread.id}
+              threadId={activeThread.id}
+              containerRef={chatColumnRef}
+              composerRef={composerOverlayRef}
             />
           ) : null}
           {/* Messages Wrapper. Stays `flex-1` even while empty so the absolutely

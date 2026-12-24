@@ -114,9 +114,6 @@ export const settingsComputerUseMessages = defineMessages("settingsComputerUse",
   "beta.stale.restart": "Quit & Reopen",
   "beta.stale.body":
     "In System Settings, select {app} under each missing permission, remove it with −, add it again, then quit and reopen Ryco.",
-  "beta.original": "Original Cua Driver 0.85.0",
-  "beta.originalDescription":
-    "Use Cua’s complete MCP tool list for explicit /computer-use tasks in Full Access. Confirm once per task. Cua handles app and clipboard access, browser sessions and recording. Ryco’s per-app checks, previews and input cleanup guarantees apply only in guarded mode. Background only keeps guarded mode active.",
   "beta.personal": "Personal Mac permissions",
   "beta.personalDescription":
     "Review access in System Settings. Apps appear after they request permission. You decide each macOS prompt.",
@@ -145,18 +142,19 @@ export const settingsComputerUseMessages = defineMessages("settingsComputerUse",
   "beta.profile.SystemPolicyNetworkVolumes": "Network volumes",
   "beta.profile.SystemPolicyRemovableVolumes": "Removable volumes",
   "beta.apps.title": "Always allowed apps",
-  "beta.apps.description": "Agents use these apps without asking. Other apps ask the first time.",
+  "beta.apps.description": "In guarded mode, agents can use these apps without asking again.",
   "beta.apps.removeLabel": "Remove {app}",
   "beta.apps.remove": "Remove",
   "beta.apps.empty": "None yet.",
   "beta.backgroundOnly": "Background only",
   "beta.backgroundOnlyDescription":
-    "Block foreground takeover even when Input Monitoring is on. Turning this off still requires an explicit request. Password managers and macOS security prompts always stay under your control. Changing this stops active tasks.",
+    "Keep Ryco’s app and clipboard approvals and block foreground takeover. With this off, Full Access tasks use the bundled Cua driver after you confirm each task. Changing this stops active tasks.",
   "beta.preview.auto": "Show preview automatically",
   "beta.preview.autoDescription":
     "Open a view-only preview while an agent works. It is never added to model context.",
   "beta.preview.size": "Preview size",
-  "beta.preview.sizeDescription": "How much room the live preview takes beside the conversation.",
+  "beta.preview.sizeDescription":
+    "Choose a starting size. Drag the preview to move it or pull any edge to resize it.",
   "beta.preview.compact": "Compact",
   "beta.preview.large": "Large",
   "beta.cursor.title": "Agent cursor color",

@@ -275,17 +275,15 @@ it("only exports explicitly selected managed permissions and never changes local
   expect(f.setupPermission).not.toHaveBeenCalled();
 });
 
-it("opens personal Mac privacy panes and keeps the original driver opt-in", async () => {
+it("opens personal Mac privacy panes without requiring a driver version switch", async () => {
   const f = fixture({ defaultEnabled: true });
   const view = await render(<ComputerBetaSettings />);
-  const toggle = view.getByRole("switch", { name: "Original Cua Driver 0.85.0" });
-  await expect.element(toggle).not.toBeChecked();
-  await toggle.click();
-  expect(f.setPreferences).toHaveBeenLastCalledWith(expect.objectContaining({ originalCua: true }));
+  await expect.element(view.getByRole("switch", { name: /Cua Driver/i })).not.toBeInTheDocument();
   await view.getByRole("button", { name: "Automation", exact: true }).click();
   expect(f.openPrivacyPane).toHaveBeenCalledWith("AppleEvents");
   expect(f.exportPrivacyProfile).not.toHaveBeenCalled();
   await view.getByRole("switch", { name: "Background only" }).click();
-  await expect.element(toggle).toBeDisabled();
-  await expect.element(toggle).not.toBeChecked();
+  expect(f.setPreferences).toHaveBeenLastCalledWith(
+    expect.objectContaining({ backgroundOnly: true }),
+  );
 });

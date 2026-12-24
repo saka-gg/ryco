@@ -74,7 +74,6 @@ export interface ComputerBetaPreferences {
   defaultEnabled: boolean;
   autoPreview: boolean;
   backgroundOnly?: boolean;
-  originalCua?: boolean;
   previewSize: "compact" | "large";
   cursorColor: string | null;
 }

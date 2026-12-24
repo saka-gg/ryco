@@ -119,9 +119,6 @@ export default {
   "beta.stale.restart": "Beenden & neu öffnen",
   "beta.stale.body":
     "Wähle in den Systemeinstellungen bei jeder fehlenden Berechtigung {app} aus, entferne es mit −, füge es erneut hinzu und beende und öffne Ryco dann neu.",
-  "beta.original": "Originaler Cua Driver 0.85.0",
-  "beta.originalDescription":
-    "Bei expliziten /computer-use-Aufgaben mit Vollzugriff steht nach deiner Bestätigung die gesamte MCP-Werkzeugliste von Cua bereit. Cua steuert Apps, Zwischenablage, Browsersitzungen und Aufnahmen. Rycos App-Prüfungen, Vorschau und Eingabebereinigung gelten nur im geschützten Modus. „Nur im Hintergrund“ behält diesen Modus bei.",
   "beta.personal": "Berechtigungen auf dem persönlichen Mac",
   "beta.personalDescription":
     "Prüfe Zugriffe in den Systemeinstellungen. Apps erscheinen nach ihrer ersten Anfrage. Du bestätigst jede macOS-Anfrage selbst.",
@@ -151,19 +148,19 @@ export default {
   "beta.profile.SystemPolicyRemovableVolumes": "Wechselmedien",
   "beta.apps.title": "Immer erlaubte Apps",
   "beta.apps.description":
-    "Agents nutzen diese Apps ohne Nachfrage. Andere Apps fragen beim ersten Mal.",
+    "Im geschützten Modus können Agenten diese Apps ohne erneute Nachfrage nutzen.",
   "beta.apps.removeLabel": "{app} entfernen",
   "beta.apps.remove": "Entfernen",
   "beta.apps.empty": "Noch keine.",
   "beta.backgroundOnly": "Nur im Hintergrund",
   "beta.backgroundOnlyDescription":
-    "Vordergrundsteuerung auch bei aktiver Eingabeüberwachung blockieren. Bei ausgeschalteter Option ist weiterhin eine ausdrückliche Anfrage nötig. Passwortmanager und macOS-Sicherheitsabfragen bleiben unter deiner Kontrolle. Eine Änderung stoppt laufende Aufgaben.",
+    "Rycos App- und Zwischenablagefreigaben beibehalten und die Vordergrundsteuerung sperren. Bei ausgeschalteter Option verwenden Aufgaben mit Vollzugriff nach deiner jeweiligen Bestätigung den mitgelieferten Cua-Treiber. Änderungen stoppen laufende Aufgaben.",
   "beta.preview.auto": "Vorschau automatisch anzeigen",
   "beta.preview.autoDescription":
     "Öffnet eine reine Ansichtsvorschau, während ein Agent arbeitet. Sie wird nie dem Modellkontext hinzugefügt.",
   "beta.preview.size": "Vorschaugröße",
   "beta.preview.sizeDescription":
-    "Wie viel Platz die Live-Vorschau neben der Unterhaltung einnimmt.",
+    "Anfangsgröße wählen. Ziehe die Vorschau zum Verschieben oder einen Rand zum Ändern der Größe.",
   "beta.preview.compact": "Kompakt",
   "beta.preview.large": "Groß",
   "beta.cursor.title": "Farbe des Agent-Cursors",
