@@ -9,9 +9,11 @@ import UIKit
 /// A mention or skill in the composer's text, drawn as one character that stands for its source.
 final class ComposerChipAttachment: NSTextAttachment {
   let source: String
+  let chip: ComposerChip
 
   @MainActor init(source: String, chip: ComposerChip, fonts: ComposerEditorFonts, traits: UITraitCollection) {
     self.source = source
+    self.chip = chip
     super.init(data: nil, ofType: nil)
     let image = Self.image(for: chip, font: fonts.chip, traits: traits)
     self.image = image

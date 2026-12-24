@@ -23,7 +23,6 @@ struct ComposerEditor: UIViewRepresentable {
     view.placeholder = placeholder
     // The placeholder is gone once there is text.
     view.accessibilityLabel = placeholder
-    view.isHeld = model.isHeld
   }
 
   func sizeThatFits(

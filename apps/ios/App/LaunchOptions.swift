@@ -16,6 +16,13 @@ struct LaunchOptions {
   /// What "Choose Files" takes instead of asking (`RYCO_PICKED_FILES`, paths apart by a line
   /// break): a UI test cannot reach into the system's picker.
   var pickedFiles: [URL] = []
+  /// How long a picked file takes to arrive (`RYCO_SLOW_COPY`, in seconds), as one from iCloud
+  /// does.
+  var copyDelay: Duration?
+
+  func waitBeforeCopying() async throws {
+    if let copyDelay { try await Task.sleep(for: copyDelay) }
+  }
 
   static var current: LaunchOptions {
     #if DEBUG
@@ -27,7 +34,8 @@ struct LaunchOptions {
         scannedCode: environment["RYCO_SCANNED_CODE"],
         erasesSavedState: environment["RYCO_ERASE_SAVED_STATE"] != nil,
         pickedFiles: (environment["RYCO_PICKED_FILES"] ?? "").split(separator: "\n")
-          .map { URL(filePath: String($0)) })
+          .map { URL(filePath: String($0)) },
+        copyDelay: environment["RYCO_SLOW_COPY"].flatMap(Double.init).map { .seconds($0) })
     #else
       return LaunchOptions()
     #endif

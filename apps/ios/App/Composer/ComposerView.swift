@@ -104,38 +104,22 @@ private struct ComposerNotices: View {
   let model: ComposerModel
 
   var body: some View {
-    let state = model.chat.state
-    if let note = arrivalNote(state) {
-      line(note).foregroundStyle(.ryco.foregroundMuted)
-        .accessibilityIdentifier("composer.note")
-    }
-    if let problem = state?.error ?? model.attachmentProblem {
-      Button {
-        model.attachmentProblem = nil
-        model.dismissError()
-      } label: {
-        line(problem).foregroundStyle(.ryco.dangerForeground)
+    ForEach(model.chat.state?.notices ?? [], id: \.kind) { notice in
+      switch notice.kind {
+      case .note:
+        line(notice.text).foregroundStyle(.ryco.foregroundMuted)
+          .accessibilityIdentifier("composer.note")
+      case .blocked:
+        line(notice.text).foregroundStyle(.ryco.dangerForeground)
+          .accessibilityIdentifier("composer.blocked")
+      case .error:
+        Button(action: model.dismissError) {
+          line(notice.text).foregroundStyle(.ryco.dangerForeground)
+        }
+        .buttonStyle(.rycoPress)
+        .accessibilityHint("Dismisses this message")
+        .accessibilityIdentifier("composer.error")
       }
-      .buttonStyle(.rycoPress)
-      .accessibilityHint("Dismisses this message")
-      .accessibilityIdentifier("composer.error")
-    } else if let block = blockMessage(state) {
-      line(block).foregroundStyle(.ryco.dangerForeground)
-        .accessibilityIdentifier("composer.blocked")
-    }
-  }
-
-  private func arrivalNote(_ state: ComposerChatTopic.State?) -> String? {
-    if state?.blocked?.reason == .filesArriving { return state?.blocked?.message }
-    return state?.delivery.route == .later ? state?.delivery.note : nil
-  }
-
-  private func blockMessage(_ state: ComposerChatTopic.State?) -> String? {
-    guard let blocked = state?.blocked else { return nil }
-    return switch blocked.reason {
-    // The conversation above says so itself.
-    case .missing, .loading, .filesArriving: nil
-    case .readOnly, .unavailable, .reverting, .attachments, .noModel, .handoff: blocked.message
     }
   }
 

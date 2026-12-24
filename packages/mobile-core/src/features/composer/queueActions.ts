@@ -99,13 +99,17 @@ export function queueRowOffers(chat: ChatFacts, row: FollowUpQueueRow) {
     steerUnavailable: steer.allowed ? null : steer.reason,
     editUnavailable: queuedRowEditUnavailableReason(row, {
       serverQueueEditActive: chat.edit.active !== null,
-      composerAttachmentCount: chat.draft.attachments.length,
+      composerAttachmentCount: attachmentCountOf(chat),
     }),
     canMoveUp: index > 0,
     canMoveDown: index !== -1 && index < moves.length - 1,
     canRemove: followUpQueueRowOnItsWayReason(row) === null && !editing,
   };
 }
+
+/** Files on their way into the draft count: they would land in the message being edited. */
+const attachmentCountOf = ({ draft, session }: ChatFacts) =>
+  draft.attachments.length + session.arriving.length;
 
 export type QueueRowAction = "steer" | "edit" | "remove" | "retry" | "move-up" | "move-down";
 
@@ -221,8 +225,7 @@ export function createQueueActions(
 
   function edit(chat: ChatFacts, row: FollowUpQueueRow): boolean {
     const { ref, key } = chat;
-    const composerHasContent =
-      chat.draft.text.trim().length > 0 || chat.draft.attachments.length > 0;
+    const composerHasContent = chat.draft.text.trim().length > 0 || attachmentCountOf(chat) > 0;
     if (row.source === "server") {
       const entry = serverEntry(chat, row.id);
       const reason =
@@ -342,7 +345,8 @@ export function createQueueActions(
     cancelEdit: (ref: ScopedThreadRef): boolean => {
       const { edit: view, session, key, draft } = read(ref);
       if (view.active === null || session.savingQueueEdit !== null) return false;
-      sessions.update(ref, { queueEdit: null, error: null });
+      // Files still being copied were picked for the edit: they must not join the next draft.
+      sessions.update(ref, { queueEdit: null, arriving: [], error: null });
       drafts.replaceText(key, () => "");
       drafts.setAttachments(key, () => []);
       uploads.release(draft.attachments);

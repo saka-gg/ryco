@@ -174,6 +174,49 @@ import XCTest
     try require(streamEnd, "The machine did not take the file.")
   }
 
+  func testASendWaitsForFilesThatAreStillBeingCopied() async throws {
+    let picture = FileManager.default.temporaryDirectory.appending(path: "slow-picture.png")
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 800)).image {
+      UIColor.systemTeal.setFill()
+      $0.fill(CGRect(x: 0, y: 0, width: 1200, height: 800))
+      UIColor.systemOrange.setFill()
+      $0.fill(CGRect(x: 400, y: 200, width: 400, height: 400))
+    }
+    try XCTUnwrap(image.pngData()).write(to: picture)
+    app.launchEnvironment["RYCO_PICKED_FILES"] = picture.path
+    app.launchEnvironment["RYCO_SLOW_COPY"] = "12"
+    _ = try await openChat("Slow copy")
+    app.buttons["composer.attach"].tap()
+    let files = app.buttons["Choose Files"]
+    try require(files, "The attach menu did not open.")
+    files.tap()
+    let remove = app.buttons["Remove slow-picture.png"]
+    try require(remove, "A file that is being copied does not show.", within: 5)
+    XCTAssertGreaterThanOrEqual(remove.frame.width, 44)
+    XCTAssertGreaterThanOrEqual(remove.frame.height, 44)
+    let message = unique("With a file") + askForStream
+    type(message)
+    let send = app.buttons["composer.send"]
+    XCTAssertFalse(send.isEnabled, "The message could leave without its file.")
+    try require(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Adding'")).firstMatch,
+      "Nothing says what the send waits for.", within: 5)
+    screenshotInBothAppearances("composer pending attachment")
+    try waitUntil(send, "did not become enabled") { $0.isEnabled }
+    send.tap()
+    try waitUntil(remove, "stayed after the send") { !$0.exists }
+    try require(sent(containing: message).firstMatch, "The message is not in the chat.")
+    let tile = app.descendants(matching: .any)["thread.attachment"].firstMatch
+    try require(tile, "The message left without its file.")
+    try waitUntil(tile, "did not load its preview") { ($0.value as? String) == "Loaded" }
+    try require(streamEnd, "The machine did not take the file.")
+    let timeline = app.descendants(matching: .any)["thread.timeline"].firstMatch
+    timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(
+      forDuration: 0.05,
+      thenDragTo: timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
+    screenshotInBothAppearances("image tile")
+  }
+
   func testShrinksWhileTheReaderScrollsBack() async throws {
     _ = try await openChat("Shrink", "[long 40]")
     app.swipeDown()
@@ -217,8 +260,12 @@ import XCTest
     edit.tap()
     try require(app.alerts["Edit from here?"], "It did not ask how far to go back.")
     app.alerts.buttons.firstMatch.tap()
-    try require(app.alerts["Could not go back"], "The refusal went unnoticed.")
-    app.alerts.buttons.firstMatch.tap()
+    let refusal = app.buttons["core.notice"]
+    try require(refusal, "The refusal went unnoticed.")
+    XCTAssertTrue(refusal.label.contains("Could not go back"), refusal.label)
+    screenshotInBothAppearances("failure notice")
+    refusal.tap()
+    XCTAssertTrue(refusal.waitForNonExistence(timeout: 5), "The notice stayed.")
     XCTAssertEqual(text(of: field), "")
   }
 

@@ -83,10 +83,61 @@ import UIKit
     #expect(view.sourceSelection.location == 15)
   }
 
-  @Test func aHeldFieldTakesNothing() {
-    let view = view(caret: 14)
-    view.isHeld = true
-    #expect(
-      !view.textView(view, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementText: "a"))
+  /// Typing in front of a chip moves it: the document, and with it undo, stays as it is.
+  @Test func aChipThatOnlyMovedIsLeftAlone() throws {
+    let view = view(caret: 0)
+    let drawn = try #require(view.textStorage.attribute(.attachment, at: 5, effectiveRange: nil))
+    view.insertText("+")
+    view.show(
+      "+" + text, chips: [ComposerChip(kind: .file, start: 6, end: 15, label: "a.ts")])
+    let moved = view.textStorage.attribute(.attachment, at: 6, effectiveRange: nil)
+    #expect(moved as AnyObject === drawn as AnyObject)
+    #expect(view.sourceSelection == NSRange(location: 1, length: 0))
+    #expect(view.undoManager == nil || view.undoManager?.canUndo == true)
+  }
+
+  @Test func chipsComeAndGoWithoutTheTextAroundThem() {
+    let view = view(caret: 20)
+    let first = ComposerChip(kind: .skill, start: 0, end: 4, label: "Read")
+    view.show(text, chips: [first, chip])
+    #expect(view.source == text)
+    #expect(view.textStorage.length == (text as NSString).length - 8 - 3)
+    #expect(view.sourceSelection == NSRange(location: 20, length: 0))
+    view.show(text, chips: [first])
+    #expect(view.source == text)
+    #expect(view.textStorage.length == (text as NSString).length - 3)
+    view.show(text, chips: [])
+    #expect(view.textStorage.string == text)
+    #expect(view.sourceSelection == NSRange(location: 20, length: 0))
+  }
+
+  /// Replacing the text would throw away what the input method holds.
+  @Test func nothingIsReplacedWhileAnInputMethodComposes() throws {
+    let field = ComposerField()
+    let view = ComposerTextView()
+    let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let window = UIWindow(windowScene: scene)
+    window.addSubview(view)
+    window.isHidden = false
+    defer { window.isHidden = true }
+    field.attach(view)
+    view.becomeFirstResponder()
+    view.insertText("Say ")
+    view.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0))
+    #expect(field.isComposing)
+    let chip = ComposerChip(kind: .skill, start: 0, end: 3, label: "Say")
+    field.draw([chip], in: "Say に")
+    view.show("Other", chips: [])
+    view.fonts = ComposerEditorFonts(scale: 2)
+    #expect(field.isComposing)
+    #expect(view.textStorage.string == "Say に")
+
+    // Both come when it is done.
+    view.unmarkText()
+    #expect(!field.isComposing)
+    #expect(field.text == "Say に")
+    #expect(view.source == "Say に")
+    #expect(view.textStorage.length == 3)
+    #expect((view.textStorage.attribute(.font, at: 1, effectiveRange: nil) as? UIFont)?.pointSize == 28)
   }
 }

@@ -21,6 +21,9 @@ import SwiftUI
 
   @ObservationIgnored let core: RycoCore
   @ObservationIgnored private let sync: ComposerDraftSync
+  /// Files being copied, by their id in the draft; ending one gives up on its copy.
+  @ObservationIgnored private var copying:
+    [String: AsyncStream<ComposerCopyOutcome>.Continuation] = [:]
   @ObservationIgnored private var isSuggesting = false
   @ObservationIgnored private var suggested: (text: String, caret: Int?) = ("", nil)
   private var isSending = false
@@ -39,18 +42,16 @@ import SwiftUI
     field.onEdit = { [weak self] in self?.fieldDidChange(text: $0) }
     field.onFocus = { [weak self] in self?.warmUp() }
     field.onSubmit = { [weak self] in self?.submit() }
-    field.onPasteImages = { [weak self] in self?.addImages($0) }
+    field.onPasteImages = { [weak self] in self?.attach($0) }
   }
 
-  /// Runs a command whose failure the core puts into the chat's error.
+  /// Runs a command. What it was refused for is among the chat's notices, which the core writes.
   @discardableResult
-  func run<Command: BridgeCommand>(_ command: Command) async -> Command.Result? {
-    try? await core.run(command)
+  private func run<Command: BridgeCommand>(_ command: Command) async -> Command.Result? {
+    await core.attempt(command)
   }
 
-  private func act<Command: BridgeCommand>(_ command: Command) {
-    Task { await run(command) }
-  }
+  private func act<Command: BridgeCommand>(_ command: Command) { core.send(command) }
 
   // MARK: The field
 
@@ -64,9 +65,6 @@ import SwiftUI
   /// Something in it that the reader would not want to scroll away from.
   var isInUse: Bool { field.isFocused || hasContent || suggestions.state?.open == true }
 
-  /// A send decides whether the text stays, so nothing may be typed until then.
-  var isHeld: Bool { isSending && chat.state?.sending == true }
-
   func draftDidChange() { sync.draftDidChange() }
 
   /// The app or the screen goes away.
@@ -75,23 +73,45 @@ import SwiftUI
   private func fieldDidChange(text changed: Bool) {
     if changed {
       sync.didType()
-      if field.text.count == 1 { warmUp() }
+      if (field.text as NSString).length == 1 { warmUp() }
     }
+    // What the core wrote while an input method was composing had to wait.
+    sync.draftDidChange()
     suggest()
   }
 
   private func warmUp() {
-    act(ComposerPrepareCommand(environmentId: environmentId, threadId: threadId))
+    Task {
+      // Only saves time: a send does the same, and says what went wrong.
+      _ = try? await core.run(
+        ComposerPrepareCommand(environmentId: environmentId, threadId: threadId))
+    }
+  }
+
+  /// From here on a text is only sent along when typing pauses: a long paste, once for every key
+  /// and every step of the caret, would keep the bridge busy with nothing else.
+  private static let longText = 2000
+  private static let longTextPause = Duration.milliseconds(250)
+
+  private var hasNewsToSuggestFor: Bool {
+    suggested.text != field.text || suggested.caret != field.caret
   }
 
   /// One question at a time: the newest text is asked about when the last answer is there.
   private func suggest() {
-    guard !isSuggesting, suggested.text != field.text || suggested.caret != field.caret else { return }
+    guard !isSuggesting, hasNewsToSuggestFor else { return }
     isSuggesting = true
     Task {
-      let asked = (text: field.text, caret: field.caret)
+      var asked = (text: field.text, caret: field.caret)
+      while (asked.text as NSString).length > Self.longText {
+        let seen = asked
+        try? await Task.sleep(for: Self.longTextPause)
+        asked = (field.text, field.caret)
+        if asked == seen { break }
+      }
       suggested = asked
-      let answer = await run(
+      // Without an answer there is nothing to pick from, and the next key asks again.
+      let answer = try? await core.run(
         ComposerSuggestCommand(
           environmentId: environmentId, threadId: threadId, text: asked.text, cursor: asked.caret))
       isSuggesting = false
@@ -120,16 +140,19 @@ import SwiftUI
 
   // MARK: Sending
 
-  /// What the round button does now.
-  var button: ComposerButton {
-    (hasContent ? chat.state?.buttonWithContent : chat.state?.buttonWhenEmpty) ?? .send
+  private var buttonState: ComposerButtonState? {
+    guard let buttons = chat.state?.buttons else { return nil }
+    return hasContent ? (isGoal ? buttons.goal : buttons.message) : buttons.empty
   }
 
+  /// What the round button does now.
+  var button: ComposerButton { buttonState?.kind ?? .send }
+
+  /// The core says whether it may; besides, a send needs the draft it goes out with, and the last
+  /// one's answer.
   var canPress: Bool {
-    guard let state = chat.state else { return false }
-    if button == .stop { return state.canStop && !state.stopping }
-    let isBlocked = state.blocked.map { !(isGoal && $0.goalsPass) } ?? false
-    return hasContent && !isBlocked && !state.sending && !isSending && sync.revision != nil
+    guard buttonState?.enabled == true else { return false }
+    return button == .stop || (!isSending && sync.revision != nil)
   }
 
   func press() {
@@ -146,7 +169,6 @@ import SwiftUI
     let text = field.text
     sync.willSend(text)
     isSending = true
-    attachmentProblem = nil
     Task {
       let sent = await run(
         ComposerSendCommand(
@@ -223,44 +245,76 @@ import SwiftUI
 
   // MARK: Attachments
 
-  typealias Copy = @Sendable (AttachmentStore) async throws -> StoredAttachment
+  /// A file the reader picked, before the app has a copy of it.
+  struct Picked {
+    let name: String
+    let kind: ComposerAttachmentKind
+    let copy: (AttachmentStore) async throws -> StoredAttachment
 
-  /// Copies files into the app and hands them to the core, which says what does not fit. One that
-  /// cannot be read does not keep the others out.
-  func attach(_ copies: [Copy]) {
-    attachmentProblem = nil
+    init(
+      _ name: String, _ kind: ComposerAttachmentKind = .image,
+      copy: @escaping (AttachmentStore) async throws -> StoredAttachment
+    ) {
+      self.name = name
+      self.kind = kind
+      self.copy = copy
+    }
+  }
+
+  /// Copies files into the app, one after the other. The core hears of all of them first: it shows
+  /// them, holds a send back until they are there, and says what does not fit or cannot be read.
+  func attach(_ picked: [Picked]) {
     Task {
-      var files: [ComposerPickedFile] = []
-      for copy in copies {
-        do {
-          let file = try await copy(.shared)
-          files.append(
-            ComposerPickedFile(
-              reference: file.reference, name: file.name, mimeType: file.mimeType,
-              sizeBytes: file.sizeBytes))
-        } catch {
-          attachmentProblem = error.localizedDescription
-        }
+      let files = picked.map { ComposerPickedFile(kind: $0.kind, name: $0.name) }
+      guard
+        let ids = await core.attempt(
+          ComposerBeginAttachmentsCommand(
+            environmentId: environmentId, threadId: threadId, files: files),
+          orSay: "Not attached")?.ids
+      else { return }
+      let outcomes = ids.map { id in
+        let (stream, continuation) = AsyncStream<ComposerCopyOutcome>.makeStream()
+        copying[id] = continuation
+        return stream
       }
-      guard !files.isEmpty else { return }
-      do throws(CommandError<ComposerAddAttachmentsCommand.Failure>) {
-        _ = try await core.run(
-          ComposerAddAttachmentsCommand(
-            environmentId: environmentId, threadId: threadId, files: files))
-      } catch {
-        attachmentProblem = error.message
+      for ((id, file), outcomes) in zip(zip(ids, picked), outcomes) {
+        guard let waiting = copying[id] else { continue }
+        let copy = Task { waiting.yield(await Self.copy(file)) }
+        // Ends without one when the file is removed: a copy that hangs must not hold up the next.
+        var outcome: ComposerCopyOutcome?
+        for await copied in outcomes {
+          outcome = copied
+          break
+        }
+        copying[id] = nil
+        guard let outcome else {
+          copy.cancel()
+          continue
+        }
+        await core.attempt(
+          ComposerFinishAttachmentCommand(
+            environmentId: environmentId, threadId: threadId, id: id, outcome: outcome),
+          orSay: "Not attached")
       }
     }
   }
 
-  /// A file that could not even be read, which the core never hears of.
-  var attachmentProblem: String?
-
-  private func addImages(_ images: [(data: Data, name: String)]) {
-    attach(images.map { image in { try await $0.add(image.data, name: image.name) } })
+  private static func copy(_ file: Picked) async -> ComposerCopyOutcome {
+    do {
+      try await LaunchOptions.current.waitBeforeCopying()
+      let copy = try await file.copy(.shared)
+      return .copied(
+        .init(
+          file: ComposerCopiedFile(
+            reference: copy.reference, name: copy.name, mimeType: copy.mimeType,
+            sizeBytes: copy.sizeBytes)))
+    } catch {
+      return .failed(.init(problem: error.localizedDescription))
+    }
   }
 
   func removeAttachment(_ id: String) {
+    copying.removeValue(forKey: id)?.finish()
     act(
       ComposerRemoveAttachmentCommand(environmentId: environmentId, threadId: threadId, id: id))
   }

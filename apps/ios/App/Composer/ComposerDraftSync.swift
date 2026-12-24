@@ -45,13 +45,16 @@ import RycoRuntime
     let text = field.text
     pushed = text
     pushes += 1
+    // Without an answer the text stays here and goes with the next push, as below.
     let answer = try? await core.run(
       ComposerSetDraftCommand(
         environmentId: store.topic.environmentId, threadId: store.topic.threadId, text: text,
         revision: revision))
     pushes -= 1
     if let answer {
-      if answer.revision > revision, self.revision == revision, field.text == text {
+      if answer.revision > revision, self.revision == revision, field.text == text,
+        !field.isComposing
+      {
         take(answer.text, answer.revision)
       }
       draftDidChange()
@@ -75,7 +78,8 @@ import RycoRuntime
 
   /// The draft in the core changed.
   func draftDidChange() {
-    guard let draft = store.state else { return }
+    // Text an input method is composing is not replaced; the end of that asks again.
+    guard let draft = store.state, !field.isComposing else { return }
     guard let revision else {
       // Opened with a draft from before; what was typed in the first moment goes behind it.
       let typed = field.text
@@ -105,10 +109,13 @@ import RycoRuntime
           ComposerSetDraftCommand(
             environmentId: store.topic.environmentId, threadId: store.topic.threadId, text: typed,
             revision: revision))
+        // The end of composing starts this again.
+        if field.isComposing { return }
         // Typed on meanwhile: that goes the same way.
         guard field.text == typed, answer.revision > revision else { continue }
         take(answer.text, answer.revision)
       } catch {
+        // The core is not there; what it has next comes with a new draft.
         return
       }
     }

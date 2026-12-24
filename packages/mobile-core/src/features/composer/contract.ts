@@ -7,7 +7,7 @@ const Chat = Schema.Struct({ environmentId: Schema.String, threadId: Schema.Stri
 const inChat = <const Fields extends Schema.Struct.Fields>(fields: Fields) =>
   Schema.Struct({ ...Chat.fields, ...fields });
 
-/** Whether it went through. When it did not, the reason is in the chat's `error`. */
+/** Whether it went through. When it did not, the reason is among the chat's `notices`. */
 const Done = Schema.Struct({ done: Schema.Boolean });
 
 /** One entry of a menu. `disabledReason` set: shown, but not to be picked. */
@@ -43,6 +43,10 @@ const Speed = Schema.Literals(["standard", "fast", "ultrafast"]).annotate({
 
 const Button = Schema.Literals(["send", "queue", "steer", "stop"]).annotate({
   identifier: "Button",
+});
+
+const ButtonState = Schema.Struct({ kind: Button, enabled: Schema.Boolean }).annotate({
+  identifier: "ButtonState",
 });
 
 const OptionChoice = Schema.Struct({
@@ -148,41 +152,28 @@ const ChatState = Schema.Struct({
     identifier: "Phase",
   }),
   placeholder: Schema.String,
-  /** What the round button does. Which one applies is the field's to know: it holds the text. */
-  buttonWhenEmpty: Button,
-  buttonWithContent: Button,
-  /** Why nothing can be sent now, whatever is typed. Stop is not affected. */
-  blocked: Schema.NullOr(
+  /**
+   * The round button for each thing the field can hold: nothing, a message, or what `suggest`
+   * called a goal. Only the field knows which it is, since typing does not wait for the core.
+   */
+  buttons: Schema.Struct({
+    empty: ButtonState,
+    message: ButtonState,
+    goal: ButtonState,
+  }).annotate({ identifier: "Buttons" }),
+  /** The lines over the card, in order. */
+  notices: Schema.Array(
     Schema.Struct({
-      reason: Schema.Literals([
-        "missing",
-        "loading",
-        "read-only",
-        "unavailable",
-        "files-arriving",
-        "reverting",
-        "attachments",
-        "no-model",
-        "handoff",
-      ]).annotate({ identifier: "BlockReason" }),
-      message: Schema.String,
-      /** A text that `suggest` called a goal goes out all the same. */
-      goalsPass: Schema.Boolean,
-    }).annotate({ identifier: "Block" }),
+      /** `error` is the last thing that did not work, until the next action or `dismissError`. */
+      kind: Schema.Literals(["note", "blocked", "error"]).annotate({ identifier: "NoticeKind" }),
+      text: Schema.String,
+    }).annotate({ identifier: "Notice" }),
   ),
   /** What becomes of a message sent now. `later`: kept on this iPhone until the machine is back. */
-  delivery: Schema.Struct({
-    route: Schema.Literals(["now", "queue", "later"]).annotate({ identifier: "Route" }),
-    note: Schema.NullOr(Schema.String),
-  }).annotate({ identifier: "Delivery" }),
-  /** A send whose answer decides whether the text stays: hold the field and the button. */
+  delivery: Schema.Literals(["now", "queue", "later"]).annotate({ identifier: "Delivery" }),
+  /** A send whose answer decides whether the text stays. What is typed meanwhile stays anyway. */
   sending: Schema.Boolean,
   running: Schema.Boolean,
-  /** Stop was asked for and the turn has not ended yet. */
-  stopping: Schema.Boolean,
-  canStop: Schema.Boolean,
-  /** The last thing that did not work, until the next action or `dismissError`. */
-  error: Schema.NullOr(Schema.String),
   /** The field holds a queued message being edited; a send saves it, `cancelEdit` leaves it. */
   editingQueued: Schema.Boolean,
   /** The next message carries the conversation to another model or a fresh session. */
@@ -220,18 +211,35 @@ const ChatState = Schema.Struct({
   ),
 });
 
+const AttachmentKind = Schema.Literals(["image", "file"]).annotate({
+  identifier: "AttachmentKind",
+});
+
+const CopiedFile = Schema.Struct({
+  reference: Schema.String,
+  name: Schema.String,
+  mimeType: Schema.String,
+  sizeBytes: Schema.Int,
+}).annotate({ identifier: "CopiedFile" });
+
 const Attachment = Schema.Struct({
   id: Schema.String,
-  kind: Schema.Literals(["image", "file"]).annotate({ identifier: "AttachmentKind" }),
+  kind: AttachmentKind,
   name: Schema.String,
   sizeBytes: Schema.NullOr(Schema.Int),
   /** The app's own reference to the file, for a thumbnail; null when this phone has none. */
   reference: Schema.NullOr(Schema.String),
   /** Already stored with the queued message being edited. */
   kept: Schema.Boolean,
-  status: Schema.Literals(["ready", "waiting", "uploading", "failed", "attach-again"]).annotate({
-    identifier: "AttachmentStatus",
-  }),
+  /** `copying`: the app has not finished taking it over, and nothing can be sent until it has. */
+  status: Schema.Literals([
+    "copying",
+    "ready",
+    "waiting",
+    "uploading",
+    "failed",
+    "attach-again",
+  ]).annotate({ identifier: "AttachmentStatus" }),
   /** 0 to 1 while it uploads, 1 once it did; null for what is not uploaded ahead of the message. */
   progress: Schema.NullOr(Schema.Number),
   problem: Schema.NullOr(Schema.String),
@@ -420,7 +428,7 @@ export const composerContract = defineFeature("composer", {
       result: Schema.Struct({
         /**
          * `saved`: kept on this iPhone until the machine is back. `show-goal`: open the chat's
-         * goal. `kept`: nothing was sent and the text stays, with the reason in `chat.error`.
+         * goal. `kept`: nothing was sent and the text stays, with the reason in `chat.notices`.
          */
         outcome: Schema.Literals([
           "sent",
@@ -512,19 +520,35 @@ export const composerContract = defineFeature("composer", {
       }),
       errors: ["out-of-date"],
     }),
-    /** Files the app copied into its container. What does not fit is refused in `chat.error`. */
-    addAttachments: command({
+    /**
+     * Files were picked. Run it before copying them into the app's container: from here on they
+     * show in the draft and hold a send back, and each ends with `finishAttachment`.
+     */
+    beginAttachments: command({
       payload: inChat({
         files: Schema.Array(
-          Schema.Struct({
-            reference: Schema.String,
-            name: Schema.String,
-            mimeType: Schema.String,
-            sizeBytes: Schema.Int,
-          }).annotate({ identifier: "PickedFile" }),
+          Schema.Struct({ kind: AttachmentKind, name: Schema.String }).annotate({
+            identifier: "PickedFile",
+          }),
         ),
       }),
-      result: Schema.Struct({ added: Schema.Int }),
+      /** One for each file, in order. */
+      result: Schema.Struct({ ids: Schema.Array(Schema.String) }),
+    }),
+    /**
+     * One is copied, or cannot be. What does not fit into the message is refused with an `error`
+     * notice, and so is what could not be copied.
+     */
+    finishAttachment: command({
+      payload: inChat({
+        id: Schema.String,
+        outcome: Schema.Union([
+          Schema.Struct({ kind: Schema.Literal("copied"), file: CopiedFile }),
+          Schema.Struct({ kind: Schema.Literal("failed"), problem: Schema.String }),
+        ]).annotate({ identifier: "CopyOutcome" }),
+      }),
+      /** Whether the message carries it. Not when it was removed meanwhile. */
+      result: Done,
     }),
     removeAttachment: command({ payload: inChat({ id: Schema.String }), result: Done }),
     retryAttachment: command({ payload: inChat({ id: Schema.String }), result: Done }),

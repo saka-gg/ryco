@@ -5,6 +5,7 @@ import {
   composerBlock,
   composerButtons,
   composerDelivery,
+  composerNotices,
   type ComposerGateInput,
 } from "./composerGate.ts";
 
@@ -14,6 +15,7 @@ const OPEN: ComposerGateInput = {
   unavailable: null,
   filesArriving: null,
   reverting: false,
+  adding: [],
   attachments: null,
   hasModel: true,
   handoffAllowed: true,
@@ -30,6 +32,7 @@ describe("why nothing can be sent", () => {
     expect(reason({ unavailable: "Access was removed." })).toBe("unavailable");
     expect(reason({ filesArriving: "Files are on their way." })).toBe("files-arriving");
     expect(reason({ reverting: true })).toBe("reverting");
+    expect(reason({ adding: ["a.txt"], attachments: "Uploading." })).toBe("adding");
     expect(reason({ attachments: "Uploading." })).toBe("attachments");
     expect(reason({ hasModel: false })).toBe("no-model");
     expect(reason({ handoffAllowed: false })).toBe("handoff");
@@ -45,6 +48,7 @@ describe("why nothing can be sent", () => {
     const blocked = (input: Partial<ComposerGateInput>) =>
       blocksGoal(composerBlock({ ...OPEN, ...input }));
     expect(blocked({})).toBe(false);
+    expect(blocked({ adding: ["a.txt"] })).toBe(false);
     expect(blocked({ attachments: "Uploading." })).toBe(false);
     expect(blocked({ handoffAllowed: false })).toBe(false);
     expect(blocked({ readOnly: true })).toBe(true);
@@ -52,16 +56,67 @@ describe("why nothing can be sent", () => {
 });
 
 describe("the round button", () => {
+  const idle = {
+    running: false,
+    canStop: false,
+    stopping: false,
+    redirects: false,
+    block: null,
+    sending: false,
+  };
+  const working = { ...idle, running: true, canStop: true };
+  const on = (kind: string) => ({ kind, enabled: true });
+  const off = (kind: string) => ({ kind, enabled: false });
+
   it("sends, queues, steers or stops", () => {
-    expect(composerButtons({ running: false, canStop: false, redirects: false })).toEqual({
-      empty: "send",
-      filled: "send",
+    expect(composerButtons(idle)).toEqual({
+      empty: off("send"),
+      message: on("send"),
+      goal: on("send"),
     });
-    expect(composerButtons({ running: true, canStop: true, redirects: false })).toEqual({
-      empty: "stop",
-      filled: "queue",
+    expect(composerButtons(working)).toMatchObject({ empty: on("stop"), message: on("queue") });
+    expect(composerButtons({ ...working, redirects: true }).message).toEqual(on("steer"));
+  });
+
+  it("rests while there is nothing to do, or something is in the way", () => {
+    expect(composerButtons({ ...working, stopping: true }).empty).toEqual(off("stop"));
+    expect(composerButtons({ ...idle, sending: true })).toMatchObject({
+      message: off("send"),
+      goal: off("send"),
     });
-    expect(composerButtons({ running: true, canStop: true, redirects: true }).filled).toBe("steer");
+    const block = composerBlock({ ...OPEN, hasModel: false });
+    expect(composerButtons({ ...idle, block })).toMatchObject({
+      message: off("send"),
+      goal: on("send"),
+    });
+  });
+});
+
+describe("the lines over the composer", () => {
+  const notices = (input: Partial<ComposerGateInput>, error: string | null = null) =>
+    composerNotices({
+      block: composerBlock({ ...OPEN, ...input }),
+      delivery: { note: null },
+      error,
+    });
+
+  it("says what is in the way, or what went wrong instead", () => {
+    expect(notices({})).toEqual([]);
+    expect(notices({ unavailable: "Access was removed." })).toEqual([
+      { kind: "blocked", text: "Access was removed." },
+    ]);
+    expect(notices({ unavailable: "Access was removed." }, "Not sent.")).toEqual([
+      { kind: "error", text: "Not sent." },
+    ]);
+    expect(composerNotices({ block: null, delivery: { note: "Kept." }, error: null })).toEqual([
+      { kind: "note", text: "Kept." },
+    ]);
+  });
+
+  it("only notes what passes by itself, and leaves the rest to the conversation", () => {
+    expect(notices({ adding: ["a.txt"] })).toEqual([{ kind: "note", text: "Adding 'a.txt'…" }]);
+    expect(notices({ phase: "loading" })).toEqual([]);
+    expect(notices({ phase: "missing" })).toEqual([]);
   });
 });
 

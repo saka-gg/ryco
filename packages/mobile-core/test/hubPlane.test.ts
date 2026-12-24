@@ -412,8 +412,8 @@ describe("writing to a chat on a Hub machine", () => {
     await vi.waitFor(
       () =>
         expect(composer.read()).toMatchObject({
-          blocked: null,
-          delivery: { route: "now", note: null },
+          notices: [],
+          delivery: "now",
         }),
       WAIT,
     );
@@ -435,7 +435,7 @@ describe("writing to a chat on a Hub machine", () => {
     await vi.waitFor(() => {
       expect(phone.session(machine)?.transportStatus).toBe("online");
       expect(openChannels(hub)).toBe(1);
-      expect(composer.read().delivery.route).toBe("later");
+      expect(composer.read().delivery).toBe("later");
     }, WAIT);
     expect(phone.session(machine)?.sessionStatus).not.toBe("ready");
 
@@ -449,7 +449,7 @@ describe("writing to a chat on a Hub machine", () => {
       expect(composer.queued()).toEqual([]);
     }, WAIT);
     // Nothing brings it out a second time: not even the next message does.
-    await vi.waitFor(() => expect(composer.read().delivery.route).toBe("now"), WAIT);
+    await vi.waitFor(() => expect(composer.read().delivery).toBe("now"), WAIT);
     await composer.send("And then");
     await vi.waitFor(() => expect(turns(hub)).toContain("And then"), WAIT);
     expect(turns(hub)).toEqual(["Deploy", "And then"]);
@@ -467,13 +467,14 @@ describe("writing to a chat on a Hub machine", () => {
       hub.setReachable(false);
       await vi.waitFor(() => expect(openChannels(hub)).toBe(0), WAIT);
     }
-    const blocked = { reason: "read-only", message: expect.stringMatching(/./u) };
-    await vi.waitFor(() => expect(composer.read()).toMatchObject({ blocked }), WAIT);
+    const refused = { kind: "blocked", text: expect.stringMatching(/./u) };
+    await vi.waitFor(() => expect(composer.read().notices).toContainEqual(refused), WAIT);
+    const reason = composer.read().notices.find(({ kind }) => kind === "blocked")?.text;
 
     expect(await composer.send("Fix the build")).toMatchObject({ value: { outcome: "kept" } });
     await vi.waitFor(() => {
       expect(composer.text()).toBe("Fix the build");
-      expect(composer.read().error).toBe(composer.read().blocked?.message);
+      expect(composer.read().notices).toContainEqual({ kind: "error", text: reason });
     }, WAIT);
     expect(composer.queued()).toEqual([]);
     expect(turns(hub)).toEqual([]);

@@ -52,6 +52,9 @@ const run = async (name: string, payload: Record<string, unknown> = {}) => {
 const send = async (view: Awaited<ReturnType<typeof open>>, text: string) =>
   (await run("send", { text, revision: view.draft().state.revision })).outcome;
 
+const errorOf = (view: Awaited<ReturnType<typeof open>>) =>
+  view.chat().notices.find(({ kind }) => kind === "error")?.text;
+
 const bubbles = () =>
   optimisticUserMessagesStore.getState().byThreadKey[chat.key]?.map(({ message }) => message.text);
 
@@ -60,10 +63,13 @@ describe("sending", () => {
     const view = await open();
     expect(view.chat()).toMatchObject({
       phase: "ready",
-      blocked: null,
-      delivery: { route: "now", note: null },
-      buttonWhenEmpty: "send",
-      buttonWithContent: "send",
+      notices: [],
+      delivery: "now",
+      buttons: {
+        empty: { kind: "send", enabled: false },
+        message: { kind: "send", enabled: true },
+        goal: { kind: "send", enabled: true },
+      },
     });
     let answer = () => {};
     chat.dispatchCommand.mockImplementationOnce(
@@ -118,11 +124,11 @@ describe("sending", () => {
       return { sequence: 1 };
     });
     expect(await send(view, "Fix it")).toBe("sent");
-    await vi.waitFor(() => expect(view.chat().error).toBe("The provider is not signed in."));
+    await vi.waitFor(() => expect(errorOf(view)).toBe("The provider is not signed in."));
     expect(view.draft().state.text).toBe("Fix it");
     expect(bubbles() ?? []).toEqual([]);
     await run("dismissError");
-    await vi.waitFor(() => expect(view.chat().error).toBeNull());
+    await vi.waitFor(() => expect(errorOf(view)).toBeUndefined());
   });
 
   it("neither loses nor repeats a turn whose answer the connection swallowed", async () => {
@@ -187,8 +193,8 @@ describe("sending", () => {
   it("keeps a message while the machine is away and sends it from the service, not a screen", async () => {
     const view = await open();
     chat.disconnect();
-    await vi.waitFor(() => expect(view.chat().delivery.route).toBe("later"));
-    expect(view.chat().blocked).toBeNull();
+    await vi.waitFor(() => expect(view.chat().delivery).toBe("later"));
+    expect(view.chat().notices).toMatchObject([{ kind: "note" }]);
     expect(await send(view, "Later")).toBe("saved");
     await vi.waitFor(() =>
       expect(JSON.parse(host.storage.get("ryco.threadOutbox.v1") ?? "[]")).toHaveLength(1),
@@ -206,8 +212,8 @@ describe("sending", () => {
   it("waits for a current snapshot while saved rows are shown", async () => {
     const view = await open();
     chat.demote();
-    await vi.waitFor(() => expect(view.chat().delivery.route).toBe("later"));
-    expect(view.chat().delivery.note).toContain("Catching up");
+    await vi.waitFor(() => expect(view.chat().delivery).toBe("later"));
+    expect(view.chat().notices[0]?.text).toContain("Catching up");
     expect(await send(view, "Soon")).toBe("saved");
     expect(chat.commands("thread.turn.start")).toHaveLength(0);
     chat.reconnect();
@@ -219,9 +225,8 @@ describe("sending", () => {
     chat.startTurn();
     const view = await open();
     expect(view.chat()).toMatchObject({
-      buttonWhenEmpty: "stop",
-      buttonWithContent: "queue",
-      delivery: { route: "queue" },
+      buttons: { empty: { kind: "stop", enabled: true }, message: { kind: "queue" } },
+      delivery: "queue",
     });
     expect(await send(view, "Then test")).toBe("queued");
     expect(chat.commands("thread.queue.add")).toHaveLength(1);
@@ -275,7 +280,7 @@ describe("sending", () => {
   it("keeps the text and says why when a send is refused", async () => {
     const view = await open();
     expect(await send(view, "/btw what is this?")).toBe("kept");
-    await vi.waitFor(() => expect(view.chat().error).toContain("Side questions"));
+    await vi.waitFor(() => expect(errorOf(view)).toContain("Side questions"));
     expect(view.draft().state.text).toBe("/btw what is this?");
     expect(await send(view, "   ")).toBe("kept");
     expect(chat.dispatchCommand).not.toHaveBeenCalled();
@@ -374,10 +379,12 @@ describe("stopping", () => {
     await send(view, "After that");
     expect(await run("stop")).toEqual({ done: true });
     expect(chat.commands("thread.turn.interrupt")).toHaveLength(1);
-    await vi.waitFor(() => expect(view.chat().stopping).toBe(true));
+    await vi.waitFor(() =>
+      expect(view.chat().buttons.empty).toEqual({ kind: "stop", enabled: false }),
+    );
     chat.endTurn();
     await vi.waitFor(() =>
-      expect(view.chat()).toMatchObject({ stopping: false, running: false, canStop: false }),
+      expect(view.chat()).toMatchObject({ running: false, buttons: { empty: { kind: "send" } } }),
     );
     await vi.waitFor(() => expect(view.queue().state.canResume).toBe(true));
     expect(chat.commands("thread.turn.start")).toHaveLength(0);
@@ -391,7 +398,10 @@ describe("stopping", () => {
     chat.dispatchCommand.mockRejectedValueOnce(new Error("Timed out."));
     expect(await run("stop")).toEqual({ done: false });
     await vi.waitFor(() =>
-      expect(view.chat()).toMatchObject({ stopping: false, error: "Could not stop. Timed out." }),
+      expect(view.chat()).toMatchObject({
+        buttons: { empty: { kind: "stop", enabled: true } },
+        notices: [{ kind: "error", text: "Could not stop. Timed out." }],
+      }),
     );
   });
 });
@@ -479,9 +489,22 @@ describe("the queue", () => {
     await run("changeQueued", { messageId: "m1", action: "edit" });
     chat.update({ followUpQueue: { entries: [entry("m2", "Two")], hold: null } });
     await vi.waitFor(() => expect(view.chat().editingQueued).toBe(false));
-    await vi.waitFor(() => expect(view.chat().error).not.toBeNull());
+    await vi.waitFor(() => expect(view.chat().notices).toMatchObject([{ kind: "error" }]));
     // What was written stays in the field.
     expect(view.draft().state.text).toBe("One");
+  });
+
+  it("does not put a file picked for a cancelled edit into the next draft", async () => {
+    const view = await queued();
+    await run("changeQueued", { messageId: "m1", action: "edit" });
+    const files = [{ kind: "image", name: "a.jpg" }];
+    const [id] = (await run("beginAttachments", { files })).ids as ReadonlyArray<string>;
+    await run("cancelEdit");
+    const file = { reference: "picked/a.jpg", name: "a.jpg", mimeType: "image/jpeg", sizeBytes: 9 };
+    const outcome = { kind: "copied", file };
+    expect(await run("finishAttachment", { id, outcome })).toEqual({ done: false });
+    await vi.waitFor(() => expect(view.chat().editingQueued).toBe(false));
+    expect(view.draft().lists.attachments).toEqual([]);
   });
 
   it("removes, moves and pauses on the machine", async () => {
@@ -727,12 +750,12 @@ describe("approvals and limits", () => {
     });
     const view = await open();
     expect(view.chat()).toMatchObject({
-      buttonWithContent: "steer",
+      buttons: { message: { kind: "steer", enabled: true } },
       placeholder: "Send a message to decline and redirect",
     });
     // Too soon to have read it.
     expect(await send(view, "No, use trash")).toBe("kept");
-    await vi.waitFor(() => expect(view.chat().error).not.toBeNull());
+    await vi.waitFor(() => expect(errorOf(view)).toBeDefined());
     expect(chat.dispatchCommand).not.toHaveBeenCalled();
 
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
@@ -763,7 +786,7 @@ describe("approvals and limits", () => {
       },
     });
     const view = await open();
-    expect(view.chat().blocked).toBeNull();
+    expect(view.chat().buttons.message.enabled).toBe(true);
     expect(view.chat().usageLimit?.actions.map(({ id }) => id)).toContain("configure");
     chat.dispatchCommand.mockRejectedValueOnce(new Error("Not now."));
     expect(await run("usageLimitAction", { action: "configure" })).toEqual({ done: false });
@@ -831,10 +854,69 @@ describe("attachments", () => {
     sizeBytes: 1000,
   };
 
+  const begin = async (names: ReadonlyArray<string>) => {
+    const files = names.map((name) => ({ kind: "image", name }));
+    return (await run("beginAttachments", { files })).ids as ReadonlyArray<string>;
+  };
+  const copied = (file: Partial<typeof image> = {}) => ({
+    kind: "copied",
+    file: { ...image, ...file },
+  });
+  const attach = async (file: Partial<typeof image> = {}) => {
+    const [id] = await begin([image.name]);
+    return run("finishAttachment", { id, outcome: copied(file) });
+  };
+
+  it("holds a send until every picked file is copied", async () => {
+    const view = await open();
+    const [first, second] = await begin(["a.jpg", "b.jpg"]);
+    await vi.waitFor(() =>
+      expect(view.draft().lists.attachments).toMatchObject([
+        { id: first, name: "a.jpg", status: "copying", reference: null },
+        { id: second, name: "b.jpg", status: "copying" },
+      ]),
+    );
+    expect(view.draft().state.freeSlots).toBe(18);
+    expect(view.chat()).toMatchObject({
+      buttons: { message: { enabled: false }, goal: { enabled: true } },
+      notices: [{ kind: "note", text: "Adding 2 files…" }],
+    });
+    // A tap that was already on its way.
+    expect(await send(view, "Look")).toBe("kept");
+    expect(chat.commands("thread.turn.start")).toEqual([]);
+
+    host.files.set(image.reference, { mimeType: "image/jpeg", base64: "AAAA" });
+    expect(await run("finishAttachment", { id: first, outcome: copied() })).toEqual({ done: true });
+    await vi.waitFor(() =>
+      expect(view.chat().notices).toEqual([{ kind: "note", text: "Adding 'b.jpg'…" }]),
+    );
+    const outcome = { kind: "failed", problem: "'b.jpg' could not be read." };
+    await run("finishAttachment", { id: second, outcome });
+    await vi.waitFor(() =>
+      expect(view.chat().notices).toEqual([{ kind: "error", text: outcome.problem }]),
+    );
+    expect(view.draft().lists.attachments).toMatchObject([{ id: first, status: "ready" }]);
+    expect(await send(view, "Look")).toBe("sent");
+    await vi.waitFor(() =>
+      expect(chat.commands("thread.turn.start")).toMatchObject([
+        { message: { text: "Look", attachments: [{ type: "image" }] } },
+      ]),
+    );
+  });
+
+  it("drops a file that was removed while it was copied", async () => {
+    const view = await open();
+    const [id] = await begin(["a.jpg"]);
+    await run("removeAttachment", { id });
+    expect(await run("finishAttachment", { id, outcome: copied() })).toEqual({ done: false });
+    await vi.waitFor(() => expect(view.chat().buttons.message.enabled).toBe(true));
+    expect(view.draft().lists.attachments).toEqual([]);
+  });
+
   it("read an image's bytes only when its message goes out", async () => {
     const view = await open();
     host.files.set(image.reference, { mimeType: "image/jpeg", base64: "AAAA" });
-    expect(await run("addAttachments", { files: [image] })).toEqual({ added: 1 });
+    expect(await attach()).toEqual({ done: true });
     await vi.waitFor(() =>
       expect(view.draft().lists.attachments).toMatchObject([
         { kind: "image", reference: "picked/a.jpg", status: "ready", kept: false },
@@ -851,9 +933,9 @@ describe("attachments", () => {
 
   it("gives the message back when its image cannot be read any more", async () => {
     const view = await open();
-    await run("addAttachments", { files: [image] });
+    await attach();
     await send(view, "Look");
-    await vi.waitFor(() => expect(view.chat().error).toContain("The file is gone."));
+    await vi.waitFor(() => expect(view.chat().notices[0]?.text).toContain("The file is gone."));
     expect(view.draft().state.text).toBe("Look");
     expect(view.draft().lists.attachments).toHaveLength(1);
     expect(chat.commands("thread.turn.start")).toEqual([]);
@@ -862,9 +944,9 @@ describe("attachments", () => {
   it("stores no message whose machine was removed while its image was read", async () => {
     const view = await open();
     host.files.set(image.reference, { mimeType: "image/jpeg", base64: "AAAA" });
-    await run("addAttachments", { files: [image] });
+    await attach();
     chat.disconnect();
-    await vi.waitFor(() => expect(view.chat().delivery.route).toBe("later"));
+    await vi.waitFor(() => expect(view.chat().delivery).toBe("later"));
     let read = () => {};
     host.beforeRead.mockImplementationOnce(() => new Promise((resolve) => (read = resolve)));
     const sent = send(view, "Look");
@@ -886,7 +968,8 @@ describe("attachments", () => {
 
   it("removes one, and keeps the files drafts still name at the next launch", async () => {
     const view = await open();
-    await run("addAttachments", { files: [image, { ...image, reference: "picked/b.jpg" }] });
+    await attach();
+    await attach({ reference: "picked/b.jpg" });
     await vi.waitFor(() => expect(view.draft().lists.attachments).toHaveLength(2));
     await run("removeAttachment", { id: view.draft().lists.attachments[0]!.id });
     await vi.waitFor(() => expect(view.draft().lists.attachments).toHaveLength(1));

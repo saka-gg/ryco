@@ -101,7 +101,8 @@ extension View {
     ) { result in
       switch result {
       case .success(let files): if !files.isEmpty { onPick(files) }
-      case .failure(let error): model.attachmentProblem = error.localizedDescription
+      case .failure(let error):
+        CoreNotices.shared.say("Not attached", detail: error.localizedDescription)
       }
     }
   }
@@ -109,15 +110,23 @@ extension View {
 
 extension ComposerModel {
   func attachFiles(_ files: [URL]) {
-    attach(files.map { file in { try await $0.add(copying: file) } })
+    attach(
+      files.map { file in
+        let isImage = UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) == true
+        return Picked(file.lastPathComponent, isImage ? .image : .file) {
+          try await $0.add(copying: file)
+        }
+      })
   }
 
   func attachPhotos(_ items: [PhotosPickerItem]) {
     attach(
       items.map { item in
-        { _ in
+        let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .audiovisualContent) }
+        let name = isVideo ? "video" : "photo"
+        return Picked(name, isVideo ? .file : .image) { _ in
           guard let photo = try await item.loadTransferable(type: PickedMedia.self) else {
-            throw AttachmentStoreError.unreadable(name: "photo")
+            throw AttachmentStoreError.unreadable(name: name)
           }
           return photo.file
         }
@@ -126,7 +135,7 @@ extension ComposerModel {
 
   func attachPhoto(_ image: UIImage) {
     attach([
-      { store in
+      Picked("photo.jpg") { store in
         guard let data = image.jpegData(compressionQuality: 0.8) else {
           throw AttachmentStoreError.unreadable(name: "photo.jpg")
         }

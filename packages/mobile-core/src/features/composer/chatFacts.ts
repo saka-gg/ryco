@@ -236,6 +236,7 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
         : null,
       filesArriving: threadFilesArrivalNotice(thread?.activities, liveDetail, undefined),
       reverting,
+      adding: session.arriving.map(({ name }) => name),
       attachments: lost
         ? `Attach '${lost.name}' again to send this message.`
         : deriveChatFileUploadSendBlock({
