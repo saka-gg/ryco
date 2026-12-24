@@ -1,0 +1,8 @@
+#include "Base.xcconfig"
+
+RYCO_BUNDLE_ID = dev.ryco.app.native
+RYCO_DISPLAY_NAME = Ryco Native
+RYCO_URL_SCHEME = ryco-native
+
+// Last, so this machine's settings win.
+#include? "Local.xcconfig"

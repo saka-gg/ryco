@@ -1,0 +1,11 @@
+// Copy to Local.xcconfig, which Git ignores. Everything is optional.
+
+// Your Apple Developer team, needed to run on a phone. xcodebuild also takes it
+// from the environment variable of the same name.
+// RYCO_IOS_APPLE_TEAM_ID = ABCDE12345
+
+// Another bundle id, for a team that does not own the default one.
+// RYCO_BUNDLE_ID = com.example.ryco
+
+// Where Node is, if the embed script does not find it.
+// RYCO_NODE_BINARY = /opt/homebrew/bin/node

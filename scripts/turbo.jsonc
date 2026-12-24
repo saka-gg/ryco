@@ -11,6 +11,8 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/package.json",
+        // Not a workspace: tsconfig.json includes its scripts.
+        "$TURBO_ROOT$/apps/ios/scripts/*.ts",
         "$TURBO_ROOT$/apps/desktop/package.json",
         "$TURBO_ROOT$/apps/server/package.json",
         "$TURBO_ROOT$/apps/server/src/device/helperSandbox.ts",

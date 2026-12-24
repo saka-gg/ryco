@@ -1,0 +1,133 @@
+/**
+ * Runs the app's UI tests against a real node on this Mac.
+ *
+ *   node apps/ios/scripts/e2e.ts --simulator <udid> [--only <Class/test>]
+ *
+ * Starts a scratch node, puts chats on it, runs `xcodebuild test` and stops the
+ * node again. The simulator defaults to `RYCO_IOS_SIMULATOR`. Results, with the
+ * tests' screenshots, are written next to the derived data; the path is printed.
+ */
+import { execFileSync, spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as net from "node:net";
+import * as path from "node:path";
+import { parseArgs } from "node:util";
+
+import { AGENT_REPLY, AGENT_REPLY_END, startScratchNode, type ScratchNode } from "./scratchNode.ts";
+
+const ios = path.resolve(import.meta.dirname, "..");
+const { values } = parseArgs({
+  options: {
+    simulator: { type: "string", default: process.env.RYCO_IOS_SIMULATOR ?? "" },
+    only: { type: "string" },
+  },
+});
+if (values.simulator === "") {
+  console.error("Which simulator? Pass --simulator <udid> or set RYCO_IOS_SIMULATOR.");
+  process.exit(2);
+}
+
+const derivedData = execFileSync(
+  "bash",
+  ["-c", 'source "$1" && printf %s "$derived_data"', "bash", path.join(ios, "scripts/env.sh")],
+  { encoding: "utf8" },
+);
+const results = path.join(derivedData, "e2e");
+
+/**
+ * What a running test asks of the node: `POST /pairing-link` for a link, and
+ * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere.
+ * `GET /ryco-core.js` is the core of the build under test, as a script server
+ * would serve it.
+ */
+async function startControl(node: ScratchNode) {
+  const answer = async (request: http.IncomingMessage): Promise<string> => {
+    let body = "";
+    for await (const chunk of request) body += String(chunk);
+    if (request.url === "/pairing-link") return node.pairingUrl();
+    if (request.url === "/send") {
+      const { threadId, text } = JSON.parse(body) as { threadId: string; text: string };
+      await node.sendMessage(threadId, text);
+      return "";
+    }
+    if (request.url === "/ryco-core.js") {
+      return fs.promises.readFile(
+        path.join(derivedData, "Build/Products/Development-iphonesimulator/Ryco.app/ryco-core.js"),
+        "utf8",
+      );
+    }
+    throw new Error(`No such request: ${request.url}`);
+  };
+  const server = http.createServer((request, response) => {
+    answer(request).then(
+      (body) => response.end(body),
+      (error: unknown) => response.writeHead(500).end(String(error)),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as net.AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, close: () => server.close() };
+}
+
+async function xcodebuild(environment: Record<string, string>): Promise<number> {
+  const bundle = path.join(results, "Result.xcresult");
+  fs.rmSync(results, { recursive: true, force: true });
+  fs.mkdirSync(results, { recursive: true });
+  const child = spawn(
+    "xcodebuild",
+    [
+      "test",
+      ...["-project", path.join(ios, "Ryco.xcodeproj"), "-scheme", "Ryco Development"],
+      ...["-destination", `platform=iOS Simulator,id=${values.simulator}`],
+      ...["-derivedDataPath", derivedData, "-resultBundlePath", bundle],
+      // Clones of the simulator would be other devices than the one asked for.
+      ...["-parallel-testing-enabled", "NO"],
+      ...(values.only === undefined ? [] : [`-only-testing:RycoUITests/${values.only}`]),
+    ],
+    {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        // xcodebuild hands variables with this prefix to the test process, without it.
+        ...Object.fromEntries(
+          Object.entries(environment).map(([name, value]) => [`TEST_RUNNER_${name}`, value]),
+        ),
+      },
+    },
+  );
+  const code = await new Promise<number>((resolve) =>
+    child.once("exit", (exit) => resolve(exit ?? 1)),
+  );
+  const screenshots = path.join(results, "screenshots");
+  execFileSync(
+    "xcrun",
+    ["xcresulttool", "export", "attachments", "--path", bundle, "--output-path", screenshots],
+    { stdio: "ignore" },
+  );
+  console.log(`\nResults: ${bundle}\nScreenshots: ${screenshots}`);
+  return code;
+}
+
+execFileSync(path.join(ios, "scripts/generate.sh"), { stdio: "inherit" });
+const node = await startScratchNode();
+const stopOnSignal = () => void node.stop().finally(() => process.exit(130));
+process.once("SIGINT", stopOnSignal);
+process.once("SIGTERM", stopOnSignal);
+try {
+  const threadId = await node.startThread("First chat", "Say hello");
+  await node.startThread("Second chat", "Say hello again");
+  const control = await startControl(node);
+  try {
+    process.exitCode = await xcodebuild({
+      RYCO_E2E_CONTROL_URL: control.url,
+      RYCO_E2E_THREAD_ID: threadId,
+      RYCO_E2E_REPLY: AGENT_REPLY,
+      RYCO_E2E_REPLY_END: AGENT_REPLY_END,
+    });
+  } finally {
+    control.close();
+  }
+} finally {
+  await node.stop();
+}

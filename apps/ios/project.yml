@@ -1,0 +1,87 @@
+# The Xcode project is generated: `scripts/generate.sh`, after every change here
+# and after adding, moving or removing a file under App/ or UITests/.
+name: Ryco
+options:
+  bundleIdPrefix: dev.ryco.app
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  # One configuration per build variant. Development is the debug build; Xcode
+  # builds packages as debug for it because of its name.
+  defaultConfig: Production
+
+configs:
+  Development: debug
+  Preview: release
+  Production: release
+
+configFiles:
+  Development: Config/Development.xcconfig
+  Preview: Config/Preview.xcconfig
+  Production: Config/Production.xcconfig
+
+packages:
+  RycoRuntime:
+    path: Packages/RycoRuntime
+
+targets:
+  Ryco:
+    type: application
+    platform: iOS
+    sources:
+      - App
+    dependencies:
+      - package: RycoRuntime
+    settings:
+      INFOPLIST_FILE: App/Info.plist
+      PRODUCT_NAME: Ryco
+      PRODUCT_BUNDLE_IDENTIFIER: $(RYCO_BUNDLE_ID)
+      # No icon yet; the design package brings it.
+      ASSETCATALOG_COMPILER_APPICON_NAME: ""
+      ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    postBuildScripts:
+      - name: Embed the TypeScript core
+        path: scripts/embed-core.sh
+        # The bundler takes less time than Xcode would need to know every input.
+        basedOnDependencyAnalysis: false
+
+  RycoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: Ryco
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: $(RYCO_BUNDLE_ID).uitests
+      TEST_TARGET_NAME: Ryco
+
+schemes:
+  Ryco Development:
+    build:
+      targets:
+        Ryco: all
+        RycoUITests: [test]
+    run: { config: Development }
+    test:
+      config: Development
+      targets: [RycoUITests]
+    profile: { config: Development }
+    analyze: { config: Development }
+    archive: { config: Development }
+  Ryco Preview:
+    build: { targets: { Ryco: all } }
+    run: { config: Preview }
+    test: { config: Preview }
+    profile: { config: Preview }
+    analyze: { config: Preview }
+    archive: { config: Preview }
+  Ryco Production:
+    build: { targets: { Ryco: all } }
+    run: { config: Production }
+    test: { config: Production }
+    profile: { config: Production }
+    analyze: { config: Production }
+    archive: { config: Production }

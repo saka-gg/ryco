@@ -1,0 +1,49 @@
+import XCTest
+
+/// The node `scripts/e2e.ts` started for this run.
+struct ScratchNode {
+  /// A chat titled "First chat", with one exchange in it.
+  let threadID: String
+  let reply: String
+  let replyEnd: String
+  private let control: URL
+
+  /// The core of this build, served over http.
+  var coreURL: URL { control.appending(path: "ryco-core.js") }
+
+  init() throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard
+      let control = environment["RYCO_E2E_CONTROL_URL"].flatMap(URL.init(string:)),
+      let threadID = environment["RYCO_E2E_THREAD_ID"],
+      let reply = environment["RYCO_E2E_REPLY"],
+      let replyEnd = environment["RYCO_E2E_REPLY_END"]
+    else { throw XCTSkip("Run these tests with apps/ios/scripts/e2e.ts.") }
+    self.control = control
+    self.threadID = threadID
+    self.reply = reply
+    self.replyEnd = replyEnd
+  }
+
+  /// A new one-time link.
+  func pairingLink() async throws -> String {
+    try await post("pairing-link", [:])
+  }
+
+  /// Sends to the chat as another device would.
+  func send(_ text: String) async throws {
+    _ = try await post("send", ["threadId": threadID, "text": text])
+  }
+
+  private func post(_ path: String, _ body: [String: String]) async throws -> String {
+    var request = URLRequest(url: control.appending(path: path))
+    request.httpMethod = "POST"
+    request.httpBody = try JSONEncoder().encode(body)
+    let (data, response) = try await URLSession.shared.data(for: request)
+    let text = String(decoding: data, as: UTF8.self)
+    guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+      throw NSError(domain: "ScratchNode", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
+    }
+    return text
+  }
+}

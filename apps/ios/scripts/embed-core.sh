@@ -1,0 +1,20 @@
+#!/bin/bash
+# Xcode build phase: bundles packages/mobile-core into the app.
+set -euo pipefail
+
+# Xcode started from the Dock has no Homebrew, nvm or mise on its PATH.
+node="${RYCO_NODE_BINARY:-}"
+if [[ -z "$node" ]]; then
+  node="$(command -v node || "${SHELL:-/bin/zsh}" -lic 'command -v node' 2> /dev/null | tail -n 1 || true)"
+fi
+if [[ ! -x "$node" ]]; then
+  echo "error: Node was not found. Set RYCO_NODE_BINARY in apps/ios/Config/Local.xcconfig." >&2
+  exit 1
+fi
+
+cd "$SRCROOT/../../packages/mobile-core"
+if [[ ! -d node_modules ]]; then
+  echo "error: Run 'bun install --frozen-lockfile' in the repository first." >&2
+  exit 1
+fi
+"$node" scripts/build.ts --out "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ryco-core.js"
