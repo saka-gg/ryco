@@ -115,7 +115,9 @@ a new snapshot. Views on rows that are in both keep their identity.
 
 **Row ids** are compared by their bytes, as in TypeScript. Swift's `String` calls "é" in one code point
 and in two equal, which are two files. Look rows up with `list[id]`, key a dictionary or set of your own by
-`RowID`, and do not send a path as the key of a `Schema.Record`.
+`RowID`, and do not send a path as the key of a `Schema.Record`. Values are compared the same way, so a
+title that only changed its spelling is drawn again: the generated types' `==` uses `ExactText`, and a type
+of your own that decides whether something changed should too.
 
 **A topic that fails** is not over. This holds for every topic, and a feature adds nothing for it:
 
@@ -144,6 +146,10 @@ flight end with `.notRunning`. Nothing the old core still sends is applied from 
 although its thread may be busy for longer. `ready` carries an `epoch`, new for each JavaScript context, for
 hosts that cannot tell cores apart; `RycoCore` gives each its own inbox instead.
 
+What only the app knows and the core acts on for as long as it holds, such as which tab is in front, goes
+through `core.keep(command)` instead of `run`. The last one of each type is sent again to every core that
+starts later, before the subscriptions, as signals are. Never `keep` a command that acts once.
+
 **Commands** are what the person did: a payload, then a result or an error. A command declares the
 failures a caller handles by name; in Swift they are the cases of a typed error, with a sentence that
 can be shown. Everything else arrives as `.unexpected`, also a payload with a number JSON cannot hold
@@ -151,7 +157,8 @@ can be shown. Everything else arrives as `.unexpected`, also a payload with a nu
 `signal`.
 
 **Signals** are what the app reports unasked: `app-phase` and `network-path`. **Services** are what the
-core asks of the app: storage, secrets, the device key, the sign-in browser (`host/services.ts`).
+core asks of the app: storage, secrets, the device key, the client cache, the sign-in browser
+(`host/services.ts`).
 
 **Versions.** `BRIDGE_PROTOCOL_VERSION` is the envelope's. What features carry is covered by a
 fingerprint per feature: a core whose fingerprints differ from the app's does not start, and the app
@@ -219,10 +226,37 @@ do {
 } catch .failed(.offline, _) { ... } catch { show(error.message) }
 ```
 
+### Add a preference
+
+What a person chose for this phone is one JSON object under the key `ryco.preferences`, in the format the
+Expo app writes; both apps read it through `src/preferences/preferences.ts`.
+
+1. Add a line to `PREFERENCES` there: the key and how a stored value is read. `Preferences` has it then.
+
+   ```ts
+   /** Show finished notes. Unset means on. */
+   showsDoneNotes: flag,
+   ```
+
+   A value that cannot be read is unset. Write the default where it is read, `?? true`, and never store it.
+   Do not rename a key: what is stored under it would be forgotten.
+
+2. Read `core.preferences.getPreferencesSnapshot()` in the topic, with `core.preferences.subscribePreferences`
+   among its sources, and change it with `core.preferences.updatePreferences({ showsDoneNotes: false })`.
+   Values load right after the core starts. From then on a change is handed to the app's storage before the
+   call returns; one made earlier is stored once they are loaded, over the stored one and beside the others.
+
+There is one store per core, `core.preferences`. Never make a second: each writes the whole object. Do not
+put anything in it that belongs to a machine; forgetting the machine would leave it behind.
+
+**What machines answered** and the next start should show at once goes into the client cache instead
+(`src/persistence/`): the SQLite file and tables of the Expo app, bounded, removed with the machine, and only
+kept while the preference `rememberThreadContent` is on. Project pictures are there.
+
 ### Platform services
 
 `PlatformServices` holds one protocol per service, and `App/Platform/PlatformAdapters.swift` puts
-RycoPlatform behind them: SQLite for storage, the Keychain for secrets, the Secure Enclave for the device
+RycoPlatform behind them: SQLite for storage and the client cache, the Keychain for secrets, the Secure Enclave for the device
 key, the system's sign-in browser, the app phase and the network path. Tests use `.inMemory()`. A new
 service call goes into `HOST_SERVICES` in `host/services.ts`, then into `HostServiceDispatcher`. Calls to
 one service are answered in the order they were made.
@@ -290,7 +324,8 @@ placeholder.
 3. Run `scripts/generate.sh`, because there is a new file.
 
 The shell gives a screen its navigation stack, background, title (`navigationTitle` in the screen wins),
-and in a sheet the detents and a Close button. A tab's first screen is `App/<Area>/<Area>Screen.swift`.
+and in a sheet the detents and a Close button. A sheet you present yourself puts RycoDesign's
+`RycoDismissButton` (Close, Cancel or Done) in its toolbar. A tab's first screen is `App/<Area>/<Area>Screen.swift`.
 
 Go to a screen with `RouteLink(ProjectIssueRoute(...)) { ... }` in a list, or `router.open(...)` with
 `@Environment(Router.self)`. `router.close()` goes back or closes the sheet. A push from inside a sheet
@@ -388,7 +423,8 @@ CI does not build the app yet.
   the `device-key` service, trust records, background stay, inflation, and passing the host's upgrade headers to the relay socket
   (the host supports them).
 - **Chats list**: hosted machines, "Waiting to start" (tasks queued on this phone) and machines that need
-  verification are not wired in. The rows and project icons last seen are not kept for the next start. The
+  verification are not wired in. The rows last seen are not kept for the next start. Settings has no switch
+  for `projectGroupingEnabled` and `sidebarAutoSettleAfterDays` yet; the list follows both. The
   undo notice belongs to the Chats tab and the archive; other screens that archive or pin should share it.
 - **Thread**: rows are plain text; context hand-offs show a fixed sentence. No composer, no approvals.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
