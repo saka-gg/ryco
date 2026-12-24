@@ -257,6 +257,39 @@ struct HostNetworkTests {
     #expect(result == #"[7,1006,"",false]"#)
   }
 
+  @Test(arguments: [301, 302, 307, 308]) func aFetchDoesNotLeaveItsOrigin(status: Int) async throws {
+    let other = try await RequestLineServer()
+    let server = try await RequestLineServer(
+      answer: "HTTP/1.1 \(status) Moved\r\nLocation: http://127.0.0.1:\(other.port)/taken")
+    defer {
+      server.stop()
+      other.stop()
+    }
+    let result = try await run(
+      """
+      callbacks.fetchCompleted = () => report("completed");
+      callbacks.fetchFailed = (id, message) => report([id, message]);
+      const headers = { Authorization: "Bearer t", DPoP: "proof" };
+      host.fetchStart(5, "http://127.0.0.1:\(server.port)/", "POST", headers, null);
+      """)
+    #expect(result == #"[5,"The server redirected to another address."]"#)
+    #expect(other.lastTarget == nil)
+  }
+
+  @Test func aFetchFollowsARedirectInsideItsOrigin() async throws {
+    let server = try await RequestLineServer(
+      answer: "HTTP/1.1 307 Moved\r\nLocation: /next", thenNoContent: true)
+    defer { server.stop() }
+    let result = try await run(
+      """
+      callbacks.fetchCompleted = (id, status) => report([id, status]);
+      callbacks.fetchFailed = (id, message) => report([id, message]);
+      host.fetchStart(5, "http://127.0.0.1:\(server.port)/", "GET", {}, null);
+      """)
+    #expect(result == "[5,204]")
+    #expect(server.lastTarget == "/next")
+  }
+
   @Test func aFailedFetchSaysSo() async throws {
     let result = try await run(
       """
@@ -296,7 +329,10 @@ private final class RequestLineServer: Sendable {
   var port: UInt16 { listener.port?.rawValue ?? 0 }
   var lastTarget: String? { target.last.withLock { $0 } }
 
-  init() async throws {
+  /// - Parameter thenNoContent: the answer is only the first request's.
+  init(
+    answer: String = "HTTP/1.1 204 No Content", thenNoContent: Bool = false
+  ) async throws {
     let queue = DispatchQueue(label: "request-line")
     let target = Target()
     self.target = target
@@ -305,9 +341,13 @@ private final class RequestLineServer: Sendable {
       connection.start(queue: queue)
       connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { data, _, _, _ in
         let line = String(decoding: data ?? Data(), as: UTF8.self).prefix { $0 != "\r\n" }
-        target.last.withLock { $0 = line.split(separator: " ").dropFirst().first.map(String.init) }
+        let isFirst = target.last.withLock {
+          defer { $0 = line.split(separator: " ").dropFirst().first.map(String.init) }
+          return $0 == nil
+        }
+        let head = isFirst || !thenNoContent ? answer : "HTTP/1.1 204 No Content"
         connection.send(
-          content: Data("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".utf8),
+          content: Data("\(head)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8),
           isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
       }
     }

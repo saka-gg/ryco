@@ -69,6 +69,10 @@ final class HostNetwork {
         send(.fetchFailed(id: id, message: error?.localizedDescription ?? "No HTTP response."))
         return
       }
+      guard !Redirect.isRefused(response) else {
+        send(.fetchFailed(id: id, message: "The server redirected to another address."))
+        return
+      }
       var headers: [String: String] = [:]
       for (name, value) in response.allHeaderFields { headers["\(name)"] = "\(value)" }
       send(
@@ -173,6 +177,28 @@ private func exactURL(_ url: String) -> URL? {
     nil, bytes, bytes.count, CFStringBuiltInEncodings.UTF8.rawValue, nil) as URL?
 }
 
+private enum Redirect {
+  /// A redirect inside one origin is followed, so one that arrives as the answer was refused.
+  static func isRefused(_ response: HTTPURLResponse) -> Bool {
+    [301, 302, 303, 307, 308].contains(response.statusCode)
+      && response.value(forHTTPHeaderField: "Location") != nil
+  }
+
+  static func staysInOrigin(from: URL?, to: URL?) -> Bool {
+    guard let from = from.flatMap(origin), let to = to.flatMap(origin) else { return false }
+    return from == to
+  }
+
+  /// A socket's handshake is an http request, whichever scheme names it.
+  private static func origin(_ url: URL) -> String? {
+    guard let scheme = url.scheme?.lowercased(), let host = url.host()?.lowercased() else {
+      return nil
+    }
+    let isSecure = scheme == "https" || scheme == "wss"
+    return "\(isSecure ? "https" : "http")://\(host):\(url.port ?? (isSecure ? 443 : 80))"
+  }
+}
+
 /// The session's delegate: holds no state, so it can live on the session's queue.
 private final class Events: NSObject, URLSessionWebSocketDelegate {
   let send: @Sendable (NetworkEvent) -> Void
@@ -194,6 +220,17 @@ private final class Events: NSObject, URLSessionWebSocketDelegate {
       }
       receive(from: task, id: id)
     }
+  }
+
+  /// The system drops only `Authorization` when a redirect leaves the origin: a DPoP proof, the
+  /// other headers and the body would go on to whoever the server names.
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    let stays = Redirect.staysInOrigin(from: response.url, to: request.url)
+    completionHandler(stays ? request : nil)
   }
 
   private func id(of task: URLSessionTask) -> Int? {
