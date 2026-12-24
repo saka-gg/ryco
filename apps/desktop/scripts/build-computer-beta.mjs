@@ -72,6 +72,7 @@ export function buildComputerBeta() {
       rmSync(temporary, { recursive: true, force: true });
     }
   }
+  run("./provision-cua-observer.mjs");
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

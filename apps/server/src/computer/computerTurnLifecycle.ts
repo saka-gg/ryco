@@ -16,6 +16,12 @@ export interface ComputerTurnPlan {
   readonly createdAt?: string;
   readonly previousAssistantText?: string;
 }
+/** Only a full-access send from an eligible desktop may select the local original driver. */
+export function usesOriginalCua(
+  plan: Pick<ComputerTurnPlan, "intent" | "runtimeMode"> | undefined,
+): boolean {
+  return plan?.intent.originalCua === true && plan.runtimeMode === "full-access";
+}
 // Private process-local staging, populated only from the accepted turn event.
 // Native authority is separately checked against the desktop generation and the
 // registry's exact active turn on every call.

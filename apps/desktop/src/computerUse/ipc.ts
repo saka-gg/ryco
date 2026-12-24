@@ -1,5 +1,5 @@
-import { ipcMain, type BrowserWindow } from "electron";
-import { ComputerBrowser } from "@ryco/contracts";
+import { ipcMain, shell, type BrowserWindow } from "electron";
+import { ComputerBrowser, MAC_PROFILE_SERVICES, type MacProfileService } from "@ryco/contracts";
 import * as Schema from "effect/Schema";
 import { DESKTOP_COMPUTER_USE_IPC } from "../desktopIpcChannels.ts";
 import type { DesktopComputerUseRuntime } from "./runtime.ts";
@@ -21,6 +21,31 @@ export function registerComputerUseIpc(
       return run(input);
     });
   };
+  handle(DESKTOP_COMPUTER_USE_IPC.betaPrivacyPane, async (input) => {
+    const service = Schema.decodeUnknownSync(Schema.Literals(MAC_PROFILE_SERVICES))(input);
+    if (process.platform !== "darwin") throw new Error("Requires Ryco for macOS.");
+    const panes: Record<MacProfileService, string> = {
+      AppleEvents: "Automation",
+      AddressBook: "Contacts",
+      Calendar: "Calendars",
+      Reminders: "Reminders",
+      SystemPolicyDesktopFolder: "FilesAndFolders",
+      SystemPolicyDocumentsFolder: "FilesAndFolders",
+      SystemPolicyDownloadsFolder: "FilesAndFolders",
+      SystemPolicyNetworkVolumes: "FilesAndFolders",
+      SystemPolicyRemovableVolumes: "FilesAndFolders",
+    };
+    await shell.openExternal(
+      "x-apple.systempreferences:com.apple.preference.security?Privacy_" + panes[service],
+    );
+  });
+  handle(DESKTOP_COMPUTER_USE_IPC.betaPrivacyProfile, async (input) => {
+    const window = getWindow();
+    if (!window || window.isDestroyed() || process.platform !== "darwin")
+      throw new Error("Requires Ryco for macOS.");
+    const { exportPrivacyProfile } = await import("./privacyProfile.ts");
+    return exportPrivacyProfile(window, input);
+  });
   handle(DESKTOP_COMPUTER_USE_IPC.betaHistory, (input) => runtime.beta.readHistory(input));
   handle(DESKTOP_COMPUTER_USE_IPC.betaState, () => runtime.beta.currentState());
   handle(DESKTOP_COMPUTER_USE_IPC.betaCheck, () => runtime.beta.check());

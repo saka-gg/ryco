@@ -663,6 +663,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           binaries: [
             "Contents/Resources/ryco-computer-ui-helper",
             "Contents/Resources/cua-driver/cua-driver",
+            "Contents/Resources/cua-driver/cua-observer",
             "Contents/Resources/ryco-computer-use-helper",
             "Contents/Resources/ryco-desktop-security-helper",
             "Contents/Resources/ryco-desktop-speech-helper",

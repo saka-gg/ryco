@@ -7242,7 +7242,7 @@ index 9ee25784d334db6585f7126b2b140bd00e5f0906..5f73b8b5d8966daa1371d163e8eaa093
          cua_driver_sdk::CuaDriver::create_for_host(cua_driver_sdk::DriverHostOptions {
              cursor: cursor_overlay::CursorConfig {
 diff --git a/libs/cua-driver/rust/crates/cua-driver/src/serve.rs b/libs/cua-driver/rust/crates/cua-driver/src/serve.rs
-index eee4e326aeb7240fb1a427d49e173d379737a2f6..02d0d579cf4e4411cf81a629508dd96a04dcdc86 100644
+index eee4e326aeb7240fb1a427d49e173d379737a2f6..aef92e1a7f2153d5b328db44022cc243afcd83ff 100644
 --- a/libs/cua-driver/rust/crates/cua-driver/src/serve.rs
 +++ b/libs/cua-driver/rust/crates/cua-driver/src/serve.rs
 @@ -425,9 +425,54 @@ fn observe_daemon_error(
@@ -7324,7 +7324,7 @@ index eee4e326aeb7240fb1a427d49e173d379737a2f6..02d0d579cf4e4411cf81a629508dd96a
 +        .expect("daemon metadata is serializable");
 +    #[cfg(target_os = "macos")]
 +    {
-+        metadata["synara_native_revision"] = serde_json::json!(41);
++        metadata["synara_native_revision"] = serde_json::json!(42);
 +    }
 +    DaemonResponse::ok(metadata)
 +}
@@ -21620,7 +21620,7 @@ index 9831763ffac5bc1be7fd3152209ae4c23c043a4c..2f26b180d0b0e2ee925e5d40528e2315
              return Ok(format!(
                  "Shown menu for [{idx}] {role} \"{title}\" (AXShowMenu)."
 diff --git a/libs/cua-driver/rust/crates/platform-macos/src/tools/scroll.rs b/libs/cua-driver/rust/crates/platform-macos/src/tools/scroll.rs
-index 8f04f67ef3d2f842cfa471fc09a9b7b108956b4b..83725fc4754f7344c92bda5094dda22dacfb1a45 100644
+index 8f04f67ef3d2f842cfa471fc09a9b7b108956b4b..7615a87bbed388ffc230ebf69838b64bc231f541 100644
 --- a/libs/cua-driver/rust/crates/platform-macos/src/tools/scroll.rs
 +++ b/libs/cua-driver/rust/crates/platform-macos/src/tools/scroll.rs
 @@ -14,8 +14,8 @@ use std::sync::Arc;
@@ -21963,17 +21963,64 @@ index 8f04f67ef3d2f842cfa471fc09a9b7b108956b4b..83725fc4754f7344c92bda5094dda22d
          let key = match (by.as_str(), direction.as_str()) {
              ("page", "down") | (_, "down") if by == "page" => "pagedown",
              ("page", "up") | (_, "up") if by == "page" => "pageup",
-@@ -668,7 +785,8 @@ impl Tool for ScrollTool {
+@@ -639,6 +756,14 @@ impl Tool for ScrollTool {
+             }
+         }
+ 
++        // Cua 0.85.0 (#10106): establish the addressed key window before
++        // AX focus and keep its restoration inside the per-process lease.
++        let fg = delivery_mode.is_foreground();
++        let key_scope = match super::acquire_key_scope(pid, window_id, fg).await {
++            Ok(scope) => scope,
++            Err(refusal) => return refusal,
++        };
++
+         // ── Focus-suppression wrap (Swift WindowChangeDetector + FocusGuard) ──
+         // Scroll keystrokes (PageDown / arrow) into search-box autocomplete
+         // can spawn floating helper windows; rare but real. Wrap for parity
+@@ -655,20 +780,29 @@ impl Tool for ScrollTool {
+             prior_front,
+             "scroll.CGEvent",
+             || async move {
+-                // Pre-focus the element under suppression so its
+-                // side-effects are captured by the snapshot + lease.
+-                if let Some(guard) = pre_focus_guard {
+-                    let _ = tokio::task::spawn_blocking(move || {
+-                        crate::input::ax_actions::focus_element(guard.as_ptr())
+-                    })
+-                    .await;
+-                    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+-                }
+-
                  tokio::task::spawn_blocking(move || {
++                    // A cancelled async caller cannot release the lease while
++                    // this worker still posts keys. Drop scope before lease.
++                    let _element = pre_focus_guard;
++                    let _lease = _mutation_lease;
++                    let _scope = key_scope;
++                    if let Some(guard) = _element.as_ref() {
++                        let _ = crate::input::ax_actions::focus_element(guard.as_ptr());
++                        crate::input::cancellation::gate()
++                            .pause(std::time::Duration::from_millis(30))?;
++                    }
                      for _ in 0..amount {
-                         crate::input::keyboard::press_key(pid, &key, &[])?;
+-                        crate::input::keyboard::press_key(pid, &key, &[])?;
 -                        std::thread::sleep(std::time::Duration::from_millis(50));
++                        // Recheck the window and retained AX element on every
++                        // down. Never retry a failed exact key as a PID key.
++                        if let Some(wid) = window_id.filter(|_| !fg) {
++                            crate::input::keyboard::press_key_in_window(
++                                pid, wid, pre_focus_ptr, &key, &[],
++                            )?;
++                        } else {
++                            crate::input::keyboard::press_key(pid, &key, &[])?;
++                        }
 +                        crate::input::cancellation::gate()
 +                            .pause(std::time::Duration::from_millis(50))?;
                      }
                      Ok::<(), anyhow::Error>(())
                  })
-@@ -767,27 +885,138 @@ async fn electron_reveal_scroll(
+@@ -767,27 +901,138 @@ async fn electron_reveal_scroll(
      }
  }
  
@@ -22118,7 +22165,7 @@ index 8f04f67ef3d2f842cfa471fc09a9b7b108956b4b..83725fc4754f7344c92bda5094dda22d
      }
  
      let reverse = direction == "up";
-@@ -799,18 +1028,35 @@ unsafe fn scroll_native_text_area(
+@@ -799,18 +1044,35 @@ unsafe fn scroll_native_text_area(
      let index = base + usize::from(reverse);
      let mut delivered = false;
      if let Some(target) = buttons.get(index).copied() {

@@ -8,9 +8,12 @@ import {
 import { modelSelectionChangeRestartsSession } from "../../provider/sessionModelRestart.ts";
 import { AgentControlSessionRegistry } from "../../agentControl/Services/AgentControlSessionRegistry.ts";
 import { agentControlRestartDue } from "../agentControlRestart.ts";
-import { computerToolInstructions } from "../../computer/tools/computerGuidance.ts";
 import type { ComputerTurnIntent } from "@ryco/contracts";
-import { stageComputerTurn, computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
+import {
+  stageComputerTurn,
+  computerTurnPlan,
+  usesOriginalCua,
+} from "../../computer/computerTurnLifecycle.ts";
 import { parseComputerInvocation } from "@ryco/shared/computerInvocation";
 import { threadGoalTurnPrompt } from "@ryco/shared/threadGoal";
 import { sameModelSelection } from "@ryco/shared/model";
@@ -1460,8 +1463,14 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
             ),
           )
         : undefined;
+    const originalCua = usesOriginalCua(
+      input.computerUse
+        ? { intent: input.computerUse, runtimeMode: thread.runtimeMode }
+        : undefined,
+    );
     const computerCatalogChanged =
-      Boolean(computerTurnPlan(input.threadId)) !== Boolean(input.computerUse);
+      Boolean(previousComputerPlan) !== Boolean(input.computerUse) ||
+      usesOriginalCua(previousComputerPlan) !== originalCua;
     stageComputerTurn(
       input.threadId,
       input.computerUse
@@ -1540,16 +1549,18 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       compactsOnRequest(activeSession?.provider) &&
       !input.computerUse &&
       isNativeCompactionCommand({ input: input.messageText, attachments: normalizedAttachments });
+    // Keep both drivers' guidance out of server startup and ordinary chat turns.
+    let turnInput = normalizedInput;
+    if (input.computerUse && normalizedInput) {
+      const { computerToolInstructions } = yield* Effect.promise(
+        () => import("../../computer/tools/computerGuidance.ts"),
+      );
+      turnInput = `${computerToolInstructions(originalCua)}\n\n${normalizedInput}`;
+    }
     return {
       threadId: input.threadId,
       ...(nativeCompaction ? { input: NATIVE_COMPACTION_COMMAND } : {}),
-      ...(!nativeCompaction && normalizedInput
-        ? {
-            input: input.computerUse
-              ? `${computerToolInstructions()}\n\n${normalizedInput}`
-              : normalizedInput,
-          }
-        : {}),
+      ...(!nativeCompaction && turnInput ? { input: turnInput } : {}),
       ...(normalizedAttachments.length > 0 ? { attachments: normalizedAttachments } : {}),
       ...(modelForTurn !== undefined ? { modelSelection: modelForTurn } : {}),
       ...(input.interactionMode !== undefined ? { interactionMode: input.interactionMode } : {}),

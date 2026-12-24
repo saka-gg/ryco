@@ -119,18 +119,48 @@ export default {
   "beta.stale.restart": "Beenden & neu öffnen",
   "beta.stale.body":
     "Wähle in den Systemeinstellungen bei jeder fehlenden Berechtigung {app} aus, entferne es mit −, füge es erneut hinzu und beende und öffne Ryco dann neu.",
+  "beta.personal": "Berechtigungen auf dem persönlichen Mac",
+  "beta.personalDescription":
+    "Prüfe Zugriffe in den Systemeinstellungen. Apps erscheinen nach ihrer ersten Anfrage. Du bestätigst jede macOS-Anfrage selbst.",
+  "beta.folders": "Dateien und Ordner",
+  "beta.privacyError": "Die Systemeinstellungen konnten nicht geöffnet werden.",
+  "beta.profile.title": "Berechtigungen für verwaltete Macs",
+  "beta.profile.description":
+    "Erstelle ein Datenschutzprofil für eine signierte App. Die IT muss es über die Geräteverwaltung (MDM) verteilen. Der Export ändert keine Berechtigungen auf diesem Mac.",
+  "beta.profile.choose": "Berechtigungen zur Vorabfreigabe auswählen",
+  "beta.profile.scope":
+    "Ausgewählte Berechtigungen gelten nach der Verteilung für die gesamte App, auch außerhalb von Ryco. Nicht ausgewählte Berechtigungen werden ausgelassen. Kamera, Mikrofon, Bildschirmaufnahme und Eingabeüberwachung erfordern weiterhin eine manuelle Zustimmung.",
+  "beta.profile.requester": "Wähle im nächsten Dialog die App aus, die Zugriff benötigt.",
+  "beta.profile.receiver":
+    "Wähle zuerst die anfragende App und dann die App, die sie per Automation steuern darf.",
+  "beta.profile.export": "App auswählen und exportieren …",
+  "beta.profile.saved":
+    "Profil für {app} exportiert. Verteile es über MDM, um die Richtlinie anzuwenden.",
+  "beta.profile.error": "Das Datenschutzprofil konnte nicht exportiert werden.",
+  "beta.profile.AppleEvents": "Automation",
+  "beta.profile.AddressBook": "Kontakte",
+  "beta.profile.Calendar": "Kalender",
+  "beta.profile.Reminders": "Erinnerungen",
+  "beta.profile.SystemPolicyDesktopFolder": "Schreibtisch",
+  "beta.profile.SystemPolicyDocumentsFolder": "Dokumente",
+  "beta.profile.SystemPolicyDownloadsFolder": "Downloads",
+  "beta.profile.SystemPolicyNetworkVolumes": "Netzwerkvolumes",
+  "beta.profile.SystemPolicyRemovableVolumes": "Wechselmedien",
   "beta.apps.title": "Immer erlaubte Apps",
   "beta.apps.description":
-    "Agents nutzen diese Apps ohne Nachfrage. Andere Apps fragen beim ersten Mal.",
+    "Im geschützten Modus können Agenten diese Apps ohne erneute Nachfrage nutzen.",
   "beta.apps.removeLabel": "{app} entfernen",
   "beta.apps.remove": "Entfernen",
   "beta.apps.empty": "Noch keine.",
+  "beta.backgroundOnly": "Nur im Hintergrund",
+  "beta.backgroundOnlyDescription":
+    "Rycos App- und Zwischenablagefreigaben beibehalten und die Vordergrundsteuerung sperren. Bei ausgeschalteter Option verwenden Aufgaben mit Vollzugriff nach deiner jeweiligen Bestätigung den mitgelieferten Cua-Treiber. Änderungen stoppen laufende Aufgaben.",
   "beta.preview.auto": "Vorschau automatisch anzeigen",
   "beta.preview.autoDescription":
     "Öffnet eine reine Ansichtsvorschau, während ein Agent arbeitet. Sie wird nie dem Modellkontext hinzugefügt.",
   "beta.preview.size": "Vorschaugröße",
   "beta.preview.sizeDescription":
-    "Wie viel Platz die Live-Vorschau neben der Unterhaltung einnimmt.",
+    "Anfangsgröße wählen. Ziehe die Vorschau zum Verschieben oder einen Rand zum Ändern der Größe.",
   "beta.preview.compact": "Kompakt",
   "beta.preview.large": "Groß",
   "beta.cursor.title": "Farbe des Agent-Cursors",

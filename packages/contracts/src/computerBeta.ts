@@ -5,6 +5,7 @@ import type { DesktopAppSnapState } from "./computerPermissions.ts";
 /** Public queue fence, never a native-host credential. */
 export const ComputerTurnIntent = Schema.Struct({
   mode: Schema.Literals(["request", "chat"]),
+  originalCua: Schema.optionalKey(Schema.Literal(true)),
   generation: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 });
 export type ComputerTurnIntent = typeof ComputerTurnIntent.Type;
@@ -54,10 +55,25 @@ export interface ComputerBetaSetup {
    */
   movedToHelper?: boolean;
 }
+/** Services that can be preauthorized by device management on a Mac. */
+export const MAC_PROFILE_SERVICES = [
+  "AppleEvents",
+  "AddressBook",
+  "Calendar",
+  "Reminders",
+  "SystemPolicyDesktopFolder",
+  "SystemPolicyDocumentsFolder",
+  "SystemPolicyDownloadsFolder",
+  "SystemPolicyNetworkVolumes",
+  "SystemPolicyRemovableVolumes",
+] as const;
+export type MacProfileService = (typeof MAC_PROFILE_SERVICES)[number];
+
 export interface ComputerBetaPreferences {
   /** Computer Use is available in every chat from this Mac without `/computer-use`. */
   defaultEnabled: boolean;
   autoPreview: boolean;
+  backgroundOnly?: boolean;
   previewSize: "compact" | "large";
   cursorColor: string | null;
 }

@@ -7,7 +7,7 @@ private let posixSpawnCloexecDefault: Int16 = 0x4000
 /// Which programs this helper starts. Its grants must never run code Ryco did not ship, so the
 /// allowlist comes from the helper's own bundle, not from the request.
 struct TargetPolicy {
-    static let allowedTargets = ["ryco-computer-ui-helper", "cua-driver/cua-driver"]
+    static let allowedTargets = ["ryco-computer-ui-helper", "cua-driver/cua-driver", "cua-driver/cua-observer"]
     let resourcesDirectory: URL?
 
     static func forMainBundle() -> TargetPolicy {

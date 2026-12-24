@@ -30,6 +30,7 @@ import type {
 } from "./computerAudit.ts";
 import type {
   ComputerBetaPreferences,
+  MacProfileService,
   ComputerBetaState,
   ComputerBetaUpdate,
   ComputerTurnIntent,
@@ -1179,6 +1180,9 @@ export interface DesktopBridge {
     ): Promise<ComputerBetaState>;
     /** Removes an app from the always-allowed list. */
     revokeApp(key: string): Promise<ComputerBetaState>;
+    /** Export only. Apple requires a user-approved MDM server to install these policies. */
+    openPrivacyPane?(service: MacProfileService): Promise<void>;
+    exportPrivacyProfile?(services: readonly MacProfileService[]): Promise<string | null>;
     setPreferences(preferences: ComputerBetaPreferences): Promise<ComputerBetaState>;
     prepare(threadId: string, explicit: boolean): Promise<ComputerTurnIntent | null>;
     setPreview(threadId: string, visible: boolean): Promise<void>;
