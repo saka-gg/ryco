@@ -34,6 +34,13 @@ import SwiftUI
     return stage
   }
 
+  /// The chat on screen with nothing above it: its alerts have nothing to tell.
+  var chatInFront: NotificationsChat? {
+    ((top.path.last ?? top.root)?.route as? ThreadRoute).map {
+      NotificationsChat(environmentId: $0.environmentId, threadId: $0.threadId)
+    }
+  }
+
   /// Shows a screen above the one on screen: pushed, or as a sheet, by the route table.
   func open(_ route: any AppRoute) {
     let isPlace = type(of: route).isPlace

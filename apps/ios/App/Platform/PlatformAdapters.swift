@@ -22,6 +22,8 @@ extension PlatformServices {
       backgroundTime: SystemBackgroundTime(),
       inflater: ZlibInflater(),
       attachments: StoredAttachments(store: .shared),
+      notifications: SystemNotifications(),
+      pushKeys: SharedPushKeys(),
       appPhase: LifecycleSource(lifecycle: lifecycle),
       networkPath: LifecycleSource(lifecycle: lifecycle))
   }

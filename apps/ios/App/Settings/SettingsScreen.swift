@@ -23,6 +23,12 @@ struct SettingsScreen: View {
         }
         .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
         .accessibilityIdentifier("settings.machines")
+        MachineDivider(inset: 52)
+        RouteLink(SettingsNotificationsRoute()) {
+          SettingsRowLabel(title: "Notifications", symbol: "bell")
+        }
+        .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
+        .accessibilityIdentifier("settings.notifications")
       }
       .background(.ryco.card)
       .clipShape(.ryco(.card))

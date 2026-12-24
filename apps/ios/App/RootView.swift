@@ -11,6 +11,9 @@ struct RootView: View {
     content
       .onChange(of: model.gate.state?.status) { model.gateDidChange() }
       .onChange(of: core.phase) { if core.phase == .running { Task { await model.readLinks() } } }
+      .onChange(of: model.router.chatInFront, initial: true) { _, chat in
+        core.keep(NotificationsShowChatCommand(chat: chat))
+      }
       #if DEBUG
         .modifier(DesignGalleryCover(model: model))
       #endif

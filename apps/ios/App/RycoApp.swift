@@ -4,6 +4,7 @@ import SwiftUI
 
 @main
 struct RycoApp: App {
+  @UIApplicationDelegateAdaptor private var delegate: AppDelegate
   @State private var model = AppModel(launch: .current)
 
   init() {

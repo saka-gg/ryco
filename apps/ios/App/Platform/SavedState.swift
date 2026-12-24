@@ -1,5 +1,6 @@
 #if DEBUG
   import Foundation
+  import RycoPush
   import Security
 
   /// What the app keeps on this phone.
@@ -11,6 +12,7 @@
       try? FileManager.default.removeItem(at: .documentsDirectory.appending(path: "SQLite"))
       try? FileManager.default.removeItem(
         at: .applicationSupportDirectory.appending(path: "Attachments"))
+      AlertExcerptStore.fromMainBundle()?.removeAll()
     }
   }
 #endif
