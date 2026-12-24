@@ -498,7 +498,8 @@ Without `--core-url` a phone needs no Mac afterwards: the core is in the app, an
 its machines from anywhere.
 
 `--build-only` stops after building and signing. Xcode signs by itself, for the phones the team already
-knows: open the project in Xcode once with a new one connected. The phone must be unlocked for the start.
+knows: open the project in Xcode once with a new one connected. A locked
+phone gets the app but cannot start it; the script says so.
 The Development build is "Ryco Native" (`dev.ryco.app.native`) and stands beside the Expo app.
 
 A phone reaches a node on your Mac only when the node listens on the network; use your own node's link
