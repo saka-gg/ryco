@@ -66,6 +66,21 @@ afterEach(async () => {
   await machine.stop();
 });
 
+describe("a link that was typed", () => {
+  it("says so in the form when it is none", async () => {
+    const app = start();
+    expect((await pair("hello")).error?.code).toBe("invalid-link");
+    await vi.waitFor(() =>
+      expect(app.state()).toMatchObject({
+        step: "failed",
+        prompt: null,
+        error: expect.stringContaining("not a pairing link"),
+      }),
+    );
+    expect(machine.requests).toEqual([]);
+  });
+});
+
 describe("a link that was opened or scanned", () => {
   it("contacts nothing before the person confirmed the host", async () => {
     const app = start();

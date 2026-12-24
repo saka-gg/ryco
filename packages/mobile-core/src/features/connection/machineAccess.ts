@@ -7,7 +7,6 @@ import {
   type AddDeviceView,
   type ShownCode,
 } from "@ryco/client-runtime/machineAccess/addDeviceCode";
-import { isQrShareableEndpoint } from "@ryco/client-runtime/machineAccess/advertisedEndpoints";
 import {
   applyAuthAccessEvent,
   EMPTY_AUTH_ACCESS_LIST,
@@ -15,11 +14,17 @@ import {
 } from "@ryco/client-runtime/machineAccess/authAccess";
 import { createRemoteMachineAccessApi } from "@ryco/client-runtime/machineAccess/remoteMachineAccess";
 import type { WsRpcClient } from "@ryco/client-runtime/rpc";
-import type { AdvertisedEndpoint, AuthSessionId, EnvironmentId } from "@ryco/contracts";
+import type { AuthSessionId, EnvironmentId } from "@ryco/contracts";
 
 import { every, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { connectionRowsSource } from "./connectionRowsSource.ts";
+import {
+  NO_ADDRESSES,
+  readAdvertisedAddresses,
+  type AdvertisedAddresses,
+  type Reading,
+} from "./model/advertisedAddresses.ts";
 import {
   addDeviceDescription,
   addDeviceTitle,
@@ -44,16 +49,13 @@ import {
   directAccessErrorMessage,
 } from "./model/machineAccessOperations.ts";
 
-type Reading = "idle" | "loading" | "ready" | "failed";
-
 /** What one connection to a machine said about its access. Another connection starts over. */
 interface Live {
   readonly client: WsRpcClient | null;
   readonly managed: boolean;
   list: AuthAccessList;
   listStatus: Reading;
-  endpoints: ReadonlyArray<AdvertisedEndpoint>;
-  endpointsStatus: Reading;
+  readonly addresses: AdvertisedAddresses;
   readonly stop: () => void;
 }
 
@@ -62,8 +64,7 @@ const NOTHING: Live = {
   managed: false,
   list: EMPTY_AUTH_ACCESS_LIST,
   listStatus: "idle",
-  endpoints: [],
-  endpointsStatus: "idle",
+  addresses: NO_ADDRESSES,
   stop: () => undefined,
 };
 
@@ -139,8 +140,10 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
       managed,
       list: EMPTY_AUTH_ACCESS_LIST,
       listStatus: managed ? "loading" : "idle",
-      endpoints: [],
-      endpointsStatus: "loading",
+      addresses: readAdvertisedAddresses(
+        () => client.server.getAdvertisedEndpoints(),
+        () => update(() => undefined),
+      ),
       stop: () => {
         stopped = true;
         stopStream();
@@ -164,14 +167,6 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
         },
       );
     }
-    client.server.getAdvertisedEndpoints().then(
-      (endpoints) =>
-        update(() => {
-          next.endpoints = endpoints;
-          next.endpointsStatus = "ready";
-        }),
-      () => update(() => (next.endpointsStatus = "failed")),
-    );
     return next;
   }
 
@@ -225,7 +220,7 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
       const { title, subtitle, known } = header();
       const available = availability();
       const network = deriveNetworkExposure({
-        endpoints: live.endpoints,
+        endpoints: live.addresses.endpoints(),
         authPolicy: machine()?.runtime.serverConfig?.auth.policy ?? null,
       });
       const links = pairingLinkRows(live.list.pairingLinks, nowMs);
@@ -262,7 +257,7 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
             loading: "Reading reachable addresses…",
             failed: "The machine did not list its addresses.",
             ready: network.endpoints.length === 0 ? "The machine advertises no addresses." : null,
-          }[live.endpointsStatus],
+          }[live.addresses.status()],
           networkFootnote: network.footnote,
         },
         lists: {
@@ -275,7 +270,7 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
             live: false,
             canShare:
               link.credential !== null &&
-              pairingLinkShareUrl(live.endpoints, link.credential) !== null,
+              pairingLinkShareUrl(live.addresses.endpoints(), link.credential) !== null,
             revoke: confirmation(revokePairingLinkConfirm(link)),
           })),
           clients: clients.map((client) => ({
@@ -307,12 +302,12 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
       const code = observed(nowMs);
       const view: AddDeviceView = resolveAddDeviceView({
         shown: code,
-        reachable: live.endpointsStatus !== "ready" || live.endpoints.some(isQrShareableEndpoint),
+        reachable: live.addresses.reachable(),
         clientSessions: live.list.clientSessions,
         nowMs,
       });
       const share = derivePairingShare({
-        endpoints: live.endpoints,
+        endpoints: live.addresses.endpoints(),
         selectedEndpointId,
         credential: null,
       });
@@ -343,12 +338,30 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
         lists: {},
       };
     },
-    /** One code at a time: the one on screen is withdrawn before the next is made. */
+    /**
+     * One code at a time: the one on screen is withdrawn before the next is made. None for a
+     * machine no other device can reach.
+     */
     createCode: async (label: string): Promise<void> => {
       if (creating) return;
       creating = true;
       codeError = null;
       changed();
+      const { addresses } = live;
+      try {
+        await addresses.settled();
+      } catch (error) {
+        creating = false;
+        codeError = directAccessErrorMessage(error, "read its addresses", header().title);
+        changed();
+        throw new MachineAccessError(codeError, { cause: error });
+      }
+      if (!addresses.reachable()) {
+        // The sheet says so; a code nobody can use would only stay listed.
+        creating = false;
+        changed();
+        return;
+      }
       const result = await replaceCode({
         operations,
         shown,
@@ -373,7 +386,7 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
       if (shown === null) throw new MachineAccessError("There is no code to share.");
       const { credential } = shown.code;
       const share = derivePairingShare({
-        endpoints: live.endpoints,
+        endpoints: live.addresses.endpoints(),
         selectedEndpointId,
         credential,
       });
@@ -398,7 +411,7 @@ function createMachineAccess(core: PhoneCore, environmentId: EnvironmentId) {
       const link =
         row === undefined || row.credential === null
           ? null
-          : pairingLinkShareUrl(live.endpoints, row.credential);
+          : pairingLinkShareUrl(live.addresses.endpoints(), row.credential);
       if (link === null) throw new MachineAccessError("This link can no longer be shared.");
       return link;
     },

@@ -141,7 +141,7 @@ export function connectionFeature(core: PhoneCore): Feature {
     pairing(failure, async () => {
       signal.addEventListener("abort", flow.cancelActive);
       try {
-        return await flow.pairTyped(read(), label);
+        return await flow.pairTyped(read, label);
       } finally {
         signal.removeEventListener("abort", flow.cancelActive);
       }

@@ -199,6 +199,12 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
     publish(IDLE);
   };
 
+  /** What was given names no machine: the form shows, and says so. */
+  const refuse = ({ message }: InvalidPairingLinkError) => {
+    pending = null;
+    publish({ step: "failed", prompt: null, error: message, notice: null, canCancel: false });
+  };
+
   function failureOf(
     error: unknown,
     stage: "identify" | "sign-in",
@@ -324,9 +330,7 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
       try {
         request = readPairingLink(link);
       } catch (error) {
-        pending = null;
-        const { message } = error as InvalidPairingLinkError;
-        publish({ step: "failed", prompt: null, error: message, notice: null, canCancel: false });
+        refuse(error as InvalidPairingLinkError);
         return;
       }
       pending = { id: deps.newId(), source, request, label: "", change: null };
@@ -336,8 +340,15 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
       );
     },
     /** Pairs with what the person typed and sent off. */
-    pairTyped: (request: PairingRequest, label: string): Promise<PairedMachine> => {
-      if (active !== null) return Promise.reject(new PairingError("busy", BUSY));
+    pairTyped: async (read: () => PairingRequest, label: string): Promise<PairedMachine> => {
+      if (active !== null) throw new PairingError("busy", BUSY);
+      let request: PairingRequest;
+      try {
+        request = read();
+      } catch (error) {
+        refuse(error as InvalidPairingLinkError);
+        throw error;
+      }
       const attempt = {
         id: deps.newId(),
         source: "typed",
@@ -348,11 +359,9 @@ export function createPairingFlow(deps: PairingFlowDependencies) {
       if (request.namesAnother) {
         pending = attempt;
         ask("confirm", firstPrompt(attempt, machineAt(deps.savedMachines(), request.httpBaseUrl)));
-        return Promise.reject(
-          new PairingError(
-            "needs-confirmation",
-            `This link leads to ${request.host}. Confirm it first.`,
-          ),
+        throw new PairingError(
+          "needs-confirmation",
+          `This link leads to ${request.host}. Confirm it first.`,
         );
       }
       publish(IDLE);
