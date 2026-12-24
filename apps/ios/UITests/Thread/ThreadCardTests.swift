@@ -55,10 +55,43 @@ import XCTest
     screenshotInBothAppearances("card secret")
     field.tap()
     field.typeText("not-a-real-key")
-    // With the keyboard and the composer the button is below what the card shows.
-    field.typeText("\n")
+    let submit = app.buttons["thread.secret.submit"]
+    try requireInReach(submit, of: "The secret's Submit button")
+    screenshotInBothAppearances("card secret keyboard")
+    submit.tap()
     XCTAssertTrue(field.waitForNonExistence(timeout: 20), "The secret was not taken.")
     screenshot("card secret answered")
+  }
+
+  func testTheKeyboardsDoneAnswersASecret() async throws {
+    let node = try ScratchNode()
+    let chat = try await node.startChat("Secret by keyboard", "[secret]")
+    launchFresh(pairingLink: try await node.pairingLink())
+    try open(chat: chat)
+    let field = app.secureTextFields["thread.secret.value"]
+    try require(field, "The secret's card is missing.")
+    field.tap()
+    field.typeText("not-a-real-key\n")
+    XCTAssertTrue(field.waitForNonExistence(timeout: 20), "The secret was not taken.")
+  }
+
+  /// Ends the test unless the whole button shows in the cards, above the composer and the keyboard.
+  private func requireInReach(_ button: XCUIElement, of name: String) throws {
+    // A tap would scroll to it by itself, so where it is has to be looked at first.
+    let composer = app.textViews["composer.text"]
+    let cards = app.descendants(matching: .any)["thread.requests"].firstMatch
+    let keyboard = app.keyboards.firstMatch
+    try require(keyboard, "The keyboard is missing.")
+    let end = Date.now.addingTimeInterval(5)
+    while Date.now < end {
+      if cards.frame.contains(button.frame), button.frame.maxY <= composer.frame.minY,
+        composer.frame.maxY <= keyboard.frame.minY
+      {
+        return
+      }
+    }
+    screenshot("failure")
+    throw Missing(errorDescription: "\(name) is out of reach while the keyboard is up.")
   }
 
   func testFinishesASignIn() async throws {

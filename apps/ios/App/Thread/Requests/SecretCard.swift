@@ -6,9 +6,12 @@ import SwiftUI
 /// here: it is in no state that outlives the card and in no log.
 struct SecretCard: View {
   let request: ThreadSecretRequest
+  /// The card the reader types into.
+  @Binding var writing: String?
 
   @Environment(ThreadActions.self) private var actions
   @State private var value = ""
+  @FocusState private var isWriting: Bool
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -33,6 +36,9 @@ struct SecretCard: View {
     .rycoPromptCard(.accent)
     .padding(.horizontal, .ryco.x4)
     .padding(.vertical, .ryco.x1_5)
+    .onChange(of: isWriting) {
+      if isWriting { writing = request.id } else if writing == request.id { writing = nil }
+    }
     .onDisappear { value = "" }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("thread.secret")
@@ -50,6 +56,7 @@ struct SecretCard: View {
     .autocorrectionDisabled()
     // Neither filled in from the keychain nor offered to it.
     .textContentType(.init(rawValue: ""))
+    .focused($isWriting)
     .submitLabel(.done)
     .onSubmit(send)
     .padding(.horizontal, .ryco.x3)
@@ -65,6 +72,7 @@ struct SecretCard: View {
       .disabled(isLocked || value.isEmpty)
       .padding(.top, .ryco.x4)
       .accessibilityIdentifier("thread.secret.submit")
+      .id(CardAnswer(id: request.id))
     CardPlainButton("Decline") {
       value = ""
       actions.declineSecret(request.id)

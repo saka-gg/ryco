@@ -9,6 +9,9 @@ struct RequestCards: View {
   let screenHeight: CGFloat
 
   @State private var contentHeight: CGFloat = 0
+  /// The card being typed into, whose answer button stays in sight over the keyboard.
+  @State private var writing: String?
+  @State private var visibleHeight: CGFloat = 0
 
   var body: some View {
     let lists = store.lists
@@ -16,21 +19,28 @@ struct RequestCards: View {
       lists.approvals.rows.isEmpty && lists.questions.rows.isEmpty && lists.secrets.rows.isEmpty
       && lists.userActions.rows.isEmpty && lists.proposals.rows.isEmpty
     if !isEmpty {
-      ScrollView {
-        VStack(spacing: 0) {
-          ForEach(lists.approvals.rows) { ApprovalCard(approval: $0.value) }
-          ForEach(lists.questions.rows) { QuestionCard(question: $0.value) }
-          ForEach(lists.secrets.rows) { SecretCard(request: $0.value) }
-          ForEach(lists.userActions.rows) { UserActionCard(action: $0.value) }
-          ForEach(lists.proposals.rows) { ProposalCard(proposal: $0.value) }
+      ScrollViewReader { scroll in
+        ScrollView {
+          VStack(spacing: 0) {
+            ForEach(lists.approvals.rows) { ApprovalCard(approval: $0.value) }
+            ForEach(lists.questions.rows) { QuestionCard(question: $0.value) }
+            ForEach(lists.secrets.rows) { SecretCard(request: $0.value, writing: $writing) }
+            ForEach(lists.userActions.rows) { UserActionCard(action: $0.value) }
+            ForEach(lists.proposals.rows) { ProposalCard(proposal: $0.value) }
+          }
+          .padding(.vertical, .ryco.x1)
+          .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
         }
-        .padding(.vertical, .ryco.x1)
-        .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
+        .frame(height: min(contentHeight, screenHeight * 0.42))
+        .accessibilityIdentifier("thread.requests")
+        // The keyboard takes most of the height, a moment after the field has focus.
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { visibleHeight = $0 }
+        .onChange(of: [writing ?? "", "\(visibleHeight)"]) {
+          if let writing { scroll.scrollTo(CardAnswer(id: writing), anchor: .bottom) }
+        }
       }
-      .scrollBounceBehavior(.basedOnSize)
-      .scrollDismissesKeyboard(.interactively)
-      .frame(height: min(contentHeight, screenHeight * 0.42))
-      .accessibilityIdentifier("thread.requests")
     }
     if let failure = store.failure {
       // The cards may be missing or old; what they say is still the last known.
@@ -43,6 +53,11 @@ struct RequestCards: View {
       .padding(.vertical, .ryco.x1)
     }
   }
+}
+
+/// The button that answers a card, to scroll to.
+struct CardAnswer: Hashable {
+  let id: String
 }
 
 /// The lines every card has in common.
