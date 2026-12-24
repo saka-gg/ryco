@@ -78,8 +78,9 @@ export const FLAVOR_IMPORT_TABLE_POLICY = {
   // Worktree folder names per project; Nightly allocates under its own worktrees folder.
   managed_worktree_projects: "keep",
 
-  // Local tasks and their delegation history; startup settles starts a stopped process left.
+  // Keep tasks, their board layouts and delegation history. Startup settles interrupted starts.
   local_tasks: "keep",
+  project_kanban: "keep",
   local_task_delegations: "keep",
 
   // Credentials: Nightly pairs on its own, and a Ryco session or link never opens Nightly.

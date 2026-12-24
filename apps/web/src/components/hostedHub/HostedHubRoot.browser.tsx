@@ -2,6 +2,7 @@ import "../../index.css";
 
 import { EnvironmentId } from "@ryco/contracts";
 import { PasswordLoginStartResponse } from "@ryco/contracts/hosted-identity";
+import { createMemoryHistory } from "@tanstack/react-router";
 import { Schema } from "effect";
 import { page, userEvent } from "vite-plus/test/browser";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -9,6 +10,7 @@ import { render } from "vitest-browser-react";
 import { StrictMode, type ReactNode } from "react";
 
 const navigate = vi.fn(async () => undefined);
+const hubHistory = createMemoryHistory({ initialEntries: ["/"] });
 // These suites render the hosted root outside a `RouterProvider`. The toast
 // host the entry surfaces now mount reads route params to scope thread-scoped
 // toasts, which is neither what these suites exercise nor reachable here, so
@@ -17,9 +19,9 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useNavigate: () => navigate,
   useLocation: ({ select }: { readonly select: (location: { pathname: string }) => unknown }) =>
-    select({ pathname: "/" }),
+    select(hubHistory.location),
   useParams: () => undefined,
-  useRouter: () => ({ state: { matches: [] }, navigate }),
+  useRouter: () => ({ state: { matches: [] }, history: hubHistory, navigate }),
   Outlet: () => null,
   Link: ({ children }: { readonly children?: ReactNode }) => <a href="/">{children}</a>,
 }));

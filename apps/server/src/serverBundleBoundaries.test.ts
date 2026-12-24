@@ -187,6 +187,18 @@ describe("server boot import boundaries", () => {
     ).toEqual([]);
   });
 
+  it("loads the selected thread publication gate only on explicit staging use", () => {
+    const target = "apps/server/src/hubConnector/SelectedStatusPublicationGate.ts";
+    expect(staticGraph("src/cliMain.ts").files).not.toContain(target);
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(target);
+  });
+
+  it("loads native desktop claim handlers on the first claim request", () => {
+    const target = "apps/server/src/hubConnector/desktopNativeNodeClaimRequest.ts";
+    expect(staticGraph("src/cliMain.ts").files).not.toContain(target);
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(target);
+  });
+
   it("loads the working-tree comparison with its first read", () => {
     // GitComparison imports it with import(): committed comparisons never build its scratch index.
     const target = "apps/server/src/vcs/GitWorkingTreeComparison.ts";

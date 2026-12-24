@@ -12,6 +12,11 @@ import {
   type RelayProtocolErrorCode,
   type RelaySupportedVersionRange,
 } from "@ryco/contracts/relay";
+import {
+  parseSelectedStatusNodeFrame,
+  SELECTED_STATUS_RELAY_MAX_BYTES,
+  type SelectedStatusRelayFrame,
+} from "@ryco/contracts/selected-status-relay";
 import { decode, encode, rfc8949EncodeOptions } from "cborg";
 import { bytesEqual } from "./bytesEqual.ts";
 import * as Exit from "effect/Exit";
@@ -312,6 +317,46 @@ export function encodeRelayFrame(input: unknown): RelayCodecResult<Uint8Array> {
   const maximumBytes =
     decoded.value.type === "data" ? RELAY_MAX_DATA_FRAME_BYTES : RELAY_MAX_CONTROL_FRAME_BYTES;
   return bytes.byteLength <= maximumBytes ? success(bytes) : failure("frame_too_large");
+}
+
+/**
+ * Outbound node-only extension. Keep it out of the general (bidirectional) RelayFrame
+ * decoder so a Hub cannot inject a publication into node receive dispatch.
+ */
+export function encodeSelectedStatusRelayControl(
+  frame: SelectedStatusRelayFrame,
+  version: RelayProtocolVersion,
+  limits: { readonly maxControlFrameBytes: number },
+  negotiation: {
+    readonly advertisedByNode: readonly string[];
+    readonly acknowledgedByHub: readonly string[];
+  },
+): RelayCodecResult<Uint8Array> {
+  const validatedVersion = negotiateRelayVersion(version);
+  if (!validatedVersion.ok) return validatedVersion;
+  if (validatedVersion.value.protocolMinor !== version.protocolMinor) {
+    return failure("protocol_unsupported", RELAY_SUPPORTED_VERSION_RANGE);
+  }
+  const validated = parseSelectedStatusNodeFrame(frame, { ...negotiation, sender: "node" });
+  if (validated === null || !Number.isSafeInteger(limits.maxControlFrameBytes)) {
+    return failure("invalid_frame");
+  }
+  try {
+    const bytes = encode(
+      {
+        ...validated,
+        protocolMajor: validatedVersion.value.protocolMajor,
+        protocolMinor: validatedVersion.value.protocolMinor,
+      },
+      rfc8949EncodeOptions,
+    );
+    return bytes.byteLength <=
+      Math.min(SELECTED_STATUS_RELAY_MAX_BYTES, limits.maxControlFrameBytes)
+      ? success(bytes)
+      : failure("frame_too_large");
+  } catch {
+    return failure("invalid_frame");
+  }
 }
 
 export function makeProtocolUnsupportedErrorFrame() {

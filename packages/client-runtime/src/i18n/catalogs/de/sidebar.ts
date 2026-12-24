@@ -11,6 +11,8 @@ export default {
   "header.statistics": "Statistiken",
   "header.openStatistics": "Statistiken öffnen",
   "header.settings": "Einstellungen",
+  "header.back": "Zurück",
+  "header.forward": "Vorwärts",
   "header.hideSidebar": "Seitenleiste ausblenden",
   "header.showSidebar": "Seitenleiste einblenden",
   "mode.showInbox": "Posteingang in der Seitenleiste zeigen",
@@ -20,12 +22,13 @@ export default {
   "newThread.label": "Neuer Thread",
   "newThread.needsProject": "Zuerst ein Projekt hinzufügen",
   "destination.tasks": "Aufgaben",
-  "destination.tasksNeedingYou": {
-    one: "Aufgaben, {count} braucht dich",
-    other: "Aufgaben, {count} brauchen dich",
+  "destination.kanbanNeedingYou": {
+    one: "Kanban, {count} Aufgabe braucht dich",
+    other: "Kanban, {count} Aufgaben brauchen dich",
   },
   "destination.issues": "Issues",
   "destination.pullRequests": "Pull Requests",
+  "destination.kanban": "Kanban",
   "destination.projects": "Projekte",
   "destination.automations": "Automationen",
   "destination.automationsWaiting": {

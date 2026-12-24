@@ -169,6 +169,8 @@ export const settingsAgentControlMessages = defineMessages("settingsAgentControl
   "integration.unavailableTitle": "Local pairing is unavailable",
   "integration.unavailableDetail":
     "{reason} Use an explicit loopback bind with Tailscale Serve off. With Hub, the machine owner must also set RYCO_LOCAL_MCP_WITH_HUB=1 before starting Ryco.",
+  "integration.reviewSavedGrants":
+    "Before changing this machine’s policy, review saved project scopes and permissions. Existing unexpired integrations may become usable again; revoke any you no longer trust. Ryco will not change this policy from this screen.",
   "integration.createAndPair": "Create and pair",
   "integration.emptyTitle": "No external integrations",
   "integration.emptyDescription": "Create one to pair an MCP client Ryco can't detect on its own.",

@@ -394,6 +394,15 @@ export const makeSourceControlHandlers = (ctx: WsRpcContext) => {
           "rpc.aggregate": "source-control",
         },
       ),
+    [WS_METHODS.sourceControlGetGitHubProjectBoard]: (input) =>
+      ownerEffect(
+        WS_METHODS.sourceControlGetGitHubProjectBoard,
+        Effect.promise(() => import("../sourceControl/gitHubProjectBoard.ts")).pipe(
+          Effect.flatMap(({ readGitHubProjectBoard }) =>
+            readGitHubProjectBoard(ctx.boardProcess, input),
+          ),
+        ),
+      ),
     [WS_METHODS.sourceControlListIssues]: ({ cwd, state, limit }) =>
       observeRpcEffect(
         WS_METHODS.sourceControlListIssues,

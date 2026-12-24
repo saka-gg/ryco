@@ -207,8 +207,9 @@ export const SEED_TABLE_POLICY: Readonly<Record<string, SeedTablePolicy>> = {
   session_imports: "clear",
   // Durable project import jobs: the seeded server would resume them and write checkouts.
   project_imports: "clear",
-  // Task files are not copied.
+  // Task files are not copied. Omit board layouts along with the tasks they reference.
   local_tasks: "clear",
+  project_kanban: "clear",
   local_task_delegations: "clear",
   // Holds a dispatch owner's pid and runtime.
   project_memory_settings: "clear",

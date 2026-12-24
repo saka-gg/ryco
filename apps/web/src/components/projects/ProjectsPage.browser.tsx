@@ -56,17 +56,16 @@ describe("ProjectsPage shell", () => {
     await expect
       .poll(() => screen.container.querySelector("[data-project-row][aria-current]")?.textContent)
       .toContain("ryco");
-    // It opens on the map: the project across its devices.
-    await expect.poll(() => document.querySelector("[data-project-map]")).not.toBeNull();
-    await expect
-      .element(screen.getByRole("radio", { name: "Map" }))
-      .toHaveAttribute("aria-checked", "true");
-    await screen.getByRole("radio", { name: "Settings" }).click();
-    expect(projectsTestSearchLog.entries.at(-1)).toMatchObject({
-      replace: false,
-      search: { view: "settings" },
-    });
+    expect(screen.container.querySelector("[data-project-map]")).toBeNull();
+    expect(screen.container.querySelector('[aria-label="Project view"]')).toBeNull();
     await expect.element(screen.getByRole("textbox", { name: "Project name" })).toHaveValue("ryco");
+  });
+
+  it("keeps the project filter usable when the shell controls occupy the top left", async () => {
+    const screen = await render(<ProjectsTestHarness sidebarCollapsed />);
+    const input = screen.getByRole("textbox", { name: "Filter projects" });
+    await expect.element(input).toBeVisible();
+    expect(input.element().getBoundingClientRect().width).toBeGreaterThan(120);
   });
 
   it("filters the list", async () => {

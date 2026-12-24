@@ -72,9 +72,6 @@ const THREAD_WINDOW_LIMITS: OrchestrationThreadHistoryLimits = {
   activities: 150,
   checkpoints: 30,
 };
-const MIN_THREAD_WINDOW_ITEMS = 10;
-/** A shrunk window keeps the newest checkpoint: a node keeps it within its budget too. */
-const MIN_THREAD_WINDOW_CHECKPOINTS = 1;
 /**
  * After a first window smaller than {@link THREAD_WINDOW_LIMITS}
  * (`threadWindowInitialLimits`), the rest of the usual window is read as
@@ -82,8 +79,13 @@ const MIN_THREAD_WINDOW_CHECKPOINTS = 1;
  * thread is the focused view (`focusThreadDetailView`).
  */
 const THREAD_WINDOW_BACKFILL_DELAY_MS = 750;
-const THREAD_WINDOW_BACKFILL_COLLECTIONS = ["messages", "activities", "checkpoints"] as const;
-/** Backoff for re-requesting a window the server failed to load (not a size or support failure). */
+const THREAD_WINDOW_BACKFILL_COLLECTIONS = [
+  "messages",
+  "activities",
+  "checkpoints",
+  "proposedPlans",
+] as const;
+/** Backoff when a bounded window cannot be loaded and no smaller request can help. */
 const THREAD_WINDOW_RETRY_BASE_MS = 1_000;
 const THREAD_WINDOW_RETRY_MAX_MS = 30_000;
 /**
@@ -335,25 +337,20 @@ export function savedEnvironmentRetryDelayMs(failedAttempts: number): number {
 }
 
 /**
- * Halves the message, activity and checkpoint limits, or null once none can
- * shrink further. Checkpoints shrink too: their file lists can fill a window
- * on their own (a node without checkpoint summaries, or a client that reads
- * whole lists), and a retry that changes only the other limits would come
- * back as large. Every retry asks for a strictly smaller window, so the
- * ladder ends.
+ * Any collection can overflow the relay, including long proposed plans and
+ * the complete file lists of an older node. Keep at least the newest row.
  */
 function shrinkThreadWindowLimits(
   limits: OrchestrationThreadHistoryLimits,
 ): OrchestrationThreadHistoryLimits | null {
+  const halve = (limit: number) => Math.max(1, Math.floor(limit / 2));
   const smaller = {
-    ...limits,
-    messages: Math.max(MIN_THREAD_WINDOW_ITEMS, Math.floor(limits.messages / 2)),
-    activities: Math.max(MIN_THREAD_WINDOW_ITEMS, Math.floor(limits.activities / 2)),
-    checkpoints: Math.max(MIN_THREAD_WINDOW_CHECKPOINTS, Math.floor(limits.checkpoints / 2)),
+    messages: halve(limits.messages),
+    activities: halve(limits.activities),
+    checkpoints: halve(limits.checkpoints),
+    proposedPlans: halve(limits.proposedPlans),
   };
-  return smaller.messages < limits.messages ||
-    smaller.activities < limits.activities ||
-    smaller.checkpoints < limits.checkpoints
+  return THREAD_WINDOW_BACKFILL_COLLECTIONS.some((key) => smaller[key] < limits[key])
     ? smaller
     : null;
 }
@@ -1126,20 +1123,25 @@ export function createEnvironmentConnectionSupervisor<
       }
       unsubscribeCurrent();
       unsubscribeCurrent = NOOP;
+      // A listener failure (no classification) may have interrupted a store
+      // write, and a replay that was too large will not shrink with the window.
+      // Both need an authoritative snapshot instead of replaying the same gap.
+      if (kind === undefined || kind === "response-too-large") entry.appliedSequence = null;
       if (kind === "response-too-large") {
-        // The window did not fit the connection (the relay's message cap):
-        // ask again for fewer rows; history pagination reaches the rest.
         const smaller = shrinkThreadWindowLimits(entry.windowLimits);
-        if (smaller === null) {
-          // Only a single row larger than the connection carries is left.
+        if (smaller !== null) {
+          entry.windowLimits = smaller;
+          subscribeBoundedWindow();
+          return;
+        }
+        // Even a single oversized row can become readable after a stream
+        // finishes or a route changes. Keep the retained view on backoff
+        // instead of leaving it permanently detached from a live socket.
+        if (failedWindowAttempts === 0) {
           console.warn("Thread window does not fit this connection", {
             threadId: entry.threadId,
           });
-          return;
         }
-        entry.windowLimits = smaller;
-        subscribeBoundedWindow();
-        return;
       }
       // A server-side load failure: retry the bounded window with backoff.
       failedWindowAttempts += 1;

@@ -19,6 +19,15 @@ import {
   AGENT_CONTROL_MCP_TOOLS,
   AGENT_CONTROL_QUEUE_MCP_TOOLS,
   AgentControlInspectThreadInput,
+  AgentControlReadProjectInput,
+  AgentControlSearchThreadsInput,
+  AgentControlReadDiffInput,
+  AgentControlMcpUpdateThreadInput,
+  AgentControlQueueEditInput,
+  AgentControlQueueRemoveInput,
+  AgentControlRequestId,
+  ORCHESTRATION_WS_METHODS,
+  AgentControlMcpNodeReference,
   AgentControlMcpCreateThreadsInput,
   AgentControlMcpInterruptThreadInput,
   AgentControlMcpListProjectsInput,
@@ -50,12 +59,17 @@ import {
   linkedThreadShell,
 } from "../linkedNodeReads.ts";
 import {
+  LINKED_NODE_READ_TOOLS,
   LINKED_NODE_WRITE_TOOLS,
-  LINKED_ORIGIN_WRITE_REFUSAL,
   linkedNodeTargetOf,
   resolveLinkedNode,
 } from "../linkedNodes.ts";
-import { createThreadEntries, interruptThreadPlan, sendMessagePlan } from "./controlPlans.ts";
+import {
+  createThreadEntries,
+  interruptThreadPlan,
+  sendMessagePlan,
+  updateThreadPlan,
+} from "./controlPlans.ts";
 import {
   allThreadsVisible,
   inspectThread,
@@ -63,11 +77,16 @@ import {
   readThreadPage,
   sanitizeInspection,
   threadsPage,
+  toProjectPreferences,
   waitThreads,
 } from "./threadReads.ts";
 import { toMcpFollowUpQueue } from "./threadTranscript.ts";
 import { ToolFailure, decodeToolArgs, failTool } from "./toolFailure.ts";
-import type { AgentControlMcpToolResult, submitAgentControlMutation } from "./tools.ts";
+import {
+  toInstanceSummary,
+  type AgentControlMcpToolResult,
+  type submitAgentControlMutation,
+} from "./tools.ts";
 
 /** How often `ryco_wait_threads` re-reads a linked node's threads (it hears no events there). */
 export const LINKED_NODE_WAIT_RECHECK_MS = 2_000;
@@ -86,9 +105,13 @@ export type LinkedNodeToolCall = (
   session: AgentControlSessionRecord,
   name: string,
   args: unknown,
+  expectedLinkId?: string,
 ) => Effect.Effect<AgentControlMcpToolResult>;
 
 const WRITE_CAPABILITIES: Readonly<Record<string, AgentControlCapability>> = {
+  [AGENT_CONTROL_MCP_TOOLS.updateThread]: AGENT_CONTROL_CAPABILITIES.updateThread,
+  [AGENT_CONTROL_QUEUE_MCP_TOOLS.queueEdit]: AGENT_CONTROL_CAPABILITIES.sendMessage,
+  [AGENT_CONTROL_QUEUE_MCP_TOOLS.queueRemove]: AGENT_CONTROL_CAPABILITIES.sendMessage,
   [AGENT_CONTROL_MCP_TOOLS.createThreads]: AGENT_CONTROL_CAPABILITIES.createThreads,
   [AGENT_CONTROL_MCP_TOOLS.sendMessage]: AGENT_CONTROL_CAPABILITIES.sendMessage,
   [AGENT_CONTROL_MCP_TOOLS.interruptThread]: AGENT_CONTROL_CAPABILITIES.interruptThread,
@@ -189,6 +212,34 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
       ]);
       const reference = (args as { readonly node: string }).node;
       switch (name) {
+        case AGENT_CONTROL_MCP_TOOLS.capabilities: {
+          const link = yield* resolveLink(
+            yield* decodeToolArgs(AgentControlMcpNodeReference, reference),
+          );
+          const config = yield* onPeer(link, (client, onProblem) =>
+            remoteCall(client[WS_METHODS.serverGetConfig]({}), onProblem),
+          );
+          const writeTools =
+            link.role === "viewer" ||
+            !session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.controlNodes)
+              ? []
+              : LINKED_NODE_WRITE_TOOLS.filter((tool) =>
+                  session.grantedCapabilities.includes(WRITE_CAPABILITIES[tool]!),
+                );
+          return {
+            node: nodeOf(link),
+            role: link.role,
+            agentWrites: link.agentWrites,
+            readOnly: writeTools.length === 0,
+            tools: [
+              ...LINKED_NODE_READ_TOOLS.filter(
+                (tool) => link.role !== "viewer" || tool !== "ryco_read_thread_file",
+              ),
+              ...writeTools,
+            ],
+            providerInstances: config.providers.map(toInstanceSummary),
+          };
+        }
         case AGENT_CONTROL_MCP_TOOLS.listProjects: {
           const input = yield* decodeToolArgs(AgentControlMcpListProjectsInput, args);
           const link = yield* resolveLink(reference);
@@ -196,6 +247,38 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
             remoteCall(linkedShell(client, { threads: false, archived: false }), onProblem),
           );
           return { ...(yield* projectsPage(shell.projects, input)), node: nodeOf(link) };
+        }
+        case "ryco_read_project": {
+          const input = yield* decodeToolArgs(AgentControlReadProjectInput, args);
+          const link = yield* resolveLink(reference);
+          const shell = yield* onPeer(link, (client, onProblem) =>
+            remoteCall(linkedShell(client, { threads: false, archived: false }), onProblem),
+          );
+          const project = shell.projects.find((item) => item.id === input.projectId);
+          if (!project) return yield* failTool("Project not found.");
+          return sanitizeInspection({ ...toProjectPreferences(project), node: nodeOf(link) });
+        }
+        case "ryco_search_threads": {
+          const { node, ...input } = yield* decodeToolArgs(AgentControlSearchThreadsInput, args);
+          const link = yield* resolveLink(node!);
+          const hits = yield* onPeer(link, (client, onProblem) =>
+            remoteCall(
+              client[ORCHESTRATION_WS_METHODS.searchThreadMessages]({
+                ...input,
+                limit: input.limit ?? 20,
+              }),
+              onProblem,
+            ),
+          );
+          return sanitizeInspection(hits.map((hit) => ({ ...hit, node: nodeOf(link) })));
+        }
+        case "ryco_read_thread_diff": {
+          const { node, ...input } = yield* decodeToolArgs(AgentControlReadDiffInput, args);
+          const link = yield* resolveLink(node!);
+          const diff = yield* onPeer(link, (client, onProblem) =>
+            remoteCall(client[ORCHESTRATION_WS_METHODS.getFullThreadDiff](input), onProblem),
+          );
+          return sanitizeInspection({ ...diff, node: nodeOf(link) });
         }
         case AGENT_CONTROL_MCP_TOOLS.listThreads: {
           const input = yield* decodeToolArgs(AgentControlMcpListThreadsInput, args);
@@ -218,12 +301,25 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
         }
         case "ryco_inspect_thread": {
           const input = yield* decodeToolArgs(AgentControlInspectThreadInput, args);
-          if (input.section === "terminals") {
-            return yield* failTool(
-              "Terminal output is not available for threads on linked nodes. Use info, agents, activities, plans or review.",
-            );
-          }
           const link = yield* resolveLink(reference);
+          if (input.section === "terminals") {
+            if (link.role === "viewer")
+              return yield* failTool("Terminal output requires an operator link.");
+            const output = yield* onPeer(link, (client, onProblem) =>
+              Effect.gen(function* () {
+                const thread = yield* remoteCall(
+                  linkedThreadShell(client, input.threadId),
+                  onProblem,
+                );
+                if (Option.isNone(thread)) return yield* failTool("Thread not found.");
+                return yield* remoteCall(
+                  client[WS_METHODS.inspectThreadTerminals]({ threadId: input.threadId }),
+                  onProblem,
+                );
+              }),
+            );
+            return sanitizeInspection({ ...output, node: nodeOf(link) });
+          }
           const result = yield* onPeer(link, (client, onProblem) =>
             inspectThread({ projections: linkedThreadReadSource(client, onProblem) }, input).pipe(
               Effect.mapError((error) =>
@@ -314,8 +410,10 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
           );
           return {
             threadId: input.threadId,
-            // Entries queued over a link name no chat of this node: none reads as the caller's.
-            followUpQueue: toMcpFollowUpQueue(queue, { threadId: session.threadId }),
+            followUpQueue: toMcpFollowUpQueue(queue, {
+              threadId: session.threadId,
+              linkId: link.linkId,
+            }),
             node: nodeOf(link),
           };
         }
@@ -324,7 +422,12 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
       }
     });
 
-  const write = (session: AgentControlSessionRecord, name: string, args: unknown) =>
+  const write = (
+    session: AgentControlSessionRecord,
+    name: string,
+    args: unknown,
+    expectedLinkId?: string,
+  ) =>
     Effect.gen(function* () {
       const authority = Option.filter(
         yield* deps.registry.getTurnAuthority(session.sessionId),
@@ -334,14 +437,6 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
         return yield* failTool("Exact active-turn write authority is unavailable.");
       }
       const turnId = authority.value.turnId;
-      // A session that may read linked nodes but not change them received work over a link
-      // (`withoutNodeControlOverLink`): say why instead of a bare denial.
-      if (
-        session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.readNodes) &&
-        !session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.controlNodes)
-      ) {
-        return yield* failTool(LINKED_ORIGIN_WRITE_REFUSAL);
-      }
       yield* requireCapabilities(
         session,
         name,
@@ -357,11 +452,13 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
         requestId: Parameters<typeof submitAgentControlMutation>[1]["requestId"],
         plan: AgentControlActionPlan,
       ) =>
-        link.role === "viewer"
-          ? failTool(
-              `The link to ${link.peerLabel} only lets this node read. The owner can make it an operator link in Settings → Connections → Linked nodes.`,
-            )
-          : deps.submit({ session, authority: authority.value, requestId, plan });
+        expectedLinkId !== undefined && link.linkId !== expectedLinkId
+          ? failTool("The delegated task's link has been replaced.")
+          : link.role === "viewer"
+            ? failTool(
+                `The link to ${link.peerLabel} only lets this node read. The owner can make it an operator link in Settings → Connections → Linked nodes.`,
+              )
+            : deps.submit({ session, authority: authority.value, requestId, plan });
       switch (name) {
         case AGENT_CONTROL_MCP_TOOLS.createThreads: {
           const input = yield* decodeToolArgs(AgentControlMcpCreateThreadsInput, args);
@@ -395,6 +492,36 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
             node: linkedNodeTargetOf(link),
           });
         }
+        case AGENT_CONTROL_QUEUE_MCP_TOOLS.queueEdit:
+        case AGENT_CONTROL_QUEUE_MCP_TOOLS.queueRemove: {
+          const input =
+            name === AGENT_CONTROL_QUEUE_MCP_TOOLS.queueEdit
+              ? yield* decodeToolArgs(AgentControlQueueEditInput, args)
+              : yield* decodeToolArgs(AgentControlQueueRemoveInput, args);
+          const link = yield* resolveLink(input.node!);
+          return yield* submit(link, AgentControlRequestId.make(crypto.randomUUID()), {
+            kind: "linkedQueueChange",
+            node: linkedNodeTargetOf(link),
+            threadId: input.threadId,
+            change:
+              "messageIds" in input
+                ? { kind: "remove", messageIds: [...new Set(input.messageIds)] }
+                : {
+                    kind: "edit",
+                    messageId: input.messageId,
+                    expectedRevision: input.expectedRevision,
+                    text: input.text,
+                  },
+          });
+        }
+        case AGENT_CONTROL_MCP_TOOLS.updateThread: {
+          const input = yield* decodeToolArgs(AgentControlMcpUpdateThreadInput, args);
+          const link = yield* resolveLink(input.node!);
+          return yield* submit(link, input.requestId, {
+            ...updateThreadPlan(input),
+            node: linkedNodeTargetOf(link),
+          });
+        }
         case AGENT_CONTROL_MCP_TOOLS.interruptThread: {
           const input = yield* decodeToolArgs(AgentControlMcpInterruptThreadInput, args);
           const link = yield* resolveLink(input.node!);
@@ -408,9 +535,9 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
       }
     });
 
-  return (session, name, args) =>
+  return (session, name, args, expectedLinkId) =>
     (LINKED_NODE_WRITE_TOOLS.some((tool) => tool === name)
-      ? write(session, name, args)
+      ? write(session, name, args, expectedLinkId)
       : read(session, name, args)
     ).pipe(
       Effect.map((result): AgentControlMcpToolResult => ({

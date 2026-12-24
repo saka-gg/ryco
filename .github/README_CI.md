@@ -4,14 +4,11 @@ Ryco keeps CI entrypoints small and routes shared checks through
 `.github/workflows/_validation.yml`.
 
 - `ci.yml` validates `main` and manual CI runs with the full suite.
-- `pull-request-validation.yml` is the single automatic source of truth for
-  branches. `pr-vouch.yml` dispatches validation for `vouch:trusted` PRs when
-  they are opened, reopened, or pushed to, and on a `/recheck-vouch` comment;
-  marking a PR ready for review or as a draft changes no code and dispatches
-  nothing. An unvouched PR requires a maintainer's manual dispatch. When a PR
-  closes or merges, `pr-vouch.yml` dispatches once more: the new run joins the
-  PR's concurrency group, which cancels the run in flight, and its gate skips
-  the closed PR, since `ci.yml` validates what lands on `main`.
+- `pull-request-validation.yml` is the source of truth for PR validation.
+  `pr-vouch.yml` can dispatch validation for `vouch:trusted` PRs on a
+  `/recheck-vouch` comment. Its automatic open, push, and close events use
+  `pull_request_target`, which GitHub currently blocks here by default.
+  Marking a PR ready for review does not itself dispatch validation.
 - The gate fetches the PR through the API to check trust, then resolves
   GitHub's test merge of the current head into the current base tip, waiting
   while GitHub recomputes it. Every job checks out that exact SHA instead of
@@ -28,10 +25,25 @@ Ryco keeps CI entrypoints small and routes shared checks through
   and report jobs hold `statuses: write`, and neither runs PR code.
 - `branch-ci.yml` manually validates an arbitrary branch/ref on demand
   (`workflow_dispatch`) with format, lint, typecheck, and tests. It does not run
-  on push, so a commit is never validated twice (once on push and once on its
-  PR) — pull request validation owns automatic branch CI.
+  on push, and does not report the PR's `ryco/pr-validation` status.
 - `worktree-validation.yml` manually validates a worktree-backed ref and records
   the local worktree label/path in the run summary when provided.
+
+## Maintainer PR validation
+
+1. Review the PR's changes and note the full head SHA. Review a new head
+   again after a push, and review fork code before selecting it for validation.
+2. On [Actions → Pull Request Validation](https://github.com/saka-gg/ryco/actions/workflows/pull-request-validation.yml),
+   choose **Run workflow** from **main**. Enter the PR number and reviewed head
+   SHA. The gate refuses a different head or base branch and never validates a
+   denounced PR.
+3. Wait for `ryco/pr-validation` to succeed on that exact head before merging.
+   A queued, missing, failed, or cancelled check is not a pass. If `main` moved
+   after the run, revalidate against its current tip. Do not use the branch CI
+   result, a prior SHA, or a status on the workflow's launch commit as a substitute.
+
+This does not change repository merge rules. Do not enable a required status
+check until the maintainer path has been exercised on an expendable PR.
 
 ## Parallelism and path scoping
 

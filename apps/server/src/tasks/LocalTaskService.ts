@@ -5,6 +5,10 @@
 import { lstat, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import {
+  type KanbanGetInput,
+  type KanbanSaveInput,
+  type KanbanSaveResult,
+  type KanbanSnapshot,
   type LocalTask,
   type LocalTaskChange,
   type LocalTaskCreateInput,
@@ -42,6 +46,8 @@ export interface LocalTaskDelegationReservation {
 }
 
 export interface LocalTaskServiceShape {
+  readonly getKanban: (input: KanbanGetInput) => TaskEffect<KanbanSnapshot>;
+  readonly saveKanban: (input: KanbanSaveInput) => TaskEffect<KanbanSaveResult>;
   readonly list: (input: LocalTaskListInput) => TaskEffect<LocalTaskListResult>;
   /**
    * The tasks matching a filter, most recently changed first: one page of them in whole, and how
@@ -207,6 +213,8 @@ export const makeLocalTaskService = (
     );
     return LocalTaskService.of({
       changes: feed.changes,
+      getKanban: (input) => Effect.flatMap(runtime, (tasks) => tasks.getKanban(input)),
+      saveKanban: (input) => Effect.flatMap(runtime, (tasks) => tasks.saveKanban(input)),
       list: (input) => Effect.flatMap(runtime, (tasks) => tasks.list(input)),
       search: (input) => Effect.flatMap(runtime, (tasks) => tasks.search(input)),
       get: (taskId) => Effect.flatMap(runtime, (tasks) => tasks.get(taskId)),

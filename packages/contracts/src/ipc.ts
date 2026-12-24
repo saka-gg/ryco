@@ -1339,7 +1339,11 @@ export interface DesktopBridge {
     readonly leaseId: string;
     readonly state: DesktopWorkspaceStateSummary;
   }>;
-  renewDesktopWorkspaceScope?: (leaseId: string) => Promise<DesktopWorkspaceStateSummary>;
+  renewDesktopWorkspaceScope?: {
+    (leaseId: string): Promise<DesktopWorkspaceStateSummary>;
+    /** Older preloads ignore the hint and still return the summary. */
+    (leaseId: string, reply: "ack"): Promise<void | DesktopWorkspaceStateSummary>;
+  };
   releaseDesktopWorkspaceScope?: (leaseId: string) => Promise<DesktopWorkspaceStateSummary>;
   setDesktopWorkspaceBackgrounded?: (
     backgrounded: boolean,

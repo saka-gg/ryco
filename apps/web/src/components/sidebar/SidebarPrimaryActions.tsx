@@ -6,8 +6,8 @@ import {
   CalendarClockIcon,
   CircleDotIcon,
   FoldersIcon,
+  Columns3Icon,
   GitPullRequestIcon,
-  ListTodoIcon,
   PlusIcon,
 } from "lucide-react";
 import { type CSSProperties, memo, type ReactElement, type ReactNode, useEffect } from "react";
@@ -20,6 +20,7 @@ import { cn } from "../../lib/utils";
 import { ISSUES_ROUTE_PATH } from "../../issuesRoute";
 import { PROJECTS_ROUTE_PATH } from "../../projectsRoute";
 import { PULL_REQUESTS_ROUTE_PATH } from "../../pullRequestsRoute";
+import { KANBAN_ROUTE_PATH } from "../../kanbanRoute";
 import { TASKS_ROUTE_PATH } from "../../tasksRoute";
 import { type SidebarMode, useUiStateStore } from "../../uiStateStore";
 
@@ -29,8 +30,9 @@ import {
 } from "../automations/automationsDialogStore";
 import { useWaitingAutomationRuns } from "../automations/useWaitingAutomationRuns";
 import type { InboxSidebarEnvironment } from "../inboxSidebar/inboxSidebarModel";
-import { TasksSidebarEntry } from "../tasks/TasksSidebarEntry";
+import { KanbanSidebarEntry } from "../tasks/KanbanSidebarEntry";
 import { tasksAvailable, useTasksEnvironment } from "../tasks/useTasksEnvironment";
+import { useSidebar } from "../ui/sidebar";
 import { Kbd } from "../ui/kbd";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -62,7 +64,7 @@ export interface SidebarPrimaryActionsProps {
  * hands any text to the command palette as "Search everywhere"; its ⌘K chip
  * opens the palette, the one place for everything else. "+" starts a thread in
  * the project you last worked in. "Automations" opens the schedules dialog,
- * with a badge for runs waiting for approval on any connected device; "Tasks"
+ * with a badge for runs waiting for approval on any connected device; "Kanban"
  * (with a badge for tasks whose chat needs you), "Issues", "Pull requests" and "Projects"
  * open their pages.
  *
@@ -95,7 +97,9 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
   // hosted-capability: routed node
   const issuesCapability = useHostedRpcCapability(WS_METHODS.issuesList, null);
   const tasks = useTasksEnvironment();
-  const folded = useSidebarFoldStore((store) => store.folded);
+  const { open } = useSidebar();
+  const folded = useSidebarFoldStore((store) => store.folded) && open;
+  const tooltipSide = !open ? "right" : folded ? "bottom" : null;
   const setFoldEnabled = useSidebarFoldStore((store) => store.setEnabled);
   const setFoldGain = useSidebarFoldStore((store) => store.setFoldGain);
   const resetFold = useSidebarFoldStore((store) => store.reset);
@@ -106,13 +110,13 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
   // Issues start and link chats through Tasks, so they show together (and not on phone either).
   const showIssues = showTasks && issuesCapability.allowed;
   // Destinations stack (or, folded, line up) in this order; each takes the next slot.
-  const tasksIndex = Number(showAutomations);
-  const issuesIndex = tasksIndex + Number(showTasks);
+  const showKanban = projectsCapability.allowed && !phone;
+  const kanbanIndex = Number(showAutomations);
+  const issuesIndex = kanbanIndex + Number(showKanban);
   const pullRequestsIndex = issuesIndex + Number(showIssues);
   const projectsIndex = pullRequestsIndex + Number(pullRequestsCapability.allowed);
   const destinationCount = projectsIndex + Number(projectsCapability.allowed);
-
-  // The command palette offers the Tasks page while this does.
+  // Keep the global task command available alongside project Kanban.
   useEffect(() => {
     useCommandPaletteStore.setState({ tasksAvailable: showTasks });
     return () => useCommandPaletteStore.setState({ tasksAvailable: false });
@@ -141,6 +145,7 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
     >
       <SidebarOmnifield
         mode={props.mode}
+        compact={!open}
         folded={folded}
         environments={props.environments}
         primaryEnvironmentId={props.primaryEnvironmentId}
@@ -163,7 +168,7 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
         >
           <PlusIcon className="size-3.5" />
         </TooltipTrigger>
-        <TooltipPopup side="bottom" className="flex items-center gap-1.5">
+        <TooltipPopup side={open ? "bottom" : "right"} className="flex items-center gap-1.5">
           {t(props.newThreadDisabled ? "newThread.needsProject" : "newThread.label")}
           {!props.newThreadDisabled && props.newThreadShortcutLabel ? (
             <Kbd className="h-4 min-w-0 rounded-sm px-1 text-[10px]">
@@ -172,16 +177,16 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
           ) : null}
         </TooltipPopup>
       </Tooltip>
-      {showAutomations ? <AutomationsEntry folded={folded} index={0} /> : null}
-      {showTasks ? (
-        <TasksSidebarEntry
-          folded={folded}
-          index={tasksIndex}
-          current={pathname === TASKS_ROUTE_PATH}
+      {showAutomations ? <AutomationsEntry tooltipSide={tooltipSide} index={0} /> : null}
+      {showKanban ? (
+        <KanbanSidebarEntry
+          tooltipSide={tooltipSide}
+          index={kanbanIndex}
+          current={pathname === KANBAN_ROUTE_PATH || pathname === TASKS_ROUTE_PATH}
         />
       ) : null}
       {showIssues ? (
-        <FoldedTooltip folded={folded} destination="issues">
+        <FoldedTooltip tooltipSide={tooltipSide} destination="issues">
           <Link
             to={ISSUES_ROUTE_PATH}
             aria-current={pathname === ISSUES_ROUTE_PATH ? "page" : undefined}
@@ -197,7 +202,7 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
         </FoldedTooltip>
       ) : null}
       {pullRequestsCapability.allowed ? (
-        <FoldedTooltip folded={folded} destination="pull-requests">
+        <FoldedTooltip tooltipSide={tooltipSide} destination="pull-requests">
           <Link
             to={PULL_REQUESTS_ROUTE_PATH}
             aria-current={pathname === PULL_REQUESTS_ROUTE_PATH ? "page" : undefined}
@@ -213,7 +218,7 @@ export const SidebarPrimaryActions = memo(function SidebarPrimaryActions(
         </FoldedTooltip>
       ) : null}
       {projectsCapability.allowed ? (
-        <FoldedTooltip folded={folded} destination="projects">
+        <FoldedTooltip tooltipSide={tooltipSide} destination="projects">
           <Link
             to={PROJECTS_ROUTE_PATH}
             aria-current={pathname === PROJECTS_ROUTE_PATH ? "page" : undefined}
@@ -237,15 +242,17 @@ export function destinationStyle(index: number): CSSProperties {
 }
 
 const DESTINATIONS = {
-  tasks: { icon: ListTodoIcon, labelKey: "destination.tasks" },
   issues: { icon: CircleDotIcon, labelKey: "destination.issues" },
   "pull-requests": { icon: GitPullRequestIcon, labelKey: "destination.pullRequests" },
+  kanban: { icon: Columns3Icon, labelKey: "destination.kanban" },
   projects: { icon: FoldersIcon, labelKey: "destination.projects" },
 } as const;
 
-/** A destination row; once folded it is an icon whose name moves to a tooltip. */
+export type DestinationTooltipSide = "bottom" | "right" | null;
+
+/** An icon in a folded toolbar or page rail shows its name off the navigation axis. */
 export function FoldedTooltip(props: {
-  readonly folded: boolean;
+  readonly tooltipSide: DestinationTooltipSide;
   readonly destination: keyof typeof DESTINATIONS;
   /** Shown after the label (and, folded, on the icon), like the Automations badge. */
   readonly badge?: ReactNode;
@@ -255,24 +262,27 @@ export function FoldedTooltip(props: {
   const { icon: Icon, labelKey } = DESTINATIONS[props.destination];
   const label = t(labelKey);
   return (
-    <Tooltip disabled={!props.folded}>
+    <Tooltip disabled={!props.tooltipSide}>
       <TooltipTrigger render={props.children}>
         <Icon className="size-3.5 shrink-0" />
         <span className="sidebar-fold-label min-w-0 flex-1">{label}</span>
         {props.badge}
       </TooltipTrigger>
-      <TooltipPopup side="bottom">{label}</TooltipPopup>
+      <TooltipPopup side={props.tooltipSide ?? "bottom"}>{label}</TooltipPopup>
     </Tooltip>
   );
 }
 
 /** The Automations dialog's entry, with the waiting-run badge. */
-function AutomationsEntry(props: { readonly folded: boolean; readonly index: number }) {
+function AutomationsEntry(props: {
+  readonly tooltipSide: DestinationTooltipSide;
+  readonly index: number;
+}) {
   const t = useTranslation(sidebarMessages);
   const waiting = useWaitingAutomationRuns();
   const label = t("destination.automations");
   return (
-    <Tooltip disabled={!props.folded}>
+    <Tooltip disabled={!props.tooltipSide}>
       <TooltipTrigger
         render={
           <button
@@ -291,7 +301,7 @@ function AutomationsEntry(props: { readonly folded: boolean; readonly index: num
         <span className="sidebar-fold-label min-w-0 flex-1">{label}</span>
         {waiting ? <WaitingBadge>{waiting}</WaitingBadge> : null}
       </TooltipTrigger>
-      <TooltipPopup side="bottom">{label}</TooltipPopup>
+      <TooltipPopup side={props.tooltipSide ?? "bottom"}>{label}</TooltipPopup>
     </Tooltip>
   );
 }

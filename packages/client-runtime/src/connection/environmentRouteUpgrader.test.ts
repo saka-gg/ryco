@@ -116,6 +116,19 @@ describe("environment route upgrader", () => {
     expect(test.reconnect).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a replacement route when an earlier probe answers after recovery", async () => {
+    const test = harness();
+    test.upgrader.trigger("resume");
+    test.land(LAN.httpBaseUrl);
+    await settle();
+    expect(test.reconnect).not.toHaveBeenCalled();
+
+    test.land("relay");
+    test.upgrader.trigger("resume");
+    await settle();
+    expect(test.reconnect).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves a direct route the machine no longer has, so the next attempt walks again", () => {
     const test = harness();
     test.land(LAN.httpBaseUrl);

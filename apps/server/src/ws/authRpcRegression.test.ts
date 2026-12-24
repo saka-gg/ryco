@@ -15,7 +15,8 @@ import {
   ProjectId,
   SourceControlProviderError,
   ThreadId,
-  type ClientOrchestrationCommand,
+  ClientOrchestrationCommand,
+  LinkedQueueMutation,
   type OrchestrationCommand,
   WS_METHODS,
 } from "@ryco/contracts";
@@ -39,6 +40,8 @@ import {
   SourceControlProviderRegistry,
   type SourceControlProviderRegistryShape,
 } from "../sourceControl/SourceControlProviderRegistry.ts";
+import { directRpcPrincipal } from "./RpcPrincipal.ts";
+import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 import type { WsRpcContext } from "./context.ts";
 import { makeOrchestrationHandlers } from "./orchestrationRpc.ts";
 import { makeProviderHandlers } from "./providerRpc.ts";
@@ -104,6 +107,7 @@ const makeOrchestrationContext = (role: AuthenticatedSession["role"]) => {
   const dispatched: OrchestrationCommand[] = [];
   const ctx = {
     ...makeAccessGuards(role),
+    principal: directRpcPrincipal(makeSession(role)),
     dispatchNormalizedCommand: (command: OrchestrationCommand) =>
       Effect.sync(() => {
         dispatched.push(command);
@@ -156,6 +160,74 @@ it.effect("allows owner sessions to dispatch orchestration commands", () =>
     expect(result).toEqual({ sequence: 7 });
     expect(dispatched).toHaveLength(1);
     expect(dispatched[0]?.type).toBe("thread.manual-position.set");
+  }),
+);
+
+it.effect("binds queue additions and changes to the authenticated link and the sending chat", () =>
+  Effect.gen(function* () {
+    const { ctx, dispatched } = makeOrchestrationContext("owner");
+    const link = { linkId: "link-0123456789abcdef", peerLabel: "Sender" };
+    const handlers = makeOrchestrationHandlers({
+      ...ctx,
+      principal: { ...ctx.principal, nodeLink: link },
+      turnOrigin: { connection: "remote", linkedNodeLabel: link.peerLabel },
+    });
+    const callerThreadId = ThreadId.make("sender");
+    const threadId = ThreadId.make("target");
+    const createdAt = "2026-01-01T00:00:00.000Z";
+    const command = Schema.decodeUnknownSync(ClientOrchestrationCommand)({
+      type: "thread.queue.add",
+      threadId,
+      createdAt,
+      commandId: "add-linked",
+      linkedAgentThreadId: callerThreadId,
+      entry: {
+        text: "Hello",
+        messageId: "queued",
+        modelSelection: { instanceId: "codex", model: "gpt-5" },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        attachments: [],
+      },
+    });
+    type DispatchError = AuthRpcError | OrchestrationDispatchCommandError;
+    type DispatchResult = { readonly sequence: number };
+    const add = getTestHandler<ClientOrchestrationCommand, DispatchResult, DispatchError>(
+      handlers,
+      ORCHESTRATION_WS_METHODS.dispatchCommand,
+    );
+    yield* add(command).pipe(
+      Effect.provideService(ProjectionSnapshotQuery, ctx.projectionSnapshotQuery),
+      Effect.provide(normalizationLayer),
+    );
+    expect(dispatched[0]).toMatchObject({
+      author: "agent",
+      queuedBy: callerThreadId,
+      queuedByLinkId: link.linkId,
+      origin: { linkedNodeLabel: "Sender" },
+    });
+    const change = Schema.decodeUnknownSync(LinkedQueueMutation)({
+      callerThreadId,
+      command: {
+        type: "thread.queue.remove",
+        threadId,
+        createdAt,
+        commandId: "remove-linked",
+        messageIds: ["queued"],
+      },
+    });
+    const remove = getTestHandler<typeof change, DispatchResult, DispatchError>(
+      handlers,
+      WS_METHODS.linkedQueueMutation,
+    );
+    yield* remove(change).pipe(Effect.provide(normalizationLayer));
+    expect(dispatched[1]).toMatchObject({ queuedBy: callerThreadId, queuedByLinkId: link.linkId });
+    const local = getTestHandler<typeof change, DispatchResult, DispatchError>(
+      makeOrchestrationHandlers(ctx),
+      WS_METHODS.linkedQueueMutation,
+    );
+    expect(yield* Effect.flip(local(change))).toBeInstanceOf(OrchestrationDispatchCommandError);
+    expect(dispatched).toHaveLength(2);
   }),
 );
 

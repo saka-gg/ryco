@@ -43,6 +43,8 @@ export type LinkedChildObservation =
       readonly state: "completed" | "error";
       readonly turnId: TurnId;
       readonly text: string;
+      /** Text is a bounded excerpt or no reply was available; never version it as whole. */
+      readonly partial?: true;
       readonly replyId: MessageId | null;
     };
 
@@ -93,18 +95,33 @@ export const judgeLinkedChild = (
   return { kind: "ended", state: turn.state, turnId: turn.turnId };
 };
 
-/** A message's whole text: a window or page may carry only its head (`textPreview`). */
-const wholeText = (
+type ReplyText = Pick<Extract<LinkedChildObservation, { kind: "settled" }>, "text" | "partial">;
+/** The existing expansion is itself capped: a successful RPC is not proof of a whole reply. */
+const expandedText = (client: NodeLinkRpcClient, threadId: ThreadId, messageId: MessageId) =>
+  client[ORCHESTRATION_WS_METHODS.getMessageText]({ threadId, messageId }).pipe(
+    Effect.map((result): ReplyText =>
+      result.messageId !== messageId
+        ? { text: "", partial: true as const }
+        : result.truncated === false && result.text.length === result.fullLength
+          ? { text: result.text }
+          : { text: result.text, partial: true as const },
+    ),
+  );
+
+const replyText = (
   client: NodeLinkRpcClient,
   threadId: ThreadId,
-  message: { readonly id: MessageId; readonly text: string; readonly textPreview?: unknown },
+  message:
+    | { readonly id: MessageId; readonly text: string; readonly textPreview?: unknown }
+    | undefined,
 ) =>
-  message.textPreview === undefined
-    ? Effect.succeed(message.text)
-    : client[ORCHESTRATION_WS_METHODS.getMessageText]({ threadId, messageId: message.id }).pipe(
-        Effect.map((whole) => whole.text),
-        Effect.orElseSucceed(() => message.text),
-      );
+  message === undefined
+    ? Effect.succeed<ReplyText>({ text: "", partial: true })
+    : message.textPreview === undefined
+      ? Effect.succeed<ReplyText>({ text: message.text })
+      : expandedText(client, threadId, message.id).pipe(
+          Effect.orElseSucceed(() => ({ text: message.text, partial: true as const })),
+        );
 
 /**
  * The task's own turn, once a later turn (a follow-up queued on the target, say) replaced it as
@@ -157,18 +174,15 @@ const readReplacedTurn = (
     if (pageReachesPastTurn) {
       const reply = selectTurnReplyMessage(page.items, turnId);
       if (reply?.streaming === true) return Option.none();
-      const text = reply === undefined ? "" : yield* wholeText(client, threadId, reply);
-      return Option.some({ state, turnId, text, replyId: reply?.id ?? null });
+      const result = yield* replyText(client, threadId, reply);
+      return Option.some({ state, turnId, ...result, replyId: reply?.id ?? null });
     }
     const replyId = checkpoint?.assistantMessageId ?? null;
-    const text =
+    const result =
       replyId === null
-        ? ""
-        : yield* client[ORCHESTRATION_WS_METHODS.getMessageText]({
-            threadId,
-            messageId: replyId,
-          }).pipe(Effect.map((whole) => whole.text));
-    return Option.some({ state, turnId, text, replyId });
+        ? { text: "", partial: true as const }
+        : yield* expandedText(client, threadId, replyId);
+    return Option.some({ state, turnId, ...result, replyId });
   });
 
 /** Reads the task on the linked node and judges it; a settled turn comes with its reply. */
@@ -179,9 +193,12 @@ export const observeLinkedChild = (
     readonly initialMessageId: MessageId;
     readonly childTurnId: TurnId | null;
   },
+  knownShell?: OrchestrationThreadShell,
 ) =>
   Effect.gen(function* () {
-    const shell = yield* linkedThreadShell(client, record.childThreadId);
+    const shell = knownShell
+      ? Option.some(knownShell)
+      : yield* linkedThreadShell(client, record.childThreadId);
     const judged = judgeLinkedChild(Option.getOrNull(shell), record);
     if (judged.kind === "replaced") {
       const own = yield* readReplacedTurn(client, { ...record, childTurnId: judged.turnId }).pipe(
@@ -207,12 +224,12 @@ export const observeLinkedChild = (
     if (reply?.streaming === true) {
       return { kind: "pending", turnId: judged.turnId } satisfies LinkedChildObservation;
     }
-    const text = reply === undefined ? "" : yield* wholeText(client, record.childThreadId, reply);
+    const result = yield* replyText(client, record.childThreadId, reply);
     return {
       kind: "settled",
       state: judged.state,
       turnId: judged.turnId,
-      text,
+      ...result,
       replyId: reply?.id ?? null,
     } satisfies LinkedChildObservation;
   });

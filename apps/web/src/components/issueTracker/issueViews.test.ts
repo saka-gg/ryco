@@ -14,7 +14,14 @@ describe("issue views", () => {
     const first = saveIssueView([], {
       id: "v1",
       name: "  My bugs ",
-      search: { project: "p1", issue: "linear:ENG-1", label: "bug", assignee: "ada", state: "all" },
+      search: {
+        env: "other",
+        project: "p1",
+        issue: "linear:ENG-1",
+        label: "bug",
+        assignee: "ada",
+        state: "all",
+      },
     });
     expect(first).toEqual([
       { id: "v1", name: "My bugs", search: { label: "bug", assignee: "ada", state: "all" } },
@@ -28,10 +35,20 @@ describe("issue views", () => {
     const view: IssueView = {
       id: "v1",
       name: "Linear in progress",
-      search: { tracker: "linear", state: "in_progress", project: "elsewhere", bogus: "x" },
+      search: {
+        tracker: "linear",
+        state: "in_progress",
+        env: "other",
+        project: "elsewhere",
+        bogus: "x",
+      },
     };
-    const applied = applyIssueView({ project: "p1", issue: "github:3", q: "old" }, view);
+    const applied = applyIssueView(
+      { env: "node1", project: "p1", issue: "github:3", q: "old" },
+      view,
+    );
     expect(applied).toEqual({
+      env: "node1",
       project: "p1",
       issue: "github:3",
       tracker: "linear",

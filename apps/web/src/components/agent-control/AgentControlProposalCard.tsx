@@ -1,11 +1,21 @@
 import { memo, useState } from "react";
-import type { AgentControlProposalView, EnvironmentId, ThreadId } from "@ryco/contracts";
+import {
+  ORCHESTRATION_WS_METHODS,
+  type AgentControlProposalView,
+  type EnvironmentId,
+  type ThreadId,
+} from "@ryco/contracts";
+import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   agentControlCardDecisions,
   type AgentControlProposalCardModel,
   type AgentControlStatusTone,
 } from "@ryco/client-runtime/state/agentControl";
 
+import { useHostedRpcCapability } from "../../hostedHub/capabilities";
+import { useWsConnectionStatusForEnvironment } from "../../rpc/wsConnectionState";
+import { useStore } from "../../store";
+import { buildThreadRouteHref } from "../../threadRoutes";
 import { useSettingsDialogStore } from "../../settingsDialogStore";
 import { formatExpiresInLabel } from "../../timestampFormat";
 import { Badge } from "../ui/badge";
@@ -26,6 +36,38 @@ const TONE_BADGE_VARIANT: Record<
   danger: "error",
   muted: "secondary",
 };
+
+/** Reads already-visible state only. The origin may have a completely unrelated thread with the same id. */
+function LinkedChildLink({
+  node,
+  threadId,
+  className,
+}: {
+  readonly node: NonNullable<AgentControlProposalCardModel["completionChildNode"]>;
+  readonly threadId: ThreadId;
+  readonly className: string;
+}) {
+  const phase = useWsConnectionStatusForEnvironment(node.environmentId).phase;
+  const access = useHostedRpcCapability(
+    ORCHESTRATION_WS_METHODS.getThreadWindow,
+    node.environmentId,
+    {
+      requireSnapshot: true,
+    },
+  );
+  const title = useStore(
+    (state) => state.environmentStateById[node.environmentId]?.threadShellById[threadId]?.title,
+  );
+  if (phase !== "connected" || !access.allowed || title === undefined) return null;
+  return (
+    <a
+      className={className}
+      href={buildThreadRouteHref(scopeThreadRef(node.environmentId, threadId))}
+    >
+      Open {title || "child task"} on {node.label}
+    </a>
+  );
+}
 
 export interface AgentControlProposalCardProps {
   readonly model: AgentControlProposalCardModel;
@@ -151,15 +193,22 @@ export const AgentControlProposalCard = memo(function AgentControlProposalCard({
           >
             <p className="font-medium">Completion return · {result.status}</p>
             <p className="text-muted-foreground">{result.detail}</p>
-            <a
-              className="underline"
-              href={`/${encodeURIComponent(environmentId)}/${encodeURIComponent(result.childThreadId)}`}
-            >
-              {getThreadTitle?.(result.childThreadId)
-                ? `Open ${getThreadTitle(result.childThreadId)}`
-                : "Open child task"}
-            </a>
-            {" · "}
+            {model.completionChildNode ? (
+              <LinkedChildLink
+                node={model.completionChildNode}
+                threadId={result.childThreadId}
+                className="mr-2 underline"
+              />
+            ) : model.completionChildNode === null ? (
+              <a
+                className="mr-2 underline"
+                href={buildThreadRouteHref(scopeThreadRef(environmentId, result.childThreadId))}
+              >
+                {getThreadTitle?.(result.childThreadId)
+                  ? `Open ${getThreadTitle(result.childThreadId)}`
+                  : "Open child task"}
+              </a>
+            ) : null}
             <a
               className="underline"
               href={`/${encodeURIComponent(environmentId)}/${encodeURIComponent(result.parentThreadId)}`}
@@ -172,17 +221,30 @@ export const AgentControlProposalCard = memo(function AgentControlProposalCard({
         ))}
         {model.affectedThreadIds.length > 0 ? (
           <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs">
-            {model.affectedThreadIds.map((threadId) => (
-              <a
-                key={threadId}
-                className="text-primary underline-offset-2 hover:underline"
-                href={`/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`}
-              >
-                Open{" "}
-                {getThreadTitle?.(threadId) ||
-                  `thread ${threadId.length > 10 ? `${threadId.slice(0, 8)}…` : threadId}`}
-              </a>
-            ))}
+            {model.affectedThreadIds.map((threadId) => {
+              // A completion already has its (scoped or intentionally omitted) child link above.
+              if (model.completionReturns?.some((result) => result.childThreadId === threadId))
+                return null;
+              const className = "text-primary underline-offset-2 hover:underline";
+              return model.completionChildNode ? (
+                <LinkedChildLink
+                  key={threadId}
+                  node={model.completionChildNode}
+                  threadId={threadId}
+                  className={className}
+                />
+              ) : (
+                <a
+                  key={threadId}
+                  className={className}
+                  href={buildThreadRouteHref(scopeThreadRef(environmentId, threadId))}
+                >
+                  Open{" "}
+                  {getThreadTitle?.(threadId) ||
+                    `thread ${threadId.length > 10 ? `${threadId.slice(0, 8)}…` : threadId}`}
+                </a>
+              );
+            })}
           </div>
         ) : null}
         {model.affectedProjectIds.length > 0 ? (

@@ -35,7 +35,7 @@ import {
 } from "../../environments/primary";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { useStore } from "../../store";
-import { TasksSidebarEntry } from "./TasksSidebarEntry";
+import { KanbanSidebarEntry } from "./KanbanSidebarEntry";
 
 const ENV = EnvironmentId.make("env-tasks-badge");
 const PROJECT = ProjectId.make("project-badge");
@@ -148,7 +148,7 @@ async function mountEntry() {
     server: { listLocalTasks },
   } as unknown as EnvironmentApi);
   const rootRoute = createRootRoute({
-    component: () => <TasksSidebarEntry folded={false} index={0} current={false} />,
+    component: () => <KanbanSidebarEntry tooltipSide={null} index={0} current={false} />,
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -174,31 +174,33 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-describe("TasksSidebarEntry", () => {
+describe("KanbanSidebarEntry", () => {
   it("badges open tasks whose chat waits on the user, following the thread store", async () => {
     seed();
     syncChat(1, false);
     const { listLocalTasks } = await mountEntry();
 
-    const link = page.getByTestId("sidebar-tasks-link");
-    await expect.element(link).toHaveAccessibleName("Tasks");
+    const link = page.getByTestId("sidebar-kanban-link");
+    await expect.element(link).toHaveAccessibleName("Kanban");
     await vi.waitFor(() => expect(listLocalTasks).toHaveBeenCalledTimes(1));
 
     // The chat asks a question: the task needs the user.
     syncChat(2, true);
-    await expect.element(link).toHaveAccessibleName("Tasks, 1 needs you");
+    await expect.element(link).toHaveAccessibleName("Kanban, 1 task needs you");
     expect(link.element().textContent).toContain("1");
 
     // Answered: the badge goes away again.
     syncChat(3, false);
-    await expect.element(link).toHaveAccessibleName("Tasks");
+    await expect.element(link).toHaveAccessibleName("Kanban");
     expect(link.element().querySelector(".sidebar-fold-badge")).toBeNull();
   });
 
-  it("links to the Tasks page", async () => {
+  it("links to the Kanban page", async () => {
     seed();
     syncChat(1, false);
     await mountEntry();
-    await expect.element(page.getByTestId("sidebar-tasks-link")).toHaveAttribute("href", "/tasks");
+    await expect
+      .element(page.getByTestId("sidebar-kanban-link"))
+      .toHaveAttribute("href", "/kanban");
   });
 });

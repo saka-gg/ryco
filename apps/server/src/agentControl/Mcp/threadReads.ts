@@ -46,6 +46,7 @@ import {
   readThreadKeyPage,
   type ProjectionSnapshotQueryShape,
 } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import { inspectThreadTerminals } from "../../terminal/inspectThreadTerminals.ts";
 import type { TerminalManagerShape } from "../../terminal/Services/Manager.ts";
 import type { WorkspaceAccessPolicyShape } from "../../workspace/Services/WorkspaceAccessPolicy.ts";
 import type { WorkspaceFileSystemShape } from "../../workspace/Services/WorkspaceFileSystem.ts";
@@ -576,20 +577,7 @@ export const inspectThread = (
       };
     if (input.section === "terminals") {
       if (!deps.terminals) return yield* failTool("Terminal inspection unavailable.");
-      const terminals = yield* deps.terminals.listSessions;
-      return {
-        terminals: terminals
-          .filter((t) => t.threadId === input.threadId)
-          .slice(0, 10)
-          .map((t) => ({
-            terminalId: t.terminalId,
-            status: t.status,
-            history: t.history.slice(-12_000),
-            truncated: t.history.length > 12_000,
-            exitCode: t.exitCode,
-            updatedAt: t.updatedAt,
-          })),
-      };
+      return yield* inspectThreadTerminals(deps.terminals, input.threadId);
     }
     const collection =
       input.section === "plans"

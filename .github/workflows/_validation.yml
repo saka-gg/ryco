@@ -436,15 +436,17 @@ jobs:
       # condition. So neither the `@ryco/web` bundle nor any dependency's
       # `dist/` is read.
       #
-      # The browser builds are pinned by the Playwright version, not by the rest
-      # of the lockfile, so key on that: unrelated dependency bumps keep the
-      # cache warm, and an exact key never carries old browser builds along.
+      # This job runs Vitest's default headless Chromium (no channel). Install
+      # the same pinned shell and FFmpeg, not the unused headed Chromium.
+      # Use a distinct directory/key so a full or older browser set cannot
+      # leak into the smaller archive on a persistent runner.
       - name: Resolve Playwright version
         if: ${{ steps.scope.outputs.browser == 'true' }}
         id: playwright
         working-directory: apps/web
         run: |
           version=$(node -p 'require("playwright/package.json").version')
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/ryco-playwright-$version-shell" >> "$GITHUB_ENV"
           {
             echo "version=${version}"
             # The runner image (GitHub-hosted runners export both variables).
@@ -456,8 +458,8 @@ jobs:
         id: playwright-cache
         uses: actions/cache/restore@v5
         with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-shell-${{ steps.playwright.outputs.version }}
 
       # Playwright's `--with-deps` installs nine font packages (21 MB) with apt
       # on every shard. That is about 10 seconds on a good day, but the Ubuntu
@@ -468,9 +470,9 @@ jobs:
       # too, since the image decides which packages are still missing. A
       # per-run key lets a successful mirror fallback replace a stale archive
       # on the next restore without trying to overwrite an immutable key.
-      # Prefer the newest archive from this image, then the old image-specific
-      # key, then any pack for the pinned Playwright version. A pack apt cannot
-      # install as is still falls back to the mirror.
+      # Only refreshed packs for this image end in a run/attempt suffix. The
+      # legacy unsuffixed pack can be incomplete even for the same image. A
+      # missing or unusable pack still falls back to the package mirror.
       - name: Restore Playwright system packages
         if: ${{ steps.scope.outputs.browser == 'true' }}
         id: playwright-debs
@@ -480,8 +482,6 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}-
-            ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}
-            ${{ runner.os }}-${{ runner.arch }}-playwright-debs-${{ steps.playwright.outputs.version }}-
 
       # On a cold cache every shard downloads Chromium at once, and the
       # Playwright CDN occasionally fails a request (it once served the wrong
@@ -502,16 +502,21 @@ jobs:
           # file by file, stopped on `libasound2-data` breaking the installed
           # `libasound2t64`, and left dpkg half done, so every apt retry
           # below failed too (exit 100).
-          if [ "${#cached[@]}" -gt 0 ] && sudo DEBIAN_FRONTEND=noninteractive \
-            apt-get install --yes --no-download --no-install-recommends "${cached[@]}"; then
+          # APT can prefer a configured mirror for the same package version
+          # even when given a local .deb. Seed its normal archive first so
+          # --no-download can use those bytes; don't allow package removals.
+          if [ "${#cached[@]}" -gt 0 ] &&
+            sudo install -m 0644 -t /var/cache/apt/archives -- "${cached[@]}" &&
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-remove \
+              --no-download --no-install-recommends "${cached[@]}"; then
             echo "Installed ${#cached[@]} cached system packages."
             with_deps=false
-            install=(bun run --cwd apps/web playwright install chromium)
+            install=(bun run --cwd apps/web playwright install --only-shell chromium)
           else
             # Start from an empty apt archive so the saved set is exactly what
             # this install downloads, and make sure apt keeps it.
             with_deps=true
-            install=(bun run --cwd apps/web test:browser:install)
+            install=(bun run --cwd apps/web playwright install --with-deps --only-shell chromium)
             # Finish anything an earlier install left half configured, so apt
             # starts from a consistent dpkg state.
             sudo dpkg --configure --pending || true
@@ -543,7 +548,7 @@ jobs:
         if: ${{ steps.scope.outputs.browser == 'true' && steps.playwright-cache.outputs['cache-hit'] != 'true' }}
         uses: actions/cache/save@v5
         with:
-          path: ~/.cache/ms-playwright
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: ${{ steps.playwright-cache.outputs['cache-primary-key'] }}
 
       # Shard 1 is the sole writer for these identical runners. Save only

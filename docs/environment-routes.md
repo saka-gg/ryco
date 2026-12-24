@@ -89,6 +89,10 @@ the link there.
 - While on a worse route, better routes are checked every 60 s, and at once on `network-changed`
   or resume. One check runs at a time.
 - An upgrade that lands elsewhere holds its target back for 5 minutes.
+- A Desktop connection that loses its direct WebSocket tries the relay next, even when the
+  direct address still answers HTTP requests. It keeps a working relay for 5 minutes before
+  checking for upgrades again. If the relay also drops, the next retry checks direct routes
+  again. A terminal relay refusal still stops automatic retries.
 
 ## Who uses it
 

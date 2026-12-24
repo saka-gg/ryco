@@ -98,11 +98,16 @@ export function SourcePickerPanel(props: {
   readonly onSelect: (source: NewThreadSource) => void;
   /** Lists fetched branches by default, with the switch and the new branch's name. */
   readonly branchCreation?: SourcePickerBranchCreation;
+  /** Card links use only issues, pull requests and Jira items. */
+  readonly itemsOnly?: boolean;
   readonly extraTabs?: ReadonlyArray<SourcePickerExtraTab>;
 }) {
   const { state, repository, onSelect } = props;
   const extraTabs = props.extraTabs ?? [];
-  const tabs = [...(repository ? SOURCE_TABS : []), ...extraTabs];
+  const sources = props.itemsOnly
+    ? SOURCE_TABS.filter((tab) => tab.id !== "branches")
+    : SOURCE_TABS;
+  const tabs = [...(repository ? sources : []), ...extraTabs];
   const tab = tabs.some((each) => each.id === state.tab) ? state.tab : (tabs[0]?.id ?? "");
   const pullRequestsTabReady = useLazyComponentReady(
     LazyPullRequestsTab,

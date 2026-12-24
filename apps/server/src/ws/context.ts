@@ -135,6 +135,7 @@ import { OrchestrationEventStore } from "../persistence/Services/OrchestrationEv
 import { ProjectionProjectRepository } from "../persistence/Services/ProjectionProjects.ts";
 import { ProjectionThreadRepository } from "../persistence/Services/ProjectionThreads.ts";
 import { ProjectRelocationRepository } from "../persistence/Services/ProjectRelocations.ts";
+import { VcsProcess } from "../vcs/VcsProcess.ts";
 import { GitVcsDriver } from "../vcs/GitVcsDriver.ts";
 import { ProjectionWorktreeRepository } from "../persistence/Services/ProjectionWorktrees.ts";
 import {
@@ -357,6 +358,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
         restore: (folder: string) => restoreChatFolder(sql, folder),
       }),
     );
+    const boardProcess = Option.getOrUndefined(yield* Effect.serviceOption(VcsProcess));
     const gitDriver = Option.getOrUndefined(yield* Effect.serviceOption(GitVcsDriver));
     const projectFaviconResolver = yield* Effect.serviceOption(ProjectFaviconResolver);
     const projectAvatarStore = yield* Effect.serviceOption(ProjectAvatarStore);
@@ -1586,6 +1588,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       projectRelocations,
       storageAdmission,
       removedChatFolders,
+      boardProcess,
       gitDriver,
       projectFaviconResolver,
       projectAvatarStore,

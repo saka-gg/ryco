@@ -276,9 +276,15 @@ function cardFor(
   };
 }
 
+export interface TaskProjectScope {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+}
+
 export function buildTaskBoard(
   sources: readonly BoardSource[],
   privacy: SharingPrivacy = SHARING_PRIVACY_OFF,
+  scope?: TaskProjectScope,
 ) {
   const machines = new Map(
     sources
@@ -290,8 +296,11 @@ export function buildTaskBoard(
   );
   const cards: BoardCard[] = [];
   for (const owner of machines.values()) {
-    for (const task of taskViewsOf(owner.machine.environmentId, owner.tasks))
+    if (scope && owner.machine.environmentId !== scope.environmentId) continue;
+    for (const task of taskViewsOf(owner.machine.environmentId, owner.tasks)) {
+      if (scope && task.projectId !== scope.projectId) continue;
       cards.push(cardFor(task, owner, machines, privacy));
+    }
   }
   return cards;
 }

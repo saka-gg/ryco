@@ -817,18 +817,21 @@ fail and list the linked nodes. Without `node` every tool works on this node as 
 `ryco_list_nodes` marks linked nodes with `linked: { role, agentWrites, reachable }` and lists them
 even when no app published them.
 
-- Reads, never approved: `ryco_list_projects`, `ryco_list_threads`, `ryco_read_thread`,
-  `ryco_inspect_thread` (no `terminals` section), `ryco_read_thread_file`, `ryco_wait_threads` and
-  `ryco_queue_list`. They need `nodes.read` plus the tool's own read grant, read the target over the
-  link as it is now (never this node's copy of it), and add `node: { environmentId, label }` to the
-  answer.
-- Writes: `ryco_create_threads`, `ryco_send_message` and `ryco_interrupt_thread`. They also need
-  `nodes.control` and the tool's own grant, and a link with the `operator` role; a `viewer` link
-  only reads. The plan pins the node (`node: { environmentId, linkId, label, agentWrites }`) and
-  carries the risk tag `cross-node`. They are routine only when the owner set the link's agent
-  writes to `auto`; otherwise the user approves each one, as the card says ("Create 1 thread on Mac
-  mini"). Approval and execution read the link again: a link removed, replaced or switched to
-  viewer since the request refuses it.
+- Use `ryco_capabilities` with `node` to discover the target's providers and models.
+  `ryco_list_projects`, `ryco_read_project`, `ryco_list_threads`, `ryco_search_threads`,
+  `ryco_read_thread`, `ryco_inspect_thread`, `ryco_read_thread_diff`, `ryco_read_thread_file`,
+  `ryco_wait_threads` and `ryco_queue_list` read the target directly. Search identifies the node
+  on each hit. File reads and terminal inspection require an operator link.
+- An operator link supports `ryco_create_threads`, `ryco_send_message`, `ryco_interrupt_thread`,
+  `ryco_update_thread`, `ryco_queue_edit` and `ryco_queue_remove`. These return control request
+  receipts. Each request pins the link and identifies the node on the approval card. A removed,
+  replaced or downgraded link stops the operation. Archiving and permission changes still need
+  approval. Only the chat pursuing a goal can report its completion or blocked status.
+- Queue a message to start the next turn when idle. A steer follows the exact turn observed at
+  submission. A rejected steer falls back to the queue unless the provider may already have it.
+  The node checks queue ownership by link and chat. Updating both nodes enables editing and
+  removing newly queued messages. Older entries without ownership information stay read-only
+  for agents. A person's edit ends agent ownership.
 - The caller's ceilings apply as on this node: a thread on the target never gets a more privileged
   runtime mode than the caller, and a worktree-isolated caller only creates worktree threads and
   only reaches threads in worktrees. Execution checks them again on the target thread (or project)
@@ -837,14 +840,9 @@ even when no app published them.
   do not apply on a linked node and are refused.
 - The caller's delegation limits apply too: a chat at `maxDepth` may not create threads on a
   linked node, and every task started on one counts toward its tree's `maxTasksPerTree`.
-- Work that arrived over a link never starts more work over a link. A chat that got work from a
-  linked node is marked for good: one the linked node started, sent a message (queued messages
-  keep where they came from and mark the chat once they are sent) or steered, and any chat
-  delegated or forked from such a chat. A marked chat is not granted `nodes.control` for a new
-  session, and the validator refuses its writes on linked nodes on every request, so a mark that
-  arrives during a running session applies at once; it can still read them. So two linked nodes
-  cannot hand tasks back and forth without end, even with both links on `auto`. The marks are the
-  chat's turn starts and steers that name the linked node, which event-log retention always keeps.
+- Work received over a link can continue over another outbound link with explicit user approval.
+  This applies to chats started or steered from a linked node, chats that ran messages queued
+  from that node and their descendants, including when both links are set to `auto`.
 - This node executes the write: it sends the target the same commands the target's own clients
   send, with ids that follow from the request, so a restart resumes it without doing a step twice.
   The target checks them against the link's role like any other client.
@@ -857,7 +855,9 @@ thread's history (its messages and checkpoint) and still returns its result; onl
 find there ends as `advanced`. The wake names the node
 (`Node: "Mac mini" (environmentId)`), and `ryco_read_thread` with that `node` reads the rest. A
 link removed before the task ends stops the return with a notice. `ryco_task_status` reports such
-tasks too; continuing one is not supported.
+tasks too. Reading a single task checks the target for live state and its original reply. If it
+is offline, the saved result remains available. Cancellation stops the automatic return and
+requests an interrupt only when the original linked turn can be verified.
 
 Standalone integrations neither see `node` nor may pass it.
 

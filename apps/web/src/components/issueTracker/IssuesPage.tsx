@@ -5,6 +5,9 @@ import {
   issueFacets,
   issueRef,
   issueRefKey,
+  issueTaskLink,
+  issueTaskTitle,
+  issueTaskNotes,
   parseIssueRefKey,
   type IssueFacet,
 } from "@ryco/client-runtime/state/issues";
@@ -12,7 +15,7 @@ import { selectLocalTasksEnvironment, useLocalTasksStore } from "@ryco/client-ru
 import { fullThreadEntry } from "@ryco/client-runtime/state/threads";
 import {
   WS_METHODS,
-  type EnvironmentId,
+  EnvironmentId,
   type IssueSummary,
   type IssueTrackerKind,
   type IssueTrackerSource,
@@ -34,12 +37,14 @@ import {
 import { memo, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
 
 import { PAGE_BAR_CLASS, PAGE_BAR_TRAILING_WCO_INSET_CLASS } from "~/appChrome";
-import { isHostedHubMode } from "~/env";
+import { isElectron, isHostedHubMode } from "~/env";
 import { useNewTaskChat } from "~/hooks/useNewTaskChat";
 import { useRelativeTimeTick } from "~/hooks/useRelativeTimeTick";
 import { usePageLeadingInsetClass } from "~/hooks/usePageLeadingInsetClass";
 import { useHostedRpcCapability } from "~/hostedHub/capabilities";
 import { useHostedNodePageDemand } from "~/hostedHub/useHostedNodePageDemand";
+import { usePrimaryEnvironmentId } from "~/environments/primary";
+import { retainDesktopWorkspaceInteractiveScope } from "~/platform/desktopWorkspace";
 import { errorMessage } from "~/lib/errorMessage";
 import { cn } from "~/lib/utils";
 import { getProjectOrderKey } from "~/logicalProject";
@@ -53,10 +58,12 @@ import type { Project } from "~/types";
 import { useUiStateStore } from "~/uiStateStore";
 
 import { HostedChooseNodePanel } from "../hostedHub/HostedChooseNodePanel";
+import { ProjectCheckoutPicker } from "../ProjectCheckoutPicker";
 import { LabelChip } from "../projectExplorer/LabelChip";
 import { StateBadge } from "../projectExplorer/StateBadge";
 import { StatePanel } from "../settings/statistics/parts";
 import { orderItemsByPreferredIds } from "../Sidebar.logic";
+import { KanbanLinks, kanbanTaskLocation, useSupportsKanban } from "../tasks/KanbanLinks";
 import { useLocalTasksSync } from "../tasks/useLocalTasks";
 import { useTasksEnvironment } from "../tasks/useTasksEnvironment";
 import { Button } from "../ui/button";
@@ -100,7 +107,14 @@ export function IssuesPage(props: {
   readonly onSearchChange: (next: IssuesSearch) => void;
 }) {
   // Issues are read from the same node as Tasks, since an issue's chats are its task's.
-  const tasks = useTasksEnvironment();
+  const tasks = useTasksEnvironment(
+    props.search.env ? EnvironmentId.make(props.search.env) : undefined,
+  );
+  const primary = usePrimaryEnvironmentId();
+  useEffect(() => {
+    if (isElectron && tasks.environmentId && tasks.environmentId !== primary)
+      return retainDesktopWorkspaceInteractiveScope(tasks.environmentId);
+  }, [primary, tasks.environmentId]);
   useHostedNodePageDemand(tasks.environmentId);
   const capability = useHostedRpcCapability(WS_METHODS.issuesList, tasks.environmentId);
   if (tasks.denied || capability.kind === "role") {
@@ -202,10 +216,23 @@ function IssuesPageContent(props: {
   const { environmentId, search, onSearchChange } = props;
   useLocalTasksSync(environmentId, true);
   const projects = useOrderedProjects(environmentId);
-  const project =
-    (search.project ? projects.find((candidate) => candidate.id === search.project) : null) ??
-    projects[0] ??
-    null;
+  // A deep link must never open the same issue number in another repository.
+  const project = search.project
+    ? projects.find((candidate) => candidate.id === search.project)
+    : projects[0];
+  const checkoutOptions = useMemo(
+    () =>
+      projects.map((item) => ({
+        key: item.id,
+        projectId: item.id,
+        environmentId: item.environmentId,
+        cwd: item.cwd,
+        name: item.name,
+        environmentLabel: null,
+        customAvatarContentHash: item.customAvatarContentHash ?? null,
+      })),
+    [projects],
+  );
   const projectId = project?.id ?? null;
   const stateFilter = search.state ?? DEFAULT_ISSUE_STATE;
   const update = (patch: Partial<IssuesSearch>) => onSearchChange({ ...search, ...patch });
@@ -246,13 +273,13 @@ function IssuesPageContent(props: {
     <>
       <h1 className="font-semibold text-sm">Issues</h1>
       {projects.length > 0 ? (
-        <FilterSelect
-          label="Project"
-          value={projectId ?? ANY}
-          options={projects.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
-          onChange={(value) =>
+        <ProjectCheckoutPicker
+          current={checkoutOptions.find((o) => o.projectId === projectId) ?? null}
+          options={checkoutOptions}
+          className="h-7 max-w-48 text-xs"
+          onSelect={({ projectId: value }) =>
             // A new project has other trackers, scopes and issues: keep only the state and text.
-            onSearchChange({ project: value, state: search.state, q: search.q })
+            onSearchChange({ env: search.env, project: value, state: search.state, q: search.q })
           }
         />
       ) : null}
@@ -260,14 +287,18 @@ function IssuesPageContent(props: {
     </>
   );
 
-  if (projects.length === 0) {
+  if (!project) {
     return (
       <IssuesPageLayout bar={bar}>
         <div className="mx-auto w-full max-w-[680px] px-6 pt-6">
           <StatePanel
             icon={CircleDotIcon}
-            title="No projects yet"
-            description="Add a project to read the issues of its repository, its Jira project and Linear."
+            title={search.project ? "Project unavailable" : "No projects yet"}
+            description={
+              search.project
+                ? "Reconnect to the selected device or choose another project."
+                : "Add a project to read the issues of its repository, its Jira project and Linear."
+            }
           />
         </div>
       </IssuesPageLayout>
@@ -594,6 +625,7 @@ function IssueDetailPane(props: {
   const { environmentId, project } = props;
   const router = useRouter({ warn: false });
   const handleNewTaskChat = useNewTaskChat();
+  const supportsKanban = useSupportsKanban(environmentId);
   const sourceWorktrees = useHostedRpcCapability(
     WS_METHODS.gitCreateWorktreeForProject,
     environmentId,
@@ -682,7 +714,15 @@ function IssueDetailPane(props: {
           </MenuGroup>
         </MenuPopup>
       </Menu>
-      {linkedTasks.length === 0 ? (
+      {supportsKanban ? (
+        <KanbanLinks
+          environmentId={environmentId}
+          projectId={project.id}
+          link={issueTaskLink(issue)}
+          title={issueTaskTitle(issue)}
+          notes={detail.data ? issueTaskNotes(detail.data) : ""}
+        />
+      ) : linkedTasks.length === 0 ? (
         <Button
           size="xs"
           variant="outline"
@@ -705,7 +745,11 @@ function IssueDetailPane(props: {
                 type="button"
                 className="flex min-w-0 items-center gap-1.5 font-medium hover:underline"
                 onClick={() =>
-                  void router.navigate(buildTaskCardLocation(environmentId, task.taskId))
+                  void router.navigate(
+                    supportsKanban && task.projectId
+                      ? kanbanTaskLocation(environmentId, task.projectId, task.taskId)
+                      : buildTaskCardLocation(environmentId, task.taskId),
+                  )
                 }
               >
                 <ClipboardListIcon className="size-3.5 shrink-0" />

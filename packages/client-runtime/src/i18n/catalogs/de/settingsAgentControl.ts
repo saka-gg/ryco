@@ -168,6 +168,8 @@ export default {
   "integration.unavailableTitle": "Lokale Kopplung ist nicht verfügbar",
   "integration.unavailableDetail":
     "{reason} Binde Ryco explizit an Loopback und deaktiviere Tailscale Serve. Mit Hub muss der Geräteinhaber zusätzlich vor dem Start von Ryco RYCO_LOCAL_MCP_WITH_HUB=1 setzen.",
+  "integration.reviewSavedGrants":
+    "Prüfe vor einer Änderung der Geräterichtlinie gespeicherte Projektbereiche und Berechtigungen. Bestehende, nicht abgelaufene Integrationen können wieder nutzbar werden. Widerrufe nicht mehr benötigte Freigaben. Ryco ändert diese Richtlinie hier nicht.",
   "integration.createAndPair": "Erstellen und koppeln",
   "integration.emptyTitle": "Keine externen Integrationen",
   "integration.emptyDescription":

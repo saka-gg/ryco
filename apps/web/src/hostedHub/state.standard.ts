@@ -202,6 +202,14 @@ export const hostedEnvironmentResumeReadiness: (
   generation: number,
 ) => GitActionRecoveryReadiness = () => NEVER_RESUME_READY;
 
+/** Standard builds have no hosted generation that can authorize a shell read. */
+export const hostedShellLifecycle: typeof import("@ryco/client-runtime/authorization").hostedShellLifecycle =
+  (_sessions, _environmentId, generation) => ({
+    generation,
+    readCurrent: () => null,
+    allowsShellRecovery: () => false,
+  });
+
 /** A build without hosted sessions has none that selecting a node could adopt. */
 export const isHostedEnvironmentSessionAdoptable: (environmentId: EnvironmentId) => boolean = () =>
   false;
