@@ -5,7 +5,7 @@ import {
   autoSettleRuleModelNote,
   buildAutoSettleRuleModel,
   changeAutoSettleRuleModel,
-} from "./autoSettleRuleModel";
+} from "./autoSettleRuleModel.ts";
 import { sourceTranslator } from "@ryco/client-runtime/i18n";
 import { settingsInboxMessages } from "@ryco/client-runtime/i18n/messages/settingsInbox";
 

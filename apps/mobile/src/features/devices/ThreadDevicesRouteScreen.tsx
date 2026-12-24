@@ -27,7 +27,7 @@ import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hoste
 import { useThemeColor } from "../../lib/useThemeColor";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
-import { canChangeNodeSettings } from "../settings/nodeSettingsTargets";
+import { canChangeNodeSettings } from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
 import { parseTerminalRouteParams } from "../terminal/terminalRouteParams";
 import {
   attachedDeviceCards,

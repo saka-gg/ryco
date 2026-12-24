@@ -17,9 +17,12 @@ import {
   homeNodeSettingsTargets,
   nodeConnected,
   nodeSettingsReadOnlyReason,
-} from "../nodeSettingsTargets";
+} from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
 import { mobileSettingsSharing } from "../sharing/mobileSettingsSharing";
-import { applySharedSettingToAllNodes, saveNodeSharedSetting } from "../sharing/sharedSettingEdits";
+import {
+  applySharedSettingToAllNodes,
+  saveNodeSharedSetting,
+} from "@ryco/mobile-core/features/settings/model/sharedSettingEdits";
 
 export interface MachineSettings {
   readonly environmentId: EnvironmentId;

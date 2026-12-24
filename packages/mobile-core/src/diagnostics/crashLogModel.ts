@@ -5,8 +5,8 @@
  * them; expo-updates' log is redacted here, as it is read (`crashTextRedaction.ts`).
  * React-free.
  */
-import { redactCrashText } from "./crashTextRedaction";
-import type { FatalErrorRecord } from "./fatalErrorRecorder";
+import { redactCrashText } from "./crashTextRedaction.ts";
+import type { FatalErrorRecord } from "./fatalErrorRecorder.ts";
 
 /** The fields of an `Updates.readLogEntriesAsync` entry this model reads. */
 export interface UpdatesLogEntryLike {

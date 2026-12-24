@@ -14,7 +14,7 @@ import { Image, StyleSheet } from "react-native";
 
 import { markdownFileIconSource } from "@ryco/mobile-markdown-text/file-icons";
 import { resolveMarkdownFileIcon } from "@ryco/mobile-markdown-text/links";
-import { MOBILE_TYPOGRAPHY } from "../lib/typography";
+import { MOBILE_TYPOGRAPHY } from "@ryco/mobile-core/features/settings/model/typography";
 import { useFontFamily } from "../lib/useFontFamily";
 import { useThemeColor } from "../lib/useThemeColor";
 import {

@@ -5,7 +5,7 @@ import {
   formatCrashReport,
   mergeCrashRecords,
   parseStartupCrashRecords,
-} from "./crashLogModel";
+} from "./crashLogModel.ts";
 
 const startupEntry = (timestamp: number, description: string) => ({
   timestamp,

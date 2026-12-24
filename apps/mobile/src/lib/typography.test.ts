@@ -3,7 +3,10 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { MOBILE_CODE_SURFACE, MOBILE_TYPOGRAPHY } from "./typography";
+import {
+  MOBILE_CODE_SURFACE,
+  MOBILE_TYPOGRAPHY,
+} from "@ryco/mobile-core/features/settings/model/typography";
 
 describe("mobile typography", () => {
   it("uses the intentional mobile font scale anchored at a 16pt body", () => {

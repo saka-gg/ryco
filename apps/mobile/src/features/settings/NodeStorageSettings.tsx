@@ -14,9 +14,12 @@ import { readRpcClient, updateEnvironmentServerSettings } from "../../connection
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
-import { canChangeNodeSettings, homeNodeSettingsTargets } from "./nodeSettingsTargets";
+import {
+  canChangeNodeSettings,
+  homeNodeSettingsTargets,
+} from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
 import { mobileSettingsSharing } from "./sharing/mobileSettingsSharing";
-import { saveNodeSharedSetting } from "./sharing/sharedSettingEdits";
+import { saveNodeSharedSetting } from "@ryco/mobile-core/features/settings/model/sharedSettingEdits";
 
 export function NodeStorageSettings() {
   const nodes = useHomeEnvironments();

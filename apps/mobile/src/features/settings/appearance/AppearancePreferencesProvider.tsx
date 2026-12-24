@@ -8,7 +8,7 @@ import {
   resolveTextScaleVariables,
   type AppearancePreferences,
   type ResolvedAppearance,
-} from "../../../lib/appearancePreferences";
+} from "@ryco/mobile-core/features/settings/model/appearancePreferences";
 import {
   hydratePreferences,
   updatePreferences as persistPreferences,

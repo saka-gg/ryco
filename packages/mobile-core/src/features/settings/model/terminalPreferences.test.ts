@@ -5,7 +5,7 @@ import {
   MAX_TERMINAL_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
   normalizeTerminalFontSize,
-} from "./terminalPreferences";
+} from "./terminalPreferences.ts";
 
 describe("normalizeTerminalFontSize", () => {
   it("returns the default size for missing or invalid values", () => {

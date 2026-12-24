@@ -1,6 +1,6 @@
 import type { EnvironmentId } from "@ryco/contracts";
 import { clearProjectIconCache, projectIconCacheBytes } from "@ryco/client-runtime/connection";
-import { cachedPayloadBytes } from "./cacheSize";
+import { cachedPayloadBytes } from "@ryco/mobile-core/persistence/cacheSize";
 import { clearProjectFileCache, projectFilesCacheStats } from "../rpc/projectFilesAtoms";
 import {
   checkpointDiffCacheBytes,

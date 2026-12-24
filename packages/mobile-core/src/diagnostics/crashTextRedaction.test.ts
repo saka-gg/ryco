@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { redactCrashText } from "./crashTextRedaction";
+import { redactCrashText } from "./crashTextRedaction.ts";
 
 // Built from parts, so no fixture looks like a real credential.
 const TOKEN = ["not", "a", "real", "token"].join("-");

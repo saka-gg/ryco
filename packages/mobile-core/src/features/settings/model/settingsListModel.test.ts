@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { MVP_SETTINGS_ROUTES } from "@ryco/mobile-core/features/navigation/model/routeTable";
+import { MVP_SETTINGS_ROUTES } from "../../navigation/model/routeTable.ts";
 import {
   buildSettingsSections,
   buildSettingsSummary,
   settingsSummaryHub,
-} from "./settingsListModel";
+} from "./settingsListModel.ts";
 import { sourceTranslator } from "@ryco/client-runtime/i18n";
 import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   runSettingsSharingInForeground,
   type SettingsSharingAppState,
-} from "./settingsSharingForeground";
+} from "./settingsSharingForeground.ts";
 
 function appState(foreground: boolean) {
   const listeners = new Set<(foreground: boolean) => void>();

@@ -16,7 +16,7 @@ import {
   stepBaseFontSize,
   stepCodeFontSize,
   stepTerminalFontSize,
-} from "./appearancePreferences";
+} from "./appearancePreferences.ts";
 
 describe("appearancePreferences", () => {
   it("resolves defaults for empty stored preferences", () => {

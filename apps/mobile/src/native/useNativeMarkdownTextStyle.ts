@@ -1,5 +1,5 @@
 import { useFontFamily } from "../lib/useFontFamily";
-import { resolveNativeMarkdownTypography } from "../lib/appearancePreferences";
+import { resolveNativeMarkdownTypography } from "@ryco/mobile-core/features/settings/model/appearancePreferences";
 import { useThemeColor } from "../lib/useThemeColor";
 import { useScaledTextRole } from "../features/settings/appearance/useScaledTextRole";
 import type { NativeMarkdownTextStyle } from "./SelectableMarkdownText";

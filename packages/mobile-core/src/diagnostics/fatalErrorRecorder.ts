@@ -13,7 +13,7 @@
  * before they are written (`crashTextRedaction.ts`). Nothing leaves the device; records are
  * bounded and the Diagnostics screen can clear them.
  */
-import { redactCrashText } from "./crashTextRedaction";
+import { redactCrashText } from "./crashTextRedaction.ts";
 
 export interface FatalErrorRecord {
   /** ISO time of the crash. */

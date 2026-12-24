@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { LocaleSelection } from "@ryco/client-runtime/i18n";
 
-import { startMobileI18n } from "./mobileI18n";
+import { startMobileI18n } from "./mobileI18n.ts";
 
 function harness(input: { device: string[]; preference?: string }) {
   const selections: LocaleSelection[] = [];

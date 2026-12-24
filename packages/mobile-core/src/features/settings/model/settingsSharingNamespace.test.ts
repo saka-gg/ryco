@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { mobileSettingsSharingNamespace } from "./settingsSharingNamespace";
+import { mobileSettingsSharingNamespace } from "./settingsSharingNamespace.ts";
 
 describe("the phone's sharing namespace", () => {
   it("is the signed-in account at its Hub, else the phone's own connections", () => {

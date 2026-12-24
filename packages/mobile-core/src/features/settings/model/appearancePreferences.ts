@@ -1,11 +1,11 @@
-import { MOBILE_CODE_SURFACE, MOBILE_TYPOGRAPHY } from "./typography";
+import { MOBILE_CODE_SURFACE, MOBILE_TYPOGRAPHY } from "./typography.ts";
 import {
   DEFAULT_TERMINAL_FONT_SIZE,
   MAX_TERMINAL_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
   TERMINAL_FONT_SIZE_STEP,
   normalizeTerminalFontSize,
-} from "../features/terminal/terminalPreferences";
+} from "./terminalPreferences.ts";
 
 export const DEFAULT_BASE_FONT_SIZE = MOBILE_TYPOGRAPHY.body.fontSize;
 export const MIN_BASE_FONT_SIZE = 11;

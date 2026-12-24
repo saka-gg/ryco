@@ -35,7 +35,10 @@ import { ErrorBanner } from "../../components/ErrorBanner";
 import { readRpcClient, subscribeEnvironmentApis } from "../../connection/environmentApi";
 import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { lastHttpsUrl, type ProviderSignInAccess } from "./providerAccountsModel";
+import {
+  lastHttpsUrl,
+  type ProviderSignInAccess,
+} from "@ryco/mobile-core/features/settings/model/providerAccountsModel";
 
 export interface ProviderSignInTarget {
   readonly environmentId: EnvironmentId;

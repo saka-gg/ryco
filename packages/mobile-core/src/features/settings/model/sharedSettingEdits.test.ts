@@ -10,7 +10,7 @@ import { applyServerSettingsPatch } from "@ryco/shared/serverSettings";
 import { SETTINGS_SHARING_VERSION } from "@ryco/shared/settingsSharing";
 import { describe, expect, it } from "vite-plus/test";
 
-import { applySharedSettingToAllNodes, saveNodeSharedSetting } from "./sharedSettingEdits";
+import { applySharedSettingToAllNodes, saveNodeSharedSetting } from "./sharedSettingEdits.ts";
 
 interface Node {
   readonly id: EnvironmentId;

@@ -18,9 +18,9 @@ import {
   testNodeConfig,
   TEST_PROVIDER,
   type TestNode,
-} from "./newTaskDefaults.testSupport";
+} from "./newTaskDefaults.testSupport.ts";
 
-import { listModelPickerEntries } from "@ryco/mobile-core/features/composer/model/modelPickerModel";
+import { listModelPickerEntries } from "../../composer/model/modelPickerModel.ts";
 import {
   buildNewTaskDefaultRows,
   buildNewTaskDefaultsView,
@@ -34,8 +34,8 @@ import {
   worktreeSubmodulesRow,
   type NewTaskDefaultsController,
   type NewTaskDefaultsInput,
-} from "./nodeNewTaskDefaultsModel";
-import { NODE_SETTINGS_OWNER_ONLY } from "./nodeSettingsTargets";
+} from "./nodeNewTaskDefaultsModel.ts";
+import { NODE_SETTINGS_OWNER_ONLY } from "./nodeSettingsTargets.ts";
 
 const PROJECT = ProjectId.make("project-1");
 const OTHER_PROJECT = ProjectId.make("project-2");

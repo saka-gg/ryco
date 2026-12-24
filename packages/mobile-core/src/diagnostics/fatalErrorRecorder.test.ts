@@ -8,7 +8,7 @@ import {
   installFatalErrorRecorder,
   parseFatalErrorRecords,
   recordRenderCrash,
-} from "./fatalErrorRecorder";
+} from "./fatalErrorRecorder.ts";
 
 const NOW = Date.parse("2026-10-31T06:00:00.000Z");
 // Built from parts, so no fixture looks like a real credential.

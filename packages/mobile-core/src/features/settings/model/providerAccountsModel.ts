@@ -19,7 +19,7 @@ import {
 } from "@ryco/shared/providerSignIn";
 import { hostedRoleAllows } from "@ryco/shared/rpcAccessPolicy";
 
-import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
+import type { InboxEnvironment } from "../../chats/model/inboxModel.ts";
 
 export type ProviderAccountsEnvironment = Pick<
   InboxEnvironment,

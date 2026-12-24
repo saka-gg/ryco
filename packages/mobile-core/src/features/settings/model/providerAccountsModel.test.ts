@@ -16,12 +16,14 @@ import {
   lastHttpsUrl,
   providerSignInAccess,
   type ProviderAccountsEnvironment,
-} from "./providerAccountsModel";
+} from "./providerAccountsModel.ts";
 
 const STUDIO = EnvironmentId.make("studio");
 
 function environment(
-  patch: Partial<ProviderAccountsEnvironment> = {},
+  patch: {
+    [Key in keyof ProviderAccountsEnvironment]?: ProviderAccountsEnvironment[Key] | undefined;
+  } = {},
 ): ProviderAccountsEnvironment {
   return {
     environmentId: STUDIO,
@@ -30,7 +32,7 @@ function environment(
     role: "owner",
     mutationReady: true,
     ...patch,
-  };
+  } as ProviderAccountsEnvironment;
 }
 
 function provider(

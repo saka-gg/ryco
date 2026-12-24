@@ -34,7 +34,6 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/mobile/src/features/settings/machine/import/machineImportModel.ts",
   "apps/mobile/src/features/settings/machine/providerInstancesModel.ts",
   "apps/mobile/src/features/settings/machine/useMachineSettings.ts",
-  "apps/mobile/src/features/settings/settingsListModel.ts",
   "apps/web/src/components/AppSidebarLayout.tsx",
   "apps/web/src/components/automations/AutomationsSummary.tsx",
   "apps/web/src/components/automations/dialog/AutomationsDialog.tsx",
@@ -296,4 +295,7 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/tasks/TasksView.tsx",
   "packages/mobile-core/src/features/connection/machines.ts",
   "packages/mobile-core/src/features/connection/model/machineSettingsModel.ts",
+  "packages/mobile-core/src/features/settings/model/autoSettleRuleModel.ts",
+  "packages/mobile-core/src/features/settings/model/settingsListModel.ts",
+  "packages/mobile-core/src/i18n/mobileI18n.ts",
 ];

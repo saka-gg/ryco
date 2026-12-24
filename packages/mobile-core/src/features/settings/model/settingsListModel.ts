@@ -6,8 +6,6 @@
 import type { Translator } from "@ryco/client-runtime/i18n";
 import type { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 
-import type { AppSymbolName } from "../../components/AppSymbol";
-
 type MobileSettingsTranslator = Translator<typeof mobileSettingsMessages.source>;
 
 /**
@@ -28,9 +26,21 @@ export type SettingsListTarget =
   | "SettingsAbout"
   | "Connections";
 
+/** SF Symbols, which both apps draw. */
+export type SettingsListIcon =
+  | "archivebox"
+  | "bell.badge"
+  | "info.circle"
+  | "internaldrive"
+  | "paintbrush"
+  | "person.crop.circle"
+  | "slider.horizontal.3"
+  | "stethoscope"
+  | "text.bubble";
+
 export interface SettingsListRow {
   readonly id: SettingsListTarget;
-  readonly icon: AppSymbolName;
+  readonly icon: SettingsListIcon;
   readonly label: string;
   readonly value?: string;
 }

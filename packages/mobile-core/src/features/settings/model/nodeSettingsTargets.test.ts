@@ -9,7 +9,7 @@ import type { ServerSettingsPatch } from "@ryco/contracts/settings";
 import { rpcAccessFor } from "@ryco/shared/rpcAccessPolicy";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
+import type { InboxEnvironment } from "../../chats/model/inboxModel.ts";
 import {
   buildNodeSettingsTargets,
   canChangeNodeSettings,
@@ -17,7 +17,7 @@ import {
   NODE_SETTINGS_OWNER_ONLY,
   NODE_SETTINGS_RECONNECT,
   nodeSettingsReadOnlyReason,
-} from "./nodeSettingsTargets";
+} from "./nodeSettingsTargets.ts";
 
 const STUDIO = EnvironmentId.make("studio");
 const LAPTOP = EnvironmentId.make("laptop");

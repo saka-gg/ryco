@@ -22,7 +22,7 @@ import {
   buildSettingsSummary,
   settingsSummaryHub,
   type SettingsListTarget,
-} from "./settingsListModel";
+} from "@ryco/mobile-core/features/settings/model/settingsListModel";
 import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import { useTranslation } from "../../i18n";
 
