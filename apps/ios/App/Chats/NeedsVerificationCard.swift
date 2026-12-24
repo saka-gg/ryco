@@ -83,8 +83,9 @@ struct NeedsVerificationCard: View {
     Task {
       defer { opening = nil }
       let isConnecting =
-        (try? await core.run(
-          HubPrepareSecurityCommand(nodeId: nodeId, environmentId: environmentId))) != nil
+        await core.attempt(
+          HubPrepareSecurityCommand(nodeId: nodeId, environmentId: environmentId),
+          orSay: "Could not connect", failureIsShown: true) != nil
       // The person may have gone elsewhere meanwhile.
       guard router.top === stage, stage.path.isEmpty else { return }
       if isConnecting {

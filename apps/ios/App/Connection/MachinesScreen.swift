@@ -61,7 +61,7 @@ struct MachinesScreen: View {
           }
           .padding(.bottom, .ryco.x10)
         }
-        .refreshable { _ = try? await core.run(HubRefreshMachinesCommand()) }
+        .refreshable { await core.attempt(HubRefreshMachinesCommand(), orSay: "Not refreshed") }
       } else {
         ProgressView().tint(.ryco.spinner)
       }

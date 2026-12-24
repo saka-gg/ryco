@@ -56,7 +56,8 @@ public struct RycoPrimaryButtonStyle: ButtonStyle {
       .padding(.vertical, size == .regular ? .ryco.x3 : .ryco.x2_5)
       .frame(maxWidth: size == .large ? .infinity : nil, minHeight: size == .large ? 54 : nil)
       .background(.ryco.primary, in: .capsule)
-      .contentShape(.capsule)
+      // 39 and 43 pt high at the default text size; a finger gets 44.
+      .contentShape(Capsule().inset(by: size == .compact ? -3 : size == .regular ? -1 : 0))
       .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
   }
 }
@@ -108,7 +109,7 @@ public struct RycoRowActionButtonStyle: ButtonStyle {
         configuration.isPressed ? .ryco.subtle : .clear,
         border: isDestructive ? .ryco.dangerBorder : .ryco.border, radius: .control
       )
-      .contentShape(.ryco(.control))
+      .contentShape(Rectangle().inset(by: -2))
       .opacity(isEnabled ? 1 : 0.4)
   }
 }

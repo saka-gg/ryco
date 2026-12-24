@@ -57,9 +57,8 @@ struct NodeSecurityScreen: View {
         .accessibilityIdentifier("security.situation")
     }
     if let warning = state.unverifiedHub {
-      let verify = state.actions.first { $0.id == .verify }
-      RycoWarningCard(warning.message, title: warning.title, actionTitle: verify?.label) {
-        if let verify { run(verify) }
+      RycoWarningCard(warning.message, title: warning.title, actionTitle: warning.action?.label) {
+        if let action = warning.action { run(action) }
       }
       .accessibilityIdentifier("security.unverified-hub")
     }
@@ -67,11 +66,9 @@ struct NodeSecurityScreen: View {
       RycoErrorBanner(error).accessibilityIdentifier("security.error")
     }
     VStack(spacing: .ryco.x3) {
-      // The warning has its own button for it.
-      ForEach(state.actions.filter { state.unverifiedHub == nil || $0.id != .verify }, id: \.id) {
-        action in
+      ForEach(state.actions, id: \.id) { action in
         Button(action.label, role: action.destructive ? .destructive : nil) { run(action) }
-          .buttonStyle(.rycoDecision(isPrimary: action.id == .verify && state.situation != nil))
+          .buttonStyle(.rycoDecision(isPrimary: action.primary))
           .disabled(runner.isBusy)
           .accessibilityIdentifier("security.\(action.id.rawValue)")
       }

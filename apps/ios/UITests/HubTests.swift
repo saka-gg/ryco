@@ -37,6 +37,61 @@ import XCTest
     screenshotInBothAppearances("account without a Hub")
   }
 
+  func testMachinesOfAHubAndARefreshThatFails() async throws {
+    let node = try ScratchNode()
+    try await changeCore(of: node, with: Self.twoMachines)
+    launchFresh(pairingLink: try await node.pairingLink())
+    try showChatRow(node)
+    openLink("connections")
+    try require(app.buttons["hub.row.studio-environment"], "The Hub's machine is not listed.")
+    XCTAssertTrue(app.buttons["hub.row.attic-environment"].exists)
+    XCTAssertTrue(app.buttons["machines.row.\(node.environmentID)"].exists)
+    XCTAssertFalse(app.descendants(matching: .any)["hub.empty"].exists)
+    screenshotInBothAppearances("Hub machines")
+
+    app.buttons["hub.refresh"].tap()
+    let notice = app.buttons["core.notice"]
+    try require(notice, "The refresh failed without a word.")
+    XCTAssertTrue(notice.label.contains("Not refreshed"), notice.label)
+    XCTAssertTrue(notice.label.contains("The Hub is busy."), notice.label)
+  }
+
+  /// Answers for the list of machines: a real one needs a Hub.
+  private static let twoMachines = """
+    (() => {
+      const host = globalThis.__rycoHost;
+      const core = globalThis.__rycoCore;
+      const { receive } = core;
+      const machine = (label, kind, blocker) => ({
+        id: `${label.toLowerCase()}-node`, environmentId: `${label.toLowerCase()}-environment`,
+        label, kind, tone: blocker ? "offline" : "connected",
+        status: blocker ? "Needs verification" : "Connected", statusConnecting: false,
+        detailRest: " · Owner", notice: blocker?.message ?? null, hint: null, dimmed: false,
+        selected: !blocker, accessibilityLabel: label, online: true,
+        trust: blocker ? "unverified" : "verified", blocker,
+      });
+      const rows = [
+        machine("Studio", "laptop", null),
+        machine("Attic", "server",
+          { code: "not-verified", message: "Verify Attic before you use it." }),
+      ];
+      const state = {
+        phase: "ready", title: "Hub nodes", loading: false, empty: null,
+        status: { label: "Verified", tone: "success", text: "Encrypted · Verified" },
+        canRefresh: true, canLeave: true, canRetry: false,
+      };
+      core.receive = (json) => {
+        const message = JSON.parse(json);
+        if (message.type === "subscribe" && message.topic === "hub.machines") {
+          return host.send("snapshot", message.id, JSON.stringify({ seq: 1, state, lists: { rows } }));
+        }
+        if (message.name !== "hub.refreshMachines") return receive(json);
+        const error = { code: "internal", message: "The Hub is busy." };
+        host.send("error", message.id, JSON.stringify({ error }));
+      };
+    })();
+    """
+
   /// The core refuses an answer for a number that is not the current one any more. The screen says
   /// so, shows the new number and wants it compared.
   func testAChangedSafetyNumberIsComparedAgain() async throws {

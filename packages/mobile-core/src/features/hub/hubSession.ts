@@ -69,6 +69,8 @@ const PHASES = {
 const METHODS = { "sign-in": "browser", "sign-in-github": "github" } as const;
 const methodOf = (id: string) => (id === "sign-in" || id === "sign-in-github" ? METHODS[id] : null);
 
+export const CONTINUE_IN_BROWSER = "Continue in browser";
+
 type Phase = "starting" | (typeof PHASES)[HostedSignInSurface];
 
 /**
@@ -137,6 +139,12 @@ export function createHubSession() {
         phase === "signed-out" ||
         phase === "first-run" ||
         phase === "session-expired");
+    const signInMethods = starting
+      ? []
+      : [view.primaryAction, ...view.providerActions].flatMap((action) => {
+          const id = action === null ? null : methodOf(action.id);
+          return action === null || id === null ? [] : [{ id, label: action.label }];
+        });
     return {
       phase,
       unavailableReason:
@@ -160,15 +168,13 @@ export function createHubSession() {
         view.errorMessage === null || starting
           ? null
           : { message: view.errorMessage, reason: state.errorReason ?? null },
-      signInMethods: starting
-        ? []
-        : [view.primaryAction, ...view.providerActions].flatMap((action) => {
-            const id = action === null ? null : methodOf(action.id);
-            return action === null || id === null ? [] : [{ id, label: action.label }];
-          }),
+      signInMethods,
+      // Also while the browser is open: the way back to the screen that can cancel it.
+      signInLabel: signInMethods.length > 0 || phase === "signing-in" ? CONTINUE_IN_BROWSER : null,
       canCancel: phase === "signing-in",
       canRetry:
         phase === "unreachable" || (phase === "unavailable" && isMobileHostedModeConfigured()),
+      canSignOut: signOut !== undefined && phase !== "signing-out",
       signOut: signOut === undefined ? null : confirmation(signOut),
       deliveryUnknown:
         account.deliveryUnknown === null || state.selectedNode === null

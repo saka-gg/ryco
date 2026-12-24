@@ -16,7 +16,8 @@ private struct HubSignInContent: View {
   @Environment(Router.self) private var router
   /// Why the last try did not work, where the session itself says nothing.
   @State private var problem: String?
-  @State private var wasClosed = false
+  /// That the person gave the last try up: no failure.
+  @State private var cancelled: String?
 
   var body: some View {
     GeometryReader { screen in
@@ -41,8 +42,8 @@ private struct HubSignInContent: View {
               RycoErrorBanner(message)
                 .multilineTextAlignment(.leading)
                 .accessibilityIdentifier("access.failure")
-            } else if wasClosed {
-              Text("The sign-in was cancelled.")
+            } else if let cancelled {
+              Text(cancelled)
                 .rycoFont(.footnote)
                 .foregroundStyle(.ryco.foregroundMuted)
                 .accessibilityIdentifier("access.cancelled")
@@ -67,7 +68,7 @@ private struct HubSignInContent: View {
     case .signingIn:
       ProgressView().tint(.ryco.spinner).frame(height: 54)
       if state.canCancel {
-        Button("Cancel") { core.send(HubCancelSignInCommand()) }
+        Button("Cancel") { core.send(HubCancelSignInCommand(), orSay: "Not cancelled") }
           .buttonStyle(.rycoQuiet)
           .accessibilityIdentifier("access.cancel")
       }
@@ -77,7 +78,7 @@ private struct HubSignInContent: View {
         .accessibilityIdentifier("access.done")
     case .unavailable, .unreachable, .signedOut, .firstRun, .sessionExpired:
       if state.canRetry {
-        Button("Try again") { core.send(HubRetrySessionCommand()) }
+        Button("Try again") { core.send(HubRetrySessionCommand(), orSay: "Could not reach your Hub") }
           .buttonStyle(.rycoPrimary(.large))
           .accessibilityIdentifier("access.retry")
       }
@@ -110,14 +111,18 @@ private struct HubSignInContent: View {
   /// Not tied to this view: the page must stay open while the app shows something else.
   private func signIn(with method: HubSignInMethodId) {
     problem = nil
-    wasClosed = false
+    cancelled = nil
     Task {
       do throws(CommandError<HubSignInCommand.Failure>) {
         _ = try await core.run(HubSignInCommand(method: method))
         // On the first run the workspace has taken this screen's place.
         router.close(.access)
       } catch {
-        if case .failed(.closed, _) = error { wasClosed = true } else { problem = error.message }
+        if case .failed(.closed, let message) = error {
+          cancelled = message
+        } else {
+          problem = error.message
+        }
       }
     }
   }
