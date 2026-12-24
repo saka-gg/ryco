@@ -263,7 +263,7 @@ describe("ChatView render cost while a reply streams", () => {
 
   // The chat view loads these surfaces after its first frame. Under load a
   // chunk can land after the mount looked settled, and the commit that shows
-  // it (the header's chat tabs, say) would count as a render of the stream.
+  // it would count as a render of the stream.
   beforeAll(async () => {
     await Promise.all(Object.values(chatViewLazySurfaces).map((surface) => surface.preload()));
   });

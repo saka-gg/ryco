@@ -116,7 +116,6 @@ export const settingsMessages = defineMessages("settings", {
 
   "heading.keys": "Keys",
   "heading.preview": "Preview",
-  "heading.tabs": "Tabs",
   "heading.devices": "Devices",
   "heading.askBefore": "Ask before",
   "heading.openIn": "Open in",
@@ -174,7 +173,6 @@ export const settingsMessages = defineMessages("settings", {
   "restore.setting.claudeResumeReview": "Claude resume review",
   "restore.setting.usageLimitWarnings": "Usage-limit warnings",
   "restore.setting.chatWidth": "Chat width",
-  "restore.setting.openChatTabs": "Open chat tabs",
   "restore.setting.deviceAutoShowFloating": "Float devices agents open",
   "restore.setting.whatsNewAfterUpdate": "What's new after updates",
   "restore.setting.gitStatusPollIntervalMs": "Remote Git status",

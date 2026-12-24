@@ -14,7 +14,6 @@ const RESTORABLE_SETTINGS = [
   "claudeResumeReview",
   "usageLimitWarnings",
   "chatWidth",
-  "openChatTabs",
   "deviceAutoShowFloating",
   "whatsNewAfterUpdate",
   "gitStatusPollIntervalMs",

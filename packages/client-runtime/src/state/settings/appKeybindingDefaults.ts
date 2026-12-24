@@ -78,16 +78,6 @@ const DIFF_HUNK_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   { key: "alt+arrowup", command: "diff.hunk.previous", when: "!terminalFocus" },
 ];
 
-// The next or previous open chat tab, Synara's keys: Cmd+Ctrl+Left/Right on macOS, which no
-// text field, terminal or system chord uses (so they also work from the terminal), and
-// Ctrl+PageUp/PageDown elsewhere, left to a focused terminal.
-const THREAD_TAB_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
-  { key: "mod+ctrl+arrowright", command: "threadTab.next", when: "isMac" },
-  { key: "mod+ctrl+arrowleft", command: "threadTab.previous", when: "isMac" },
-  { key: "ctrl+pagedown", command: "threadTab.next", when: "!terminalFocus && !isMac" },
-  { key: "ctrl+pageup", command: "threadTab.previous", when: "!terminalFocus && !isMac" },
-];
-
 // Send, then open the next thread of the sidebar's list, from the focused composer. While the Send
 // shortcut is one of the Mod+Enter options, Mod+Enter sends: a `mod+enter` binding of this command
 // then takes Mod+Shift+Enter instead (the web app's `shortcutForContext`), the key that does the
@@ -110,7 +100,6 @@ export const CLIENT_ONLY_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   ...VIEW_DEFAULT_KEYBINDINGS,
   ...SIDE_CHAT_DEFAULT_KEYBINDINGS,
   ...DIFF_HUNK_DEFAULT_KEYBINDINGS,
-  ...THREAD_TAB_DEFAULT_KEYBINDINGS,
   ...SEND_AND_NEXT_THREAD_DEFAULT_KEYBINDINGS,
   ...SHARING_MODE_DEFAULT_KEYBINDINGS,
 ];

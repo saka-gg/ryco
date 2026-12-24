@@ -55,10 +55,6 @@ export const settingsChatMessages = defineMessages("settingsChat", {
   "titles.unsupportedStatus": "Update this device to choose the length of generated titles.",
   "titles.words": { one: "Up to {count} word", other: "Up to {count} words" },
 
-  "tabs.title": "Open chat tabs",
-  "tabs.description": "Keep the chats you open as tabs in the chat header, like a browser.",
-  "tabs.label": "Show open chats as tabs",
-
   "floatDevices.title": "Float devices agents open",
   "floatDevices.description":
     "Show a simulator an agent starts or opens in a small window over the chat. Off opens it as a tab in the workspace panel.",
@@ -120,7 +116,6 @@ export const settingsChatMessages = defineMessages("settingsChat", {
   "wideLabels.resetName": "wide composer labels",
   "buildMode.resetName": "always use Build mode",
   "floatDevices.resetName": "float devices agents open",
-  "tabs.resetName": "open chat tabs",
   "suggestions.resetName": "suggest next prompt",
   "streaming.resetName": "response streaming",
   "titles.resetName": "generated title length",

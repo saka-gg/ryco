@@ -29,8 +29,6 @@ interface ChatHeaderProps {
   /** Binds the action dialog's load-failure toast (and its Retry) to this thread. */
   activeThreadRef?: ScopedThreadRef | null;
   activeThreadTitle: string;
-  /** The open chat tabs (desktop and web), shown in place of the chat's title. */
-  sessionTabs?: ReactNode;
   activeProjectName: string | undefined;
   /**
    * The project's identity for the breadcrumb's artwork. Primitives, not one
@@ -218,7 +216,6 @@ export const ChatHeader = memo(function ChatHeader({
         worktreeWorkItemState={props.worktreeWorkItemState}
         worktreeWorkItemStateName={props.worktreeWorkItemStateName}
         sessionTitle={props.activeThreadTitle}
-        {...(props.sessionTabs ? { sessionTabs: props.sessionTabs } : {})}
         {...(props.onSelectProject ? { onSelectProject: props.onSelectProject } : {})}
         {...(props.onOpenLinkedWorktreeItem
           ? { onOpenLinkedWorktreeItem: props.onOpenLinkedWorktreeItem }

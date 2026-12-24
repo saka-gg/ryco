@@ -213,7 +213,6 @@ describe("rows that moved", () => {
     expect(entry("Send shortcut")?.section).toBe("keybindings");
     expect(entry("Quit shortcut")?.section).toBe("keybindings");
     expect(entry("Test notification")?.section).toBe("notifications");
-    expect(entry("Open chat tabs")?.section).toBe("chat");
     expect(entry("Lower agent CPU priority")).toMatchObject({ section: "device", part: "power" });
     expect(entry("Model prices")?.section).toBe("usage");
     expect(entry("Archive")?.section).toBe("inbox");

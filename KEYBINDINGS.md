@@ -262,18 +262,6 @@ browser tab keeps `mod+w` and `mod+shift+t` for itself and never passes them to 
 
 This default lives in the app, not on the node, so older apps have no key for it.
 
-#### Chat tabs
-
-- `threadTab.next` / `threadTab.previous`: show the next or previous open chat tab in the chat
-  header, wrapping at either end like a browser. On macOS they default to `mod+ctrl+arrowright` /
-  `mod+ctrl+arrowleft` (⌃⌘→ / ⌃⌘←), which also work from the terminal; elsewhere to
-  `ctrl+pagedown` / `ctrl+pageup` outside the terminal. A regular browser tab on Windows and Linux
-  keeps Ctrl+PageUp/PageDown for its own tabs, so there bind other keys or use the desktop app.
-  They also work while you type in the composer. With the tabs turned off (Settings > Appearance >
-  Open chat tabs) or no other tab open, the keys do nothing.
-
-These defaults live in the app, not on the node, so older apps have no keys for them.
-
 #### Send and go to the next thread
 
 - `composer.sendAndNextThread`: in an idle thread, send the message, then open the next thread of
@@ -293,7 +281,7 @@ This default lives in the app, not on the node, so older apps have no key for it
 
 - `sharingMode.toggle`: turn [sharing mode](docs/sharing-mode.md) on or off. While it is on,
   threads with a tag you hide while sharing leave the sidebar, the Inbox, the command palette,
-  search and chat tabs, and their titles leave notifications. It defaults to `mod+alt+shift+h`,
+  search, and their titles leave notifications. It defaults to `mod+alt+shift+h`,
   also from the terminal. This default lives in the app, not on the node.
 
 #### Scripts

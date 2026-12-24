@@ -64,11 +64,6 @@ export default {
     "Aktualisiere dieses Gerät, um die Länge erzeugter Titel festzulegen.",
   "titles.words": { one: "Bis zu {count} Wort", other: "Bis zu {count} Wörter" },
 
-  "tabs.title": "Chat-Tabs",
-  "tabs.description":
-    "Geöffnete Chats wie in einem Browser als Tabs in der Chat-Kopfzeile behalten.",
-  "tabs.label": "Geöffnete Chats als Tabs zeigen",
-
   "floatDevices.title": "Von Agents geöffnete Geräte schweben lassen",
   "floatDevices.description":
     "Einen Simulator, den ein Agent startet oder öffnet, in einem kleinen Fenster über dem Chat zeigen. Aus öffnet ihn als Tab im Workspace-Bereich.",
@@ -131,7 +126,6 @@ export default {
   "wideLabels.resetName": "breite Beschriftungen im Eingabefeld",
   "buildMode.resetName": "dauerhafter Build-Modus",
   "floatDevices.resetName": "schwebende Geräte von Agents",
-  "tabs.resetName": "Öffnen in Chat-Tabs",
   "suggestions.resetName": "Vorschlag für den nächsten Prompt",
   "streaming.resetName": "Antwort-Streaming",
   "titles.resetName": "Länge generierter Titel",

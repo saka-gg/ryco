@@ -33,7 +33,6 @@ import { DesktopConversationCacheRow } from "./DesktopConversationCacheRow";
 import { DesktopKeepAwakeRow } from "./DesktopKeepAwakeRow";
 import { DesktopLaunchAtLoginRow } from "./DesktopLaunchAtLoginRow";
 import { DeviceIdentitySettings } from "./DeviceIdentitySettings";
-import { OpenChatTabsSetting } from "./OpenChatTabsSetting";
 import { DeviceAutoShowFloatingSetting } from "./DeviceAutoShowFloatingSetting";
 import { ProjectDefaultsSection } from "./ProjectDefaultsSection";
 import { QuitShortcutSetting } from "./QuitShortcutSetting";
@@ -444,9 +443,6 @@ function SectionBody({
             <ThreadTitleSettings />
           </DevicePart>
           <AppPart>
-            <SettingsSection title={t("heading.tabs")}>
-              <OpenChatTabsSetting />
-            </SettingsSection>
             <SettingsSection title={t("heading.devices")}>
               <DeviceAutoShowFloatingSetting />
             </SettingsSection>

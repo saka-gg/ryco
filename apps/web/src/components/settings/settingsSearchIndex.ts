@@ -393,11 +393,6 @@ const SETTINGS_SEARCH_SPECS: ReadonlyArray<SettingsSearchSpec> = [
     targetId: "settings-chat-width",
   },
   {
-    id: "open-chat-tabs",
-    section: "chat",
-    storage: "app",
-  },
-  {
     id: "float-devices-agents-open",
     section: "chat",
     storage: "app",
