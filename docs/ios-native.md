@@ -368,7 +368,11 @@ Prefer the first that can fail for the bug you have in mind. `e2e.ts` starts a s
 data and an agent that answers without a model, creates chats, runs the app's unit and UI tests and stops
 the node; `--only RycoUITests/ShellTests` runs a part. Checkouts can run it at the same time. A UI test
 starts with `launchFresh()`.
-A test asks `ScratchNode` for a pairing link or for a message "from another device". Screenshots are
+A test asks `ScratchNode` for a pairing link, a chat of its own or a message "from another device". The
+words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …) are listed at the top of
+`scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
+
+Screenshots are
 attachments; the script exports them and prints where. Look at them there, not by tapping through a
 simulator. Give views an `accessibilityIdentifier` of the form `<feature>.<thing>`.
 
@@ -380,10 +384,10 @@ CI does not build the app yet.
   the `device-key` service, trust records, background stay, inflation, and passing the host's upgrade headers to the relay socket
   (the host supports them).
 - **Chats list**: pins, the message queue, the "woke" marks and hosted machines are not wired in.
-- **Thread**: the `thread` contract carries the whole conversation, the cards that wait on the reader
-  and the header, but the screen still draws plain text rows. No composer yet, so "Edit from here" is
-  not offered. The core does not cover forks, side chats, goals, subagents, artifacts, find in chat,
-  read aloud and pull request watches yet.
+- **Thread**: no composer yet: `App/Thread/ThreadComposerSlot.swift` is where it goes and says what the
+  conversation needs from it, and "Edit from here" is not offered until it is connected. Forks, side
+  chats, goals, subagents, artifacts, find in chat, read aloud and pull request watches are not in the
+  core yet. Images open in the system's preview instead of the Expo app's gallery.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
   pairings live in Expo's storage and would have to be migrated.
