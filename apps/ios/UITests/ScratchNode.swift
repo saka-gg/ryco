@@ -68,6 +68,12 @@ struct ScratchNode {
     try await startChat(title, agent.rawValue, detached: agent != .replies)
   }
 
+  /// Starts another node whose project is a checkout of the same repository, once per run.
+  /// Returns a link to it.
+  func secondNodePairingLink() async throws -> String {
+    try await post("second-node", [String: String]())
+  }
+
   /// Stops the node, and starts it again as it was. Every test shares it, so bring it back.
   func setOnline(_ isOnline: Bool) async throws {
     _ = try await post(isOnline ? "online" : "offline", [String: String]())
@@ -85,6 +91,8 @@ struct ScratchNode {
   private func post(_ path: String, _ body: some Encodable) async throws -> String {
     var request = URLRequest(url: control.appending(path: path))
     request.httpMethod = "POST"
+    // Starting a second node takes a while.
+    request.timeoutInterval = 180
     request.httpBody = try JSONEncoder().encode(body)
     let (data, response) = try await URLSession.shared.data(for: request)
     let text = String(decoding: data, as: UTF8.self)
