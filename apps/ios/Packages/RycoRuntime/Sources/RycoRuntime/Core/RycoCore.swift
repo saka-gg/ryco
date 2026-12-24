@@ -43,6 +43,22 @@ public struct CoreConfiguration: Sendable {
     case development, preview, production
   }
 
+  /// The push a build is signed for.
+  public struct Push: Encodable, Equatable, Sendable {
+    public enum Environment: String, Encodable, Sendable {
+      case sandbox, production
+    }
+
+    /// The bundle id, which is the APNs topic.
+    public var topic: String
+    public var environment: Environment
+
+    public init(topic: String, environment: Environment) {
+      self.topic = topic
+      self.environment = environment
+    }
+  }
+
   public var script: CoreScript
   /// The hosted web app, whose pairing links this build opens.
   public var hostedAppURL: URL?
@@ -51,6 +67,8 @@ public struct CoreConfiguration: Sendable {
   public var variant: Variant
   public var appVersion: String
   public var deviceLabel: String
+  /// Nil for a build that can receive none.
+  public var push: Push?
   #if DEBUG
     /// Runs a core that reports no contract fingerprints: a test's script. A built
     /// core always has them, so the app never sets this.
@@ -59,7 +77,7 @@ public struct CoreConfiguration: Sendable {
 
   public init(
     script: CoreScript, hostedAppURL: URL? = nil, hub: Hub? = nil, variant: Variant,
-    appVersion: String, deviceLabel: String
+    appVersion: String, deviceLabel: String, push: Push? = nil
   ) {
     self.script = script
     self.hostedAppURL = hostedAppURL
@@ -67,6 +85,7 @@ public struct CoreConfiguration: Sendable {
     self.variant = variant
     self.appVersion = appVersion
     self.deviceLabel = deviceLabel
+    self.push = push
   }
 }
 
@@ -252,6 +271,7 @@ public struct CoreConfiguration: Sendable {
     guard signalTasks.isEmpty else { return }
     let phases = services.appPhase.phases()
     let paths = services.networkPath.paths()
+    let tokenChanges = services.notifications.deviceTokenChanges()
     signalTasks = [
       Task { [weak self] in
         for await phase in phases { self?.send(HostAppPhaseSignal(phase: phase)) }
@@ -259,15 +279,22 @@ public struct CoreConfiguration: Sendable {
       Task { [weak self] in
         for await path in paths { self?.send(path) }
       },
+      Task { [weak self] in
+        // An event and no state: a core that starts later asks for the token itself.
+        for await _ in tokenChanges { self?.tell(HostDeviceTokenChangedSignal()) }
+      },
     ]
   }
 
   private func send<Signal: HostSignal>(_ signal: Signal) {
-    guard let message = Wire.encodeOrLog(SignalMessage(signal)) else {
-      return
-    }
-    signals[Signal.name] = message
+    signals[Signal.name] = tell(signal)
+  }
+
+  /// To the running core only.
+  @discardableResult private func tell<Signal: HostSignal>(_ signal: Signal) -> String? {
+    guard let message = Wire.encodeOrLog(SignalMessage(signal)) else { return nil }
     if phase == .running { instance?.host.receive(message) }
+    return message
   }
 
   // MARK: Subscriptions
@@ -460,10 +487,11 @@ private struct StartConfiguration: Encodable {
     try container.encode(configuration.variant, forKey: .variant)
     try container.encode(configuration.appVersion, forKey: .appVersion)
     try container.encode(configuration.deviceLabel, forKey: .deviceLabel)
+    try container.encode(configuration.push, forKey: .push)
   }
 
   private enum CodingKeys: String, CodingKey {
-    case hostedAppUrl, hub, variant, appVersion, deviceLabel
+    case hostedAppUrl, hub, variant, appVersion, deviceLabel, push
   }
 }
 
