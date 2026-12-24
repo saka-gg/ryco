@@ -89,6 +89,8 @@ async function xcodebuild(
       // Clones of the simulator would be other devices than the one asked for.
       ...["-parallel-testing-enabled", "NO"],
       ...(only === undefined ? [] : [`-only-testing:${only}`]),
+      // No test may reach the public Hub. One that wants a Hub names it when it starts the app.
+      ...["RYCO_HUB_URL=", "RYCO_HUB_RELYING_PARTY="],
     ],
     {
       stdio: "inherit",

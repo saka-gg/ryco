@@ -298,10 +298,12 @@ change".
 Signing out, and a machine the Hub no longer lists, remove what this phone stored of it: saved answers,
 drafts and waiting messages. A session that only expired removes nothing.
 
-A build names its Hub in `Config/Local.xcconfig`, by its public origin and its passkey relying party
-(`RYCO_HUB_URL` and `RYCO_HUB_RELYING_PARTY`; it needs both, see `Local.xcconfig.example`). Without them,
-`hub.session` says `unavailable` with `not-configured`. A Development build also takes both from the
-environment it is started with. The origin has to be https, with a certificate the phone trusts.
+Each variant's xcconfig names its Hub, by its public origin and its passkey relying party (`RYCO_HUB_URL`
+and `RYCO_HUB_RELYING_PARTY`), the same as the Expo app's; `scripts/ios-hub-config.test.ts` compares them.
+`Config/Local.xcconfig` can name another. With both empty, `hub.session` says `unavailable` with
+`not-configured`; `scripts/e2e.ts` builds the app that way, so no test reaches the public Hub. A Production
+build without an https Hub fails. A Development build also takes both from the environment it is started
+with. The origin has to be https, with a certificate the phone trusts.
 
 Sign-in happens on the Hub's own page, in the system's browser, so every method that page offers works,
 passkeys too, without an entitlement. The browser calls back with the address
@@ -445,8 +447,8 @@ node apps/ios/scripts/simulator.ts zsh
 A lock is a directory in `~/Library/Caches/ryco-native/locks/` that names the holder's process; one left by
 a process that died is taken over. `--simulator <udid>` picks one; any other than the shared two has no lock.
 
-Without `--core-url` a phone needs no Mac afterwards: the core is in the app, and with a Hub in
-`Local.xcconfig` it reaches its machines from anywhere.
+Without `--core-url` a phone needs no Mac afterwards: the core is in the app, and through the Hub it reaches
+its machines from anywhere.
 
 A phone reaches a node on your Mac only when the node listens on the network; use your own node's link
 there, not the scratch node's, which listens on 127.0.0.1.

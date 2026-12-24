@@ -5,5 +5,10 @@ RYCO_BUNDLE_ID = dev.ryco.app.native.production
 RYCO_DISPLAY_NAME = Ryco
 RYCO_URL_SCHEME = ryco-native-production
 
+// The Hub this variant signs in to: its public origin and its passkey relying
+// party, as in apps/mobile/app.config.ts. "//" would start a comment, hence "$()".
+RYCO_HUB_URL = https:/$()/app.ryco.space
+RYCO_HUB_RELYING_PARTY = app.ryco.space
+
 // Last, so this machine's settings win.
 #include? "Local.xcconfig"

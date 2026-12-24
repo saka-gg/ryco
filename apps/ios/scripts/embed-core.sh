@@ -2,6 +2,12 @@
 # Xcode build phase: bundles packages/mobile-core into the app.
 set -euo pipefail
 
+# A released app without a Hub would only show it to the person who installed it.
+if [[ "${RYCO_VARIANT:-}" == production && "${RYCO_HUB_URL:-}" != https://?* ]]; then
+  echo "error: A Production build needs a Hub: RYCO_HUB_URL is '${RYCO_HUB_URL:-}', not an https origin. See apps/ios/Config." >&2
+  exit 1
+fi
+
 # Xcode started from the Dock has no Homebrew, nvm or mise on its PATH.
 node="${RYCO_NODE_BINARY:-}"
 if [[ -z "$node" ]]; then
