@@ -11,6 +11,10 @@ final class ImageSegmentView: FlippedView, SegmentView {
   private let picture = FlippedView()
   private var task: Task<Void, Never>?
   private var failure: ContinuousClock.Instant?
+  #if canImport(UIKit)
+    /// In place of an image that waits for a tap.
+    private var question: UILabel?
+  #endif
 
   init(_ image: ImageElement, load: @escaping @MainActor () -> MarkdownImageLoader?) {
     link = image.link
@@ -51,7 +55,7 @@ final class ImageSegmentView: FlippedView, SegmentView {
     start(at: failure + .seconds(3))
   }
 
-  private func start(at time: ContinuousClock.Instant? = nil) {
+  private func start(at time: ContinuousClock.Instant? = nil, asked: Bool = false) {
     guard frame.width > 0 else { return }
     // Three pixels a point, the most an iPhone has.
     let pixels = Int(max(frame.width, frame.height) * 3)
@@ -63,14 +67,55 @@ final class ImageSegmentView: FlippedView, SegmentView {
         self?.task = nil
         return
       }
-      if let data = try? await load(link), let image = await Self.decode(data, pixels) {
-        self?.show(image)
-      } else {
-        // A failed image stays an empty box above its description.
-        self?.failure = .now
+      // A failed image stays an empty box above its description.
+      switch try? await load(link, asked) {
+      case .data(let data):
+        if let image = await Self.decode(data, pixels) {
+          self?.show(image)
+        } else {
+          self?.failure = .now
+        }
+      case .ask(let label): self?.ask(label)
+      case nil: self?.failure = .now
       }
     }
   }
+
+  private func ask(_ label: String) {
+    #if canImport(UIKit)
+      let question = UILabel(frame: bounds.insetBy(dx: 12, dy: 12))
+      question.text = label
+      question.textAlignment = .center
+      question.numberOfLines = 0
+      question.font = .preferredFont(forTextStyle: .footnote)
+      question.textColor = RycoColorToken.foregroundMuted.platformColor
+      question.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      addSubview(question)
+      self.question = question
+      accessibilityTraits = [.image, .button]
+      accessibilityHint = label
+      addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(loadAsked)))
+    #endif
+  }
+
+  #if canImport(UIKit)
+    @objc private func loadAsked(_ tap: UITapGestureRecognizer) {
+      removeGestureRecognizer(tap)
+      question?.removeFromSuperview()
+      question = nil
+      accessibilityTraits = .image
+      accessibilityHint = nil
+      start(asked: true)
+    }
+
+    override func accessibilityActivate() -> Bool {
+      guard question != nil, let tap = gestureRecognizers?.first as? UITapGestureRecognizer else {
+        return false
+      }
+      loadAsked(tap)
+      return true
+    }
+  #endif
 
   func detach() {
     task?.cancel()
@@ -87,9 +132,17 @@ final class ImageSegmentView: FlippedView, SegmentView {
     layer.contents = image
   }
 
+  /// A small file can hold an image that takes gigabytes once it is decoded.
+  private nonisolated static let maximumPixels = 100_000_000
+
   @concurrent
   private static func decode(_ data: Data, _ pixels: Int) async -> CGImage? {
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = about[kCGImagePropertyPixelWidth] as? Int,
+      let height = about[kCGImagePropertyPixelHeight] as? Int,
+      width > 0, height > 0, width <= maximumPixels / height
+    else { return nil }
     return CGImageSourceCreateThumbnailAtIndex(
       source, 0,
       [

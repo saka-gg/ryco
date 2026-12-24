@@ -135,6 +135,16 @@ extension MarkdownLink {
     path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
   }
 
+  /// The address or path as an image's source is written, for whoever resolves it.
+  public var source: String {
+    switch self {
+    case .url(let url): url.absoluteString
+    // The path is decoded here and will be again there.
+    case .file(let path, _, _):
+      path.replacing("%", with: "%25").replacing("?", with: "%3F").replacing("#", with: "%23")
+    }
+  }
+
   /// The address or path, to copy.
   var text: String {
     switch self {
