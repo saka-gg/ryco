@@ -17,8 +17,6 @@ import RycoRuntime
   private let field: ComposerField
   /// The revision the field's text was typed on; nil until the core said what it has.
   private(set) var revision: Int?
-  /// The newest revision the topic showed. It trails the core's answers by a frame.
-  private var shown = 0
   /// What the core has on that revision.
   private var pushed = ""
   private var pausing: Task<Void, Never>?
@@ -78,8 +76,6 @@ import RycoRuntime
   /// The draft in the core changed.
   func draftDidChange() {
     guard let draft = store.state else { return }
-    let isRestarted = draft.revision < shown
-    shown = draft.revision
     guard let revision else {
       // Opened with a draft from before; what was typed in the first moment goes behind it.
       let typed = field.text
@@ -87,12 +83,9 @@ import RycoRuntime
       if !typed.isEmpty { field.show(draft.text + typed) }
       return
     }
-    if isRestarted {
-      // A core that was started again counts from the beginning.
-      self.revision = draft.revision
-      pushed = draft.text
-      if field.text.isEmpty { field.show(draft.text) } else { didType() }
-    } else if draft.revision > revision, !isAdopting, pushes == 0 {
+    // The topic trails the core's answers by a frame, so an older revision says nothing. A core that
+    // was started again counts from the beginning, but the whole screen starts again with it.
+    if draft.revision > revision, !isAdopting, pushes == 0 {
       if field.text == pushed {
         take(draft.text, draft.revision)
       } else {
