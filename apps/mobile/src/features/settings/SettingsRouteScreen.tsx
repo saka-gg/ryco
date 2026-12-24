@@ -4,7 +4,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { ScrollView } from "react-native";
 
 import { readCachedMobileHubProfile, subscribeMobileHubProfile } from "../../hostedHub/hubProfile";
-import { MAIN_TABS } from "../../navigation/tabs/mainTabsModel";
+import { MAIN_TABS } from "@ryco/mobile-core/features/navigation/model/mainTabs";
 import {
   TabLargeTitle,
   useLargeTitleCollapse,

@@ -10,7 +10,7 @@ export interface RecentThreadShortcut {
 export const MAX_RECENT_THREAD_SHORTCUTS = 3;
 
 const NEW_TASK_SHORTCUT_ID = "new-task";
-/** App paths, as the navigation linking config names them (`mvpRouteConfig.ts`). */
+/** App paths, as the navigation linking config names them (`routeTable.ts`). */
 const NEW_TASK_PATH = "tasks/new";
 const THREAD_PATH_PATTERN = /^threads\/[^/?#]+\/[^/?#]+$/;
 

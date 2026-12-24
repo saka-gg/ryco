@@ -18,7 +18,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { MachinePickerButton } from "../../components/MachinePickerButton";
 import { MotionReveal } from "../../components/MotionReveal";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { MAIN_TABS } from "../../navigation/tabs/mainTabsModel";
+import { MAIN_TABS } from "@ryco/mobile-core/features/navigation/model/mainTabs";
 import {
   TabLargeTitle,
   useLargeTitleCollapse,

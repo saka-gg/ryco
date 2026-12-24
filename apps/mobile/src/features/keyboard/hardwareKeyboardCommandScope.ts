@@ -1,4 +1,4 @@
-import { MVP_ROOT_ROUTES } from "../../navigation/mvpRouteConfig";
+import { MVP_ROOT_ROUTES } from "@ryco/mobile-core/features/navigation/model/routeTable";
 import {
   parseActiveThreadPath,
   THREAD_JUMP_COMMANDS,

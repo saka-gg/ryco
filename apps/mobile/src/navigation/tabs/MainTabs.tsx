@@ -7,7 +7,11 @@ import {
 } from "../lazyRouteScreens";
 import type { PlatformIconIOS } from "react-native-screens";
 
-import { MAIN_TABS, type MainTabIcon, type MainTabName } from "./mainTabsModel";
+import {
+  MAIN_TABS,
+  type MainTabIcon,
+  type MainTabName,
+} from "@ryco/mobile-core/features/navigation/model/mainTabs";
 import {
   createNativeTabScreen,
   createNativeTabsNavigator,

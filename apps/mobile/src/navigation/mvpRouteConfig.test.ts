@@ -19,13 +19,13 @@ import {
   SEARCH_TRANSITION_MS,
   WORKSPACE_OVERLAY_ROUTE_NAMES,
   type MvpAnyRootRouteName,
-} from "./mvpRouteConfig";
+} from "@ryco/mobile-core/features/navigation/model/routeTable";
 import {
   MAIN_TAB_NAMES,
   MAIN_TABS,
   rewriteLegacyTabPath,
   tabBarItemTitle,
-} from "./tabs/mainTabsModel";
+} from "@ryco/mobile-core/features/navigation/model/mainTabs";
 
 interface ParsedRoute {
   readonly name: string;

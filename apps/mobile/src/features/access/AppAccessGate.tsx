@@ -24,8 +24,11 @@ import { useThemeColor } from "../../lib/useThemeColor";
 import { useConnectionRegistry } from "../../providers/ConnectionRegistryProvider";
 import { RootStack } from "../../Stack";
 import { ServerStateBootstrap } from "../../state/serverStateSync";
-import { deriveAppAccess, isWorkspaceDeepLink } from "./appAccessModel";
-import { watchDirectCredentialAccess } from "./directCredentialAccess";
+import {
+  deriveAppAccess,
+  isWorkspaceDeepLink,
+} from "@ryco/mobile-core/features/access/model/appAccess";
+import { watchDirectCredentialAccess } from "@ryco/mobile-core/features/access/model/directCredentialAccess";
 import {
   HOSTED_LAUNCH_DECISION_DEADLINE_MS,
   markAppAccessDecided,

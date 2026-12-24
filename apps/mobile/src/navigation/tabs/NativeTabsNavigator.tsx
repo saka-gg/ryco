@@ -30,7 +30,7 @@ import {
 
 import { resolveAppColorScheme } from "../../lib/appScheme";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { tabBarItemTitle } from "./mainTabsModel";
+import { tabBarItemTitle } from "@ryco/mobile-core/features/navigation/model/mainTabs";
 
 /**
  * The header of the stack screen that hosts the tabs, as the tab in front

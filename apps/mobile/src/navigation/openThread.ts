@@ -6,7 +6,7 @@ import {
   type WorkspaceSelectionRoute,
 } from "../lib/adaptive-navigation";
 import { useStore } from "../state/threadsRuntime";
-import { WORKSPACE_OVERLAY_ROUTE_NAMES } from "./mvpRouteConfig";
+import { WORKSPACE_OVERLAY_ROUTE_NAMES } from "@ryco/mobile-core/features/navigation/model/routeTable";
 
 const OVERLAY_ROUTE_NAMES: ReadonlySet<string> = new Set(WORKSPACE_OVERLAY_ROUTE_NAMES);
 
