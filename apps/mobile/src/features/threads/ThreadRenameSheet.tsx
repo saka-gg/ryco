@@ -4,7 +4,7 @@ import { Pressable, TextInput, View } from "react-native";
 import { AppText as Text } from "../../components/AppText";
 import { BottomSheet } from "../../components/BottomSheet";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { resolveThreadRename } from "./threadHeaderMenuModel";
+import { resolveThreadRename } from "@ryco/mobile-core/features/thread/model/threadHeaderMenuModel";
 
 /**
  * Renaming a chat from the ⋯ menu where there is no native text prompt (Android; iOS uses

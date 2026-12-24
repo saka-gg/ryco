@@ -14,7 +14,7 @@ import {
 } from "../../state/threadsRuntime";
 import { useThreadWorkspaceRoot } from "../files/useThreadWorkspaceRoot";
 import { ThreadDetailScreen } from "../threads/ThreadDetailScreen";
-import { findThreadWorktree } from "../threads/threadHeaderModel";
+import { findThreadWorktree } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 import {
   useRegisterThreadWorkspaceInspector,
   useThreadWorkspaceLayout,

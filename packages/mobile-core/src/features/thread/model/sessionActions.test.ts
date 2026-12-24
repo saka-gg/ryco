@@ -1,9 +1,15 @@
-import type { ApprovalRequestId, EnvironmentApi, ThreadId } from "@ryco/contracts";
+import {
+  CommandId,
+  type ApprovalRequestId,
+  type EnvironmentApi,
+  type ThreadId,
+} from "@ryco/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("expo-crypto", () => ({ randomUUID: () => `id-${Math.random().toString(16).slice(2)}` }));
+import { createThreadSessionActions } from "./sessionActions.ts";
 
-import {
+const newId = () => `id-${Math.random().toString(16).slice(2)}`;
+const {
   compactThreadNow,
   interruptThreadTurn,
   renameThread,
@@ -12,7 +18,7 @@ import {
   setThreadArchived,
   setThreadSettled,
   stopThreadSubagent,
-} from "./sessionActions";
+} = createThreadSessionActions({ newCommandId: () => CommandId.make(newId()), newId });
 
 const THREAD_ID = "thread-1" as ThreadId;
 const REQUEST_ID = "req-1" as ApprovalRequestId;

@@ -4,7 +4,7 @@ import {
   androidThreadHeaderMenuActions,
   iosThreadHeaderRightItems,
 } from "./threadHeaderNativeMenu";
-import type { ThreadHeaderMenuSection } from "./threadHeaderMenuModel";
+import type { ThreadHeaderMenuSection } from "@ryco/mobile-core/features/thread/model/threadHeaderMenuModel";
 
 const MENU: ReadonlyArray<ThreadHeaderMenuSection> = [
   {

@@ -1,6 +1,6 @@
 import type { Thread } from "@ryco/client-runtime/state/threads";
 
-import { sameRecordIgnoring } from "@ryco/mobile-core/model/recordEquality";
+import { sameRecordIgnoring } from "../../../model/recordEquality.ts";
 
 // The thread as the screen around the feed sees it: header, composer, sheets
 // and cards. A streamed reply changes the thread on every delta, but only its

@@ -20,7 +20,7 @@ import { runWhileBusy } from "../../lib/runWhileBusy";
 import {
   deliverPendingUserInputAnswer,
   pendingUserInputCardView,
-} from "./pendingUserInputCardModel";
+} from "@ryco/mobile-core/features/thread/model/pendingUserInputCardModel";
 import { answerThreadUserInput } from "./threadRequestAnswers";
 
 // §3-16: drafts live in the runtime's question draft store (shared with web), so they outlive

@@ -4,66 +4,28 @@ import {
   type ReturnedSentMessage,
 } from "@ryco/client-runtime/state/composer";
 import { readAttachmentBytesFromTransport } from "@ryco/client-runtime/rpc";
-import {
-  EDIT_FROM_HERE_COPY,
-  keptChangesRestoreNote,
-  revertCheckpointGuardFailureMessage,
-  runCheckpointRevert,
-  type CheckpointRevertMode,
-  type CheckpointRevertNotice,
-  type CheckpointRevertThreadView,
-} from "@ryco/client-runtime/state/session";
+import type { CheckpointRevertMode } from "@ryco/client-runtime/state/session";
 import type { ChatMessage } from "@ryco/client-runtime/state/threads";
-import type { EnvironmentApi, EnvironmentId, ThreadId } from "@ryco/contracts";
+import {
+  createReturnedSentMessages,
+  editFromHereChoice,
+  runEditFromHere as runSharedEditFromHere,
+  type EditFromHereResult,
+} from "@ryco/mobile-core/features/thread/model/checkpointReverts";
 
-import { showConfirmDialog } from "../../components/ConfirmDialogHost";
 import type { DraftComposerAttachment } from "../../lib/composerFiles";
 import { newCommandId } from "../../lib/ids";
 import { uuidv4 } from "../../lib/uuid";
 import { encodeBytesBase64 } from "../../lib/base64";
+import { askCheckpointRevertChoice } from "./undoFileChanges";
 
-// "Edit from here" on mobile, over the shared revert (`runCheckpointRevert`):
-// the choice dialog, the sent message's attachments turned back into composer
-// drafts (read before the revert is sent, because projecting it deletes the
-// node's copies), and the returned messages held for their thread's screen.
+// "Edit from here" on this app, over the phone core's flow (`checkpointReverts`): its dialog, and
+// the sent message's attachments turned back into composer drafts.
 
 /** Asks how far the revert goes; resolves null when cancelled. */
-export function chooseCheckpointRevertMode(input: {
-  readonly keepFilesAvailable: boolean;
-  /** An earlier revert's checkpoint whose kept changes restoring would discard too. */
-  readonly keptChangesTurnCount?: number | null | undefined;
-}): Promise<CheckpointRevertMode | null> {
-  const keptChanges =
-    input.keptChangesTurnCount === null || input.keptChangesTurnCount === undefined
-      ? ""
-      : ` ${keptChangesRestoreNote(input.keptChangesTurnCount)}`;
-  return new Promise((resolve) => {
-    const onCancel = () => resolve(null);
-    showConfirmDialog(
-      input.keepFilesAvailable
-        ? {
-            title: EDIT_FROM_HERE_COPY.title,
-            message: `${EDIT_FROM_HERE_COPY.description} ${EDIT_FROM_HERE_COPY.restoreFilesNote}${keptChanges}`,
-            confirmText: EDIT_FROM_HERE_COPY.keepFiles,
-            alternative: {
-              text: EDIT_FROM_HERE_COPY.restoreFiles,
-              destructive: true,
-              onPress: () => resolve("restore-files"),
-            },
-            onConfirm: () => resolve("keep-files"),
-            onCancel,
-          }
-        : {
-            title: EDIT_FROM_HERE_COPY.title,
-            message: `${EDIT_FROM_HERE_COPY.description} ${EDIT_FROM_HERE_COPY.restoreOnlyNote}${keptChanges}`,
-            confirmText: EDIT_FROM_HERE_COPY.restoreOnly,
-            destructive: true,
-            onConfirm: () => resolve("restore-files"),
-            onCancel,
-          },
-    );
-  });
-}
+export const chooseCheckpointRevertMode = (
+  input: Parameters<typeof editFromHereChoice>[0],
+): Promise<CheckpointRevertMode | null> => askCheckpointRevertChoice(editFromHereChoice(input));
 
 /** What one sent message returns to the composer with on mobile. */
 export type ReturnedSentMessageDrafts = ReturnedSentMessage<DraftComposerAttachment>;
@@ -121,111 +83,52 @@ export function loadSentMessageDrafts(input: {
   });
 }
 
-// Returned messages wait here, by scoped thread key, until that thread's screen
-// takes them into its composer: the screen may close while the node reverts,
-// and the node has deleted the message by the time it comes back.
-const heldReturns = new Map<string, ReturnedSentMessageDrafts[]>();
-const heldReturnListeners = new Set<() => void>();
+const returnedSentMessages = createReturnedSentMessages<DraftComposerAttachment>();
 
-export function holdReturnedSentMessage(threadKey: string, returned: ReturnedSentMessageDrafts) {
-  heldReturns.set(threadKey, [...(heldReturns.get(threadKey) ?? []), returned]);
-  for (const listener of heldReturnListeners) listener();
-}
-
-/** Hands over, and forgets, what waits for this thread's composer. */
-export function takeReturnedSentMessages(
-  threadKey: string,
-): ReadonlyArray<ReturnedSentMessageDrafts> {
-  const held = heldReturns.get(threadKey) ?? [];
-  heldReturns.delete(threadKey);
-  return held;
-}
-
-export function subscribeReturnedSentMessages(listener: () => void): () => void {
-  heldReturnListeners.add(listener);
-  return () => {
-    heldReturnListeners.delete(listener);
-  };
-}
-
-export type EditFromHereResult =
-  /** Nothing goes back: cancelled, refused (with what to tell the user), or not rewound. */
-  | { readonly kind: "stopped"; readonly error: string | null }
-  /**
-   * The message waits for the composer (`takeReturnedSentMessages`): the node
-   * rewound the thread (`notice` is worth showing), or Ryco could not confirm
-   * it either way (`error` says so).
-   */
-  | {
-      readonly kind: "returned";
-      readonly notice: CheckpointRevertNotice | null;
-      readonly error: string | null;
-    };
+export const {
+  hold: holdReturnedSentMessage,
+  take: takeReturnedSentMessages,
+  subscribe: subscribeReturnedSentMessages,
+} = returnedSentMessages;
 
 /**
  * The whole flow, outside the screen (a component with `try` cannot be
  * compiled): refuse early, ask, load the attachments, send the revert, wait for
  * the node's verdict, and hold the message for the composer.
  */
-export async function runEditFromHere(input: {
-  readonly api: EnvironmentApi | null;
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  readonly threadKey: string;
+export async function runEditFromHere({
+  message,
+  composerAttachments,
+  fileUploadsSupported,
+  ...input
+}: Omit<
+  Parameters<typeof runSharedEditFromHere<DraftComposerAttachment>>[0],
+  "choose" | "newCommandId" | "prepare" | "returned"
+> & {
   readonly message: ChatMessage;
-  readonly turnCount: number;
-  readonly environmentUnavailable: boolean;
-  readonly turnInProgress: boolean;
-  readonly providerRefusal: string | null;
-  readonly keepFilesAvailable: boolean;
-  readonly keptChangesTurnCount: number | null;
   readonly composerAttachments: ReadonlyArray<{ readonly sizeBytes: number }>;
   readonly fileUploadsSupported: boolean;
-  /** The thread as this app holds it, and its changes. */
-  readonly readThread: () => CheckpointRevertThreadView | undefined;
-  readonly subscribe: (listener: () => void) => () => void;
 }): Promise<EditFromHereResult> {
-  const { api, threadId, message } = input;
-  const result = await runCheckpointRevert<ReturnedSentMessageDrafts>({
-    environmentId: input.environmentId,
-    dispatchCommand: api ? (command) => api.orchestration.dispatchCommand(command) : null,
-    threadId,
-    turnCount: input.turnCount,
-    environmentUnavailable: input.environmentUnavailable,
-    environmentUnavailableLabel: null,
-    turnInProgress: input.turnInProgress,
-    providerRefusal: input.providerRefusal,
-    choose: () =>
-      chooseCheckpointRevertMode({
-        keepFilesAvailable: input.keepFilesAvailable,
-        keptChangesTurnCount: input.keptChangesTurnCount,
-      }),
+  return runSharedEditFromHere<DraftComposerAttachment>({
+    ...input,
+    choose: askCheckpointRevertChoice,
+    newCommandId,
+    returned: returnedSentMessages,
     prepare: () =>
       loadSentMessageDrafts({
         message,
-        composerAttachments: input.composerAttachments,
-        fileUploadsSupported: input.fileUploadsSupported,
+        composerAttachments,
+        fileUploadsSupported,
         readBytes: (attachment) =>
           readAttachmentBytesFromTransport({
-            reference: { threadId, messageId: message.id, attachmentId: attachment.id },
+            reference: {
+              threadId: input.threadId,
+              messageId: message.id,
+              attachmentId: attachment.id,
+            },
             sizeBytes: attachment.sizeBytes,
-            currentTransport: () => api?.attachments,
+            currentTransport: () => input.api?.attachments,
           }),
       }),
-    newCommandId,
-    readThread: input.readThread,
-    subscribe: input.subscribe,
   });
-  switch (result.kind) {
-    case "refused":
-      return { kind: "stopped", error: revertCheckpointGuardFailureMessage(result.reason) };
-    case "not-reverted":
-      return { kind: "stopped", error: result.error };
-    case "reverted":
-      holdReturnedSentMessage(input.threadKey, result.prepared);
-      return { kind: "returned", notice: result.notice, error: null };
-    case "unconfirmed":
-      holdReturnedSentMessage(input.threadKey, result.prepared);
-      return { kind: "returned", notice: null, error: result.error };
-  }
 }

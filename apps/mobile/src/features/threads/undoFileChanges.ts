@@ -1,110 +1,56 @@
+import type { CheckpointRevertMode } from "@ryco/client-runtime/state/session";
 import {
-  UNDO_FILE_CHANGES_COPY,
-  keptChangesRestoreNote,
-  revertCheckpointGuardFailureMessage,
-  runCheckpointRevert,
-  type CheckpointRevertMode,
-  type CheckpointRevertNotice,
-  type CheckpointRevertThreadView,
-} from "@ryco/client-runtime/state/session";
-import type { EnvironmentApi, EnvironmentId, ThreadId } from "@ryco/contracts";
+  runUndoFileChanges as runSharedUndoFileChanges,
+  undoFileChangesChoice,
+  type CheckpointRevertChoice,
+  type UndoFileChangesResult,
+} from "@ryco/mobile-core/features/thread/model/checkpointReverts";
 
 import { showConfirmDialog } from "../../components/ConfirmDialogHost";
 import { newCommandId } from "../../lib/ids";
 
-// "Undo file changes" under a reply on mobile, over the shared revert
-// (`runCheckpointRevert`): the turn's files go back and the chat stays, or,
-// when the agent can forget turns, the thread is reverted with them.
+// The phone core's checkpoint reverts with this app's confirmation dialog.
 
-/** Asks whether to undo only the files or revert the thread too; null when cancelled. */
-export function chooseUndoFileChangesMode(input: {
-  /** The agent can forget turns, so "Revert thread too" is offered. */
-  readonly revertThreadAvailable: boolean;
-  /** An earlier revert's checkpoint whose kept changes restoring would discard too. */
-  readonly keptChangesTurnCount?: number | null | undefined;
-}): Promise<CheckpointRevertMode | null> {
-  const notes = [
-    UNDO_FILE_CHANGES_COPY.description,
-    UNDO_FILE_CHANGES_COPY.replacedNote,
-    ...(input.keptChangesTurnCount === null || input.keptChangesTurnCount === undefined
-      ? []
-      : [keptChangesRestoreNote(input.keptChangesTurnCount)]),
-    ...(input.revertThreadAvailable ? [UNDO_FILE_CHANGES_COPY.revertThreadNote] : []),
-  ];
+/** Shows the choice before a revert as the app's dialog; null when cancelled. */
+export function askCheckpointRevertChoice(
+  choice: CheckpointRevertChoice,
+): Promise<CheckpointRevertMode | null> {
+  const [confirm, alternative] = choice.options;
   return new Promise((resolve) => {
+    if (confirm === undefined) {
+      resolve(null);
+      return;
+    }
     showConfirmDialog({
-      title: UNDO_FILE_CHANGES_COPY.title,
-      message: notes.join(" "),
-      confirmText: UNDO_FILE_CHANGES_COPY.keepChat,
-      destructive: true,
-      ...(input.revertThreadAvailable
+      title: choice.title,
+      message: choice.message,
+      confirmText: confirm.label,
+      ...(confirm.destructive ? { destructive: true } : {}),
+      ...(alternative
         ? {
             alternative: {
-              text: UNDO_FILE_CHANGES_COPY.revertThread,
-              destructive: true,
-              onPress: () => resolve("restore-files"),
+              text: alternative.label,
+              destructive: alternative.destructive,
+              onPress: () => resolve(alternative.mode),
             },
           }
         : {}),
-      onConfirm: () => resolve("keep-chat"),
+      onConfirm: () => resolve(confirm.mode),
       onCancel: () => resolve(null),
     });
   });
 }
 
-export interface UndoFileChangesResult {
-  /** What to tell the user went wrong, or null. */
-  readonly error: string | null;
-  /** The node's note on a finished undo, worth showing. */
-  readonly notice: CheckpointRevertNotice | null;
-}
+/** Asks whether to undo only the files or revert the thread too; null when cancelled. */
+export const chooseUndoFileChangesMode = (
+  input: Parameters<typeof undoFileChangesChoice>[0],
+): Promise<CheckpointRevertMode | null> => askCheckpointRevertChoice(undoFileChangesChoice(input));
 
 /**
  * The whole flow, outside the screen: refuse early, ask, send the undo, and wait
  * for the node's verdict.
  */
-export async function runUndoFileChanges(input: {
-  readonly api: EnvironmentApi | null;
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  /** The checkpoint before the turn whose files go back. */
-  readonly turnCount: number;
-  readonly environmentUnavailable: boolean;
-  readonly turnInProgress: boolean;
-  /** Why the agent cannot forget turns; the files can still be undone. */
-  readonly providerRefusal: string | null;
-  readonly keptChangesTurnCount: number | null;
-  readonly readThread: () => CheckpointRevertThreadView | undefined;
-  readonly subscribe: (listener: () => void) => () => void;
-}): Promise<UndoFileChangesResult> {
-  const { api } = input;
-  const result = await runCheckpointRevert({
-    environmentId: input.environmentId,
-    dispatchCommand: api ? (command) => api.orchestration.dispatchCommand(command) : null,
-    threadId: input.threadId,
-    turnCount: input.turnCount,
-    environmentUnavailable: input.environmentUnavailable,
-    environmentUnavailableLabel: null,
-    turnInProgress: input.turnInProgress,
-    providerRefusal: input.providerRefusal,
-    keepChatAvailable: true,
-    choose: () =>
-      chooseUndoFileChangesMode({
-        revertThreadAvailable: input.providerRefusal === null,
-        keptChangesTurnCount: input.keptChangesTurnCount,
-      }),
-    newCommandId,
-    readThread: input.readThread,
-    subscribe: input.subscribe,
-  });
-  switch (result.kind) {
-    case "refused":
-      return { error: revertCheckpointGuardFailureMessage(result.reason), notice: null };
-    case "not-reverted":
-      return { error: result.error, notice: null };
-    case "reverted":
-      return { error: null, notice: result.notice };
-    case "unconfirmed":
-      return { error: result.error, notice: null };
-  }
-}
+export const runUndoFileChanges = (
+  input: Omit<Parameters<typeof runSharedUndoFileChanges>[0], "choose" | "newCommandId">,
+): Promise<UndoFileChangesResult> =>
+  runSharedUndoFileChanges({ ...input, choose: askCheckpointRevertChoice, newCommandId });

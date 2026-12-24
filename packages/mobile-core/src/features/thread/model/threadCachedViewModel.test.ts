@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ThreadConnectionDegradedReason } from "../../connection/threadConnectionRetarget";
+import type { ThreadConnectionDegradedReason } from "./threadCachedViewModel.ts";
 import {
   deriveThreadCachedView,
   THREAD_CACHED_EMPTY_STATE_DETAIL,
   THREAD_CACHED_FALLBACK_STALE_DETAIL,
   type ThreadCachedViewInput,
-} from "./threadCachedViewModel";
+} from "./threadCachedViewModel.ts";
 
 const DEGRADED_REASONS: ReadonlyArray<ThreadConnectionDegradedReason> = [
   "revoked",

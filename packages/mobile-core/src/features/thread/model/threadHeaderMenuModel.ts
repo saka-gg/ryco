@@ -1,4 +1,4 @@
-import type { ThreadHeaderModel } from "./threadHeaderModel";
+import type { ThreadHeaderModel } from "./threadHeaderModel.ts";
 
 /**
  * The thread header's one ⋯ menu: everything the old header buttons (Review, Files, Terminal)

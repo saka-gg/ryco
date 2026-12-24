@@ -1,4 +1,11 @@
-import type { ThreadConnectionDegradedReason } from "../../connection/threadConnectionRetarget";
+/** Why a machine reached through a Hub cannot become the connection a chat needs. */
+export type ThreadConnectionDegradedReason =
+  | "revoked"
+  | "node-missing"
+  | "directory-unavailable"
+  | "signed-out"
+  | "hub-unreachable"
+  | "hosted-unavailable";
 
 /**
  * Wave 3a: what a thread detail surface renders when its content is cache

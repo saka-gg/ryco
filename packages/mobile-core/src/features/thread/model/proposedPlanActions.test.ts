@@ -17,7 +17,7 @@ import {
   planMarkdownExport,
   resolvePlanSavePath,
   type PlanSource,
-} from "./proposedPlanActions";
+} from "./proposedPlanActions.ts";
 
 const plan: PlanSource = {
   threadId: ThreadId.make("thread-plan"),

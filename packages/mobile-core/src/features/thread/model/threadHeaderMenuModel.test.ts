@@ -5,8 +5,8 @@ import {
   flattenThreadHeaderMenu,
   resolveThreadRename,
   type ThreadHeaderMenuInput,
-} from "./threadHeaderMenuModel";
-import type { ThreadHeaderModel } from "./threadHeaderModel";
+} from "./threadHeaderMenuModel.ts";
+import type { ThreadHeaderModel } from "./threadHeaderModel.ts";
 
 function model(overrides: Partial<ThreadHeaderModel> = {}): ThreadHeaderModel {
   return {

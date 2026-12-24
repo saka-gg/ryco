@@ -5,7 +5,7 @@ import {
   createThreadChromeSelector,
   createThreadSummaryChromeSelector,
   sameThreadChrome,
-} from "./threadChromeModel";
+} from "./threadChromeModel.ts";
 
 function message(id: string, text: string, streaming = false) {
   return { id, role: "assistant", text, createdAt: "2026-11-10T10:00:00.000Z", streaming };

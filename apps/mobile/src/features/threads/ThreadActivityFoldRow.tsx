@@ -14,7 +14,7 @@ import type {
   ActivityFoldThought,
   ActivityRow,
   ActivityTone,
-} from "./threadActivityFold";
+} from "@ryco/mobile-core/features/thread/model/threadActivityFold";
 
 const TONE_ICON: Readonly<Record<ActivityTone, SFSymbol>> = {
   thinking: "text.bubble",

@@ -20,7 +20,7 @@ import type {
 } from "@ryco/contracts";
 import { modelSelectionRequiresContextHandoff } from "@ryco/shared/model";
 
-import { providerDisplayLabel } from "@ryco/mobile-core/features/chats/model/providerDisplay";
+import { providerDisplayLabel } from "../../chats/model/providerDisplay.ts";
 
 export interface PendingContextHandoffPresentation {
   readonly source: ContextHandoffEndpointSnapshot;

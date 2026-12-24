@@ -5,7 +5,7 @@ import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/AppText";
 import { ErrorBanner } from "../../components/ErrorBanner";
-import type { ThreadCachedViewBanner } from "./threadCachedViewModel";
+import type { ThreadCachedViewBanner } from "@ryco/mobile-core/features/thread/model/threadCachedViewModel";
 import { ThreadFindBar } from "./ThreadFindBar";
 import type { ThreadFindMessage } from "./threadFindModel";
 

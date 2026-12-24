@@ -14,7 +14,7 @@ import {
   buildForkOriginRowModel,
   type ForkOriginRowModel,
   type ForkOriginTaskLine,
-} from "./forkOriginRowModel";
+} from "@ryco/mobile-core/features/thread/model/forkOriginRowModel";
 
 /**
  * The divider between a fork's inherited history and its own: where it came from, how its

@@ -6,7 +6,7 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import {
   contextHandoffEndpointAccessibleLabel,
   contextHandoffModelLabel,
-} from "./contextHandoffModel";
+} from "@ryco/mobile-core/features/thread/model/contextHandoffModel";
 
 export function ContextHandoffEndpointLabel(props: {
   readonly endpoint: ContextHandoffEndpointSnapshot;

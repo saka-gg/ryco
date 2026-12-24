@@ -24,7 +24,7 @@ import {
 } from "./threadContextSheetModel";
 import type { ThreadAgentRow, ThreadAgentsEntry, ThreadAgentTone } from "./threadAgentsSheetModel";
 import { ThreadGoalSection, type ThreadGoalActions } from "./ThreadGoalSection";
-import type { ThreadHeaderModel } from "./threadHeaderModel";
+import type { ThreadHeaderModel } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 import type { ContextWindowSummary } from "./contextWindowSummary";
 import type { PullRequestWatchControl } from "./usePullRequestWatchControl";
 

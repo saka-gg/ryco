@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   deliverPendingUserInputAnswer,
   pendingUserInputCardView,
-} from "./pendingUserInputCardModel";
+} from "./pendingUserInputCardModel.ts";
 
 const answers = { "0": "Engineers" };
 

@@ -54,14 +54,14 @@ import {
 import { shareAttachment } from "./attachmentShare";
 import { HtmlRenderCards } from "./HtmlRenderCards";
 import { ThreadHtmlRender } from "./ThreadHtmlRender";
-import type { TurnHtmlRender } from "./threadActivityFold";
+import type { TurnHtmlRender } from "@ryco/mobile-core/features/thread/model/threadActivityFold";
 import {
   DEFAULT_MEDIA_ASPECT_RATIO,
   IMAGE_ATTACHMENT_SLOT_WIDTH,
   imageAttachmentPreviewSize,
   isVideoFileAttachment,
   readAttachmentDimensions,
-} from "./threadAttachmentModel";
+} from "@ryco/mobile-core/features/thread/model/threadAttachmentModel";
 import { useImageGallery } from "./ImageGalleryModal";
 import { messageImageGallery } from "./messageImageGallery";
 import { threadMessagePresentation } from "./threadPresentation";

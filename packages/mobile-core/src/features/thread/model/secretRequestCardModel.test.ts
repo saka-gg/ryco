@@ -8,7 +8,7 @@ import {
   mobileSecretRequestCards,
   SecretRequestUnavailableError,
   sendSecretRequestAnswer,
-} from "./secretRequestCardModel";
+} from "./secretRequestCardModel.ts";
 
 const threadId = ThreadId.make("thread-1");
 const requestId = SecretRequestId.make(`secret-request-${"d".repeat(32)}`);

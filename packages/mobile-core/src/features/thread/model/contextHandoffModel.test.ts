@@ -10,7 +10,7 @@ import {
   contextHandoffMarkerAccessibilityLabel,
   derivePendingComposerHandoff,
   derivePendingContextHandoff,
-} from "./contextHandoffModel";
+} from "./contextHandoffModel.ts";
 
 const config = {
   providers: [

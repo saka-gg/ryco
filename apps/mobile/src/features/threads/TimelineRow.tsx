@@ -10,7 +10,7 @@ import { ContextHandoffMarkerRow } from "./ContextHandoffMarkerRow";
 import { ForkOriginRow } from "./ForkOriginRow";
 import { ModelSwitchRow } from "./ModelSwitchRow";
 import { ProposedPlanCard, type ProposedPlanCardActions } from "./ProposedPlanCard";
-import type { TurnHtmlRender } from "./threadActivityFold";
+import type { TurnHtmlRender } from "@ryco/mobile-core/features/thread/model/threadActivityFold";
 import { ThreadMessage } from "./ThreadMessage";
 import { UserInputExchangeRow } from "./UserInputExchangeRow";
 

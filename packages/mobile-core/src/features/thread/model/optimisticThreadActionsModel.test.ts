@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { displayedThreadTitle, threadStopping } from "./optimisticThreadActionsModel";
+import { displayedThreadTitle, threadStopping } from "./optimisticThreadActionsModel.ts";
 
 describe("optimistic rename", () => {
   const pending = { from: "Old", to: "New" };
