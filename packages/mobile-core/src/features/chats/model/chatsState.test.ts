@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatsHasScope, chatsListKey, createChatsState, reduceChatsState } from "./chatsState";
+import { chatsHasScope, chatsListKey, createChatsState, reduceChatsState } from "./chatsState.ts";
 
 const MAC = "mac" as EnvironmentId;
 

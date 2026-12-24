@@ -20,7 +20,7 @@ import type {
 } from "@ryco/contracts";
 import { DEVICE_WS_METHODS } from "@ryco/contracts/device";
 
-import { nodeRoleAllows } from "../../connection/nodeRoleAccess";
+import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 
 export interface ThreadDevicePreview {

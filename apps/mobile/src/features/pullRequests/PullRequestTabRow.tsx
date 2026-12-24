@@ -10,7 +10,7 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
-import { relativeTime } from "../../lib/time";
+import { relativeTime } from "@ryco/mobile-core/model/relativeTime";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { PullRequestCheckRing } from "./PullRequestCheckRing";
 import { PULL_REQUEST_STACK_SYMBOL, pullRequestStateGlyph } from "./pullRequestGlyphModel";

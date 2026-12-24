@@ -8,7 +8,7 @@ import {
   readMobileNodeCatalog,
   subscribeMobileNodeCatalog,
 } from "../projectCopy/mobileNodeCatalog";
-import { resolveMachineKind } from "./machineKindModel";
+import { resolveMachineKind } from "@ryco/mobile-core/features/chats/model/machineKindModel";
 
 /**
  * One machine's kind by the phone's one rule (`resolveMachineKind`). Each

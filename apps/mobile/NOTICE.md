@@ -12,12 +12,13 @@ extension, quick actions, and the camera-showcase rig) removed for the Ryco MVP.
 
 The B2 screen layer copied from the same upstream reference at the same commit
 extends this copy: the native JS view wrappers (`src/native/*`), the shared UI
-primitives (`src/components/*`), the shared helpers (`src/lib/*`), the review
+primitives (`src/components/*`), the shared helpers (`src/lib/*`, and
+`packages/mobile-core/src/model/relativeTime.ts`), the review
 diff/highlighting modules (`src/features/review/*`), the hardware-keyboard
 command registry (`src/features/keyboard/*`), the appearance text-scaling hook
 (`src/features/settings/appearance/*`), and further B2 modules that reuse upstream
 logic verbatim or near-verbatim: the workspace connection-status helpers
-(`src/features/home/workspace-connection-status.ts`), the pairing URL / QR helpers
+(`packages/mobile-core/src/features/chats/model/workspaceConnectionStatus.ts`), the pairing URL / QR helpers
 (`src/features/connection/pairing.ts`), the terminal font-size preferences
 (`src/features/terminal/terminalPreferences.ts`), and the state helpers ported
 from upstream — the device-preferences `Preferences` shape + `sanitizePreferences`

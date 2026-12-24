@@ -16,7 +16,7 @@ import {
   createHomeThreadPrefetch,
   HOME_PREFETCH_TOP_ROWS,
   type HomeThreadPrefetch,
-} from "./homeThreadPrefetchModel";
+} from "@ryco/mobile-core/features/chats/model/homeThreadPrefetchModel";
 
 function createPrefetch(): HomeThreadPrefetch {
   return createHomeThreadPrefetch({

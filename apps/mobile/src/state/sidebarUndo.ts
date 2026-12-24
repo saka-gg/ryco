@@ -4,11 +4,15 @@ import {
   type SidebarUndoNotice,
 } from "@ryco/client-runtime/state/threads";
 import { resolveHostedRpcCapability } from "@ryco/client-runtime/authorization";
-import type { ScopedThreadRef } from "@ryco/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 import { ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
 import { Alert } from "react-native";
 import { readEnvironmentApi } from "../connection/environmentApi";
-import { nodeRoleAllows } from "../connection/nodeRoleAccess";
+import {
+  directRoleMayDispatch,
+  readThreadUndoContext,
+  undoFailureAlert,
+} from "@ryco/mobile-core/features/chats/model/undoContext";
 import { createMobileConnectionRegistry } from "../runtime/bootstrap";
 import { getMobileHostedConnectionCoordinator } from "../connection/hostedConnectionCoordinator";
 import { readEnvironmentServerConfig } from "./environmentServerConfigs";
@@ -33,40 +37,34 @@ export const readMobileSidebarUndoLocalContext = createSidebarUndoLocalContextRe
   selectThread: selectSidebarThreadSummaryByRef,
   selectProject: selectProjectByRef,
 });
-export function readMobileSidebarUndoContext(target: ScopedThreadRef) {
-  const registry = createMobileConnectionRegistry();
-  const connection = registry.driver.supervisor.read(target.environmentId);
-  const generation = connection?.shellSnapshotReadiness.read();
-  const api = readEnvironmentApi(target.environmentId);
-  const local = readMobileSidebarUndoLocalContext(target);
-  if (!connection || !generation || !api || !local || !connection.sessionReadiness.read())
-    return null;
-  if (connection.knownEnvironment.source === "hub-hosted") {
-    const record = getMobileHostedConnectionCoordinator().read(target.environmentId);
-    const capability = resolveHostedRpcCapability({
-      hosted: true,
-      role: record?.effectiveRole ?? null,
-      fresh:
-        record?.transportStatus === "online" && record.attemptPrepared && record.sessionEstablished,
-      sessionReady: record?.sessionStatus === "ready",
-      method: ORCHESTRATION_WS_METHODS.dispatchCommand,
-    });
-    if (!capability.allowed) return null;
-  } else {
-    const role = registry.catalog.getRuntime(target.environmentId).role;
-    if (role !== null && !nodeRoleAllows(role, ORCHESTRATION_WS_METHODS.dispatchCommand))
-      return null;
+function mayDispatch(environmentId: EnvironmentId, source: string): boolean {
+  if (source !== "hub-hosted") {
+    return directRoleMayDispatch(
+      createMobileConnectionRegistry().catalog.getRuntime(environmentId).role,
+    );
   }
-  return {
-    generation,
-    api,
-    threadRevision: local.threadRevision,
-    parentRevision: local.parentRevision,
-    threadTitle: local.threadTitle,
+  const record = getMobileHostedConnectionCoordinator().read(environmentId);
+  return resolveHostedRpcCapability({
+    hosted: true,
+    role: record?.effectiveRole ?? null,
+    fresh:
+      record?.transportStatus === "online" && record.attemptPrepared && record.sessionEstablished,
+    sessionReady: record?.sessionStatus === "ready",
+    method: ORCHESTRATION_WS_METHODS.dispatchCommand,
+  }).allowed;
+}
+export function readMobileSidebarUndoContext(target: ScopedThreadRef) {
+  const connection = createMobileConnectionRegistry().driver.supervisor.read(target.environmentId);
+  return readThreadUndoContext(target, {
+    connection,
+    api: readEnvironmentApi(target.environmentId),
+    readLocalContext: readMobileSidebarUndoLocalContext,
+    mayDispatch: () =>
+      connection !== null && mayDispatch(target.environmentId, connection.knownEnvironment.source),
     supported:
       readEnvironmentServerConfig(target.environmentId)?.environment.capabilities
         .threadSidebarUndo === true,
-  };
+  });
 }
 export const sidebarUndo = createSidebarUndoHistory({
   readContext: readMobileSidebarUndoContext,
@@ -76,11 +74,8 @@ export const sidebarUndo = createSidebarUndoHistory({
     notices = next;
     for (const listener of listeners) listener();
   },
-  failed: (error) =>
-    Alert.alert(
-      "Could not undo task action",
-      error instanceof Error
-        ? error.message
-        : "The request failed. Check the current task state before trying again.",
-    ),
+  failed: (error) => {
+    const { title, message } = undoFailureAlert(error);
+    Alert.alert(title, message);
+  },
 });

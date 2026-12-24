@@ -1,7 +1,10 @@
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@ryco/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createHomeThreadPrefetch, type HomeThreadPrefetchDeps } from "./homeThreadPrefetchModel";
+import {
+  createHomeThreadPrefetch,
+  type HomeThreadPrefetchDeps,
+} from "./homeThreadPrefetchModel.ts";
 
 const ref = (threadId: string, environmentId = "env-a"): ScopedThreadRef => ({
   environmentId: environmentId as EnvironmentId,

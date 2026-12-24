@@ -1,23 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-
-// In-memory KV so the store round-trips through a fake mobileKV.
-const kvStore = new Map<string, string>();
-vi.mock("expo-sqlite/kv-store", () => ({
-  default: {
-    getItem: async (key: string) => kvStore.get(key) ?? null,
-    setItem: async (key: string, value: string) => void kvStore.set(key, value),
-    removeItem: async (key: string) => void kvStore.delete(key),
-  },
-}));
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
-  getSnoozeWokeSeen,
-  hydrateSnoozeWokeSeen,
-  markSnoozeWokeSeen,
+  createSnoozeWokeSeenStore,
   recordSnoozeWokeSeen,
-  resetSnoozeWokeSeenForTests,
   sanitizeSnoozeWokeSeen,
-} from "./snoozeWokeSeen";
+} from "./snoozeWokeSeen.ts";
+
+const kvStore = new Map<string, string>();
+const store = createSnoozeWokeSeenStore({
+  getItem: async (key) => kvStore.get(key) ?? null,
+  setItem: async (key, value) => void kvStore.set(key, value),
+});
 
 const KEY = "ryco.snoozeWokeSeen";
 const at = (hour: number) => new Date(Date.UTC(2026, 9, 30, hour)).toISOString();
@@ -28,7 +21,7 @@ async function flush() {
 
 beforeEach(() => {
   kvStore.clear();
-  resetSnoozeWokeSeenForTests();
+  store.reset();
 });
 
 describe("recordSnoozeWokeSeen", () => {
@@ -61,24 +54,24 @@ describe("recordSnoozeWokeSeen", () => {
 
 describe("the saved marks", () => {
   it("persists a mark and reads it back", async () => {
-    hydrateSnoozeWokeSeen();
+    store.hydrate();
     await flush();
-    markSnoozeWokeSeen("a", at(10));
+    store.mark("a", at(10));
     await flush();
     expect(JSON.parse(kvStore.get(KEY)!)).toEqual({ a: at(10) });
 
-    resetSnoozeWokeSeenForTests();
-    hydrateSnoozeWokeSeen();
+    store.reset();
+    store.hydrate();
     await flush();
-    expect(getSnoozeWokeSeen()).toEqual({ a: at(10) });
+    expect(store.read()).toEqual({ a: at(10) });
   });
 
   it("keeps the saved marks when one is made before they are read", async () => {
     kvStore.set(KEY, JSON.stringify({ a: at(10) }));
-    markSnoozeWokeSeen("b", at(11));
-    expect(getSnoozeWokeSeen()).toEqual({ b: at(11) });
+    store.mark("b", at(11));
+    expect(store.read()).toEqual({ b: at(11) });
     await flush();
-    expect(getSnoozeWokeSeen()).toEqual({ a: at(10), b: at(11) });
+    expect(store.read()).toEqual({ a: at(10), b: at(11) });
     expect(JSON.parse(kvStore.get(KEY)!)).toEqual({ a: at(10), b: at(11) });
   });
 });

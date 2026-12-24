@@ -27,17 +27,18 @@ import {
   inboxThreadAtPosition,
   MOBILE_SETTLED_PAGE_SIZE,
   type InboxListItem,
-} from "./inboxListModel";
+} from "@ryco/mobile-core/features/chats/model/inboxListModel";
 import { InboxThreadRow as ThreadRow } from "./InboxThreadRow";
 import {
   buildInboxRowMenuActions,
   buildInboxSnoozeMenuActions,
   inboxRowResetKey,
+  inboxRowSwipes,
   resolveSnoozeMenuPresets,
   snoozeMenuPresetsFromKey,
   snoozeMenuPresetsKey,
   type InboxSnoozeMenuPreset,
-} from "./inboxRowActions";
+} from "@ryco/mobile-core/features/chats/model/inboxRowActions";
 import { listBottomPadding } from "../home/homeChromeModel";
 import {
   THREAD_JUMP_COMMANDS,
@@ -123,6 +124,7 @@ export function buildInboxSwipeActions(
   readonly primary: ThreadSwipeAction | null;
   readonly secondary: ThreadSwipeAction | null;
 } {
+  const swipes = inboxRowSwipes(row);
   return {
     leading: row.pinned
       ? {
@@ -139,7 +141,7 @@ export function buildInboxSwipeActions(
           tone: "accent",
           onPress: () => setInboxRowPinned(row, true),
         },
-    primary: row.canArchive
+    primary: swipes.archive
       ? {
           accessibilityLabel: `Archive ${row.title}`,
           icon: "archivebox",
@@ -148,22 +150,20 @@ export function buildInboxSwipeActions(
           onPress: () => archiveInboxRow(row),
         }
       : null,
-    // A snoozed row wakes from its long-press menu; the swipe only snoozes.
-    secondary:
-      row.canSnooze === true && !row.snoozedUntil
-        ? {
-            accessibilityLabel: `Choose when to snooze ${row.title}`,
-            icon: "clock",
-            label: "Snooze",
-            tone: "secondary",
-            menu: {
-              actions: buildInboxSnoozeMenuActions(row, presets),
-              onPressAction: (event) => runInboxRowAction(row, event),
-              title: "Snooze until",
-            },
-            onPress: () => undefined,
-          }
-        : null,
+    secondary: swipes.snooze
+      ? {
+          accessibilityLabel: `Choose when to snooze ${row.title}`,
+          icon: "clock",
+          label: "Snooze",
+          tone: "secondary",
+          menu: {
+            actions: buildInboxSnoozeMenuActions(row, presets),
+            onPressAction: (event) => runInboxRowAction(row, event),
+            title: "Snooze until",
+          },
+          onPress: () => undefined,
+        }
+      : null,
   };
 }
 

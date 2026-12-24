@@ -1,8 +1,5 @@
-import { summarizeDelegatedGroup } from "@ryco/mobile-core/features/chats/model/inboxDelegationModel";
-import type {
-  InboxSection,
-  InboxThreadRow,
-} from "@ryco/mobile-core/features/chats/model/inboxModel";
+import { summarizeDelegatedGroup } from "./inboxDelegationModel.ts";
+import type { InboxSection, InboxThreadRow } from "./inboxModel.ts";
 
 export type InboxListItem =
   | {

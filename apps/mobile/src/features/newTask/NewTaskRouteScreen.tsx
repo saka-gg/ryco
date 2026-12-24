@@ -71,7 +71,7 @@ import {
 import { useHomeWorkspaceData } from "../../state/homeData";
 import { useStore } from "../../state/threadsRuntime";
 import { ensureEnvironmentApi, readEnvironmentApi } from "../../connection/environmentApi";
-import { nodeMethodBlockReason } from "../../connection/nodeRoleAccess";
+import { nodeMethodBlockReason } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { inferNodeProjectTitle, validateNodeWorkspacePath } from "../projects/projectActions";
 import {

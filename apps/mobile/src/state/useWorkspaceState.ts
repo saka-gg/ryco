@@ -26,7 +26,7 @@ import {
   type NetworkStatus,
   type WorkspaceEnvironment,
   type WorkspaceState,
-} from "./workspaceModel";
+} from "@ryco/mobile-core/features/chats/model/workspaceModel";
 import { useStore } from "./threadsRuntime";
 
 // §3-1: synthesize the WorkspaceState upstream read from the atom `state/workspace`

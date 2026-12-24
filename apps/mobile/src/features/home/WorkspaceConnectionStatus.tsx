@@ -5,7 +5,7 @@ import { useWorkspaceState } from "../../state/useWorkspaceState";
 import {
   shouldShowWorkspaceConnectionStatus,
   workspaceConnectionStatusLabel,
-} from "./workspace-connection-status";
+} from "@ryco/mobile-core/features/chats/model/workspaceConnectionStatus";
 
 // Recovery preserves the workspace. Show availability without recurring retry alerts.
 export function WorkspaceConnectionStatus() {

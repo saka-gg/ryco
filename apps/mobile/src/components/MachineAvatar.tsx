@@ -10,7 +10,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
-import type { MachineTone } from "../features/home/machinePickerModel";
+import type { MachineTone } from "@ryco/mobile-core/features/chats/model/machinePickerModel";
 import { useThemeColor } from "../lib/useThemeColor";
 import { useScreenFocused } from "../navigation/useScreenFocused";
 import { type AppSymbolName, SymbolView } from "./AppSymbol";

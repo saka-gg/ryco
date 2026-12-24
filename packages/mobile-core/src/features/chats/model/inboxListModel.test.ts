@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type {
-  InboxSection,
-  InboxThreadRow,
-} from "@ryco/mobile-core/features/chats/model/inboxModel";
+import type { InboxSection, InboxThreadRow } from "./inboxModel.ts";
 import {
   flattenInboxSections,
   inboxThreadAtPosition,
   MOBILE_SETTLED_PAGE_SIZE,
-} from "./inboxListModel";
+} from "./inboxListModel.ts";
 
 function rows(count: number, prefix = "row"): InboxThreadRow[] {
   return Array.from({ length: count }, (_, index) => ({

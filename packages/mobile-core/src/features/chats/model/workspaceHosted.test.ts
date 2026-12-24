@@ -1,18 +1,18 @@
 import type { EnvironmentId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { hostedState } from "@ryco/mobile-core/features/chats/model/homeEnvironmentModel";
+import { hostedState } from "./homeEnvironmentModel.ts";
 import {
   deriveWorkspaceShellSummary,
   hostedWorkspacePhase,
   mergeWorkspaceEnvironments,
   projectWorkspaceState,
   type WorkspaceEnvironment,
-} from "./workspaceModel";
+} from "./workspaceModel.ts";
 import {
   shouldShowWorkspaceConnectionStatus,
   workspaceConnectionStatusLabel,
-} from "../features/home/workspace-connection-status";
+} from "./workspaceConnectionStatus.ts";
 
 const NODE = "env-hosted" as EnvironmentId;
 const DIRECT = "env-direct" as EnvironmentId;

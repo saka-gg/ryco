@@ -4,12 +4,8 @@ import type {
   ExecutionEnvironmentDescriptor,
   ServerConfig,
 } from "@ryco/contracts";
-import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
-import {
-  MACHINE_KIND_SYMBOL,
-  type MachineSymbol,
-  resolveMachineKind,
-} from "../nodes/machineKindModel";
+import type { InboxEnvironment } from "./inboxModel.ts";
+import { MACHINE_KIND_SYMBOL, type MachineSymbol, resolveMachineKind } from "./machineKindModel.ts";
 
 // The machine picker at the top left of a tab: which machine the list is
 // narrowed to, drawn as the machine's kind with a ring for how it is

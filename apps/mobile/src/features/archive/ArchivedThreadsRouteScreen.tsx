@@ -11,7 +11,7 @@ import { DeviceIcon } from "../../components/DeviceIcon";
 import { EmptyState } from "../../components/EmptyState";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { newCommandId } from "../../lib/ids";
-import { relativeTime } from "../../lib/time";
+import { relativeTime } from "@ryco/mobile-core/model/relativeTime";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { openThread } from "../../navigation/openThread";
 import { useInboxSource } from "../home/useInboxSource";
@@ -23,10 +23,12 @@ import {
   type ThreadSwipeAction,
 } from "../threadList/ThreadSwipeable";
 import {
+  archivedEmptyCopy,
+  archivedEnvironmentsOf,
   buildArchivedThreadSections,
-  type ArchivedEnvironment,
+  restoreArchivedRequest,
   type ArchivedThreadRow,
-} from "./archivedThreadsModel";
+} from "@ryco/mobile-core/features/chats/model/archivedThreadsModel";
 
 type ArchivedListItem =
   | {
@@ -39,12 +41,8 @@ type ArchivedListItem =
 
 /** Brings an archived thread back to the Inbox; the row animates out first. */
 export function restoreArchivedThread(row: ArchivedThreadRow): void {
-  if (!row.canRestore) return;
-  dispatchThreadListCommand(
-    row,
-    { type: "thread.unarchive", threadId: row.threadId, commandId: newCommandId() },
-    { dismiss: true, failureTitle: "Could not restore task" },
-  );
+  const request = restoreArchivedRequest(row, newCommandId);
+  if (request !== null) dispatchThreadListCommand(row, request.command, request);
 }
 
 const ROW_MENU = [
@@ -137,20 +135,7 @@ export function ArchivedThreadsRouteScreen() {
   const [environmentId, setEnvironmentId] = useState<EnvironmentId | null>(null);
   const placeholderColor = useThemeColor("--color-foreground-tertiary");
   const iconColor = useThemeColor("--color-icon-subtle");
-  const archivedEnvironments = useMemo(
-    () =>
-      environments.map((environment): ArchivedEnvironment => ({
-        environmentId: environment.environmentId,
-        label: environment.label,
-        canMutate:
-          environment.connectionState === "connected" &&
-          environment.stale !== true &&
-          environment.mutationReady === true &&
-          environment.shellCurrent === true &&
-          environment.role !== "viewer",
-      })),
-    [environments],
-  );
+  const archivedEnvironments = useMemo(() => archivedEnvironmentsOf(environments), [environments]);
   const sections = useMemo(
     () =>
       buildArchivedThreadSections({
@@ -265,15 +250,7 @@ export function ArchivedThreadsRouteScreen() {
           ListHeaderComponent={header}
           ListEmptyComponent={
             <View className="px-2 py-12">
-              <EmptyState
-                variant="plain"
-                title={filtered ? "Nothing matches" : "No archived tasks"}
-                detail={
-                  filtered
-                    ? "Change the search or show all machines."
-                    : "Tasks you archive appear here, and can be restored to the Inbox."
-                }
-              />
+              <EmptyState variant="plain" {...archivedEmptyCopy(filtered)} />
             </View>
           }
         />

@@ -6,7 +6,7 @@ import type {
 import type { EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildArchivedThreadSections, countArchivedThreads } from "./archivedThreadsModel";
+import { buildArchivedThreadSections, countArchivedThreads } from "./archivedThreadsModel.ts";
 
 const A = "node-a" as EnvironmentId;
 const B = "node-b" as EnvironmentId;

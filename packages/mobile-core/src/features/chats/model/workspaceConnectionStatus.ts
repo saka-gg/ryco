@@ -1,4 +1,4 @@
-import type { WorkspaceState } from "../../state/workspaceModel";
+import type { WorkspaceState } from "./workspaceModel.ts";
 
 export function shouldShowWorkspaceConnectionStatus(state: WorkspaceState): boolean {
   return (

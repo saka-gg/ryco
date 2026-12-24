@@ -3,7 +3,7 @@ import type { EnvironmentId, ServerConfig } from "@ryco/contracts";
 import { WS_METHODS } from "@ryco/contracts/rpc";
 import type { ServerSettingsPatch } from "@ryco/contracts/settings";
 
-import { nodeRoleAllows } from "../../connection/nodeRoleAccess";
+import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 
 type NodeAccessRow = Pick<InboxEnvironment, "role" | "mutationReady" | "connectionState">;

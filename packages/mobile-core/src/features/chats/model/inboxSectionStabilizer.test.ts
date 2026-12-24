@@ -1,20 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type {
-  InboxSection,
-  InboxThreadRow,
-} from "@ryco/mobile-core/features/chats/model/inboxModel";
-import {
-  createInboxSectionStabilizer,
-  stabilizeInboxSections,
-} from "@ryco/mobile-core/features/chats/model/inboxModel";
+import type { InboxSection, InboxThreadRow } from "./inboxModel.ts";
+import { createInboxSectionStabilizer, stabilizeInboxSections } from "./inboxModel.ts";
 import {
   inboxRowResetKey,
   buildInboxRowMenuActions,
   resolveSnoozeMenuPresets,
   snoozeMenuPresetsFromKey,
   snoozeMenuPresetsKey,
-} from "./inboxRowActions";
+} from "./inboxRowActions.ts";
 
 function row(key: string, overrides: Partial<InboxThreadRow> = {}): InboxThreadRow {
   return {

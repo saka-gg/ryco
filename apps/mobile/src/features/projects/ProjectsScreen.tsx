@@ -15,7 +15,7 @@ import {
   projectRowAccessibilityLabel,
   type ProjectListRow,
   type ProjectRowMachine,
-} from "./projectsModel";
+} from "@ryco/mobile-core/features/chats/model/projectsModel";
 
 function MachineMetadata(props: { readonly machine: ProjectRowMachine }) {
   const { machine } = props;

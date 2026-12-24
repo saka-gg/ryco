@@ -19,7 +19,7 @@ import {
   derivePhysicalProjectKey,
   deriveProjectGroupLabel,
 } from "@ryco/client-runtime/state/workspace";
-import type { NodeTrust } from "@ryco/mobile-core/features/chats/model/nodeTrustModel";
+import type { NodeTrust } from "./nodeTrustModel.ts";
 
 export interface ProjectEnvironment {
   readonly environmentId: EnvironmentId;

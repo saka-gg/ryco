@@ -1,7 +1,7 @@
 import { WS_METHODS } from "@ryco/contracts/rpc";
 import { describe, expect, it } from "vite-plus/test";
 
-import { nodeMethodBlockReason, nodeRoleAllows } from "./nodeRoleAccess";
+import { nodeMethodBlockReason, nodeRoleAllows } from "./nodeRoleAccess.ts";
 
 describe("nodeRoleAllows", () => {
   it("applies the node's own access rule to each role", () => {

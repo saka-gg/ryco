@@ -13,7 +13,7 @@ import {
 } from "@ryco/client-runtime/connection/connectFailure";
 
 import type { AppSymbolName } from "../../components/AppSymbol";
-import type { MachineTone } from "../home/machinePickerModel";
+import type { MachineTone } from "@ryco/mobile-core/features/chats/model/machinePickerModel";
 import {
   directConnectActionLabel,
   directNodeActions,

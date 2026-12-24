@@ -1,7 +1,10 @@
 import { selectArchivedThreadGroups } from "@ryco/client-runtime/state/threads/archivedThreadGroups";
 import type { Project, SidebarThreadOrStub } from "@ryco/client-runtime/state/threads";
 import { CHAT_PROJECT_LABEL } from "@ryco/client-runtime/state/composer";
-import type { EnvironmentId, ThreadId } from "@ryco/contracts";
+import type { CommandId, EnvironmentId, ThreadId } from "@ryco/contracts";
+
+import type { InboxEnvironment } from "./inboxModel.ts";
+import type { InboxRowCommand } from "./inboxRowCommand.ts";
 
 export interface ArchivedEnvironment {
   readonly environmentId: EnvironmentId;
@@ -94,4 +97,47 @@ export function countArchivedThreads(
     count += 1;
   }
   return count;
+}
+
+/** The listed machines as the archive reads them: which of them take a restore now. */
+export function archivedEnvironmentsOf(
+  environments: ReadonlyArray<InboxEnvironment>,
+): ReadonlyArray<ArchivedEnvironment> {
+  return environments.map((environment) => ({
+    environmentId: environment.environmentId,
+    label: environment.label,
+    canMutate:
+      environment.connectionState === "connected" &&
+      environment.stale !== true &&
+      environment.mutationReady === true &&
+      environment.shellCurrent === true &&
+      environment.role !== "viewer",
+  }));
+}
+
+/** Brings an archived thread back to the Inbox; null while its machine cannot take it. */
+export function restoreArchivedRequest(
+  row: ArchivedThreadRow,
+  newCommandId: () => CommandId,
+): InboxRowCommand | null {
+  if (!row.canRestore) return null;
+  return {
+    kind: "send",
+    command: { type: "thread.unarchive", threadId: row.threadId, commandId: newCommandId() },
+    dismiss: true,
+    failureTitle: "Could not restore task",
+  };
+}
+
+/** What the archive says when it lists nothing. */
+export function archivedEmptyCopy(filtered: boolean): {
+  readonly title: string;
+  readonly detail: string;
+} {
+  return filtered
+    ? { title: "Nothing matches", detail: "Change the search or show all machines." }
+    : {
+        title: "No archived tasks",
+        detail: "Tasks you archive appear here, and can be restored to the Inbox.",
+      };
 }

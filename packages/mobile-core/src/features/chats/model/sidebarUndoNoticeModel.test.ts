@@ -2,7 +2,7 @@ import { EnvironmentId, ThreadId } from "@ryco/contracts";
 import type { SidebarUndoNotice } from "@ryco/client-runtime/state/threads";
 import { describe, expect, it } from "vite-plus/test";
 
-import { presentUndoNotice, shouldDismissToast } from "./sidebarUndoNoticeModel";
+import { presentUndoNotice, shouldDismissToast } from "./sidebarUndoNoticeModel.ts";
 
 const target = { environmentId: EnvironmentId.make("node"), threadId: ThreadId.make("task") };
 

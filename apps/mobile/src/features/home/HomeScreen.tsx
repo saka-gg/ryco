@@ -21,7 +21,7 @@ import {
   useTabContentInsets,
   useTabStackHeader,
 } from "../../navigation/tabs/TabScreenChrome";
-import { resolveHomeGroupingMode } from "../../state/homeGrouping";
+import { resolveHomeGroupingMode } from "@ryco/mobile-core/features/chats/model/homeGrouping";
 import { usePreferences } from "../../state/preferencesStore";
 import { markSnoozeWokeSeen } from "../../state/snoozeWokeSeen";
 import { useThreadPins } from "../../state/threadPins";
@@ -36,11 +36,19 @@ import { buildChatsListing } from "@ryco/mobile-core/features/chats/model/inboxD
 import { CustomSnoozeSheetHost } from "../inbox/CustomSnoozeSheet";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { InboxScreen } from "../inbox/InboxScreen";
-import { countArchivedThreads } from "../archive/archivedThreadsModel";
-import { buildProjectRows, type ProjectListRow } from "../projects/projectsModel";
+import { countArchivedThreads } from "@ryco/mobile-core/features/chats/model/archivedThreadsModel";
+import {
+  buildProjectRows,
+  type ProjectListRow,
+} from "@ryco/mobile-core/features/chats/model/projectsModel";
 import { ProjectsScreen } from "../projects/ProjectsScreen";
 import type { ChatsFilter } from "@ryco/mobile-core/features/chats/model/chatsListModel";
-import { chatsHasScope, chatsListKey, createChatsState, reduceChatsState } from "./chatsState";
+import {
+  chatsHasScope,
+  chatsListKey,
+  createChatsState,
+  reduceChatsState,
+} from "@ryco/mobile-core/features/chats/model/chatsState";
 import { createHomeScrollMemory } from "./homeScrollMemory";
 import { useAutoSettleRuleHandOver } from "./useAutoSettleRuleHandOver";
 import { useInboxSource } from "./useInboxSource";

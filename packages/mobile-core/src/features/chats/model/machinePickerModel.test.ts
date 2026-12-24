@@ -10,7 +10,7 @@ import {
   relativeSeen,
   type MachinePickerFactSources,
   type MachinePickerFacts,
-} from "./machinePickerModel";
+} from "./machinePickerModel.ts";
 
 const NOW = Date.parse("2026-11-09T12:00:00Z");
 const MAC = "mac" as EnvironmentId;

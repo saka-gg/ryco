@@ -2,12 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Project, SidebarThreadSummary } from "@ryco/client-runtime/state/threads";
 
-import { buildHomeThreadGroups, resolveHomeGroupingMode } from "./homeGrouping";
-import { projectWorkspaceState } from "./workspaceModel";
+import { buildHomeThreadGroups, resolveHomeGroupingMode } from "./homeGrouping.ts";
+import { projectWorkspaceState } from "./workspaceModel.ts";
 import {
   shouldShowWorkspaceConnectionStatus,
   workspaceConnectionStatusLabel,
-} from "../features/home/workspace-connection-status";
+} from "./workspaceConnectionStatus.ts";
 
 function project(
   overrides: Partial<Project> & Pick<Project, "id" | "environmentId" | "name" | "cwd">,

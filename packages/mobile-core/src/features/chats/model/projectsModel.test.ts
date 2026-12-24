@@ -13,7 +13,7 @@ import {
   projectMachineStatusLabel,
   projectRowAccessibilityLabel,
   type ProjectEnvironment,
-} from "./projectsModel";
+} from "./projectsModel.ts";
 
 const NODE_A = "node-a" as EnvironmentId;
 const NODE_B = "node-b" as EnvironmentId;

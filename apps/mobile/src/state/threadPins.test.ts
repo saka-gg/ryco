@@ -14,10 +14,8 @@ vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn(async () => {}) }));
 
 import {
   changeThreadPin,
-  getThreadPins,
-  hydrateThreadPins,
+  deviceThreadPinStore,
   isThreadPinned,
-  resetThreadPinsForTests,
   setThreadPinned,
 } from "./threadPins";
 
@@ -29,16 +27,16 @@ async function flush() {
 
 beforeEach(() => {
   kvStore.clear();
-  resetThreadPinsForTests();
+  deviceThreadPinStore.reset();
   vi.clearAllMocks();
 });
 
 describe("device thread pins", () => {
   it("reads the saved pins and saves changes", async () => {
     kvStore.set(KEY, JSON.stringify(["env:a", "env:b"]));
-    hydrateThreadPins();
+    deviceThreadPinStore.hydrate();
     await flush();
-    expect(getThreadPins()).toEqual({ "env:a": true, "env:b": true });
+    expect(deviceThreadPinStore.read()).toEqual({ "env:a": true, "env:b": true });
     setThreadPinned("env:a", false);
     await flush();
     expect(JSON.parse(kvStore.get(KEY)!)).toEqual(["env:b"]);
@@ -49,19 +47,19 @@ describe("device thread pins", () => {
     setThreadPinned("env:a", false);
     setThreadPinned("env:c", true);
     await flush();
-    expect(getThreadPins()).toEqual({ "env:c": true });
+    expect(deviceThreadPinStore.read()).toEqual({ "env:c": true });
     expect(JSON.parse(kvStore.get(KEY)!)).toEqual(["env:c"]);
   });
 
   it("ignores a corrupt saved list", async () => {
     kvStore.set(KEY, "{not json");
-    hydrateThreadPins();
+    deviceThreadPinStore.hydrate();
     await flush();
-    expect(getThreadPins()).toEqual({});
+    expect(deviceThreadPinStore.read()).toEqual({});
   });
 
   it("pins through the Undo history and ignores no-op changes", async () => {
-    hydrateThreadPins();
+    deviceThreadPinStore.hydrate();
     await flush();
     changeThreadPin("env:thread", true);
     expect(isThreadPinned("env:thread")).toBe(true);

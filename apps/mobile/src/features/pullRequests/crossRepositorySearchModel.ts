@@ -18,7 +18,7 @@ import {
 } from "@ryco/shared/git";
 import { isChatProject } from "@ryco/shared/projectKind";
 
-import { nodeRoleAllows } from "../../connection/nodeRoleAccess";
+import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import type { InvolvedPullRequestPage } from "../../rpc/pullRequestAtoms";
 import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import type { PullRequestRepositoryProject } from "./pullRequestRepositoriesModel";

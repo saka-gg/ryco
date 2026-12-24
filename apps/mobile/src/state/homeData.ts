@@ -11,13 +11,16 @@ import {
   buildHomeThreadGroups,
   resolveHomeGroupingMode,
   type HomeThreadGroup,
-} from "./homeGrouping";
+} from "@ryco/mobile-core/features/chats/model/homeGrouping";
 import { createHomeSummaryStabilizer } from "@ryco/mobile-core/features/chats/model/homeDataModel";
 import { usePreferences } from "./preferencesStore";
 import { useThreadsVisibleWhileSharing } from "./sharingMode";
 
-export { buildHomeThreadGroups, resolveHomeGroupingMode } from "./homeGrouping";
-export type { HomeThreadGroup } from "./homeGrouping";
+export {
+  buildHomeThreadGroups,
+  resolveHomeGroupingMode,
+} from "@ryco/mobile-core/features/chats/model/homeGrouping";
+export type { HomeThreadGroup } from "@ryco/mobile-core/features/chats/model/homeGrouping";
 
 function filterEligible<T extends { readonly environmentId: string }>(
   values: ReadonlyArray<T>,

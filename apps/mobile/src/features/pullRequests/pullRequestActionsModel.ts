@@ -29,7 +29,7 @@ import {
 import { WS_METHODS } from "@ryco/contracts/rpc";
 import { reviewTransferTarget } from "@ryco/shared/reviewDraftTransfer";
 
-import { nodeRoleAllows, type NodeSessionRole } from "../../connection/nodeRoleAccess";
+import { nodeRoleAllows, type NodeSessionRole } from "@ryco/mobile-core/connection/nodeRoleAccess";
 
 /** Local drafts use the same verified viewer and repository even on nodes without transfer. */
 export function currentReviewDraftTarget(input: {

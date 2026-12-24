@@ -1,6 +1,6 @@
 import { resolveSnoozePresets } from "@ryco/shared/threadSnooze";
 
-import type { InboxThreadRow } from "@ryco/mobile-core/features/chats/model/inboxModel";
+import type { InboxThreadRow } from "./inboxModel.ts";
 
 /** What a row menu lists for snoozing; the instant itself is resolved at press time. */
 export interface InboxSnoozeMenuPreset {
@@ -63,6 +63,18 @@ export function buildInboxSnoozeMenuActions(
     })),
     { id: CUSTOM_SNOOZE_ACTION_ID, title: "Custom…", attributes: { disabled: !row.canSnooze } },
   ];
+}
+
+/** Which swipes a row offers. Pinning is always there: pins live on this device. */
+export function inboxRowSwipes(row: InboxThreadRow): {
+  readonly archive: boolean;
+  readonly snooze: boolean;
+} {
+  return {
+    archive: row.canArchive,
+    // A snoozed row wakes from its long-press menu; the swipe only snoozes.
+    snooze: row.canSnooze === true && !row.snoozedUntil,
+  };
 }
 
 /**
