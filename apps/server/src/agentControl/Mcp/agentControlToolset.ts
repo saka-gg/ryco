@@ -193,6 +193,24 @@ export const makeAgentControlToolset = Effect.gen(function* () {
     ...(Option.isSome(diffs) ? { diffs: diffs.value } : {}),
     ...(Option.isSome(terminals) ? { terminals: terminals.value } : {}),
   });
+  const loadLinked: (() => Promise<LinkedNodeToolCall>) | null = Option.isNone(nodeLinks)
+    ? null
+    : () =>
+        import("../Mcp/linkedNodeTools.ts").then((module) =>
+          module.makeLinkedNodeToolCall({
+            policy,
+            registry,
+            nodeLinks: nodeLinks.value,
+            submit: (input) =>
+              submitAgentControlMutation(
+                {
+                  proposals,
+                  ...(Option.isSome(validator) ? { validator: validator.value } : {}),
+                },
+                input,
+              ),
+          }),
+        );
   const artifactTools = withArtifactTools(inspectionTools, { policy, projections });
   // Stateless ledger reads and CAS writes: no second delivery worker is forked here.
   const baseTools =
@@ -200,7 +218,9 @@ export const makeAgentControlToolset = Effect.gen(function* () {
       ? withDelegationTools(artifactTools, {
           policy,
           registry,
+          loadLinked,
           control: makeDelegatedTaskControl({
+            ...(Option.isSome(nodeLinks) ? { nodeLinks: nodeLinks.value } : {}),
             repository: completionReturns.value,
             proposals: proposalRepository.value,
             events: proposalEvents,
@@ -546,24 +566,7 @@ export const makeAgentControlToolset = Effect.gen(function* () {
     mayActOnNodes: (session) =>
       Option.isSome(nodeLinks) &&
       session.grantedCapabilities.includes(AGENT_CONTROL_CAPABILITIES.readNodes),
-    load: Option.isNone(nodeLinks)
-      ? null
-      : () =>
-          import("../Mcp/linkedNodeTools.ts").then((module) =>
-            module.makeLinkedNodeToolCall({
-              policy,
-              registry,
-              nodeLinks: nodeLinks.value,
-              submit: (input) =>
-                submitAgentControlMutation(
-                  {
-                    proposals,
-                    ...(Option.isSome(validator) ? { validator: validator.value } : {}),
-                  },
-                  input,
-                ),
-            }),
-          ),
+    load: loadLinked,
   });
   const tools = withCompleteAgentControlCatalog(linkedNodeTools);
   return tools;

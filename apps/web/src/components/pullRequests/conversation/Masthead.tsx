@@ -1,4 +1,7 @@
 import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
+import { taskLinkFromSource } from "@ryco/client-runtime/state/tasks";
+import { issueTaskTitle } from "@ryco/client-runtime/state/issues";
+import { KanbanLinks } from "../../tasks/KanbanLinks";
 import { ArrowRightIcon, PencilIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
@@ -234,6 +237,7 @@ function TitleEditor(props: {
 }
 
 function MetaLine() {
+  const { repository } = usePullRequestsPage();
   const t = useTranslation(pullRequestsReviewMessages);
   const formatters = useLocaleFormatters();
   const selection = usePullRequestSelection();
@@ -310,6 +314,14 @@ function MetaLine() {
           {source.baseRefName}
         </button>
       </span>
+      {repository ? (
+        <KanbanLinks
+          environmentId={repository.environmentId}
+          projectId={repository.projectId}
+          link={taskLinkFromSource({ kind: "pr", changeRequest: source })}
+          title={issueTaskTitle({ displayKey: `#${selection.number}`, title: source.title })}
+        />
+      ) : null}
       {additions !== undefined || deletions !== undefined ? (
         <span className="inline-flex">
           <DiffStat additions={additions} deletions={deletions} />

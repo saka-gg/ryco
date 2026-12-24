@@ -8,6 +8,7 @@ import {
 import {
   getHostedEnvironmentSessions,
   hostedEnvironmentResumeReadiness,
+  hostedShellLifecycle,
   hostedHubController,
   hostedHubStore,
   markHostedSessionReady,
@@ -197,7 +198,10 @@ export function createHostedEnvironmentConnection(
     environmentId,
   };
 
+  // Either ownership boundary can end first: explicit disposal or a new session generation.
+  let stopRouteUpgrades: (() => void) | undefined;
   const connection = createEnvironmentConnection({
+    onDispose: () => stopRouteUpgrades?.(),
     // The supervisor keeps hosted node connections as "primary" ones.
     kind: "primary",
     knownEnvironment,
@@ -205,10 +209,7 @@ export function createHostedEnvironmentConnection(
     // The environment's session record owns the generation: once it is
     // replaced or released, this connection's config is neither published nor
     // read.
-    lifecycleGeneration: {
-      generation,
-      readCurrent: () => sessions.read(environmentId)?.generation ?? null,
-    },
+    lifecycleGeneration: hostedShellLifecycle(sessions, environmentId, generation),
     // A dropped Git action is followed again only once this generation's session is adoptable.
     resumeReadiness: hostedEnvironmentResumeReadiness(sessions, environmentId, generation),
     gitActionDelivery,
@@ -264,6 +265,7 @@ export function createHostedEnvironmentConnection(
     const current = sessions.read(environmentId);
     if (current === undefined) setMobileDirectRoute(environmentId, null);
     if (current?.generation !== generation) {
+      stopRouteUpgrades?.();
       stopRouteLabel?.();
       stopRouteLabel = null;
       return;
@@ -277,7 +279,7 @@ export function createHostedEnvironmentConnection(
   stopRouteLabel = sessions.subscribe(publishRouteLabel);
   // While on the relay: better routes are checked, and the link renewed when due.
   // It stops once this generation is replaced or released.
-  linked.keepUpgraded({
+  stopRouteUpgrades = linked.keepUpgraded({
     machine,
     readActiveRouteKey: () => attemptFactory.activeRouteKey(),
     mayUpgrade: () =>

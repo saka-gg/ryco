@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { fakeSocketPlatform, type FakeWebSocket } from "../../test/fakeWebSocket.ts";
 import { WsAgentControlRpcGroup } from "@ryco/contracts/agent-control-rpc";
 import * as RpcClient from "effect/rpc/RpcClient";
+import * as Stream from "effect/Stream";
 import { makeProjectCopyRpcProtocolClient } from "./projectCopyRpcClient.ts";
 import { type RpcRequestAdmission, type WsProtocolLifecycleHandlers } from "./protocol.ts";
 import { resetRequestLatencyStateForTests } from "./requestLatencyState.ts";
@@ -338,6 +339,26 @@ describe("WsTransport clean stream ends", () => {
 
   afterEach(() => {
     setRetryJitterForTests(null);
+  });
+
+  it("reopens a subscription after a Done cause encoded as a schema error", async () => {
+    const transport = connect(() => "allowed");
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]!.open();
+    const onError = vi.fn();
+    const listener = vi.fn();
+    let attempts = 0;
+    const stop = transport.subscribe(
+      () =>
+        ++attempts === 1
+          ? Stream.fail(new Error('SchemaError(Expected array {"_tag":"Done"} ~effect/Cause/Done'))
+          : Stream.make("recovered"),
+      listener,
+      { onError, retryDelay: 25 },
+    );
+    await vi.waitFor(() => expect(listener).toHaveBeenCalledWith("recovered"));
+    expect(onError).not.toHaveBeenCalled();
+    stop();
   });
 
   it("backs off resubscribing a stream the server keeps ending", async () => {

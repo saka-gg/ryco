@@ -4,18 +4,17 @@ import { isElectron } from "./env";
  * Left inset for whichever bar owns the workspace's top-left corner while the
  * app sidebar is collapsed.
  *
- * A collapsed sidebar leaves no chrome at that corner, so the shell floats the
- * brand mark, statistics, settings, and the show-sidebar control there (see
- * `CollapsedAppSidebarChrome`) — roughly 120px of controls, starting at the x
- * the mark occupies in the expanded header. In the desktop shell the same
+ * In chat the shell floats the mark, history, statistics, settings and pin
+ * controls. Page rails carry the mark and utilities so the header needs
+ * only the history and pin controls. In the desktop shell the same
  * corner also carries the native window controls: macOS traffic lights, or the
  * Window Controls Overlay geometry. The inset has to clear both. Which bar
  * owns the corner depends on the layout: normally the chat header, or the
  * workspace panel tab bar while that panel is maximized.
  */
 export const COLLAPSED_APP_SIDEBAR_CHROME_INSET_CLASS = isElectron
-  ? "pl-[232px] wco:pl-[calc(env(titlebar-area-x)+10rem)]"
-  : "pl-[calc(env(safe-area-inset-left)+10rem)]";
+  ? "pl-[var(--chrome-inset,288px)] wco:pl-[calc(env(titlebar-area-x)+var(--chrome-wco-inset,14rem))]"
+  : "pl-[calc(env(safe-area-inset-left)+var(--chrome-web-inset,14rem))]";
 
 /**
  * Pairs with the inset above on the same element.

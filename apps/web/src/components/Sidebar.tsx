@@ -1564,75 +1564,77 @@ export default function Sidebar() {
         searchShortcutLabel={commandPaletteShortcutLabel}
       />
 
-      <SidebarProjectTreeCacheContext.Provider value={projectTreeCache}>
-        <SidebarProjectDialogProvider
-          projectGroupingSettings={projectGroupingSettings}
-          updateSettings={updateSettings}
-        >
-          {mountedSidebarModes.has("projects") ? (
-            <Activity mode={projectsPaneVisible ? "visible" : "hidden"} name="sidebar-projects">
-              <FrozenWhileHidden visible={projectsPaneVisible}>
-                <SidebarProjectsContent
-                  projectSortOrder={sidebarProjectSortOrder}
-                  threadSortOrder={sidebarThreadSortOrder}
-                  projectGroupingMode={projectGroupingSettings.sidebarProjectGroupingMode}
-                  updateSettings={updateSettings}
-                  openAddProject={openAddProjectCommandPalette}
-                  isManualProjectSorting={isManualProjectSorting}
-                  projectDnDSensors={projectDnDSensors}
-                  projectCollisionDetection={projectCollisionDetection}
-                  handleProjectDragStart={handleProjectDragStart}
-                  handleProjectDragEnd={handleProjectDragEnd}
-                  handleProjectDragCancel={handleProjectDragCancel}
-                  projectTreeRows={projectTreeRows}
-                  attachProjectListAutoAnimateRef={attachProjectListAutoAnimateRef}
-                  projectsLength={orderedProjects.length}
-                  chatsSection={
-                    <SidebarChatList
-                      chats={sidebarChatRows}
-                      activeRouteThreadKey={activeRouteThreadKey}
-                      handleNewThread={handleNewThread}
-                      archiveThread={archiveThread}
-                      deleteThread={deleteThread}
-                      stopThreadSession={stopThreadSession}
-                      interruptThreadTurn={interruptThreadTurn}
-                      attachThreadListAutoAnimateRef={attachThreadListAutoAnimateRef}
-                      onNewChat={startNewChatFromSidebar}
-                    />
-                  }
-                  renderProjectRow={renderProjectRow}
-                />
-              </FrozenWhileHidden>
-            </Activity>
-          ) : null}
-          {mountedSidebarModes.has("inbox") ? (
-            <Activity mode={inboxPaneVisible ? "visible" : "hidden"} name="sidebar-inbox">
-              <FrozenWhileHidden visible={inboxPaneVisible}>
-                <ConnectedInboxSidebar
-                  archiveThread={archiveThread}
-                  deleteThread={deleteThread}
-                  stopThreadSession={stopThreadSession}
-                  interruptThreadTurn={interruptThreadTurn}
-                  activeThreadKey={activeRouteThreadKey}
-                  autoSettleAfterDays={sidebarAutoSettleAfterDays}
-                  deliveryUnknownThreadKeys={deliveryUnknownThreadKeys}
-                  environments={inboxEnvironments}
-                  localQueuedThreadKeys={localQueuedThreadKeys}
-                  motionReady={listMotionReady}
-                  pinnedThreadKeys={pinnedThreadKeys}
-                  primaryEnvironmentId={primaryEnvironmentId}
-                  onOpenThread={navigateToThread}
-                  onOpenDraft={navigateToDraft}
-                  onDeleteThreads={confirmAndDeleteThreads}
-                  projects={projects}
-                  threads={sidebarThreads}
-                  worktrees={sidebarWorktrees}
-                />
-              </FrozenWhileHidden>
-            </Activity>
-          ) : null}
-        </SidebarProjectDialogProvider>
-      </SidebarProjectTreeCacheContext.Provider>
+      <div className="sidebar-thread-panes contents">
+        <SidebarProjectTreeCacheContext.Provider value={projectTreeCache}>
+          <SidebarProjectDialogProvider
+            projectGroupingSettings={projectGroupingSettings}
+            updateSettings={updateSettings}
+          >
+            {mountedSidebarModes.has("projects") ? (
+              <Activity mode={projectsPaneVisible ? "visible" : "hidden"} name="sidebar-projects">
+                <FrozenWhileHidden visible={projectsPaneVisible}>
+                  <SidebarProjectsContent
+                    projectSortOrder={sidebarProjectSortOrder}
+                    threadSortOrder={sidebarThreadSortOrder}
+                    projectGroupingMode={projectGroupingSettings.sidebarProjectGroupingMode}
+                    updateSettings={updateSettings}
+                    openAddProject={openAddProjectCommandPalette}
+                    isManualProjectSorting={isManualProjectSorting}
+                    projectDnDSensors={projectDnDSensors}
+                    projectCollisionDetection={projectCollisionDetection}
+                    handleProjectDragStart={handleProjectDragStart}
+                    handleProjectDragEnd={handleProjectDragEnd}
+                    handleProjectDragCancel={handleProjectDragCancel}
+                    projectTreeRows={projectTreeRows}
+                    attachProjectListAutoAnimateRef={attachProjectListAutoAnimateRef}
+                    projectsLength={orderedProjects.length}
+                    chatsSection={
+                      <SidebarChatList
+                        chats={sidebarChatRows}
+                        activeRouteThreadKey={activeRouteThreadKey}
+                        handleNewThread={handleNewThread}
+                        archiveThread={archiveThread}
+                        deleteThread={deleteThread}
+                        stopThreadSession={stopThreadSession}
+                        interruptThreadTurn={interruptThreadTurn}
+                        attachThreadListAutoAnimateRef={attachThreadListAutoAnimateRef}
+                        onNewChat={startNewChatFromSidebar}
+                      />
+                    }
+                    renderProjectRow={renderProjectRow}
+                  />
+                </FrozenWhileHidden>
+              </Activity>
+            ) : null}
+            {mountedSidebarModes.has("inbox") ? (
+              <Activity mode={inboxPaneVisible ? "visible" : "hidden"} name="sidebar-inbox">
+                <FrozenWhileHidden visible={inboxPaneVisible}>
+                  <ConnectedInboxSidebar
+                    archiveThread={archiveThread}
+                    deleteThread={deleteThread}
+                    stopThreadSession={stopThreadSession}
+                    interruptThreadTurn={interruptThreadTurn}
+                    activeThreadKey={activeRouteThreadKey}
+                    autoSettleAfterDays={sidebarAutoSettleAfterDays}
+                    deliveryUnknownThreadKeys={deliveryUnknownThreadKeys}
+                    environments={inboxEnvironments}
+                    localQueuedThreadKeys={localQueuedThreadKeys}
+                    motionReady={listMotionReady}
+                    pinnedThreadKeys={pinnedThreadKeys}
+                    primaryEnvironmentId={primaryEnvironmentId}
+                    onOpenThread={navigateToThread}
+                    onOpenDraft={navigateToDraft}
+                    onDeleteThreads={confirmAndDeleteThreads}
+                    projects={projects}
+                    threads={sidebarThreads}
+                    worktrees={sidebarWorktrees}
+                  />
+                </FrozenWhileHidden>
+              </Activity>
+            ) : null}
+          </SidebarProjectDialogProvider>
+        </SidebarProjectTreeCacheContext.Provider>
+      </div>
       {/* Jump hint labels render only in the project tree. */}
       {projectsPaneVisible ? (
         <SidebarThreadJumpHintController

@@ -27,8 +27,6 @@ import {
 } from "@ryco/contracts";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { readStartedOverLink } from "../../persistence/threadLinkOriginQueries.ts";
-
 /**
  * Internal provider-session bearer format: a recognizable prefix plus 32
  * random bytes, base64url. The prefix lets the authenticator reject
@@ -163,41 +161,11 @@ const makeAgentControlSessionRegistry = Effect.gen(function* () {
           );
     });
 
-  /**
-   * A thread that received work over a node link (a turn started or steered from a linked node,
-   * queued messages included, or descending from such a thread) may read linked nodes but never
-   * change threads there (`LINKED_ORIGIN_WRITE_REFUSAL`), so it is not granted `nodes.control`.
-   * A turn start is in the event log before the provider session it starts, so that lease sees
-   * it; work that reaches a session already running (a steer, a later turn) comes after its
-   * lease, and the validator, which refuses such writes again on every request, catches it.
-   * Fails closed: an unreadable origin withholds it too.
-   */
-  const withoutNodeControlOverLink = (
-    threadId: ThreadId,
-    capabilities: ReadonlyArray<AgentControlCapability>,
-  ) =>
-    Effect.gen(function* () {
-      if (!capabilities.includes(AGENT_CONTROL_CAPABILITIES.controlNodes) || Option.isNone(sql))
-        return capabilities;
-      const startedOverLink = yield* readStartedOverLink(sql.value, threadId).pipe(
-        Effect.catch(() => Effect.succeed(true)),
-      );
-      return startedOverLink
-        ? capabilities.filter(
-            (capability) => capability !== AGENT_CONTROL_CAPABILITIES.controlNodes,
-          )
-        : capabilities;
-    });
-
-  const leaseCapabilities = (
-    input: Parameters<AgentControlSessionRegistryShape["issueLease"]>[0],
-  ) =>
-    withoutDelegationPastLimit(input.threadId, input.capabilities).pipe(
-      Effect.flatMap((capabilities) => withoutNodeControlOverLink(input.threadId, capabilities)),
-    );
-
   const issueLease: AgentControlSessionRegistryShape["issueLease"] = (input) =>
-    Effect.all([policy.isEnabled, leaseCapabilities(input)]).pipe(
+    Effect.all([
+      policy.isEnabled,
+      withoutDelegationPastLimit(input.threadId, input.capabilities),
+    ]).pipe(
       Effect.map(([enabled, capabilities]) => {
         if (!enabled || endpoint === null) {
           markMissed(input.threadId, input.runtimeSessionId);

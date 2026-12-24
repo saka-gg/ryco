@@ -79,6 +79,11 @@ describe("tasksLinkingIssue", () => {
     { id: "b", projectId: otherProjectId, links: links(issueTaskLink(issue({}))) },
     { id: "c", projectId: null, links: links(issueTaskLink(linear)) },
     { id: "d", projectId, links: [] },
+    {
+      id: "external",
+      projectId,
+      links: links(issueTaskLink(issue({ url: "https://github.com/acme/other/issues/12" }))),
+    },
   ];
 
   it("matches a repository issue only within its project", () => {

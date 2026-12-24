@@ -1744,6 +1744,16 @@ describe("recovery scheduling regressions", () => {
   });
 });
 
+function startDesktopTransport(factory: DesktopWorkspaceIpcSocketFactory) {
+  createTransport(() => factory.nextUrl(), {
+    ...factory.lifecycleHandlers,
+    preserveSocketPath: true,
+    retryTransientErrors: false,
+    getEnvironmentId: () => EnvironmentId.make("desktop-remote"),
+    webSocketConstructor: (url) => factory.createSocket(url) as unknown as WebSocket,
+  });
+}
+
 it("recovers desktop IPC with bounded retries and stops a terminal relay refusal without disturbing local status", async () => {
   vi.useFakeTimers();
   vi.spyOn(Math, "random").mockReturnValue(0.5);
@@ -1774,13 +1784,7 @@ it("recovers desktop IPC with bounded retries and stops a terminal relay refusal
       };
     },
   });
-  createTransport(() => factory.nextUrl(), {
-    ...factory.lifecycleHandlers,
-    preserveSocketPath: true,
-    retryTransientErrors: false,
-    getEnvironmentId: () => EnvironmentId.make("desktop-remote"),
-    webSocketConstructor: (url) => factory.createSocket(url) as unknown as WebSocket,
-  });
+  startDesktopTransport(factory);
   await vi.advanceTimersByTimeAsync(300_000);
   expect(prepare.mock.calls.length).toBeGreaterThan(7);
   expect(prepare.mock.calls.length).toBeLessThan(15);
@@ -1793,3 +1797,64 @@ it("recovers desktop IPC with bounded retries and stops a terminal relay refusal
   expect(factory.lifecycleHandlers.shouldReconnect!()).toBe(false);
   expect(listeners.size).toBe(0);
 });
+
+it.each(["upgrade", "heartbeat"])(
+  "falls back to IPC after a linked direct WebSocket %s failure despite successful HTTP checks",
+  async (failure) => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const environmentId = EnvironmentId.make("desktop-remote");
+    let listener: ((event: DesktopWorkspaceTransportEvent) => void) | undefined;
+    const direct = vi.fn(async () => ({
+      routeKey: "https://studio.example.com",
+      url: "wss://studio.example.com/ws?wsToken=temporary",
+    }));
+    const prepare = vi.fn(async () => ({ transportId: "relay" }));
+    const factory = new DesktopWorkspaceIpcSocketFactory(
+      environmentId,
+      {
+        prepareDesktopWorkspaceTransport: prepare,
+        activateDesktopWorkspaceTransport: async (transportId) => {
+          listener?.({ transportId, type: "open" });
+          return { ok: true } as const;
+        },
+        closeDesktopWorkspaceTransport: () => undefined,
+        onDesktopWorkspaceTransportEvent: (next) => {
+          listener = next;
+          return () => {
+            listener = undefined;
+          };
+        },
+      },
+      { resolve: direct },
+    );
+    startDesktopTransport(factory);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sockets).toHaveLength(1);
+    if (failure === "upgrade") getSocket().error();
+    else {
+      getSocket().open();
+      // No pong. The protocol declares the open peer silent on the tick past 16 s.
+      await vi.advanceTimersByTimeAsync(24_000);
+    }
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(direct).toHaveBeenCalledOnce();
+    expect(factory.activeRoute).toBe("relay");
+    expect(factory.mayUpgrade).toBe(false);
+    // A much later upgrade can check the route again.
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    expect(factory.mayUpgrade).toBe(true);
+    // If the relay itself drops, the retry can still use a direct address.
+    listener?.({
+      type: "close",
+      transportId: "relay",
+      code: 1006,
+      reason: "interrupted",
+      retryable: true,
+    });
+    await vi.advanceTimersByTimeAsync(2_100);
+    expect(direct).toHaveBeenCalledTimes(2);
+    expect(sockets).toHaveLength(2);
+  },
+);

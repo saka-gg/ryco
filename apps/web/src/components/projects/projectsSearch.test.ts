@@ -63,13 +63,14 @@ describe("parseProjectsSearch", () => {
     expect(parseProjectsSearch({ workspace: "wt-1", review: "delete-workspace" })).toEqual({});
   });
 
-  it("keeps a known view and opens on the map unless a section names settings", () => {
+  it("opens settings by default and honors explicit workspace links", () => {
     expect(parseProjectsSearch({ project: "p", view: "settings" })).toEqual({
       project: "p",
       view: "settings",
     });
+    expect(resolveProjectsView(parseProjectsSearch({ project: "p", view: "board" }))).toBe("board");
     expect(parseProjectsSearch({ project: "p", view: "graph" })).toEqual({ project: "p" });
-    expect(resolveProjectsView({})).toBe("map");
+    expect(resolveProjectsView({})).toBe("settings");
     expect(resolveProjectsView({ section: "actions" })).toBe("settings");
     expect(resolveProjectsView({ section: "actions", view: "map" })).toBe("map");
   });

@@ -148,6 +148,35 @@ function makeContext(
   };
 }
 
+describe("GitHub project board admission", () => {
+  it.effect("rejects a viewer before running the node's GitHub CLI", () =>
+    Effect.gen(function* () {
+      const { ctx } = makeContext({});
+      let processCalls = 0;
+      const handlers = makeSourceControlHandlers({
+        ...ctx,
+        ownerEffect: (method, effect) =>
+          authorizeWsRpc({ ...ownerSession, role: "client" }, rpcAccessFor(method), method).pipe(
+            Effect.andThen(effect),
+          ),
+        boardProcess: {
+          withProcess: () => Effect.die("unexpected"),
+          run: () =>
+            Effect.sync(() => {
+              processCalls++;
+              throw new Error("not admitted");
+            }),
+        },
+      });
+      const error = yield* handlers[WS_METHODS.sourceControlGetGitHubProjectBoard]({
+        viewUrl: "https://github.com/orgs/example/projects/1/views/2",
+      }).pipe(Effect.flip);
+      expect(error).toMatchObject({ _tag: "AuthRpcError", status: 403 });
+      expect(processCalls).toBe(0);
+    }),
+  );
+});
+
 describe("selectCreatedChangeRequest", () => {
   it("prefers the matching head and base, honoring owner:branch selectors", () => {
     const candidates = [

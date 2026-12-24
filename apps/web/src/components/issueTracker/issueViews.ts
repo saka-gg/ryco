@@ -29,14 +29,18 @@ export const IssueViews = Schema.Array(IssueView);
 
 /** The filter fields of `search`, without empty ones. */
 export function issueViewFilters(search: IssuesSearch): IssuesFilterSearch {
-  const { project: _project, issue: _issue, ...filters } = compactIssuesSearch(search);
+  const { env: _env, project: _project, issue: _issue, ...filters } = compactIssuesSearch(search);
   return filters;
 }
 
 /** `search` with `view`'s filters in place of its own, on the same project and issue. */
 export function applyIssueView(search: IssuesSearch, view: IssueView): IssuesSearch {
-  const { project: _project, issue: _issue, ...filters } = parseIssuesSearch(view.search);
-  return compactIssuesSearch({ project: search.project, issue: search.issue, ...filters });
+  return compactIssuesSearch({
+    env: search.env,
+    project: search.project,
+    issue: search.issue,
+    ...issueViewFilters(parseIssuesSearch(view.search)),
+  });
 }
 
 /** Whether `search` shows exactly `view`'s filters. */

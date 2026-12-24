@@ -102,8 +102,10 @@ describe("ModelManifest", () => {
     assert.deepEqual(BUNDLED_MODEL_MANIFEST.currentModels["claudeAgent"], [
       "claude-fable-5-2",
       "claude-fable-5-1",
+      "claude-opus-5-6",
       "claude-opus-5-5",
       "claude-opus-5",
+      "claude-sonnet-5-6",
       "claude-sonnet-5-5",
       "claude-sonnet-5",
       "claude-haiku-5-5",
@@ -137,6 +139,12 @@ describe("ModelManifest", () => {
     const opus55 = catalog.models.find((entry) => entry.model.slug === "claude-opus-5-5");
     assert.equal(opus55?.model.name, "Claude Opus 5.5");
     assert.equal(opus55?.model.isLegacy, undefined);
+
+    const opus56 = catalog.models.find((entry) => entry.model.slug === "claude-opus-5-6");
+    assert.deepEqual(
+      opus56?.model.capabilities?.optionDescriptors?.map((descriptor) => descriptor.id),
+      ["effort", "contextWindow"],
+    );
 
     const opus48 = catalog.models.find((entry) => entry.model.slug === "claude-opus-4-8");
     assert.equal(opus48?.model.isLegacy, true);

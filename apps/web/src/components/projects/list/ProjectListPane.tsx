@@ -10,6 +10,7 @@ import {
 
 import { PAGE_BAR_CLASS, PAGE_DRAWER_LEADING_INSET_CLASS } from "../../../appChrome";
 import { useCommandPaletteStore } from "../../../commandPaletteStore";
+import { useAppSidebarCollapsed } from "../../../hooks/useAppSidebarCollapsed";
 import { usePageLeadingInsetClass } from "../../../hooks/usePageLeadingInsetClass";
 import { useHostedRpcCapability } from "../../../hostedHub/capabilities";
 import { useHostedHubStore } from "../../../hostedHub/state";
@@ -54,6 +55,8 @@ export function ProjectListPane(props: { readonly variant: ProjectListVariant })
   // hosted-capability: routed node
   const addProjectCapability = useHostedRpcCapability(WS_METHODS.projectsAdd, null);
   const routedNodeLabel = useHostedHubStore((state) => hostedSwitchTargetLabel(state));
+  const collapsed = useAppSidebarCollapsed();
+  const separateControls = collapsed && props.variant === "docked";
   const leadingInset = usePageLeadingInsetClass(
     props.variant !== "drawer" && layout.leadingRegion === "list",
     "pl-2.5",
@@ -181,11 +184,14 @@ export function ProjectListPane(props: { readonly variant: ProjectListVariant })
       data-projects-list-pane={props.variant}
       className="flex min-h-0 flex-1 flex-col bg-background"
     >
+      {separateControls ? <div aria-hidden className={PAGE_BAR_CLASS} /> : null}
       <header
         className={cn(
-          PAGE_BAR_CLASS,
+          separateControls ? "flex shrink-0 items-center pt-3 pl-2.5" : PAGE_BAR_CLASS,
           "gap-1 pr-2",
-          props.variant === "drawer" ? PAGE_DRAWER_LEADING_INSET_CLASS : leadingInset,
+          props.variant === "drawer"
+            ? PAGE_DRAWER_LEADING_INSET_CLASS
+            : !separateControls && leadingInset,
         )}
       >
         <div

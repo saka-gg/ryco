@@ -48,6 +48,7 @@ import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { useStore } from "../../store";
 import { SidebarProvider } from "../ui/sidebar";
 import { TasksPage } from "./TasksPage";
+import { ProjectTasks } from "../projects/board/ProjectTasks";
 import { taskDraftSend } from "./taskDraft";
 import { useTaskFileUploadsStore } from "./taskFiles";
 
@@ -343,6 +344,37 @@ afterEach(async () => {
 });
 
 describe("TasksPage", () => {
+  it("shows only the Kanban checkout's tasks and assigns new work to that project", async () => {
+    const node = fakeNode([
+      task({ taskId: "unassigned", title: "Unassigned", projectId: null }),
+      task({ taskId: "another", title: "Other checkout", projectId: ProjectId.make("other") }),
+      task({ taskId: "project", title: "Project release" }),
+    ]);
+    seedNode(true);
+    __setEnvironmentApiOverrideForTests(ENV, node.api);
+    mounted = await render(
+      <AppAtomRegistryProvider>
+        <SidebarProvider>
+          <ProjectTasks environmentId={ENV} projectId={PROJECT} />
+        </SidebarProvider>
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(page.getByText("1 open")).toBeVisible();
+    expect(rowElement("project")).not.toBeNull();
+    expect(rowElement("unassigned")).toBeNull();
+    expect(rowElement("another")).toBeNull();
+    await page.getByRole("textbox", { name: "Add a task" }).fill("Ship it");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(node.server.createLocalTask).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: PROJECT, title: "Ship it" }),
+      ),
+    );
+    await expect.element(page.getByText("2 open")).toBeVisible();
+    await page.getByRole("button", { name: "All tasks" }).click();
+    expect(navigate).toHaveBeenCalledWith({ to: "/tasks", search: {} });
+  });
+
   it("lists the node's tasks, open ones counted and completed ones grouped", async () => {
     const node = fakeNode([
       task({ taskId: "t-open", title: "Fix login redirect loop" }),

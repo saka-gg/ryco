@@ -1,5 +1,7 @@
-import { WS_METHODS, type MessageId } from "@ryco/contracts";
-import { page } from "vite-plus/test/browser";
+import { task } from "./tasks/taskBoard.testUtils";
+import * as Schema from "effect/Schema";
+import { KanbanSaveInput, WS_METHODS, type MessageId } from "@ryco/contracts";
+import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { useCommandPaletteStore } from "../commandPaletteStore";
@@ -122,7 +124,168 @@ describe("ChatView command palette lifecycle actions (full app)", () => {
     }
   });
 
-  it("opens the Tasks page when the sidebar offers it", async () => {
+  async function mountKanbanWorkspace() {
+    const snapshot = createSnapshotForTargetUser({
+      targetMessageId: "msg-user-kanban" as MessageId,
+      targetText: "kanban navigation",
+    });
+    const projectId = snapshot.projects[0]!.id;
+    const tasks = [task("existing-task", { projectId, title: "Existing task" })];
+    const mounted = await mountChatView({
+      viewport: DEFAULT_VIEWPORT,
+      snapshot,
+      configureFixture: (fixture) => {
+        const environment = {
+          ...fixture.serverConfig.environment,
+          capabilities: {
+            ...fixture.serverConfig.environment.capabilities,
+            localTasks: true,
+            kanban: true,
+          },
+        };
+        fixture.serverConfig = { ...fixture.serverConfig, environment };
+        fixture.welcome = { ...fixture.welcome, environment };
+      },
+      resolveRpc: (body) => {
+        if (body._tag === WS_METHODS.serverListLocalTasks) return { tasks, nextCursor: null };
+        if (body._tag === WS_METHODS.serverSaveKanban) {
+          const input = Schema.decodeUnknownSync(KanbanSaveInput)(body);
+          const changedTasks = input.create?.map((row) => task(row.taskId, row)) ?? [];
+          tasks.push(...changedTasks);
+          return { revision: 1, boards: input.boards, changedTasks };
+        }
+        if (body._tag === WS_METHODS.serverGetKanban) return { boards: [], revision: 0 };
+        return undefined;
+      },
+    });
+    return { mounted, tasks, projectId };
+  }
+
+  it("activates each compact sidebar destination and returns to a full sidebar for drafts", async () => {
+    const { mounted } = await mountKanbanWorkspace();
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const route = async (target: string) => {
+      await waitForURL(mounted.router, (p) => p === target, "Open " + target);
+      await expect.element(button("Show sidebar")).toBeVisible();
+    };
+    try {
+      await page.getByTestId("sidebar-kanban-link").click();
+      await route("/kanban");
+      await button("Search everywhere").click();
+      await expect.element(page.getByTestId("command-palette")).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByTestId("command-palette")).not.toBeInTheDocument();
+      await page.getByTestId("sidebar-automations-button").click();
+      await expect.element(page.getByRole("dialog")).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      for (const dest of ["issues", "pull-requests", "projects"]) {
+        await page.getByTestId("sidebar-" + dest + "-link").click();
+        await route("/" + dest);
+      }
+      await page.getByRole("link", { name: "Open statistics" }).click();
+      await route("/statistics");
+      await button("Show sidebar").click();
+      await expect.element(button("Hide sidebar")).toBeVisible();
+      // Expansion belongs only to the current page.
+      await button("Settings").click();
+      await route("/settings");
+      await page.getByRole("link", { name: "Go to threads" }).click();
+      await expect.element(button("Hide sidebar")).toBeVisible();
+      await page.getByTestId("sidebar-kanban-link").click();
+      await route("/kanban");
+      await page.getByTestId("sidebar-new-thread-button").click();
+      await waitForURL(mounted.router, (p) => p.startsWith("/draft/"), "Open a draft");
+      await expect.element(button("Hide sidebar")).toBeVisible();
+    } finally {
+      await mounted.cleanup();
+    }
+  });
+
+  it("keeps Kanban compact through hover and keyboard focus until an explicit toggle", async () => {
+    const { mounted, tasks, projectId } = await mountKanbanWorkspace();
+    try {
+      const path = mounted.router.state.location.pathname;
+      const preference = localStorage.getItem("chat_thread_sidebar_open");
+      const link = page.getByTestId("sidebar-kanban-link");
+      await expect.element(link).toHaveAttribute("href", "/kanban");
+      expect(document.querySelector('[data-testid="sidebar-tasks-link"]')).toBeNull();
+      await link.click();
+      await waitForURL(mounted.router, (p) => p === "/kanban", "Kanban should open.");
+      await expect.element(page.getByRole("region", { name: "Kanban columns" })).toBeVisible();
+      await page.getByRole("region", { name: "Kanban columns" }).hover();
+      const rail = await waitForElement(
+        () =>
+          document.querySelector<HTMLElement>(
+            '[data-collapsible="rail"] [data-slot="sidebar-container"]',
+          ),
+        "Kanban should retain the navigation rail.",
+      );
+      await expect.poll(() => rail.getBoundingClientRect().width).toBeLessThan(60);
+      await expect
+        .element(page.getByRole("button", { name: "Show sidebar", exact: true }))
+        .toBeVisible();
+      await expect.element(page.getByText("Existing task", { exact: true })).toBeVisible();
+      await page.getByRole("textbox", { name: "Quick add to To do" }).fill("Ship the release");
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.getByText("Ship the release", { exact: true })).toBeVisible();
+      expect(tasks.map((item) => item.projectId)).toEqual([projectId, projectId]);
+      await page.getByRole("button", { name: "List", exact: true }).click();
+      await expect.element(page.getByRole("region", { name: "Kanban list" })).toBeVisible();
+      await expect.element(page.getByText("Existing task", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Ship the release", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Board", exact: true }).click();
+      await expect.element(page.getByRole("region", { name: "Kanban columns" })).toBeVisible();
+      expect(localStorage.getItem("chat_thread_sidebar_open")).toBe(preference);
+      await expect.element(page.getByTestId("sidebar-projects-link")).toBeVisible();
+      const pageLeft = () =>
+        document.querySelector('[data-slot="kanban-page"]')!.getBoundingClientRect().left;
+      const left = pageLeft();
+      expect(left).toBeCloseTo(rail.getBoundingClientRect().right, 0);
+      await link.hover();
+      await vi.waitFor(() => {
+        const popup = document.querySelector('[data-slot="tooltip-popup"]');
+        expect(popup?.textContent).toContain("Kanban");
+        expect(popup?.getBoundingClientRect().left).toBeGreaterThan(
+          link.element().getBoundingClientRect().right,
+        );
+      });
+      expect(rail.getBoundingClientRect().width).toBeLessThan(60);
+      const target = link.element();
+      if (target instanceof HTMLElement) target.focus();
+      await userEvent.keyboard("{Tab}");
+      await expect.element(page.getByTestId("sidebar-issues-link")).toHaveFocus();
+      expect(rail.getBoundingClientRect().width).toBeLessThan(60);
+      expect(pageLeft()).toBe(left);
+      // Click the empty space below the destinations, above the footer.
+      await page.getByTestId("sidebar-primary-actions").hover();
+      await page.getByTestId("compact-sidebar").click({ position: { x: 22, y: 420 } });
+      await expect.poll(() => rail.getBoundingClientRect().width).toBeGreaterThan(180);
+      await page.getByRole("region", { name: "Kanban columns" }).hover();
+      await page.getByRole("button", { name: "Hide sidebar", exact: true }).click();
+      await expect.poll(() => rail.getBoundingClientRect().width).toBeLessThan(60);
+      expect(localStorage.getItem("chat_thread_sidebar_open")).toBe(preference);
+      await page.getByRole("button", { name: "Go back", exact: true }).click();
+      await expect.element(page.getByRole("region", { name: "Kanban list" })).toBeVisible();
+      await page.getByRole("button", { name: "Go forward", exact: true }).click();
+      await expect.element(page.getByRole("region", { name: "Kanban columns" })).toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Go forward", exact: true }))
+        .toBeDisabled();
+      await mounted.router.navigate({ to: "/projects", search: { view: "board" } });
+      await waitForURL(
+        mounted.router,
+        (p) => p === "/kanban",
+        "Legacy project boards should redirect.",
+      );
+      await mounted.router.navigate({ to: path });
+      await expect.element(link).toBeVisible();
+    } finally {
+      await mounted.cleanup();
+    }
+  });
+
+  it("keeps the Tasks command when Kanban replaces the sidebar entry", async () => {
     const mounted = await mountChatView({
       viewport: DEFAULT_VIEWPORT,
       snapshot: createSnapshotForTargetUser({
@@ -144,8 +307,8 @@ describe("ChatView command palette lifecycle actions (full app)", () => {
     try {
       await waitForServerConfigToApply();
       await waitForElement(
-        () => document.querySelector('[data-testid="sidebar-tasks-link"]'),
-        "The sidebar should offer the Tasks page.",
+        () => document.querySelector('[data-testid="sidebar-kanban-link"]'),
+        "The sidebar should offer Kanban.",
       );
       await (await searchPalette("tasks")).getByText("Open tasks", { exact: true }).click();
       await waitForURL(mounted.router, (path) => path === "/tasks", "Tasks should open.");

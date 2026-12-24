@@ -4,6 +4,10 @@ import {
   RELAY_MAX_DATA_CHUNK_BYTES,
   RELAY_PROTOCOL_ERROR_CODES,
 } from "@ryco/contracts/relay";
+import {
+  SELECTED_STATUS_RELAY_FEATURE,
+  SELECTED_STATUS_RELAY_TYPE,
+} from "@ryco/contracts/selected-status-relay";
 import { decode, encode, rfc8949EncodeOptions } from "cborg";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
@@ -11,6 +15,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   decodeRelayFrame,
   encodeRelayFrame,
+  encodeSelectedStatusRelayControl,
   isCanonicalEncoding,
   makeProtocolUnsupportedErrorFrame,
   negotiateRelayVersion,
@@ -478,4 +483,36 @@ describe("relay codec canonical check for large data frames", () => {
     );
     expect(decodable).toBeGreaterThan(100);
   });
+});
+
+it("emits canonical outbound-only selected status with standard relay version fields", () => {
+  const grantId = "bd675e0c-24db-43b4-9f2b-e72ccb157830";
+  const frame = {
+    type: SELECTED_STATUS_RELAY_TYPE,
+    publication: {
+      type: "status",
+      grantId,
+      observation: { revision: 1, state: "running", observedAt: 1_798_000_000 },
+    },
+  } as const;
+  const feature = [SELECTED_STATUS_RELAY_FEATURE];
+  const negotiation = { advertisedByNode: feature, acknowledgedByHub: feature };
+  const encoded = encodeSelectedStatusRelayControl(
+    frame,
+    version,
+    RELAY_INITIAL_LIMITS,
+    negotiation,
+  );
+  if (!encoded.ok) throw new Error(encoded.error.code);
+  expect(decode(encoded.value)).toEqual({ ...frame, ...version });
+  expect(encoded.value).toEqual(encode({ ...frame, ...version }, rfc8949EncodeOptions));
+  expect(
+    encodeSelectedStatusRelayControl(frame, version, { maxControlFrameBytes: 64 }, negotiation),
+  ).toMatchObject({ ok: false, error: { code: "frame_too_large" } });
+  expect(
+    encodeSelectedStatusRelayControl(frame, version, RELAY_INITIAL_LIMITS, {
+      advertisedByNode: feature,
+      acknowledgedByHub: [],
+    }),
+  ).toMatchObject({ ok: false, error: { code: "invalid_frame" } });
 });

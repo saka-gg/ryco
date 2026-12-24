@@ -23,15 +23,17 @@ export const AGENT_CONTROL_QUEUE_MCP_TOOLS = {
   queueRemove: "ryco_queue_remove",
 } as const;
 
+const node = Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)));
 export const AgentControlQueueListInput = Schema.Struct({
   /** A linked node (environment id or label) whose thread's queue is listed. */
-  node: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))),
+  node,
   threadId: ThreadId,
 }).pipe(rejectExcessProperties);
 export type AgentControlQueueListInput = typeof AgentControlQueueListInput.Type;
 
 /** Replaces the text of one entry the caller queued, at the revision it read. */
 export const AgentControlQueueEditInput = Schema.Struct({
+  node,
   threadId: ThreadId,
   messageId: MessageId,
   expectedRevision: PositiveInt,
@@ -41,6 +43,7 @@ export type AgentControlQueueEditInput = typeof AgentControlQueueEditInput.Type;
 
 /** Takes entries the caller queued out of the queue. */
 export const AgentControlQueueRemoveInput = Schema.Struct({
+  node,
   threadId: ThreadId,
   messageIds: Schema.Array(MessageId).check(
     Schema.isMinLength(1),

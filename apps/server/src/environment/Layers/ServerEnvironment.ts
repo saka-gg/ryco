@@ -126,6 +126,7 @@ export const makeServerEnvironment = Effect.fn("makeServerEnvironment")(function
       issueChanges: true,
       reviewDraftTransfer: true,
       localTaskIssueCreation: true,
+      kanban: true,
       localTaskThreadGroups: true,
       localTaskAssignees: true,
       nodeSelfUpdate: true,

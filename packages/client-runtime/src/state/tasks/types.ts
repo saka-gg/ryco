@@ -13,6 +13,7 @@ export type LocalTaskPatch = Partial<
     | "projectId"
     | "state"
     | "links"
+    | "kanban"
     | "threadGroup"
     | "assignee"
   >

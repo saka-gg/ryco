@@ -10,9 +10,7 @@ import { useHostedHubStore } from "~/hostedHub/state";
 import { resolveTasksAccess } from "./tasksAccess.logic";
 
 /**
- * Where tasks live and whether this client can use them. Tasks belong to one
- * node, the primary environment: the page and the sidebar entry both read
- * this, so they always agree.
+ * Where tasks live and whether this client can use them. The checklist defaults to the primary node. A project page passes its checkout's node explicitly.
  */
 export interface TasksEnvironment {
   readonly environmentId: EnvironmentId | null;
@@ -36,8 +34,9 @@ const DENIED_REASON = "Only the node’s owner can use its tasks.";
 const selectLocalTasksSupported = (config: ServerConfig | null): boolean | null =>
   config === null ? null : config.environment.capabilities.localTasks === true;
 
-export function useTasksEnvironment(): TasksEnvironment {
-  const environmentId = usePrimaryEnvironmentId();
+export function useTasksEnvironment(checkout?: EnvironmentId): TasksEnvironment {
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = checkout ?? primary;
   const supported = useEnvironmentServerConfigSelector(environmentId, selectLocalTasksSupported);
   const capability = useHostedRpcCapability(WS_METHODS.serverListLocalTasks, environmentId);
   // The shared state mirrors the selected node only, so its role counts for this environment

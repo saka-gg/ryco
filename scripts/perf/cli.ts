@@ -18,6 +18,7 @@ import {
   type HostedCorrelateOptions,
 } from "./hostedCorrelate.ts";
 import { runHostedFixture, type HostedFixtureOptions } from "./hostedFixture.ts";
+import { parseChildCounts, runMobileLab, type MobileLabOptions } from "./mobileLab.ts";
 import {
   formatComparisonTable,
   runHostedColdLoad,
@@ -74,6 +75,11 @@ const KNOWN_OPTIONS = new Set([
   "listen-port",
   "target-port",
   "delay-ms",
+  "down-kbps",
+  "up-kbps",
+  "children",
+  "turns",
+  "pair-role",
   "baseline",
   "targets",
   "probe",
@@ -95,6 +101,7 @@ const HOSTED_COMMANDS = [
   "hosted-fixture",
   "hosted-correlate",
   "delay-proxy",
+  "mobile-lab",
 ] as const;
 type Command = (typeof BASE_COMMANDS)[number] | (typeof HOSTED_COMMANDS)[number];
 
@@ -126,6 +133,9 @@ Usage:
   bun scripts/perf/cli.ts hosted-fixture --hub-url <url> --base-dir <directory> [options]
   bun scripts/perf/cli.ts hosted-correlate --probe <json> (--node-dir <dirs> | --base-dir <directory>) [options]
   bun scripts/perf/cli.ts delay-proxy --listen-port <port> --target-port <port> [--delay-ms <ms>]
+                               [--down-kbps <kb/s>] [--up-kbps <kb/s>]
+  bun scripts/perf/cli.ts mobile-lab --base-dir <directory> [--children 0,50] [--turns 150]
+                               [--port-base 39110] [--delay-ms 100] [--down-kbps 500] [--up-kbps 200]
 
 Options:
   --base <ref>                 Baseline ref. Default: origin/main
@@ -206,7 +216,19 @@ Correlation and delay proxy:
   --hub-route <route>          Hub log route to count. Default: ${DEFAULT_HUB_ROUTE}
   --listen-port <port>         delay-proxy: port to listen on.
   --target-port <port>         delay-proxy: port to forward to.
-  --delay-ms <ms>              delay-proxy: one-way delay per chunk. Default: 0
+  --delay-ms <ms>              delay-proxy, mobile-lab: one-way delay per chunk.
+                               Default: 0 (mobile-lab: 100)
+  --down-kbps <kb/s>           delay-proxy, mobile-lab: cap toward the client, per
+                               connection. Default: none (mobile-lab: 500)
+  --up-kbps <kb/s>             delay-proxy, mobile-lab: cap toward the target, per
+                               connection. Default: none (mobile-lab: 200)
+
+Mobile lab (local nodes for the phone app, no Hub, no provider):
+  --base-dir <directory>       Parent of a new private run directory (homes, logs, lab.json).
+  --children <counts>          Delegated children per node. Default: 0,50
+  --turns <count>              Parent thread turns. Default: 150 (300 messages)
+  --port-base <port>           Shaped ports from here; nodes at +100. Default: 39110
+  --pair-role <role>           client or owner. Default: client
 `;
 }
 
@@ -415,6 +437,28 @@ export function hostedCorrelateOptions(parsed: ParsedArgs): HostedCorrelateOptio
   };
 }
 
+function optionalPositiveInteger(values: ReadonlyMap<string, string>, key: string): number | null {
+  return values.has(key) ? positiveInteger(values, key, 0) : null;
+}
+
+export function mobileLabOptions(parsed: ParsedArgs): MobileLabOptions {
+  const pairRole = parsed.values.get("pair-role") ?? "client";
+  if (pairRole !== "client" && pairRole !== "owner") {
+    throw new Error("--pair-role must be 'client' or 'owner'.");
+  }
+  return {
+    repoRoot,
+    baseDir: path.resolve(requiredValue(parsed.values, "base-dir")),
+    children: parseChildCounts(parsed.values.get("children") ?? "0,50"),
+    turns: positiveInteger(parsed.values, "turns", 150),
+    portBase: positiveInteger(parsed.values, "port-base", 39110),
+    delayMs: nonNegativeInteger(parsed.values, "delay-ms", 100),
+    downKbps: parsed.values.has("down-kbps") ? positiveInteger(parsed.values, "down-kbps", 0) : 500,
+    upKbps: parsed.values.has("up-kbps") ? positiveInteger(parsed.values, "up-kbps", 0) : 200,
+    pairRole,
+  };
+}
+
 async function runHostedCommand(parsed: ParsedArgs): Promise<void> {
   switch (parsed.command) {
     case "hosted-switch":
@@ -450,18 +494,29 @@ async function runHostedCommand(parsed: ParsedArgs): Promise<void> {
       console.log(`Result: ${path.join(outputDir, "hosted-correlate.json")}`);
       return;
     }
+    case "mobile-lab":
+      await runMobileLab(mobileLabOptions(parsed));
+      return;
     case "delay-proxy": {
       requiredValue(parsed.values, "listen-port");
       requiredValue(parsed.values, "target-port");
       const targetPort = positiveInteger(parsed.values, "target-port", 0);
       const delayMs = nonNegativeInteger(parsed.values, "delay-ms", 0);
+      const downKbps = optionalPositiveInteger(parsed.values, "down-kbps");
+      const upKbps = optionalPositiveInteger(parsed.values, "up-kbps");
       const proxy = await startDelayProxy({
         listenPort: positiveInteger(parsed.values, "listen-port", 0),
         targetPort,
         delayMs,
+        downKbps,
+        upKbps,
       });
+      const caps =
+        downKbps === null && upKbps === null
+          ? ""
+          : `, down ${downKbps ?? "uncapped"} / up ${upKbps ?? "uncapped"} kb/s per connection`;
       console.log(
-        `Delay proxy 127.0.0.1:${proxy.port} -> 127.0.0.1:${targetPort}, one-way ${delayMs} ms. Press Ctrl+C to stop.`,
+        `Delay proxy 127.0.0.1:${proxy.port} -> 127.0.0.1:${targetPort}, one-way ${delayMs} ms${caps}. Press Ctrl+C to stop.`,
       );
       await new Promise<void>((resolve) => {
         process.once("SIGINT", resolve);

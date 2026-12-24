@@ -151,6 +151,16 @@ export function makeLocalTaskHandlers(ctx: WsRpcContext) {
         WS_METHODS.serverSubscribeLocalTaskChanges,
         Stream.unwrap(service.pipe(Effect.map((tasks) => tasks.changes))),
       ),
+    [WS_METHODS.serverGetKanban]: (input) =>
+      ctx.ownerEffect(
+        WS_METHODS.serverGetKanban,
+        service.pipe(Effect.flatMap((tasks) => tasks.getKanban(input))),
+      ),
+    [WS_METHODS.serverSaveKanban]: (input) =>
+      ctx.ownerEffect(
+        WS_METHODS.serverSaveKanban,
+        service.pipe(Effect.flatMap((tasks) => tasks.saveKanban(input))),
+      ),
     [WS_METHODS.serverListLocalTasks]: (input) =>
       ctx.ownerEffect(
         WS_METHODS.serverListLocalTasks,

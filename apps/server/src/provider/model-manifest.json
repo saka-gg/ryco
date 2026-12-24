@@ -5,8 +5,10 @@
     "claudeAgent": [
       "claude-fable-5-2",
       "claude-fable-5-1",
+      "claude-opus-5-6",
       "claude-opus-5-5",
       "claude-opus-5",
+      "claude-sonnet-5-6",
       "claude-sonnet-5-5",
       "claude-sonnet-5",
       "claude-haiku-5-5"
@@ -195,6 +197,41 @@
                 ]
               },
               { "id": "fastMode", "label": "Fast Mode", "type": "boolean" },
+              {
+                "id": "contextWindow",
+                "label": "Context Window",
+                "type": "select",
+                "options": [
+                  { "id": "200k", "label": "200k" },
+                  { "id": "1m", "label": "1M", "isDefault": true }
+                ]
+              }
+            ]
+          },
+          "adapter": {
+            "claudeCode": {
+              "effortMap": { "ultracode": "xhigh", "ultrathink": null },
+              "modelSuffixes": { "contextWindow": { "1m": "[1m]" } },
+              "contextWindowTokens": { "200k": 200000, "1m": 1000000 }
+            }
+          }
+        },
+        "opus-5-6": {
+          "capabilities": {
+            "optionDescriptors": [
+              {
+                "id": "effort",
+                "label": "Reasoning",
+                "type": "select",
+                "options": [
+                  { "id": "low", "label": "Low" },
+                  { "id": "medium", "label": "Medium", "isDefault": true },
+                  { "id": "high", "label": "High" },
+                  { "id": "xhigh", "label": "Extra High" },
+                  { "id": "max", "label": "Max" },
+                  { "id": "ultracode", "label": "Ultracode" }
+                ]
+              },
               {
                 "id": "contextWindow",
                 "label": "Context Window",
@@ -494,6 +531,14 @@
           "adapter": { "claudeCode": { "minVersion": "2.1.194" } }
         },
         {
+          "slug": "claude-opus-5-6",
+          "name": "Claude Opus 5.6",
+          "shortName": "Opus 5.6",
+          "aliases": ["opus-5.6", "claude-opus-5.6"],
+          "status": "current",
+          "profile": "opus-5-6"
+        },
+        {
           "slug": "claude-opus-5-5",
           "name": "Claude Opus 5.5",
           "shortName": "Opus 5.5",
@@ -542,6 +587,14 @@
           "shortName": "Opus 4.5",
           "status": "legacy",
           "profile": "opus-4-5"
+        },
+        {
+          "slug": "claude-sonnet-5-6",
+          "name": "Claude Sonnet 5.6",
+          "shortName": "Sonnet 5.6",
+          "aliases": ["sonnet-5.6", "claude-sonnet-5.6"],
+          "status": "current",
+          "profile": "sonnet-5-5"
         },
         {
           "slug": "claude-sonnet-5-5",

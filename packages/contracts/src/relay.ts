@@ -348,6 +348,10 @@ export const RelayReadyFrame = Schema.Struct({
   type: Schema.Literal("ready"),
   ...ProtocolFields,
   limits: RelayLimits,
+  // Features acknowledged by this Hub for this authenticated node socket only.
+  features: Schema.optionalKey(
+    Schema.Array(RelayNodeFeature).check(Schema.isMaxLength(RELAY_NODE_FEATURES_MAX)),
+  ),
 });
 export type RelayReadyFrame = typeof RelayReadyFrame.Type;
 

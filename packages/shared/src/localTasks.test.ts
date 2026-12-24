@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { aggregateLocalTaskStatus, LOCAL_TASK_STATUS_ORDER } from "./localTasks.ts";
+import {
+  repositoryTaskUrlMatches,
+  aggregateLocalTaskStatus,
+  LOCAL_TASK_STATUS_ORDER,
+} from "./localTasks.ts";
 
 describe("aggregateLocalTaskStatus", () => {
   it("is todo without chats", () => {
@@ -35,5 +39,18 @@ describe("aggregateLocalTaskStatus", () => {
       "failed",
       "review",
     ]);
+  });
+});
+
+describe("repositoryTaskUrlMatches", () => {
+  it("distinguishes issue and PR links across repositories while preserving bare references", () => {
+    const url = "https://github.com/acme/demo/issues/42";
+    expect(
+      repositoryTaskUrlMatches(url, "https://github.com/Acme/Demo/issues/42/?view=all#comment"),
+    ).toBe(true);
+    expect(repositoryTaskUrlMatches(url, "https://github.com/acme/other/issues/42")).toBe(false);
+    expect(repositoryTaskUrlMatches(url, "https://github.com/acme/demo/pull/42")).toBe(false);
+    expect(repositoryTaskUrlMatches(url, "https://example.com/acme/demo/issues/42")).toBe(false);
+    expect(repositoryTaskUrlMatches(url, undefined)).toBe(true);
   });
 });

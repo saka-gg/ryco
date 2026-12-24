@@ -1,5 +1,6 @@
 import type { DesktopBridge, DesktopWorkspaceTransportEvent, EnvironmentId } from "@ryco/contracts";
 
+import { BETTER_ROUTE_HOLDBACK_MS } from "@ryco/client-runtime/connection";
 import { HostedReconnectPolicy } from "@ryco/client-runtime/relay/reconnectPolicy";
 import type { WsProtocolLifecycleHandlers } from "@ryco/client-runtime/rpc";
 
@@ -229,6 +230,8 @@ export class DesktopWorkspaceIpcSocketFactory {
   #pendingDirect: { readonly routeKey: string; readonly url: string } | null = null;
   #pendingRouteCheck: AbortController | null = null;
   #activeRoute: DesktopWorkspaceActiveRoute | null = null;
+  /** Do not drop a working fallback for an address that just failed at the socket layer. */
+  #directUpgradeAfter = 0;
   /**
    * The relay ended this machine for good (authorization withdrawn, not
    * verified, update required). Until a relay socket opens again, no attempt
@@ -246,7 +249,11 @@ export class DesktopWorkspaceIpcSocketFactory {
     persistentReconnect: true,
     recordGlobalConnectionState: false,
     shouldReconnect: () => !this.#disposed && this.#retryable,
-    getReconnectDelayMs: () => this.#policy.nextDelay(this.#retryAfterMs),
+    getReconnectDelayMs: () => {
+      const delay = this.#policy.nextDelay(this.#retryAfterMs);
+      this.#retryAfterMs = undefined;
+      return delay;
+    },
     onOpen: () => {
       this.#retryAfterMs = undefined;
       this.#policy.opened();
@@ -293,9 +300,31 @@ export class DesktopWorkspaceIpcSocketFactory {
     return this.#activeRoute;
   }
 
-  /** Whether a better route may be tried now: never past the relay's own refusal. */
+  /** An upgrade is for a live route. During recovery the retry schedule owns the next attempt. */
   get mayUpgrade(): boolean {
-    return !this.#disposed && this.#retryable && !this.#relayRefused;
+    return (
+      !this.#disposed &&
+      this.#retryable &&
+      !this.#relayRefused &&
+      this.#currentSocket?.readyState === OPEN &&
+      (this.#activeRoute !== "relay" || Date.now() >= this.#directUpgradeAfter)
+    );
+  }
+
+  /** Explicit unlink is not an optional upgrade: discard even an opening direct attempt. */
+  withdrawDirectAccess(): boolean {
+    if (this.#disposed) return false;
+    const directSocket =
+      this.#activeRoute !== null && this.#activeRoute !== "relay" ? this.#currentSocket : null;
+    if (directSocket === null && this.#pendingDirect === null && this.#pendingRouteCheck === null) {
+      return false;
+    }
+    this.#invalidatePending();
+    this.#activeRoute = null;
+    // Fence lifecycle events before closing, including an open racing with removal.
+    directSocket?.close();
+    // An explicit unlink must never override a terminal relay refusal.
+    return this.#retryable && !this.#relayRefused;
   }
 
   async nextUrl(): Promise<string> {
@@ -303,7 +332,16 @@ export class DesktopWorkspaceIpcSocketFactory {
       throw new Error("Desktop workspace requires attention.");
     const generation = this.#generation;
     this.#pendingDirect = null;
-    if (this.#directRoutes && !this.#relayRefused) {
+    // A second URL on the same RPC session means the previous socket failed,
+    // including an open timeout or a missing heartbeat without a close event.
+    // An explicit session replacement clears currentSocket in invalidatePending.
+    // HTTP proof and token requests can succeed while the WebSocket never works.
+    // Try the relay next. If that fails too, let the following retry walk both
+    // routes again instead of locking the machine onto a broken relay.
+    const failedDirect = this.#currentSocket !== null && this.#activeRoute !== "relay";
+    this.#currentSocket = null;
+    if (failedDirect) this.#directUpgradeAfter = Date.now() + BETTER_ROUTE_HOLDBACK_MS;
+    if (this.#directRoutes && !this.#relayRefused && !failedDirect) {
       // Each attempt walks the routes again: a direct route that answers as
       // this machine wins, otherwise the relay below. The walk belongs to this
       // attempt; a newer one or a dispose abandons it.

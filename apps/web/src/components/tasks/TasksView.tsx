@@ -33,6 +33,7 @@ const POPUP_SELECTOR = '[data-slot="menu-popup"], [data-slot="popover-popup"], [
 export function TasksView(props: {
   readonly model: TasksViewModel;
   readonly handlers: TasksViewHandlers;
+  readonly fixedProject?: boolean;
 }) {
   const t = useTranslation(tasksMessages);
   const { model, handlers } = props;
@@ -151,29 +152,35 @@ export function TasksView(props: {
             {t("view.openCount", { count: lists.open.length })}
           </span>
         )}
-        <div
-          role="group"
-          aria-label={t("view.filter")}
-          className="ml-auto flex min-w-0 flex-wrap justify-end gap-[2px]"
-        >
-          <FilterButton
-            label={t("view.filterAll")}
-            pressed={model.filterProjectId === null}
-            onClick={() => handlers.onFilterChange(null)}
-          />
-          {model.filterProjects.map((project) => (
+        {props.fixedProject ? null : (
+          <div
+            role="group"
+            aria-label={t("view.filter")}
+            className="ml-auto flex min-w-0 flex-wrap justify-end gap-[2px]"
+          >
             <FilterButton
-              key={project.projectId}
-              label={project.name}
-              icon={<TaskProjectIcon project={project} className="size-3" />}
-              pressed={model.filterProjectId === project.projectId}
-              onClick={() => handlers.onFilterChange(project.projectId)}
+              label={t("view.filterAll")}
+              pressed={model.filterProjectId === null}
+              onClick={() => handlers.onFilterChange(null)}
             />
-          ))}
-        </div>
+            {model.filterProjects.map((project) => (
+              <FilterButton
+                key={project.projectId}
+                label={project.name}
+                icon={<TaskProjectIcon project={project} className="size-3" />}
+                pressed={model.filterProjectId === project.projectId}
+                onClick={() => handlers.onFilterChange(project.projectId)}
+              />
+            ))}
+          </div>
+        )}
       </header>
       <TaskAddRow
-        projects={model.projects}
+        projects={
+          props.fixedProject
+            ? model.projects.filter((project) => project.projectId === model.filterProjectId)
+            : model.projects
+        }
         filterProjectId={model.filterProjectId}
         now={model.now}
         onAdd={handlers.onAdd}

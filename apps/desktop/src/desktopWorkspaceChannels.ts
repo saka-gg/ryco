@@ -1,3 +1,5 @@
+import type { DesktopBridge, DesktopWorkspaceStateSummary } from "@ryco/contracts";
+
 export const DESKTOP_WORKSPACE_IPC = {
   getState: "desktop:workspace-get-state",
   refreshCatalog: "desktop:workspace-refresh-catalog",
@@ -51,4 +53,24 @@ export function isDesktopWorkspaceLeaseExpiredReply(value: unknown): boolean {
     value !== null &&
     (value as { readonly leaseExpired?: unknown }).leaseExpired === true
   );
+}
+
+/** The renderer can opt out of the catalog reply without opting out of the renewal result. */
+export function createDesktopWorkspaceRenewer(
+  invoke: (leaseId: string, reply?: "ack") => Promise<unknown>,
+): NonNullable<DesktopBridge["renewDesktopWorkspaceScope"]> {
+  function renew(leaseId: string): Promise<DesktopWorkspaceStateSummary>;
+  function renew(leaseId: string, reply: "ack"): Promise<void>;
+  async function renew(
+    leaseId: string,
+    reply?: "ack",
+  ): Promise<DesktopWorkspaceStateSummary | void> {
+    const result = await (reply === "ack" ? invoke(leaseId, reply) : invoke(leaseId));
+    if (isDesktopWorkspaceLeaseExpiredReply(result)) {
+      throw new Error(DESKTOP_WORKSPACE_LEASE_EXPIRED_MESSAGE);
+    }
+    // Older main processes ignore the optional argument and return their usual summary.
+    if (reply !== "ack") return result as DesktopWorkspaceStateSummary;
+  }
+  return renew;
 }

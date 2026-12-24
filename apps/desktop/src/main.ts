@@ -4909,8 +4909,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle(DESKTOP_WORKSPACE_IPC.retainScope, (_event, raw: unknown) =>
     withDesktopWorkspace((handlers) => handlers.retainScope(raw)),
   );
-  ipcMain.handle(DESKTOP_WORKSPACE_IPC.renewScope, (_event, raw: unknown) =>
-    withDesktopWorkspace((handlers) => handlers.renewScope(raw)).catch((error: unknown) => {
+  ipcMain.handle(DESKTOP_WORKSPACE_IPC.renewScope, (_event, raw: unknown, reply?: unknown) =>
+    withDesktopWorkspace((handlers) => handlers.renewScope(raw, reply)).catch((error: unknown) => {
       // Routine: answered as a value so Electron does not log a stack for it.
       if (isDesktopWorkspaceLeaseExpiredError(error)) return DESKTOP_WORKSPACE_LEASE_EXPIRED_REPLY;
       throw error;

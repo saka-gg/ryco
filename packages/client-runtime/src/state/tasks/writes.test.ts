@@ -78,6 +78,37 @@ afterEach(async () => {
   useLocalTasksStore.setState({ byEnvironment: {} });
 });
 
+describe("Kanban task fields", () => {
+  it("shows imported links, metadata and completion while creating and editing a card", async () => {
+    const pending = deferred<LocalTask>();
+    const { writer } = setup({
+      createLocalTask: () => pending.promise,
+      updateLocalTask: async (input) => updated(input),
+    });
+    const card = task("imported", {
+      state: "done",
+      status: "done",
+      links: [{ kind: "pr", number: 42 }],
+      kanban: { tags: ["UI"], additionalAssignees: ["Ada"] },
+    });
+    const result = writer.create(card);
+    expect(view("imported")).toMatchObject({
+      creating: true,
+      state: "done",
+      status: "done",
+      links: card.links,
+      kanban: card.kanban,
+    });
+    pending.resolve(card);
+    await result;
+    const kanban = { tags: ["Review"], additionalAssignees: [] };
+    writer.update(card.taskId, { kanban });
+    expect(view(card.taskId)?.kanban).toEqual(kanban);
+    await flushMicrotasks();
+    expect(environment().tasks[card.taskId]?.kanban).toEqual(kanban);
+  });
+});
+
 describe("find or create from an issue", () => {
   it("only publishes the authoritative id when another device created the task", async () => {
     const pending = deferred<LocalTask>();
