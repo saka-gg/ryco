@@ -495,8 +495,11 @@ connector off, and puts the delay proxy in front of it with a bandwidth cap. The
 identical across variants, so a 0-children node is the control for the fan-out node. Shaped ports
 start at `--port-base` (nodes listen 100 above it, for an unshaped comparison), and `lab.json`
 (mode 600) holds a one-time pairing link per node that points at its shaped port. Homes are kept
-and reused, so stopping with Ctrl+C and starting again keeps paired clients; delete `$LAB` for a
-fresh start. Pairing links are local credentials: keep `lab.json` out of shared logs.
+under a new private `$LAB/run-*` directory each time, never read from previous runs. This keeps
+old settings, interrupted generation and previous client activity out of the comparison. The
+command prints that directory and the path to its pairing file; pair again on a new run.
+Stop with Ctrl+C before deleting only a run directory you no longer need. Pairing links are
+local credentials: keep `lab.json` and the node logs out of shared output.
 
 The iOS simulator shares the Mac's loopback, so it can open the shaped `http://127.0.0.1:<port>`
 links directly. Build the development client for the simulator with code signing on (the
