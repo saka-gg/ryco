@@ -198,14 +198,17 @@ export async function startChatsHost(storage = new Map<string, string>()) {
     environmentId: EnvironmentIdType,
     connected: boolean,
     role: "owner" | "client" = "owner",
+    source: "manual" | "hub-hosted" = "manual",
   ) => {
     const metadata = { environmentId, recordGlobal: false };
     if (connected) {
       const generation = {};
+      const target = { httpBaseUrl: "http://127.0.0.1:9/", wsBaseUrl: "ws://127.0.0.1:9/" };
       const connection: Partial<EnvironmentConnection> = {
         kind: "saved",
         environmentId,
         client,
+        knownEnvironment: { id: environmentId, label: environmentId, source, target },
         sessionReadiness: { read: () => true, subscribe: () => () => undefined },
         shellSnapshotReadiness: { read: () => generation, subscribe: () => () => undefined },
       };

@@ -205,6 +205,7 @@ export function startThreadHost() {
     kind: "saved",
     environmentId: ENVIRONMENT,
     client,
+    knownEnvironment: { source: "manual" },
     shellSnapshotReadiness: { read: () => generation, subscribe: () => () => undefined },
   } as unknown as EnvironmentConnection;
   let online = false;

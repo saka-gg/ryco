@@ -31,7 +31,7 @@ import type { InboxRowCommand } from "./model/inboxRowCommand.ts";
 import { createSnoozeWokeSeenStore } from "./model/snoozeWokeSeen.ts";
 import { createDeviceThreadPinStore } from "./model/threadPinStore.ts";
 import {
-  directRoleMayDispatch,
+  mayDispatchThreadCommands,
   readThreadUndoContext,
   undoFailureAlert,
 } from "./model/undoContext.ts";
@@ -115,16 +115,23 @@ export function createChatsSession(core: PhoneCore) {
   });
   let undoFailure: AlertCopy | null = null;
   const history = createSidebarUndoHistory({
-    readContext: (target) =>
-      readThreadUndoContext(target, {
-        connection: supervisor.read(target.environmentId),
+    readContext: (target) => {
+      const connection = supervisor.read(target.environmentId);
+      return readThreadUndoContext(target, {
+        connection,
         api: apis.read(target.environmentId),
         readLocalContext,
-        mayDispatch: () => directRoleMayDispatch(catalog.getRuntime(target.environmentId).role),
+        mayDispatch: () =>
+          mayDispatchThreadCommands(
+            connection,
+            target.environmentId,
+            () => catalog.getRuntime(target.environmentId).role,
+          ),
         supported:
           readEnvironmentServerConfig(target.environmentId)?.environment.capabilities
             .threadSidebarUndo === true,
-      }),
+      });
+    },
     readLocalContext,
     newCommandId,
     changed: notices.write,

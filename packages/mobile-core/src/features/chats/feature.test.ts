@@ -215,6 +215,16 @@ describe("the list", () => {
     expect(host.commands()).toEqual([]);
   });
 
+  it("asks the Hub session of a machine reached through the Hub, whatever its row offers", async () => {
+    host.sync([thread("a")]);
+    host.setConnected(STUDIO, true, "owner", "hub-hosted");
+    // The live shell's row offers it, but no Hub session stands behind the connection.
+    expect(await act("a", "archive")).toMatchObject({
+      outcome: { kind: "failed", failure: { message: expect.stringMatching(/not ready/u) } },
+    });
+    expect(host.commands()).toEqual([]);
+  });
+
   it("sends only the row an event touched", async () => {
     host.sync([thread("a"), thread("b"), thread("c")]);
     const list = openList();

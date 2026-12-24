@@ -3,14 +3,38 @@ import type {
   SidebarUndoContext,
   SidebarUndoLocalContext,
 } from "@ryco/client-runtime/state/threads";
-import type { EnvironmentApi, NodeSessionRole, ScopedThreadRef } from "@ryco/contracts";
+import type {
+  EnvironmentApi,
+  EnvironmentId,
+  NodeSessionRole,
+  ScopedThreadRef,
+} from "@ryco/contracts";
 import { ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
 
+import { readNodeMethodCapability } from "../../../connection/nodeMethodCapability.ts";
 import { nodeRoleAllows } from "../../../connection/nodeRoleAccess.ts";
 
 /** Whether a session on a directly paired machine may send thread commands; the node checks again. */
 export function directRoleMayDispatch(role: NodeSessionRole | null): boolean {
   return role === null || nodeRoleAllows(role, ORCHESTRATION_WS_METHODS.dispatchCommand);
+}
+
+/**
+ * Whether this device may send thread commands to a machine now: a Hub machine by its own
+ * session, a directly paired one by the role it was paired with.
+ */
+export function mayDispatchThreadCommands(
+  connection: Pick<EnvironmentConnection, "knownEnvironment"> | null,
+  environmentId: EnvironmentId,
+  readDirectRole: () => NodeSessionRole | null,
+): boolean {
+  if (connection === null) return false;
+  const { hub, allowed } = readNodeMethodCapability(
+    connection,
+    environmentId,
+    ORCHESTRATION_WS_METHODS.dispatchCommand,
+  );
+  return hub ? allowed : directRoleMayDispatch(readDirectRole());
 }
 
 /**

@@ -260,7 +260,7 @@ export const agentControlEnabled = (view: ThreadView) =>
 
 /** A decision needs the machine, not the chat's own window: the queue has its own stream. */
 export const proposalsAnswerable = (view: ThreadView) =>
-  view.connected && !view.cached.promptsDisabled;
+  view.mayDecideProposals && !view.cached.promptsDisabled;
 
 /** The decisions that wait on the reader; finished ones are history. */
 export function pendingProposals(

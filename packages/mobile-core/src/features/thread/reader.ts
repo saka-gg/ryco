@@ -21,9 +21,12 @@ import {
   useStore,
 } from "@ryco/client-runtime/state/threads";
 import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
+import { AGENT_CONTROL_WS_METHODS } from "@ryco/contracts/agent-control-constants";
+import { ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
 import { threadFilesArriving } from "@ryco/shared/threadFork";
 
 import { derived, subscribeAll } from "../../bridge/source.ts";
+import { readNodeMethodCapability } from "../../connection/nodeMethodCapability.ts";
 import { retainThreadDetailScopes } from "../../connection/threadDetailScopes.ts";
 import { homeEnvironmentsSource } from "../chats/homeEnvironments.ts";
 import { wsUiStateForEnvironment } from "../connection/model/connectionRows.ts";
@@ -69,11 +72,16 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
       environments.read().find((candidate) => candidate.environmentId === environmentId) ?? null;
     const hydratedFromCacheAt = selectEnvironmentHydratedFromCacheAt(state, environmentId);
     const staleDetail = environment?.staleDetail ?? null;
-    // Only machines paired directly for now: no Hub can refuse the connection.
+    // Why a Hub machine cannot be connected is not known here yet: its copy says "cached".
     const cachedInput = { hydratedFromCacheAt, degradedReason: null, staleDetail };
     const cached = deriveThreadCachedView({ ...cachedInput, hasMessages: true });
     const liveDetailLoaded = selectThreadLiveDetailLoaded(state, ref);
-    const connected = isConnected(getWsConnectionStatusForEnvironment(environmentId));
+    const connection = services.supervisor.read(environmentId);
+    const mayCall = (method: string) => readNodeMethodCapability(connection, environmentId, method);
+    const dispatching = mayCall(ORCHESTRATION_WS_METHODS.dispatchCommand);
+    const proposals = mayCall(AGENT_CONTROL_WS_METHODS.acceptProposal);
+    const connected =
+      isConnected(getWsConnectionStatusForEnvironment(environmentId)) && dispatching.allowed;
     const composer = services.composer.read();
     const session = thread?.session ?? null;
     const running = session?.status === "running";
@@ -101,7 +109,13 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
       detailLoaded: selectThreadDetailLoaded(state, ref),
       cached,
       cachedInput,
+      /** The machine takes a change now: its socket is up and, through the Hub, its session allows it. */
       connected,
+      /** Why not, when the Hub session is what refuses. */
+      refusal: dispatching.reason,
+      /** Agent Control has a role of its own. */
+      mayDecideProposals: connected && proposals.allowed,
+      proposalRefusal: dispatching.reason ?? proposals.reason,
       /** Cards from a saved chat are shown, not answered: the machine's own window confirms them. */
       promptsDisabled: cached.promptsDisabled || !liveDetailLoaded || !connected,
       /** The turn whose work reads "Working…": never one a saved copy still calls running. */

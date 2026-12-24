@@ -240,6 +240,11 @@ records, and refuses while the phone is locked. The storage keys and formats of 
 others do not know the difference. Only the Hub's own lifecycle reconnects it; the code that reconnects
 paired machines skips it.
 
+What such a machine takes from this phone is decided in one place, for both apps:
+`readNodeMethodCapability` (`connection/nodeMethodCapability.ts`) asks the machine's own session through
+the shared hosted policy. A feature that sends a change asks it, and never reads "connected" as "may
+change".
+
 A build names its Hub in `Config/Local.xcconfig` (`RYCO_HUB_URL`, and `RYCO_HUB_RELYING_PARTY` for
 passkeys). Without one, `hub.session` says `unavailable` with `not-configured`.
 

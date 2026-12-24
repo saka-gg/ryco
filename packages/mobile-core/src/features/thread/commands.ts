@@ -109,6 +109,7 @@ const ON_ITS_WAY = "Your answer is already on its way.";
 const NEW_THREAD_WAIT_MS = 12_000;
 
 const notReady = (message: string) => new CommandFailure("not-ready", message);
+const notConnected = ({ refusal }: ThreadView) => notReady(refusal ?? NOT_CONNECTED);
 const failed = (message: string, cause?: unknown) =>
   new CommandFailure("failed", message, cause === undefined ? undefined : { cause });
 
@@ -219,7 +220,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
     const { reader, view } = open(payload);
     const thread = loadedThread(view);
     const composer = services.composer.read();
-    if (!view.connected) throw notReady(NOT_CONNECTED);
+    if (!view.connected) throw notConnected(view);
     if (!view.revertOffered) throw notReady("Wait for the current turn to finish.");
     const supported =
       payload.target === "edit" ? composer !== null : selectFilesRevertSupported(view.config);
@@ -258,7 +259,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
     run: (context: { readonly reader: ThreadReader; readonly view: ThreadView }) => Promise<void>,
   ): Promise<Record<string, never>> => {
     const { reader, view } = open(payload);
-    if (!view.connected) throw notReady(NOT_CONNECTED);
+    if (!view.connected) throw notConnected(view);
     const item = createThreadHeader(
       services,
       reader,
@@ -482,7 +483,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
       if (currentAnswer(approval, overlays.answers.get(key)).sending !== null) {
         throw notReady(ON_ITS_WAY);
       }
-      if (!approvalAnswerable(view, approval)) throw notReady(NOT_CONNECTED);
+      if (!approvalAnswerable(view, approval)) throw notConnected(view);
       return answering(
         key,
         {
@@ -622,7 +623,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
       if (proposal === undefined) throw notReady(GONE);
       const key = answerKey(reader, "proposal", payload.proposalId);
       refuseRepeat(key);
-      if (!proposalsAnswerable(view)) throw notReady(NOT_CONNECTED);
+      if (!proposalsAnswerable(view)) throw notReady(view.proposalRefusal ?? NOT_CONNECTED);
       const { decisions } = proposalDecisions(proposal);
       if (payload.approve && !decisions.canApprove) {
         throw notReady(decisions.approveUnavailableLabel ?? "This plan cannot be approved here.");
@@ -771,7 +772,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
       if (cwd === null) throw notReady("This chat has no folder on its machine yet.");
       const relativePath = resolvePlanSavePath(payload.path);
       if (relativePath === null) throw notReady("Use a path inside the chat's folder.");
-      if (!view.connected || view.cached.actionsDisabled) throw notReady(NOT_CONNECTED);
+      if (!view.connected || view.cached.actionsDisabled) throw notConnected(view);
       return whileBusy(reader, async () => {
         const { contents } = planMarkdownExport(plan.planMarkdown);
         await requireApi(reader.environmentId).projects.writeFile({ cwd, relativePath, contents });
@@ -782,7 +783,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
       const { reader, view } = open(payload);
       const { model, title: current } = createThreadHeader(services, reader)(view);
       if (!view.connected || view.cached.actionsDisabled || model === null) {
-        throw notReady(NOT_CONNECTED);
+        throw notConnected(view);
       }
       const to = resolveThreadRename(current, payload.title);
       if (to === null) return {};
