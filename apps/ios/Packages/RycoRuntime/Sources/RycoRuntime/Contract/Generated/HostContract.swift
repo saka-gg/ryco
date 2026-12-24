@@ -347,6 +347,60 @@ public struct HostClientCacheAllCall: HostServiceCall, Codable, Hashable {
   }
 }
 
+public struct HostCrashLogReadCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "crash-log.read"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var text: String?
+
+    public init(text: String?) {
+      self.text = text
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case text
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.text, forKey: .text)
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.text, right.text) else { return false }
+      return true
+    }
+  }
+}
+
+public struct HostCrashLogWriteCall: HostServiceCall, Codable, Hashable {
+  public var text: String?
+
+  public init(text: String?) {
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case text
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.text, forKey: .text)
+  }
+
+  public static func == (left: HostCrashLogWriteCall, right: HostCrashLogWriteCall) -> Bool {
+    guard ExactText.equal(left.text, right.text) else { return false }
+    return true
+  }
+
+  public static let name = "crash-log.write"
+
+  public typealias Result = EmptyResult
+}
+
 public struct HostAuthorizationBrowserOpenCall: HostServiceCall, Codable, Hashable {
   public var url: String
   public var callbackUri: String
@@ -701,5 +755,5 @@ public enum HostNetworkPathKind: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HostContract {
-  public static let fingerprint = "0b58d51f95e67f1e"
+  public static let fingerprint = "f1844f5371f598f3"
 }

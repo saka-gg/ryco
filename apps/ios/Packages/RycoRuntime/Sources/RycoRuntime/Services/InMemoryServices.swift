@@ -16,6 +16,7 @@ extension PlatformServices {
       deviceKey: InMemoryDeviceKeySigner(),
       deviceSecrets: InMemoryDeviceSecretStorage(),
       clientCache: UnavailableClientCache(),
+      crashLog: InMemoryCrashLog(),
       authorizationBrowser: UnavailableAuthorizationBrowser(),
       passkeys: UnavailablePasskeys(),
       backgroundTime: NoBackgroundTime(),
@@ -85,6 +86,15 @@ public struct UnavailableClientCache: ClientCacheDatabase {
   public func all(_ sql: String, _ parameters: [JSONValue]) throws -> [[String: JSONValue]] {
     throw Unavailable()
   }
+}
+
+public actor InMemoryCrashLog: CrashLogStorage {
+  private var text: String?
+
+  public init() {}
+
+  public func read() -> String? { text }
+  public func write(_ text: String?) { self.text = text }
 }
 
 /// Holds files, but reaches no machine.

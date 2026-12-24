@@ -89,6 +89,9 @@ public struct CoreConfiguration: Sendable {
     }
   }
 
+  /// Hears of every exception nothing in the core caught, with its stack.
+  @ObservationIgnored public var onUncaughtException: ((_ message: String, _ stack: String) -> Void)?
+
   @ObservationIgnored private let configuration: CoreConfiguration
   @ObservationIgnored private let services: PlatformServices
   @ObservationIgnored private let dispatcher: HostServiceDispatcher
@@ -199,7 +202,10 @@ public struct CoreConfiguration: Sendable {
           dispatcher.handle(request, from: id) { [weak host] in host?.receive($0) }
         },
         serviceCancel: { [dispatcher] in dispatcher.cancel($0, from: id) },
-        uncaughtException: { CoreLog.error("Uncaught \($0)\n\($1)") }),
+        uncaughtException: { [weak self] message, stack in
+          CoreLog.error("Uncaught \(message)\n\(stack)")
+          Task { @MainActor in self?.onUncaughtException?(message, stack) }
+        }),
       inflater: services.inflater,
       onFault: { [weak self, weak instance] fault in
         Task { @MainActor in

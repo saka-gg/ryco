@@ -27,7 +27,7 @@ import {
 } from "../../hostedHub/runtimeAvailability.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { resolveMachineKind } from "../chats/model/machineKindModel.ts";
-import { factRow, iconLabel, NOTICE_CLOCK_MS, translate } from "../connection/machines.ts";
+import { factRow, iconLabel, machineTexts, NOTICE_CLOCK_MS } from "../connection/machines.ts";
 import { machineSettingsSummary } from "../connection/model/machineSettingsModel.ts";
 import { machineDetail, machineListRow } from "../connection/model/machinesSheetModel.ts";
 import { channelStatus, isCheckingSavedSignIn, readHubState } from "./hubSession.ts";
@@ -159,7 +159,7 @@ function machinePage(section: Section, trust: Trust, found: Found) {
     forget: _forget,
     ...page
   } = machineDetail(row.facts, { iconEditable });
-  const summary = machineSettingsSummary(config, translate);
+  const summary = machineSettingsSummary(config, machineTexts.read());
   const icon = config?.settings.environmentIcon ?? null;
   return {
     ...page,
@@ -244,6 +244,7 @@ export function hubMachinesSource(core: PhoneCore) {
           subscribeMobileNativeE2eeEnrollment,
           subscribeChannelSessions,
           subscribeEnvironmentServerConfigs,
+          machineTexts.subscribe,
           tracker.subscribe,
           every(NOTICE_CLOCK_MS),
         ],

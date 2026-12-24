@@ -58,6 +58,10 @@ export const mobileSettingsMessages = defineMessages("mobileSettings", {
   "diagnostics.clear": "Clear",
   "diagnostics.footer":
     "Crashes stay on this device until you copy them. The app keeps its own for up to seven days, outside device backups; startup crashes caught by the update system are kept about a day.",
+  "diagnostics.copyReportDetailNative":
+    "Version and the crashes above, without file paths, quoted text, addresses, keys and codes.",
+  "diagnostics.footerNative":
+    "Crashes stay on this device until you copy them. The app keeps them for up to seven days, outside device backups.",
   "about.version": "Version",
   "about.unknown": "Unknown",
   "about.build": "Build",

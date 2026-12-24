@@ -93,6 +93,10 @@ export function startCore(
       set: async (key, value) => (await services.secrets.set({ key, value })).stored,
       remove: async (key) => void (await services.secrets.remove({ key })),
     },
+    crashLog: {
+      read: async () => (await services["crash-log"].read({})).text,
+      write: async (text) => void (await services["crash-log"].write({ text })),
+    },
     openClientCache: createHostClientCache(services["client-cache"]),
     frameScheduler: { scheduleFrame },
     now: host.now,

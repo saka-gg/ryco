@@ -158,12 +158,15 @@ interface ServicePayload {
   readonly headers: Readonly<Record<string, string>>;
   readonly sql: string;
   readonly params: Array<string | number | null>;
+  readonly text?: string | null;
 }
 
 /** What the person does on the sign-in page: the URL it ends with, or null when they close it. */
 export type SignInPage = (url: string) => string | null | Promise<string | null>;
 
 export interface FakeHostOptions {
+  /** What the crash log's file holds. */
+  readonly crashLog?: { text: string | null };
   readonly config?: typeof CoreConfig.Type;
   readonly storage?: Map<string, string>;
   readonly secrets?: Map<string, string>;
@@ -222,6 +225,7 @@ export function startFakeHost(options: FakeHostOptions = {}) {
   const storage = options.storage ?? new Map<string, string>();
   const secrets = options.secrets ?? new Map<string, string>();
   const deviceSecrets = options.deviceSecrets ?? new Map<string, string>();
+  const crashLog = options.crashLog ?? { text: null };
   const deviceKey = options.deviceKey ?? createFakeDeviceKey();
   /** Reading one of these fails, until it is taken out again. */
   const unreadable = new Set<string>();
@@ -298,6 +302,13 @@ export function startFakeHost(options: FakeHostOptions = {}) {
         for (const reference of earlierFiles) {
           if (!references.includes(reference)) files.delete(reference);
         }
+        return {};
+      },
+    },
+    "crash-log": {
+      read: () => ({ text: crashLog.text }),
+      write: ({ text }) => {
+        crashLog.text = text ?? null;
         return {};
       },
     },

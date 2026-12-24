@@ -5,6 +5,7 @@ import { composerContract } from "./features/composer/contract.ts";
 import { connectionContract } from "./features/connection/contract.ts";
 import { hubContract } from "./features/hub/contract.ts";
 import { navigationContract } from "./features/navigation/contract.ts";
+import { settingsContract } from "./features/settings/contract.ts";
 import { threadContract } from "./features/thread/contract.ts";
 
 /** Every feature on the bridge, one line each; `features.ts` binds their handlers. */
@@ -15,5 +16,6 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   connectionContract,
   hubContract,
   navigationContract,
+  settingsContract,
   threadContract,
 ];

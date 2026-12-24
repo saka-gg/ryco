@@ -202,6 +202,7 @@ export function startThreadHost() {
     frameScheduler: { scheduleFrame },
     now: () => performance.now(),
     hub: createFakeHubDevice(),
+    crashLog: { read: async () => null, write: async () => undefined },
     attachmentFiles: {
       readDataUrl: async () => "",
       save: async (name) => name,
