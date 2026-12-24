@@ -88,7 +88,7 @@ public struct PushKeyStore: Sendable {
     self.init(accessGroup: accessGroup, keychain: SystemKeychain())
   }
 
-  init(accessGroup: String, keychain: any KeychainBackend) {
+  package init(accessGroup: String, keychain: any KeychainBackend) {
     item = SharedPushItem(account: "push-key-v1", accessGroup: accessGroup, keychain: keychain)
   }
 
@@ -144,7 +144,7 @@ public struct PushBadgeStore: Sendable {
     self.init(accessGroup: accessGroup, keychain: SystemKeychain())
   }
 
-  init(accessGroup: String, keychain: any KeychainBackend) {
+  package init(accessGroup: String, keychain: any KeychainBackend) {
     item = SharedPushItem(account: "badge-counts-v1", accessGroup: accessGroup, keychain: keychain)
   }
 
@@ -163,13 +163,23 @@ public struct PushBadgeStore: Sendable {
     try item.write(JSONEncoder().encode(counts))
   }
 
+  /// Writes the counts the app sees live over those alerts brought, forgets the machines that are
+  /// not listed any more, and answers with the sum, which the badge shows.
+  public func update(live: [String: Int], listed: [String]) throws -> Int {
+    let listed = Set(listed)
+    var counts = read().filter { listed.contains($0.key) }
+    for (environmentId, count) in live { counts[environmentId] = Int64(max(0, count)) }
+    try write(counts)
+    return Int(counts.values.reduce(0, +))
+  }
+
   public func delete() throws {
     try item.delete()
   }
 }
 
 /// The shared group, or nil when missing or left as an unexpanded build variable.
-func pushAccessGroup(in info: [String: Any]?) -> String? {
+package func pushAccessGroup(in info: [String: Any]?) -> String? {
   guard let group = info?[PushKeyStore.accessGroupInfoKey] as? String, !group.isEmpty,
     !group.contains("$(")
   else { return nil }

@@ -7,7 +7,7 @@ import { THREAD_ALERT_COPY } from "@ryco/client-runtime/state/settings";
  * are off. So an alert offers Approve only with the whole request in its text, and the core
  * approves only when that text is the whole request it knows from the machine.
  *
- * `PushAlertOpener.swift` builds the text; `approvalAlert.vectors.json` holds both to the same.
+ * `ThreadAlert.swift` builds the text; `approvalAlert.vectors.json` holds both to the same.
  */
 
 /** What stood on the alert when a person answered it. */
@@ -31,7 +31,10 @@ const DETAIL_LIMIT = 180;
 const MAX_LENGTH = 200;
 const MAX_LINES = 4;
 /** Text that shows nothing, or changes how the text around it reads. */
-const DECEPTIVE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}]/u;
+const DECEPTIVE = /[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Zl}\p{Zp}]/u;
+/** Letters and marks that show nothing, and every space but the plain one. */
+const BLANK =
+  /[\u00a0\u115f\u1160\u1680\u2000-\u200a\u202f\u205f\u2800\u3000\u3164\uffa0]|\u034f|[\u17b4-\u17b5]|[\u180b-\u180f]|[\ufe00-\ufe0f]|[\u{e0100}-\u{e01ef}]/u;
 
 /** The machine sent only the start of what it asks about. */
 export const isDetailCut = (detail: string | undefined): boolean =>
@@ -50,7 +53,7 @@ export function wholeApprovalText(
   }`;
   const lines = text.split("\n");
   if (text.length > MAX_LENGTH || lines.length > MAX_LINES) return null;
-  return lines.some((line) => DECEPTIVE.test(line)) ? null : text;
+  return lines.some((line) => DECEPTIVE.test(line) || BLANK.test(line)) ? null : text;
 }
 
 /** Whether the alert a person approved from showed all of this request. */

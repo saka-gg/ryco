@@ -4,6 +4,7 @@ import Security
 import Testing
 
 @testable import RycoPlatform
+@testable import RycoPush
 
 /// These check the exact `SecItem` queries against the layout expo-secure-store
 /// 57.0.3 uses. A real iOS keychain is not reached: it refuses an unsigned test

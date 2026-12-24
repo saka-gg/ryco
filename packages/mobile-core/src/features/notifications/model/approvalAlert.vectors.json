@@ -186,5 +186,61 @@
       "reason": "ok\u2066x"
     },
     "text": null
+  },
+  {
+    "name": "a letter that shows nothing",
+    "approval": {
+      "kind": "command",
+      "detail": "ls \u3164 rm"
+    },
+    "text": null
+  },
+  {
+    "name": "a braille blank",
+    "approval": {
+      "kind": "command",
+      "detail": "ls \u2800 rm"
+    },
+    "text": null
+  },
+  {
+    "name": "a wide space",
+    "approval": {
+      "kind": "command",
+      "detail": "ls \u3000 rm"
+    },
+    "text": null
+  },
+  {
+    "name": "a space that does not break",
+    "approval": {
+      "kind": "command",
+      "detail": "ls \u00a0 rm"
+    },
+    "text": null
+  },
+  {
+    "name": "a variation selector",
+    "approval": {
+      "kind": "command",
+      "detail": "ls \ufe0f rm"
+    },
+    "text": null
+  },
+  {
+    "name": "an unassigned character",
+    "approval": {
+      "kind": "command",
+      "detail": "ls \udb43\udfff rm"
+    },
+    "text": null
+  },
+  {
+    "name": "other scripts and an emoji",
+    "approval": {
+      "kind": "command",
+      "detail": "echo Gr\u00fc\u00dfe \u4f60\u597d \ud83d\ude80"
+    },
+    "text": "Run command: echo Gr\u00fc\u00dfe \u4f60\u597d \ud83d\ude80"
   }
 ]
