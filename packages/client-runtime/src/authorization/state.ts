@@ -269,8 +269,10 @@ const accountEndedListeners = new Set<() => void>();
  * disconnected account, a Hub change, a sign-in that was cancelled or refused
  * and an access check the Hub answered with "no such session". Called once per
  * end, after the store says `signed-out`; a store that said so already ends
- * nothing, so a launch that finds its session gone does not either. A session that only expired is still the account's and is not an
- * end. A client that keeps content of the account's machines removes it here.
+ * nothing, so a launch whose first check finds the session gone does not either
+ * (one that first found the Hub out of reach does). A session that only expired
+ * is still the account's and is not an end. A client that keeps content of the
+ * account's machines removes it here.
  */
 export function subscribeHostedAccountEnded(listener: () => void): () => void {
   accountEndedListeners.add(listener);

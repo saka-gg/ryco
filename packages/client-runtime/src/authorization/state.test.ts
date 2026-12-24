@@ -877,8 +877,9 @@ describe("hosted account state", () => {
       "the account is deleted": () => hostedHubController.deleteAccount({ identifier: "ada" }),
       "the last way to sign in is disconnected": () => {
         vi.mocked(hostedHubApi.disconnectExternalIdentity).mockResolvedValue({
+          status: "disconnected",
           signedOut: true,
-        } as never);
+        });
         return hostedHubController.disconnectExternalIdentity("github");
       },
     };
@@ -895,7 +896,7 @@ describe("hosted account state", () => {
       vi.mocked(hostedHubApi.restoreSession).mockResolvedValue(sessionResponse);
       vi.mocked(hostedHubApi.getBootstrapAvailability).mockResolvedValue(false);
       vi.mocked(hostedHubApi.signOut).mockResolvedValue();
-      vi.mocked(hostedHubApi.deleteAccount).mockResolvedValue(undefined as never);
+      vi.mocked(hostedHubApi.deleteAccount).mockResolvedValue();
       vi.mocked(hostedHubApi.listNodes).mockResolvedValue([]);
     });
 

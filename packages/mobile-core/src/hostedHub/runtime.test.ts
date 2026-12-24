@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../test/support/eventually.ts";
 const hoisted = vi.hoisted(() => ({
   readMobileHostedConfig: vi.fn(),
   createMobileDpopSigner: vi.fn(),
@@ -763,7 +764,7 @@ describe("session bootstrap ordering", () => {
       return signer;
     });
     const session = ensureMobileHostedSession();
-    await vi.waitFor(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalledTimes(1));
 
     // The stored token was found, so the key load started; configuration and
     // the access check wait for it, because restoring the session signs.
@@ -783,7 +784,7 @@ describe("session bootstrap ordering", () => {
     const hydrateTrust = vi
       .spyOn(mobileE2eeTrustStore, "hydrate")
       .mockImplementationOnce(async () => {
-        await vi.waitFor(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalled());
+        await eventually(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalled());
         signerStartedBeforeTrust = !trustHydrated;
         trustHydrated = true;
       });
@@ -817,6 +818,15 @@ describe("session bootstrap ordering", () => {
     expect(hoisted.calls).toContain("trust-hydrate");
     expect(hoisted.calls).not.toContain("configure");
     expect(hoisted.calls).not.toContain("bootstrap");
+  });
+
+  it("goes on with a setup that somebody else joined and still wants", async () => {
+    let wanted = true;
+    const first = ensureMobileHostedSession(() => wanted);
+    const second = ensureMobileHostedSession();
+    wanted = false;
+    await Promise.all([first, second]);
+    expect(hoisted.calls).toContain("bootstrap");
   });
 
   it("runs the session bootstrap once across repeated calls", async () => {
@@ -899,7 +909,7 @@ describe("deferred hardware key", () => {
       return signer;
     });
     const probe = ensureMobileHostedDeviceKey();
-    await vi.waitFor(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalledTimes(1));
 
     invalidateMobileHostedRuntime();
     releaseSigner();
