@@ -25,7 +25,7 @@ import {
 import type { ThreadAgentRow, ThreadAgentsEntry, ThreadAgentTone } from "./threadAgentsSheetModel";
 import { ThreadGoalSection, type ThreadGoalActions } from "./ThreadGoalSection";
 import type { ThreadHeaderModel } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
-import type { ContextWindowSummary } from "./contextWindowSummary";
+import type { ContextWindowSummary } from "@ryco/mobile-core/features/composer/model/contextWindowSummary";
 import type { PullRequestWatchControl } from "./usePullRequestWatchControl";
 
 const STATUS_TEXT: Readonly<Record<ThreadStatusTone, string>> = {

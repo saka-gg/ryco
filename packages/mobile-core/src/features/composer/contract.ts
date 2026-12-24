@@ -71,6 +71,8 @@ const Dial = Schema.Struct({
       lockedReason: Schema.NullOr(Schema.String),
     }).annotate({ identifier: "Scale" }),
   ),
+  /** A thinking switch beside the effort levels; null where there is none. */
+  thinking: Schema.NullOr(Schema.Boolean),
   /** Null: the model runs at one speed only. */
   speed: Schema.NullOr(
     Schema.Struct({ value: Speed, label: Schema.String, next: Speed }).annotate({
@@ -84,6 +86,8 @@ const Dial = Schema.Struct({
 }).annotate({ identifier: "Dial" });
 
 const ModelControl = Schema.Struct({
+  /** The tab of the picker that lists the model. */
+  tab: Schema.String,
   label: Schema.String,
   /** The driver, for its logo; null while no model is chosen. */
   provider: Schema.NullOr(Schema.String),
@@ -132,6 +136,12 @@ const UsageLimitAction = Schema.Literals(["handoff", "resume", "configure", "sno
   identifier: "UsageLimitAction",
 });
 
+const HandoffModel = Schema.Struct({
+  label: Schema.String,
+  /** The driver, for its logo. */
+  provider: Schema.String,
+}).annotate({ identifier: "HandoffModel" });
+
 const ChatState = Schema.Struct({
   /** `missing`: the machine no longer has the chat. */
   phase: Schema.Literals(["loading", "ready", "missing"]).annotate({
@@ -156,6 +166,8 @@ const ChatState = Schema.Struct({
         "handoff",
       ]).annotate({ identifier: "BlockReason" }),
       message: Schema.String,
+      /** A text that `suggest` called a goal goes out all the same. */
+      goalsPass: Schema.Boolean,
     }).annotate({ identifier: "Block" }),
   ),
   /** What becomes of a message sent now. `later`: kept on this iPhone until the machine is back. */
@@ -174,10 +186,23 @@ const ChatState = Schema.Struct({
   /** The field holds a queued message being edited; a send saves it, `cancelEdit` leaves it. */
   editingQueued: Schema.Boolean,
   /** The next message carries the conversation to another model or a fresh session. */
-  handoff: Schema.NullOr(Schema.String),
+  handoff: Schema.NullOr(
+    Schema.Struct({
+      label: Schema.String,
+      accessibilityLabel: Schema.String,
+      /** Null for a fork, whose model stays. */
+      models: Schema.NullOr(
+        Schema.Struct({ from: HandoffModel, to: HandoffModel }).annotate({
+          identifier: "HandoffModels",
+        }),
+      ),
+    }).annotate({ identifier: "Handoff" }),
+  ),
   /** Null while the machine's models have not arrived. */
   model: Schema.NullOr(ModelControl),
   access: Schema.NullOr(AccessControl),
+  /** How full the context window is, 0 to 100. */
+  contextPercent: Schema.Int,
   /** Model and access can be changed now. */
   controlsEnabled: Schema.Boolean,
   usageLimit: Schema.NullOr(
@@ -207,7 +232,7 @@ const Attachment = Schema.Struct({
   status: Schema.Literals(["ready", "waiting", "uploading", "failed", "attach-again"]).annotate({
     identifier: "AttachmentStatus",
   }),
-  /** 0 to 1 while it uploads. */
+  /** 0 to 1 while it uploads, 1 once it did; null for what is not uploaded ahead of the message. */
   progress: Schema.NullOr(Schema.Number),
   problem: Schema.NullOr(Schema.String),
   canRetry: Schema.Boolean,
@@ -261,6 +286,14 @@ const Suggestion = Schema.Struct({
   detail: Schema.String,
 }).annotate({ identifier: "Suggestion" });
 
+const Chip = Schema.Struct({
+  kind: Schema.Literals(["file", "chat", "skill"]).annotate({ identifier: "ChipKind" }),
+  /** In UTF-16 units, as `NSRange` counts. */
+  start: Schema.Int,
+  end: Schema.Int,
+  label: Schema.String,
+}).annotate({ identifier: "Chip" });
+
 const Question = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
@@ -298,6 +331,8 @@ export const composerContract = defineFeature("composer", {
         revision: Schema.Int,
         /** The machine takes files too, not only images. */
         acceptsFiles: Schema.Boolean,
+        /** How many more attachments fit into the message. */
+        freeSlots: Schema.Int,
       }),
       lists: { attachments: list(Attachment) },
     }),
@@ -349,7 +384,14 @@ export const composerContract = defineFeature("composer", {
     /** What `/`, `$` and `@` offer at the caret `suggest` last reported. */
     suggestions: topic({
       params: Chat,
-      state: Schema.Struct({ open: Schema.Boolean, loading: Schema.Boolean }),
+      state: Schema.Struct({
+        /** There is a list to show. */
+        open: Schema.Boolean,
+        loading: Schema.Boolean,
+        title: Schema.NullOr(Schema.String),
+        /** In place of the items when there are none. */
+        emptyMessage: Schema.String,
+      }),
       lists: { items: list(Suggestion) },
     }),
     /** What the core has to ask before it goes on, for any chat. Show the first one. */
@@ -363,7 +405,11 @@ export const composerContract = defineFeature("composer", {
      */
     setDraft: command({
       payload: inChat({ text: Schema.String, revision: Schema.Int }),
-      result: Empty,
+      /**
+       * The draft after it. When `revision` is newer than the payload's, the core had replaced
+       * the text: take over `text`, unless more was typed meanwhile; then push that first.
+       */
+      result: Schema.Struct({ text: Schema.String, revision: Schema.Int }),
     }),
     /**
      * Sends the field's text and the attachments, saves the queued message being edited, or runs a
@@ -413,10 +459,12 @@ export const composerContract = defineFeature("composer", {
     toggleFavoriteModel: command({ payload: inChat({ rowId: Schema.String }), result: Done }),
     setTuning: command({
       payload: inChat({
-        change: Schema.Literals(["scale", "speed", "context-window", "reset"]).annotate({
-          identifier: "TuningChange",
-        }),
-        /** The id of the stop, the speed or the context window; empty for `reset`. */
+        change: Schema.Literals(["scale", "speed", "thinking", "context-window", "reset"]).annotate(
+          {
+            identifier: "TuningChange",
+          },
+        ),
+        /** The id of the stop, the speed or the context window; `on` or `off`; empty for `reset`. */
         value: Schema.String,
       }),
       result: Done,
@@ -447,7 +495,12 @@ export const composerContract = defineFeature("composer", {
         /** In UTF-16 units, as `NSRange` counts. */
         cursor: Schema.NullOr(Schema.Int),
       }),
-      result: Empty,
+      /** The mentions and skills in the text, in order, which the field draws as chips. */
+      result: Schema.Struct({
+        chips: Schema.Array(Chip),
+        /** The text sets or changes the chat's goal instead of being a message. */
+        goal: Schema.Boolean,
+      }),
     }),
     /** What the field holds after picking a suggestion. A mode command is carried out as well. */
     acceptSuggestion: command({

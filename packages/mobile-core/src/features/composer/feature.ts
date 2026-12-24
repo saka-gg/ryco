@@ -1,4 +1,7 @@
-import { APPROVAL_REDIRECT_PLACEHOLDER } from "@ryco/client-runtime/state/composer";
+import {
+  APPROVAL_REDIRECT_PLACEHOLDER,
+  parseThreadGoalSlashCommand,
+} from "@ryco/client-runtime/state/composer";
 
 import {
   describeQueueHold,
@@ -6,22 +9,32 @@ import {
   type FollowUpQueueRow,
 } from "@ryco/client-runtime/state/message-queue";
 import { FORK_ORIGIN_COPY } from "@ryco/client-runtime/state/session";
+import { deriveContextWindowUsage } from "@ryco/client-runtime/state/session/contextWindow";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@ryco/contracts/orchestration";
 
 import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
 import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { threadComposerSeat } from "../thread/composerPort.ts";
-import { derivePendingComposerHandoff } from "../thread/model/contextHandoffModel.ts";
+import {
+  contextHandoffModelLabel,
+  derivePendingComposerHandoff,
+} from "../thread/model/contextHandoffModel.ts";
 import { attachmentRowsOf, KEPT_ATTACHMENT_PREFIX } from "./attachments.ts";
 import type { ChatFacts } from "./chatFacts.ts";
 import { composerContract } from "./contract.ts";
 import type { ComposerCommandItem } from "./model/composerCommandMenuModel.ts";
 import { composerPlaceholder, type ComposerTuningChange } from "./model/composerFooterModel.ts";
-import { composerButtons, composerDelivery } from "./model/composerGate.ts";
+import { blocksGoal, composerButtons, composerDelivery } from "./model/composerGate.ts";
 import type { ModelPickerRow } from "./model/modelPickerTabsModel.ts";
 import { accessControlOf, modelControlOf, modelListOf } from "./modelControl.ts";
+import {
+  contextWindowModelLimitOf,
+  contextWindowOptionOf,
+  summarizeContextWindow,
+} from "./model/contextWindowSummary.ts";
 import { queueRowOffers } from "./queueActions.ts";
 import { createThreadComposerPort } from "./threadPort.ts";
 import { usageLimitOf } from "./usageLimit.ts";
@@ -38,7 +51,7 @@ const refOf = ({ environmentId, threadId }: ChatParams) =>
 
 const done = (value: boolean) => ({ done: value });
 
-function handoffLine(chat: ChatFacts): string | null {
+function handoffOf(chat: ChatFacts) {
   const handoff = derivePendingComposerHandoff({
     activities: chat.activities,
     threadStarted: chat.started,
@@ -47,7 +60,31 @@ function handoffLine(chat: ChatFacts): string | null {
     serverConfig: chat.config,
   });
   if (handoff === null) return null;
-  return handoff.kind === "fork" ? FORK_ORIGIN_COPY.handoffPending : handoff.accessibilityLabel;
+  if (handoff.kind === "fork") {
+    const label = FORK_ORIGIN_COPY.handoffPending;
+    return { label, accessibilityLabel: label, models: null };
+  }
+  const modelOf = (endpoint: typeof handoff.source) => ({
+    label: contextHandoffModelLabel(endpoint),
+    provider: endpoint.driverKind,
+  });
+  return {
+    label: "Next message hands off context",
+    accessibilityLabel: handoff.accessibilityLabel,
+    models: { from: modelOf(handoff.source), to: modelOf(handoff.target) },
+  };
+}
+
+function contextPercentOf({ activities, providers, selectedModel }: ChatFacts): number {
+  const option = contextWindowOptionOf(selectedModel);
+  const usage = summarizeContextWindow(
+    deriveContextWindowUsage(
+      activities,
+      typeof option === "string" ? option : null,
+      contextWindowModelLimitOf(providers, selectedModel),
+    ),
+  );
+  return Math.round(Math.max(0, Math.min(1, usage?.fraction ?? 0)) * 100);
 }
 
 function chatState(chat: ChatFacts, warningsEnabled: boolean) {
@@ -73,7 +110,7 @@ function chatState(chat: ChatFacts, warningsEnabled: boolean) {
     }),
     buttonWhenEmpty: buttons.empty,
     buttonWithContent: buttons.filled,
-    blocked: chat.block,
+    blocked: chat.block && { ...chat.block, goalsPass: !blocksGoal(chat.block) },
     delivery: composerDelivery({
       socketConnected: chat.socketConnected,
       connected: chat.connected,
@@ -86,9 +123,10 @@ function chatState(chat: ChatFacts, warningsEnabled: boolean) {
     canStop,
     error: session.error,
     editingQueued: chat.edit.active !== null,
-    handoff: handoffLine(chat),
+    handoff: handoffOf(chat),
     model: modelControlOf(chat),
     access: accessControlOf(chat),
+    contextPercent: contextPercentOf(chat),
     controlsEnabled: !chat.policyBlocked && !session.changingPolicy,
     usageLimit: usageLimitOf(chat, warningsEnabled),
   };
@@ -169,6 +207,8 @@ function tuningChangeOf(
       return dial.scale.kind === "effort"
         ? { kind: "effort", value }
         : { kind: "thinking", enabled: value !== "off" };
+    case "thinking":
+      return dial.thinking === null ? null : { kind: "thinking", enabled: value === "on" };
     case "speed":
       return value === "standard" || value === "fast" || value === "ultrafast"
         ? { kind: "speed", tier: value }
@@ -204,6 +244,10 @@ export function composerFeature(core: PhoneCore): Feature {
             text: chat.draft.text,
             revision: chat.draft.revision,
             acceptsFiles: uploads.maxBytes(chat.ref.environmentId) !== null,
+            freeSlots: Math.max(
+              0,
+              PROVIDER_SEND_TURN_MAX_ATTACHMENTS - attachmentRowsOf(chat, services).length,
+            ),
           },
           lists: { attachments: attachmentRowsOf(chat, services) },
         })),
@@ -287,8 +331,10 @@ export function composerFeature(core: PhoneCore): Feature {
     },
     commands: {
       setDraft: async (payload) => {
-        drafts.push(composer.chat(refOf(payload)).read().key, payload.text, payload.revision);
-        return {};
+        const { key } = composer.chat(refOf(payload)).read();
+        drafts.push(key, payload.text, payload.revision);
+        const { text, revision } = drafts.read(key);
+        return { text, revision };
       },
       send: async (payload) => ({ outcome: await composer.send(refOf(payload), payload) }),
       prepare: async (payload) => {
@@ -326,8 +372,12 @@ export function composerFeature(core: PhoneCore): Feature {
       usageLimitAction: async (payload) =>
         done(await composer.usageLimit(refOf(payload), payload.action)),
       suggest: async (payload) => {
-        suggestions.suggest(refOf(payload), payload.text, payload.cursor);
-        return {};
+        const ref = refOf(payload);
+        suggestions.suggest(ref, payload.text, payload.cursor);
+        return {
+          chips: suggestions.chips(ref, payload.text),
+          goal: parseThreadGoalSlashCommand(payload.text) !== null,
+        };
       },
       acceptSuggestion: async (payload) => {
         const ref = refOf(payload);

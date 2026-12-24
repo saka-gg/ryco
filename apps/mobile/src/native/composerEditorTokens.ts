@@ -1,7 +1,5 @@
+import { composerChip } from "@ryco/mobile-core/features/composer/model/composerChips";
 import type { ComposerInlineToken } from "@ryco/shared/composerInlineTokens";
-import { threadIdFromMentionPath } from "@ryco/shared/threadMentions";
-
-import type { ComposerEditorProps } from "./ComposerEditor.types";
 
 export interface ComposerEditorTokenChip {
   readonly type: ComposerInlineToken["type"];
@@ -13,22 +11,7 @@ export interface ComposerEditorTokenChip {
   readonly iconUri: string | null;
 }
 
-function basename(path: string): string {
-  const separator = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return separator >= 0 ? path.slice(separator + 1) : path;
-}
-
-export function skillLabelsByName(
-  skills: NonNullable<ComposerEditorProps["skills"]>,
-): ReadonlyMap<string, string> {
-  return new Map(skills.map((skill) => [skill.name, skill.displayName?.trim() || skill.name]));
-}
-
-/**
- * What the native editor draws for each inline token: a skill's display name,
- * a mentioned thread's title (`@thread:<id>`), or a file mention's base name
- * with its file-type icon.
- */
+/** What the native editor draws for each inline token, a file with its file-type icon. */
 export function composerEditorTokenChips(input: {
   readonly tokens: ReadonlyArray<ComposerInlineToken>;
   readonly skillLabels: ReadonlyMap<string, string>;
@@ -36,14 +19,8 @@ export function composerEditorTokenChips(input: {
   readonly fileIconUri: (path: string) => string;
 }): ComposerEditorTokenChip[] {
   return input.tokens.map((token) => {
-    const base = { type: token.type, source: token.source, start: token.start, end: token.end };
-    if (token.type === "skill") {
-      return { ...base, label: input.skillLabels.get(token.value) ?? token.value, iconUri: null };
-    }
-    const threadId = threadIdFromMentionPath(token.value);
-    if (threadId) {
-      return { ...base, label: input.threadTitles?.get(threadId) ?? "Thread", iconUri: null };
-    }
-    return { ...base, label: basename(token.value), iconUri: input.fileIconUri(token.value) };
+    const { kind, start, end, label } = composerChip(token, input);
+    const iconUri = kind === "file" ? input.fileIconUri(token.value) : null;
+    return { type: token.type, source: token.source, start, end, label, iconUri };
   });
 }

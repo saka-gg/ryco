@@ -8,6 +8,7 @@ import {
   replaceTextRange,
   serializeComposerMentionPath,
   type ComposerTrigger,
+  type ComposerTriggerKind,
 } from "@ryco/client-runtime/state/composer";
 import type {
   ProjectEntry,
@@ -307,4 +308,34 @@ export function resolveComposerCommandSelection(input: {
       : input.trigger.rangeEnd;
   const result = replaceTextRange(input.draft, rangeStart, rangeEnd, insertion ?? "");
   return { text: result.text, cursor: result.cursor, action: actionFor(input.item) };
+}
+
+export function composerMenuTitle(kind: ComposerTriggerKind | null): string | null {
+  switch (kind) {
+    case "slash-command":
+      return "Commands";
+    case "skill":
+      return "Skills";
+    case "path":
+      return "Threads and files";
+    default:
+      return null;
+  }
+}
+
+export function composerMenuEmptyText(
+  kind: ComposerTriggerKind | null,
+  isLoading: boolean,
+): string {
+  if (isLoading) return kind === "path" ? "Searching files…" : "Loading…";
+  switch (kind) {
+    case "path":
+      return "No matching threads, files or folders.";
+    case "skill":
+      return "No skills found. Try / to browse commands.";
+    case "slash-command":
+      return "No matching commands.";
+    default:
+      return "No results.";
+  }
 }

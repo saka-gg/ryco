@@ -1,7 +1,7 @@
 import { createInitialContextWindowUsage } from "@ryco/client-runtime/state/session/contextWindow";
 import { describe, expect, it } from "vite-plus/test";
 
-import { summarizeContextWindow } from "./contextWindowSummary";
+import { summarizeContextWindow } from "./contextWindowSummary.ts";
 
 describe("context window summary", () => {
   it("is absent until the provider reported usage", () => {

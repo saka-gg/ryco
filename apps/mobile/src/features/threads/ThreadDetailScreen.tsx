@@ -133,7 +133,11 @@ import { ThreadUsageLimitBanner } from "./ThreadUsageLimitBanner";
 import { ThreadBannerStack } from "./ThreadNoticeBanners";
 import { ThreadFeedEmptyState, ThreadFeedListHeader, ThreadHeaderFade } from "./ThreadFeedParts";
 import { ThreadArtifactsSheet } from "./ThreadArtifactsSheet";
-import { summarizeContextWindow } from "./contextWindowSummary";
+import {
+  contextWindowModelLimitOf,
+  contextWindowOptionOf,
+  summarizeContextWindow,
+} from "@ryco/mobile-core/features/composer/model/contextWindowSummary";
 import { deriveContextWindowUsage } from "@ryco/client-runtime/state/session/contextWindow";
 import type { ThreadFindMessage } from "./threadFindModel";
 import { threadSnoozeWokeAt } from "@ryco/shared/threadSnooze";
@@ -402,8 +406,6 @@ import {
   ANCHOR_ROWS_CLOCK,
   claudeCacheSummary,
   composerAttachmentsTotalBytes,
-  contextWindowModelLimitOf,
-  contextWindowOptionOf,
   delegatedChildAttention,
   localFollowUpQueueRows,
   MESSAGE_ANCHOR_HIGHLIGHT_MS,

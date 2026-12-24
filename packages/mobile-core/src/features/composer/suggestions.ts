@@ -23,14 +23,23 @@ import {
 import { scopedThreadKey } from "@ryco/client-runtime/scoped";
 import type { ProjectEntry, ScopedThreadRef } from "@ryco/contracts";
 
+import {
+  collectComposerInlineTokens,
+  type ComposerInlineToken,
+} from "@ryco/shared/composerInlineTokens";
+
 import type { ChatFacts, ComposerServices } from "./chatFacts.ts";
+import { composerChip, skillLabelsByName, type ComposerChip } from "./model/composerChips.ts";
 import {
   buildComposerCommandItems,
+  composerMenuEmptyText,
+  composerMenuTitle,
   resolveComposerCommandSelection,
   type ComposerCommandItem,
 } from "./model/composerCommandMenuModel.ts";
 import { accessControlOf } from "./modelControl.ts";
 
+const THREAD_MENTION_MARKER = "@thread:";
 /** Top-level workspace rows a bare `@` lists before the user types a name. */
 const BARE_MENTION_MAX_ENTRIES = 30;
 
@@ -60,6 +69,8 @@ export function createSuggestions(
   const queries = new Map<string, Query>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const listeners = new Set<() => void>();
+  /** The chips each field shows, by chat. */
+  const tokens = new Map<string, ReadonlyArray<ComposerInlineToken>>();
   const stopTimer = (key: string) => {
     const timer = timers.get(key);
     if (timer !== undefined) clearTimeout(timer);
@@ -143,26 +154,36 @@ export function createSuggestions(
     timers.set(key, setTimeout(look, bare ? 0 : WORKSPACE_FILE_SEARCH_DEBOUNCE_MS));
   }
 
-  function itemsOf(
-    chat: ChatFacts,
-    trigger: ComposerTrigger,
-    pathEntries: ReadonlyArray<ProjectEntry>,
-  ): ReadonlyArray<ComposerCommandItem> {
-    const { ref } = chat;
+  /** The provider's commands and skills, with the ones the chat's folder adds. */
+  function commandsOf(chat: ChatFacts) {
     const provider = providerOf(chat);
     const cwd = provider ? workspaceRootOf(chat) : null;
-    const { skills, slashCommands } = mergeProjectProviderCommands(
+    return mergeProjectProviderCommands(
       { skills: provider?.skills ?? [], slashCommands: provider?.slashCommands ?? [] },
       provider && cwd !== null
         ? readProjectProviderCommands(
             projectProviderCommandsKey({
-              environmentId: ref.environmentId,
+              environmentId: chat.ref.environmentId,
               instanceId: provider.instanceId,
               cwd,
             }),
           )
         : undefined,
     );
+  }
+
+  const threadsOf = ({ environmentId }: ScopedThreadRef) =>
+    selectSidebarThreadsAcrossEnvironments(useStore.getState()).filter(
+      (thread) => thread.environmentId === environmentId,
+    );
+
+  function itemsOf(
+    chat: ChatFacts,
+    trigger: ComposerTrigger,
+    pathEntries: ReadonlyArray<ProjectEntry>,
+  ): ReadonlyArray<ComposerCommandItem> {
+    const { ref } = chat;
+    const { skills, slashCommands } = commandsOf(chat);
     return buildComposerCommandItems({
       trigger,
       skills,
@@ -173,25 +194,46 @@ export function createSuggestions(
         sideChat: false,
         goal: chat.thread !== undefined,
       },
-      threads:
-        trigger.kind === "path"
-          ? selectSidebarThreadsAcrossEnvironments(useStore.getState()).filter(
-              (thread) => thread.environmentId === ref.environmentId,
-            )
-          : [],
+      threads: trigger.kind === "path" ? threadsOf(ref) : [],
       currentThreadId: ref.threadId,
       pathEntries,
     });
   }
 
+  /** The mentions and skills in the text. The last one stays a chip once it was one. */
+  function chips(ref: ScopedThreadRef, text: string): ReadonlyArray<ComposerChip> {
+    const key = scopedThreadKey(ref);
+    const found = collectComposerInlineTokens(text, {
+      preserveTrailingFrom: tokens.get(key) ?? [],
+    });
+    if (found.length === 0) {
+      tokens.delete(key);
+      return [];
+    }
+    tokens.set(key, found);
+    const mentionsThread = text.includes(THREAD_MENTION_MARKER);
+    const names = {
+      skillLabels: skillLabelsByName(commandsOf(read(ref)).skills),
+      threadTitles: new Map(
+        (mentionsThread ? threadsOf(ref) : []).map(({ id, title }) => [String(id), title]),
+      ),
+    };
+    return found.map((token) => composerChip(token, names));
+  }
+
   return {
     suggest,
+    chips,
     read: (chat: ChatFacts) => {
       const query = queries.get(chat.key);
+      const items = query ? itemsOf(chat, query.trigger, query.entries) : [];
       return {
-        open: query !== undefined,
+        // A search for a file says that it found nothing; a slash may just be a slash.
+        open: query !== undefined && (items.length > 0 || query.trigger.kind === "path"),
         loading: query?.loading ?? false,
-        items: query ? itemsOf(chat, query.trigger, query.entries) : [],
+        title: composerMenuTitle(query?.trigger.kind ?? null),
+        emptyMessage: composerMenuEmptyText(query?.trigger.kind ?? null, query?.loading ?? false),
+        items,
       };
     },
     /** The field after picking `id` at `cursor`, or null when the pick is out of date. */
@@ -209,6 +251,7 @@ export function createSuggestions(
     },
     remove: (key: string) => {
       stopTimer(key);
+      tokens.delete(key);
       write(key, null);
     },
     subscribe: (listener: () => void): (() => void) => {

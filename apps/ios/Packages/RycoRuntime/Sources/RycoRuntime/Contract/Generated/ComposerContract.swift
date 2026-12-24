@@ -17,12 +17,14 @@ public struct ComposerDraftTopic: BridgeTopic, Codable, Hashable {
     public var text: String
     public var revision: Int
     public var acceptsFiles: Bool
+    public var freeSlots: Int
 
-    public init(loaded: Bool, text: String, revision: Int, acceptsFiles: Bool) {
+    public init(loaded: Bool, text: String, revision: Int, acceptsFiles: Bool, freeSlots: Int) {
       self.loaded = loaded
       self.text = text
       self.revision = revision
       self.acceptsFiles = acceptsFiles
+      self.freeSlots = freeSlots
     }
   }
 
@@ -73,13 +75,14 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
     public var canStop: Bool
     public var error: String?
     public var editingQueued: Bool
-    public var handoff: String?
+    public var handoff: ComposerHandoff?
     public var model: ComposerModelControl?
     public var access: ComposerAccessControl?
+    public var contextPercent: Int
     public var controlsEnabled: Bool
     public var usageLimit: ComposerUsageLimit?
 
-    public init(phase: ComposerPhase, placeholder: String, buttonWhenEmpty: ComposerButton, buttonWithContent: ComposerButton, blocked: ComposerBlock?, delivery: ComposerDelivery, sending: Bool, running: Bool, stopping: Bool, canStop: Bool, error: String?, editingQueued: Bool, handoff: String?, model: ComposerModelControl?, access: ComposerAccessControl?, controlsEnabled: Bool, usageLimit: ComposerUsageLimit?) {
+    public init(phase: ComposerPhase, placeholder: String, buttonWhenEmpty: ComposerButton, buttonWithContent: ComposerButton, blocked: ComposerBlock?, delivery: ComposerDelivery, sending: Bool, running: Bool, stopping: Bool, canStop: Bool, error: String?, editingQueued: Bool, handoff: ComposerHandoff?, model: ComposerModelControl?, access: ComposerAccessControl?, contextPercent: Int, controlsEnabled: Bool, usageLimit: ComposerUsageLimit?) {
       self.phase = phase
       self.placeholder = placeholder
       self.buttonWhenEmpty = buttonWhenEmpty
@@ -95,6 +98,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       self.handoff = handoff
       self.model = model
       self.access = access
+      self.contextPercent = contextPercent
       self.controlsEnabled = controlsEnabled
       self.usageLimit = usageLimit
     }
@@ -115,6 +119,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       case handoff
       case model
       case access
+      case contextPercent
       case controlsEnabled
       case usageLimit
     }
@@ -136,6 +141,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.handoff, forKey: .handoff)
       try container.encode(self.model, forKey: .model)
       try container.encode(self.access, forKey: .access)
+      try container.encode(self.contextPercent, forKey: .contextPercent)
       try container.encode(self.controlsEnabled, forKey: .controlsEnabled)
       try container.encode(self.usageLimit, forKey: .usageLimit)
     }
@@ -333,10 +339,29 @@ public struct ComposerSuggestionsTopic: BridgeTopic, Codable, Hashable {
   public struct State: Codable, Hashable, Sendable {
     public var open: Bool
     public var loading: Bool
+    public var title: String?
+    public var emptyMessage: String
 
-    public init(open: Bool, loading: Bool) {
+    public init(open: Bool, loading: Bool, title: String?, emptyMessage: String) {
       self.open = open
       self.loading = loading
+      self.title = title
+      self.emptyMessage = emptyMessage
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case open
+      case loading
+      case title
+      case emptyMessage
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.open, forKey: .open)
+      try container.encode(self.loading, forKey: .loading)
+      try container.encode(self.title, forKey: .title)
+      try container.encode(self.emptyMessage, forKey: .emptyMessage)
     }
   }
 
@@ -410,7 +435,15 @@ public struct ComposerSetDraftCommand: BridgeCommand, Codable, Hashable {
 
   public static let name = "composer.setDraft"
 
-  public typealias Result = EmptyResult
+  public struct Result: Codable, Hashable, Sendable {
+    public var text: String
+    public var revision: Int
+
+    public init(text: String, revision: Int) {
+      self.text = text
+      self.revision = revision
+    }
+  }
 
   public typealias Failure = NoFailure
 }
@@ -747,7 +780,15 @@ public struct ComposerSuggestCommand: BridgeCommand, Codable, Hashable {
 
   public static let name = "composer.suggest"
 
-  public typealias Result = EmptyResult
+  public struct Result: Codable, Hashable, Sendable {
+    public var chips: [ComposerChip]
+    public var goal: Bool
+
+    public init(chips: [ComposerChip], goal: Bool) {
+      self.chips = chips
+      self.goal = goal
+    }
+  }
 
   public typealias Failure = NoFailure
 }
@@ -981,10 +1022,12 @@ public enum ComposerBlockReason: String, Codable, Hashable, Sendable, CaseIterab
 public struct ComposerBlock: Codable, Hashable, Sendable {
   public var reason: ComposerBlockReason
   public var message: String
+  public var goalsPass: Bool
 
-  public init(reason: ComposerBlockReason, message: String) {
+  public init(reason: ComposerBlockReason, message: String, goalsPass: Bool) {
     self.reason = reason
     self.message = message
+    self.goalsPass = goalsPass
   }
 }
 
@@ -1012,6 +1055,51 @@ public struct ComposerDelivery: Codable, Hashable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.route, forKey: .route)
     try container.encode(self.note, forKey: .note)
+  }
+}
+
+public struct ComposerHandoffModel: Codable, Hashable, Sendable {
+  public var label: String
+  public var provider: String
+
+  public init(label: String, provider: String) {
+    self.label = label
+    self.provider = provider
+  }
+}
+
+public struct ComposerHandoffModels: Codable, Hashable, Sendable {
+  public var from: ComposerHandoffModel
+  public var to: ComposerHandoffModel
+
+  public init(from: ComposerHandoffModel, to: ComposerHandoffModel) {
+    self.from = from
+    self.to = to
+  }
+}
+
+public struct ComposerHandoff: Codable, Hashable, Sendable {
+  public var label: String
+  public var accessibilityLabel: String
+  public var models: ComposerHandoffModels?
+
+  public init(label: String, accessibilityLabel: String, models: ComposerHandoffModels?) {
+    self.label = label
+    self.accessibilityLabel = accessibilityLabel
+    self.models = models
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case label
+    case accessibilityLabel
+    case models
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
+    try container.encode(self.models, forKey: .models)
   }
 }
 
@@ -1157,12 +1245,14 @@ public struct ComposerOptionChoice: Codable, Hashable, Sendable {
 
 public struct ComposerDial: Codable, Hashable, Sendable {
   public var scale: ComposerScale?
+  public var thinking: Bool?
   public var speed: ComposerDialSpeed?
   public var contextWindow: [ComposerOptionChoice]
   public var isDefault: Bool
 
-  public init(scale: ComposerScale?, speed: ComposerDialSpeed?, contextWindow: [ComposerOptionChoice], isDefault: Bool) {
+  public init(scale: ComposerScale?, thinking: Bool?, speed: ComposerDialSpeed?, contextWindow: [ComposerOptionChoice], isDefault: Bool) {
     self.scale = scale
+    self.thinking = thinking
     self.speed = speed
     self.contextWindow = contextWindow
     self.isDefault = isDefault
@@ -1170,6 +1260,7 @@ public struct ComposerDial: Codable, Hashable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case scale
+    case thinking
     case speed
     case contextWindow
     case isDefault
@@ -1178,6 +1269,7 @@ public struct ComposerDial: Codable, Hashable, Sendable {
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.scale, forKey: .scale)
+    try container.encode(self.thinking, forKey: .thinking)
     try container.encode(self.speed, forKey: .speed)
     try container.encode(self.contextWindow, forKey: .contextWindow)
     try container.encode(self.isDefault, forKey: .isDefault)
@@ -1206,6 +1298,7 @@ public struct ComposerModelOption: Codable, Hashable, Sendable {
 }
 
 public struct ComposerModelControl: Codable, Hashable, Sendable {
+  public var tab: String
   public var label: String
   public var provider: String?
   public var accessibilityLabel: String
@@ -1216,7 +1309,8 @@ public struct ComposerModelControl: Codable, Hashable, Sendable {
   public var dial: ComposerDial?
   public var options: [ComposerModelOption]
 
-  public init(label: String, provider: String?, accessibilityLabel: String, effort: ComposerEffort?, speed: ComposerSpeed, speedNotice: ComposerSpeedNotice?, contextWindow: String?, dial: ComposerDial?, options: [ComposerModelOption]) {
+  public init(tab: String, label: String, provider: String?, accessibilityLabel: String, effort: ComposerEffort?, speed: ComposerSpeed, speedNotice: ComposerSpeedNotice?, contextWindow: String?, dial: ComposerDial?, options: [ComposerModelOption]) {
+    self.tab = tab
     self.label = label
     self.provider = provider
     self.accessibilityLabel = accessibilityLabel
@@ -1229,6 +1323,7 @@ public struct ComposerModelControl: Codable, Hashable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
+    case tab
     case label
     case provider
     case accessibilityLabel
@@ -1242,6 +1337,7 @@ public struct ComposerModelControl: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.tab, forKey: .tab)
     try container.encode(self.label, forKey: .label)
     try container.encode(self.provider, forKey: .provider)
     try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
@@ -1608,6 +1704,7 @@ public enum ComposerQueueAction: String, Codable, Hashable, Sendable, CaseIterab
 public enum ComposerTuningChange: String, Codable, Hashable, Sendable, CaseIterable {
   case scale
   case speed
+  case thinking
   case contextWindow = "context-window"
   case reset
 }
@@ -1616,6 +1713,26 @@ public enum ComposerPolicy: String, Codable, Hashable, Sendable, CaseIterable {
   case access
   case mode
   case tokens
+}
+
+public enum ComposerChipKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case file
+  case chat
+  case skill
+}
+
+public struct ComposerChip: Codable, Hashable, Sendable {
+  public var kind: ComposerChipKind
+  public var start: Int
+  public var end: Int
+  public var label: String
+
+  public init(kind: ComposerChipKind, start: Int, end: Int, label: String) {
+    self.kind = kind
+    self.start = start
+    self.end = end
+    self.label = label
+  }
 }
 
 public struct ComposerPickedFile: Codable, Hashable, Sendable {
@@ -1633,5 +1750,5 @@ public struct ComposerPickedFile: Codable, Hashable, Sendable {
 }
 
 public enum ComposerContract {
-  public static let fingerprint = "b0522486ffe231df"
+  public static let fingerprint = "17792098a67252d8"
 }

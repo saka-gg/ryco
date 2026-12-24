@@ -82,6 +82,11 @@ final class HostServiceDispatcher: Sendable {
     }
   }
 
+  /// The core that asked for them is gone, and its successor uploads again.
+  func cancelUploads() {
+    for upload in uploads.withLock({ $0.values.map { $0 } }) { upload.cancel() }
+  }
+
   private func cancelUpload(_ request: HostServiceRequest, reply: @escaping Reply) {
     let call = try? JSONDecoder().decode(HostAttachmentsCancelUploadCall.self, from: request.payload)
     let upload = call.flatMap { call in uploads.withLock { $0[call.uploadId] } }

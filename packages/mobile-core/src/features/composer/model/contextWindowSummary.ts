@@ -2,6 +2,8 @@
 // phone): how full it is, against what limit, and whether the provider compacts on its own. The
 // usage itself comes from the shared `deriveContextWindowUsage`.
 import type { ContextWindowUsage } from "@ryco/client-runtime/state/session/contextWindow";
+import type { ServerProvider } from "@ryco/contracts";
+import type { ModelSelection } from "@ryco/contracts/orchestration";
 import { formatTokenCount } from "@ryco/shared/tokenCount";
 
 export interface ContextWindowSummary {
@@ -37,4 +39,21 @@ export function summarizeContextWindow(usage: ContextWindowUsage): ContextWindow
     totalProcessed:
       total !== null && total > usage.usedTokens ? `${formatTokenCount(total)} processed` : null,
   };
+}
+
+/** The selected model's context limit, as the provider reports what the model holds. */
+export function contextWindowModelLimitOf(
+  providers: ReadonlyArray<ServerProvider> | undefined,
+  selection: ModelSelection | null,
+): number | null {
+  return (
+    providers
+      ?.find((provider) => provider.instanceId === selection?.instanceId)
+      ?.models.find((model) => model.slug === selection?.model)?.maxContextTokens ?? null
+  );
+}
+
+/** The model's own context window option, when the selection sets one. */
+export function contextWindowOptionOf(selection: ModelSelection | null) {
+  return selection?.options?.find((option) => option.id === "contextWindow")?.value;
 }

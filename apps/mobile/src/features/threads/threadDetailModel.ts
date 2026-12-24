@@ -4,14 +4,7 @@ import {
   type ChatMessage,
   type Thread,
 } from "@ryco/client-runtime/state/threads";
-import type {
-  ClaudeCacheObservation,
-  EnvironmentId,
-  ProjectId,
-  ServerProvider,
-  ThreadId,
-} from "@ryco/contracts";
-import { type ModelSelection } from "@ryco/contracts/orchestration";
+import type { ClaudeCacheObservation, EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts";
 
 import { claudeCacheSummaryLabel } from "./claudeCacheSummary";
 import type { ThreadTitlePillGoal, ThreadTitlePillView } from "./threadContextSheetModel";
@@ -41,23 +34,6 @@ export {
 export const ANCHOR_ROWS_CLOCK = new Date(0).toISOString();
 /** How long the message a link opened the thread at stays highlighted. */
 export const MESSAGE_ANCHOR_HIGHLIGHT_MS = 2_500;
-
-/** The selected model's context limit, as the provider reports what the model holds. */
-export function contextWindowModelLimitOf(
-  providers: ReadonlyArray<ServerProvider> | undefined,
-  selection: ModelSelection | null,
-): number | null {
-  return (
-    providers
-      ?.find((provider) => provider.instanceId === selection?.instanceId)
-      ?.models.find((model) => model.slug === selection?.model)?.maxContextTokens ?? null
-  );
-}
-
-/** The model's own context window option, when the selection sets one. */
-export function contextWindowOptionOf(selection: ModelSelection | null) {
-  return selection?.options?.find((option) => option.id === "contextWindow")?.value;
-}
 
 /** The first delegated chat that waits on the reader, for the floating status. */
 export function delegatedChildAttention<Id extends string>(

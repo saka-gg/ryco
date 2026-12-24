@@ -49,7 +49,7 @@ function progressOf(
     case "uploading":
       return at("uploading", { progress: status.progress });
     case "uploaded":
-      return at("ready");
+      return at("ready", { progress: 1 });
     case "failed":
       return at("failed", { problem: status.message, canRetry: status.retryable });
     case "needsReattach":

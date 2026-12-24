@@ -8,7 +8,11 @@ import { SymbolView, type SFSymbol } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { GlassSurface } from "../../components/GlassSurface";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { ComposerCommandItem } from "@ryco/mobile-core/features/composer/model/composerCommandMenuModel";
+import {
+  composerMenuEmptyText,
+  composerMenuTitle,
+  type ComposerCommandItem,
+} from "@ryco/mobile-core/features/composer/model/composerCommandMenuModel";
 
 // The autocomplete list that floats just above the composer, which itself rides
 // the keyboard, so the rows stay next to the caret while typing. Taps keep the
@@ -26,33 +30,6 @@ function itemSymbol(item: ComposerCommandItem): SFSymbol | null {
       return "text.bubble";
     case "path":
       return item.kind === "directory" ? "folder" : null;
-  }
-}
-
-function groupLabel(kind: ComposerTriggerKind | null): string | null {
-  switch (kind) {
-    case "slash-command":
-      return "Commands";
-    case "skill":
-      return "Skills";
-    case "path":
-      return "Threads and files";
-    default:
-      return null;
-  }
-}
-
-function emptyText(kind: ComposerTriggerKind | null, isLoading: boolean): string {
-  if (isLoading) return kind === "path" ? "Searching files…" : "Loading…";
-  switch (kind) {
-    case "path":
-      return "No matching threads, files or folders.";
-    case "skill":
-      return "No skills found. Try / to browse commands.";
-    case "slash-command":
-      return "No matching commands.";
-    default:
-      return "No results.";
   }
 }
 
@@ -110,7 +87,7 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(props
   readonly isLoading: boolean;
   readonly onSelect: (item: ComposerCommandItem) => void;
 }) {
-  const label = groupLabel(props.triggerKind);
+  const label = composerMenuTitle(props.triggerKind);
   return (
     <GlassSurface radius={16} glassEffectStyle="regular">
       {label ? (
@@ -138,7 +115,7 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(props
       ) : (
         <View className="px-3.5 py-2.5">
           <Text className="text-xs text-foreground-tertiary">
-            {emptyText(props.triggerKind, props.isLoading)}
+            {composerMenuEmptyText(props.triggerKind, props.isLoading)}
           </Text>
         </View>
       )}

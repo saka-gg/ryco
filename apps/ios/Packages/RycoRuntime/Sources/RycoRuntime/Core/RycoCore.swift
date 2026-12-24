@@ -119,6 +119,7 @@ public struct CoreConfiguration: Sendable {
     instance?.messages.close()
     instance?.host.stop()
     instance = nil
+    dispatcher.cancelUploads()
     let unanswered = commands.values
     commands = [:]
     for end in unanswered { end() }

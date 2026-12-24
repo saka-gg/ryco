@@ -486,6 +486,8 @@ describe("model and access", () => {
     const view = await open();
     const list = await models();
     await vi.waitFor(() => expect(list().lists.rows).toHaveLength(2));
+    // The dial leads from another tab to the one of the model in use.
+    expect(view.chat().model?.tab).toBe("codex-1");
     expect(list().state.tabs.map(({ id }) => id)).toEqual(["favorites", "codex-1", "claude-1"]);
     const other = list().lists.rows.find((row) => !row.active);
     expect(await run("pickModel", { rowId: other!.id })).toEqual({ done: true });
@@ -607,6 +609,26 @@ describe("suggestions", () => {
     ).toMatchObject({ text: "See @src/app.ts ", cursor: 16 });
   });
 
+  it("names the chips in the text and keeps the last one while the text ends with it", async () => {
+    await open();
+    expect(await type("Use $pdf on @src/app.ts ")).toEqual({
+      chips: [
+        { kind: "skill", start: 4, end: 8, label: "pdf" },
+        { kind: "file", start: 12, end: 23, label: "app.ts" },
+      ],
+      goal: false,
+    });
+    expect(await type("Use $pdf on @src/app.ts")).toMatchObject({
+      chips: [{ label: "pdf" }, { label: "app.ts" }],
+    });
+    expect(await type("Use $pdf on @src/app.t")).toMatchObject({ chips: [{ label: "pdf" }] });
+  });
+
+  it("says when the text is a goal instead of a message", async () => {
+    await open();
+    expect(await type("/goal Ship it")).toMatchObject({ goal: true });
+  });
+
   it("closes without a caret and refuses a row that no longer applies", async () => {
     const view = await open();
     await type("/");
@@ -695,6 +717,18 @@ describe("approvals and limits", () => {
 });
 
 describe("the draft", () => {
+  it("answers typing with its own text once it replaced the field's", async () => {
+    const view = await open();
+    expect(await run("setDraft", { text: "Go on", revision: 0 })).toEqual({
+      text: "Go on",
+      revision: 0,
+    });
+    await send(view, "Go on");
+    const { revision } = view.draft().state;
+    expect(revision).toBeGreaterThan(0);
+    expect(await run("setDraft", { text: "Go on", revision: 0 })).toEqual({ text: "", revision });
+  });
+
   it("comes back after the app was closed", async () => {
     await open();
     await run("setDraft", { text: "Half a thou", revision: 0 });
@@ -747,6 +781,7 @@ describe("attachments", () => {
         { kind: "image", reference: "picked/a.jpg", status: "ready", kept: false },
       ]),
     );
+    expect(view.draft().state.freeSlots).toBe(19);
     expect(await send(view, "")).toBe("sent");
     await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
     expect(chat.commands("thread.turn.start")[0]!.message.attachments).toMatchObject([

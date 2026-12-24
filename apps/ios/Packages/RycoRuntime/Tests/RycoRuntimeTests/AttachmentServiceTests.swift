@@ -80,4 +80,20 @@ private struct HeldUploads: AttachmentFiles {
     }
     #expect(types == [1: "service-error", 2: "service-result"])
   }
+
+  @Test func theUploadsOfACoreThatStoppedEnd() async throws {
+    let (finish, finisher) = AsyncStream<Void>.makeStream()
+    defer { finisher.finish() }
+    var services = PlatformServices.inMemory()
+    services.attachments = HeldUploads(finish: finish)
+    let dispatcher = HostServiceDispatcher(services: services)
+    let (answers, call) = collect(from: dispatcher)
+    var iterator = answers.makeAsyncIterator()
+
+    call(1, "attachments.upload", upload)
+    let progress = try #require(await iterator.next())
+    #expect(field("name", of: progress) as? String == "upload-progress")
+    dispatcher.cancelUploads()
+    #expect(field("type", of: try #require(await iterator.next())) as? String == "service-error")
+  }
 }

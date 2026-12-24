@@ -93,6 +93,8 @@ function dialOf(chat: ChatFacts) {
           ? "Your prompt contains “ultrathink”. Remove it to change effort."
           : null,
     },
+    thinking:
+      tuning.thinking && scale?.kind === "effort" ? tuning.thinking.currentValue === true : null,
     speed:
       tuning.speedTiers.length > 1
         ? { value: tuning.speed, label: SPEED_TIER_LABELS[tuning.speed], next }
@@ -131,6 +133,7 @@ export function modelControlOf(chat: ChatFacts) {
   );
   return {
     label: modelPicker.pillLabel,
+    tab: chat.selectedModel?.instanceId ?? "",
     provider: modelPicker.pillProviderDriver,
     accessibilityLabel: pill.accessibilityLabel,
     effort: traits?.level ?? null,
