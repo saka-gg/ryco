@@ -373,6 +373,86 @@ describe("keyed query reconnect refresh", () => {
     await registry.controllers.get(compositeKey)?.inFlightPromise;
   }
 
+  it("restores a fresh mounted query's poll after a reconnect without reading it twice", async () => {
+    vi.useFakeTimers();
+    const registry = makeRegistry();
+    let finishNextRead!: (value: string) => void;
+    const nextRead = new Promise<string>((resolve) => {
+      finishNextRead = resolve;
+    });
+    const run = vi
+      .fn<(key: string) => Promise<string>>()
+      .mockResolvedValueOnce("before")
+      .mockReturnValueOnce(nextRead)
+      .mockResolvedValue("later");
+    const binding = makeBinding(registry, run);
+    const input = { key: "fresh-poll" };
+    const compositeKey = binding.targetKey(input) as string;
+    const release = binding.watch(input, () => 10_000);
+    await settle(registry, compositeKey);
+
+    registry.fenceActiveEnvironment(environmentId);
+    await registry.refreshActiveEnvironment(environmentId);
+    expect(run).toHaveBeenCalledTimes(1);
+
+    // Completing a duplicate refresh must not restart the restored timer.
+    await vi.advanceTimersByTimeAsync(5_000);
+    await registry.refreshActiveEnvironment(environmentId);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(run).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toHaveBeenCalledTimes(2);
+
+    // The next read is already running; let it rearm its own cadence.
+    await registry.refreshActiveEnvironment(environmentId);
+    expect(registry.controllers.get(compositeKey)?.pollTimer).toBeNull();
+    finishNextRead("after");
+    await settle(registry, compositeKey);
+    expect(binding.snapshotFor(input).data).toBe("after");
+
+    release();
+    registry.dispose();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["background", "offline"] as const)(
+    "restores a fresh query's cadence only when the %s lifecycle permits it",
+    async (event) => {
+      vi.useFakeTimers();
+      const lifecycleHarness = createLifecycleHarness();
+      const registry = makeRegistry({ lifecycle: lifecycleHarness.lifecycle });
+      const run = vi.fn(() => Promise.resolve("sample"));
+      const binding = makeBinding(registry, run);
+      const input = { key: "paused-fresh-poll" };
+      const compositeKey = binding.targetKey(input) as string;
+      const release = binding.watch(input, {
+        resolveIntervalMs: () => 10_000,
+        shouldRefreshOnLifecycle: ({ hasData, lastFetchedAt, staleTime }) =>
+          !hasData || Date.now() - lastFetchedAt >= staleTime,
+      });
+      await settle(registry, compositeKey);
+
+      registry.fenceActiveEnvironment(environmentId);
+      lifecycleHarness.emit(event);
+      await registry.refreshActiveEnvironment(environmentId);
+      expect(registry.controllers.get(compositeKey)?.pollTimer).toBeNull();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(run).toHaveBeenCalledTimes(1);
+
+      lifecycleHarness.emit(event === "background" ? "foreground" : "online");
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(run).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(run).toHaveBeenCalledTimes(2);
+      release();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(run).toHaveBeenCalledTimes(2);
+      registry.dispose();
+      expect(lifecycleHarness.listenerCount()).toBe(0);
+    },
+  );
+
   it("does not re-run a read published after the environment's fence", async () => {
     const registry = makeRegistry();
     const run = vi.fn((key: string) => Promise.resolve(`value:${key}`));
