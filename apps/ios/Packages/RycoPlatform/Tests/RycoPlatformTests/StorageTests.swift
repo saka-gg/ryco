@@ -73,9 +73,25 @@ import Testing
     try store.setItemSync("cache%", "3")
     #expect(try store.getItemSync("cache.a") == "1")
     try await store.removeKeys(withPrefix: "cache.")
-    #expect(try await store.allKeys() == ["cache%"])
+    #expect(Set(try await store.allKeys()) == [KeyValueStore.installationKey, "cache%"])
     try await store.removeItem("cache%")
     #expect(try store.getItemSync("cache%") == nil)
+  }
+
+  @Test func onlyTheCacheStaysOutOfBackups() async throws {
+    let databases = AppDatabases(documentsDirectory: folder.url)
+    try await databases.keyValueStore().setItem("k", "v")
+    let cache = databases.clientCache()
+    try await cache.execute("PRAGMA journal_mode = WAL; CREATE TABLE t (v)")
+    func isExcluded(_ name: String) throws -> Bool? {
+      try URL(fileURLWithPath: folder.path("SQLite/\(name)"))
+        .resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+    }
+    for suffix in ["", "-wal", "-shm"] {
+      #expect(try isExcluded("ryco-client-cache.db\(suffix)") == true)
+    }
+    #expect(try isExcluded("ExpoSQLiteStorage") == false)
+    await cache.close()
   }
 
   @Test func everyKindOfValueSurvives() async throws {

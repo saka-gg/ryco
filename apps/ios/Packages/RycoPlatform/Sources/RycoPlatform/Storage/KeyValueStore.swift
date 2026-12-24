@@ -8,6 +8,12 @@ public final class KeyValueStore: Sendable {
     "INSERT INTO storage (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;"
   private static let remove = "DELETE FROM storage WHERE key = ?;"
 
+  /// Says `newInstallation` from the moment the file is made until `SecretStore` has dealt with
+  /// what an earlier installation left. Written in the transaction that makes the file, so no
+  /// other write can make a new store look like an old one.
+  static let installationKey = "ryco.secrets.install.v1"
+  static let newInstallation = "new"
+
   private let database: SQLiteDatabase
 
   init(path: String) {
@@ -17,7 +23,13 @@ public final class KeyValueStore: Sendable {
         try connection.execute(
           "CREATE TABLE IF NOT EXISTS storage (key TEXT PRIMARY KEY NOT NULL, value TEXT);")
         // The library's version ladder has one step; a higher number is left alone.
-        if version == .integer(0) { try connection.execute("PRAGMA user_version = 1") }
+        if version == .integer(0) {
+          try connection.execute("PRAGMA user_version = 1")
+          // Another writer may have made the table and not got to the version.
+          if try connection.first("SELECT key FROM storage LIMIT 1") == nil {
+            try connection.run(Self.set, [.text(Self.installationKey), .text(Self.newInstallation)])
+          }
+        }
       }
     }
   }

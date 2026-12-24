@@ -13,21 +13,13 @@ import Security
 /// - no access group is named, so items live in the first group of the app's
 ///   `keychain-access-groups` entitlement. The Swift app must keep
 ///   `$(AppIdentifierPrefix)<bundle id>` first there;
-/// - overwriting an item changes its value only and keeps the accessibility
-///   class it was created with.
+///
+/// One thing differs. expo-secure-store saves without `ThisDeviceOnly` unless it is
+/// asked to, so its items enter encrypted backups. This writes every item as this
+/// device's alone, and an item the Expo app wrote becomes that when it is read.
 struct ExpoKeychainItems: Sendable {
-  enum Accessibility: Sendable {
-    /// expo-secure-store's default.
-    case whenUnlocked
-    case whenUnlockedThisDeviceOnly
-
-    var attribute: CFString {
-      switch self {
-      case .whenUnlocked: kSecAttrAccessibleWhenUnlocked
-      case .whenUnlockedThisDeviceOnly: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-      }
-    }
-  }
+  /// Nothing here is read while the phone is locked: what a push needs then is in `PushKeyStore`.
+  static var accessibility: CFString { kSecAttrAccessibleWhenUnlockedThisDeviceOnly }
 
   private enum Alias: String, CaseIterable {
     case noAuth = ":no-auth"
@@ -36,44 +28,51 @@ struct ExpoKeychainItems: Sendable {
   }
 
   let service: String
-  let accessibility: Accessibility
   let keychain: any KeychainBackend
 
   init(
     service: String = "app",
-    accessibility: Accessibility = .whenUnlocked,
     keychain: any KeychainBackend = SystemKeychain()
   ) {
     self.service = service
-    self.accessibility = accessibility
     self.keychain = keychain
   }
 
   func get(_ key: String) throws -> String? {
     try Self.validate(key)
+    var own = query(key, .noAuth)
+    own[kSecAttrAccessible as String] = Self.accessibility
+    if let data = try read(own) { return String(data: data, encoding: .utf8) }
     for alias in Alias.allCases {
-      var query = query(key, alias)
-      query[kSecMatchLimit as String] = kSecMatchLimitOne
-      query[kSecReturnData as String] = true
-      let (status, data) = keychain.read(query)
-      switch status {
-      case errSecSuccess:
-        if let data { return String(data: data, encoding: .utf8) }
-      case errSecItemNotFound:
-        continue
-      default:
-        throw KeychainError.status(status)
-      }
+      guard let data = try read(query(key, alias)) else { continue }
+      // Refused, it stays readable as it is, and the next read tries again.
+      _ = keychain.update(
+        query(key, alias), [kSecAttrAccessible as String: Self.accessibility])
+      return String(data: data, encoding: .utf8)
     }
     return nil
+  }
+
+  private func read(_ query: [String: Any]) throws -> Data? {
+    var query = query
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    query[kSecReturnData as String] = true
+    let (status, data) = keychain.read(query)
+    switch status {
+    case errSecSuccess: return data
+    case errSecItemNotFound: return nil
+    default: throw KeychainError.status(status)
+    }
   }
 
   func set(_ key: String, _ value: String) throws {
     try Self.validate(key)
     let data = Data(value.utf8)
     var item = query(key, .noAuth)
-    item[kSecValueData as String] = data
-    item[kSecAttrAccessible as String] = accessibility.attribute
+    let values: [String: Any] = [
+      kSecValueData as String: data, kSecAttrAccessible as String: Self.accessibility,
+    ]
+    item.merge(values) { _, new in new }
     var status = keychain.add(item)
     if status == errSecSuccess {
       // An older alias would otherwise come back once this item is deleted.
@@ -82,7 +81,7 @@ struct ExpoKeychainItems: Sendable {
       return
     }
     if status == errSecDuplicateItem {
-      status = keychain.update(query(key, .noAuth), [kSecValueData as String: data])
+      status = keychain.update(query(key, .noAuth), values)
     }
     guard status == errSecSuccess else { throw KeychainError.status(status) }
   }
@@ -97,6 +96,19 @@ struct ExpoKeychainItems: Sendable {
       if status != errSecSuccess && status != errSecItemNotFound { failure = failure ?? status }
     }
     if let failure { throw KeychainError.status(failure) }
+  }
+
+  /// Deletes every item of the service, whatever its key, without reading any.
+  func deleteAll() throws {
+    for alias in Alias.allCases {
+      let status = keychain.delete([
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service + alias.rawValue,
+      ])
+      guard status == errSecSuccess || status == errSecItemNotFound else {
+        throw KeychainError.status(status)
+      }
+    }
   }
 
   private func query(_ key: String, _ alias: Alias) -> [String: Any] {

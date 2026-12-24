@@ -20,15 +20,18 @@ public struct AppDatabases: Sendable {
     directory = documentsDirectory.appending(path: "SQLite", directoryHint: .isDirectory)
   }
 
+  /// In backups: preferences, drafts and messages waiting to be sent are nowhere else.
+  ///
   /// Make one per app and share it: each call opens its own connection.
   public func keyValueStore() -> KeyValueStore {
     KeyValueStore(path: path(Self.keyValueStoreName))
   }
 
   /// The snapshot cache, opened without a schema: the TypeScript persistence
-  /// code sets its journal mode and owns its tables and migrations.
+  /// code sets its journal mode and owns its tables and migrations. Not in backups:
+  /// the machines have all of it.
   public func clientCache() -> SQLiteDatabase {
-    SQLiteDatabase(path: path(Self.clientCacheName))
+    SQLiteDatabase(path: path(Self.clientCacheName), isExcludedFromBackup: true)
   }
 
   private func path(_ name: String) -> String {

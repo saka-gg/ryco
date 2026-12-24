@@ -9,10 +9,12 @@ extension PlatformServices {
   @MainActor static func system() -> PlatformServices {
     let lifecycle = AppLifecycle()
     let keyValueStore = AppDatabases().keyValueStore()
+    let deviceKey = DeviceKey()
+    let secrets = SecretStore(keyValueStore: keyValueStore, deviceKey: deviceKey)
     return PlatformServices(
       storage: DatabaseStorage(store: keyValueStore),
-      secrets: KeychainStorage(store: SecretStore()),
-      deviceKey: EnclaveSigner(key: DeviceKey()),
+      secrets: KeychainStorage(store: secrets),
+      deviceKey: EnclaveSigner(key: deviceKey, secrets: secrets),
       deviceSecrets: EncryptionKeychain(store: E2eeSecureStore(keyValueStore: keyValueStore)),
       clientCache: ClientCache(database: AppDatabases().clientCache()),
       authorizationBrowser: SystemAuthorizationBrowser(),
@@ -66,10 +68,16 @@ private struct EncryptionKeychain: DeviceSecretStorage {
 /// Fails in the simulator, which has no Secure Enclave. Only Hub sign-in signs.
 private struct EnclaveSigner: DeviceKeySigner {
   let key: DeviceKey
+  /// A new installation must not sign with the key of the one before.
+  let secrets: SecretStore
 
   let isHardwareBacked = true
-  func publicKey() async throws -> Data { try await key.ensureKey().publicKey }
+  func publicKey() async throws -> Data {
+    try await secrets.settleInstallation()
+    return try await key.ensureKey().publicKey
+  }
   func signature(for message: Data) async throws -> Data {
+    try await secrets.settleInstallation()
     let der = try await key.sign(message)
     return try P256.Signing.ECDSASignature(derRepresentation: der).rawRepresentation
   }
