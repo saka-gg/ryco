@@ -8,6 +8,8 @@ struct LaunchOptions {
   var coreURL: URL?
   /// Pairs with this link as soon as the core runs (`RYCO_PAIRING_URL`).
   var pairingLink: String?
+  /// Starts as a new install would (`RYCO_ERASE_SAVED_STATE`).
+  var erasesSavedState = false
 
   static var current: LaunchOptions {
     #if DEBUG
@@ -15,7 +17,8 @@ struct LaunchOptions {
       let environment = ProcessInfo.processInfo.environment.filter { !$0.value.isEmpty }
       return LaunchOptions(
         coreURL: environment["RYCO_CORE_URL"].flatMap(URL.init(string:)),
-        pairingLink: environment["RYCO_PAIRING_URL"])
+        pairingLink: environment["RYCO_PAIRING_URL"],
+        erasesSavedState: environment["RYCO_ERASE_SAVED_STATE"] != nil)
     #else
       return LaunchOptions()
     #endif

@@ -1,15 +1,12 @@
 import XCTest
 
 /// Pairing, the chats list and a chat that updates live, against a real node.
-@MainActor final class CoreLoopTests: XCTestCase {
-  private let app = XCUIApplication()
-
+@MainActor final class CoreLoopTests: UITestCase {
   func testPairsFromTheLaunchEnvironmentAndFollowsAChat() async throws {
     let node = try ScratchNode()
-    app.launchEnvironment["RYCO_PAIRING_URL"] = try await node.pairingLink()
-    app.launch()
+    launchFresh(pairingLink: try await node.pairingLink())
 
-    let chat = app.descendants(matching: .any)["chats.row.\(node.threadID)"].firstMatch
+    let chat = chatRow(node)
     try require(chat, "The chats list never showed the chat.", within: 30)
     try require(app.staticTexts["Second chat"], "The second chat is missing.")
     screenshot("chats")
@@ -31,7 +28,7 @@ import XCTest
 
   func testPairsFromTheTextFieldAndSaysWhyALinkFailed() async throws {
     let node = try ScratchNode()
-    app.launch()
+    launchFresh()
 
     let field = app.textFields["pairing.link"]
     try require(field, "The pairing screen never appeared.")
@@ -50,26 +47,12 @@ import XCTest
     let node = try ScratchNode()
     // Nothing is served there, so an app that fell back to its own core would show itself.
     app.launchEnvironment["RYCO_CORE_URL"] = node.coreURL.absoluteString + ".missing"
-    app.launch()
+    launchFresh()
     try require(app.staticTexts["Ryco could not start"], "The missing core went unnoticed.")
 
     app.launchEnvironment["RYCO_CORE_URL"] = node.coreURL.absoluteString
-    app.launch()
+    launchFresh()
     try require(app.textFields["pairing.link"], "The served core did not start.")
-  }
-
-  private struct Missing: LocalizedError {
-    let errorDescription: String?
-  }
-
-  /// Ends the test when the element does not appear. `continueAfterFailure`
-  /// would do that with an exception, which crashes the runner in an async test.
-  private func require(
-    _ element: XCUIElement, _ message: String, within limit: TimeInterval = 20
-  ) throws {
-    if element.waitForExistence(timeout: limit) { return }
-    screenshot("failure")
-    throw Missing(errorDescription: message)
   }
 
   private func messages(_ identifier: String, containing text: String) -> XCUIElementQuery {
@@ -79,12 +62,5 @@ import XCTest
 
   private func message(_ identifier: String, containing text: String) -> XCUIElement {
     messages(identifier, containing: text).firstMatch
-  }
-
-  private func screenshot(_ name: String) {
-    let attachment = XCTAttachment(screenshot: app.screenshot())
-    attachment.name = name
-    attachment.lifetime = .keepAlways
-    add(attachment)
   }
 }

@@ -1,18 +1,20 @@
+import RycoDesign
 import RycoRuntime
 import SwiftUI
 
-struct ThreadView: View {
+struct ThreadScreen: View {
   let topic: ThreadTimelineTopic
 
   var body: some View {
     TopicReader(topic) { thread in
       switch thread.state?.phase {
       case .ready: ThreadTimeline(thread: thread)
-      case .missing: ContentUnavailableView("This chat no longer exists", systemImage: "bubble")
-      case .loading, .none: ProgressView()
+      case .missing: 
+        RycoEmptyState(
+          "This chat no longer exists", detail: "It was deleted on its machine.", variant: .plain)
+      case .loading, .none: ProgressView().tint(.ryco.spinner)
       }
     }
-    .navigationBarTitleDisplayMode(.inline)
   }
 }
 
@@ -23,7 +25,7 @@ private struct ThreadTimeline: View {
 
   var body: some View {
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: 12) {
+      LazyVStack(alignment: .leading, spacing: .ryco.x3) {
         if thread.state?.hasOlder == true { olderMessages }
         ForEach(thread.lists.rows.rows) { ThreadRowView(row: $0) }
       }
@@ -34,8 +36,8 @@ private struct ThreadTimeline: View {
     .navigationTitle(thread.state?.title ?? "")
     .safeAreaInset(edge: .bottom) {
       Text(thread.state?.statusLabel ?? "")
-        .font(.footnote)
-        .foregroundStyle(.secondary)
+        .rycoFont(.footnote)
+        .foregroundStyle(.ryco.foregroundMuted)
         .accessibilityIdentifier("thread.status")
     }
   }
@@ -52,7 +54,7 @@ private struct ThreadTimeline: View {
     }
     .disabled(isLoading)
     if let error = thread.state?.olderError {
-      Text(error).font(.footnote).foregroundStyle(.red)
+      Text(error).rycoFont(.footnote).foregroundStyle(.ryco.dangerForeground)
     }
   }
 }
@@ -64,15 +66,16 @@ private struct ThreadRowView: View {
     let message = row.value
     VStack(alignment: .leading, spacing: 2) {
       Text(message.kind.rawValue)
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .rycoFont(.caption)
+        .foregroundStyle(.ryco.foregroundMuted)
       Text(message.text)
-        .foregroundStyle(message.failed ? .red : .primary)
+        .rycoFont(.body)
+        .foregroundStyle(message.failed ? .ryco.dangerForeground : .ryco.foreground)
         .accessibilityIdentifier("thread.\(message.kind.rawValue)")
       if let detail = message.detail {
         Text(detail)
-          .font(.footnote)
-          .foregroundStyle(.secondary)
+          .rycoFont(.footnote)
+          .foregroundStyle(.ryco.foregroundMuted)
       }
     }
   }

@@ -25,6 +25,8 @@ public final class AppLifecycle: Sendable {
   private struct State {
     var signals: LifecycleSignals
     var subscribers: [UUID: AsyncStream<AppLifecycleEvent>.Continuation] = [:]
+    var path = NetworkPath(online: true, kind: nil)
+    var pathReaders: [UUID: AsyncStream<NetworkPath>.Continuation] = [:]
     var monitor: NWPathMonitor?
     /// Counts monitors, so a replaced one's late updates can be told apart.
     var monitorGeneration = 0
@@ -54,11 +56,12 @@ public final class AppLifecycle: Sendable {
   }
 
   deinit {
-    let subscribers = state.withLock { state in
+    let (subscribers, pathReaders) = state.withLock { state in
       state.monitor?.cancel()
-      return Array(state.subscribers.values)
+      return (Array(state.subscribers.values), Array(state.pathReaders.values))
     }
     for subscriber in subscribers { subscriber.finish() }
+    for reader in pathReaders { reader.finish() }
   }
 
   /// False only in the background. A Control Center pull or a system alert
@@ -79,6 +82,21 @@ public final class AppLifecycle: Sendable {
     return stream
   }
 
+  /// The network itself, for a caller that applies the rules of ``events()`` on its own: the
+  /// last reading first (online until the system has said something), then every change.
+  public func networkPaths() -> AsyncStream<NetworkPath> {
+    let (stream, continuation) = AsyncStream.makeStream(of: NetworkPath.self)
+    let id = UUID()
+    continuation.onTermination = { [weak self] _ in
+      _ = self?.state.withLock { $0.pathReaders.removeValue(forKey: id) }
+    }
+    state.withLock { state in
+      state.pathReaders[id] = continuation
+      continuation.yield(state.path)
+    }
+    return stream
+  }
+
   func enteredBackground() {
     publish { $0.enteredBackground() }
   }
@@ -90,7 +108,15 @@ public final class AppLifecycle: Sendable {
   }
 
   func networkChanged(to path: NetworkPath) {
-    publish { $0.networkChanged(to: path) }
+    state.withLock { Self.networkChanged(&$0, to: path) }
+  }
+
+  private static func networkChanged(_ state: inout State, to path: NetworkPath) {
+    if path != state.path {
+      state.path = path
+      for reader in state.pathReaders.values { reader.yield(path) }
+    }
+    _ = publish(&state) { $0.networkChanged(to: path) }
   }
 
   @discardableResult
@@ -126,7 +152,7 @@ public final class AppLifecycle: Sendable {
       let path = NetworkPath(path)
       self?.state.withLock { state in
         guard state.monitorGeneration == generation else { return }
-        _ = Self.publish(&state) { $0.networkChanged(to: path) }
+        Self.networkChanged(&state, to: path)
       }
     }
     monitor.start(queue: DispatchQueue(label: "dev.ryco.platform.network-path"))
@@ -134,12 +160,12 @@ public final class AppLifecycle: Sendable {
 }
 
 /// One reading of the network.
-struct NetworkPath: Equatable, Sendable {
-  enum Kind: Sendable { case wifi, cellular, wiredEthernet }
+public struct NetworkPath: Equatable, Sendable {
+  public enum Kind: Sendable { case wifi, cellular, wiredEthernet }
 
-  var online: Bool
+  public var online: Bool
   /// What tells two networks apart; nil when offline or not known.
-  var kind: Kind?
+  public var kind: Kind?
 }
 
 extension NetworkPath {

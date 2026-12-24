@@ -1,14 +1,12 @@
+import RycoDesign
 import RycoRuntime
 import SwiftUI
 
-struct ChatsView: View {
+/// The Chats tab.
+struct ChatsScreen: View {
   var body: some View {
-    NavigationStack {
-      TopicReader(ChatsListTopic(filter: .all, environmentId: nil, projectKey: nil)) { chats in
-        ChatsList(chats: chats)
-      }
-      .navigationTitle("Chats")
-      .navigationDestination(for: ThreadTimelineTopic.self) { ThreadView(topic: $0) }
+    TopicReader(ChatsListTopic(filter: .all, environmentId: nil, projectKey: nil)) { chats in
+      ChatsList(chats: chats)
     }
   }
 }
@@ -28,13 +26,13 @@ private struct ChatsList: View {
       .accessibilityIdentifier("chats.list")
       .overlay {
         if let empty = state.emptyState {
-          ContentUnavailableView(empty.title, systemImage: "bubble", description: Text(empty.detail))
+          RycoEmptyState(empty.title, detail: empty.detail, variant: .plain)
         } else if state.loading, chats.lists.rows.rows.isEmpty {
-          ProgressView()
+          ProgressView().tint(.ryco.spinner)
         }
       }
     } else {
-      ProgressView()
+      ProgressView().tint(.ryco.spinner)
     }
   }
 
@@ -61,17 +59,16 @@ private struct ChatRow: View {
 
   var body: some View {
     let chat = row.value
-    NavigationLink(
-      value: ThreadTimelineTopic(environmentId: chat.environmentId, threadId: chat.threadId)
-    ) {
+    RouteLink(ThreadRoute(environmentId: chat.environmentId, threadId: chat.threadId)) {
       VStack(alignment: .leading) {
-        Text(chat.title)
+        Text(chat.title).rycoFont(.body, .medium)
         Text("\(chat.statusLabel) · \(chat.context)")
-          .font(.footnote)
-          .foregroundStyle(.secondary)
+          .rycoFont(.footnote)
+          .foregroundStyle(.ryco.foregroundMuted)
       }
       .padding(.leading, chat.parentId == nil ? 0 : 16)
     }
+    .listRowBackground(Color.ryco.card)
     .accessibilityIdentifier("chats.row.\(chat.threadId)")
   }
 }

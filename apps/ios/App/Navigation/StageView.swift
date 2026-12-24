@@ -1,0 +1,122 @@
+import RycoDesign
+import RycoRuntime
+import SwiftUI
+
+/// A stage's navigation stack and whatever is presented above it.
+struct StageView<Root: View>: View {
+  @Bindable var stage: Stage
+  @ViewBuilder let root: Root
+
+  @Environment(Router.self) private var router
+
+  var body: some View {
+    NavigationStack(path: $stage.path) {
+      root.navigationDestination(for: AnyRoute.self) { route in
+        RouteScreen(route: route)
+          // A pushed screen has the whole height, as in the Expo app.
+          .toolbarVisibility(.hidden, for: .tabBar)
+      }
+    }
+    .environment(stage)
+    // Here and not at the root, which could not show it above a sheet.
+    .alert("Ryco does not know this link", isPresented: unknownLink) {}
+    .sheet(item: modal { $0 != .fullScreen }) { ModalView(stage: $0) }
+    .fullScreenCover(item: modal { $0 == .fullScreen }) { ModalView(stage: $0) }
+  }
+
+  private var unknownLink: Binding<Bool> {
+    Binding {
+      router.showsUnknownLink && router.top === stage
+    } set: {
+      if !$0 { router.showsUnknownLink = false }
+    }
+  }
+
+  private func modal(_ matches: @escaping (RoutePresentation) -> Bool) -> Binding<Stage?> {
+    Binding {
+      guard let modal = stage.modal, let root = modal.root, matches(root.name.presentation)
+      else { return nil }
+      return modal
+    } set: {
+      if $0 == nil { stage.modal = nil }
+    }
+  }
+}
+
+private struct ModalView: View {
+  let stage: Stage
+
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    if let root = stage.root {
+      StageView(stage: stage) {
+        RouteScreen(route: root)
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+              Button("Close", systemImage: "xmark") { dismiss() }
+                .accessibilityIdentifier("shell.close")
+            }
+          }
+      }
+      .modifier(Detents(presentation: root.name.presentation))
+    }
+  }
+}
+
+private struct Detents: ViewModifier {
+  let presentation: RoutePresentation
+
+  func body(content: Content) -> some View {
+    if case .sheet(let detents) = presentation {
+      content
+        .presentationDetents(Set(detents.map { .fraction($0) }))
+        .presentationDragIndicator(.visible)
+    } else {
+      content
+    }
+  }
+}
+
+/// A route's screen with what every screen has: the background and the bar.
+private struct RouteScreen: View {
+  let route: AnyRoute
+
+  var body: some View {
+    content(route.route)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbarBackgroundVisibility(
+        route.name.hasSolidBar ? .visible : .automatic, for: .navigationBar
+      )
+      .screenBackground()
+  }
+
+  private func content<Route: AppRoute>(_ route: Route) -> AnyView {
+    // The title goes on a view around the screen, whose own title wins.
+    AnyView(route.screen.navigationTitle(Route.title))
+  }
+}
+
+extension View {
+  /// Ryco's background behind the whole screen, lists included.
+  func screenBackground() -> some View {
+    scrollContentBackground(.hidden)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(Color.ryco.screen.ignoresSafeArea())
+  }
+}
+
+/// Stands in for a screen nobody has built yet.
+struct PlaceholderScreen: View {
+  let title: String
+
+  var body: some View {
+    RycoEmptyState(
+      title.isEmpty ? "Not built yet" : title, detail: "This screen is not in the new app yet.",
+      variant: .plain
+    )
+    .frame(maxHeight: .infinity)
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("shell.placeholder")
+  }
+}

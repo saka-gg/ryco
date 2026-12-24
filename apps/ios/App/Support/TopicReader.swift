@@ -1,3 +1,4 @@
+import RycoDesign
 import RycoRuntime
 import SwiftUI
 
@@ -18,12 +19,11 @@ struct TopicReader<Topic: BridgeTopic, Content: View>: View {
   var body: some View {
     Group {
       if let failure = store?.failure {
-        ContentUnavailableView(
-          failure.message, systemImage: "exclamationmark.triangle")
+        RycoErrorBanner(failure.message).padding(.ryco.x4)
       } else if let store, store.topic == topic {
         content(store)
       } else {
-        ProgressView()
+        ProgressView().tint(.ryco.spinner)
       }
     }
     .onChange(of: topic, initial: true) { store = core.subscribe(to: topic) }
