@@ -6,10 +6,10 @@ import type { composerContract } from "../src/features/composer/contract.ts";
 import type { hubContract } from "../src/features/hub/contract.ts";
 import type { threadContract } from "../src/features/thread/contract.ts";
 import { createTestClientCache } from "./support/clientCache.ts";
-import { eventually, settle } from "./support/eventually.ts";
+import { eventually, PATIENCE_MS, settle } from "./support/eventually.ts";
 import { createPhoneHub, launchPhone } from "./support/hubWorld.ts";
 
-const WAIT = { timeout: 15_000, interval: 20 };
+const WAIT = { timeout: PATIENCE_MS, interval: 20 };
 const CHATS = ["Node 0 thread 0", "Node 0 thread 1"];
 
 const cleanups: Array<() => void | Promise<void>> = [];
