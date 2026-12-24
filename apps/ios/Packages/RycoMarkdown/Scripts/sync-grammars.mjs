@@ -20,7 +20,8 @@ const load = async (id) => (await import(pathToFileURL(require.resolve(id)).href
 const out = path.resolve(import.meta.dirname, "../Sources/RycoMarkdown/Resources/Grammars");
 
 // The languages of the Expo app's highlighter (apps/mobile/src/features/review/shikiReviewHighlighter.ts).
-const LANGUAGES = `astro bash c clojure cmake cpp csharp css dart diff docker elixir erlang fish fsharp
+const LANGUAGES =
+  `astro bash c clojure cmake cpp csharp css dart diff docker elixir erlang fish fsharp
   go graphql groovy haskell hcl html ini java javascript json jsonc jsx kotlin less lua makefile
   markdown mdx nim nix objective-c ocaml perl php powershell prisma python r regex ruby rust scala
   scss shellscript sql svelte swift tex toml tsx typescript viml vue xml yaml zig`.split(/\s+/);
