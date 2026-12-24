@@ -150,8 +150,9 @@ can be shown. Everything else arrives as `.unexpected`, also a payload with a nu
 (`Double.nan`), which is never sent. Cancelling the Swift task aborts the handler's
 `signal`.
 
-**Signals** are what the app reports unasked: `app-phase` and `network-path`. **Services** are what the
-core asks of the app: storage, secrets, the device key, the sign-in browser (`host/services.ts`).
+**Signals** are what the app reports unasked: `app-phase`, `network-path` and `upload-progress`. **Services** are what the
+core asks of the app: storage, secrets, the device key, the sign-in browser, attachments
+(`host/services.ts`).
 
 **Versions.** `BRIDGE_PROTOCOL_VERSION` is the envelope's. What features carry is covered by a
 fingerprint per feature: a core whose fingerprints differ from the app's does not start, and the app
@@ -225,7 +226,18 @@ do {
 RycoPlatform behind them: SQLite for storage, the Keychain for secrets, the Secure Enclave for the device
 key, the system's sign-in browser, the app phase and the network path. Tests use `.inMemory()`. A new
 service call goes into `HOST_SERVICES` in `host/services.ts`, then into `HostServiceDispatcher`. Calls to
-one service are answered in the order they were made.
+one service are answered in the order they were made; only an upload runs beside the others.
+
+**Attachments.** The app copies a picked file into its Library (`AttachmentStore`) and gives the core a
+reference, never the bytes. The core decides whether it fits and asks the app to read, upload or delete it.
+A reference is a path below Library, because an update of the app moves the container.
+
+### The composer
+
+`App/Composer/` draws the `composer` feature. The text field is a `UITextView`, and typing never waits for
+the core: `ComposerDraftSync` hands the text over when typing pauses, and takes the core's text only when the
+draft's `revision` rose. `ComposerView` goes at the bottom of a conversation; `ComposerShrink` hears how
+the conversation scrolls and decides when the composer becomes the "Message" bubble.
 
 The core does not ask for a background stay or for relay inflation yet, so RycoPlatform's
 `BackgroundStay` and `RelayInflater` wait unused for the relay.
@@ -383,11 +395,8 @@ CI does not build the app yet.
 - **Thread**: the `thread` contract carries the whole conversation, the cards that wait on the reader
   and the header, but the screen still draws plain text rows. The core does not cover forks, side chats, goals, subagents, artifacts, find in chat,
   read aloud and pull request watches yet.
-- **Composer**: the core has all of it (`features/composer`), the app draws none of it yet. Attachments
-  need a host service for `AttachmentFilesService` (`attachmentFiles.ts`): the app copies a picked file
-  into its container and names it, and the host uploads it with `URLSession` when the core says so.
-  Without the service the core refuses attachments. Side questions, dictation and the share extension
-  are missing.
+- **Composer** (`App/Composer`): side chats, dictation, a goal's screen, the context window's details and
+  the prompt cache note of the model picker are missing, and so is the share extension.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
   pairings live in Expo's storage and would have to be migrated.
