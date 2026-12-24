@@ -32,6 +32,40 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.70",
+    date: "December 24, 2026",
+    dateTime: "2026-12-24",
+    summary:
+      "View floating computer and simulator previews in chat, keep machine status up to date after reconnecting, and avoid repeated work on changes and history.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.70`,
+    highlights: [
+      {
+        title: "Floating computer and simulator previews",
+        summary: "Computer and simulator previews can now appear in floating panels in the chat.",
+      },
+      {
+        title: "Status updates after reconnecting",
+        summary:
+          "Open machine resource and warning views resume their scheduled refreshes when a connection comes back, even if the last reading is still fresh. Ryco keeps the existing refresh interval without starting overlapping checks.",
+      },
+      {
+        title: "Less repeated work on changes and history",
+        summary:
+          "Ryco clears obsolete diff cache records and no longer drops a reused result just because an older cache entry is replaced. Nodes also avoid duplicate work when sending updated conversation history to the Hub, without changing what is sent.",
+      },
+      {
+        title: "Clearer local Agent Control setup",
+        summary:
+          "If local pairing becomes unavailable while you are setting up an integration, Ryco pauses that form. You can still review or revoke saved permissions, and the settings explain that saved integrations may work again if the machine's policy changes.",
+      },
+      {
+        title: "Security and stability maintenance",
+        summary:
+          "This release includes upstream security and stability fixes for the components used to render diagrams, carry WebSocket connections, and handle project archives.",
+      },
+    ],
+  },
+  {
     version: "0.1.69",
     date: "December 23, 2026",
     dateTime: "2026-12-23",
