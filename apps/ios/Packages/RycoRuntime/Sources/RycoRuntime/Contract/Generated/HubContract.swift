@@ -1526,17 +1526,20 @@ public struct HubDiagnostic: Codable, Hashable, Sendable {
 extension HubDiagnostic: BridgeRow {}
 
 public struct HubChannel: Codable, Hashable, Sendable {
+  public var encrypted: Bool
   public var symbol: String
   public var label: String
   public var message: String
 
-  public init(symbol: String, label: String, message: String) {
+  public init(encrypted: Bool, symbol: String, label: String, message: String) {
+    self.encrypted = encrypted
     self.symbol = symbol
     self.label = label
     self.message = message
   }
 
   public static func == (left: HubChannel, right: HubChannel) -> Bool {
+    guard left.encrypted == right.encrypted else { return false }
     guard ExactText.equal(left.symbol, right.symbol) else { return false }
     guard ExactText.equal(left.label, right.label) else { return false }
     guard ExactText.equal(left.message, right.message) else { return false }
@@ -1732,5 +1735,5 @@ public enum HubSecurityDecision: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HubContract {
-  public static let fingerprint = "ec05b18068e0ca7a"
+  public static let fingerprint = "e6fc41983d596695"
 }

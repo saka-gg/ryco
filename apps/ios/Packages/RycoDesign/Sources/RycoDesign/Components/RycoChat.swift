@@ -277,19 +277,25 @@ extension ButtonStyle where Self == RycoNoticeButtonStyle {
   }
 }
 
-/// The two answers of a prompt, side by side: a full-width capsule.
+/// The two answers of a prompt, side by side: a full-width capsule. One that takes something away
+/// (`role: .destructive`) says so in its color.
 public struct RycoDecisionButtonStyle: ButtonStyle {
   @Environment(\.isEnabled) private var isEnabled
   let isPrimary: Bool
 
   public func makeBody(configuration: Configuration) -> some View {
+    let isDestructive = !isPrimary && configuration.role == .destructive
     configuration.label
       .rycoFont(.footnote, .bold)
-      .foregroundStyle(isPrimary ? .ryco.primaryForeground : .ryco.foreground)
+      .foregroundStyle(
+        isPrimary
+          ? .ryco.primaryForeground : isDestructive ? .ryco.dangerForeground : .ryco.foreground
+      )
       .padding(.horizontal, .ryco.x4)
       .frame(maxWidth: .infinity, minHeight: isPrimary ? 44 : 42)
       .rycoSurface(
-        isPrimary ? .ryco.primary : .clear, border: isPrimary ? nil : .ryco.border, in: .capsule
+        isPrimary ? .ryco.primary : .clear,
+        border: isPrimary ? nil : isDestructive ? .ryco.dangerBorder : .ryco.border, in: .capsule
       )
       .contentShape(.capsule)
       .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.5)

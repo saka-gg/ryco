@@ -1,0 +1,86 @@
+import RycoDesign
+import RycoPlatform
+import RycoRuntime
+import SwiftUI
+
+/// The account on the Hub, and signing this phone out of it.
+struct HubAccountScreen: View {
+  @Environment(RycoCore.self) private var core
+  @Environment(Router.self) private var router
+  @State private var signingOut: ConnectionConfirmation?
+
+  var body: some View {
+    TopicReader(HubSessionTopic()) { _, state in
+      ScrollView {
+        VStack(alignment: .leading, spacing: .ryco.x4) {
+          header(state)
+          if let failure = state.failure {
+            RycoErrorBanner(failure.message).accessibilityIdentifier("account.failure")
+          }
+          if let unknown = state.deliveryUnknown {
+            RycoWarningCard(unknown.message, actionTitle: unknown.label) {
+              core.send(HubAcknowledgeDeliveryCommand(environmentId: unknown.environmentId))
+            }
+            .disabled(!unknown.enabled)
+          }
+          if !state.signInMethods.isEmpty || state.phase == .signingIn {
+            Button("Sign in") { router.open(AccessRoute()) }
+              .buttonStyle(.rycoPrimary(.large))
+              .accessibilityIdentifier("account.sign-in")
+          }
+          if state.canRetry {
+            Button("Try again") { core.send(HubRetrySessionCommand()) }
+              .buttonStyle(.rycoPrimary(.large))
+              .accessibilityIdentifier("account.retry")
+          }
+        }
+        .padding(.horizontal, .ryco.pageInset)
+        .padding(.top, .ryco.x4)
+        if let signOut = state.signOut {
+          MachineGroup(title: DeviceLabel.current) {
+            Button {
+              signingOut = .init(signOut)
+            } label: {
+              Text("Sign out")
+                .rycoFont(size: 15.5)
+                .foregroundStyle(.ryco.dangerForeground)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
+            .disabled(state.phase == .signingOut)
+            .accessibilityIdentifier("account.sign-out")
+          }
+        }
+      }
+    }
+    .modifier(
+      ConfirmationQuestion(question: $signingOut) { core.send(HubSignOutCommand()) })
+  }
+
+  private func header(_ state: HubSessionTopic.State) -> some View {
+    VStack(alignment: .leading, spacing: .ryco.x2) {
+      Text(state.title)
+        .rycoFont(.largeTitle, .bold)
+        .foregroundStyle(.ryco.foreground)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("account.title")
+      Text(state.detail)
+        .rycoFont(.footnote, leading: .relaxed)
+        .foregroundStyle(.ryco.foregroundMuted)
+        .accessibilityIdentifier("account.detail")
+      if state.status != nil || state.account?.role != nil {
+        HStack(spacing: .ryco.x2) {
+          if let status = state.status {
+            RycoStatusPill(status).accessibilityLabel(status.text)
+          }
+          if let role = state.account?.role {
+            Text(role).rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
+          }
+        }
+        .padding(.top, .ryco.x1_5)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}

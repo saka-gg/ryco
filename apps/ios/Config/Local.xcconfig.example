@@ -10,7 +10,8 @@
 // Where Node is, if the embed script does not find it.
 // RYCO_NODE_BINARY = /opt/homebrew/bin/node
 
-// A Hub to sign in to: its public origin and passkey relying party. "//" starts
-// a comment in these files, hence the "$()".
+// The Hub to sign in to; the app needs both. The first is its public origin, the
+// second its passkey relying party, a host name: the origin's own or a parent of
+// it. "//" starts a comment in these files, hence the "$()".
 // RYCO_HUB_URL = https:/$()/hub.example.com
 // RYCO_HUB_RELYING_PARTY = hub.example.com

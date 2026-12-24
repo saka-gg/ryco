@@ -105,6 +105,69 @@ describe("the Hub plane in the phone core", () => {
     }, WAIT);
   });
 
+  it("loads machines after a sign-in instead of asking for one", async () => {
+    const { hub, machine } = await world();
+    let answerDirectory = () => {};
+    const directoryHeld = new Promise<void>((resolve) => {
+      answerDirectory = resolve;
+    });
+    const phone = await launchPhone({
+      ...hub,
+      fetch: async (target, init) => {
+        if (new URL(String(target)).pathname === "/api/nodes") await directoryHeld;
+        return hub.fetch(target, init);
+      },
+    });
+    cleanups.push(phone.dispose);
+    await vi.waitFor(() => {
+      expect(phone.list().state.emptyState?.action).toBe("connect-node");
+    }, WAIT);
+    // It answers once the machines are there.
+    const signedIn = phone.signIn();
+    const seen: Array<string | undefined> = [];
+    const watch = setInterval(() => seen.push(phone.list().state.emptyState?.action), 1);
+    cleanups.push(() => clearInterval(watch));
+    await vi.waitFor(() => {
+      expect(phone.list().state).toMatchObject({
+        loading: true,
+        emptyState: null,
+        connection: { label: "Loading machines...", busy: true },
+      });
+    }, WAIT);
+    // Without a network nothing is on its way, so nothing says it is.
+    phone.signal("network-path", { online: false, path: null });
+    await vi.waitFor(() => {
+      expect(phone.list().state).toMatchObject({ loading: false });
+    }, WAIT);
+    phone.signal("network-path", { online: true, path: "wifi" });
+    await vi.waitFor(() => {
+      expect(phone.list().state).toMatchObject({ loading: true, emptyState: null });
+    }, WAIT);
+    seen.length = 0;
+    answerDirectory();
+    expect(await signedIn).toMatchObject({ value: {} });
+    await vi.waitFor(() => {
+      expect(phone.chatsOf(machine)).toEqual(CHATS);
+      expect(phone.list().state).toMatchObject({ loading: false, connection: null });
+    }, WAIT);
+    expect(seen).not.toContain("connect-node");
+  });
+
+  it("asks for a machine once the Hub answered that it has none", async () => {
+    const { hub } = await world(0);
+    const phone = await launchPhone(hub);
+    cleanups.push(phone.dispose);
+    await phone.signIn();
+    await vi.waitFor(() => {
+      expect(phone.account()).toBe("authenticated");
+      expect(phone.list().state).toMatchObject({
+        loading: false,
+        connection: null,
+        emptyState: { action: "connect-node" },
+      });
+    }, WAIT);
+  });
+
   it("says when the Hub last saw a machine that is offline", async () => {
     const { hub, signedIn } = await world(2);
     hub.setOnline(1, false);
@@ -731,7 +794,7 @@ describe("the Hub on the bridge", () => {
     await vi.waitFor(() => {
       expect(security()).toMatchObject({
         loading: false,
-        channel: { label: "Encrypted · Account trusted", symbol: "lock" },
+        channel: { encrypted: true, label: "Encrypted · Account trusted", symbol: "lock" },
         unverifiedHub: { title: "No verified node on this Hub" },
         actions: [{ id: "verify", confirm: null }],
       });

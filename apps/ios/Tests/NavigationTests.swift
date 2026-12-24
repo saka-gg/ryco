@@ -21,6 +21,24 @@ import Testing
     #expect(AnyRoute(name: .thread, parameters: ["environmentId": "1"]) == nil)
   }
 
+  /// A Hub machine's link also names it as the Hub does.
+  @Test func aMachinesLinkMayNameItsNode() throws {
+    let link = try #require(
+      AnyRoute(name: .settingsMachine, parameters: ["environmentId": "e", "nodeId": "n"]))
+    #expect(link == AnyRoute(SettingsMachineRoute(environmentId: "e", nodeId: "n")))
+    let plain = try #require(AnyRoute(name: .settingsMachine, parameters: ["environmentId": "e"]))
+    #expect(plain == AnyRoute(SettingsMachineRoute(environmentId: "e")))
+  }
+
+  @Test func onlyTheScreenOnTopIsClosedByName() {
+    router.open(SettingsMachinesRoute())
+    router.open(SettingsAccountRoute())
+    router.close(.settingsMachines)
+    #expect(chats.path.count == 2)
+    router.close(.settingsAccount)
+    #expect(chats.path.map(\.name) == [.settingsMachines])
+  }
+
   private let router = Router()
   private var chats: Stage { router.stage(of: .chats) }
   private func thread(_ id: String) -> ThreadRoute {

@@ -82,6 +82,7 @@ public struct RycoErrorBanner: View {
     Text(message)
       .rycoFont(.footnote, .medium)
       .foregroundStyle(.ryco.dangerForeground)
+      .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, .ryco.x3_5)
       .padding(.vertical, .ryco.x3)

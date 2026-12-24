@@ -5,12 +5,10 @@ import XCTest
   func testPairsWithAPastedLink() async throws {
     let node = try ScratchNode()
     launchFresh()
-    try require(app.buttons["access.sign-in"], "The first run never appeared.")
+    // This build has no Hub: it says so and leads to a machine of one's own.
+    try require(app.staticTexts["access.title"], "The first run never appeared.")
+    try require(app.buttons["access.add-machine"], "The first run has no way in.")
     screenshotInBothAppearances("first run")
-    app.buttons["access.sign-in"].tap()
-    try require(app.buttons["Add a machine"], "Nothing stands in for Hub sign-in.")
-    screenshot("sign-in missing")
-    app.navigationBars.buttons.firstMatch.tap()
 
     let field = try addMachine()
     screenshotInBothAppearances("pairing form")

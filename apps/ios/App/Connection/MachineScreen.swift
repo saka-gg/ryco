@@ -13,12 +13,7 @@ struct MachineScreen: View {
         if let page = state.page {
           MachinePage(environmentId: environmentId, page: page, iconChoices: state.iconChoices)
         } else {
-          RycoEmptyState(
-            "Machine not found", detail: "This phone has no direct pairing for this machine.",
-            variant: .plain
-          )
-          .frame(maxHeight: .infinity)
-          .accessibilityIdentifier("machine.missing")
+          HubMachineLookup(environmentId: environmentId)
         }
       } else {
         ProgressView().tint(.ryco.spinner)
@@ -34,10 +29,87 @@ private struct MachinePage: View {
 
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
-  @State private var isBusy = false
-  @State private var error: String?
-  @State private var sheet: Editor?
+  @State private var runner = CommandRunner()
   @State private var forgetting: ConnectionConfirmation?
+
+  var body: some View {
+    MachinePageView(
+      environmentId: environmentId, page: page, iconChoices: iconChoices, runner: runner,
+      renaming:
+        "Choose the name shown on this device. The machine and its credentials do not change.",
+      run: run,
+      rename: {
+        await core.problem(
+          running: ConnectionRenameCommand(environmentId: environmentId, label: $0))
+      },
+      setIcon: {
+        await core.problem(
+          running: ConnectionSetMachineIconCommand(environmentId: environmentId, kind: $0))
+      }
+    ) {
+      MachineGroup(title: "Access", footer: page.accessFooter) {
+        MachinePageRow(title: "Pairing links & clients") { run(.access) }
+          .accessibilityIdentifier("machine.access")
+      }
+    } end: {
+      if let forget = page.forget {
+        MachineGroup(title: "Danger zone", footer: page.forgetFooter) {
+          Button {
+            forgetting = forget
+          } label: {
+            Text("Forget machine")
+              .rycoFont(size: 15.5)
+              .foregroundStyle(.ryco.dangerForeground)
+              .frame(maxWidth: .infinity, minHeight: 48)
+              .contentShape(.rect)
+              .opacity(runner.isBusy ? 0.4 : 1)
+          }
+          .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
+          .disabled(runner.isBusy)
+          .accessibilityIdentifier("machine.forget")
+        }
+      }
+    }
+    .modifier(ConfirmationQuestion(question: $forgetting, confirmed: forget))
+  }
+
+  private func run(_ action: ConnectionMachineActionId) {
+    switch action {
+    case .access: router.open(MachineAccessRoute(environmentId: environmentId))
+    case .rePair: router.open(ConnectionsNewRoute(repairEnvironmentId: environmentId))
+    default:
+      runner.run(
+        ConnectionRunMachineActionCommand(environmentId: environmentId, action: action), on: core)
+    }
+  }
+
+  private func forget() {
+    // The last machine locks the phone, which closes everything.
+    runner.run(ConnectionRemoveCommand(environmentId: environmentId), on: core) {
+      router.close(.settingsMachine)
+    }
+  }
+}
+
+/// The page of any machine; who may use it and how it goes away depend on where it is listed.
+struct MachinePageView<Access: View, End: View>: View {
+  let environmentId: String
+  let page: ConnectionMachinePage
+  let iconChoices: [ConnectionIconChoice]
+  let runner: CommandRunner
+  /// Why the machine cannot be used.
+  var blocker: String?
+  /// What a new name changes, for the sheet that asks for one.
+  let renaming: String
+  /// Runs an action other than renaming.
+  let run: (ConnectionMachineActionId) -> Void
+  let rename: (String) async -> String?
+  let setIcon: (ConnectionMachineKind?) async -> String?
+  @ViewBuilder let access: Access
+  @ViewBuilder let end: End
+
+  @Environment(Router.self) private var router
+  @State private var sheet: Editor?
   @State private var showsTitle = false
 
   private enum Editor: Identifiable {
@@ -49,16 +121,16 @@ private struct MachinePage: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
         header
-        if let error {
+        if let error = runner.error {
           RycoErrorBanner(error)
             .padding(.horizontal, .ryco.listInset)
             .padding(.top, .ryco.x3)
             .accessibilityIdentifier("machine.error")
         }
-        MachineActionBar(actions: page.actions, isBusy: isBusy, run: run)
+        MachineActionBar(actions: page.actions, isBusy: runner.isBusy, run: act)
         MachineGroup(title: "Connection", footer: page.connectionFooter) {
           ForEach(page.connection, id: \.label) { fact in
-            MachineFactRow(fact: fact, isBusy: isBusy, run: run)
+            MachineFactRow(fact: fact, isBusy: runner.isBusy, run: act)
           }
         }
         MachineGroup(title: "Settings", footer: page.settingsFooter) {
@@ -78,35 +150,16 @@ private struct MachinePage: View {
             router.open(SettingsMachineImportRoute(environmentId: environmentId))
           }
         }
-        MachineGroup(title: "Access", footer: page.accessFooter) {
-          MachinePageRow(title: "Pairing links & clients") { run(.access) }
-            .accessibilityIdentifier("machine.access")
-        }
+        access
         MachineGroup(title: "Appearance", footer: page.iconFooter) {
-          MachinePageRow(title: "Name", value: page.label) { run(.rename) }
-            .disabled(!page.renameEnabled || isBusy)
+          MachinePageRow(title: "Name", value: page.label) { act(.rename) }
+            .disabled(!page.renameEnabled || runner.isBusy)
             .accessibilityIdentifier("machine.name")
           MachinePageRow(title: "Device icon", value: page.iconLabel) { sheet = .icon }
             .disabled(!page.iconEditable)
             .accessibilityIdentifier("machine.icon")
         }
-        if let forget = page.forget {
-          MachineGroup(title: "Danger zone", footer: page.forgetFooter) {
-            Button {
-              forgetting = forget
-            } label: {
-              Text("Forget machine")
-                .rycoFont(size: 15.5)
-                .foregroundStyle(.ryco.dangerForeground)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .contentShape(.rect)
-                .opacity(isBusy ? 0.4 : 1)
-            }
-            .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
-            .disabled(isBusy)
-            .accessibilityIdentifier("machine.forget")
-          }
-        }
+        end
       }
       .padding(.bottom, 60)
     }
@@ -126,12 +179,12 @@ private struct MachinePage: View {
     }
     .sheet(item: $sheet) { sheet in
       switch sheet {
-      case .name: RenameMachineSheet(environmentId: environmentId, name: page.label)
+      case .name: RenameMachineSheet(explanation: renaming, name: page.label, save: rename)
       case .icon:
-        MachineIconSheet(environmentId: environmentId, page: page, choices: iconChoices)
+        MachineIconSheet(
+          machine: page.label, current: page.icon, choices: iconChoices, save: setIcon)
       }
     }
-    .modifier(ConfirmationQuestion(question: $forgetting, confirmed: forget))
   }
 
   private var header: some View {
@@ -147,6 +200,11 @@ private struct MachinePage: View {
       Text(page.statusLine).accessibilityIdentifier("machine.status")
       if let hint = page.hint { Text(hint) }
       ForEach(page.notices, id: \.self) { Text($0).foregroundStyle(.ryco.machineNotice) }
+      if let blocker, !page.notices.contains(blocker) {
+        Text(blocker)
+          .foregroundStyle(.ryco.machineNotice)
+          .accessibilityIdentifier("machine.blocker")
+      }
     }
     .rycoFont(size: 13)
     .foregroundStyle(.ryco.foregroundMuted)
@@ -156,40 +214,23 @@ private struct MachinePage: View {
     .padding(.horizontal, .ryco.x6)
   }
 
-  private func run(_ action: ConnectionMachineActionId) {
-    switch action {
-    case .rename: sheet = .name
-    case .access: router.open(MachineAccessRoute(environmentId: environmentId))
-    case .rePair: router.open(ConnectionsNewRoute(repairEnvironmentId: environmentId))
-    default:
-      perform(ConnectionRunMachineActionCommand(environmentId: environmentId, action: action))
-    }
+  private func act(_ action: ConnectionMachineActionId) {
+    if action == .rename { sheet = .name } else { run(action) }
   }
+}
 
-  private func forget() {
-    perform(ConnectionRemoveCommand(environmentId: environmentId)) {
-      // The last machine locks the phone, which closes everything.
-      if router.top.path.last == AnyRoute(SettingsMachineRoute(environmentId: environmentId)) {
-        router.close()
-      }
-    }
-  }
-
-  private func perform<Command: BridgeCommand>(
-    _ command: Command, then done: @escaping () -> Void = {}
+extension MachinePageView where End == EmptyView {
+  init(
+    environmentId: String, page: ConnectionMachinePage, iconChoices: [ConnectionIconChoice],
+    runner: CommandRunner, blocker: String? = nil, renaming: String,
+    run: @escaping (ConnectionMachineActionId) -> Void,
+    rename: @escaping (String) async -> String?,
+    setIcon: @escaping (ConnectionMachineKind?) async -> String?, @ViewBuilder access: () -> Access
   ) {
-    guard !isBusy else { return }
-    isBusy = true
-    error = nil
-    Task {
-      defer { isBusy = false }
-      do throws(CommandError<Command.Failure>) {
-        _ = try await core.run(command)
-        done()
-      } catch {
-        self.error = error.message
-      }
-    }
+    self.init(
+      environmentId: environmentId, page: page, iconChoices: iconChoices, runner: runner,
+      blocker: blocker, renaming: renaming, run: run, rename: rename, setIcon: setIcon,
+      access: access, end: { EmptyView() })
   }
 }
 

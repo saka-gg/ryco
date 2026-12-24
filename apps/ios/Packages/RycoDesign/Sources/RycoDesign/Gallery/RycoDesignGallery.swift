@@ -72,6 +72,7 @@ enum RycoGallerySection: String, CaseIterable, Identifiable {
   case machines = "Machines"
   case chat = "Chat"
   case lists = "Lists and dialogs"
+  case trust = "Trust"
 
   var id: Self { self }
 }
@@ -96,6 +97,7 @@ struct RycoGallerySectionView: View {
       case .machines: GalleryMachines()
       case .chat: GalleryChat()
       case .lists: GalleryLists()
+      case .trust: GalleryTrust()
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

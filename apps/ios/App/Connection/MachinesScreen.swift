@@ -19,8 +19,10 @@ struct MachinesSheet: View {
   }
 }
 
-/// The saved machines. A row identifies and says how the machine is; its page acts.
+/// The Hub's machines and the ones paired directly. A row identifies and says how the machine is;
+/// its page acts.
 struct MachinesScreen: View {
+  @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
 
   var body: some View {
@@ -34,6 +36,7 @@ struct MachinesScreen: View {
               .padding(.top, .ryco.x3)
               .accessibilityLabel("Pair a machine directly")
               .accessibilityIdentifier("machines.pair")
+            HubSection()
             Text(state.title)
               .rycoFont(.footnote, .medium)
               .foregroundStyle(.ryco.foregroundMuted)
@@ -41,34 +44,53 @@ struct MachinesScreen: View {
               .padding(.horizontal, .ryco.pageInset)
               .padding(.top, 26)
               .padding(.bottom, .ryco.x2)
-            let rows = machines.lists.rows.rows
+            let rows = machines.lists.rows.rows.map(\.value)
             if rows.isEmpty {
               RycoEmptyState(state.emptyTitle, detail: state.emptyDetail, variant: .plain)
                 .padding(.horizontal, .ryco.pageInset)
                 .padding(.vertical, .ryco.x6)
                 .accessibilityIdentifier("machines.empty")
             } else {
-              LazyVStack(spacing: 0) {
-                ForEach(rows) { row in
-                  RouteLink(SettingsMachineRoute(environmentId: row.value.id)) {
-                    MachineRow(machine: row.value)
-                  }
-                  .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
-                  .overlay(alignment: .top) {
-                    if row.id != rows.first?.id { MachineDivider(inset: 58) }
-                  }
-                  .accessibilityIdentifier("machines.row.\(row.value.id)")
-                }
+              MachineList(rows: rows, id: \.id) {
+                SettingsMachineRoute(environmentId: $0.id)
+              } machine: {
+                $0
               }
-              .machineCard()
               MachineFooter(state.footer)
             }
           }
           .padding(.bottom, .ryco.x10)
         }
+        .refreshable { _ = try? await core.run(HubRefreshMachinesCommand()) }
       } else {
         ProgressView().tint(.ryco.spinner)
       }
+    }
+  }
+}
+
+/// Machines as rows of one card; nothing without any.
+struct MachineList<Row>: View {
+  let rows: [Row]
+  let id: KeyPath<Row, String>
+  let route: (Row) -> SettingsMachineRoute
+  let machine: (Row) -> ConnectionMachineRow
+
+  var body: some View {
+    if !rows.isEmpty {
+      VStack(spacing: 0) {
+        ForEach(rows, id: id) { row in
+          let route = route(row)
+          RouteLink(route) { MachineRow(machine: machine(row)) }
+            .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
+            .overlay(alignment: .top) {
+              if row[keyPath: id] != rows.first?[keyPath: id] { MachineDivider(inset: 58) }
+            }
+            .accessibilityIdentifier(
+              "\(route.nodeId == nil ? "machines" : "hub").row.\(route.environmentId)")
+        }
+      }
+      .machineCard()
     }
   }
 }

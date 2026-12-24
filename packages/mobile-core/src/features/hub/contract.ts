@@ -234,6 +234,8 @@ export const hubContract = defineFeature("hub", {
         unavailable: Schema.NullOr(Schema.String),
         machineLabel: Schema.String,
         channel: Schema.Struct({
+          /** Whether nobody but the machine can read it: what may be drawn as good. */
+          encrypted: Schema.Boolean,
           symbol: Schema.String,
           label: Schema.String,
           message: Schema.String,

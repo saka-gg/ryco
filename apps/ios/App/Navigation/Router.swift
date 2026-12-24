@@ -66,6 +66,12 @@ import SwiftUI
     }
   }
 
+  /// Goes back from this screen, if it is still the one on top: its work took a while.
+  func close(_ name: NavigationRouteName) {
+    let current = top
+    if (current.path.last ?? current.root)?.name == name { close() }
+  }
+
   private func dismissModal(_ modal: Stage) {
     var stage = stage(of: tab)
     while let next = stage.modal {
@@ -116,6 +122,10 @@ struct RouteLink<Label: View>: View {
   }
 
   var body: some View {
-    Button { router.open(route) } label: { label }
+    Button {
+      router.open(route)
+    } label: {
+      label
+    }
   }
 }

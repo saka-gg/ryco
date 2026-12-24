@@ -7,8 +7,8 @@ import Security
 /// same key.
 ///
 /// The private key is made inside the Secure Enclave and cannot be exported.
-/// Without one (the simulator) this fails: a software key would reduce DPoP to
-/// plain bearer assurance, so there is no fallback.
+/// Without one this fails: a software key would reduce DPoP to plain bearer
+/// assurance, so there is no fallback. The simulator on a Mac with one has it.
 public struct DeviceKey: Sendable {
   public struct Info: Equatable, Sendable {
     /// X9.63 uncompressed point, `0x04 ‖ X(32) ‖ Y(32)`.
