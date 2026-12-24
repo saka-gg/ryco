@@ -15,7 +15,6 @@ import { listThreadOutboxMessages, threadOutbox } from "./threadOutbox";
 export {
   createOutboxLimitWake,
   createThreadOutboxDetailRetention,
-  readThreadOutboxEnvironment,
 } from "@ryco/mobile-core/features/composer/delivery/threadOutboxDrain";
 
 const threadOutboxDrain = createThreadOutboxDrain({
@@ -42,6 +41,7 @@ const threadOutboxDrain = createThreadOutboxDrain({
 export const {
   sendQueuedThreadMessage,
   readServerFollowUpQueueWaiting,
+  readThreadOutboxEnvironment,
   readThreadDrainState,
   runOutboxDrain,
 } = threadOutboxDrain;

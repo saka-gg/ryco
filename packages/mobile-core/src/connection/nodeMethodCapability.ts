@@ -1,4 +1,7 @@
-import { resolveHostedRpcCapability } from "@ryco/client-runtime/authorization";
+import {
+  resolveHostedRpcCapability,
+  type HostedCapabilityKind,
+} from "@ryco/client-runtime/authorization";
 import type { EnvironmentConnection } from "@ryco/client-runtime/connection";
 import type { EnvironmentId } from "@ryco/contracts";
 
@@ -9,6 +12,8 @@ export interface NodeMethodCapability {
   readonly hub: boolean;
   readonly allowed: boolean;
   readonly reason: string | null;
+  /** `role`: no waiting changes it. */
+  readonly kind: HostedCapabilityKind;
 }
 
 /**
@@ -25,10 +30,10 @@ export function readNodeMethodCapability(
   method: string,
 ): NodeMethodCapability {
   if (connection?.knownEnvironment.source !== "hub-hosted") {
-    return { hub: false, allowed: true, reason: null };
+    return { hub: false, allowed: true, reason: null, kind: "ready" };
   }
   const record = getMobileHostedConnectionCoordinator().read(environmentId);
-  const { allowed, reason } = resolveHostedRpcCapability({
+  const { allowed, reason, kind } = resolveHostedRpcCapability({
     hosted: true,
     role: record?.effectiveRole ?? null,
     fresh:
@@ -36,5 +41,5 @@ export function readNodeMethodCapability(
     sessionReady: record?.sessionStatus === "ready",
     method,
   });
-  return { hub: true, allowed, reason };
+  return { hub: true, allowed, reason, kind: kind ?? (allowed ? "ready" : "stale") };
 }

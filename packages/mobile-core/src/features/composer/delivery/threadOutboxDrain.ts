@@ -26,13 +26,16 @@ import {
   useStore,
 } from "@ryco/client-runtime/state/threads";
 import type { CommandId, EnvironmentApi, EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
-import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
+import { DEFAULT_AGENT_TOKEN_MODE, ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
 import { truncate } from "@ryco/shared/String";
 
+import type { EnvironmentConnectionReading } from "../../../connection/environmentApis.ts";
 import {
   readEnvironmentMutationReady,
   readEnvironmentShellLive,
 } from "../../../connection/environmentMutationReady.ts";
+import { mobileHostedConnectionsStore } from "../../../connection/hostedConnectionCoordinator.ts";
+import { readNodeMethodCapability } from "../../../connection/nodeMethodCapability.ts";
 import type { QueuedThreadMessage } from "../model/threadOutboxModel.ts";
 import { buildDispatchAttachments } from "./dispatchAttachments.ts";
 import { readServerFollowUpQueueSupported, type FollowUpQueue } from "./followUpQueue.ts";
@@ -67,27 +70,6 @@ export function createOutboxLimitWake(deps: {
         }, delay),
       };
     },
-  };
-}
-
-/**
- * Whether the drain may trust this environment's rows and mutate it. The gate
- * consults the THREAD's environment: with several nodes connected, the global
- * status reflects whichever socket wrote last, and a queued message for an
- * offline node would be judged drainable because a different node happens to
- * be connected.
- */
-export function readThreadOutboxEnvironment(
-  environmentId: ScopedThreadRef["environmentId"],
-): QueueEnvironmentReadiness {
-  // Readiness is the shared reading (`environmentMutationReady.ts`): cached rows are not
-  // evidence of what the node holds now.
-  const shellLive = readEnvironmentShellLive(environmentId);
-  return {
-    shellLive,
-    mutationReady: readEnvironmentMutationReady(environmentId),
-    // A node that keeps follow-up queues itself takes the outbox's messages into its queue.
-    ...(readServerFollowUpQueueSupported(environmentId) ? { serverQueue: true } : {}),
   };
 }
 
@@ -163,9 +145,7 @@ export interface ThreadOutboxDrainServices {
   readonly followUps: FollowUpQueue;
   readonly ensureEnvironmentApi: (environmentId: EnvironmentId) => EnvironmentApi;
   /** The machine's connection, whose identity a reviewed send must still find when it goes out. */
-  readonly readConnection: (
-    environmentId: EnvironmentId,
-  ) => ReturnType<Parameters<typeof captureReviewedSendReadiness>[1]>;
+  readonly readConnection: (environmentId: EnvironmentId) => EnvironmentConnectionReading | null;
   readonly retainThreadDetail: (ref: ScopedThreadRef) => () => void;
   readonly newCommandId: () => CommandId;
   readonly isClaudeResumeReviewEnabled: () => boolean;
@@ -180,7 +160,7 @@ export type ThreadOutboxDrain = ReturnType<typeof createThreadOutboxDrain>;
 /**
  * Delivers the outbox: a service of the app, not of a screen. `start` loads the stored queue and
  * drains it, then again whenever something a queued message waits for may have changed: a
- * machine's socket opened, a thread settled, a machine's config landed, a usage limit ended.
+ * machine's socket opened, its Hub session became ready, a thread settled, a machine's config landed, a usage limit ended.
  */
 export function createThreadOutboxDrain({
   outbox,
@@ -193,6 +173,31 @@ export function createThreadOutboxDrain({
   claudeCacheReview,
   confirmStopBackgroundWork,
 }: ThreadOutboxDrainServices) {
+  /**
+   * Whether the drain may trust this environment's rows and mutate it. The gate
+   * consults the THREAD's environment: with several nodes connected, the global
+   * status reflects whichever socket wrote last, and a queued message for an
+   * offline node would be judged drainable because a different node happens to
+   * be connected. A machine reached through the Hub also needs its own session to
+   * allow the command: its shell can be live before the session is.
+   */
+  function readThreadOutboxEnvironment(environmentId: EnvironmentId): QueueEnvironmentReadiness {
+    return {
+      // Readiness is the shared reading (`environmentMutationReady.ts`): cached rows are not
+      // evidence of what the node holds now.
+      shellLive: readEnvironmentShellLive(environmentId),
+      mutationReady:
+        readEnvironmentMutationReady(environmentId) &&
+        readNodeMethodCapability(
+          readConnection(environmentId),
+          environmentId,
+          ORCHESTRATION_WS_METHODS.dispatchCommand,
+        ).allowed,
+      // A node that keeps follow-up queues itself takes the outbox's messages into its queue.
+      ...(readServerFollowUpQueueSupported(environmentId) ? { serverQueue: true } : {}),
+    };
+  }
+
   // §3-14: dispatch a queued turn for an EXISTING thread through the runtime send
   // path. The queued item carries its own composer settings (captured at enqueue);
   // a message missing them cannot be sent and is dropped by the drain caller.
@@ -318,6 +323,11 @@ export function createThreadOutboxDrain({
       subscribeOutboxSettleDrain(run, 50, () => outbox.listThreadOutboxMessages().length > 0),
       // A machine that keeps follow-up queues takes the outbox's messages as soon as it says so.
       subscribeEnvironmentServerConfigs(run),
+      // A Hub machine's session is ready only after its shell arrived.
+      mobileHostedConnectionsStore.subscribe(() => {
+        run();
+        retention.sync();
+      }),
       // The failures each thread showed live baseline a message composed later on cached rows.
       outbox.trackThreadOutboxLiveCauses(),
       outbox.subscribeThreadOutbox(retention.sync),
@@ -337,6 +347,7 @@ export function createThreadOutboxDrain({
   return {
     sendQueuedThreadMessage,
     readServerFollowUpQueueWaiting,
+    readThreadOutboxEnvironment,
     readThreadDrainState,
     runOutboxDrain,
     start,

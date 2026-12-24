@@ -19,6 +19,10 @@ interface PhoneHub {
     readonly open: () => boolean;
     readonly drop: () => void;
   }>;
+  readonly commands: ReadonlyArray<{
+    readonly type: string;
+    readonly message?: { readonly text: string };
+  }>;
   readonly nodeErrors: () => ReadonlyArray<string>;
   readonly endSession: () => void;
   readonly holdShells: () => () => void;

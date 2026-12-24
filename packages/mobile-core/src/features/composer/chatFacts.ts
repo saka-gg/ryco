@@ -36,14 +36,14 @@ import {
   type Thread,
 } from "@ryco/client-runtime/state/threads";
 import type { ModelSelection, ScopedThreadRef, ServerConfig } from "@ryco/contracts";
-import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
+import { DEFAULT_AGENT_TOKEN_MODE, ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
 
 import { derived, subscribeAll } from "../../bridge/source.ts";
+import { readNodeMethodCapability } from "../../connection/nodeMethodCapability.ts";
 import { threadStopping } from "../thread/model/optimisticThreadActionsModel.ts";
 import { deriveThreadCachedView } from "../thread/model/threadCachedViewModel.ts";
 import type { createComposerContext } from "./context.ts";
 import { readServerFollowUpQueueSupported } from "./delivery/followUpQueue.ts";
-import { readThreadOutboxEnvironment } from "./delivery/threadOutboxDrain.ts";
 import type { Drafts } from "./drafts.ts";
 import { composerBlock } from "./model/composerGate.ts";
 import { isDraftComposerFileAttachment } from "./model/draftAttachments.ts";
@@ -69,7 +69,7 @@ const NO_ACTIVITIES: Thread["activities"] = [];
  * value names the shared or moved function that owns it.
  */
 export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef) {
-  const { drafts, sessions, outbox, followUps, drain, uploads, environments, preferences } =
+  const { apis, drafts, sessions, outbox, followUps, drain, uploads, environments, preferences } =
     services;
   const { environmentId, threadId } = ref;
   const key = scopedThreadKey(ref);
@@ -102,10 +102,21 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
     const uiState = getWsConnectionUiState(getWsConnectionStatusForEnvironment(environmentId));
     const cachedAt = selectEnvironmentHydratedFromCacheAt(state, environmentId);
     const socketConnected = uiState === "connected";
-    const connected = socketConnected && cachedAt === null;
+    const commands = readNodeMethodCapability(
+      apis.readConnection(environmentId),
+      environmentId,
+      ORCHESTRATION_WS_METHODS.dispatchCommand,
+    );
+    const takesCommands = socketConnected && commands.allowed;
+    const connected = takesCommands && cachedAt === null;
     // The home row's readiness includes this phone's role on the machine.
-    const mutationReady = machine ? machine.mutationReady === true : connected;
-    const readOnly = machine?.connectionState === "read-only" || machine?.role === "viewer";
+    const mutationReady =
+      commands.allowed && (machine ? machine.mutationReady === true : connected);
+    // Without a connection it is the last role the machine or the Hub reported.
+    const readOnly =
+      commands.kind === "role" ||
+      machine?.connectionState === "read-only" ||
+      machine?.role === "viewer";
     const cachedView = deriveThreadCachedView({
       hydratedFromCacheAt: cachedAt,
       degradedReason: null,
@@ -257,6 +268,8 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
       session,
       draft,
       socketConnected,
+      /** The machine takes commands now, though the rows shown may still be saved ones. */
+      takesCommands,
       connected,
       mutationReady,
       actionsDisabled,
@@ -286,7 +299,7 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
       queueOnServer: shouldQueueFollowUpOnServer({
         serverQueueSupported: readServerFollowUpQueueSupported(environmentId),
         serverThread: true,
-        mutationReady: connected && readThreadOutboxEnvironment(environmentId).mutationReady,
+        mutationReady: connected && drain.readThreadOutboxEnvironment(environmentId).mutationReady,
         deviceQueueLength: messages.length,
         deviceDispatchPending: dispatchPending,
       }),

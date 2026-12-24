@@ -24,7 +24,6 @@ import type { CommandId, ScopedThreadRef, ThreadId } from "@ryco/contracts";
 
 import type { ChatFacts, ComposerServices } from "./chatFacts.ts";
 import { buildDispatchAttachments } from "./delivery/dispatchAttachments.ts";
-import { readThreadOutboxEnvironment } from "./delivery/threadOutboxDrain.ts";
 import { errorMessage } from "./errorMessage.ts";
 import {
   SERVER_QUEUE_EDIT_IN_PROGRESS,
@@ -123,8 +122,12 @@ export function createQueueActions(
     ref: ScopedThreadRef,
     build: (base: QueueCommandBase) => FollowUpQueueCommand | null,
   ): Promise<boolean> {
-    if (!readThreadOutboxEnvironment(ref.environmentId).mutationReady) {
-      report(ref, "Reconnect to change queued messages.");
+    if (!drain.readThreadOutboxEnvironment(ref.environmentId).mutationReady) {
+      const { block } = read(ref);
+      report(
+        ref,
+        block?.reason === "read-only" ? block.message : "Reconnect to change queued messages.",
+      );
       return false;
     }
     const command = build({

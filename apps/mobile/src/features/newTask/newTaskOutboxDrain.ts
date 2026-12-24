@@ -1,4 +1,5 @@
 import { appAtomRegistry, wsConnectionOpenedCountAtom } from "@ryco/client-runtime/rpc";
+import { mobileHostedConnectionsStore } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 
 import { mobileKV } from "../../platform/kv";
 import { useStore } from "../../state/threadsRuntime";
@@ -44,6 +45,8 @@ export function startNewTaskOutboxDrain(): () => void {
   const unsubscribers = [
     useStore.subscribe(schedule),
     appAtomRegistry.subscribe(wsConnectionOpenedCountAtom, schedule),
+    // A Hub machine's session is ready only after its shell arrived.
+    mobileHostedConnectionsStore.subscribe(schedule),
   ];
   return () => {
     disposed = true;

@@ -309,7 +309,8 @@ export function buildHomeEnvironments(input: {
       deliveryUnknownIds.has(hosted.environmentId)
         ? { deliveryUnknown: true }
         : {}),
-      ...roleFields(hosted.role),
+      // Until a new attempt reports one, the directory's role still says what this phone may do.
+      ...roleFields(hosted.role ?? rosterNode?.role ?? null),
       ...trustFields(hosted.environmentId),
       ...staleFields(
         hosted.environmentId,

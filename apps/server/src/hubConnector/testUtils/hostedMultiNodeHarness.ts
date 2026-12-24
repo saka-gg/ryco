@@ -7,7 +7,12 @@ import {
 } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 
-import { EnvironmentId, ORCHESTRATION_WS_METHODS, WsRpcGroup } from "@ryco/contracts";
+import {
+  EnvironmentId,
+  ORCHESTRATION_WS_METHODS,
+  WsRpcGroup,
+  type ClientOrchestrationCommand,
+} from "@ryco/contracts";
 import { type HubSessionFrame } from "@ryco/contracts/hub-session";
 import {
   E2eeKeysetGeneration,
@@ -651,6 +656,8 @@ interface FakeNodeOptions {
   readonly accountGrantKey?: RelayHubGrantVerificationKey;
   /** Leaves every method this node has no data for waiting, instead of failing it. */
   readonly idleMethods?: boolean;
+  /** Takes every orchestration command the node is asked to run, and answers it as done. */
+  readonly onCommand?: (nodeIndex: number, command: ClientOrchestrationCommand) => void;
 }
 
 const CONNECTOR_GENERATION = 1;
@@ -806,6 +813,17 @@ export function createFakeNode(options: FakeNodeOptions): FakeNode {
           Effect.succeed(
             WsRpcGroup.of({
               ...(options.idleMethods === true ? idleHandlers() : {}),
+              ...(options.onCommand === undefined
+                ? {}
+                : {
+                    [ORCHESTRATION_WS_METHODS.dispatchCommand]: (
+                      command: ClientOrchestrationCommand,
+                    ) =>
+                      Effect.sync(() => {
+                        options.onCommand?.(index, command);
+                        return { sequence: 1 };
+                      }),
+                  }),
               [ORCHESTRATION_WS_METHODS.subscribeShell]: (input: {
                 readonly snapshotDelivery?: "paged";
               }) =>

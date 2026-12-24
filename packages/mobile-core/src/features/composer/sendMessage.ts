@@ -111,7 +111,7 @@ export function createMessageSender(
     if (chat.draft.attachments.length > 0) {
       return fail(ref, "A goal is text only. Remove the attachments first.");
     }
-    if (!chat.socketConnected) return fail(ref, "Reconnect to change the goal.");
+    if (!chat.takesCommands) return fail(ref, "Reconnect to change the goal.");
     return sessions.busy(ref, "sending", async () => {
       try {
         const api = apis.ensure(ref.environmentId);

@@ -2,6 +2,7 @@ import { EnvironmentId } from "@ryco/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { accessContract } from "../src/features/access/contract.ts";
+import type { composerContract } from "../src/features/composer/contract.ts";
 import type { hubContract } from "../src/features/hub/contract.ts";
 import type { threadContract } from "../src/features/thread/contract.ts";
 import { createPhoneHub, launchPhone } from "./support/hubWorld.ts";
@@ -369,6 +370,111 @@ describe("the Hub plane in the phone core", () => {
     await vi.waitFor(() => expect([...secrets.keys()]).toEqual([]), WAIT);
     await vi.waitFor(() => expect(phone.account()).toBe("signed-out"), WAIT);
     expect(phone.chatsOf(machine)).toEqual([]);
+  });
+});
+
+type ComposerTopics = (typeof composerContract)["topics"];
+
+describe("writing to a chat on a Hub machine", () => {
+  /** The composer of the machine's first chat, open on screen. */
+  const composerOf = async (phone: Awaited<ReturnType<typeof launchPhone>>, machine: string) => {
+    const chat = { environmentId: machine, threadId: "thread-0-0" };
+    phone.subscribe("thread.timeline", chat);
+    const draft = phone.subscribe("composer.draft", chat);
+    const state = phone.subscribe("composer.chat", chat);
+    const queue = phone.subscribe("composer.queue", chat);
+    const read = () => phone.value<ComposerTopics["chat"]>(state).state;
+    await vi.waitFor(() => {
+      expect(phone.value<ComposerTopics["draft"]>(draft).state.loaded).toBe(true);
+      expect(read().phase).toBe("ready");
+    }, WAIT);
+    return {
+      read,
+      queued: () => phone.value<ComposerTopics["queue"]>(queue).lists.rows.map(({ text }) => text),
+      text: () => phone.value<ComposerTopics["draft"]>(draft).state.text,
+      send: (text: string) =>
+        phone.run("composer.send", {
+          ...chat,
+          text,
+          revision: phone.value<ComposerTopics["draft"]>(draft).state.revision,
+        }),
+    };
+  };
+  const turns = (hub: Awaited<ReturnType<typeof world>>["hub"]) =>
+    hub.commands.flatMap(({ type, message }) =>
+      type === "thread.turn.start" ? [message?.text] : [],
+    );
+
+  it("sends an owner's message through the relay", async () => {
+    const { hub, machine, signedIn } = await world(1, "owner");
+    const phone = await signedIn();
+    const composer = await composerOf(phone, machine);
+    await vi.waitFor(
+      () =>
+        expect(composer.read()).toMatchObject({
+          blocked: null,
+          delivery: { route: "now", note: null },
+        }),
+      WAIT,
+    );
+    expect(await composer.send("Fix the build")).toMatchObject({ value: { outcome: "sent" } });
+    await vi.waitFor(() => expect(turns(hub)).toEqual(["Fix the build"]), WAIT);
+    expect(composer.queued()).toEqual([]);
+  });
+
+  it("keeps a message until the machine's new session has its shell, then sends it once", async () => {
+    const { hub, machine, signedIn } = await world(1, "owner");
+    const phone = await signedIn();
+    const composer = await composerOf(phone, machine);
+    const releaseShells = hub.holdShells();
+    phone.signal("network-path", { online: false, path: null });
+    hub.setReachable(false);
+    await vi.waitFor(() => expect(openChannels(hub)).toBe(0), WAIT);
+    hub.setReachable(true);
+    phone.signal("network-path", { online: true, path: "wifi" });
+    await vi.waitFor(() => {
+      expect(phone.session(machine)?.transportStatus).toBe("online");
+      expect(openChannels(hub)).toBe(1);
+      expect(composer.read().delivery.route).toBe("later");
+    }, WAIT);
+    expect(phone.session(machine)?.sessionStatus).not.toBe("ready");
+
+    expect(await composer.send("Deploy")).toMatchObject({ value: { outcome: "saved" } });
+    await vi.waitFor(() => expect(composer.queued()).toEqual(["Deploy"]), WAIT);
+    expect(turns(hub)).toEqual([]);
+
+    releaseShells();
+    await vi.waitFor(() => {
+      expect(turns(hub)).toEqual(["Deploy"]);
+      expect(composer.queued()).toEqual([]);
+    }, WAIT);
+    // Nothing brings it out a second time.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(turns(hub)).toEqual(["Deploy"]);
+  });
+
+  it.each([
+    ["connected", true],
+    ["out of reach", false],
+  ])("neither sends nor keeps a viewer's message while the machine is %s", async (_, online) => {
+    const { hub, machine, signedIn } = await world(1, "viewer");
+    const phone = await signedIn();
+    const composer = await composerOf(phone, machine);
+    if (!online) {
+      phone.signal("network-path", { online: false, path: null });
+      hub.setReachable(false);
+      await vi.waitFor(() => expect(openChannels(hub)).toBe(0), WAIT);
+    }
+    const blocked = { reason: "read-only", message: expect.stringMatching(/./u) };
+    await vi.waitFor(() => expect(composer.read()).toMatchObject({ blocked }), WAIT);
+
+    expect(await composer.send("Fix the build")).toMatchObject({ value: { outcome: "kept" } });
+    await vi.waitFor(() => {
+      expect(composer.text()).toBe("Fix the build");
+      expect(composer.read().error).toBe(composer.read().blocked?.message);
+    }, WAIT);
+    expect(composer.queued()).toEqual([]);
+    expect(turns(hub)).toEqual([]);
   });
 });
 

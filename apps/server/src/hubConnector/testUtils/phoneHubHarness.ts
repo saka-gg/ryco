@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 
+import type { ClientOrchestrationCommand } from "@ryco/contracts";
 import { HubAccountId } from "@ryco/contracts/hosted-identity";
 import {
   HubDeviceGrantId,
@@ -155,6 +156,8 @@ export interface PhoneHubHarness {
   /** Every request answered, as `GET /path`. */
   readonly requests: ReadonlyArray<string>;
   readonly channels: ReadonlyArray<PhoneRelayChannel>;
+  /** Every orchestration command the nodes took, in order. */
+  readonly commands: ReadonlyArray<ClientOrchestrationCommand>;
   readonly nodeErrors: () => ReadonlyArray<string>;
   /** The Hub ends the account session: its token is refused from now on. */
   readonly endSession: () => void;
@@ -185,6 +188,7 @@ export function createPhoneHubHarness(options: {
 
   const requests: string[] = [];
   const channels: PhoneRelayChannel[] = [];
+  const commands: ClientOrchestrationCommand[] = [];
   const handoffs = new Map<string, Schema.Schema.Type<typeof NativeHandoffStartRequest>>();
   const codes = new Map<string, string>();
   const tickets = new Map<string, Ticket>();
@@ -205,6 +209,7 @@ export function createPhoneHubHarness(options: {
       now: () => Date.now(),
       accountGrantKey: grantKey,
       idleMethods: true,
+      onCommand: (_index, command) => commands.push(command),
       readShell: (_index, seeded) => {
         const held = shellHold;
         return held === null
@@ -531,6 +536,7 @@ export function createPhoneHubHarness(options: {
     environmentIds,
     requests,
     channels,
+    commands,
     WebSocket: PhoneSocket,
     fetch: async (target, init) => {
       const url = new URL(target);

@@ -36,21 +36,21 @@ beforeEach(() => {
 
 describe("what a machine takes from this phone", () => {
   it("asks a Hub machine's own session", () => {
-    expect(hub()).toEqual({ hub: true, allowed: true, reason: null });
+    expect(hub()).toEqual({ hub: true, allowed: true, reason: null, kind: "ready" });
   });
 
   it.each([
-    ["no session", null],
-    ["another transport", { ...READY, transportStatus: "reconnecting" }],
-    ["a shell that has not come", { ...READY, sessionStatus: "synchronizing" }],
-    ["a delivery nobody confirmed", { ...READY, sessionStatus: "delivery-unknown" }],
-    ["an attempt not prepared", { ...READY, attemptPrepared: false }],
-    ["a session not established", { ...READY, sessionEstablished: false }],
-    ["a viewer", { ...READY, effectiveRole: "viewer" }],
-    ["an unknown role", { ...READY, effectiveRole: null }],
-  ])("refuses a change with %s, and says why", (_case, record) => {
+    ["no session", "stale", null],
+    ["another transport", "stale", { ...READY, transportStatus: "reconnecting" }],
+    ["a shell that has not come", "stale", { ...READY, sessionStatus: "synchronizing" }],
+    ["a delivery nobody confirmed", "stale", { ...READY, sessionStatus: "delivery-unknown" }],
+    ["an attempt not prepared", "stale", { ...READY, attemptPrepared: false }],
+    ["a session not established", "stale", { ...READY, sessionEstablished: false }],
+    ["a viewer", "role", { ...READY, effectiveRole: "viewer" }],
+    ["an unknown role", "role", { ...READY, effectiveRole: null }],
+  ])("refuses a change with %s, and says why", (_case, kind, record) => {
     session.record = record;
-    expect(hub()).toEqual({ hub: true, allowed: false, reason: expect.any(String) });
+    expect(hub()).toEqual({ hub: true, allowed: false, reason: expect.any(String), kind });
     const readDirectRole = vi.fn(() => "owner" as const);
     expect(mayDispatchThreadCommands(reachedBy("hub-hosted"), MACHINE, readDirectRole)).toBe(false);
     // The pairing's role is no way around the session.
@@ -68,7 +68,7 @@ describe("what a machine takes from this phone", () => {
     const direct = reachedBy("manual");
     expect(
       readNodeMethodCapability(direct, MACHINE, ORCHESTRATION_WS_METHODS.dispatchCommand),
-    ).toEqual({ hub: false, allowed: true, reason: null });
+    ).toEqual({ hub: false, allowed: true, reason: null, kind: "ready" });
     expect(mayDispatchThreadCommands(direct, MACHINE, () => "owner")).toBe(true);
     expect(mayDispatchThreadCommands(direct, MACHINE, () => "client")).toBe(false);
     expect(mayDispatchThreadCommands(null, MACHINE, () => "owner")).toBe(false);
