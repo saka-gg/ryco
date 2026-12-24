@@ -44,7 +44,6 @@ On an enabled Computer Use turn, the private MCP tool list includes all of Rycoâ
 
 The tool list is curated. Driver administration, raw mouse-down/up, unrestricted scripts, direct browser debugging commands and trajectory replay are outside this interface. They cannot participate in Ryco's per-action approval and interruption protocol. Use `computer_run` for bounded steps.
 
-
 Native actions address an exact process/window and observed element reference. Tools include semantic text editing, selection, clicks, keys, scrolling, drag, window controls, menus, clipboard, bounded batches, and on-demand help. Driver-owned browser tools support navigation, DOM actions, dialogs, uploads and downloads within the thread's workspace. Their isolated profile is separate from Ryco Browser and paired personal profiles. `computer_paste` pastes text, or an image or file from the task's workspace, through a preserved clipboard: the driver keeps every clipboard representation (up to 16 MiB, 32 items, 128 formats) and restores it afterwards unless you copied something newer; a clipboard it cannot preserve is refused before anything changes. If a restore cannot finish, the driver puts the saved clipboard back after two minutes and refuses new pastes until then. Paste asks for the target app's approval, not the separate clipboard consent, because the agent never sees the saved clipboard; like browser uploads, it runs without a prompt under full access.
 
 ### App approval
