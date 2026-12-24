@@ -890,7 +890,7 @@ describe("useCrownShipBinding", () => {
     });
   }
 
-  it("ships local changes in one click once the grace has passed", async () => {
+  it("ships once after the grace and follows the server's running step", async () => {
     const { notices } = collectNotices();
     await mountShip(dirty);
     expect(shipRef.current?.steps).toEqual(["commit", "push", "pr"]);
@@ -914,16 +914,7 @@ describe("useCrownShipBinding", () => {
     await expect.poll(() => shipRef.current?.phase).toBe("running");
     expect(shipRef.current?.runSteps).toEqual(["commit", "push", "pr"]);
     expect(notices.at(-1)?.title).not.toBe("Shipping in a moment…");
-  });
 
-  it("follows the server's phases as the running step", async () => {
-    await mountShip(dirty);
-    await page.getByRole("button", { name: "Ship" }).click();
-    await expect
-      .poll(() => runStackedActionMutateAsyncSpy.mock.calls.length, {
-        timeout: CROWN_SHIP_GRACE_MS + 1_000,
-      })
-      .toBe(1);
     await expect.poll(() => shipRef.current?.activeStep).toBe("commit");
     emitPushPhase();
     await expect.poll(() => shipRef.current?.activeStep).toBe("push");
@@ -963,18 +954,7 @@ describe("useCrownShipBinding", () => {
     );
   });
 
-  it("stops when the pull fails", async () => {
-    pullMutateAsyncSpy.mockImplementationOnce(() => Promise.reject(new Error("not fast-forward")));
-    await mountShip({ ...dirty, behindCount: 2 });
-    await page.getByRole("button", { name: "Ship" }).click();
-    await expect
-      .poll(() => shipRef.current?.phase, { timeout: CROWN_SHIP_GRACE_MS + 1_000 })
-      .toBe("idle");
-    expect(pullMutateAsyncSpy).toHaveBeenCalledTimes(1);
-    expect(runStackedActionMutateAsyncSpy).not.toHaveBeenCalled();
-  });
-
-  it("gives the commit message back when the pull fails", async () => {
+  it("stops after one failed pull and restores the commit message", async () => {
     pullMutateAsyncSpy.mockImplementationOnce(() => Promise.reject(new Error("not fast-forward")));
     await mountShip({ ...dirty, behindCount: 2 });
     shipRef.current!.setCommitMessage("Keep me");
@@ -983,6 +963,7 @@ describe("useCrownShipBinding", () => {
     await expect
       .poll(() => shipRef.current?.phase, { timeout: CROWN_SHIP_GRACE_MS + 1_000 })
       .toBe("idle");
+    expect(pullMutateAsyncSpy).toHaveBeenCalledTimes(1);
     expect(shipRef.current?.commitMessage).toBe("Keep me");
     expect(runStackedActionMutateAsyncSpy).not.toHaveBeenCalled();
   });
