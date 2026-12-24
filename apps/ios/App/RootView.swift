@@ -19,12 +19,23 @@ struct RootView: View {
     if case .failed(let fault) = core.phase {
       CoreFaultView(fault: fault) { await core.restart() }
     } else {
-      switch model.gate.state?.status {
-      case .none, .hydrating: LaunchScreen()
-      case .locked: FirstRunScreen()
-      case .unlocked: RootTabs()
+      switch model.gate.status {
+      case .loading: LaunchScreen()
+      case .failed(let error): gateFailure(error)
+      case .showing(let gate, let failure):
+        switch gate.status {
+        case .hydrating:
+          // Nothing to keep on screen: the launch surface would look like loading.
+          if let failure { gateFailure(failure) } else { LaunchScreen() }
+        case .locked: FirstRunScreen().topicFailureBanner(model.gate)
+        case .unlocked: RootTabs().topicFailureBanner(model.gate)
+        }
       }
     }
+  }
+
+  private func gateFailure(_ error: BridgeError) -> some View {
+    TopicFailureView(error: error, store: model.gate).screenBackground()
   }
 }
 

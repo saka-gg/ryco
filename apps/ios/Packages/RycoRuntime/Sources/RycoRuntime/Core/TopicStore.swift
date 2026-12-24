@@ -1,84 +1,146 @@
 import Foundation
 import Observation
 
-/// What one subscription shows, kept up to date by the core. Views read `state`
+/// What a view shows for a topic. Switch over it: a topic can fail before it has
+/// ever shown anything, and a view that only looks at `state` then waits forever.
+public enum TopicStatus<State: Equatable & Sendable>: Equatable, Sendable {
+  /// No answer from the core yet.
+  case loading
+  /// There is nothing to show. Say why, and offer `TopicStore.retry()`.
+  case failed(BridgeError)
+  /// With a `failure`, this and the lists are the last value the core could give.
+  case showing(State, failure: BridgeError?)
+}
+
+/// What one subscription shows, kept up to date by the core. Views read `status`
 /// and `lists` and redraw for what they read. Letting go of the store ends the
 /// subscription.
+///
+/// A failure does not end it. The next change in the core shows the topic again,
+/// and so does `retry()`. A restart of the core starts over.
 @MainActor @Observable public final class TopicStore<Topic: BridgeTopic> {
-  /// Nil until the first snapshot, which a running core sends at once.
+  /// Nil until the first snapshot. Only for a view that is on screen because
+  /// `status` is `showing`; nil alone does not tell loading from failed.
   public private(set) var state: Topic.State?
   public let lists = Topic.Lists()
-  /// The core gave up on this subscription. It is over; what was shown stays.
+  /// Why the topic is not up to date. What was shown before stays.
   public private(set) var failure: BridgeError?
+  /// A snapshot was asked for: deltas until then belong to a value not held here.
+  public private(set) var isRetrying = false
+
+  public var status: TopicStatus<Topic.State> {
+    if let state { return .showing(state, failure: failure) }
+    return failure.map { .failed($0) } ?? .loading
+  }
 
   @ObservationIgnored public let topic: Topic
   @ObservationIgnored private var sequence: Int?
-  /// A snapshot was asked for: deltas until then belong to a value not held here.
-  @ObservationIgnored private var isResyncing = false
   @ObservationIgnored private var registration: Registration?
+  /// Asks the core for a snapshot; false when there is no core to ask.
+  @ObservationIgnored private var requestSnapshot: @MainActor () -> Bool = { false }
+  /// A core that keeps sending what cannot be read is not asked for all of it with
+  /// every change.
+  @ObservationIgnored private let retryInterval: Duration
+  @ObservationIgnored private var scheduledRetry: Task<Void, Never>?
 
-  init(topic: Topic) {
+  init(topic: Topic, retryInterval: Duration = .seconds(1)) {
     self.topic = topic
+    self.retryInterval = retryInterval
   }
 
   /// Ends the subscription now rather than with the last reference.
   public func cancel() {
     registration = nil
+    scheduledRetry?.cancel()
   }
 
-  func register(onEnd: @escaping @Sendable () -> Void) {
+  /// Asks the core for the whole value again. `isRetrying` until it has answered,
+  /// with the value or another failure. Without a running core this does nothing;
+  /// the topic comes back with the core.
+  public func retry() {
+    scheduledRetry?.cancel()
+    scheduledRetry = nil
+    guard registration != nil, !isRetrying else { return }
+    if requestSnapshot() { isRetrying = true }
+  }
+
+  func register(
+    requestSnapshot: @escaping @MainActor () -> Bool, onEnd: @escaping @Sendable () -> Void
+  ) {
+    self.requestSnapshot = requestSnapshot
     registration = Registration(onEnd: onEnd)
   }
 
   /// A new core numbers from the start again.
   func coreDidRestart() {
+    scheduledRetry?.cancel()
+    scheduledRetry = nil
     if failure != nil { failure = nil }
+    if isRetrying { isRetrying = false }
     sequence = nil
-    isResyncing = false
   }
 
-  /// False when the held value cannot be brought up to date and a resync is due.
-  func apply(_ update: TopicUpdate<Topic>) -> Bool {
+  func apply(_ update: TopicUpdate<Topic>) {
     switch update {
     case .snapshot(let snapshot):
-      isResyncing = false
-      sequence = snapshot.seq
       do {
         try lists.replace(with: snapshot.lists)
       } catch {
-        // A fresh snapshot would be the same; asking again would never end.
-        failure = BridgeError(code: "internal", message: "This list could not be shown.")
-        CoreLog.error("\(Topic.name) sent an impossible snapshot: \(error)")
-        return true
+        fail(.unreadable("\(error)", topic: Topic.name))
+        return
       }
+      settleRetry()
+      sequence = snapshot.seq
       if state != snapshot.state { state = snapshot.state }
-      return true
+      if failure != nil { failure = nil }
     case .delta(let delta):
-      if isResyncing { return true }
-      guard let sequence, delta.seq == sequence + 1 else { return resync("a missed delta") }
+      if isRetrying { return }
+      guard failure == nil else {
+        // Something changed, so the next snapshot may be one that can be shown.
+        retryLater()
+        return
+      }
+      guard let sequence, delta.seq == sequence + 1 else { return startOver("a missed delta") }
       self.sequence = delta.seq
       if let changes = delta.lists {
         do {
           try lists.apply(changes)
         } catch {
-          return resync("\(error)")
+          return startOver("\(error)")
         }
       }
       if let next = delta.state { state = next }
-      return true
-    case .unreadable(let reason):
-      return resync(reason)
+    case .unreadableDelta(let reason):
+      if failure == nil { startOver(reason) } else { retryLater() }
     case .failed(let error):
-      failure = error
-      return true
+      fail(error)
     }
   }
 
-  private func resync(_ reason: String) -> Bool {
-    if isResyncing { return true }
-    isResyncing = true
+  func fail(_ error: BridgeError) {
+    settleRetry()
+    sequence = nil
+    failure = error
+  }
+
+  private func settleRetry() {
+    scheduledRetry?.cancel()
+    scheduledRetry = nil
+    if isRetrying { isRetrying = false }
+  }
+
+  private func startOver(_ reason: String) {
+    if isRetrying { return }
     CoreLog.error("\(Topic.name) starts over after \(reason).")
-    return false
+    retry()
+  }
+
+  private func retryLater() {
+    guard scheduledRetry == nil, !isRetrying else { return }
+    scheduledRetry = Task { [weak self, retryInterval] in
+      try? await Task.sleep(for: retryInterval)
+      if !Task.isCancelled { self?.retry() }
+    }
   }
 }
 
@@ -113,23 +175,31 @@ enum TopicUpdate<Topic: BridgeTopic>: Sendable {
   case snapshot(TopicSnapshot<Topic>)
   case delta(TopicDelta<Topic>)
   case failed(BridgeError)
-  case unreadable(String)
+  case unreadableDelta(String)
 
   init(kind: CoreMessageKind, body: Data) {
     let decoder = JSONDecoder()
     do {
       switch kind {
       case .snapshot: self = .snapshot(try decoder.decode(TopicSnapshot<Topic>.self, from: body))
-      case .delta: self = .delta(try decoder.decode(TopicDelta<Topic>.self, from: body))
       case .failed: self = .failed(try decoder.decode(ErrorBody.self, from: body).error)
-      default: self = .unreadable("an unexpected \(kind.rawValue)")
+      default: self = .delta(try decoder.decode(TopicDelta<Topic>.self, from: body))
       }
-    } catch where kind == .snapshot {
-      // The contracts match, so another snapshot would be as unreadable.
-      CoreLog.error("\(Topic.name) sent an unreadable snapshot: \(error)")
-      self = .failed(BridgeError(code: "internal", message: "This could not be shown."))
     } catch {
-      self = .unreadable("an unreadable \(kind.rawValue): \(error)")
+      let reason = describeUnreadable(error, in: body)
+      // Another snapshot of the same value would be as unreadable.
+      self =
+        kind == .delta
+        ? .unreadableDelta("an unreadable delta: \(reason)")
+        : .failed(.unreadable(reason, topic: Topic.name))
     }
+  }
+}
+
+extension BridgeError {
+  /// The core sent a value this app cannot show. `detail` says which row and field.
+  fileprivate static func unreadable(_ detail: String, topic: String) -> BridgeError {
+    CoreLog.error("\(topic) sent a value that cannot be shown: \(detail)")
+    return BridgeError(code: "unreadable", message: "This could not be shown.", detail: detail)
   }
 }

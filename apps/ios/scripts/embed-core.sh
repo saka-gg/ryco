@@ -17,4 +17,9 @@ if [[ ! -d node_modules ]]; then
   echo "error: Run 'bun install --frozen-lockfile' in the repository first." >&2
   exit 1
 fi
+if ! stale="$("$node" scripts/generate-swift.ts --check 2>&1)"; then
+  echo "error: The checked-in generated Swift is not what the contracts in packages/mobile-core give (details below). Run 'bun run --cwd packages/mobile-core generate:swift' and build again." >&2
+  echo "$stale" >&2
+  exit 1
+fi
 "$node" scripts/build.ts --out "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ryco-core.js"

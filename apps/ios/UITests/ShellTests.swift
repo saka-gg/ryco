@@ -73,6 +73,71 @@ import XCTest
     try require(app.navigationBars["About"], "The link was forgotten.", within: 30)
   }
 
+  /// Every topic fails until it is asked again, and the chat once more while it shows messages.
+  func testAFailedTopicSaysSoAndCanBeRetried() async throws {
+    let node = try ScratchNode()
+    let (built, _) = try await URLSession.shared.data(from: node.coreURL)
+    let core = FileManager.default.temporaryDirectory.appending(path: "failing-core.js")
+    try (Data(Self.failingTopics.utf8) + built).write(to: core)
+    app.launchEnvironment["RYCO_CORE_URL"] = core.absoluteString
+    launchFresh(pairingLink: try await node.pairingLink())
+
+    let retry = app.buttons["Try again"]
+    try require(retry, "The failed gate looked like loading.")
+    screenshot("failed gate")
+    retry.tap()
+    try require(app.tabBars.firstMatch, "The gate did not come back.", within: 30)
+    try require(retry, "The failed list looked like loading.")
+    screenshot("failed list")
+    retry.tap()
+    try require(chatRow(node), "The list did not come back.", within: 30)
+
+    chatRow(node).tap()
+    try require(retry, "The failed chat looked like loading.")
+    retry.tap()
+    let reply = app.staticTexts.matching(identifier: "thread.assistant").firstMatch
+    try require(reply, "The chat did not come back.")
+
+    let question = "Fail here \(UUID().uuidString.prefix(8))"
+    try await node.send(question)
+    try require(retry, "The later failure went unnoticed.")
+    XCTAssertTrue(reply.exists, "The failure took the messages off the screen.")
+    screenshotInBothAppearances("failure over content")
+    retry.tap()
+    let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", question))
+    try require(message.firstMatch, "The chat did not catch up.")
+    XCTAssertFalse(retry.exists)
+  }
+
+  /// Runs before the core and changes what it sends. Deltas after a failure are kept
+  /// back, because one would make the app ask again by itself.
+  private static let failingTopics = """
+    (() => {
+      const host = globalThis.__rycoHost;
+      const send = host.send;
+      const failed = new Map();
+      const fail = (id) => {
+        failed.set(id, true);
+        send("failed", id, JSON.stringify({ error: { code: "internal", message: "Something went wrong." } }));
+      };
+      let failedLater = false;
+      host.send = (kind, id, body) => {
+        if (kind === "snapshot") {
+          if (!failed.has(id)) return fail(id);
+          failed.set(id, false);
+        } else if (kind === "delta") {
+          if (failed.get(id)) return;
+          if (!failedLater && body.includes("Fail here")) {
+            failedLater = true;
+            return fail(id);
+          }
+        }
+        send(kind, id, body);
+      };
+    })();
+
+    """
+
   private func openUnknownLink() throws {
     openLink("nowhere")
     let alert = app.alerts["Ryco does not know this link"]

@@ -39,14 +39,19 @@ function setup() {
     rows = next;
     for (const listener of listeners) listener();
   };
+  let broken: "open" | "read" | null = null;
   const client = createBridgeClient();
   const server = createBridgeServer({
     features: [
       implementFeature(contract, {
         topics: {
           all: ({ limit }) => ({
-            read: () => ({ state: { total: rows.length }, lists: { rows: rows.slice(0, limit) } }),
+            read: () => {
+              if (broken === "read") throw new Error("secret detail");
+              return { state: { total: rows.length }, lists: { rows: rows.slice(0, limit) } };
+            },
             subscribe: (listener) => {
+              if (broken === "open") throw new CommandFailure("offline", "Not connected.");
               listeners.add(listener);
               return () => {
                 listeners.delete(listener);
@@ -86,6 +91,9 @@ function setup() {
       for (const callback of frames.splice(0)) callback();
     },
     logError,
+    setBroken: (next: typeof broken) => {
+      broken = next;
+    },
     setRows,
     stop,
     waiting: () => waiting,
@@ -152,6 +160,8 @@ describe("subscriptions", () => {
     const unreadable = bridge.client.subscribe("notes.all", { limit: "ten" });
     for (const id of [unknown, unreadable]) {
       expect(bridge.client.find("failed", id)?.error.code).toBe("invalid-request");
+      bridge.client.post({ type: "resync", id });
+      expect(bridge.client.received.at(-1)).toMatchObject({ kind: "failed", id });
     }
     const id = bridge.client.subscribe("notes.all", { limit: 10 });
     bridge.setRows([
@@ -160,6 +170,55 @@ describe("subscriptions", () => {
     ]);
     bridge.frame();
     expect(bridge.client.find("failed", id)?.error.code).toBe("internal");
+    // Fixed, and shown again.
+    bridge.setRows([{ id: "a", text: "" }]);
+    bridge.frame();
+    expect(bridge.client.value(id)).toMatchObject({ seq: 1, lists: { rows: [{ id: "a" }] } });
+    expect(bridge.stop).not.toHaveBeenCalled();
+  });
+
+  const kinds = (id: number) =>
+    bridge.client.received.filter((message) => message.id === id).map(({ kind }) => kind);
+
+  it("reports a failed read once and shows the next value that can be read", () => {
+    const id = bridge.client.subscribe("notes.all", { limit: 10 });
+    bridge.setBroken("read");
+    for (const text of ["1", "2", "3"]) {
+      bridge.setRows([{ id: "a", text }]);
+      bridge.frame();
+    }
+    expect(kinds(id)).toEqual(["snapshot", "failed"]);
+    expect(bridge.client.find("failed", id)?.error.message).not.toContain("secret");
+    expect(bridge.logError).toHaveBeenCalledTimes(1);
+    bridge.setBroken(null);
+    bridge.setRows([{ id: "a", text: "4" }]);
+    bridge.frame();
+    expect(kinds(id)).toEqual(["snapshot", "failed", "snapshot"]);
+    expect(bridge.client.value(id)).toMatchObject({ seq: 1, lists: { rows: [{ text: "4" }] } });
+    bridge.setRows([{ id: "a", text: "45" }]);
+    bridge.frame();
+    expect(bridge.client.received.at(-1)?.body).toMatchObject({ seq: 2 });
+  });
+
+  it("answers every retry, also for a source that could not be opened", () => {
+    bridge.setBroken("open");
+    const id = bridge.client.subscribe("notes.all", { limit: 10 });
+    bridge.client.post({ type: "resync", id });
+    expect(kinds(id)).toEqual(["failed", "failed"]);
+    expect(bridge.client.find("failed", id)?.error).toEqual({
+      code: "offline",
+      message: "Not connected.",
+    });
+    bridge.setBroken("read");
+    bridge.client.post({ type: "resync", id });
+    bridge.setBroken(null);
+    bridge.client.post({ type: "resync", id });
+    expect(kinds(id)).toEqual(["failed", "failed", "failed", "snapshot"]);
+    // Opened once, although it was tried again after it had opened.
+    bridge.setRows([{ id: "a", text: "" }]);
+    bridge.frame();
+    expect(kinds(id).at(-1)).toBe("delta");
+    bridge.client.post({ type: "unsubscribe", id });
     expect(bridge.stop).toHaveBeenCalledTimes(1);
   });
 });

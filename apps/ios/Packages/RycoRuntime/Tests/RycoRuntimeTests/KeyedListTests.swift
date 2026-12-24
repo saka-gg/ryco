@@ -60,6 +60,21 @@ import Testing
     }
   }
 
+  /// Two files in one directory, which look the same.
+  @Test func idsThatOnlyLookTheSameAreTwoRows() throws {
+    let composed = "\u{E9}.txt"
+    let decomposed = "e\u{301}.txt"
+    #expect(composed == decomposed)
+    let list = try list(composed, decomposed)
+    #expect(list.rows.count == 2)
+    #expect(list.rows[0].id != list.rows[1].id)
+    try list.apply(delta(append: [(decomposed, "text", "x")]))
+    #expect(list[composed]?.text == "")
+    #expect(list[decomposed]?.text == "x")
+    try list.apply(delta(splice: (0, 1, [])))
+    #expect(list.rows.map(\.id.string.utf8.count) == [decomposed.utf8.count])
+  }
+
   @Test func aChangedRowLeavesTheOrderAndOtherRowsAlone() throws {
     let list = try list("a", "b")
     let changes = Mutex<[String]>([])

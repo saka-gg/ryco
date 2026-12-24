@@ -82,8 +82,17 @@ Swift types from it. They are generated and not just compared by a test, because
 files are not what the generator writes (`test/swiftContract.test.ts`).
 
 **Names.** Every topic and command belongs to a feature. Its wire name is `<feature>.<key>`, its Swift
-type `<Feature><Key>Topic` or `<Feature><Key>Command`, and nested types carry the feature's name too.
-Two features cannot collide, and one feature is one directory and one generated file.
+type `<Feature><Key>Topic` or `<Feature><Key>Command`. A nested type is `<Feature><Identifier>`, or
+without an `identifier` its place: `NotesListTopicStatePhase`. One feature is one directory and one
+generated file. All files share one Swift module, so the generator refuses two types of one name, also
+across features. After merging a branch with another feature, run it again. Name what a screen mentions with
+an `identifier`: the name by place changes when the field moves.
+
+**What Swift cannot say.** The generator refuses it with a sentence that names the place: a literal
+without a letter or digit (`"+"`), two names that differ only in punctuation (`"a-b"` and `"aB"`), a field
+that may be missing _and_ null (`optionalKey(NullOr(x))`), rows that are no struct with a plain `id`. Cases
+called `none`, `some` and `all-cases`, and any name `self`, `init` or `hashValue`, get `Value` behind them (`.noneValue`), because
+`.none` on an optional would silently mean nil.
 
 **Topics** are what is on screen. A subscription has parameters and gives:
 
@@ -104,12 +113,41 @@ almost nothing: keep them identical (`derived` in `bridge/source.ts`).
 sees a gap, or a delta that does not fit its value, it ignores further deltas, sends `resync` and gets
 a new snapshot. Views on rows that are in both keep their identity.
 
-**Restart.** `ready` carries an `epoch`, new for each JavaScript context. After `RycoCore.restart()`
-every open subscription subscribes again by itself; commands in flight end with `.notRunning`.
+**Row ids** are compared by their bytes, as in TypeScript. Swift's `String` calls "é" in one code point
+and in two equal, which are two files. Look rows up with `list[id]`, key a dictionary or set of your own by
+`RowID`, and do not send a path as the key of a `Schema.Record`.
+
+**A topic that fails** is not over. This holds for every topic, and a feature adds nothing for it:
+
+- `read` or `subscribe` throws, or a list holds an id twice: the core logs it and sends `failed`, once
+  however many changes follow. A `CommandFailure` passes its sentence on; anything else becomes "Something
+  went wrong. Try again."
+- The app cannot read a value: the store fails by itself. `failure.detail` and the log name the row by its
+  id and the field: `lists.rows["abc"].kind: ...`. The app never guesses or leaves a row out. That includes
+  an enum case it does not know, which only a broken core can send: fingerprints cover every literal, so a
+  core with a new case does not start in an older app.
+- Then either the next change in the core brings a snapshot by itself, or `store.retry()` does. Every retry
+  is answered with the value or a new failure; `isRetrying` lasts until then. For values the app cannot
+  read, changes ask at most once a second.
+- What was shown before stays in `state` and `lists`, though the lists may hold part of a message that
+  turned out not to fit.
+
+`TopicReader` shows all of this, so a screen adds nothing: a spinner while loading, the sentence and "Try
+again" when there is nothing to show, and both above the content when a failure comes later. The screen's
+closure gets the store and the `state`, never nil. Only code that holds a store itself switches over
+`store.status` (`loading`, `failed`, `showing`), as `RootView` does, with `TopicFailureView` and
+`.topicFailureBanner(store)`. `state == nil` alone does not mean loading: a view that takes it for that shows
+a spinner forever.
+
+**Restart.** After `RycoCore.restart()` every open subscription subscribes again by itself; commands in
+flight end with `.notRunning`. Nothing the old core still sends is applied from the moment it is stopped,
+although its thread may be busy for longer. `ready` carries an `epoch`, new for each JavaScript context, for
+hosts that cannot tell cores apart; `RycoCore` gives each its own inbox instead.
 
 **Commands** are what the person did: a payload, then a result or an error. A command declares the
 failures a caller handles by name; in Swift they are the cases of a typed error, with a sentence that
-can be shown. Everything else arrives as `.unexpected`. Cancelling the Swift task aborts the handler's
+can be shown. Everything else arrives as `.unexpected`, also a payload with a number JSON cannot hold
+(`Double.nan`), which is never sent. Cancelling the Swift task aborts the handler's
 `signal`.
 
 **Signals** are what the app reports unasked: `app-phase` and `network-path`. **Services** are what the
@@ -117,7 +155,8 @@ core asks of the app: storage, secrets, the device key, the sign-in browser (`ho
 
 **Versions.** `BRIDGE_PROTOCOL_VERSION` is the envelope's. What features carry is covered by a
 fingerprint per feature: a core whose fingerprints differ from the app's does not start, and the app
-says which feature differs. That happens when you load a core from a URL into an older build.
+says which feature differs. That happens when you load a core from a URL into an older build. A core that
+reports no fingerprints does not start either; only the package's own tests, in a debug build, can allow it.
 
 ### Add a topic
 
@@ -159,18 +198,18 @@ says which feature differs. That happens when you load a core from a URL into an
 
 3. A new feature adds its line to `src/contract.ts` and `src/features.ts`.
 4. `bun run --cwd packages/mobile-core generate:swift`, and commit the result. After a rebase that
-   conflicts in a generated file, run it again.
+   conflicts in a generated file, run it again. An Xcode build fails while the files are out of date.
 5. Test it through the bridge with `startFakeHost()`.
 6. Show it.
 
    ```swift
-   TopicReader(NotesListTopic(environmentId: id)) { notes in
+   TopicReader(NotesListTopic(environmentId: id)) { notes, state in
      List(notes.lists.rows.rows) { NoteRow(row: $0) }   // NoteRow reads row.value
    }
    ```
 
-   Pass `KeyedRow` to the row's view and read `value` there, not in the list: then only a row that
-   changed is drawn again.
+   Read `state` from the closure, not `notes.state`. Pass `KeyedRow` to the row's view and read `value`
+   there, not in the list: then only a row that changed is drawn again.
 
 A command is called from a task:
 
@@ -210,7 +249,8 @@ Native or Expo module ends up in the bundle. The runtime's zustand stores import
 entry needs React; the web and the Expo app use them as hooks, so the import stays and the bundler and
 Vitest alias it to `scripts/zustandVanilla.ts`, the same store without the hook.
 
-The core's console, and uncaught exceptions, are in the system log:
+The core's console, and uncaught exceptions, are in the system log. So are promises rejected without a
+handler, in a debug build only: JavaScriptCore reports them through a private function.
 
 ```sh
 xcrun simctl spawn <udid> log stream --level debug --predicate 'category == "ryco-core"'

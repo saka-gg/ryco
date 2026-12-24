@@ -39,7 +39,7 @@ export const HostMessage = Schema.Union([
     params: Schema.Unknown,
   }),
   Schema.Struct({ type: Schema.Literal("unsubscribe"), id: Schema.Number }),
-  /** The host missed or could not apply a delta: answer with a fresh snapshot. */
+  /** The host missed or could not apply a message, or the person asked again after `failed`. */
   Schema.Struct({ type: Schema.Literal("resync"), id: Schema.Number }),
   Schema.Struct({
     type: Schema.Literal("signal"),
@@ -86,7 +86,7 @@ export interface CoreMessages {
   /** Once per core instance, before anything else. */
   readonly ready: {
     readonly protocol: number;
-    /** Fresh per core instance: a host that sees a new one starts every subscription over. */
+    /** Fresh per core instance. A host must drop what an instance it stopped still sends. */
     readonly epoch: string;
     /** Feature name to contract fingerprint; empty when the core runs unbundled. */
     readonly contracts: Readonly<Record<string, string>>;
@@ -105,7 +105,11 @@ export interface CoreMessages {
     readonly state?: unknown;
     readonly lists?: Readonly<Record<string, ListDelta>>;
   };
-  /** The subscription ended: an unknown topic, unreadable parameters or a failed source. */
+  /**
+   * The value cannot be had right now: a source that threw, or a request that
+   * cannot be read. The subscription goes on, with a `snapshot` once a later change
+   * or a `resync` succeeds. Every `resync` is answered with one of the two.
+   */
   readonly failed: { readonly error: BridgeError };
 }
 export type CoreMessageKind = keyof CoreMessages;

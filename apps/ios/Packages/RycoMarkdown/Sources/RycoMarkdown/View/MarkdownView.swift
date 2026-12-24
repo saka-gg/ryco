@@ -1,0 +1,172 @@
+import RycoDesign
+import SwiftUI
+
+/// Renders markdown in Ryco's style and keeps up while the text grows.
+///
+///     MarkdownView(message.text, preservesLineBreaks: true)
+///       .markdownLinkAction { link in open(link) }
+///       .markdownImageLoader { link in try await connection.data(for: link) }
+///
+/// Pass the whole text each time: when it continues the last one, only what is new is worked out,
+/// off the main thread. The view takes the width it is given and is as tall as its text.
+public struct MarkdownView: View {
+  @Environment(\.rycoTypography) private var typography
+  @Environment(\.markdownLinkAction) private var linkAction
+  @Environment(\.markdownImageLoader) private var imageLoader
+  @Environment(\.openURL) private var openURL
+  @State private var revision = Revision()
+
+  private let text: String
+  private let preservesLineBreaks: Bool
+  private let skills: [MarkdownSkill]
+
+  /// - Parameters:
+  ///   - preservesLineBreaks: whether a line break inside a paragraph breaks the line, as in chat,
+  ///     instead of reading as a space.
+  ///   - skills: the skills whose `$name` is shown as a label.
+  public init(_ text: String, preservesLineBreaks: Bool = false, skills: [MarkdownSkill] = []) {
+    self.text = text
+    self.preservesLineBreaks = preservesLineBreaks
+    self.skills = skills
+  }
+
+  public var body: some View {
+    MarkdownRepresentable(
+      source: MarkdownSource(
+        text: text, preservesLineBreaks: preservesLineBreaks, skills: skills,
+        typography: typography),
+      actions: MarkdownActions(
+        open: { link in
+          if let linkAction {
+            linkAction.open(link)
+          } else if case .url(let url) = link {
+            openURL(url)
+          }
+        }, loadImage: imageLoader.load),
+      revision: revision, revisionNumber: revision.number)
+  }
+
+  /// Lays out texts that will be shown soon, off the main thread, so that scrolling to them costs
+  /// next to nothing. Call it for a thread's replies when it opens.
+  ///
+  /// - Parameter width: the width the views will have.
+  @MainActor
+  public static func prepare(
+    _ texts: [String], width: CGFloat, typography: RycoTypography,
+    preservesLineBreaks: Bool = false, skills: [MarkdownSkill] = []
+  ) async {
+    Highlighter.shared.warmUp()
+    for text in texts {
+      if Task.isCancelled { return }
+      let source = MarkdownSource(
+        text: text, preservesLineBreaks: preservesLineBreaks, skills: skills,
+        typography: typography)
+      let input = source.input(width: width)
+      if DocumentCache.shared.contains(input) { continue }
+      let document = MarkdownDocument()
+      document.prepare(input)
+      await document.settle()
+      DocumentCache.shared.put(document)
+    }
+  }
+}
+
+/// Tells SwiftUI that the content's height may have changed.
+@MainActor @Observable
+final class Revision {
+  var number = 0
+}
+
+struct MarkdownSource: Equatable {
+  var text: String
+  var preservesLineBreaks: Bool
+  var skills: [MarkdownSkill]
+  var typography: RycoTypography
+
+  func input(width: CGFloat) -> Composer.Input {
+    Composer.Input(
+      text: text, preservesLineBreaks: preservesLineBreaks, skills: skills, width: width,
+      sheet: .of(typography))
+  }
+}
+
+/// Loads an image's bytes. The view decodes them off the main thread at the size it needs.
+public typealias MarkdownImageLoader = @Sendable (MarkdownLink) async throws -> Data
+
+struct MarkdownActions {
+  var open: @MainActor (MarkdownLink) -> Void
+  var loadImage: MarkdownImageLoader
+}
+
+private struct LinkAction: Sendable {
+  var open: @MainActor @Sendable (MarkdownLink) -> Void
+}
+
+private struct ImageLoader: Sendable {
+  var load: MarkdownImageLoader = { link in
+    guard case .url(let url) = link else { throw URLError(.unsupportedURL) }
+    return try await URLSession.shared.data(from: url).0
+  }
+}
+
+extension EnvironmentValues {
+  @Entry fileprivate var markdownLinkAction: LinkAction?
+  @Entry fileprivate var markdownImageLoader = ImageLoader()
+}
+
+extension View {
+  /// Decides what a tapped link does. Without it, web addresses open as links do elsewhere in the
+  /// app and file links do nothing.
+  public func markdownLinkAction(
+    _ action: @escaping @MainActor @Sendable (MarkdownLink) -> Void
+  ) -> some View {
+    environment(\.markdownLinkAction, LinkAction(open: action))
+  }
+
+  /// Loads the images in markdown, which may be files on the user's machine. Without it, only web
+  /// addresses load.
+  public func markdownImageLoader(_ loader: @escaping MarkdownImageLoader) -> some View {
+    environment(\.markdownImageLoader, ImageLoader(load: loader))
+  }
+}
+
+private struct MarkdownRepresentable {
+  let source: MarkdownSource
+  let actions: MarkdownActions
+  let revision: Revision
+  /// Only here so that a new number makes SwiftUI ask for the size again.
+  let revisionNumber: Int
+
+  @MainActor
+  func makeView() -> MarkdownContainer {
+    let view = MarkdownContainer()
+    view.onResize = { [weak revision] in revision?.number += 1 }
+    return view
+  }
+
+  @MainActor
+  func update(_ view: MarkdownContainer) {
+    view.actions = actions
+    view.show(source)
+  }
+}
+
+#if canImport(UIKit)
+  extension MarkdownRepresentable: UIViewRepresentable {
+    func makeUIView(context: Context) -> MarkdownContainer { makeView() }
+    func updateUIView(_ view: MarkdownContainer, context: Context) { update(view) }
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, uiView: MarkdownContainer, context: Context
+    ) -> CGSize? { uiView.size(for: proposal) }
+    static func dismantleUIView(_ view: MarkdownContainer, coordinator: ()) { view.close() }
+  }
+#else
+  extension MarkdownRepresentable: NSViewRepresentable {
+    func makeNSView(context: Context) -> MarkdownContainer { makeView() }
+    func updateNSView(_ view: MarkdownContainer, context: Context) { update(view) }
+    func sizeThatFits(
+      _ proposal: ProposedViewSize, nsView: MarkdownContainer, context: Context
+    ) -> CGSize? { nsView.size(for: proposal) }
+    static func dismantleNSView(_ view: MarkdownContainer, coordinator: ()) { view.close() }
+  }
+#endif

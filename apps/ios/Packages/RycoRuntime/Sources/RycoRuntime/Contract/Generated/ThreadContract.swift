@@ -46,14 +46,14 @@ public struct ThreadTimelineTopic: BridgeTopic, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(phase, forKey: .phase)
-      try container.encode(title, forKey: .title)
-      try container.encode(subtitle, forKey: .subtitle)
-      try container.encode(statusLabel, forKey: .statusLabel)
-      try container.encode(working, forKey: .working)
-      try container.encode(hasOlder, forKey: .hasOlder)
-      try container.encode(loadingOlder, forKey: .loadingOlder)
-      try container.encode(olderError, forKey: .olderError)
+      try container.encode(self.phase, forKey: .phase)
+      try container.encode(self.title, forKey: .title)
+      try container.encode(self.subtitle, forKey: .subtitle)
+      try container.encode(self.statusLabel, forKey: .statusLabel)
+      try container.encode(self.working, forKey: .working)
+      try container.encode(self.hasOlder, forKey: .hasOlder)
+      try container.encode(self.loadingOlder, forKey: .loadingOlder)
+      try container.encode(self.olderError, forKey: .olderError)
     }
   }
 
@@ -71,11 +71,11 @@ public struct ThreadTimelineTopic: BridgeTopic, Codable, Hashable {
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
-      try rows.replace(with: snapshot.rows)
+      try self.rows.replace(with: snapshot.rows)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
-      if let change = delta.rows { try rows.apply(change) }
+      if let change = delta.rows { try self.rows.apply(change) }
     }
   }
 }
@@ -142,14 +142,14 @@ public struct ThreadRow: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(createdAt, forKey: .createdAt)
-    try container.encode(kind, forKey: .kind)
-    try container.encode(text, forKey: .text)
-    try container.encode(detail, forKey: .detail)
-    try container.encode(streaming, forKey: .streaming)
-    try container.encode(truncated, forKey: .truncated)
-    try container.encode(failed, forKey: .failed)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.createdAt, forKey: .createdAt)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.streaming, forKey: .streaming)
+    try container.encode(self.truncated, forKey: .truncated)
+    try container.encode(self.failed, forKey: .failed)
   }
 }
 
@@ -169,5 +169,5 @@ public enum ThreadPhase: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "01f3eb71b5e314f8"
+  public static let fingerprint = "34777a385bf00f61"
 }

@@ -60,7 +60,8 @@ final class HostServiceDispatcher: Sendable {
   }
 
   private static func failure(_ request: HostServiceRequest, _ message: String) -> String {
-    Wire.encode(ErrorMessage(id: request.id, message: message))
+    // An id and a text always encode.
+    Wire.encodeOrLog(ErrorMessage(id: request.id, message: message)) ?? ""
   }
 
   private static func answer(
@@ -70,7 +71,8 @@ final class HostServiceDispatcher: Sendable {
       _: Call.Type, _ run: (Call) async throws -> Call.Result
     ) async throws -> String {
       let call = try JSONDecoder().decode(Call.self, from: request.payload)
-      return Wire.encode(ResultMessage(id: request.id, result: try await run(call)))
+      let result = try await run(call)
+      return try Wire.encode(ResultMessage(id: request.id, result: result))
     }
 
     do {
@@ -139,11 +141,17 @@ enum HostServiceError: LocalizedError {
 }
 
 enum Wire {
-  /// Bridge values are plain structs, which always encode.
-  static func encode(_ value: some Encodable) -> String {
-    guard let data = try? JSONEncoder().encode(value) else {
-      preconditionFailure("\(type(of: value)) cannot be written as JSON.")
+  /// Throws for a number that is not finite, which JSON cannot hold.
+  static func encode(_ value: some Encodable) throws -> String {
+    String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+  }
+
+  static func encodeOrLog(_ value: some Encodable) -> String? {
+    do {
+      return try encode(value)
+    } catch {
+      CoreLog.error("\(type(of: value)) cannot be sent: \(error)")
+      return nil
     }
-    return String(decoding: data, as: UTF8.self)
   }
 }
