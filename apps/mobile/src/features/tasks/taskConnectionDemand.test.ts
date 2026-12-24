@@ -6,7 +6,7 @@ vi.mock("../../platform/appLifecycle", () => ({
   mobileAppLifecycle: { isForeground: () => true, subscribe: () => () => undefined },
 }));
 
-import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import {
   isTaskMachineReachable,
   promoteTaskMachine,

@@ -14,7 +14,7 @@ vi.mock("../../hostedHub/state", () => ({
     { getState: () => runtime },
   ),
 }));
-vi.mock("../../hostedHub/runtimeConfig", () => ({
+vi.mock("@ryco/mobile-core/hostedHub/runtimeConfig", () => ({
   getMobileHostedConfig: () => ({ appUrl: runtime.appUrl }),
 }));
 vi.mock("../../connection/environmentApi", () => ({

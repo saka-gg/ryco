@@ -11,24 +11,20 @@ import {
 import { createMobileRemoteEnvironmentApi } from "../connection/remoteApi";
 import { createSavedSessionHints } from "@ryco/mobile-core/connection/savedSessionHints";
 import { mobileKV } from "../platform/kv";
-import { watchHubSessionConfirmation } from "../hostedHub/retainedSessionAccess";
-import { getMobileHostedConfig } from "../hostedHub/runtimeConfig";
+import { startHubAccountRuntime } from "@ryco/mobile-core/hostedHub/accountRuntime";
+import { getMobileHostedConfig } from "@ryco/mobile-core/hostedHub/runtimeConfig";
 import { initializeWsConnectionState } from "../rpc/wsConnectionState";
-import {
-  configureMobileHostedConnectionCoordinator,
-  resetMobileHostedConnectionCoordinatorForTests,
-} from "../connection/hostedConnectionCoordinator";
-import { mobileHostedConnectionScopes } from "../connection/hostedConnectionScopes";
-import { hostedHubStore, type HostedAccountStatus } from "@ryco/client-runtime/authorization";
-import {
-  clearAllProjectIconCaches,
-  isSavedEnvironmentSwitchedOff,
-} from "@ryco/client-runtime/connection";
-import { forgetEnvironmentsServerState } from "@ryco/client-runtime/rpc";
-import type { EnvironmentId } from "@ryco/contracts";
+import { resetMobileHostedConnectionCoordinatorForTests } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
+import { isSavedEnvironmentSwitchedOff } from "@ryco/client-runtime/connection";
 import { registerEnvironmentDevicePurge } from "../persistence/environmentDevicePurge";
 import { runWhenIdle } from "../navigation/idlePrewarm";
-import { mobileRuntimeStartupBarrier } from "./startupBarrier";
+import { installHubPlane } from "@ryco/mobile-core/platform/hubHost";
+import { bindMobileClientVisibility } from "../connection/clientVisibility";
+import { getMobileHttpClient } from "../connection/runtimeConfig";
+import { applyMobileTerminalEvent } from "../connection/terminalEventSink";
+import { clearCheckpointDiffState } from "../rpc/checkpointDiffAtoms";
+import { mobileRuntimeStartupBarrier } from "@ryco/mobile-core/runtime/startupBarrier";
 
 type Catalog = ReturnType<typeof createMobileSavedEnvironmentCatalog>;
 type RemoteApi = ReturnType<typeof createMobileRemoteEnvironmentApi>;
@@ -45,25 +41,6 @@ export interface MobileConnectionRegistry {
 let appCatalog: Catalog | null = null;
 let appRemoteApi: RemoteApi | null = null;
 let appDriver: MobileEnvironmentDriver | null = null;
-
-/** The account session ended; `unavailable` (the Hub could not be reached) is not an ending. */
-function isHostedAccountTeardown(status: HostedAccountStatus): boolean {
-  return status === "signed-out" || status === "signing-out" || status === "session-expired";
-}
-
-/**
- * Hosted sessions may still belong to the account: it is signed in, or its
- * sign-out has not reached the controller's release of every session yet.
- *
- * While the Hub answers a sign-out, the account's relay channels stay open and
- * keep admitting what their sessions admit: the account is still signed in
- * until then, and a sign-out that another sign-in replaced never ends it. The
- * controller releases every session in the same update that ends the account,
- * whether the Hub's answer succeeded or failed, so no channel outlives it.
- */
-function holdsHostedSessions(status: HostedAccountStatus): boolean {
-  return status === "authenticated" || status === "signing-out";
-}
 
 function getAppCatalog(): Catalog {
   return (appCatalog ??= createMobileSavedEnvironmentCatalog());
@@ -112,10 +89,17 @@ export function createMobileConnectionRegistry(overrides?: {
   return { catalog, remoteApi, driver };
 }
 
+installHubPlane({
+  connections: () => createMobileConnectionRegistry(),
+  directHttpClient: () => getMobileHttpClient(),
+  applyTerminalEvent: (event, environmentId) => applyMobileTerminalEvent(event, environmentId),
+  bindClientVisibility: () => bindMobileClientVisibility(),
+  clearCheckpointDiffs: () => clearCheckpointDiffState(),
+});
+
 let initialized = false;
 let stopEnvironmentDriver: (() => void) | null = null;
-let stopHostedAccountWatch: (() => void) | null = null;
-let stopHubSessionConfirmationWatch: (() => void) | null = null;
+let stopHubAccountRuntime: (() => void) | null = null;
 
 /**
  * One-time runtime initialization run from the app root. Seeds the ws
@@ -204,82 +188,7 @@ export function initializeMobileRuntime(): MobileConnectionRegistry {
         console.warn("[snapshot-cache] cold-start hydration failed", error);
       },
     );
-    // Mobile's hosted connections run on the shared session registry and demand
-    // executor; the hosted controller connects and releases every environment.
-    const hostedCoordinator = configureMobileHostedConnectionCoordinator({
-      scopes: mobileHostedConnectionScopes,
-      now: () => Date.now(),
-      setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
-      clearTimeout: (timer) => globalThis.clearTimeout(timer as ReturnType<typeof setTimeout>),
-      nodeForId: (nodeId) =>
-        hostedHubStore.getState().nodes.find((node) => node.id === nodeId) ?? null,
-      isDirectEnvironment: (environmentId) => registry.catalog.get(environmentId) !== null,
-    });
-    // Each time the Hub confirms the session is stamped, which is what lets a
-    // later launch open the saved workspace before the Hub has answered.
-    stopHubSessionConfirmationWatch = watchHubSessionConfirmation({
-      kv: mobileKV,
-      now: () => Date.now(),
-      readAccountStatus: () => hostedHubStore.getState().accountStatus,
-      subscribe: (listener) => hostedHubStore.subscribe(listener),
-    });
-    let previousHostedState = hostedHubStore.getState();
-    let artworkAccountId = previousHostedState.account?.id ?? null;
-    // Every Hub node the account listed, so what they reported (capabilities,
-    // auto-settle rules) leaves memory with the account. Direct environments stay.
-    const accountEnvironmentIds = new Set<EnvironmentId>(
-      previousHostedState.nodes.map((node) => node.environmentId),
-    );
-    stopHostedAccountWatch = hostedHubStore.subscribe(() => {
-      const currentHostedState = hostedHubStore.getState();
-      if (
-        holdsHostedSessions(previousHostedState.accountStatus) &&
-        !holdsHostedSessions(currentHostedState.accountStatus)
-      ) {
-        // The controller's own sign-out and expiry release every session in
-        // the update that ends the account, without handing one account's node
-        // state to the next. Whatever outlived the account any other way is
-        // released after that.
-        void Promise.resolve().then(() => hostedCoordinator.releaseAll());
-      }
-      // Project artwork and what each Hub node reported are keyed by node and
-      // outlive a connection, not an account: they are dropped when the account
-      // session ends (sign-out, expiry, a Hub domain change) or another account
-      // signs in, never on an access check that only could not reach the Hub.
-      const currentAccountId = currentHostedState.account?.id ?? null;
-      if (
-        (isHostedAccountTeardown(currentHostedState.accountStatus) &&
-          !isHostedAccountTeardown(previousHostedState.accountStatus)) ||
-        (currentAccountId !== null &&
-          artworkAccountId !== null &&
-          currentAccountId !== artworkAccountId)
-      ) {
-        clearAllProjectIconCaches();
-        forgetEnvironmentsServerState(
-          [...accountEnvironmentIds].filter(
-            (environmentId) => registry.catalog.get(environmentId) === null,
-          ),
-        );
-        accountEnvironmentIds.clear();
-        // Direct access was linked through this account's relay: its links and
-        // bearers go with it, read once the stored ones have loaded.
-        void registry.catalog
-          .waitForHydration()
-          .then(() =>
-            registry.catalog.listLinked().length === 0
-              ? undefined
-              : import("../hostedHub/linkedDirectAccessRuntime").then(
-                  ({ mobileLinkedDirectAccess }) => mobileLinkedDirectAccess().forget(),
-                ),
-          )
-          .catch((error: unknown) =>
-            console.warn("Linked direct access was not forgotten.", error),
-          );
-      }
-      for (const node of currentHostedState.nodes) accountEnvironmentIds.add(node.environmentId);
-      if (currentAccountId !== null) artworkAccountId = currentAccountId;
-      previousHostedState = currentHostedState;
-    });
+    stopHubAccountRuntime = startHubAccountRuntime({ registry, kv: mobileKV });
     mobileRuntimeStartupBarrier.runAfterDirectReady(
       () => {
         stopEnvironmentDriver = registry.driver.start();
@@ -307,10 +216,8 @@ export function resetMobileRuntimeInitForTests(): void {
   appCatalog = null;
   appRemoteApi = null;
   appDriver = null;
-  stopHostedAccountWatch?.();
-  stopHostedAccountWatch = null;
-  stopHubSessionConfirmationWatch?.();
-  stopHubSessionConfirmationWatch = null;
+  stopHubAccountRuntime?.();
+  stopHubAccountRuntime = null;
   mobileHostedConnectionScopes.reset();
   resetMobileHostedConnectionCoordinatorForTests();
 }

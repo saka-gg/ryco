@@ -1,5 +1,5 @@
-import type { HubProfile } from "../hostedHub/hubProfile";
-import { normalizeHubOrigin } from "../hostedHub/hubProfile";
+import type { HubProfile } from "@ryco/mobile-core/hostedHub/hubProfile";
+import { normalizeHubOrigin } from "@ryco/mobile-core/hostedHub/hubProfile";
 
 type WebBrowserModule = typeof import("expo-web-browser");
 

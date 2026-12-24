@@ -5,7 +5,10 @@ import { AppText as Text } from "../../components/AppText";
 import { showConfirmDialog } from "../../components/ConfirmDialogHost";
 import { useHostedModeAvailable } from "../hostedHub/useHostedMode";
 import { E2eeActionButton, E2eeChannelCard, E2eeUnverifiedHubNotice } from "./E2eeTrustParts";
-import { exactNodeRouteParams, resolveExactNodeRoute } from "./exactNodeRouteModel";
+import {
+  exactNodeRouteParams,
+  resolveExactNodeRoute,
+} from "@ryco/mobile-core/features/hub/model/exactNodeRouteModel";
 import { deriveE2eeSecurityView, type E2eeTrustAction } from "./e2eeTrustUiModel";
 import { useMobileE2eeSession } from "./useMobileE2eeSession";
 import { useHostedHubStore } from "../../hostedHub/state";

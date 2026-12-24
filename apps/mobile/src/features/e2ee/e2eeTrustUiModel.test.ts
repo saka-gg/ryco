@@ -30,8 +30,8 @@ vi.mock("expo-sqlite/kv-store", () => ({
 import type {
   MobileE2eeIdentityDisplay,
   MobileE2eeSessionState,
-} from "../../hostedHub/e2eeSession";
-import type { E2eeTrustClassification } from "../../platform/e2eeTrustModel";
+} from "@ryco/mobile-core/hostedHub/e2eeSession";
+import type { E2eeTrustClassification } from "@ryco/mobile-core/platform/e2eeTrustModel";
 import {
   cancelE2eeApprovalRequest,
   CHANNEL_LABELS,
@@ -71,7 +71,7 @@ import {
   type E2eeVerificationDraft,
 } from "./e2eeTrustUiModel";
 import { CLAIM_SYMBOLS } from "./e2eeTrustSymbols";
-import { mobileE2eeTrustStore } from "../../platform/e2eeTrustStore";
+import { mobileE2eeTrustStore } from "@ryco/mobile-core/platform/e2eeTrustStore";
 
 const HUB = "https://hub.example.com";
 const ACCOUNT = "acct_0123456789";

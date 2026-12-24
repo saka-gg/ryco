@@ -5,7 +5,7 @@ import { AppText as Text } from "../../components/AppText";
 import { CopyTextButton } from "../../components/CopyTextButton";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { MobileE2eeIdentityDisplay } from "../../hostedHub/e2eeSession";
+import type { MobileE2eeIdentityDisplay } from "@ryco/mobile-core/hostedHub/e2eeSession";
 import { CLAIM_SYMBOLS } from "./e2eeTrustSymbols";
 import type { E2eeChannelClaim, E2eeTrustAction } from "./e2eeTrustUiModel";
 

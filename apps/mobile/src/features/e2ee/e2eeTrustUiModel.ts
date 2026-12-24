@@ -11,17 +11,17 @@ import {
   type MobileE2eeLocalDiagnostic,
   type MobileE2eeSelection,
   type MobileE2eeSessionState,
-} from "../../hostedHub/e2eeSession";
+} from "@ryco/mobile-core/hostedHub/e2eeSession";
 import {
   e2eeUnexpectedNodeResolutions,
   type E2eeTrustRecordIndex,
-} from "../../platform/e2eeTrustModel";
+} from "@ryco/mobile-core/platform/e2eeTrustModel";
 import {
   mintE2eeOwnerLegacyConsentDecision,
   mintE2eeOwnerUnresolvedLegacyConsentDecision,
   mintE2eeOwnerVerificationDecision,
   mobileE2eeTrustStore,
-} from "../../platform/e2eeTrustStore";
+} from "@ryco/mobile-core/platform/e2eeTrustStore";
 
 /**
  * Every owner-facing decision and string of the §13 trust surfaces —

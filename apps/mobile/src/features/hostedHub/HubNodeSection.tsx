@@ -25,13 +25,13 @@ import {
 import { AppText as Text } from "../../components/AppText";
 import { EmptyState } from "../../components/EmptyState";
 import { StatusPill, type StatusTone } from "../../components/StatusPill";
-import { acquireMobileHostedNode } from "../../hostedHub/acquireNode";
+import { acquireMobileHostedNode } from "@ryco/mobile-core/hostedHub/acquireNode";
 import {
   addMobileDirectAccessLazily,
   removeMobileDirectAccessLazily,
   useMobileLinkedDirectAccess,
 } from "../../hostedHub/useLinkedDirectAccess";
-import type { MobileHostedConnectionState } from "../../connection/hostedConnectionCoordinator";
+import type { MobileHostedConnectionState } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 import {
   hostedHubController,
   useHostedHubStore,
@@ -39,8 +39,8 @@ import {
 } from "../../hostedHub/state";
 import { useMobileE2eeChannelStatus } from "../e2ee/useMobileE2eeSession";
 import { useMobileNativeE2eeEnrollmentStatus } from "../e2ee/useMobileNativeE2eeEnrollment";
-import { acquireBeforeNodeSecurity } from "../e2ee/acquireBeforeNodeSecurity";
-import { exactNodeRouteParams } from "../e2ee/exactNodeRouteModel";
+import { acquireBeforeNodeSecurity } from "@ryco/mobile-core/features/hub/model/acquireBeforeNodeSecurity";
+import { exactNodeRouteParams } from "@ryco/mobile-core/features/hub/model/exactNodeRouteModel";
 import { useAuthoritativeNodeTrust } from "../home/useAuthoritativeNodeTrust";
 import { MachineListRow } from "../nodes/MachineListRow";
 import type { HubMachineFacts } from "@ryco/mobile-core/features/connection/model/machinesSheetModel";

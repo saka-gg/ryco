@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import {
   getMobileNativeE2eeEnrollmentState,
   subscribeMobileNativeE2eeEnrollment,
-} from "../../hostedHub/e2eeEnrollment";
+} from "@ryco/mobile-core/hostedHub/e2eeEnrollment";
 
 export function useMobileNativeE2eeEnrollmentStatus(): HostedNativeDeviceSecurityStatus {
   const state = useSyncExternalStore(

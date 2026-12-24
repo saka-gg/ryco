@@ -12,7 +12,10 @@ import { settingsInboxMessages } from "@ryco/client-runtime/i18n/messages/settin
 
 import { useTranslation } from "../../i18n";
 import { updateEnvironmentServerSettings } from "../../connection/environmentApi";
-import { getCachedHubNodeRoster, subscribeCachedHubNodeRoster } from "../../hostedHub/nodeRoster";
+import {
+  getCachedHubNodeRoster,
+  subscribeCachedHubNodeRoster,
+} from "@ryco/mobile-core/hostedHub/nodeRoster";
 import { useMobileHostedConnectionsStore } from "../../hostedHub/state";
 import { useConnectionRegistry } from "../../providers/ConnectionRegistryProvider";
 import { useWsConnectionStatusesForEnvironments } from "../../rpc/wsConnectionState";

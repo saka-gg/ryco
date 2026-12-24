@@ -152,7 +152,7 @@ import {
 } from "@ryco/client-runtime/state/composer";
 
 import { ensureEnvironmentApi, readRpcClient } from "../../connection/environmentApi";
-import { getMobileHostedConnectionCoordinator } from "../../connection/hostedConnectionCoordinator";
+import { getMobileHostedConnectionCoordinator } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 import { useMobileHostedConnectionsStore } from "../../hostedHub/state";
 import {
   focusThreadDetailView,

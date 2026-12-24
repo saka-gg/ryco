@@ -22,8 +22,8 @@ import {
 import type { EnvironmentConnection } from "@ryco/client-runtime/connection";
 import type { EnvironmentId } from "@ryco/contracts";
 
-import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
-import { getCachedHubNodeRoster } from "../../hostedHub/nodeRoster";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
+import { getCachedHubNodeRoster } from "@ryco/mobile-core/hostedHub/nodeRoster";
 import { uuidv4 } from "../../lib/uuid";
 import { createMobileConnectionRegistry } from "../../runtime/bootstrap";
 import { subscribeHubLeaseInputs } from "./hubLeaseInputs";

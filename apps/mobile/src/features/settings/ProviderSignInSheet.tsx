@@ -33,7 +33,7 @@ import { useSecondClock } from "../../lib/useSecondClock";
 import { AppText as Text, AppTextInput } from "../../components/AppText";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { readRpcClient, subscribeEnvironmentApis } from "../../connection/environmentApi";
-import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { lastHttpsUrl, type ProviderSignInAccess } from "./providerAccountsModel";
 

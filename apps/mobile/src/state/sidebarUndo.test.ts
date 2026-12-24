@@ -32,7 +32,7 @@ vi.mock("../runtime/bootstrap", () => ({
     },
   }),
 }));
-vi.mock("../connection/hostedConnectionCoordinator", () => ({
+vi.mock("@ryco/mobile-core/connection/hostedConnectionCoordinator", () => ({
   getMobileHostedConnectionCoordinator: () => ({
     read: () => ({
       effectiveRole: state.role,

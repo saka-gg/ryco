@@ -17,8 +17,8 @@ import {
   subscribeCachedHubNodeRoster,
   HUB_NODE_ROSTER_SCHEMA_VERSION,
   decodeStoredHubNodeRoster,
-} from "../hostedHub/nodeRoster";
-import { installHubSelectionPersistence } from "../hostedHub/selectionPersistence";
+} from "@ryco/mobile-core/hostedHub/nodeRoster";
+import { installHubSelectionPersistence } from "@ryco/mobile-core/hostedHub/selectionPersistence";
 import {
   isPreferencesHydrated,
   isThreadContentCacheEnabled,

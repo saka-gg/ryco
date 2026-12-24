@@ -1,8 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { MAX_MOBILE_HOSTED_CONNECTIONS } from "../../connection/hostedConnectionCoordinator";
-import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
-import { createHostedWorkspaceDiscovery } from "../../connection/hostedWorkspaceDiscovery";
+import { MAX_MOBILE_HOSTED_CONNECTIONS } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
+import { createHostedWorkspaceDiscovery } from "@ryco/mobile-core/connection/hostedWorkspaceDiscovery";
 import { mobileAppLifecycle } from "../../platform/appLifecycle";
 import { useHostedDemandCandidates } from "./useHostedDemandCandidates";
 

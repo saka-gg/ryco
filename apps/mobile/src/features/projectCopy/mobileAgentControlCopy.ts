@@ -13,7 +13,7 @@ import type { ProjectCopyAgentControlContext } from "@ryco/client-runtime/projec
 import { useSyncExternalStore } from "react";
 
 import { readEnvironmentApi } from "../../connection/environmentApi";
-import { getCachedHubNodeRoster } from "../../hostedHub/nodeRoster";
+import { getCachedHubNodeRoster } from "@ryco/mobile-core/hostedHub/nodeRoster";
 import { uuidv4 } from "../../lib/uuid";
 import { readEnvironmentServerConfig } from "../../state/environmentServerConfigs";
 import { selectProjectByRef, useStore } from "../../state/threadsRuntime";

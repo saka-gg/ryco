@@ -20,7 +20,7 @@ import { AppState, Pressable, ScrollView, View, type GestureResponderEvent } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/AppText";
-import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import { useAppActive } from "../../platform/useAppActive";
 import { useDeviceRpcClient } from "../../connection/useEnvironmentApi";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";

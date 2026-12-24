@@ -6,7 +6,10 @@ import {
 import { useMemo, useSyncExternalStore } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { getCachedHubNodeRoster, subscribeCachedHubNodeRoster } from "../../hostedHub/nodeRoster";
+import {
+  getCachedHubNodeRoster,
+  subscribeCachedHubNodeRoster,
+} from "@ryco/mobile-core/hostedHub/nodeRoster";
 import { useMobileHostedConnectionsStore } from "../../hostedHub/state";
 import { useEnvironmentsWithApi } from "../../connection/useEnvironmentApi";
 import { selectCacheHydratedEnvironmentIds, useStore } from "../../state/threadsRuntime";
@@ -19,7 +22,7 @@ import {
 } from "@ryco/mobile-core/features/chats/model/homeEnvironmentModel";
 import { deriveNodeTrustByEnvironment } from "@ryco/mobile-core/features/chats/model/nodeTrustModel";
 import { useAuthoritativeNodeTrust } from "./useAuthoritativeNodeTrust";
-import { buildMobileNativeWorkspaceCatalog } from "./nativeWorkspaceCatalogModel";
+import { buildMobileNativeWorkspaceCatalog } from "@ryco/mobile-core/features/chats/model/nativeWorkspaceCatalogModel";
 
 export function useHomeEnvironments(options?: {
   /**

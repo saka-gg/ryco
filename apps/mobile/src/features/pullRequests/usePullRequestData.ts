@@ -20,7 +20,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { offlineReviewStore } from "../../persistence/offlineReviews";
 
 import { useEnvironmentApi } from "../../connection/useEnvironmentApi";
-import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import {
   pullRequestActivityQuery,
   pullRequestDetailQuery,

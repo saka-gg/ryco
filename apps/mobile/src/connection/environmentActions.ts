@@ -33,9 +33,9 @@ export type EnvironmentActionsDeps = Pick<
  */
 const lazyMobileTrustStore: PhoneEnvironmentActionsDeps["trustStore"] = {
   forgetEnvironment: async (environmentId) =>
-    (await import("../platform/e2eeTrustStore")).mobileE2eeTrustStore.forgetEnvironment(
-      environmentId,
-    ),
+    (
+      await import("@ryco/mobile-core/platform/e2eeTrustStore")
+    ).mobileE2eeTrustStore.forgetEnvironment(environmentId),
 };
 
 /** The shared saved-environment actions bound to this app's caches and trust store. */

@@ -87,7 +87,10 @@ import {
 
 import { e2eeGlobalProvenance } from "../../polyfills";
 import { readMobileAppVariant } from "../platform/config";
-import { assertE2eeRuntimeGlobals, type E2eeRuntimeHost } from "../platform/e2eeRuntime";
+import {
+  assertE2eeRuntimeGlobals,
+  type E2eeRuntimeHost,
+} from "@ryco/mobile-core/platform/e2eeRuntime";
 
 const HEX_DIGITS = "0123456789abcdef";
 

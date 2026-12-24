@@ -5,7 +5,7 @@ import {
   getMobileE2eeSessionState,
   subscribeMobileE2eeSession,
   type MobileE2eeSessionState,
-} from "../../hostedHub/e2eeSession";
+} from "@ryco/mobile-core/hostedHub/e2eeSession";
 
 /**
  * React binding for the §13 session projection.

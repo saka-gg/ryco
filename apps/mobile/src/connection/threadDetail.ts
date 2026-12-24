@@ -12,7 +12,7 @@ import type {
 
 import { requestSavedThreadBody } from "../persistence/savedThreadBodies";
 import { createMobileConnectionRegistry } from "../runtime/bootstrap";
-import { mobileHostedConnectionScopes } from "./hostedConnectionScopes";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 
 // Thin wrapper over the supervisor's thread-detail retention (spec Thread-row
 // requirement: the Thread screen retains the detail subscription while mounted,

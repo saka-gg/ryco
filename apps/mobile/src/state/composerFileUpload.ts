@@ -7,7 +7,7 @@ import {
 } from "@ryco/client-runtime/state/composer";
 import { useSyncExternalStore } from "react";
 
-import { usePrimaryEnvironmentDescriptor } from "../hostedHub/primaryEnvironment";
+import { usePrimaryEnvironmentDescriptor } from "../hostedHub/usePrimaryEnvironmentDescriptor";
 import { mobileChatFileUploadTransport } from "../platform/attachmentUpload";
 import { createMobileConnectionRegistry } from "../runtime/bootstrap";
 

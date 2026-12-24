@@ -50,7 +50,7 @@ import {
   initializeMobileRuntime,
   resetMobileRuntimeInitForTests,
 } from "./bootstrap";
-import { mobileRuntimeStartupBarrier } from "./startupBarrier";
+import { mobileRuntimeStartupBarrier } from "@ryco/mobile-core/runtime/startupBarrier";
 
 describe("mobile runtime bootstrap", () => {
   it("constructs the connection registry with fake adapters without error", async () => {

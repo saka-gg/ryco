@@ -1,3 +1,5 @@
+import "../platform/hubHost";
+
 import {
   hostedAccountStore,
   hostedHubController,
@@ -16,11 +18,11 @@ import type { EnvironmentId } from "@ryco/contracts";
 import {
   isMobileHostedModeAvailable,
   subscribeMobileHostedModeAvailability,
-} from "./runtimeAvailability";
+} from "@ryco/mobile-core/hostedHub/runtimeAvailability";
 import {
   mobileHostedConnectionsStore,
   type MobileHostedConnectionState,
-} from "../connection/hostedConnectionCoordinator";
+} from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 
 /**
  * Register the mobile wiring as a lazy configurator rather than running it at
@@ -39,7 +41,7 @@ setHostedRuntimeConfigurator(() => {
 
 /** Load native hosted adapters only when the configurator or a screen actually starts a session. */
 export async function ensureMobileHostedSession(): Promise<void> {
-  await (await import("./runtime")).ensureMobileHostedSession();
+  await (await import("@ryco/mobile-core/hostedHub/runtime")).ensureMobileHostedSession();
 }
 
 /**
@@ -48,7 +50,7 @@ export async function ensureMobileHostedSession(): Promise<void> {
  * availability. Resolves false when hosted mode is unavailable.
  */
 export async function ensureMobileHostedDeviceKey(): Promise<boolean> {
-  return await (await import("./runtime")).ensureMobileHostedDeviceKey();
+  return await (await import("@ryco/mobile-core/hostedHub/runtime")).ensureMobileHostedDeviceKey();
 }
 
 export { isMobileHostedModeAvailable, subscribeMobileHostedModeAvailability };

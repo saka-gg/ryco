@@ -78,7 +78,7 @@ vi.mock("../rpc/wsRpcClient", async (importOriginal) => ({
   }),
 }));
 
-import { installHostedPrimaryConnectionFactory } from "../hostedHub/primaryConnectionFactory";
+import { installHostedPrimaryConnectionFactory } from "@ryco/mobile-core/hostedHub/primaryConnectionFactory";
 import { useComposerDraftStore } from "../state/composerDraftStore";
 import { useMessageQueueStore } from "../state/messageQueueStore";
 import { subscribeAppStateResume } from "./appStateResume";

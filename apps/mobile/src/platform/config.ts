@@ -1,7 +1,10 @@
 import type { ClientRuntimeConfigService } from "@ryco/client-runtime/platform";
 import Constants from "expo-constants";
 
-import { normalizeHubOrigin } from "../hostedHub/hubProfile";
+import { normalizeHubOrigin } from "@ryco/mobile-core/hostedHub/hubProfile";
+import type { MobileAppVariant, MobileHostedConfig } from "@ryco/mobile-core/platform/hubHost";
+
+export type { MobileAppVariant, MobileHostedConfig };
 
 interface MobileExtraConfig {
   readonly appVariant?: string | null;
@@ -19,18 +22,6 @@ interface MobileExtraConfig {
     readonly appUrl?: string | null;
     readonly relyingParty?: string | null;
   };
-}
-
-export type MobileAppVariant = "development" | "preview" | "production";
-
-/** The validated hosted-plane configuration, or nothing at all. */
-export interface MobileHostedConfig {
-  /** The Hub public origin every bearer request URL and DPoP `htu` is built from. */
-  readonly hubOrigin: string;
-  /** Optional hosted web surface retained for shared runtime compatibility. */
-  readonly appUrl: string | null;
-  /** The Hub's advertised passkey relying party. */
-  readonly relyingParty: string;
 }
 
 function readExtra(): MobileExtraConfig {

@@ -141,7 +141,7 @@ vi.mock("../../connection/useEnvironmentApi", () => ({
     },
   }),
 }));
-vi.mock("../../connection/hostedConnectionScopes", () => ({
+vi.mock("@ryco/mobile-core/connection/hostedConnectionScopes", () => ({
   mobileHostedConnectionScopes: { retain: () => () => undefined },
 }));
 vi.mock("../../state/threadsRuntime", () => ({

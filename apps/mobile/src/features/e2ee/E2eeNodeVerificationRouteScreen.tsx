@@ -23,9 +23,9 @@ import {
   type E2eeApprovalRequestTone,
 } from "./e2eeTrustUiModel";
 import { useMobileE2eeSession } from "./useMobileE2eeSession";
-import { getMobileHostedConnectionCoordinator } from "../../connection/hostedConnectionCoordinator";
+import { getMobileHostedConnectionCoordinator } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 import { useHostedHubStore } from "../../hostedHub/state";
-import { resolveExactNodeRoute } from "./exactNodeRouteModel";
+import { resolveExactNodeRoute } from "@ryco/mobile-core/features/hub/model/exactNodeRouteModel";
 
 /**
  * The §13.2 pairing ceremony and §13.3's re-verification UI.

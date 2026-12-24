@@ -4,7 +4,7 @@ import { createSettingsSharingRuntime } from "@ryco/client-runtime/state/setting
 import {
   readCachedMobileHubProfile,
   subscribeMobileHubProfile,
-} from "../../../hostedHub/hubProfile";
+} from "@ryco/mobile-core/hostedHub/hubProfile";
 import { useHostedHubStore } from "../../../hostedHub/state";
 import { uuidv4 } from "../../../lib/uuid";
 import { createMobileSettingsSharingStorage } from "../../../platform/settingsSharingStorage";

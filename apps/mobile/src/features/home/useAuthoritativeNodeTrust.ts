@@ -4,14 +4,13 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useHostedHubStore } from "../../hostedHub/state";
 import {
   authoritativeNodeTrustSourceRevision,
-  readAuthoritativeNodeTrustSource,
   subscribeAuthoritativeNodeTrustSource,
-} from "./authoritativeNodeTrustSource";
-import { resolveAuthoritativeNativeNodeTrust } from "./nativeNodeEligibilityModel";
+} from "@ryco/mobile-core/hostedHub/authoritativeNodeTrustSource";
+import { resolveCurrentNodeTrust } from "@ryco/mobile-core/hostedHub/nodeTrust";
 import {
   getMobileNativeE2eeEnrollmentState,
   subscribeMobileNativeE2eeEnrollment,
-} from "../../hostedHub/e2eeEnrollment";
+} from "@ryco/mobile-core/hostedHub/e2eeEnrollment";
 
 export interface AuthoritativeNodeTrustTarget {
   readonly environmentId: string;
@@ -51,32 +50,9 @@ export function useAuthoritativeNodeTrust(
 
   useEffect(() => {
     let cancelled = false;
-    const source = readAuthoritativeNodeTrustSource();
-    // Before the hosted runtime loads there is no channel, so no identity change.
-    const conflicts = new Set(
-      stableTargets
-        .filter((target) => source?.identityChanged(target.environmentId) === true)
-        .map((target) => target.environmentId),
-    );
-    void (async () => {
-      const hubOrigin = source?.hubOrigin() ?? null;
-      const next = await resolveAuthoritativeNativeNodeTrust({
-        scope:
-          source === null || hubOrigin === null || accountId === null
-            ? null
-            : { hubOrigin, accountId },
-        targets: stableTargets,
-        classify: (selection) =>
-          source === null
-            ? Promise.reject(new Error("Trust source unavailable"))
-            : source.classify(selection),
-        pairing: (selection) => source?.pairing(selection) ?? false,
-        identityConflictEnvironmentIds: conflicts,
-        accountEnrollmentReady:
-          enrollment.status === "ready" && enrollment.ready?.namespace.accountId === accountId,
-      });
+    void resolveCurrentNodeTrust(stableTargets).then((next) => {
       if (!cancelled) setTrust(next);
-    })();
+    });
     return () => {
       cancelled = true;
     };

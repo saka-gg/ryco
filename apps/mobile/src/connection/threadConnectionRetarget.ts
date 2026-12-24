@@ -13,15 +13,15 @@ import type { EnvironmentId } from "@ryco/contracts";
 import {
   resolveLaunchAccountStatus,
   subscribeHubLaunchState,
-} from "../hostedHub/retainedSessionAccess";
+} from "@ryco/mobile-core/hostedHub/retainedSessionAccess";
 import {
   getCachedHubNodeRoster,
   subscribeCachedHubNodeRoster,
   type CachedHubNodeRecord,
-} from "../hostedHub/nodeRoster";
-import { isMobileHostedModeAvailable } from "../hostedHub/runtime";
+} from "@ryco/mobile-core/hostedHub/nodeRoster";
+import { isMobileHostedModeAvailable } from "@ryco/mobile-core/hostedHub/runtime";
 import { createMobileConnectionRegistry } from "../runtime/bootstrap";
-import { acquireMobileHostedNode } from "../hostedHub/acquireNode";
+import { acquireMobileHostedNode } from "@ryco/mobile-core/hostedHub/acquireNode";
 
 /**
  * Wave 3a: opening a thread re-targets the hosted connection to the node that

@@ -1,4 +1,4 @@
-import type { MobileHostedConnectionState } from "../../connection/hostedConnectionCoordinator";
+import type { MobileHostedConnectionState } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 vi.mock("../nodes/DeviceIconPicker", () => ({ DeviceIconPicker: () => null }));
 vi.mock("../../components/DeviceIcon", () => ({
   DeviceAvatar: () => null,
@@ -88,7 +88,7 @@ vi.mock("../../hostedHub/state", () => ({
   useHostedHubStore: (selector: (state: HostedHubState) => unknown) =>
     selector(hostedMock.state as HostedHubState),
 }));
-vi.mock("../../hostedHub/acquireNode", () => ({
+vi.mock("@ryco/mobile-core/hostedHub/acquireNode", () => ({
   acquireMobileHostedNode: acquireNodeMock,
 }));
 // The availability seam is shared with the other hosted surfaces; it owns the

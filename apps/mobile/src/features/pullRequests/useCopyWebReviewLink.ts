@@ -5,7 +5,7 @@ import {
 import type { EnvironmentId, ProjectId, SourceControlChangeRequestDetail } from "@ryco/contracts";
 
 import { readEnvironmentSession } from "../../connection/environmentApi";
-import { getMobileHostedConfig } from "../../hostedHub/runtimeConfig";
+import { getMobileHostedConfig } from "@ryco/mobile-core/hostedHub/runtimeConfig";
 import { useMobileHostedConnectionsStore } from "../../hostedHub/state";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import type { MobileQueryResult } from "../../rpc/useMobileQuery";

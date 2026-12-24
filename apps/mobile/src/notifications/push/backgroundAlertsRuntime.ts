@@ -2,7 +2,7 @@ import { getHostedHubApi, hostedHubStore } from "@ryco/client-runtime/authorizat
 import {
   resolveLaunchAccountStatus,
   subscribeHubLaunchState,
-} from "../../hostedHub/retainedSessionAccess";
+} from "@ryco/mobile-core/hostedHub/retainedSessionAccess";
 import {
   createBackgroundAlerts,
   type BackgroundAlerts,
@@ -15,7 +15,7 @@ import * as Notifications from "expo-notifications";
 import {
   getMobileNativeE2eeEnrollmentState,
   subscribeMobileNativeE2eeEnrollment,
-} from "../../hostedHub/e2eeEnrollment";
+} from "@ryco/mobile-core/hostedHub/e2eeEnrollment";
 import { isAppInFront, subscribeAppInFront } from "../../platform/appInFront";
 import { readMobileNativePlatform, readMobilePushBuild } from "../../platform/config";
 import {

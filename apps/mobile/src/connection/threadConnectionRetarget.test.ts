@@ -32,7 +32,7 @@ vi.mock("@ryco/mobile-device-key", () => ({
   },
 }));
 
-import type { CachedHubNodeRecord } from "../hostedHub/nodeRoster";
+import type { CachedHubNodeRecord } from "@ryco/mobile-core/hostedHub/nodeRoster";
 import {
   createThreadConnectionRetargetEngine,
   deriveThreadConnectionRetarget,

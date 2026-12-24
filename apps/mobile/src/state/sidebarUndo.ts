@@ -10,7 +10,7 @@ import { Alert } from "react-native";
 import { readEnvironmentApi } from "../connection/environmentApi";
 import { nodeRoleAllows } from "../connection/nodeRoleAccess";
 import { createMobileConnectionRegistry } from "../runtime/bootstrap";
-import { getMobileHostedConnectionCoordinator } from "../connection/hostedConnectionCoordinator";
+import { getMobileHostedConnectionCoordinator } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 import { readEnvironmentServerConfig } from "./environmentServerConfigs";
 import { selectProjectByRef, selectSidebarThreadSummaryByRef, useStore } from "./threadsRuntime";
 import { newCommandId } from "../lib/ids";

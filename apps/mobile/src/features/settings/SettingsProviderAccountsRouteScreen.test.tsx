@@ -86,7 +86,7 @@ vi.mock("../../connection/environmentApi", () => ({
   },
   subscribeEnvironmentApis: () => () => undefined,
 }));
-vi.mock("../../connection/hostedConnectionScopes", () => ({
+vi.mock("@ryco/mobile-core/connection/hostedConnectionScopes", () => ({
   mobileHostedConnectionScopes: { retain: hoisted.retain },
 }));
 vi.mock("../../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: hoisted.copy }));

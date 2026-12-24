@@ -22,7 +22,7 @@ vi.mock("expo-linking", () => ({ getInitialURL: async () => null }));
 vi.mock("expo-constants", () => ({ default: { expoConfig: { extra: {} } } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "id" }));
 
-import { HUB_SELECTED_NODE_STORAGE_KEY } from "../hostedHub/selectionPersistence";
+import { HUB_SELECTED_NODE_STORAGE_KEY } from "@ryco/mobile-core/hostedHub/selectionPersistence";
 import {
   initializeMobileSnapshotPersistence,
   resetMobileSnapshotPersistenceForTests,

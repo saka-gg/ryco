@@ -3,7 +3,7 @@ import type { WsRpcClient } from "@ryco/client-runtime/rpc";
 import { useEffect, useState } from "react";
 
 import { readRpcClient } from "../../connection/environmentApi";
-import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes";
+import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import { useWsConnectionStatusForEnvironment } from "../../rpc/wsConnectionState";
 import { buildCheckSummary, type CheckRollupItemInput, type CheckSummary } from "./prCheckSummary";
 
