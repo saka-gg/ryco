@@ -5,7 +5,7 @@ import {
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
 import { readSourceControlFailure } from "@ryco/shared/sourceControlFailure";
 
-import { nodeRoleAllows, type NodeSessionRole } from "../../connection/nodeRoleAccess";
+import { nodeRoleAllows, type NodeSessionRole } from "@ryco/mobile-core/connection/nodeRoleAccess";
 
 /**
  * What the project explorer screens share: the tabs, route params, and how a

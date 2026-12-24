@@ -22,7 +22,7 @@ import { cn } from "../../lib/cn";
 import { openWebLink } from "../../lib/openWebLink";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { selectProjectsAcrossEnvironments, useStore } from "../../state/threadsRuntime";
-import { machinePickerEnvironmentsAmong } from "../home/machinePickerModel";
+import { machinePickerEnvironmentsAmong } from "@ryco/mobile-core/features/chats/model/machinePickerModel";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { PullRequestFreshnessNotice } from "./PullRequestFreshnessNotice";
 import { PullRequestFilterSheet } from "./PullRequestFilterSheet";

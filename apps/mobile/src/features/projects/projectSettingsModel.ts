@@ -35,7 +35,7 @@ import { WS_METHODS } from "@ryco/contracts/rpc";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import type { SFSymbol } from "expo-symbols";
 
-import { nodeRoleAllows } from "../../connection/nodeRoleAccess";
+import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import { validateNodeWorkspacePath, workspaceActionErrorMessage } from "./projectActions";
 import { deriveLogicalProjectKey } from "@ryco/client-runtime/state/workspace";
 import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";

@@ -5,7 +5,7 @@ import { FlatList, Pressable, RefreshControl, View } from "react-native";
 import { AppText as Text } from "../../components/AppText";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { LoadingStrip } from "../../components/LoadingStrip";
-import { relativeTime } from "../../lib/time";
+import { relativeTime } from "@ryco/mobile-core/model/relativeTime";
 import { ChipRow, FilterChip } from "../pullRequests/PullRequestParts";
 import {
   ExplorerSearchScope,

@@ -19,6 +19,23 @@ import XCTest
     app.launch()
   }
 
+  /// As from another app; `app.open` would start the app again.
+  func openLink(_ path: String) {
+    XCUIDevice.shared.system.open(URL(string: "ryco-native://\(path)")!)
+    let confirm = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+    if confirm.waitForExistence(timeout: 2) { confirm.tap() }
+  }
+
+  /// From the first run to the form that adds a machine; its field for a link.
+  func addMachine() throws -> XCUIElement {
+    let button = app.buttons["access.add-machine"]
+    try require(button, "The first run never appeared.")
+    button.tap()
+    let field = app.textFields["pairing.link"]
+    try require(field, "The pairing form did not open.")
+    return field
+  }
+
   func chatRow(_ node: ScratchNode) -> XCUIElement {
     app.descendants(matching: .any)["chats.row.\(node.threadID)"].firstMatch
   }
@@ -39,6 +56,13 @@ import XCTest
     let row = app.descendants(matching: .any)["chats.row.\(id)"].firstMatch
     try require(row, "The chats list never showed the chat.", within: 30)
     row.tap()
+  }
+
+  /// VoiceOver reads a row as one: its title first, then the rest.
+  func chatRow(titled title: String) -> XCUIElement {
+    app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH 'chats.row.' AND label BEGINSWITH %@", title)
+    ).firstMatch
   }
 
   struct Missing: LocalizedError {

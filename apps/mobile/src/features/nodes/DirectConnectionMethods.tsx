@@ -4,7 +4,7 @@ import { AppText as Text } from "../../components/AppText";
 import {
   DIRECT_CONNECTION_METHODS,
   type DirectConnectionMode,
-} from "./directConnectionMethodsModel";
+} from "@ryco/mobile-core/features/connection/model/directConnectionMethodsModel";
 
 export function DirectConnectionMethods(props: {
   readonly value: DirectConnectionMode;

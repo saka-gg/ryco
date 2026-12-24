@@ -1,6 +1,6 @@
 import { retainIssueChanges } from "@ryco/client-runtime/state/issues";
 import { WS_METHODS } from "@ryco/contracts/rpc";
-import { nodeRoleAllows } from "../../connection/nodeRoleAccess";
+import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import type {

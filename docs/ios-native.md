@@ -322,8 +322,16 @@ tab, and the `parameters` a link gave the tab.
 
 `ryco-native://threads/<environment>/<thread>` and every other path of the table. The core reads them
 (`navigation.resolveLink`) and says what happens while the phone is locked: a workspace link waits for the
-first machine. A pairing link fills in the field and never pairs by itself. Try one with
+first machine. Try one with
 `xcrun simctl openurl <udid> '<link>'`.
+
+A pairing link, opened or scanned, only asks. `connection.reviewPairing` puts the question into the
+`connection.pairing` topic, with the host it leads to, and nothing is contacted before
+`connection.confirmPairing` names that question. The machine is asked who it is before it gets the token:
+if this phone knows it under another address, a second question names both, and only its answer changes the
+saved address. Leaving the screen is a no, until the machine has the token. When the saved machines cannot be read, nothing is paired. The token never enters a topic.
+The rules are in `features/connection/model/pairingFlow.ts`. A simulator has no camera: a Development build
+takes `RYCO_SCANNED_CODE` from the environment for what it would have read.
 
 `ryco-native://debug/design`, or the palette in Settings, opens RycoDesign's gallery in a Development build.
 
@@ -388,15 +396,17 @@ CI does not build the app yet.
 
 ## Open
 
-- **Hub sign-in and relay.** The core only pairs directly. Still needed: passkeys, the DPoP signer over
+- **Hub sign-in and relay.** The core only pairs directly; `App/Access/` shows where sign-in goes. Still needed: passkeys, the DPoP signer over
   the `device-key` service, trust records, background stay, inflation, and passing the host's upgrade headers to the relay socket
   (the host supports them).
-- **Chats list**: pins, the message queue, the "woke" marks and hosted machines are not wired in.
 - **Thread**: the `thread` contract carries the whole conversation, the cards that wait on the reader
   and the header, but the screen still draws plain text rows. The core does not cover forks, side chats, goals, subagents, artifacts, find in chat,
   read aloud and pull request watches yet.
 - **Composer** (`App/Composer`): side chats, dictation, a goal's screen, the context window's details and
   the prompt cache note of the model picker are missing, and so is the share extension.
+- **Chats list**: hosted machines, "Waiting to start" (tasks queued on this phone) and machines that need
+  verification are not wired in. The rows and project icons last seen are not kept for the next start. The
+  undo notice belongs to the Chats tab and the archive; other screens that archive or pin should share it.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
   pairings live in Expo's storage and would have to be migrated.

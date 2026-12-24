@@ -9,7 +9,7 @@ import XCTest
 
     relaunch()
     try require(chatRow(node), "The pairing was lost with the app.", within: 30)
-    XCTAssertFalse(app.textFields["pairing.link"].exists)
+    XCTAssertFalse(app.buttons["access.add-machine"].exists)
 
     // Not only remembered: connected again.
     chatRow(node).tap()
@@ -49,8 +49,7 @@ import XCTest
     try require(app.navigationBars["About"], "The link did not open About.")
     openLink("pair?pairingUrl=http://127.0.0.1:1/pair%23token=ABC")
     try require(app.navigationBars["Add a machine"], "The pairing link did not open.")
-    XCTAssertEqual(
-      app.textFields["pairing.link"].value as? String, "http://127.0.0.1:1/pair#token=ABC")
+    XCTAssertEqual(app.staticTexts["pairing.host"].label, "127.0.0.1:1")
     screenshot("pairing link")
 
     try openUnknownLink()
@@ -63,11 +62,10 @@ import XCTest
   func testALinkWaitsForTheFirstMachine() async throws {
     let node = try ScratchNode()
     launchFresh()
-    try require(app.textFields["pairing.link"], "The first run never appeared.")
-    screenshotInBothAppearances("first run")
+    try require(app.buttons["access.add-machine"], "The first run never appeared.")
 
     openLink("settings/about")
-    let field = app.textFields["pairing.link"]
+    let field = try addMachine()
     field.tap()
     field.typeText(try await node.pairingLink() + "\n")
     try require(app.navigationBars["About"], "The link was forgotten.", within: 30)
@@ -144,12 +142,5 @@ import XCTest
     try require(alert, "The unknown link went unnoticed.")
     alert.buttons.firstMatch.tap()
     XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
-  }
-
-  /// As from another app; `app.open` would start the app again.
-  private func openLink(_ path: String) {
-    XCUIDevice.shared.system.open(URL(string: "ryco-native://\(path)")!)
-    let confirm = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
-    if confirm.waitForExistence(timeout: 2) { confirm.tap() }
   }
 }

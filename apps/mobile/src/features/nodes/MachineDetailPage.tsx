@@ -13,7 +13,7 @@ import Animated, {
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { useTranslation } from "../../i18n";
-import { machineSettingsSummary } from "../settings/machine/machineSettingsModel";
+import { machineSettingsSummary } from "@ryco/mobile-core/features/connection/model/machineSettingsModel";
 import { useMachineSettings } from "../settings/machine/useMachineSettings";
 import { deviceIconChoiceLabel, useDeviceIconEditable } from "./DeviceIconPicker";
 import { DeviceAvatar } from "../../components/DeviceIcon";
@@ -34,7 +34,7 @@ import {
   type MachineActionId,
   type MachineFacts,
   type MachineInfoRow,
-} from "./machinesSheetModel";
+} from "@ryco/mobile-core/features/connection/model/machinesSheetModel";
 
 /**
  * The fading title's inset from both edges: the mockup's 90 pt let a long name run under

@@ -3,9 +3,10 @@ import { ActivityIndicator, View } from "react-native";
 import { AppText as Text } from "../../components/AppText";
 import { useWorkspaceState } from "../../state/useWorkspaceState";
 import {
+  isWorkspaceConnectionBusy,
   shouldShowWorkspaceConnectionStatus,
   workspaceConnectionStatusLabel,
-} from "./workspace-connection-status";
+} from "@ryco/mobile-core/features/chats/model/workspaceConnectionStatus";
 
 // Recovery preserves the workspace. Show availability without recurring retry alerts.
 export function WorkspaceConnectionStatus() {
@@ -13,9 +14,7 @@ export function WorkspaceConnectionStatus() {
   if (!shouldShowWorkspaceConnectionStatus(workspace)) return null;
 
   const label = workspaceConnectionStatusLabel(workspace);
-  const isBusy =
-    !workspace.hasLoadedShellSnapshot &&
-    (workspace.hasConnectingEnvironment || workspace.hasPendingShellSnapshot);
+  const isBusy = isWorkspaceConnectionBusy(workspace);
 
   return (
     <View className="mx-4 my-2 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">

@@ -108,6 +108,8 @@ public struct RycoPalette: Sendable {
   public let machineConnected = RycoColorToken.machineConnected.color
   /// A connecting machine's dot and status word.
   public let machineConnecting = RycoColorToken.machineConnecting.color
+  /// A machine's status word and notices that need attention, in a list or on its page.
+  public let machineNotice = RycoColorToken.machineNotice.color
   /// An offline machine's dot and status word.
   public let machineOffline = RycoColorToken.machineOffline.color
   /// The disc behind a machine's symbol.

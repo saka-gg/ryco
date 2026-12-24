@@ -39,6 +39,384 @@ public struct ConnectionStatusTopic: BridgeTopic, Codable, Hashable {
   }
 }
 
+public struct ConnectionPairingTopic: BridgeTopic, Codable, Hashable {
+  public var repairEnvironmentId: String?
+
+  public init(repairEnvironmentId: String?) {
+    self.repairEnvironmentId = repairEnvironmentId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case repairEnvironmentId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.repairEnvironmentId, forKey: .repairEnvironmentId)
+  }
+
+  public static let name = "connection.pairing"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var step: ConnectionPairingStep
+    public var prompt: ConnectionPairingPrompt?
+    public var error: String?
+    public var notice: String?
+    public var canCancel: Bool
+    public var intro: String
+    public var methods: [ConnectionPairingMethod]
+    public var initialMethod: ConnectionPairingMethodId
+    public var initialHost: String
+
+    public init(step: ConnectionPairingStep, prompt: ConnectionPairingPrompt?, error: String?, notice: String?, canCancel: Bool, intro: String, methods: [ConnectionPairingMethod], initialMethod: ConnectionPairingMethodId, initialHost: String) {
+      self.step = step
+      self.prompt = prompt
+      self.error = error
+      self.notice = notice
+      self.canCancel = canCancel
+      self.intro = intro
+      self.methods = methods
+      self.initialMethod = initialMethod
+      self.initialHost = initialHost
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case step
+      case prompt
+      case error
+      case notice
+      case canCancel
+      case intro
+      case methods
+      case initialMethod
+      case initialHost
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.step, forKey: .step)
+      try container.encode(self.prompt, forKey: .prompt)
+      try container.encode(self.error, forKey: .error)
+      try container.encode(self.notice, forKey: .notice)
+      try container.encode(self.canCancel, forKey: .canCancel)
+      try container.encode(self.intro, forKey: .intro)
+      try container.encode(self.methods, forKey: .methods)
+      try container.encode(self.initialMethod, forKey: .initialMethod)
+      try container.encode(self.initialHost, forKey: .initialHost)
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+  }
+
+  public struct Delta: Decodable, Sendable {
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+    }
+  }
+}
+
+public struct ConnectionMachinesTopic: BridgeTopic, Codable, Hashable {
+  public init() {}
+
+  public static let name = "connection.machines"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var loading: Bool
+    public var title: String
+    public var emptyTitle: String
+    public var emptyDetail: String
+    public var footer: String
+
+    public init(loading: Bool, title: String, emptyTitle: String, emptyDetail: String, footer: String) {
+      self.loading = loading
+      self.title = title
+      self.emptyTitle = emptyTitle
+      self.emptyDetail = emptyDetail
+      self.footer = footer
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+    public let rows: [ConnectionMachineRow]
+  }
+
+  public struct Delta: Decodable, Sendable {
+    public let rows: ListDelta<ConnectionMachineRow>?
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public let rows = KeyedList<ConnectionMachineRow>()
+
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+      try self.rows.replace(with: snapshot.rows)
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+      if let change = delta.rows { try self.rows.apply(change) }
+    }
+  }
+}
+
+public struct ConnectionMachineTopic: BridgeTopic, Codable, Hashable {
+  public var environmentId: String
+
+  public init(environmentId: String) {
+    self.environmentId = environmentId
+  }
+
+  public static let name = "connection.machine"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var loading: Bool
+    public var page: ConnectionMachinePage?
+    public var iconChoices: [ConnectionIconChoice]
+
+    public init(loading: Bool, page: ConnectionMachinePage?, iconChoices: [ConnectionIconChoice]) {
+      self.loading = loading
+      self.page = page
+      self.iconChoices = iconChoices
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case loading
+      case page
+      case iconChoices
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.loading, forKey: .loading)
+      try container.encode(self.page, forKey: .page)
+      try container.encode(self.iconChoices, forKey: .iconChoices)
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+  }
+
+  public struct Delta: Decodable, Sendable {
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+    }
+  }
+}
+
+public struct ConnectionAccessTopic: BridgeTopic, Codable, Hashable {
+  public var environmentId: String
+
+  public init(environmentId: String) {
+    self.environmentId = environmentId
+  }
+
+  public static let name = "connection.access"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var title: String
+    public var subtitle: String
+    public var known: Bool
+    public var unavailable: ConnectionUnavailable?
+    public var linksStatus: String?
+    public var clientsStatus: String?
+    public var loading: Bool
+    public var removeOthers: ConnectionConfirmation?
+    public var networkSummary: String?
+    public var tailscaleHttps: Bool?
+    public var endpointsStatus: String?
+    public var networkFootnote: String
+
+    public init(title: String, subtitle: String, known: Bool, unavailable: ConnectionUnavailable?, linksStatus: String?, clientsStatus: String?, loading: Bool, removeOthers: ConnectionConfirmation?, networkSummary: String?, tailscaleHttps: Bool?, endpointsStatus: String?, networkFootnote: String) {
+      self.title = title
+      self.subtitle = subtitle
+      self.known = known
+      self.unavailable = unavailable
+      self.linksStatus = linksStatus
+      self.clientsStatus = clientsStatus
+      self.loading = loading
+      self.removeOthers = removeOthers
+      self.networkSummary = networkSummary
+      self.tailscaleHttps = tailscaleHttps
+      self.endpointsStatus = endpointsStatus
+      self.networkFootnote = networkFootnote
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case title
+      case subtitle
+      case known
+      case unavailable
+      case linksStatus
+      case clientsStatus
+      case loading
+      case removeOthers
+      case networkSummary
+      case tailscaleHttps
+      case endpointsStatus
+      case networkFootnote
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.title, forKey: .title)
+      try container.encode(self.subtitle, forKey: .subtitle)
+      try container.encode(self.known, forKey: .known)
+      try container.encode(self.unavailable, forKey: .unavailable)
+      try container.encode(self.linksStatus, forKey: .linksStatus)
+      try container.encode(self.clientsStatus, forKey: .clientsStatus)
+      try container.encode(self.loading, forKey: .loading)
+      try container.encode(self.removeOthers, forKey: .removeOthers)
+      try container.encode(self.networkSummary, forKey: .networkSummary)
+      try container.encode(self.tailscaleHttps, forKey: .tailscaleHttps)
+      try container.encode(self.endpointsStatus, forKey: .endpointsStatus)
+      try container.encode(self.networkFootnote, forKey: .networkFootnote)
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+    public let links: [ConnectionAccessRow]
+    public let clients: [ConnectionAccessRow]
+    public let endpoints: [ConnectionAccessEndpoint]
+  }
+
+  public struct Delta: Decodable, Sendable {
+    public let links: ListDelta<ConnectionAccessRow>?
+    public let clients: ListDelta<ConnectionAccessRow>?
+    public let endpoints: ListDelta<ConnectionAccessEndpoint>?
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public let links = KeyedList<ConnectionAccessRow>()
+    public let clients = KeyedList<ConnectionAccessRow>()
+    public let endpoints = KeyedList<ConnectionAccessEndpoint>()
+
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+      try self.links.replace(with: snapshot.links)
+      try self.clients.replace(with: snapshot.clients)
+      try self.endpoints.replace(with: snapshot.endpoints)
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+      if let change = delta.links { try self.links.apply(change) }
+      if let change = delta.clients { try self.clients.apply(change) }
+      if let change = delta.endpoints { try self.endpoints.apply(change) }
+    }
+  }
+}
+
+public struct ConnectionDeviceCodeTopic: BridgeTopic, Codable, Hashable {
+  public var environmentId: String
+  public var endpointId: String?
+
+  public init(environmentId: String, endpointId: String?) {
+    self.environmentId = environmentId
+    self.endpointId = endpointId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case endpointId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.endpointId, forKey: .endpointId)
+  }
+
+  public static let name = "connection.deviceCode"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var title: String
+    public var detail: String
+    public var reachable: Bool
+    public var step: ConnectionDeviceCodeStep
+    public var codeId: String?
+    public var countdown: String?
+    public var deadTitle: String?
+    public var deadHint: String?
+    public var error: String?
+    public var selectedEndpointId: String?
+    public var choices: [ConnectionEndpointChoice]
+
+    public init(title: String, detail: String, reachable: Bool, step: ConnectionDeviceCodeStep, codeId: String?, countdown: String?, deadTitle: String?, deadHint: String?, error: String?, selectedEndpointId: String?, choices: [ConnectionEndpointChoice]) {
+      self.title = title
+      self.detail = detail
+      self.reachable = reachable
+      self.step = step
+      self.codeId = codeId
+      self.countdown = countdown
+      self.deadTitle = deadTitle
+      self.deadHint = deadHint
+      self.error = error
+      self.selectedEndpointId = selectedEndpointId
+      self.choices = choices
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case title
+      case detail
+      case reachable
+      case step
+      case codeId
+      case countdown
+      case deadTitle
+      case deadHint
+      case error
+      case selectedEndpointId
+      case choices
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.title, forKey: .title)
+      try container.encode(self.detail, forKey: .detail)
+      try container.encode(self.reachable, forKey: .reachable)
+      try container.encode(self.step, forKey: .step)
+      try container.encode(self.codeId, forKey: .codeId)
+      try container.encode(self.countdown, forKey: .countdown)
+      try container.encode(self.deadTitle, forKey: .deadTitle)
+      try container.encode(self.deadHint, forKey: .deadHint)
+      try container.encode(self.error, forKey: .error)
+      try container.encode(self.selectedEndpointId, forKey: .selectedEndpointId)
+      try container.encode(self.choices, forKey: .choices)
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+  }
+
+  public struct Delta: Decodable, Sendable {
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+    }
+  }
+}
+
 public struct ConnectionPairCommand: BridgeCommand, Codable, Hashable {
   public var link: String
   public var label: String
@@ -64,10 +442,121 @@ public struct ConnectionPairCommand: BridgeCommand, Codable, Hashable {
     case invalidLink = "invalid-link"
     case unreachable
     case timedOut = "timed-out"
+    case notAMachine = "not-a-machine"
     case refused
     case failed
     case notStored = "not-stored"
+    case needsConfirmation = "needs-confirmation"
+    case busy
+    case closed
   }
+}
+
+public struct ConnectionPairWithCodeCommand: BridgeCommand, Codable, Hashable {
+  public var host: String
+  public var code: String
+
+  public init(host: String, code: String) {
+    self.host = host
+    self.code = code
+  }
+
+  public static let name = "connection.pairWithCode"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var environmentId: String
+    public var label: String
+
+    public init(environmentId: String, label: String) {
+      self.environmentId = environmentId
+      self.label = label
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case invalidLink = "invalid-link"
+    case unreachable
+    case timedOut = "timed-out"
+    case notAMachine = "not-a-machine"
+    case refused
+    case failed
+    case notStored = "not-stored"
+    case needsConfirmation = "needs-confirmation"
+    case busy
+    case closed
+  }
+}
+
+public struct ConnectionReviewPairingCommand: BridgeCommand, Codable, Hashable {
+  public var link: String
+  public var source: ConnectionPairingSource
+
+  public init(link: String, source: ConnectionPairingSource) {
+    self.link = link
+    self.source = source
+  }
+
+  public static let name = "connection.reviewPairing"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ConnectionConfirmPairingCommand: BridgeCommand, Codable, Hashable {
+  public var promptId: String
+
+  public init(promptId: String) {
+    self.promptId = promptId
+  }
+
+  public static let name = "connection.confirmPairing"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var environmentId: String
+    public var label: String
+
+    public init(environmentId: String, label: String) {
+      self.environmentId = environmentId
+      self.label = label
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case invalidLink = "invalid-link"
+    case unreachable
+    case timedOut = "timed-out"
+    case notAMachine = "not-a-machine"
+    case refused
+    case failed
+    case notStored = "not-stored"
+    case needsConfirmation = "needs-confirmation"
+    case busy
+    case closed
+  }
+}
+
+public struct ConnectionCancelPairingCommand: BridgeCommand, Codable, Hashable {
+  public var promptId: String?
+
+  public init(promptId: String?) {
+    self.promptId = promptId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case promptId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.promptId, forKey: .promptId)
+  }
+
+  public static let name = "connection.cancelPairing"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
 }
 
 public struct ConnectionReconnectCommand: BridgeCommand, Codable, Hashable {
@@ -89,6 +578,73 @@ public struct ConnectionReconnectCommand: BridgeCommand, Codable, Hashable {
   }
 }
 
+public struct ConnectionRunMachineActionCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var action: ConnectionMachineActionId
+
+  public init(environmentId: String, action: ConnectionMachineActionId) {
+    self.environmentId = environmentId
+    self.action = action
+  }
+
+  public static let name = "connection.runMachineAction"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notAllowed = "not-allowed"
+    case failed
+  }
+}
+
+public struct ConnectionRenameCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var label: String
+
+  public init(environmentId: String, label: String) {
+    self.environmentId = environmentId
+    self.label = label
+  }
+
+  public static let name = "connection.rename"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notAllowed = "not-allowed"
+  }
+}
+
+public struct ConnectionSetMachineIconCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var kind: ConnectionMachineKind?
+
+  public init(environmentId: String, kind: ConnectionMachineKind?) {
+    self.environmentId = environmentId
+    self.kind = kind
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case kind
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.kind, forKey: .kind)
+  }
+
+  public static let name = "connection.setMachineIcon"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notAllowed = "not-allowed"
+    case failed
+  }
+}
+
 public struct ConnectionRemoveCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
 
@@ -101,6 +657,180 @@ public struct ConnectionRemoveCommand: BridgeCommand, Codable, Hashable {
   public typealias Result = EmptyResult
 
   public typealias Failure = NoFailure
+}
+
+public struct ConnectionCreateDeviceCodeCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var label: String
+
+  public init(environmentId: String, label: String) {
+    self.environmentId = environmentId
+    self.label = label
+  }
+
+  public static let name = "connection.createDeviceCode"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
+public struct ConnectionReadDeviceCodeCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var endpointId: String?
+
+  public init(environmentId: String, endpointId: String?) {
+    self.environmentId = environmentId
+    self.endpointId = endpointId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case endpointId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.endpointId, forKey: .endpointId)
+  }
+
+  public static let name = "connection.readDeviceCode"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var code: String
+    public var groups: [String]
+    public var link: String?
+    public var qrLink: String?
+    public var address: String?
+
+    public init(code: String, groups: [String], link: String?, qrLink: String?, address: String?) {
+      self.code = code
+      self.groups = groups
+      self.link = link
+      self.qrLink = qrLink
+      self.address = address
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case code
+      case groups
+      case link
+      case qrLink
+      case address
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.code, forKey: .code)
+      try container.encode(self.groups, forKey: .groups)
+      try container.encode(self.link, forKey: .link)
+      try container.encode(self.qrLink, forKey: .qrLink)
+      try container.encode(self.address, forKey: .address)
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
+public struct ConnectionCloseDeviceCodeCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+
+  public init(environmentId: String) {
+    self.environmentId = environmentId
+  }
+
+  public static let name = "connection.closeDeviceCode"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ConnectionReadPairingLinkCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var linkId: String
+
+  public init(environmentId: String, linkId: String) {
+    self.environmentId = environmentId
+    self.linkId = linkId
+  }
+
+  public static let name = "connection.readPairingLink"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var link: String
+
+    public init(link: String) {
+      self.link = link
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
+public struct ConnectionRevokePairingLinkCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var linkId: String
+
+  public init(environmentId: String, linkId: String) {
+    self.environmentId = environmentId
+    self.linkId = linkId
+  }
+
+  public static let name = "connection.revokePairingLink"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
+public struct ConnectionRemoveClientCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var sessionId: String
+
+  public init(environmentId: String, sessionId: String) {
+    self.environmentId = environmentId
+    self.sessionId = sessionId
+  }
+
+  public static let name = "connection.removeClient"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
+public struct ConnectionRemoveOtherClientsCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+
+  public init(environmentId: String) {
+    self.environmentId = environmentId
+  }
+
+  public static let name = "connection.removeOtherClients"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var notice: String
+
+    public init(notice: String) {
+      self.notice = notice
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
 }
 
 public enum ConnectionMachineStatus: String, Codable, Hashable, Sendable, CaseIterable {
@@ -175,6 +905,460 @@ public enum ConnectionPhase: String, Codable, Hashable, Sendable, CaseIterable {
   case ready
 }
 
+public enum ConnectionPairingStep: String, Codable, Hashable, Sendable, CaseIterable {
+  case idle
+  case confirm
+  case connecting
+  case confirmAddress = "confirm-address"
+  case failed
+}
+
+public struct ConnectionPairingPrompt: Codable, Hashable, Sendable {
+  public var id: String
+  public var host: String
+  public var address: String
+  public var reach: String
+  public var title: String
+  public var detail: String
+  public var confirmLabel: String
+  public var previousAddress: String?
+
+  public init(id: String, host: String, address: String, reach: String, title: String, detail: String, confirmLabel: String, previousAddress: String?) {
+    self.id = id
+    self.host = host
+    self.address = address
+    self.reach = reach
+    self.title = title
+    self.detail = detail
+    self.confirmLabel = confirmLabel
+    self.previousAddress = previousAddress
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case host
+    case address
+    case reach
+    case title
+    case detail
+    case confirmLabel
+    case previousAddress
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.host, forKey: .host)
+    try container.encode(self.address, forKey: .address)
+    try container.encode(self.reach, forKey: .reach)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.confirmLabel, forKey: .confirmLabel)
+    try container.encode(self.previousAddress, forKey: .previousAddress)
+  }
+}
+
+public enum ConnectionPairingMethodId: String, Codable, Hashable, Sendable, CaseIterable {
+  case url
+  case lan
+  case tailscale
+}
+
+public struct ConnectionPairingMethod: Codable, Hashable, Sendable {
+  public var id: ConnectionPairingMethodId
+  public var title: String
+  public var detail: String
+
+  public init(id: ConnectionPairingMethodId, title: String, detail: String) {
+    self.id = id
+    self.title = title
+    self.detail = detail
+  }
+}
+
+public enum ConnectionMachineKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case laptop
+  case desktop
+  case miniPc = "mini-pc"
+  case workstation
+  case server
+  case cloud
+  case linux
+  case windows
+}
+
+public enum ConnectionMachineTone: String, Codable, Hashable, Sendable, CaseIterable {
+  case connected
+  case connecting
+  case offline
+}
+
+public struct ConnectionMachineRow: Codable, Hashable, Sendable {
+  public var id: String
+  public var label: String
+  public var kind: ConnectionMachineKind
+  public var tone: ConnectionMachineTone
+  public var status: String
+  public var statusConnecting: Bool
+  public var detailRest: String
+  public var notice: String?
+  public var hint: String?
+  public var dimmed: Bool
+  public var selected: Bool
+  public var accessibilityLabel: String
+
+  public init(id: String, label: String, kind: ConnectionMachineKind, tone: ConnectionMachineTone, status: String, statusConnecting: Bool, detailRest: String, notice: String?, hint: String?, dimmed: Bool, selected: Bool, accessibilityLabel: String) {
+    self.id = id
+    self.label = label
+    self.kind = kind
+    self.tone = tone
+    self.status = status
+    self.statusConnecting = statusConnecting
+    self.detailRest = detailRest
+    self.notice = notice
+    self.hint = hint
+    self.dimmed = dimmed
+    self.selected = selected
+    self.accessibilityLabel = accessibilityLabel
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case label
+    case kind
+    case tone
+    case status
+    case statusConnecting
+    case detailRest
+    case notice
+    case hint
+    case dimmed
+    case selected
+    case accessibilityLabel
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.tone, forKey: .tone)
+    try container.encode(self.status, forKey: .status)
+    try container.encode(self.statusConnecting, forKey: .statusConnecting)
+    try container.encode(self.detailRest, forKey: .detailRest)
+    try container.encode(self.notice, forKey: .notice)
+    try container.encode(self.hint, forKey: .hint)
+    try container.encode(self.dimmed, forKey: .dimmed)
+    try container.encode(self.selected, forKey: .selected)
+    try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
+  }
+}
+
+extension ConnectionMachineRow: BridgeRow {}
+
+public enum ConnectionMachineActionId: String, Codable, Hashable, Sendable, CaseIterable {
+  case use
+  case connect
+  case retry
+  case rePair = "re-pair"
+  case switchOn = "switch-on"
+  case switchOff = "switch-off"
+  case verify
+  case inUse = "in-use"
+  case disconnect
+  case addDirect = "add-direct"
+  case removeDirect = "remove-direct"
+  case rename
+  case access
+}
+
+public struct ConnectionMachineAction: Codable, Hashable, Sendable {
+  public var id: ConnectionMachineActionId
+  public var label: String
+  public var symbol: String
+  public var enabled: Bool
+  public var accessibilityLabel: String
+
+  public init(id: ConnectionMachineActionId, label: String, symbol: String, enabled: Bool, accessibilityLabel: String) {
+    self.id = id
+    self.label = label
+    self.symbol = symbol
+    self.enabled = enabled
+    self.accessibilityLabel = accessibilityLabel
+  }
+}
+
+public struct ConnectionMachineFact: Codable, Hashable, Sendable {
+  public var label: String
+  public var value: String?
+  public var isOn: Bool?
+  public var enabled: Bool
+  public var action: ConnectionMachineActionId?
+
+  public init(label: String, value: String?, isOn: Bool?, enabled: Bool, action: ConnectionMachineActionId?) {
+    self.label = label
+    self.value = value
+    self.isOn = isOn
+    self.enabled = enabled
+    self.action = action
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case label
+    case value
+    case isOn
+    case enabled
+    case action
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.value, forKey: .value)
+    try container.encode(self.isOn, forKey: .isOn)
+    try container.encode(self.enabled, forKey: .enabled)
+    try container.encode(self.action, forKey: .action)
+  }
+}
+
+public struct ConnectionConfirmation: Codable, Hashable, Sendable {
+  public var title: String
+  public var message: String
+  public var confirmLabel: String
+
+  public init(title: String, message: String, confirmLabel: String) {
+    self.title = title
+    self.message = message
+    self.confirmLabel = confirmLabel
+  }
+}
+
+public struct ConnectionMachinePage: Codable, Hashable, Sendable {
+  public var label: String
+  public var kind: ConnectionMachineKind
+  public var tone: ConnectionMachineTone
+  public var dimmed: Bool
+  public var statusLine: String
+  public var hint: String?
+  public var notices: [String]
+  public var actions: [ConnectionMachineAction]
+  public var connection: [ConnectionMachineFact]
+  public var connectionFooter: String?
+  public var providersSummary: String
+  public var agentsSummary: String
+  public var settingsFooter: String?
+  public var accessFooter: String
+  public var renameEnabled: Bool
+  public var icon: ConnectionMachineKind?
+  public var iconLabel: String
+  public var iconEditable: Bool
+  public var iconFooter: String?
+  public var forget: ConnectionConfirmation?
+  public var forgetFooter: String
+
+  public init(label: String, kind: ConnectionMachineKind, tone: ConnectionMachineTone, dimmed: Bool, statusLine: String, hint: String?, notices: [String], actions: [ConnectionMachineAction], connection: [ConnectionMachineFact], connectionFooter: String?, providersSummary: String, agentsSummary: String, settingsFooter: String?, accessFooter: String, renameEnabled: Bool, icon: ConnectionMachineKind?, iconLabel: String, iconEditable: Bool, iconFooter: String?, forget: ConnectionConfirmation?, forgetFooter: String) {
+    self.label = label
+    self.kind = kind
+    self.tone = tone
+    self.dimmed = dimmed
+    self.statusLine = statusLine
+    self.hint = hint
+    self.notices = notices
+    self.actions = actions
+    self.connection = connection
+    self.connectionFooter = connectionFooter
+    self.providersSummary = providersSummary
+    self.agentsSummary = agentsSummary
+    self.settingsFooter = settingsFooter
+    self.accessFooter = accessFooter
+    self.renameEnabled = renameEnabled
+    self.icon = icon
+    self.iconLabel = iconLabel
+    self.iconEditable = iconEditable
+    self.iconFooter = iconFooter
+    self.forget = forget
+    self.forgetFooter = forgetFooter
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case label
+    case kind
+    case tone
+    case dimmed
+    case statusLine
+    case hint
+    case notices
+    case actions
+    case connection
+    case connectionFooter
+    case providersSummary
+    case agentsSummary
+    case settingsFooter
+    case accessFooter
+    case renameEnabled
+    case icon
+    case iconLabel
+    case iconEditable
+    case iconFooter
+    case forget
+    case forgetFooter
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.tone, forKey: .tone)
+    try container.encode(self.dimmed, forKey: .dimmed)
+    try container.encode(self.statusLine, forKey: .statusLine)
+    try container.encode(self.hint, forKey: .hint)
+    try container.encode(self.notices, forKey: .notices)
+    try container.encode(self.actions, forKey: .actions)
+    try container.encode(self.connection, forKey: .connection)
+    try container.encode(self.connectionFooter, forKey: .connectionFooter)
+    try container.encode(self.providersSummary, forKey: .providersSummary)
+    try container.encode(self.agentsSummary, forKey: .agentsSummary)
+    try container.encode(self.settingsFooter, forKey: .settingsFooter)
+    try container.encode(self.accessFooter, forKey: .accessFooter)
+    try container.encode(self.renameEnabled, forKey: .renameEnabled)
+    try container.encode(self.icon, forKey: .icon)
+    try container.encode(self.iconLabel, forKey: .iconLabel)
+    try container.encode(self.iconEditable, forKey: .iconEditable)
+    try container.encode(self.iconFooter, forKey: .iconFooter)
+    try container.encode(self.forget, forKey: .forget)
+    try container.encode(self.forgetFooter, forKey: .forgetFooter)
+  }
+}
+
+public struct ConnectionIconChoice: Codable, Hashable, Sendable {
+  public var kind: ConnectionMachineKind?
+  public var label: String
+
+  public init(kind: ConnectionMachineKind?, label: String) {
+    self.kind = kind
+    self.label = label
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case label
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.label, forKey: .label)
+  }
+}
+
+public struct ConnectionAccessRow: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var detail: String
+  public var note: String?
+  public var status: String?
+  public var live: Bool
+  public var canShare: Bool
+  public var revoke: ConnectionConfirmation?
+
+  public init(id: String, title: String, detail: String, note: String?, status: String?, live: Bool, canShare: Bool, revoke: ConnectionConfirmation?) {
+    self.id = id
+    self.title = title
+    self.detail = detail
+    self.note = note
+    self.status = status
+    self.live = live
+    self.canShare = canShare
+    self.revoke = revoke
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case detail
+    case note
+    case status
+    case live
+    case canShare
+    case revoke
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.note, forKey: .note)
+    try container.encode(self.status, forKey: .status)
+    try container.encode(self.live, forKey: .live)
+    try container.encode(self.canShare, forKey: .canShare)
+    try container.encode(self.revoke, forKey: .revoke)
+  }
+}
+
+public enum ConnectionEndpointTone: String, Codable, Hashable, Sendable, CaseIterable {
+  case available
+  case unavailable
+  case unknown
+}
+
+public struct ConnectionAccessEndpoint: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var hint: String
+  public var address: String
+  public var status: String
+  public var tone: ConnectionEndpointTone
+
+  public init(id: String, title: String, hint: String, address: String, status: String, tone: ConnectionEndpointTone) {
+    self.id = id
+    self.title = title
+    self.hint = hint
+    self.address = address
+    self.status = status
+    self.tone = tone
+  }
+}
+
+extension ConnectionAccessRow: BridgeRow {}
+
+extension ConnectionAccessEndpoint: BridgeRow {}
+
+public struct ConnectionUnavailable: Codable, Hashable, Sendable {
+  public var title: String
+  public var detail: String
+
+  public init(title: String, detail: String) {
+    self.title = title
+    self.detail = detail
+  }
+}
+
+public enum ConnectionDeviceCodeStep: String, Codable, Hashable, Sendable, CaseIterable {
+  case noneValue = "none"
+  case creating
+  case live
+  case dead
+  case joined
+}
+
+public struct ConnectionEndpointChoice: Codable, Hashable, Sendable {
+  public var id: String
+  public var label: String
+  public var hint: String
+
+  public init(id: String, label: String, hint: String) {
+    self.id = id
+    self.label = label
+    self.hint = hint
+  }
+}
+
+public enum ConnectionPairingSource: String, Codable, Hashable, Sendable, CaseIterable {
+  case opened
+  case scanned
+}
+
 public enum ConnectionContract {
-  public static let fingerprint = "fcdef0c547ec1883"
+  public static let fingerprint = "5e86b44f044230e2"
 }

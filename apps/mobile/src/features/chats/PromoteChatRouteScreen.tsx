@@ -46,7 +46,7 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorBanner } from "../../components/ErrorBanner";
-import { nodeMethodBlockReason } from "../../connection/nodeRoleAccess";
+import { nodeMethodBlockReason } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import { useEnvironmentApi } from "../../connection/useEnvironmentApi";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";

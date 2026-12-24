@@ -6,6 +6,7 @@
  *   [steps]        a thought, commands and a changed file, then a reply
  *   [long 200]     a turn of 200 replies of different heights, with steps between them
  *   [stream 60]    a markdown reply in 60 pieces, about ten a second
+ *   [work]         works until it is stopped
  *   [approve]      asks before it runs a command
  *   [ask]          asks a question with options
  *   [plan]         proposes a plan
@@ -307,6 +308,9 @@ async function answerPrompt(prompt: string): Promise<string> {
           server: { transport: { type: "http", url: "https://example.com/mcp" } },
         },
       });
+      break;
+    case "work":
+      while (!cancelled) await sleep(200);
       break;
     case "fail":
       // Late enough for whoever sent this to see the turn start.

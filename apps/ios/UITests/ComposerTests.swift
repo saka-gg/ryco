@@ -181,8 +181,8 @@ import XCTest
 
   func testKeepsAMessageWhileTheNodeIsGone() async throws {
     let node = try await openChat("Offline")
-    try await node.setReachable(false)
-    addTeardownBlock { try? await node.setReachable(true) }
+    try await node.setOnline(false)
+    addTeardownBlock { try? await node.setOnline(true) }
     let message = unique("Later")
     type(message)
     try waitUntil(
@@ -193,7 +193,7 @@ import XCTest
     screenshotInBothAppearances("composer offline")
     let button = app.buttons["composer.send"]
     if button.isEnabled { button.tap() }
-    try await node.setReachable(true)
+    try await node.setOnline(true)
     if text(of: field).contains(message) {
       try waitUntil(button, "is not enabled again", within: 60) { $0.isEnabled }
       button.tap()

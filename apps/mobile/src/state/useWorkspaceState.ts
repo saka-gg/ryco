@@ -1,16 +1,9 @@
 import { useShallow } from "zustand/react/shallow";
 
 import { getWsConnectionUiState } from "@ryco/client-runtime/rpc";
-import {
-  isSavedEnvironmentSwitchedOff,
-  type SavedEnvironmentConnectionState,
-} from "@ryco/client-runtime/connection";
 
 import { useWsConnectionStatus } from "../rpc/wsConnectionState";
-import {
-  connectionRowStatusDetail,
-  savedEnvironmentUiState,
-} from "../features/connection/connectionRows";
+import { savedEnvironmentUiState } from "../features/connection/connectionRows";
 import { useSavedEnvironmentSnapshots } from "../features/connection/useSavedEnvironmentSnapshots";
 import {
   hostedState,
@@ -20,13 +13,13 @@ import { useMobileHostedConnectionsStore } from "../hostedHub/state";
 import {
   hostedWorkspacePhase,
   deriveWorkspaceShellSummary,
+  directWorkspaceEnvironment,
   mergeWorkspaceEnvironments,
   projectWorkspaceState,
-  type EnvironmentConnectionPhase,
   type NetworkStatus,
   type WorkspaceEnvironment,
   type WorkspaceState,
-} from "./workspaceModel";
+} from "@ryco/mobile-core/features/chats/model/workspaceModel";
 import { useStore } from "./threadsRuntime";
 
 // §3-1: synthesize the WorkspaceState upstream read from the atom `state/workspace`
@@ -34,19 +27,6 @@ import { useStore } from "./threadsRuntime";
 // per-environment ws status slots, and the active-environment bootstrap flag.
 // Saved environments multi-connect, so each environment's reconnecting overlay
 // comes from its own slot; only the device-level online/offline signal is global.
-
-function mapConnectionPhase(state: SavedEnvironmentConnectionState): EnvironmentConnectionPhase {
-  switch (state) {
-    case "connected":
-      return "connected";
-    case "connecting":
-      return "connecting";
-    case "error":
-      return "error";
-    case "disconnected":
-      return "offline";
-  }
-}
 
 export function useWorkspaceState(): WorkspaceState {
   const { records, runtimeById, statuses, hydrated: isReady } = useSavedEnvironmentSnapshots();
@@ -62,30 +42,13 @@ export function useWorkspaceState(): WorkspaceState {
   const wsUiState = getWsConnectionUiState(wsStatus);
   const networkStatus: NetworkStatus = wsUiState === "offline" ? "offline" : "online";
 
-  const environments: WorkspaceEnvironment[] = Object.values(records).map((record) => {
-    const runtime = runtimeById[record.environmentId];
-    const basePhase: EnvironmentConnectionPhase = runtime
-      ? mapConnectionPhase(runtime.connectionState)
-      : "available";
-    // Each environment's own socket drives its reconnecting overlay — one
-    // flapping node must not mark every other node as reconnecting.
-    const environmentUiState = savedEnvironmentUiState(statuses, record.environmentId);
-    const phase: EnvironmentConnectionPhase =
-      environmentUiState === "reconnecting" && basePhase !== "connected"
-        ? "reconnecting"
-        : basePhase;
-    return {
-      environmentId: record.environmentId,
-      environmentLabel: record.label,
-      connectionState: phase,
-      // A switched-off machine is not trying to connect, so it has nothing to report.
-      connectionError:
-        runtime === undefined || isSavedEnvironmentSwitchedOff(record)
-          ? null
-          : connectionRowStatusDetail(runtime),
-      connectionErrorKind: runtime?.lastErrorKind ?? null,
-    };
-  });
+  const environments = Object.values(records).map((record) =>
+    directWorkspaceEnvironment(
+      record,
+      runtimeById[record.environmentId],
+      savedEnvironmentUiState(statuses, record.environmentId),
+    ),
+  );
 
   // The hosted plane keeps its own stores and never writes to the catalog above,
   // so without this the workspace sees no environments at all on a Hub-relay-only

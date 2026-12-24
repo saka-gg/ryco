@@ -42,7 +42,7 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Allow camera access to take a photo.</string>
+	<string>Allow Ryco to use your camera to scan pairing QR codes and to take photos you attach to a message.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Allow Ryco to connect to Ryco nodes on your local network or tailnet.</string>
 	<key>UIApplicationSceneManifest</key>

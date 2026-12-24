@@ -9,7 +9,7 @@ import {
   machinePickerFactsOf,
   type MachinePickerFactSources,
   type MachinePickerFacts,
-} from "./machinePickerModel";
+} from "@ryco/mobile-core/features/chats/model/machinePickerModel";
 
 /** Each machine's kind, reach and last-seen time, from the stores that know them. */
 export function useMachinePickerFacts(): (

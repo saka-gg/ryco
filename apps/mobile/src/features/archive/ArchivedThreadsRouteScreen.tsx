@@ -11,7 +11,6 @@ import { DeviceIcon } from "../../components/DeviceIcon";
 import { EmptyState } from "../../components/EmptyState";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { newCommandId } from "../../lib/ids";
-import { relativeTime } from "../../lib/time";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { openThread } from "../../navigation/openThread";
 import { useInboxSource } from "../home/useInboxSource";
@@ -23,28 +22,20 @@ import {
   type ThreadSwipeAction,
 } from "../threadList/ThreadSwipeable";
 import {
+  archivedEmptyCopy,
+  archivedEnvironmentsOf,
+  archivedRowText,
   buildArchivedThreadSections,
-  type ArchivedEnvironment,
+  flattenArchivedSections,
+  restoreArchivedRequest,
+  type ArchivedListItem,
   type ArchivedThreadRow,
-} from "./archivedThreadsModel";
-
-type ArchivedListItem =
-  | {
-      readonly kind: "section";
-      readonly key: string;
-      readonly title: string;
-      readonly detail: string;
-    }
-  | { readonly kind: "thread"; readonly key: string; readonly row: ArchivedThreadRow };
+} from "@ryco/mobile-core/features/chats/model/archivedThreadsModel";
 
 /** Brings an archived thread back to the Inbox; the row animates out first. */
 export function restoreArchivedThread(row: ArchivedThreadRow): void {
-  if (!row.canRestore) return;
-  dispatchThreadListCommand(
-    row,
-    { type: "thread.unarchive", threadId: row.threadId, commandId: newCommandId() },
-    { dismiss: true, failureTitle: "Could not restore task" },
-  );
+  const request = restoreArchivedRequest(row, newCommandId);
+  if (request !== null) dispatchThreadListCommand(row, request.command, request);
 }
 
 const ROW_MENU = [
@@ -58,6 +49,7 @@ const ArchivedRow = memo(function ArchivedRow(props: {
   readonly onOpen: (row: ArchivedThreadRow) => void;
 }) {
   const { row } = props;
+  const { archived, accessibilityLabel, accessibilityHint } = archivedRowText(row);
   const { width } = useWindowDimensions();
   const background = useThemeColor("--color-screen");
   const restore: ThreadSwipeAction | null = row.canRestore
@@ -94,8 +86,8 @@ const ArchivedRow = memo(function ArchivedRow(props: {
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${row.title}, archived ${relativeTime(row.archivedAt)}, ${row.nodeLabel}`}
-          accessibilityHint={row.canRestore ? "Swipe left to restore it to the Inbox." : undefined}
+          accessibilityLabel={accessibilityLabel}
+          accessibilityHint={accessibilityHint ?? undefined}
           onPress={() => props.onOpen(row)}
           className="flex-row items-center gap-3 rounded-2xl bg-card px-3.5 py-3 active:bg-card-alt"
         >
@@ -104,7 +96,7 @@ const ArchivedRow = memo(function ArchivedRow(props: {
               {row.title}
             </Text>
             <Text className="text-2xs text-foreground-tertiary" numberOfLines={1}>
-              Archived {relativeTime(row.archivedAt)}
+              {archived}
             </Text>
           </View>
           {row.canRestore ? (
@@ -137,20 +129,7 @@ export function ArchivedThreadsRouteScreen() {
   const [environmentId, setEnvironmentId] = useState<EnvironmentId | null>(null);
   const placeholderColor = useThemeColor("--color-foreground-tertiary");
   const iconColor = useThemeColor("--color-icon-subtle");
-  const archivedEnvironments = useMemo(
-    () =>
-      environments.map((environment): ArchivedEnvironment => ({
-        environmentId: environment.environmentId,
-        label: environment.label,
-        canMutate:
-          environment.connectionState === "connected" &&
-          environment.stale !== true &&
-          environment.mutationReady === true &&
-          environment.shellCurrent === true &&
-          environment.role !== "viewer",
-      })),
-    [environments],
-  );
+  const archivedEnvironments = useMemo(() => archivedEnvironmentsOf(environments), [environments]);
   const sections = useMemo(
     () =>
       buildArchivedThreadSections({
@@ -164,16 +143,7 @@ export function ArchivedThreadsRouteScreen() {
   );
   const showMachines = archivedEnvironments.length > 1;
   const data = useMemo(
-    () =>
-      sections.flatMap((section): ArchivedListItem[] => [
-        {
-          kind: "section",
-          key: `section:${section.key}`,
-          title: section.title,
-          detail: showMachines ? section.nodeLabel : `${section.rows.length}`,
-        },
-        ...section.rows.map((row) => ({ kind: "thread" as const, key: row.key, row })),
-      ]),
+    () => flattenArchivedSections(sections, showMachines),
     [sections, showMachines],
   );
   const openArchived = (row: ArchivedThreadRow) =>
@@ -265,15 +235,7 @@ export function ArchivedThreadsRouteScreen() {
           ListHeaderComponent={header}
           ListEmptyComponent={
             <View className="px-2 py-12">
-              <EmptyState
-                variant="plain"
-                title={filtered ? "Nothing matches" : "No archived tasks"}
-                detail={
-                  filtered
-                    ? "Change the search or show all machines."
-                    : "Tasks you archive appear here, and can be restored to the Inbox."
-                }
-              />
+              <EmptyState variant="plain" {...archivedEmptyCopy(filtered)} />
             </View>
           }
         />

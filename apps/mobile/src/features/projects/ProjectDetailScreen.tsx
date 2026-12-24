@@ -32,7 +32,7 @@ import {
   type WorkspaceMutationReadiness,
 } from "./projectActions";
 import { projectSettingsAccess } from "./projectSettingsModel";
-import { buildProjectDetail } from "./projectsModel";
+import { buildProjectDetail } from "@ryco/mobile-core/features/chats/model/projectsModel";
 import { ProjectThreadRow } from "./ProjectThreadRow";
 import { WorktreeEditorSheet } from "./WorktreeEditorSheet";
 import { WorkspaceReviewSheet, type WorkspaceReviewTarget } from "./WorkspaceReviewSheet";

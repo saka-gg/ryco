@@ -1,87 +1,318 @@
-import Observation
 import RycoDesign
 import RycoRuntime
 import SwiftUI
 
-@MainActor @Observable final class PairingModel {
-  var link = ""
-  private(set) var isPairing = false
-  private(set) var error: String?
+/// Pairs one more machine: a form and a scanner, and the question the core asks before this phone
+/// connects anywhere it was only told about.
+struct AddMachineScreen: View {
+  /// The saved machine to pair again.
+  var repairs: String?
 
-  @ObservationIgnored private let core: RycoCore
-
-  init(core: RycoCore) {
-    self.core = core
-  }
-
-  func pair(link: String) async {
-    self.link = link
-    await pair()
-  }
-
-  /// Whether a machine was added.
-  @discardableResult func pair() async -> Bool {
-    guard !isPairing else { return false }
-    isPairing = true
-    defer { isPairing = false }
-    error = nil
-    do {
-      _ = try await core.run(ConnectionPairCommand(link: link, label: ""))
-      link = ""
-      return true
-    } catch {
-      self.error = error.message
-      return false
+  var body: some View {
+    TopicReader(ConnectionPairingTopic(repairEnvironmentId: repairs)) { _, state in
+      AddMachineContent(state: state)
     }
   }
 }
 
-/// Pairs one more machine, from Machines or a pairing link.
-struct AddMachineScreen: View {
+private struct AddMachineContent: View {
+  let state: ConnectionPairingTopic.State
+
+  @Environment(RycoCore.self) private var core
+  @Environment(AppModel.self) private var model
   @Environment(Router.self) private var router
-  @State private var isOnScreen = false
+  @State private var form: PairingForm.Fields
+  /// The form's own Pair is running: the form stays and says so.
+  @State private var isPairingTyped = false
+
+  init(state: ConnectionPairingTopic.State) {
+    self.state = state
+    _form = State(initialValue: .init(method: state.initialMethod, host: state.initialHost))
+  }
 
   var body: some View {
     ScrollView {
-      // Pairing can take longer than the person stays here.
-      PairingForm { if isOnScreen { router.close() } }.padding(.ryco.pageInset)
+      VStack(alignment: .leading, spacing: 18) {
+        if let prompt = state.prompt, !isPairingTyped {
+          PairingQuestion(
+            prompt: prompt, state: state,
+            confirm: { run(ConnectionConfirmPairingCommand(promptId: prompt.id)) },
+            cancel: { cancel(prompt.id) })
+        } else {
+          PairingForm(
+            state: state, fields: $form, isPairing: isPairingTyped,
+            scanned: { link in
+              Task {
+                _ = try? await core.run(
+                  ConnectionReviewPairingCommand(link: link, source: .scanned))
+              }
+            },
+            pair: pairTyped)
+        }
+      }
+      .padding(.ryco.pageInset)
+      .padding(.bottom, .ryco.x6)
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .onAppear { isOnScreen = true }
-    .onDisappear { isOnScreen = false }
+    .scrollDismissesKeyboard(.interactively)
+    .onDisappear {
+      // Leaving is a no. A pairing the machine already granted still lands, and shows in Machines.
+      guard !router.isAddingMachine else { return }
+      cancel(state.prompt?.id)
+    }
+  }
+
+  private func pairTyped() {
+    isPairingTyped = true
+    switch form.method {
+    case .url: run(ConnectionPairCommand(link: form.link, label: ""))
+    case .lan, .tailscale: run(ConnectionPairWithCodeCommand(host: form.host, code: form.code))
+    }
+  }
+
+  /// What went wrong or has to be answered is in the topic, not in this command's error.
+  private func run(_ command: some BridgeCommand) {
+    Task {
+      let isPaired = (try? await core.run(command)) != nil
+      isPairingTyped = false
+      // The first machine opens the workspace, which closes this too. The person may also have
+      // left meanwhile.
+      if isPaired, model.gate.state?.status == .unlocked, router.isAddingMachine { router.close() }
+    }
+  }
+
+  private func cancel(_ prompt: String?) {
+    Task { _ = try? await core.run(ConnectionCancelPairingCommand(promptId: prompt)) }
   }
 }
 
-/// The pairing link and what came of it.
-struct PairingForm: View {
-  var onPaired: () -> Void = {}
+/// The question, with the host as the largest thing on screen: it is all that tells a machine
+/// from somebody else's.
+private struct PairingQuestion: View {
+  let prompt: ConnectionPairingPrompt
+  let state: ConnectionPairingTopic.State
+  let confirm: () -> Void
+  let cancel: () -> Void
 
-  @Environment(AppModel.self) private var model
+  private var isConnecting: Bool { state.step == .connecting }
 
   var body: some View {
-    @Bindable var pairing = model.pairing
-    VStack(alignment: .leading, spacing: .ryco.x4) {
-      Text("Create a pairing link on the machine and paste it here.")
-        .rycoFont(.footnote)
-        .foregroundStyle(.ryco.foregroundMuted)
-      RycoTextField("Pairing link", text: $pairing.link)
-        .keyboardType(.URL)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .submitLabel(.go)
-        .onSubmit(pair)
-        .accessibilityIdentifier("pairing.link")
-      if let error = pairing.error {
-        RycoErrorBanner(error)
-          .accessibilityIdentifier("pairing.error")
+    Text(prompt.title)
+      .rycoFont(.title, .bold)
+      .foregroundStyle(.ryco.foreground)
+      .accessibilityAddTraits(.isHeader)
+      .accessibilityIdentifier("pairing.question")
+    VStack(alignment: .leading, spacing: .ryco.x3) {
+      if let previous = prompt.previousAddress {
+        address("Now", previous, id: "pairing.previous-address")
+          .foregroundStyle(.ryco.foregroundMuted)
+        Divider().overlay(.ryco.borderSubtle)
+        address("New", prompt.address, id: "pairing.address")
+          .foregroundStyle(.ryco.foreground)
+      } else {
+        Text(prompt.host)
+          .rycoMono(.headline, .bold)
+          .foregroundStyle(.ryco.foreground)
+          .accessibilityIdentifier("pairing.host")
+        address("Address", prompt.address, id: "pairing.address")
+          .foregroundStyle(.ryco.foregroundMuted)
       }
-      Button(pairing.isPairing ? "Pairing…" : "Pair", action: pair)
-        .buttonStyle(.rycoPrimary)
-        .disabled(pairing.isPairing || pairing.link.isEmpty)
-        .accessibilityIdentifier("pairing.submit")
+      Text(prompt.reach)
+        .rycoFont(.label)
+        .foregroundStyle(.ryco.foregroundMuted)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .rycoCard()
+    Text(prompt.detail)
+      .rycoFont(.body)
+      .foregroundStyle(.ryco.foregroundMuted)
+      .accessibilityIdentifier("pairing.detail")
+    PairingMessages(state: state)
+    VStack(spacing: .ryco.x3) {
+      Button(action: confirm) {
+        HStack(spacing: .ryco.x2) {
+          if isConnecting { ProgressView().tint(.ryco.primaryForeground) }
+          Text(
+            isConnecting
+              ? "Connecting…" : state.step == .failed ? "Try again" : prompt.confirmLabel)
+        }
+      }
+      .buttonStyle(.rycoPrimary(.large))
+      .disabled(isConnecting)
+      .accessibilityIdentifier("pairing.confirm")
+      Button("Cancel", action: cancel)
+        .buttonStyle(.rycoQuiet)
+        .disabled(!state.canCancel)
+        .accessibilityIdentifier("pairing.cancel")
+    }
+    .padding(.top, .ryco.x1)
+  }
+
+  private func address(_ title: String, _ value: String, id: String) -> some View {
+    VStack(alignment: .leading, spacing: .ryco.x0_5) {
+      Text(title)
+        .rycoFont(.caption, .medium)
+        .foregroundStyle(.ryco.foregroundTertiary)
+      Text(value)
+        .rycoMono(.footnote)
+        .accessibilityIdentifier(id)
+    }
+  }
+}
+
+private struct PairingMessages: View {
+  let state: ConnectionPairingTopic.State
+
+  var body: some View {
+    if let error = state.error {
+      RycoErrorBanner(error).accessibilityIdentifier("pairing.error")
+    }
+    if let notice = state.notice {
+      Text(notice)
+        .rycoFont(.footnote)
+        .foregroundStyle(.ryco.warning)
+        .accessibilityIdentifier("pairing.notice")
+    }
+  }
+}
+
+/// The ways to enter a machine by hand, and the scanner.
+private struct PairingForm: View {
+  struct Fields {
+    var method: ConnectionPairingMethodId
+    var link = ""
+    var host: String
+    var code = ""
+
+    var isComplete: Bool {
+      func isFilled(_ text: String) -> Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty }
+      return method == .url ? isFilled(link) : isFilled(host) && isFilled(code)
     }
   }
 
-  private func pair() {
-    Task { if await model.pairing.pair() { onPaired() } }
+  let state: ConnectionPairingTopic.State
+  @Binding var fields: Fields
+  let isPairing: Bool
+  let scanned: (String) -> Void
+  let pair: () -> Void
+
+  @State private var isScanning = false
+  @FocusState private var isCodeFocused: Bool
+
+  var body: some View {
+    Text(state.intro)
+      .rycoFont(.body, leading: .normal)
+      .foregroundStyle(.ryco.foregroundMuted)
+    PairingMessages(state: state)
+    PairingScanner(isScanning: $isScanning, scanned: scanned)
+      .disabled(isPairing)
+    LabeledDivider {
+      Text("Or enter details")
+        .rycoFont(.label, .bold)
+        .textCase(.uppercase)
+        .foregroundStyle(.ryco.foregroundTertiary)
+    }
+    VStack(spacing: .ryco.x2) {
+      ForEach(state.methods, id: \.id) { method in
+        PairingMethodRow(method: method, isSelected: method.id == fields.method) {
+          fields.method = method.id
+        }
+      }
+    }
+    .disabled(isPairing)
+    VStack(alignment: .leading, spacing: .ryco.x3) {
+      switch fields.method {
+      case .url:
+        field("Pairing URL", "ryco://pair?host=…#token=…", $fields.link, id: "pairing.link")
+          .keyboardType(.URL)
+          .submitLabel(.go)
+          .onSubmit(submit)
+      case .lan, .tailscale:
+        let isLAN = fields.method == .lan
+        field(
+          isLAN ? "LAN host" : "Tailscale host",
+          isLAN ? "macbook.local:44342" : "studio.example.ts.net:44342", $fields.host,
+          id: "pairing.host-field"
+        )
+        .keyboardType(.URL)
+        .submitLabel(.next)
+        .onSubmit { isCodeFocused = true }
+        field("Pairing code", "Code shown by Ryco Desktop", $fields.code, id: "pairing.code")
+          .focused($isCodeFocused)
+          .submitLabel(.go)
+          .onSubmit(submit)
+      }
+    }
+    .disabled(isPairing)
+    Button(isPairing ? "Pairing…" : "Pair", action: submit)
+      .buttonStyle(.rycoPrimary(.large))
+      .disabled(isPairing || !fields.isComplete)
+      .accessibilityIdentifier("pairing.submit")
+  }
+
+  private func submit() {
+    guard fields.isComplete, !isPairing else { return }
+    isScanning = false
+    pair()
+  }
+
+  private func field(
+    _ title: String, _ prompt: String, _ text: Binding<String>, id: String
+  ) -> some View {
+    VStack(alignment: .leading, spacing: .ryco.x2) {
+      Text(title)
+        .rycoFont(.footnote, .medium)
+        .foregroundStyle(.ryco.foregroundMuted)
+        .padding(.horizontal, .ryco.x1)
+        .accessibilityHidden(true)
+      TextField(title, text: text, prompt: Text(prompt).foregroundStyle(.ryco.placeholder))
+        .textFieldStyle(.plain)
+        .rycoMono(.footnote)
+        .foregroundStyle(.ryco.foreground)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .padding(.horizontal, .ryco.x4)
+        .padding(.vertical, .ryco.x3)
+        .frame(minHeight: 56)
+        .rycoSurface(.ryco.card, border: .ryco.border)
+        .accessibilityIdentifier(id)
+    }
+  }
+}
+
+private struct PairingMethodRow: View {
+  let method: ConnectionPairingMethod
+  let isSelected: Bool
+  let select: () -> Void
+
+  var body: some View {
+    Button(action: select) {
+      HStack(spacing: .ryco.x3) {
+        VStack(alignment: .leading, spacing: .ryco.x0_5) {
+          Text(method.title)
+            .rycoFont(.body, .bold)
+            .foregroundStyle(.ryco.foreground)
+          Text(method.detail)
+            .rycoFont(.label, .medium)
+            .foregroundStyle(.ryco.foregroundMuted)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Circle()
+          .strokeBorder(isSelected ? .ryco.accent : .ryco.border, lineWidth: isSelected ? 6 : 1.5)
+          .frame(width: 20, height: 20)
+      }
+      .padding(.horizontal, .ryco.x4)
+      .padding(.vertical, .ryco.x3)
+      .frame(minHeight: 64)
+      .rycoSurface(
+        isSelected ? .ryco.accentBg : .ryco.card, border: isSelected ? .ryco.accent : .ryco.border
+      )
+      .contentShape(.ryco(.card))
+    }
+    .buttonStyle(.rycoPress)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    .accessibilityIdentifier("pairing.method.\(method.id.rawValue)")
   }
 }

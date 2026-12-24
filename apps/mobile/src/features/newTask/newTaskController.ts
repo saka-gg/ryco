@@ -30,7 +30,7 @@ import {
 import { ProviderInstanceId } from "@ryco/contracts/provider-instance";
 
 import { inferNodeProjectTitle, validateNodeWorkspacePath } from "../projects/projectActions";
-import type { ProjectEnvironment } from "../projects/projectsModel";
+import type { ProjectEnvironment } from "@ryco/mobile-core/features/chats/model/projectsModel";
 import { isTaskChatStartError, TaskChatStartError } from "../tasks/taskChatStartError";
 import { inferTaskTitle } from "./newTaskModel";
 
