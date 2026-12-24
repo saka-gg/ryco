@@ -224,7 +224,7 @@ Correlation and delay proxy:
                                connection. Default: none (mobile-lab: 200)
 
 Mobile lab (local nodes for the phone app, no Hub, no provider):
-  --base-dir <directory>       Homes, logs and lab.json (pairing links, mode 600).
+  --base-dir <directory>       Parent of a new private run directory (homes, logs, lab.json).
   --children <counts>          Delegated children per node. Default: 0,50
   --turns <count>              Parent thread turns. Default: 150 (300 messages)
   --port-base <port>           Shaped ports from here; nodes at +100. Default: 39110

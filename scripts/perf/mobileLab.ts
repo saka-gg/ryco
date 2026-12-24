@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { startDelayProxy, type DelayProxy } from "./delayProxy.ts";
@@ -17,8 +17,8 @@ import { stopProcess } from "./serverLifecycle.ts";
  * is byte-identical across them and only the fan-out differs.
  *
  * Nothing here enrolls a node with a Hub, touches a real Ryco home, or starts
- * a provider. Homes are reused when they exist (generation refuses to write
- * into an existing directory), so a lab can be stopped and restarted.
+ * a provider. Every invocation creates a private run directory, so an old or
+ * partially generated home can never be mistaken for a matched fixture.
  */
 
 const START_TIMEOUT_MS = 60_000;
@@ -50,8 +50,13 @@ export interface MobileLabNode {
   readonly qrUrl: string | null;
 }
 
-export function variantHome(baseDir: string, children: number): string {
-  return path.join(baseDir, `children-${children}`);
+export function createMobileLabRunDirectory(baseDir: string): string {
+  mkdirSync(baseDir, { recursive: true, mode: 0o700 });
+  return mkdtempSync(path.join(baseDir, "run-"));
+}
+
+export function variantHome(runDir: string, children: number): string {
+  return path.join(runDir, `children-${children}`);
 }
 
 export function parseChildCounts(raw: string): number[] {
@@ -63,9 +68,13 @@ export function parseChildCounts(raw: string): number[] {
   return counts;
 }
 
-async function ensureHome(options: MobileLabOptions, children: number, signal: AbortSignal) {
-  const home = variantHome(options.baseDir, children);
-  if (existsSync(path.join(home, "userdata"))) return home;
+async function generateHome(
+  options: MobileLabOptions,
+  runDir: string,
+  children: number,
+  signal: AbortSignal,
+) {
+  const home = variantHome(runDir, children);
   await runCommand(
     "Fixture home generation",
     nodeBinary(),
@@ -96,7 +105,7 @@ async function ensureHome(options: MobileLabOptions, children: number, signal: A
 function startNode(repoRoot: string, home: string, port: number, logFile: string): ChildProcess {
   const cwd = path.join(home, "workspaces", "project-1");
   mkdirSync(cwd, { recursive: true });
-  const log = openSync(logFile, "a");
+  const log = openSync(logFile, "wx", 0o600);
   try {
     return spawn(
       nodeBinary(),
@@ -173,9 +182,25 @@ export function describeShape(options: Pick<MobileLabOptions, "delayMs" | "downK
   return `down ${rate(options.downKbps)}, up ${rate(options.upKbps)}, +${options.delayMs * 2} ms RTT per connection`;
 }
 
+/** Pairing links are credentials. Never append to, truncate, or follow an existing file. */
+export function writeMobileLabManifest(
+  runDir: string,
+  options: Pick<MobileLabOptions, "delayMs" | "downKbps" | "upKbps" | "pairRole">,
+  nodes: readonly MobileLabNode[],
+): string {
+  const labFile = path.join(runDir, "lab.json");
+  writeFileSync(
+    labFile,
+    `${JSON.stringify({ shape: describeShape(options), pairRole: options.pairRole, nodes }, null, 2)}\n`,
+    { flag: "wx", mode: 0o600 },
+  );
+  return labFile;
+}
+
 /** Starts the lab and resolves after an interrupt has stopped every node and proxy. */
 export async function runMobileLab(options: MobileLabOptions): Promise<void> {
-  mkdirSync(options.baseDir, { recursive: true });
+  const runDir = createMobileLabRunDirectory(options.baseDir);
+  console.log(`Run directory: ${runDir}`);
   const abort = new AbortController();
   const { signal } = abort;
   const children: ChildProcess[] = [];
@@ -191,15 +216,10 @@ export async function runMobileLab(options: MobileLabOptions): Promise<void> {
     for (const [index, childCount] of options.children.entries()) {
       const label = `children-${childCount}`;
       console.log(`${label}: preparing home (parent with ${options.turns} turns)`);
-      const home = await ensureHome(options, childCount, signal);
+      const home = await generateHome(options, runDir, childCount, signal);
       const nodePort = options.portBase + 100 + index;
       const shapedPort = options.portBase + index;
-      const child = startNode(
-        options.repoRoot,
-        home,
-        nodePort,
-        path.join(options.baseDir, `${label}.log`),
-      );
+      const child = startNode(options.repoRoot, home, nodePort, path.join(runDir, `${label}.log`));
       children.push(child);
       child.once("exit", (code, exitSignal) => {
         if (stopping) return;
@@ -232,13 +252,7 @@ export async function runMobileLab(options: MobileLabOptions): Promise<void> {
       });
     }
 
-    // Pairing links are local credentials: keep them in an owner-only file.
-    const labFile = path.join(options.baseDir, "lab.json");
-    writeFileSync(
-      labFile,
-      `${JSON.stringify({ shape: describeShape(options), pairRole: options.pairRole, nodes }, null, 2)}\n`,
-      { mode: 0o600 },
-    );
+    const labFile = writeMobileLabManifest(runDir, options, nodes);
     console.log(`\nMobile lab ready: ${describeShape(options)}`);
     for (const node of nodes) {
       console.log(
