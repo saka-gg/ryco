@@ -89,6 +89,18 @@ export interface HubNodeRosterReconciliation {
   readonly changed: boolean;
 }
 
+/** When each machine was last seen, by its last heartbeat, else its last sign-in. */
+export function hubNodesLastSeen(
+  roster: ReadonlyArray<CachedHubNodeRecord>,
+): ReadonlyMap<EnvironmentId, number> {
+  return new Map(
+    roster.flatMap((node) => {
+      const seen = node.lastHeartbeatAt ?? node.lastAuthenticatedAt;
+      return seen === null ? [] : [[node.environmentId, seen] as const];
+    }),
+  );
+}
+
 function toRosterRecord(node: HostedHubNode, observedAt: number): CachedHubNodeRecord {
   return {
     nodeId: node.id,

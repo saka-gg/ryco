@@ -60,7 +60,6 @@ import { SPKI_PREFIX } from "./nodeE2eeChannelHarness.ts";
 // Time and sockets are asynchronous but real; nothing leaves the process.
 
 const HOUR_MS = 60 * 60_000;
-const ROLE = "operator" as const;
 const CAPABILITY = "ryco.rpc" as const;
 const KEYSET_GENERATION = 1;
 
@@ -170,7 +169,10 @@ export interface PhoneHubHarness {
 export function createPhoneHubHarness(options: {
   readonly nodes: number;
   readonly threadsPerNode?: number;
+  /** What the account may do on every node; an operator unless given. */
+  readonly role?: "viewer" | "operator" | "owner";
 }): PhoneHubHarness {
+  const { role = "operator" } = options;
   const hubKey = generateKeyPairSync("ed25519");
   const der = hubKey.publicKey.export({ format: "der", type: "spki" });
   const startedAt = Date.now();
@@ -282,7 +284,7 @@ export function createPhoneHubHarness(options: {
       nodePolicyGeneration: statement.policyGeneration,
       nodeCapabilityStatementDigest: statement.statementDigest,
       relayTicketId: ticketId,
-      maximumRole: ROLE,
+      maximumRole: role,
       capabilities: [CAPABILITY],
       issuedAt: now,
       notBefore: now - 1_000,
@@ -317,7 +319,7 @@ export function createPhoneHubHarness(options: {
       nodeCapabilityStatementDigest: base64Url(statement.statementDigest),
       keysetGeneration: KEYSET_GENERATION,
       capability: request.capability,
-      effectiveRole: ROLE,
+      effectiveRole: role,
     };
   };
 
@@ -486,7 +488,7 @@ export function createPhoneHubHarness(options: {
         ...RELAY_VERSION,
         channelId,
         capability: CAPABILITY,
-        effectiveRole: ROLE,
+        effectiveRole: role,
         accountGrantContext: context,
       };
       this.#deliver({ type: "ready", ...RELAY_VERSION, limits: RELAY_INITIAL_LIMITS });

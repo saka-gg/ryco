@@ -5,19 +5,15 @@ import { getWsConnectionUiState } from "@ryco/client-runtime/rpc";
 import { useWsConnectionStatus } from "../rpc/wsConnectionState";
 import { savedEnvironmentUiState } from "../features/connection/connectionRows";
 import { useSavedEnvironmentSnapshots } from "../features/connection/useSavedEnvironmentSnapshots";
-import {
-  hostedState,
-  selectShellCurrentByEnvironmentId,
-} from "@ryco/mobile-core/features/chats/model/homeEnvironmentModel";
+import { selectShellCurrentByEnvironmentId } from "@ryco/mobile-core/features/chats/model/homeEnvironmentModel";
 import { useMobileHostedConnectionsStore } from "../hostedHub/state";
 import {
-  hostedWorkspacePhase,
+  hostedWorkspaceEnvironments,
   deriveWorkspaceShellSummary,
   directWorkspaceEnvironment,
   mergeWorkspaceEnvironments,
   projectWorkspaceState,
   type NetworkStatus,
-  type WorkspaceEnvironment,
   type WorkspaceState,
 } from "@ryco/mobile-core/features/chats/model/workspaceModel";
 import { useStore } from "./threadsRuntime";
@@ -53,21 +49,10 @@ export function useWorkspaceState(): WorkspaceState {
   // The hosted plane keeps its own stores and never writes to the catalog above,
   // so without this the workspace sees no environments at all on a Hub-relay-only
   // setup and reports "Not connected" over a live relay.
-  const hostedEnvironments: WorkspaceEnvironment[] = hostedConnections.map((hosted) => ({
-    environmentId: hosted.environmentId,
-    environmentLabel: hosted.label,
-    connectionState: hostedWorkspacePhase(
-      hostedState({
-        environmentId: hosted.environmentId,
-        label: hosted.label,
-        transportStatus: hosted.transportStatus,
-        sessionStatus: hosted.sessionStatus,
-        role: hosted.effectiveRole,
-      }),
-    ),
-    connectionError: null,
-  }));
-  const allEnvironments = mergeWorkspaceEnvironments(environments, hostedEnvironments);
+  const allEnvironments = mergeWorkspaceEnvironments(
+    environments,
+    hostedWorkspaceEnvironments(hostedConnections),
+  );
   const shellSummary = deriveWorkspaceShellSummary(
     allEnvironments,
     (environmentId) => shellCurrentByEnvironmentId[environmentId] ?? false,

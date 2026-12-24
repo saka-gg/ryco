@@ -12,7 +12,9 @@ import {
 import type { WsConnectionUiState } from "@ryco/client-runtime/rpc";
 import type { EnvironmentId } from "@ryco/contracts";
 
+import type { MobileHostedConnectionState } from "../../../connection/hostedConnectionCoordinator.ts";
 import { connectionRowStatusDetail } from "../../connection/model/connectionRows.ts";
+import { hostedState } from "./homeEnvironmentModel.ts";
 
 // Mobile-local workspace model (§3-1). Upstream sourced these from the atom
 // the atom `state/workspace` + upstream shell state; runtime A has no
@@ -228,6 +230,26 @@ export function hostedWorkspacePhase(state: HostedConnectionState): EnvironmentC
     case "offline":
       return "offline";
   }
+}
+
+/** The Hub machines with a session, as the workspace sees them. */
+export function hostedWorkspaceEnvironments(
+  connections: ReadonlyArray<MobileHostedConnectionState>,
+): ReadonlyArray<WorkspaceEnvironment> {
+  return connections.map((connection) => ({
+    environmentId: connection.environmentId,
+    environmentLabel: connection.label,
+    connectionState: hostedWorkspacePhase(
+      hostedState({
+        environmentId: connection.environmentId,
+        label: connection.label,
+        transportStatus: connection.transportStatus,
+        sessionStatus: connection.sessionStatus,
+        role: connection.effectiveRole,
+      }),
+    ),
+    connectionError: null,
+  }));
 }
 
 /**

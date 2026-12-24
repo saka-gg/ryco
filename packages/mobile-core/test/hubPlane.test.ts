@@ -18,8 +18,10 @@ afterEach(async () => {
 type ThreadTopics = (typeof threadContract)["topics"];
 type Launch = Parameters<typeof launchPhone>[1];
 
-async function world(nodes = 1) {
-  const hub = await createPhoneHub({ nodes, threadsPerNode: 2 });
+type Role = Parameters<typeof createPhoneHub>[0]["role"];
+
+async function world(nodes = 1, role: Role = "operator") {
+  const hub = await createPhoneHub({ nodes, threadsPerNode: 2, role });
   cleanups.push(hub.dispose);
   const machine = hub.environmentIds[0]!;
   const launch = async (options?: Launch) => {
@@ -76,6 +78,114 @@ describe("the Hub plane in the phone core", () => {
     await vi.waitFor(() => {
       expect(phone.value<ThreadTopics["timeline"]>(timeline).state.phase).toBe("ready");
       expect(phone.value<ThreadTopics["header"]>(header).state.title).toBe("Node 0 thread 0");
+    }, WAIT);
+  });
+
+  it("shows a relayed machine in the Chats tab as one reached through the Hub", async () => {
+    const { machine, signedIn } = await world(2);
+    const phone = await signedIn();
+    await vi.waitFor(() => {
+      expect(phone.list().state).toMatchObject({ loading: false, connection: null });
+      expect(phone.list().state.machines).toHaveLength(2);
+      expect(phone.list().state.machines.find(({ id }) => id === machine)).toMatchObject({
+        tone: "connected",
+        status: "Connected",
+        detail: "Hub",
+        // Nothing but the Hub's directory says what this machine is.
+        kind: "linux",
+      });
+    }, WAIT);
+    await phone.run("chats.selectMachine", { machineId: machine });
+    await vi.waitFor(() => {
+      expect(phone.list().state.selectedMachineId).toBe(machine);
+      expect(phone.list().lists.rows.filter(({ content }) => content.kind === "chat")).toHaveLength(
+        2,
+      );
+    }, WAIT);
+  });
+
+  it("says when the Hub last saw a machine that is offline", async () => {
+    const { hub, signedIn } = await world(2);
+    hub.setOnline(1, false);
+    const phone = await signedIn();
+    await vi.waitFor(() => {
+      expect(
+        phone.list().state.machines.find(({ id }) => id === hub.environmentIds[1]),
+      ).toMatchObject({ tone: "offline", detail: "Offline · seen just now" });
+    }, WAIT);
+  });
+
+  it("lets a viewer read a machine's chats and change none", async () => {
+    const { machine, signedIn } = await world(1, "viewer");
+    const phone = await signedIn();
+    expect(phone.session(machine)?.effectiveRole).toBe("viewer");
+    const chat = { environmentId: machine, threadId: "thread-0-0" };
+    const row = phone
+      .list()
+      .lists.rows.find(
+        ({ content }) => content.kind === "chat" && content.threadId === chat.threadId,
+      )!;
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    expect(await phone.run("chats.snoozeUntil", { rowId: row.id, until })).toMatchObject({
+      value: { failure: { message: expect.any(String) } },
+    });
+    const header = phone.subscribe("thread.header", chat);
+    await vi.waitFor(() => {
+      expect(phone.value<ThreadTopics["header"]>(header).state.title).toBe("Node 0 thread 0");
+    }, WAIT);
+    expect(await phone.run("thread.rename", { ...chat, title: "Renamed" })).toMatchObject({
+      error: { code: "not-ready", message: expect.stringMatching(/your role/u) },
+    });
+  });
+
+  it("refuses a change while the machine's new session has no current shell", async () => {
+    const { hub, machine, signedIn } = await world();
+    const phone = await signedIn();
+    const chat = { environmentId: machine, threadId: "thread-0-0" };
+    const header = phone.subscribe("thread.header", chat);
+    const archiveItem = () =>
+      phone
+        .value<ThreadTopics["header"]>(header)
+        .state.menu.flatMap(({ items, more }) => [...items, ...more])
+        .find(({ id }) => id === "archive");
+    await vi.waitFor(() => expect(archiveItem()).toMatchObject({ enabled: true }), WAIT);
+    const row = phone
+      .list()
+      .lists.rows.find(
+        ({ content }) => content.kind === "chat" && content.threadId === chat.threadId,
+      )!;
+
+    const releaseShells = hub.holdShells();
+    phone.signal("network-path", { online: false, path: null });
+    hub.setReachable(false);
+    await vi.waitFor(() => expect(openChannels(hub)).toBe(0), WAIT);
+    hub.setReachable(true);
+    phone.signal("network-path", { online: true, path: "wifi" });
+    // The relay is up again, so only the session itself can refuse.
+    await vi.waitFor(() => {
+      expect(phone.session(machine)?.transportStatus).toBe("online");
+      expect(openChannels(hub)).toBe(1);
+    }, WAIT);
+    expect(phone.session(machine)?.sessionStatus).not.toBe("ready");
+
+    const refused = { error: { code: "not-ready", message: expect.stringMatching(/./u) } };
+    expect(await phone.run("thread.rename", { ...chat, title: "Renamed" })).toMatchObject(refused);
+    expect(await phone.run("thread.setArchived", { ...chat, archived: true })).toMatchObject(
+      refused,
+    );
+    expect(
+      await phone.run("chats.runAction", { rowId: row.id, actionId: "archive" }),
+    ).toMatchObject({ value: { outcome: { kind: "failed" } } });
+    expect(archiveItem()?.enabled ?? false).toBe(false);
+    expect(phone.list().state.connection).toEqual({
+      label: expect.any(String),
+      busy: expect.any(Boolean),
+    });
+
+    releaseShells();
+    await vi.waitFor(() => {
+      expect(archiveItem()).toMatchObject({ enabled: true });
+      expect(phone.list().state.connection).toBeNull();
     }, WAIT);
   });
 

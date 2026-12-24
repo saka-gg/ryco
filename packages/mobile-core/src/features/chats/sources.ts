@@ -1,3 +1,4 @@
+import { hostedHubStore, type HostedHubNode } from "@ryco/client-runtime/authorization";
 import {
   appAtomRegistry,
   getEnvironmentServerConfigsSnapshot,
@@ -16,6 +17,12 @@ import {
 import type { EnvironmentId } from "@ryco/contracts";
 
 import { derived, subscribeAll } from "../../bridge/source.ts";
+import { mobileHostedConnectionsStore } from "../../connection/hostedConnectionCoordinator.ts";
+import {
+  getCachedHubNodeRoster,
+  hubNodesLastSeen,
+  subscribeCachedHubNodeRoster,
+} from "../../hostedHub/nodeRoster.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { connectionRowsSource } from "../connection/feature.ts";
 import { savedEnvironmentUiState } from "../connection/model/connectionRows.ts";
@@ -23,6 +30,7 @@ import { homeEnvironmentsSource } from "./homeEnvironments.ts";
 import { createHomeSummaryStabilizer } from "./model/homeDataModel.ts";
 import { selectShellCurrentByEnvironmentId } from "./model/homeEnvironmentModel.ts";
 import type { InboxEnvironment } from "./model/inboxModel.ts";
+import { resolveMachineKind } from "./model/machineKindModel.ts";
 import {
   machinePickerFactsOf,
   type MachinePickerFacts,
@@ -36,6 +44,8 @@ import {
 import {
   deriveWorkspaceShellSummary,
   directWorkspaceEnvironment,
+  hostedWorkspaceEnvironments,
+  mergeWorkspaceEnvironments,
   projectWorkspaceState,
 } from "./model/workspaceModel.ts";
 
@@ -82,11 +92,6 @@ export function workspaceSource(core: Pick<PhoneCore, "hub" | "registry">) {
 
 export type MachineFactsOf = (environmentId: EnvironmentId, label: string) => MachinePickerFacts;
 
-const NO_HUB: Pick<MachinePickerFactSources, "catalog" | "hubLastSeen"> = {
-  catalog: new Map(),
-  hubLastSeen: new Map(),
-};
-
 /** Each machine's kind, reach and last-seen time. */
 export function machineFactsSource(core: Pick<PhoneCore, "registry">) {
   const rows = connectionRowsSource(core);
@@ -94,23 +99,54 @@ export function machineFactsSource(core: Pick<PhoneCore, "registry">) {
     (input: {
       readonly rows: ReturnType<typeof rows.read>;
       readonly configs: MachinePickerFactSources["configs"];
+      readonly roster: ReturnType<typeof getCachedHubNodeRoster>;
+      readonly nodes: ReadonlyArray<HostedHubNode>;
     }): MachineFactsOf => {
       const sources: MachinePickerFactSources = {
-        ...NO_HUB,
         direct: new Map(
           input.rows
             .filter((row) => !row.switchedOff)
             .map((row) => [row.record.environmentId, row.runtime]),
         ),
         configs: input.configs,
+        catalog: new Map(
+          input.nodes.map((node) => [
+            node.environmentId,
+            {
+              iconKind: resolveMachineKind({
+                label: node.label,
+                config: null,
+                descriptor: null,
+                catalogKind: null,
+                platformOs: node.platformOs,
+              }),
+              lastSeenAt: node.presence.lastHeartbeatAt,
+            },
+          ]),
+        ),
+        hubLastSeen: hubNodesLastSeen(input.roster),
       };
       return (environmentId, label) => machinePickerFactsOf(sources, environmentId, label);
     },
   );
   return {
-    read: () => factsOf({ rows: rows.read(), configs: getEnvironmentServerConfigsSnapshot() }),
+    read: () =>
+      factsOf({
+        rows: rows.read(),
+        configs: getEnvironmentServerConfigsSnapshot(),
+        roster: getCachedHubNodeRoster(),
+        nodes: hostedHubStore.getState().nodes,
+      }),
     subscribe: (listener: () => void) =>
-      subscribeAll([rows.subscribe, subscribeEnvironmentServerConfigs], listener),
+      subscribeAll(
+        [
+          rows.subscribe,
+          subscribeEnvironmentServerConfigs,
+          subscribeCachedHubNodeRoster,
+          (changed) => hostedHubStore.subscribe(changed),
+        ],
+        listener,
+      ),
   };
 }
 
@@ -127,12 +163,15 @@ export function connectionNoticeSource(core: Pick<PhoneCore, "registry">) {
         wsConnectionStatusesForEnvironmentsAtom(records.map((record) => record.environmentId)),
       );
       const shellCurrent = selectShellCurrentByEnvironmentId(useStore.getState());
-      const environments = records.map((record) =>
-        directWorkspaceEnvironment(
-          record,
-          runtimeById[record.environmentId],
-          savedEnvironmentUiState(statuses, record.environmentId),
+      const environments = mergeWorkspaceEnvironments(
+        records.map((record) =>
+          directWorkspaceEnvironment(
+            record,
+            runtimeById[record.environmentId],
+            savedEnvironmentUiState(statuses, record.environmentId),
+          ),
         ),
+        hostedWorkspaceEnvironments(mobileHostedConnectionsStore.getState().selectedNodes),
       );
       const workspace = projectWorkspaceState({
         isReady: catalog.hasHydrated(),
@@ -153,7 +192,11 @@ export function connectionNoticeSource(core: Pick<PhoneCore, "registry">) {
     },
     subscribe: (listener: () => void) =>
       subscribeAll(
-        [rows.subscribe, (changed) => appAtomRegistry.subscribe(wsConnectionStatusAtom, changed)],
+        [
+          rows.subscribe,
+          (changed) => appAtomRegistry.subscribe(wsConnectionStatusAtom, changed),
+          (changed) => mobileHostedConnectionsStore.subscribe(changed),
+        ],
         listener,
       ),
   };

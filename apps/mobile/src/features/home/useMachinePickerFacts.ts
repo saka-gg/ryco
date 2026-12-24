@@ -3,6 +3,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import {
   getCachedHubNodeRoster,
+  hubNodesLastSeen,
   subscribeCachedHubNodeRoster,
 } from "@ryco/mobile-core/hostedHub/nodeRoster";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
@@ -40,12 +41,7 @@ export function useMachinePickerFacts(): (
       ),
       configs,
       catalog: new Map(catalog.nodes.map((node) => [node.environmentId, node])),
-      hubLastSeen: new Map(
-        roster.flatMap((node) => {
-          const seen = node.lastHeartbeatAt ?? node.lastAuthenticatedAt;
-          return seen === null ? [] : [[node.environmentId, seen] as const];
-        }),
-      ),
+      hubLastSeen: hubNodesLastSeen(roster),
     }),
     [catalog, configs, roster, rows],
   );

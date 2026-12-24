@@ -31,6 +31,7 @@ interface PhoneHub {
 export async function createPhoneHub(options: {
   readonly nodes: number;
   readonly threadsPerNode?: number;
+  readonly role?: "viewer" | "operator" | "owner";
 }): Promise<PhoneHub> {
   const url = new URL(
     "../../../../apps/server/src/hubConnector/testUtils/phoneHubHarness.ts",
