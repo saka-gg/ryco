@@ -36,9 +36,7 @@ struct RenameMachineSheet: View {
       .screenBackground()
       .navigationTitle("Rename machine")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-      }
+      .toolbar { RycoDismissButton(.cancel) { dismiss() } }
     }
     .onAppear { isFocused = true }
   }
@@ -89,9 +87,7 @@ struct MachineIconSheet: View {
       .screenBackground()
       .navigationTitle("\(page.label) · Device icon")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-      }
+      .toolbar { RycoDismissButton(.cancel) { dismiss() } }
     }
     .presentationDetents([.medium, .large])
   }

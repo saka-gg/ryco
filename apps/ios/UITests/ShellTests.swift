@@ -36,6 +36,8 @@ import XCTest
     openLink("tasks/new")
     try require(app.navigationBars["New Task"], "The sheet did not open.")
     screenshotInBothAppearances("sheet")
+    XCTAssertFalse(
+      try showsBlue(app.buttons["shell.close"]), "The close button has the system's color.")
     try openUnknownLink()
     app.buttons["shell.close"].tap()
 

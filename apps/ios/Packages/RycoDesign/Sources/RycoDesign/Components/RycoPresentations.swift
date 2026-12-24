@@ -34,6 +34,54 @@ extension View {
   }
 }
 
+/// Leaves a sheet or a cover, in the corner the system puts it. Every one
+/// with a navigation bar uses this: a sheet does not inherit the app's tint, so a plain button
+/// there is the system's blue.
+///
+///     .toolbar { RycoDismissButton { dismiss() } }
+public struct RycoDismissButton: ToolbarContent {
+  public enum Label: Sendable {
+    /// A cross: nothing is lost.
+    case close
+    /// The word: what was entered is.
+    case cancel
+    /// The word, on the other side: the sheet did its work while it was open.
+    case done
+  }
+
+  private let label: Label
+  private let action: @MainActor () -> Void
+
+  public init(_ label: Label = .close, action: @escaping @MainActor () -> Void) {
+    self.label = label
+    self.action = action
+  }
+
+  public var body: some ToolbarContent {
+    ToolbarItem(placement: label == .done ? .confirmationAction : .cancellationAction) {
+      RycoDismissControl(label: label, action: action)
+    }
+  }
+}
+
+struct RycoDismissControl: View {
+  let label: RycoDismissButton.Label
+  let action: @MainActor () -> Void
+
+  var body: some View {
+    Group {
+      switch label {
+      case .close:
+        Button("Close", systemImage: "xmark", action: action)
+          .accessibilityIdentifier("shell.close")
+      case .cancel: Button("Cancel", action: action)
+      case .done: Button("Done", action: action).accessibilityIdentifier("shell.done")
+      }
+    }
+    .tint(.ryco.foreground)
+  }
+}
+
 struct RycoPopoverBackground: View {
   var body: some View {
     Rectangle()
