@@ -12,16 +12,16 @@ import XCTest
     screenshot("chats")
 
     chat.tap()
-    try require(message("thread.user", containing: "Say hello"), "The chat did not open.")
-    try require(message("thread.assistant", containing: node.reply), "The reply is missing.")
+    try require(sent(containing: "Say hello").firstMatch, "The chat did not open.")
+    try require(replies(containing: node.reply).firstMatch, "The reply is missing.")
     screenshot("thread")
 
     // A message sent from elsewhere, and the reply streamed to it, arrive by themselves.
     let question = "Is this live? \(UUID().uuidString.prefix(8))"
-    let replies = messages("thread.assistant", containing: node.replyEnd)
+    let replies = replies(containing: node.replyEnd)
     let before = replies.count
     try await node.send(question)
-    try require(message("thread.user", containing: question), "The new message never arrived.")
+    try require(sent(containing: question).firstMatch, "The new message never arrived.")
     try require(replies.element(boundBy: before), "The live reply never ended.")
     screenshot("thread after a live reply")
   }
@@ -53,14 +53,5 @@ import XCTest
     app.launchEnvironment["RYCO_CORE_URL"] = node.coreURL.absoluteString
     launchFresh()
     try require(app.textFields["pairing.link"], "The served core did not start.")
-  }
-
-  private func messages(_ identifier: String, containing text: String) -> XCUIElementQuery {
-    app.staticTexts.matching(identifier: identifier)
-      .matching(NSPredicate(format: "label CONTAINS %@", text))
-  }
-
-  private func message(_ identifier: String, containing text: String) -> XCUIElement {
-    messages(identifier, containing: text).firstMatch
   }
 }

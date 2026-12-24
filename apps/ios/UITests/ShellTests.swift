@@ -93,9 +93,13 @@ import XCTest
     try require(chatRow(node), "The list did not come back.", within: 30)
 
     chatRow(node).tap()
-    try require(retry, "The failed chat looked like loading.")
-    retry.tap()
-    let reply = app.staticTexts.matching(identifier: "thread.assistant").firstMatch
+    let reply = replies(containing: node.reply).firstMatch
+    // The header, the messages and the cards are topics of their own.
+    for part in ["header", "messages", "cards"] {
+      try require(retry.firstMatch, "The failed \(part) looked like loading.")
+      retry.firstMatch.tap()
+      XCTAssertTrue(app.buttons["Trying again…"].waitForNonExistence(timeout: 20))
+    }
     try require(reply, "The chat did not come back.")
 
     let question = "Fail here \(UUID().uuidString.prefix(8))"

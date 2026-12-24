@@ -23,6 +23,24 @@ import XCTest
     app.descendants(matching: .any)["chats.row.\(node.threadID)"].firstMatch
   }
 
+  /// Replies with this text. They are UIKit text views inside the row.
+  func replies(containing text: String) -> XCUIElementQuery {
+    app.textViews.matching(NSPredicate(format: "label CONTAINS %@", text))
+  }
+
+  /// Messages the reader sent.
+  func sent(containing text: String) -> XCUIElementQuery {
+    app.staticTexts.matching(identifier: "thread.user")
+      .matching(NSPredicate(format: "label CONTAINS %@", text))
+  }
+
+  /// Opens a chat from the list.
+  func open(chat id: String) throws {
+    let row = app.descendants(matching: .any)["chats.row.\(id)"].firstMatch
+    try require(row, "The chats list never showed the chat.", within: 30)
+    row.tap()
+  }
+
   struct Missing: LocalizedError {
     let errorDescription: String?
   }
