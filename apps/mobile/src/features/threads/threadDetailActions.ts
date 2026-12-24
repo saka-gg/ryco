@@ -3,6 +3,7 @@ import {
   waitForStoreCondition,
   type ThreadGoalCommandPlan,
 } from "@ryco/client-runtime/state/threads";
+import type { EnvironmentApi } from "@ryco/contracts";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import { Alert, Platform } from "react-native";
 
@@ -58,11 +59,10 @@ export async function waitForThreadInStore(environmentId: EnvironmentId, threadI
 
 /** Sends what a `/goal` message asked for (a plan that changes something). */
 export async function sendGoalPlan(
-  environmentId: EnvironmentId,
+  api: EnvironmentApi,
   threadId: ThreadId,
   plan: Extract<ThreadGoalCommandPlan, { kind: "set" | "clear" }>,
 ): Promise<void> {
-  const api = ensureEnvironmentApi(environmentId);
   if (plan.kind === "clear") await clearThreadGoal(api, threadId);
   else await setThreadGoal(api, threadId, plan.update, { startTurn: plan.startTurn });
 }
