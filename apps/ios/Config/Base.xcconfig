@@ -8,8 +8,8 @@ TARGETED_DEVICE_FAMILY = 1
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
 
-// The Hub's public origin and its passkey relying party. Empty while the app has
-// no sign-in screen: such a build only pairs directly.
+// The Hub's public origin and its passkey relying party, from Local.xcconfig.
+// Without both, a build only pairs directly.
 RYCO_HUB_URL =
 RYCO_HUB_RELYING_PARTY =
 

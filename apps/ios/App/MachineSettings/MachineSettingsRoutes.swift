@@ -13,8 +13,16 @@ struct SettingsMachineRoute: AppRoute {
   static let title = ""
 
   var environmentId: String
+  /// The machine as the Hub lists it, which can also be paired directly.
+  var nodeId: String?
 
-  var screen: some View { MachineScreen(environmentId: environmentId) }
+  var screen: some View {
+    if let nodeId {
+      HubMachineScreen(nodeId: nodeId, environmentId: environmentId)
+    } else {
+      MachineScreen(environmentId: environmentId)
+    }
+  }
 }
 
 struct SettingsMachineProvidersRoute: AppRoute {

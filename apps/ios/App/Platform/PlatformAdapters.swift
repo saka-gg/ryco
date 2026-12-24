@@ -63,7 +63,7 @@ private struct EncryptionKeychain: DeviceSecretStorage {
   }
 }
 
-/// Fails in the simulator, which has no Secure Enclave. Only Hub sign-in signs.
+/// Fails without a Secure Enclave. Only the Hub asks for signatures.
 private struct EnclaveSigner: DeviceKeySigner {
   let key: DeviceKey
 

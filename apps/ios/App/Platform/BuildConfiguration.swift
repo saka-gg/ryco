@@ -4,12 +4,16 @@ import RycoRuntime
 
 extension CoreConfiguration {
   /// What Config/*.xcconfig puts into Info.plist. The core checks the values.
-  @MainActor static func thisBuild(script: CoreScript) -> CoreConfiguration {
-    let hub = value("RycoHubURL")
+  @MainActor static func thisBuild(script: CoreScript, hub: Hub?) -> CoreConfiguration {
+    let hub =
+      hub
+      ?? value("RycoHubURL").map {
+        Hub(baseURL: $0, relyingParty: value("RycoHubRelyingParty") ?? "")
+      }
     return CoreConfiguration(
       script: script,
-      hostedAppURL: hub.flatMap(URL.init(string:)),
-      hub: hub.map { Hub(baseURL: $0, relyingParty: value("RycoHubRelyingParty") ?? "") },
+      hostedAppURL: hub.flatMap { URL(string: $0.baseUrl) },
+      hub: hub,
       variant: value("RycoVariant").flatMap(Variant.init(rawValue:)) ?? .production,
       appVersion: value("CFBundleShortVersionString") ?? "",
       deviceLabel: DeviceLabel.current)

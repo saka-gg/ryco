@@ -1,4 +1,5 @@
 import Foundation
+import RycoRuntime
 
 /// What a development build reads from the environment it is launched with.
 /// Any other build ignores it: a released app must not run a script or pair
@@ -8,9 +9,12 @@ struct LaunchOptions {
   var coreURL: URL?
   /// Pairs with this link as soon as the core runs (`RYCO_PAIRING_URL`).
   var pairingLink: String?
-  /// What the camera "sees" when a pairing code is scanned (`RYCO_SCANNED_CODE`): a simulator
-  /// has no camera.
-  var scannedCode: String?
+  /// What the camera "sees" when a code is scanned: a simulator has no camera. The text itself
+  /// (`RYCO_SCANNED_CODE`), or for one that is not valid for long, where to read it at that moment
+  /// (`RYCO_SCANNED_CODE_URL`).
+  var scannedCode: ScannedCode?
+  /// The Hub to use instead of the build's (`RYCO_HUB_URL` and `RYCO_HUB_RELYING_PARTY`).
+  var hub: CoreConfiguration.Hub?
   /// Starts as a new install would (`RYCO_ERASE_SAVED_STATE`).
   var erasesSavedState = false
   /// What "Choose Files" takes instead of asking (`RYCO_PICKED_FILES`, paths apart by a line
@@ -24,12 +28,29 @@ struct LaunchOptions {
       return LaunchOptions(
         coreURL: environment["RYCO_CORE_URL"].flatMap(URL.init(string:)),
         pairingLink: environment["RYCO_PAIRING_URL"],
-        scannedCode: environment["RYCO_SCANNED_CODE"],
+        scannedCode: environment["RYCO_SCANNED_CODE"].map { .text($0) }
+          ?? environment["RYCO_SCANNED_CODE_URL"].flatMap(URL.init(string:)).map { .from($0) },
+        hub: environment["RYCO_HUB_URL"].map {
+          .init(baseURL: $0, relyingParty: environment["RYCO_HUB_RELYING_PARTY"] ?? "")
+        },
         erasesSavedState: environment["RYCO_ERASE_SAVED_STATE"] != nil,
         pickedFiles: (environment["RYCO_PICKED_FILES"] ?? "").split(separator: "\n")
           .map { URL(filePath: String($0)) })
     #else
       return LaunchOptions()
     #endif
+  }
+}
+
+enum ScannedCode {
+  case text(String)
+  case from(URL)
+
+  func read() async -> String? {
+    switch self {
+    case .text(let text): text
+    case .from(let url):
+      (try? await URLSession.shared.data(from: url)).map { String(decoding: $0.0, as: UTF8.self) }
+    }
   }
 }

@@ -28,7 +28,7 @@ import SwiftUI
     }
     core = RycoCore(
       configuration: .thisBuild(
-        script: launch.coreURL.map { .remote($0) } ?? .file(embedded)),
+        script: launch.coreURL.map { .remote($0) } ?? .file(embedded), hub: launch.hub),
       services: .system())
     gate = core.subscribe(to: AccessGateTopic())
     self.launch = launch

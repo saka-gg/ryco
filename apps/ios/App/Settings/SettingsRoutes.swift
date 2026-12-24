@@ -4,6 +4,8 @@ import SwiftUI
 struct SettingsHubRoute: AppRoute {
   static let name = NavigationRouteName.settingsHub
   static let title = "Hub"
+
+  var screen: some View { HubAccountScreen() }
 }
 
 struct SettingsWorkspaceRoute: AppRoute {
@@ -36,6 +38,8 @@ struct SettingsNotificationsRoute: AppRoute {
 struct SettingsAccountRoute: AppRoute {
   static let name = NavigationRouteName.settingsAccount
   static let title = "Hub Account"
+
+  var screen: some View { HubAccountScreen() }
 }
 
 struct SettingsAppearanceRoute: AppRoute {

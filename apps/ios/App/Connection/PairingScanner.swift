@@ -2,26 +2,55 @@
 import RycoDesign
 import SwiftUI
 
-/// The row that opens the camera, and the camera in its place. What a code says goes to `scanned`
-/// as it is: reading and trusting it is the core's business.
+/// The row that opens the camera, and the camera in its place.
 struct PairingScanner: View {
   @Binding var isScanning: Bool
   let scanned: (String) -> Void
+
+  var body: some View {
+    CodeScanner(id: "pairing", isScanning: $isScanning, scanned: scanned) { open in
+      Button(action: open) {
+        HStack(spacing: .ryco.x3) {
+          VStack(alignment: .leading, spacing: .ryco.x0_5) {
+            Text("Scan QR code")
+              .rycoFont(.body, .bold)
+              .foregroundStyle(.ryco.foreground)
+            Text("Fastest — scan the code shown by Ryco Desktop.")
+              .rycoFont(.label, .medium)
+              .foregroundStyle(.ryco.foregroundMuted)
+          }
+          .multilineTextAlignment(.leading)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          RycoSymbol("chevron.right", size: 14, weight: .semibold)
+            .foregroundStyle(.ryco.chevron)
+        }
+        .padding(.horizontal, .ryco.x4)
+        .padding(.vertical, .ryco.x3)
+        .frame(minHeight: 64)
+        .rycoSurface(.ryco.card, border: .ryco.border)
+        .contentShape(.ryco(.card))
+      }
+      .buttonStyle(.rycoPress)
+      .accessibilityIdentifier("pairing.scan")
+    }
+  }
+}
+
+/// A button that opens the camera, and the camera in its place. What a code says goes to `scanned`
+/// as it is: reading and trusting it is the core's business.
+struct CodeScanner<Opener: View>: View {
+  /// What the identifiers of its controls start with.
+  let id: String
+  @Binding var isScanning: Bool
+  var noCamera = "The camera is not available. Enter the details below instead."
+  let scanned: (String) -> Void
+  @ViewBuilder let opener: (_ open: @escaping () -> Void) -> Opener
 
   @Environment(AppModel.self) private var model
   @Environment(\.openURL) private var openURL
   @State private var problem: Problem?
 
-  private enum Problem {
-    case denied, noCamera
-
-    var message: String {
-      switch self {
-      case .denied: "Camera permission is needed to scan a pairing QR code."
-      case .noCamera: "The camera is not available. Enter the details below instead."
-      }
-    }
-  }
+  private enum Problem { case denied, noCamera }
 
   var body: some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
@@ -36,38 +65,16 @@ struct PairingScanner: View {
             Button("Cancel scan") { isScanning = false }
               .buttonStyle(.rycoPrimary)
               .padding(.bottom, .ryco.x3)
-              .accessibilityIdentifier("pairing.cancel-scan")
+              .accessibilityIdentifier("\(id).cancel-scan")
           }
       } else {
-        Button(action: open) {
-          HStack(spacing: .ryco.x3) {
-            VStack(alignment: .leading, spacing: .ryco.x0_5) {
-              Text("Scan QR code")
-                .rycoFont(.body, .bold)
-                .foregroundStyle(.ryco.foreground)
-              Text("Fastest — scan the code shown by Ryco Desktop.")
-                .rycoFont(.label, .medium)
-                .foregroundStyle(.ryco.foregroundMuted)
-            }
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            RycoSymbol("chevron.right", size: 14, weight: .semibold)
-              .foregroundStyle(.ryco.chevron)
-          }
-          .padding(.horizontal, .ryco.x4)
-          .padding(.vertical, .ryco.x3)
-          .frame(minHeight: 64)
-          .rycoSurface(.ryco.card, border: .ryco.border)
-          .contentShape(.ryco(.card))
-        }
-        .buttonStyle(.rycoPress)
-        .accessibilityIdentifier("pairing.scan")
+        opener(open)
       }
       if let problem {
-        Text(problem.message)
+        Text(problem == .denied ? "Camera permission is needed to scan a QR code." : noCamera)
           .rycoFont(.footnote)
           .foregroundStyle(.ryco.dangerForeground)
-          .accessibilityIdentifier("pairing.scan-problem")
+          .accessibilityIdentifier("\(id).scan-problem")
         if problem == .denied, let settings = URL(string: UIApplication.openSettingsURLString) {
           Button("Open Settings") { openURL(settings) }
             .buttonStyle(.rycoRowAction)
@@ -77,8 +84,8 @@ struct PairingScanner: View {
   }
 
   @ViewBuilder private var camera: some View {
-    if let code = model.launch.scannedCode {
-      Color.clear.task { found(code) }
+    if let source = model.launch.scannedCode {
+      Color.clear.task { if let code = await source.read() { found(code) } }
     } else {
       QRCamera(found: found) {
         problem = .noCamera

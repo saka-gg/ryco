@@ -2,12 +2,13 @@ import RycoDesign
 import RycoRuntime
 import SwiftUI
 
-/// Changes the name this phone shows.
+/// Changes a machine's name.
 struct RenameMachineSheet: View {
-  let environmentId: String
+  let explanation: String
   @State var name: String
+  /// Answers with what went wrong, or nil.
+  let save: (String) async -> String?
 
-  @Environment(RycoCore.self) private var core
   @Environment(\.dismiss) private var dismiss
   @State private var error: String?
   @FocusState private var isFocused: Bool
@@ -15,18 +16,16 @@ struct RenameMachineSheet: View {
   var body: some View {
     NavigationStack {
       VStack(alignment: .leading, spacing: .ryco.x5) {
-        Text(
-          "Choose the name shown on this device. The machine and its credentials do not change."
-        )
-        .rycoFont(.body)
-        .foregroundStyle(.ryco.foregroundMuted)
+        Text(explanation)
+          .rycoFont(.body)
+          .foregroundStyle(.ryco.foregroundMuted)
         RycoTextField("Machine name", text: $name)
           .focused($isFocused)
           .submitLabel(.done)
-          .onSubmit(save)
+          .onSubmit(submit)
           .accessibilityIdentifier("machine.name-field")
         if let error { RycoErrorBanner(error) }
-        Button("Save", action: save)
+        Button("Save", action: submit)
           .buttonStyle(.rycoPrimary(.large))
           .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
           .accessibilityIdentifier("machine.save-name")
@@ -41,25 +40,22 @@ struct RenameMachineSheet: View {
     .onAppear { isFocused = true }
   }
 
-  private func save() {
+  private func submit() {
     Task {
-      do throws(CommandError<ConnectionRenameCommand.Failure>) {
-        _ = try await core.run(ConnectionRenameCommand(environmentId: environmentId, label: name))
-        dismiss()
-      } catch {
-        self.error = error.message
-      }
+      error = await save(name)
+      if error == nil { dismiss() }
     }
   }
 }
 
 /// Chooses the machine's icon, which its other clients show too.
 struct MachineIconSheet: View {
-  let environmentId: String
-  let page: ConnectionMachinePage
+  let machine: String
+  let current: ConnectionMachineKind?
   let choices: [ConnectionIconChoice]
+  /// Answers with what went wrong, or nil.
+  let save: (ConnectionMachineKind?) async -> String?
 
-  @Environment(RycoCore.self) private var core
   @Environment(\.dismiss) private var dismiss
   @State private var isSaving = false
   @State private var error: String?
@@ -85,7 +81,7 @@ struct MachineIconSheet: View {
         .padding(.ryco.pageInset)
       }
       .screenBackground()
-      .navigationTitle("\(page.label) · Device icon")
+      .navigationTitle("\(machine) · Device icon")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { RycoDismissButton(.cancel) { dismiss() } }
     }
@@ -93,9 +89,9 @@ struct MachineIconSheet: View {
   }
 
   private func row(_ choice: ConnectionIconChoice) -> some View {
-    let isSelected = choice.kind == page.icon
+    let isSelected = choice.kind == current
     return Button {
-      save(choice.kind)
+      choose(choice.kind)
     } label: {
       HStack(spacing: .ryco.x3) {
         Group {
@@ -126,17 +122,24 @@ struct MachineIconSheet: View {
     .accessibilityIdentifier("machine.icon.\(choice.kind?.rawValue ?? "automatic")")
   }
 
-  private func save(_ kind: ConnectionMachineKind?) {
+  private func choose(_ kind: ConnectionMachineKind?) {
     isSaving = true
     Task {
-      defer { isSaving = false }
-      do throws(CommandError<ConnectionSetMachineIconCommand.Failure>) {
-        _ = try await core.run(
-          ConnectionSetMachineIconCommand(environmentId: environmentId, kind: kind))
-        dismiss()
-      } catch {
-        self.error = error.message
-      }
+      error = await save(kind)
+      isSaving = false
+      if error == nil { dismiss() }
+    }
+  }
+}
+
+extension RycoCore {
+  /// Runs a sheet's command and answers with what went wrong, or nil.
+  func problem<Command: BridgeCommand>(running command: Command) async -> String? {
+    do throws(CommandError<Command.Failure>) {
+      _ = try await run(command)
+      return nil
+    } catch {
+      return error.message
     }
   }
 }

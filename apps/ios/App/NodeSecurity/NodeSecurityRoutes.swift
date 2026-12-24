@@ -8,6 +8,8 @@ struct SettingsNodeSecurityRoute: AppRoute {
 
   var environmentId: String
   var nodeId: String
+
+  var screen: some View { NodeSecurityScreen(nodeId: nodeId, environmentId: environmentId) }
 }
 
 struct SettingsNodeVerificationRoute: AppRoute {
@@ -16,4 +18,6 @@ struct SettingsNodeVerificationRoute: AppRoute {
 
   var environmentId: String
   var nodeId: String
+
+  var screen: some View { NodeVerificationScreen(nodeId: nodeId, environmentId: environmentId) }
 }
