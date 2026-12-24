@@ -25,8 +25,9 @@ extension View {
   }
 
   /// An alert takes the tint of the view it is attached to. That is one of its own, so that the
-  /// content keeps the accent.
+  /// content keeps the accent. It has none: a color would stay as it was when the alert opened,
+  /// unreadable once the phone turns dark.
   private func alertHost(_ alert: (Color) -> some View) -> some View {
-    background { alert(Color.clear).tint(.ryco.foreground) }
+    background { alert(Color.clear).tint(nil) }
   }
 }

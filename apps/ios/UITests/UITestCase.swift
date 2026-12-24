@@ -106,6 +106,17 @@ import XCTest
 
   /// Whether anything in the element is as blue as the system's tint, which Ryco never shows.
   func showsBlue(_ element: XCUIElement) throws -> Bool {
+    try hasPixel(element) { red, _, blue in blue - red > 120 }
+  }
+
+  /// Whether some of it is near white, as its text is in the dark appearance.
+  func showsWhite(_ element: XCUIElement) throws -> Bool {
+    try hasPixel(element) { min($0, $1, $2) > 200 }
+  }
+
+  private func hasPixel(
+    _ element: XCUIElement, where matches: (_ red: Int, _ green: Int, _ blue: Int) -> Bool
+  ) throws -> Bool {
     let image = try XCTUnwrap(element.screenshot().image.cgImage)
     var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
     let context = try XCTUnwrap(
@@ -115,7 +126,7 @@ import XCTest
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
     return stride(from: 0, to: pixels.count, by: 4).contains {
-      Int(pixels[$0 + 2]) - Int(pixels[$0]) > 120
+      matches(Int(pixels[$0]), Int(pixels[$0 + 1]), Int(pixels[$0 + 2]))
     }
   }
 

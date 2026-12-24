@@ -52,10 +52,10 @@ onMac("takes only its own certificate out of the simulator's trust store", () =>
   const ours = read(inRoot("ours/ca.pem")).fingerprint256.replaceAll(":", "");
   sql(`CREATE TABLE tsettings(sha256 BLOB); INSERT INTO tsettings VALUES (x'${ours}'), (x'AB');`);
 
-  distrustHubCertificate("SIM", inRoot("ours/ca.pem"), inRoot("devices"));
+  distrustHubCertificate("SIM", ours, inRoot("devices"));
 
   expect(sql("SELECT hex(sha256) FROM tsettings")).toBe("AB");
-  expect(() => distrustHubCertificate("GONE", inRoot("ours/ca.pem"), inRoot("devices"))).toThrow(
+  expect(() => distrustHubCertificate("GONE", ours, inRoot("devices"))).toThrow(
     "Erase the simulator",
   );
 });

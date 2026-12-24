@@ -140,7 +140,11 @@ export async function runUITests(run: UITestRun): Promise<void> {
   execFileSync(path.join(ios, "scripts/generate.sh"), { stdio: "inherit" });
   let starting: Promise<ScratchNode> | undefined;
   let held: string | undefined;
+  let stopping = false;
   const stopOnSignal = () => {
+    // A second one would otherwise end this process before it has cleaned up.
+    if (stopping) return;
+    stopping = true;
     // The simulator is only free once xcodebuild has let go of it.
     const ended =
       running === undefined || running.exitCode !== null || running.signalCode !== null
@@ -158,7 +162,7 @@ export async function runUITests(run: UITestRun): Promise<void> {
       process.exit(130);
     });
   };
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(signal, stopOnSignal);
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stopOnSignal);
   const simulator = await takeSimulator(run.simulator);
   held = simulator.udid;
   const node = await (starting = run.startNode());

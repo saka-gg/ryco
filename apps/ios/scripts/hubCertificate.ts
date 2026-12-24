@@ -90,19 +90,26 @@ export function isHubCertificateOfOurs(
   return fs.existsSync(path.join(records, fingerprint(certificate)));
 }
 
-export function trustHubCertificate(simulator: string, certificate: string): void {
-  execFileSync("xcrun", ["simctl", "keychain", simulator, "add-root-cert", certificate], {
-    stdio: "inherit",
-  });
+/** Removes by the fingerprint the file has now, whatever becomes of the file in the meantime. */
+export function hubCertificateTrust(simulator: string, certificate: string) {
+  const added = fingerprint(certificate);
+  return {
+    add: () => {
+      execFileSync("xcrun", ["simctl", "keychain", simulator, "add-root-cert", certificate], {
+        stdio: "inherit",
+      });
+    },
+    remove: () => distrustHubCertificate(simulator, added),
+  };
 }
 
 /**
- * Takes this one certificate out of what the simulator trusts. `simctl` can only add, and its
- * `keychain reset` leaves them; so this removes the row it added, which counts at once.
+ * Takes the certificate with this fingerprint out of what the simulator trusts. `simctl` can only
+ * add, and its `keychain reset` leaves them; so this removes the row it added, which counts at once.
  */
 export function distrustHubCertificate(
   simulator: string,
-  certificate: string,
+  sha256: string,
   devices: string = path.join(os.homedir(), "Library/Developer/CoreSimulator/Devices"),
 ): void {
   const store = path.join(
@@ -110,7 +117,7 @@ export function distrustHubCertificate(
     simulator,
     "data/private/var/protected/trustd/private/TrustStore.sqlite3",
   );
-  const row = `FROM tsettings WHERE sha256 = x'${fingerprint(certificate)}'`;
+  const row = `FROM tsettings WHERE sha256 = x'${sha256}'`;
   const left = fs.existsSync(store)
     ? execFileSync(
         "/usr/bin/sqlite3",
@@ -120,7 +127,7 @@ export function distrustHubCertificate(
     : "no trust store";
   if (left !== "0") {
     throw new Error(
-      `The simulator ${simulator} may still trust ${certificate} (${left}). Erase the simulator.`,
+      `The simulator ${simulator} may still trust the certificate ${sha256} (${left}). Erase the simulator.`,
     );
   }
 }

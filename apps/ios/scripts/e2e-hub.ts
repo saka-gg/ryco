@@ -36,9 +36,8 @@ import { parseArgs } from "node:util";
 
 import {
   createHubCertificate,
-  distrustHubCertificate,
+  hubCertificateTrust,
   isHubCertificateOfOurs,
-  trustHubCertificate,
 } from "./hubCertificate.ts";
 import { startScratchNode, type ScratchNode } from "./scratchNode.ts";
 import { runUITests, type ControlRequests } from "./uiTests.ts";
@@ -143,7 +142,7 @@ async function enroll(node: ScratchNode): Promise<string> {
   }
 }
 
-let addedCertificate = false;
+let trust: ReturnType<typeof hubCertificateTrust> | undefined;
 
 await runUITests({
   simulator: values.simulator,
@@ -155,8 +154,8 @@ await runUITests({
     const fingerprint = await enroll(node);
     if (certificate) {
       execFileSync("xcrun", ["simctl", "bootstatus", simulator, "-b"], { stdio: "ignore" });
-      addedCertificate = true;
-      trustHubCertificate(simulator, certificate);
+      trust = hubCertificateTrust(simulator, certificate);
+      trust.add();
     }
     return {
       environment: {
@@ -171,9 +170,9 @@ await runUITests({
     };
   },
   cleanUp: (simulator) => {
-    if (!certificate || !addedCertificate) return;
+    if (trust === undefined) return;
     try {
-      distrustHubCertificate(simulator, certificate);
+      trust.remove();
     } finally {
       // Forgets the phone's sign-in and keys.
       execFileSync("xcrun", ["simctl", "keychain", simulator, "reset"], { stdio: "inherit" });
