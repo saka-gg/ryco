@@ -9,11 +9,14 @@ import {
   settleOptimisticUserMessages,
   useOptimisticUserMessages,
 } from "./optimisticUserMessages";
-import { createThreadTimelineBuilder, type ThreadTimeline } from "./threadTimelineModel";
+import {
+  createThreadTimelineBuilder,
+  type ThreadTimeline,
+} from "@ryco/mobile-core/features/thread/model/threadTimelineModel";
 import { selectThreadByRef, useStore } from "./threadsRuntime";
 
-export { buildThreadTimeline } from "./threadTimelineModel";
-export type { ThreadTimeline } from "./threadTimelineModel";
+export { buildThreadTimeline } from "@ryco/mobile-core/features/thread/model/threadTimelineModel";
+export type { ThreadTimeline } from "@ryco/mobile-core/features/thread/model/threadTimelineModel";
 
 // The React hook: reads the merged thread from runtime A's store and derives its
 // timeline, with this device's unconfirmed sends after the node's messages.

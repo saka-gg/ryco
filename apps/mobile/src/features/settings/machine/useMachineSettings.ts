@@ -11,7 +11,7 @@ import { updateEnvironmentServerSettings } from "../../../connection/environment
 import { useTranslation } from "../../../i18n";
 import { useEnvironmentServerConfigs } from "../../../state/environmentServerConfigs";
 import { useHomeEnvironments } from "../../home/useHomeEnvironments";
-import type { InboxEnvironment } from "../../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import {
   canChangeNodeSettings,
   homeNodeSettingsTargets,

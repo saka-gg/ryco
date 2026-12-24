@@ -5,7 +5,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useHostedHubStore, useMobileHostedConnectionsStore } from "../../hostedHub/state";
 import { useStore } from "../../state/threadsRuntime";
 import { useSavedEnvironments } from "../connection/useConnectionController";
-import { selectShellCurrentByEnvironmentId } from "./homeEnvironmentModel";
+import { selectShellCurrentByEnvironmentId } from "@ryco/mobile-core/features/chats/model/homeEnvironmentModel";
 import { workspaceEligibleEnvironmentIds } from "./nativeNodeEligibilityModel";
 import { useAuthoritativeNodeTrust } from "./useAuthoritativeNodeTrust";
 

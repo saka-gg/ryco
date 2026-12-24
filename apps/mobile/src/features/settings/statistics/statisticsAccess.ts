@@ -1,4 +1,4 @@
-import type { InboxEnvironment } from "../../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 
 /** What decides whether a device is asked for its statistics and provider limits. */
 export type StatisticsAccessEnvironment = Pick<InboxEnvironment, "connectionState" | "role">;

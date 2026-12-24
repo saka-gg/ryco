@@ -377,7 +377,8 @@ let installedNativePrimitives: E2eeNativePrimitives | undefined;
 
 /**
  * Install (or, with `undefined`, remove) the process's native primitives. The
- * server and desktop compositions call this once at startup; nothing else may.
+ * server, desktop and iOS (`@ryco/mobile-core`) compositions call this once at
+ * startup; nothing else may.
  */
 export function installE2eeNativePrimitives(primitives: E2eeNativePrimitives | undefined): void {
   installedNativePrimitives = primitives;

@@ -30,7 +30,7 @@ import {
   type SidebarThreadSummary,
   type Thread,
 } from "../../state/threadsRuntime";
-import type { InboxEnvironment } from "../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import { stopThreadSubagent } from "./sessionActions";
 import { AgentMessageBox } from "./AgentMessageBox";
 import {

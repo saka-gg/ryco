@@ -55,6 +55,7 @@
         "@react-navigation/native-stack": "7.18.10",
         "@ryco/client-runtime": "workspace:*",
         "@ryco/contracts": "workspace:*",
+        "@ryco/mobile-core": "workspace:*",
         "@ryco/mobile-device-key": "workspace:*",
         "@ryco/mobile-markdown-text": "workspace:*",
         "@ryco/shared": "workspace:*",
@@ -329,6 +330,23 @@
         "@types/node": "catalog:",
         "vite-plus": "catalog:",
         "vitest": "catalog:",
+      },
+    },
+    "packages/mobile-core": {
+      "name": "@ryco/mobile-core",
+      "version": "0.0.0-alpha.1",
+      "dependencies": {
+        "@ryco/client-runtime": "workspace:*",
+        "@ryco/contracts": "workspace:*",
+        "@ryco/shared": "workspace:*",
+        "effect": "catalog:",
+        "whatwg-url-minimum": "0.1.2",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:",
+        "vite-plus": "catalog:",
+        "vitest": "catalog:",
+        "zustand": "^5.0.15",
       },
     },
     "packages/shared": {
@@ -1354,6 +1372,8 @@
     "@ryco/desktop": ["@ryco/desktop@workspace:apps/desktop"],
 
     "@ryco/mobile": ["@ryco/mobile@workspace:apps/mobile"],
+
+    "@ryco/mobile-core": ["@ryco/mobile-core@workspace:packages/mobile-core"],
 
     "@ryco/mobile-device-key": ["@ryco/mobile-device-key@workspace:apps/mobile/modules/ryco-device-key"],
 

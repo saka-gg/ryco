@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import type { InboxThreadRow as InboxThreadRowModel } from "./inboxModel";
+import type { InboxThreadRow as InboxThreadRowModel } from "@ryco/mobile-core/features/chats/model/inboxModel";
 
 // The row the memo wraps, invoked as a plain function with react-native and the row's
 // artwork mocked (no React renderer exists in this suite): its follow-up queue mark. The mark's

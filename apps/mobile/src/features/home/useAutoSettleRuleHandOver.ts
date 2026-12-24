@@ -10,7 +10,7 @@ import { useEffect, useMemo } from "react";
 
 import { updateEnvironmentServerSettings } from "../../connection/environmentApi";
 import { subscribeEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
-import type { InboxEnvironment } from "../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 
 const handOver = createAutoSettleRuleHandOver(updateEnvironmentServerSettings);
 

@@ -12,7 +12,7 @@ import {
   resolveHomeGroupingMode,
   type HomeThreadGroup,
 } from "./homeGrouping";
-import { createHomeSummaryStabilizer } from "./homeDataModel";
+import { createHomeSummaryStabilizer } from "@ryco/mobile-core/features/chats/model/homeDataModel";
 import { usePreferences } from "./preferencesStore";
 import { useThreadsVisibleWhileSharing } from "./sharingMode";
 

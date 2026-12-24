@@ -5,7 +5,7 @@ import { newCommandId } from "../../lib/ids";
 import { changeThreadPin } from "../../state/threadPins";
 import { dispatchThreadListCommand } from "../threadList/threadListCommands";
 import { requestCustomSnooze } from "./customSnoozeModel";
-import type { InboxThreadRow } from "./inboxModel";
+import type { InboxThreadRow } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import {
   ARCHIVE_TASK_ACTION_ID,
   COPY_TASK_ID_ACTION_ID,

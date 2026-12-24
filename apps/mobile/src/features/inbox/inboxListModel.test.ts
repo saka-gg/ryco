@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { InboxSection, InboxThreadRow } from "./inboxModel";
+import type {
+  InboxSection,
+  InboxThreadRow,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
 import {
   flattenInboxSections,
   inboxThreadAtPosition,

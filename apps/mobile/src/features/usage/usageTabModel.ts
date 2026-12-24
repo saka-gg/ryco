@@ -5,7 +5,7 @@
 import type { StatRange } from "@ryco/client-runtime/usage";
 import type { EnvironmentId } from "@ryco/contracts";
 
-import type { InboxEnvironment } from "../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import { statisticsTabParam, type StatisticsTab } from "../settings/statistics/statisticsRoute";
 
 /** What the Usage tab shows: subscription limits, recorded usage, or work activity. */

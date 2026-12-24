@@ -11,7 +11,7 @@ import {
 } from "@ryco/shared/model";
 
 import { shortModelName } from "./modelDisplayName";
-import { providerDisplayLabel } from "./providerDisplay";
+import { providerDisplayLabel } from "@ryco/mobile-core/features/chats/model/providerDisplay";
 
 export type ModelOption = {
   readonly key: string;

@@ -1,0 +1,10 @@
+// Typechecks the tests and scripts. `tsconfig.json` stays the program that ships:
+// it keeps DOM and Node types out, so the core cannot grow a dependency on a
+// global the JavaScriptCore host does not provide (test/boundary.test.ts).
+{
+  "extends": "../../tsconfig.node.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "esnext.disposable", "DOM", "DOM.Iterable"]
+  },
+  "include": ["src", "test", "scripts", "vitest.config.ts"]
+}

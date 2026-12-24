@@ -31,15 +31,15 @@ import {
   resolveInboxEmptyState,
   type InboxEmptyState,
   type InboxThreadRow,
-} from "../inbox/inboxModel";
-import { buildChatsListing } from "../inbox/inboxDelegationModel";
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
+import { buildChatsListing } from "@ryco/mobile-core/features/chats/model/inboxDelegationModel";
 import { CustomSnoozeSheetHost } from "../inbox/CustomSnoozeSheet";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { InboxScreen } from "../inbox/InboxScreen";
 import { countArchivedThreads } from "../archive/archivedThreadsModel";
 import { buildProjectRows, type ProjectListRow } from "../projects/projectsModel";
 import { ProjectsScreen } from "../projects/ProjectsScreen";
-import type { ChatsFilter } from "./chatsListModel";
+import type { ChatsFilter } from "@ryco/mobile-core/features/chats/model/chatsListModel";
 import { chatsHasScope, chatsListKey, createChatsState, reduceChatsState } from "./chatsState";
 import { createHomeScrollMemory } from "./homeScrollMemory";
 import { useAutoSettleRuleHandOver } from "./useAutoSettleRuleHandOver";

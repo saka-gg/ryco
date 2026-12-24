@@ -1,7 +1,10 @@
 import { countNeedsYouByEnvironment } from "@ryco/client-runtime/state/threads";
 import type { SidebarAutoSettleAfterDays } from "@ryco/contracts/settings";
 
-import { buildInboxSections, type BuildInboxInput } from "../../features/inbox/inboxModel";
+import {
+  buildInboxSections,
+  type BuildInboxInput,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
 import {
   agentActivityThreads,
   isAgentActivityEnvironmentLive,

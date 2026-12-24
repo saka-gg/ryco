@@ -3,7 +3,7 @@ import { useThemeColor } from "../lib/useThemeColor";
 import { View } from "react-native";
 
 import { cn } from "../lib/cn";
-import type { ChangeRequestBadge as ChangeRequestBadgeModel } from "../lib/changeRequestBadge";
+import type { ChangeRequestBadge as ChangeRequestBadgeModel } from "@ryco/mobile-core/features/chats/model/changeRequestBadge";
 import { AppText as Text } from "./AppText";
 
 // Outlined, not filled. This is last-known metadata, not live status — nothing

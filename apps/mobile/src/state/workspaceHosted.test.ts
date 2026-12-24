@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { hostedState } from "../features/home/homeEnvironmentModel";
+import { hostedState } from "@ryco/mobile-core/features/chats/model/homeEnvironmentModel";
 import {
   deriveWorkspaceShellSummary,
   hostedWorkspacePhase,

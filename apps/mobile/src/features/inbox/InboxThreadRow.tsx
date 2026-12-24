@@ -12,7 +12,10 @@ import { FollowUpQueueMark } from "../../components/FollowUpQueueMark";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { relativeTime } from "../../lib/time";
 import { HighlightedText } from "../../components/HighlightedText";
-import type { InboxThreadRow as InboxThreadRowModel, InboxThreadState } from "./inboxModel";
+import type {
+  InboxThreadRow as InboxThreadRowModel,
+  InboxThreadState,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
 
 function statusDotClassName(state: InboxThreadState): string {
   switch (state) {

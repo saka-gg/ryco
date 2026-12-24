@@ -13,7 +13,7 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { DraftComposerFileAttachment } from "../../lib/composerFiles";
-import type { InboxEnvironment } from "../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 
 import {
   buildThreadSettlementModel,

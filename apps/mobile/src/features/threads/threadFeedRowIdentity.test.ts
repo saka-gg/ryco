@@ -16,7 +16,7 @@ import {
 } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createThreadTimelineBuilder } from "../../state/threadTimelineModel";
+import { createThreadTimelineBuilder } from "@ryco/mobile-core/features/thread/model/threadTimelineModel";
 import {
   buildThreadTimelineRows,
   createThreadTimelineRowKeeper,

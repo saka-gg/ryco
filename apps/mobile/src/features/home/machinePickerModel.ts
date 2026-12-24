@@ -4,7 +4,7 @@ import type {
   ExecutionEnvironmentDescriptor,
   ServerConfig,
 } from "@ryco/contracts";
-import type { InboxEnvironment } from "../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import {
   MACHINE_KIND_SYMBOL,
   type MachineSymbol,

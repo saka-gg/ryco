@@ -8,7 +8,10 @@ import { usePreferences } from "../../state/preferencesStore";
 import { markSnoozeWokeSeen } from "../../state/snoozeWokeSeen";
 import { useThreadPins } from "../../state/threadPins";
 import { useInboxSource } from "../home/useInboxSource";
-import { buildInboxSections, type InboxThreadRow } from "../inbox/inboxModel";
+import {
+  buildInboxSections,
+  type InboxThreadRow,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
 import { useInboxMessageSearch } from "../inbox/useInboxMessageSearch";
 import type { SearchGroup } from "./searchModel";
 import type { SearchSourceHook } from "./searchSources";

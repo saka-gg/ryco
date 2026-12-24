@@ -1,0 +1,34 @@
+{
+  "name": "@ryco/mobile-core",
+  "version": "0.0.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "./src/entry.ts"
+  ],
+  "exports": {
+    "./*": {
+      "types": "./src/*.ts",
+      "import": "./src/*.ts"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "generate:swift": "node scripts/generate-swift.ts",
+    "typecheck": "effect-tsgo tsrs --noEmit --incremental && effect-tsgo tsrs --noEmit --incremental -p tsconfig.test.json",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@ryco/client-runtime": "workspace:*",
+    "@ryco/contracts": "workspace:*",
+    "@ryco/shared": "workspace:*",
+    "effect": "catalog:",
+    "whatwg-url-minimum": "0.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:",
+    "vitest": "catalog:",
+    "zustand": "^5.0.15"
+  }
+}

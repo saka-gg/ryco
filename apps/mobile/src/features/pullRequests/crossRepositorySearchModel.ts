@@ -20,7 +20,7 @@ import { isChatProject } from "@ryco/shared/projectKind";
 
 import { nodeRoleAllows } from "../../connection/nodeRoleAccess";
 import type { InvolvedPullRequestPage } from "../../rpc/pullRequestAtoms";
-import type { InboxEnvironment } from "../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import type { PullRequestRepositoryProject } from "./pullRequestRepositoriesModel";
 import {
   PULL_REQUEST_SEARCH_LIMIT,

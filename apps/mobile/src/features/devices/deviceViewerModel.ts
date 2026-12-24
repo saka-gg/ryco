@@ -21,7 +21,7 @@ import type {
 import { DEVICE_WS_METHODS } from "@ryco/contracts/device";
 
 import { nodeRoleAllows } from "../../connection/nodeRoleAccess";
-import type { InboxEnvironment } from "../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 
 export interface ThreadDevicePreview {
   readonly udid: DeviceUdid;

@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": []
+  },
+  "include": ["src", "../client-runtime/src/contractsGlobals.d.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

@@ -9,7 +9,7 @@ import {
   type MobileEnvironmentDriver,
 } from "../connection/environmentDriver";
 import { createMobileRemoteEnvironmentApi } from "../connection/remoteApi";
-import { createSavedSessionHints } from "../connection/savedSessionHints";
+import { createSavedSessionHints } from "@ryco/mobile-core/connection/savedSessionHints";
 import { mobileKV } from "../platform/kv";
 import { watchHubSessionConfirmation } from "../hostedHub/retainedSessionAccess";
 import { getMobileHostedConfig } from "../hostedHub/runtimeConfig";

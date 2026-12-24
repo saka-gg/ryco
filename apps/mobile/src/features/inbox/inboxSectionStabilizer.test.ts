@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { InboxSection, InboxThreadRow } from "./inboxModel";
-import { createInboxSectionStabilizer, stabilizeInboxSections } from "./inboxModel";
+import type {
+  InboxSection,
+  InboxThreadRow,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
+import {
+  createInboxSectionStabilizer,
+  stabilizeInboxSections,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
 import {
   inboxRowResetKey,
   buildInboxRowMenuActions,

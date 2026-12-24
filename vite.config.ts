@@ -259,7 +259,7 @@ const rootConfig = {
         rules: { "ryco/no-untranslated-text": "error" },
       },
       {
-        files: ["packages/client-runtime/src/**/*.{ts,tsx}"],
+        files: ["packages/{client-runtime,mobile-core}/src/**/*.{ts,tsx}"],
         rules: {
           "no-restricted-imports": [
             "error",
@@ -282,7 +282,7 @@ const rootConfig = {
       },
       {
         // Tests never reach a client's startup graph.
-        files: ["packages/client-runtime/src/**/*.test.{ts,tsx}"],
+        files: ["packages/{client-runtime,mobile-core}/src/**/*.test.{ts,tsx}"],
         rules: {
           "no-restricted-imports": ["error", { patterns: CLIENT_RUNTIME_RESTRICTED_PATTERNS }],
         },

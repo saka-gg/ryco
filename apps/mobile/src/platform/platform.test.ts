@@ -45,9 +45,9 @@ vi.mock("react-native-passkey", () => ({
 import { mobileAppLifecycle } from "./appLifecycle";
 import { mobileAttachmentCodec } from "./attachmentCodec";
 import { readMobileClientRuntimeConfig } from "./config";
-import { createMobileEndpoint } from "./endpoint";
+import { createMobileEndpoint } from "@ryco/mobile-core/platform/endpoint";
 import { mobileClock, mobileFrameScheduler } from "./frame";
-import { createMobileHttpClient } from "./httpClient";
+import { createMobileHttpClient } from "@ryco/mobile-core/platform/httpClient";
 import { createMobileKV } from "./kv";
 import { mobileObservability } from "./observability";
 import { mobilePasskeyCeremony } from "./passkeyCeremony";

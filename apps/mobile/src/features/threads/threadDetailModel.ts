@@ -57,7 +57,10 @@ import {
   summarizeQueuedThreadMessage,
   type QueuedThreadMessage,
 } from "../../state/threadOutboxModel";
-import { toThreadInboxEnvironment, type InboxEnvironment } from "../inbox/inboxModel";
+import {
+  toThreadInboxEnvironment,
+  type InboxEnvironment,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
 import { claudeCacheSummaryLabel } from "./claudeCacheSummary";
 import { listModelPickerEntries, type ModelPickerModel } from "./modelPickerModel";
 import { buildSessionPolicyModel } from "./sessionPolicyModel";

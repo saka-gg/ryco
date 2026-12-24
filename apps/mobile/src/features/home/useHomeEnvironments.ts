@@ -13,10 +13,11 @@ import { selectCacheHydratedEnvironmentIds, useStore } from "../../state/threads
 import { useSavedEnvironments } from "../connection/useConnectionController";
 import {
   buildHomeEnvironments,
+  directHomeEnvironments,
   homeLastSeenClock,
   selectShellCurrentByEnvironmentId,
-} from "./homeEnvironmentModel";
-import { deriveNodeTrustByEnvironment } from "./nodeTrustModel";
+} from "@ryco/mobile-core/features/chats/model/homeEnvironmentModel";
+import { deriveNodeTrustByEnvironment } from "@ryco/mobile-core/features/chats/model/nodeTrustModel";
 import { useAuthoritativeNodeTrust } from "./useAuthoritativeNodeTrust";
 import { buildMobileNativeWorkspaceCatalog } from "./nativeWorkspaceCatalogModel";
 
@@ -91,19 +92,10 @@ export function useHomeEnvironments(options?: {
       buildHomeEnvironments({
         reportedThreadCapabilities,
         shellSettlementRules,
-        // A node switched off takes no part in the workspace until it is on.
-        direct: directRows
-          .filter((row) => !row.switchedOff)
-          .map((row) => ({
-            environmentId: row.record.environmentId,
-            label: row.record.label,
-            connectionState: row.runtime.connectionState,
-            role: row.runtime.role,
-            descriptorCapabilities: row.runtime.descriptor?.capabilities ?? null,
-            shellCurrent: shellCurrentByEnvironmentId[row.record.environmentId] === true,
-            apiAvailable: environmentsWithApi.has(row.record.environmentId),
-            failureKind: row.runtime.lastErrorKind ?? null,
-          })),
+        direct: directHomeEnvironments(directRows, {
+          shellCurrentByEnvironmentId,
+          environmentsWithApi,
+        }),
         hosted: hosted.selectedNodes
           .filter((connection) => eligibleHostedEnvironmentIds.has(connection.environmentId))
           .map((connection) => ({

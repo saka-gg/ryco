@@ -86,7 +86,10 @@ import { switchSavedEnvironment } from "@ryco/client-runtime/connection/savedEnv
 import { createMobileSavedEnvironmentCatalog } from "./catalog";
 import { createMobileEnvironmentDriver, type MobileCatalogLike } from "./environmentDriver";
 import { createMobileEnvironmentStateSink } from "./environmentStateSink";
-import { createSavedSessionHints, type SavedSessionHints } from "./savedSessionHints";
+import {
+  createSavedSessionHints,
+  type SavedSessionHints,
+} from "@ryco/mobile-core/connection/savedSessionHints";
 import { selectThreadDetailLoaded, useStore } from "../state/threadsRuntime";
 import { selectThreadBodyUsage } from "@ryco/client-runtime/state/threads/threadBodyResidency";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";

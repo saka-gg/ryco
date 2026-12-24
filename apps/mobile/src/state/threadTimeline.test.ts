@@ -1,7 +1,10 @@
 import type { Thread } from "@ryco/client-runtime/state/threads";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadTimeline, createThreadTimelineBuilder } from "./threadTimelineModel";
+import {
+  buildThreadTimeline,
+  createThreadTimelineBuilder,
+} from "@ryco/mobile-core/features/thread/model/threadTimelineModel";
 
 // Fields are loose so a test can give a partial turn or message without a cast.
 function thread(overrides: { readonly [K in keyof Thread]?: unknown }): Thread {

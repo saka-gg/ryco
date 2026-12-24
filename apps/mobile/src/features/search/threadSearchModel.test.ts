@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import type { InboxThreadRow } from "../inbox/inboxModel";
+import type { InboxThreadRow } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import { chatSearchResult, inboxRowsOf, messageSearchResult } from "./threadSearchModel";
 
 const ROW = {

@@ -1,7 +1,7 @@
 import type { UpdateEverythingEnvironmentSource } from "@ryco/client-runtime/updates";
 import type { NodeUpdateState, ServerConfig } from "@ryco/contracts";
 
-import type { InboxEnvironment } from "../../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import { canChangeNodeSettings } from "../nodeSettingsTargets";
 
 /** The parts of a Home machine row "Update everything" reads. */

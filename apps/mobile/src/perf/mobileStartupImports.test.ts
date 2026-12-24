@@ -96,7 +96,11 @@ function resolveSpecifier(specifier: string, importer: string): string | null {
   const workspace = /^(@ryco\/[^/]+)(\/.*)?$/u.exec(specifier);
   const manifest = workspace ? workspacePackages.get(workspace[1]!) : undefined;
   if (workspace && manifest) {
-    const target = exportTarget(manifest.exports[`.${workspace[2] ?? ""}`]);
+    const subpath = workspace[2] ?? "";
+    // `@ryco/mobile-core` exports every module by one `./*` pattern.
+    const target =
+      exportTarget(manifest.exports[`.${subpath}`]) ??
+      exportTarget(manifest.exports["./*"])?.replace("*", subpath.slice(1));
     if (!target) throw new Error(`${importer} imports unexported ${specifier}`);
     return resolveSourceFile(join(manifest.dir, target));
   }

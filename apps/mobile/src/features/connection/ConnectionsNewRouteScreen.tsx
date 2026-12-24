@@ -12,7 +12,7 @@ import {
   directRepairPrefill,
   type DirectConnectionMode,
 } from "../nodes/directConnectionMethodsModel";
-import { extractPairingUrlFromQrPayload } from "./pairing";
+import { extractPairingUrlFromQrPayload } from "@ryco/mobile-core/features/connection/model/pairing";
 import { useConnectionActions, useSavedEnvironments } from "./useConnectionController";
 
 type ConnectionsNewRouteScreenProps = StaticScreenProps<

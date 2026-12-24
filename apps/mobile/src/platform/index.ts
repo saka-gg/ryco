@@ -5,9 +5,9 @@ export {
   readMobileHostedConfig,
   type MobileHostedConfig,
 } from "./config";
-export { createMobileEndpoint } from "./endpoint";
+export { createMobileEndpoint } from "@ryco/mobile-core/platform/endpoint";
 export { mobileClock, mobileFrameScheduler } from "./frame";
-export { createMobileHttpClient } from "./httpClient";
+export { createMobileHttpClient } from "@ryco/mobile-core/platform/httpClient";
 export { createMobileKV, mobileKV, type AsyncKeyValueStore } from "./kv";
 export {
   createMobileNativeAuthorization,

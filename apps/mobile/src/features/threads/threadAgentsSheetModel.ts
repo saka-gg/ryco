@@ -35,7 +35,10 @@ import {
 import type { ThreadId } from "@ryco/contracts";
 import type { AgentControlCompletionReturn } from "@ryco/contracts/agent-control";
 
-import { inboxThreadStatus, type InboxEnvironment } from "../inbox/inboxModel";
+import {
+  inboxThreadStatus,
+  type InboxEnvironment,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
 
 // The phone's agents sheet: one list of everything a chat set working, read
 // from the same models web's Agents panel and delegation dock use. Provider

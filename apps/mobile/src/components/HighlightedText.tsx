@@ -1,5 +1,5 @@
 import { AppText as Text } from "./AppText";
-import { splitSnippet } from "../features/inbox/inboxMessageSearchModel";
+import { splitSnippet } from "@ryco/mobile-core/features/chats/model/inboxMessageSearchModel";
 
 /**
  * Text with every word of a search query in bold, as a search result or a

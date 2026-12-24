@@ -24,7 +24,7 @@ import {
 import { ProjectBadge } from "../../components/ProjectBadge";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { appBlurTargetRef } from "../../lib/appBlurTarget";
-import type { ChangeRequestBadge } from "../../lib/changeRequestBadge";
+import type { ChangeRequestBadge } from "@ryco/mobile-core/features/chats/model/changeRequestBadge";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
 import {

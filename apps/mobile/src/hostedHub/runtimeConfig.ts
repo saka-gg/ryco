@@ -1,7 +1,7 @@
 import type { EndpointService, HttpClientService } from "@ryco/client-runtime/platform";
 
-import { createMobileEndpoint } from "../platform/endpoint";
-import { createMobileHttpClient } from "../platform/httpClient";
+import { createMobileEndpoint } from "@ryco/mobile-core/platform/endpoint";
+import { createMobileHttpClient } from "@ryco/mobile-core/platform/httpClient";
 import { readMobileHostedConfig, type MobileHostedConfig } from "../platform/config";
 import { readCachedMobileHubProfile } from "./hubProfile";
 

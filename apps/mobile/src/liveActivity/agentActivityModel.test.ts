@@ -2,7 +2,11 @@ import type { AgentActivitySummary } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { InboxEnvironment, InboxSection, InboxThreadRow } from "../features/inbox/inboxModel";
+import type {
+  InboxEnvironment,
+  InboxSection,
+  InboxThreadRow,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
 import {
   AGENT_ACTIVITY_DISMISS_AFTER_MS,
   AGENT_ACTIVITY_MAX_STATE_BYTES,

@@ -11,7 +11,7 @@ import {
 } from "@ryco/client-runtime/usage";
 import { readRpcClient } from "../../../connection/environmentApi";
 import { mobileCliProxyHubReads } from "../../../state/cliProxyHubReads";
-import type { InboxEnvironment } from "../../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import {
   loadSavedNodeStatistics,
   saveNodeStatistics,

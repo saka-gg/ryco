@@ -1,4 +1,7 @@
-import type { InboxSection, InboxThreadRow } from "../inbox/inboxModel";
+import type {
+  InboxSection,
+  InboxThreadRow,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
 import type { SearchResult } from "./searchModel";
 
 /** Most thread results a scope lists; the nodes' message search asks for twenty too. */

@@ -1,6 +1,6 @@
 import { resolveSnoozePresets } from "@ryco/shared/threadSnooze";
 
-import type { InboxThreadRow } from "./inboxModel";
+import type { InboxThreadRow } from "@ryco/mobile-core/features/chats/model/inboxModel";
 
 /** What a row menu lists for snoozing; the instant itself is resolved at press time. */
 export interface InboxSnoozeMenuPreset {

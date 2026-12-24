@@ -23,7 +23,10 @@ import { checkpointChangedFileCount } from "@ryco/shared/checkpointFiles";
 import { isChatProject } from "@ryco/shared/projectKind";
 import type { ThreadSettlementBlocker } from "@ryco/shared/threadSettlement";
 
-import { buildChangeRequestBadge, type ChangeRequestBadge } from "../../lib/changeRequestBadge";
+import {
+  buildChangeRequestBadge,
+  type ChangeRequestBadge,
+} from "@ryco/mobile-core/features/chats/model/changeRequestBadge";
 
 /**
  * Worktree matching lives in client-runtime so the file browser can resolve a

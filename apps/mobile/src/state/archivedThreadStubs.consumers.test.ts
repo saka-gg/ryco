@@ -14,7 +14,7 @@ import type {
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
 
 import { buildProjectDetail, buildProjectRows } from "../features/projects/projectsModel";
-import { buildInboxSections } from "../features/inbox/inboxModel";
+import { buildInboxSections } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import { buildHomeThreadGroups } from "./homeGrouping";
 
 const ENV = "node-a" as EnvironmentId;

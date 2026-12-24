@@ -9,7 +9,7 @@ import type { ServerSettingsPatch } from "@ryco/contracts/settings";
 import { rpcAccessFor } from "@ryco/shared/rpcAccessPolicy";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import type { InboxEnvironment } from "../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import {
   buildNodeSettingsTargets,
   canChangeNodeSettings,

@@ -34,7 +34,7 @@ import type {
 import type { Translator } from "@ryco/client-runtime/i18n";
 import type { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 
-import { providerDisplayLabel } from "../../../../lib/providerDisplay";
+import { providerDisplayLabel } from "@ryco/mobile-core/features/chats/model/providerDisplay";
 import type {
   AgentControlSectionState,
   McpSectionState,

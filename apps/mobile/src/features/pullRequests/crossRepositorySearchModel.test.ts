@@ -7,7 +7,7 @@ import type {
 } from "@ryco/contracts";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vitest";
-import type { InboxEnvironment } from "../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import type { PullRequestRepositoryProject } from "./pullRequestRepositoriesModel";
 import {
   indexCrossRepositorySearch,

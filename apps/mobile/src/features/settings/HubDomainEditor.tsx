@@ -23,7 +23,7 @@ import {
   type HubOriginFailureReason,
   type HubProfile,
 } from "../../hostedHub/hubProfile";
-import { createMobileHttpClient } from "../../platform/httpClient";
+import { createMobileHttpClient } from "@ryco/mobile-core/platform/httpClient";
 import { useThemeColor } from "../../lib/useThemeColor";
 
 function originFailureText(reason: HubOriginFailureReason): string {

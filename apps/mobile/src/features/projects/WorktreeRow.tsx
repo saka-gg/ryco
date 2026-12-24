@@ -1,6 +1,6 @@
 import { IconGitBranch, IconGitFork } from "../../components/icons";
 import { ChangeRequestBadge } from "../../components/ChangeRequestBadge";
-import { buildChangeRequestBadge } from "../../lib/changeRequestBadge";
+import { buildChangeRequestBadge } from "@ryco/mobile-core/features/chats/model/changeRequestBadge";
 import { Pressable, View } from "react-native";
 
 import type { SidebarWorktreeSummary } from "@ryco/client-runtime/state/threads";

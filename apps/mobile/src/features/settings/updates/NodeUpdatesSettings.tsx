@@ -22,7 +22,7 @@ import {
   selectSidebarThreadsAcrossEnvironments,
   useStore,
 } from "../../../state/threadsRuntime";
-import { selectShellCurrentByEnvironmentId } from "../../home/homeEnvironmentModel";
+import { selectShellCurrentByEnvironmentId } from "@ryco/mobile-core/features/chats/model/homeEnvironmentModel";
 import { useHomeEnvironments } from "../../home/useHomeEnvironments";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";

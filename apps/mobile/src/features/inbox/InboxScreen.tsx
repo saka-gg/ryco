@@ -16,7 +16,12 @@ import {
 import { AppText as Text } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
 import { EmptyState } from "../../components/EmptyState";
-import type { InboxEmptyState, InboxSection, InboxThreadRow } from "./inboxModel";
+import {
+  INBOX_EMPTY_COPY,
+  type InboxEmptyState,
+  type InboxSection,
+  type InboxThreadRow,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
 import {
   flattenInboxSections,
   inboxThreadAtPosition,
@@ -49,35 +54,6 @@ import {
   type ThreadSwipeAction,
 } from "../threadList/ThreadSwipeable";
 import { archiveInboxRow, runInboxRowAction, setInboxRowPinned } from "./inboxRowCommands";
-
-const EMPTY_COPY: Readonly<
-  Record<
-    Exclude<InboxEmptyState, null>,
-    { readonly title: string; readonly detail: string; readonly actionLabel: string }
-  >
-> = {
-  // The internal id stays `connect-node`; only the copy moves off the noun.
-  "connect-node": {
-    title: "Add a machine",
-    detail: "Use your Hub or pair a machine directly to bring its work into Ryco.",
-    actionLabel: "Add a machine",
-  },
-  "add-project": {
-    title: "No projects yet",
-    detail: "Add a remote workspace on a connected machine to start working.",
-    actionLabel: "Open Projects",
-  },
-  "new-task": {
-    title: "No tasks yet",
-    detail: "Start a task inside one of your projects.",
-    actionLabel: "Open Projects",
-  },
-  "clear-filter": {
-    title: "Nothing matches",
-    detail: "No chats for this filter, machine or project.",
-    actionLabel: "Show all chats",
-  },
-};
 
 /**
  * One inbox row with its long-press menu and swipe actions: swipe left to
@@ -271,7 +247,7 @@ export const InboxScreen = memo(function InboxScreen(props: {
     [data, onOpenThread],
   );
   useHardwareKeyboardCommand(THREAD_JUMP_COMMANDS, jumpToThread);
-  const empty = props.emptyState ? EMPTY_COPY[props.emptyState] : null;
+  const empty = props.emptyState ? INBOX_EMPTY_COPY[props.emptyState] : null;
   // Resolved per clock tick rather than per row and render, and kept by value
   // so rows keep their menus until a preset actually appears or lapses.
   const snoozePresetsKey = useMemo(

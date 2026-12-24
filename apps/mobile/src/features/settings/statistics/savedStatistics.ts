@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 
 import { awaitSavedQueryStore } from "../../../rpc/savedQueries";
 import { schemaSavedQueryCodec } from "../../../rpc/savedQueryCodec";
-import type { InboxEnvironment } from "../../inbox/inboxModel";
+import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import type { StatisticsTab } from "./statisticsRoute";
 
 /**

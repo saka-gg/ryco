@@ -1,6 +1,6 @@
 import type { EnvironmentId } from "@ryco/contracts";
 
-import type { ChatsFilter } from "./chatsListModel";
+import type { ChatsFilter } from "@ryco/mobile-core/features/chats/model/chatsListModel";
 
 // What Chats is narrowed to: the status chip, one machine (the picker at the
 // top left) and one project (the filter menu). Scroll positions are not part

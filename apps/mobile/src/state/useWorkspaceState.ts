@@ -15,7 +15,7 @@ import { useSavedEnvironmentSnapshots } from "../features/connection/useSavedEnv
 import {
   hostedState,
   selectShellCurrentByEnvironmentId,
-} from "../features/home/homeEnvironmentModel";
+} from "@ryco/mobile-core/features/chats/model/homeEnvironmentModel";
 import { useMobileHostedConnectionsStore } from "../hostedHub/state";
 import {
   hostedWorkspacePhase,

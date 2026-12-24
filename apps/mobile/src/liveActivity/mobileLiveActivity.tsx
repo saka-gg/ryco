@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 
 import { useInboxSource } from "../features/home/useInboxSource";
-import { buildInboxSections } from "../features/inbox/inboxModel";
+import { buildInboxSections } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import { useHostedHubStore } from "../hostedHub/state";
 import { threadAlertLinkPath } from "../notifications/threadAlerts.logic";
 import { useEnvironmentServerConfigs } from "../state/environmentServerConfigs";

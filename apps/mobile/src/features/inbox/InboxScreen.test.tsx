@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ReactElement } from "react";
-import type { InboxSection, InboxThreadRow } from "./inboxModel";
+import type {
+  InboxSection,
+  InboxThreadRow,
+} from "@ryco/mobile-core/features/chats/model/inboxModel";
 
 const baseRow = {
   key: "node:task",

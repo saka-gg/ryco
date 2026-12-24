@@ -12,7 +12,7 @@ import {
   messageSearchQuery,
   type EnvironmentMessageSearchResult,
   type InboxMessageMatch,
-} from "./inboxMessageSearchModel";
+} from "@ryco/mobile-core/features/chats/model/inboxMessageSearchModel";
 
 const NO_MATCHES: ReadonlyMap<string, InboxMessageMatch> = new Map();
 
