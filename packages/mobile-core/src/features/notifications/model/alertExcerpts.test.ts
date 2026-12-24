@@ -2,8 +2,8 @@ import { questionDraftKey } from "@ryco/client-runtime/state/user-input";
 import { EnvironmentId, EventId, ThreadId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { decideNotificationThreadAction } from "../notificationActionsModel";
-import { ALERT_EXCERPT_MAX_AGE_MS, alertExcerptPrompts } from "./alertExcerpts";
+import { decideNotificationThreadAction } from "./notificationActions.ts";
+import { ALERT_EXCERPT_MAX_AGE_MS, alertExcerptPrompts } from "./alertExcerpts.ts";
 
 const environmentId = EnvironmentId.make("env_excerpt000000000000");
 const threadId = ThreadId.make("thread-1");

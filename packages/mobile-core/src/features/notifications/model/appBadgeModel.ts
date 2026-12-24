@@ -1,15 +1,9 @@
 import { countNeedsYouByEnvironment } from "@ryco/client-runtime/state/threads";
 import type { SidebarAutoSettleAfterDays } from "@ryco/contracts/settings";
 
-import {
-  buildInboxSections,
-  type BuildInboxInput,
-} from "@ryco/mobile-core/features/chats/model/inboxModel";
-import {
-  agentActivityThreads,
-  isAgentActivityEnvironmentLive,
-} from "../../liveActivity/agentActivityModel";
-import type { AppBadgeCounts } from "./appBadge";
+import { buildInboxSections, type BuildInboxInput } from "../../chats/model/inboxModel.ts";
+import { agentActivityThreads, isAgentActivityEnvironmentLive } from "./agentActivityModel.ts";
+import type { AppBadgeCounts } from "./appBadge.ts";
 
 /**
  * The badge's counts from the Inbox as Home builds it (`useInboxSource`), by the rule the Live
@@ -23,7 +17,9 @@ export function appBadgeCounts(input: {
 }): AppBadgeCounts {
   const sections = buildInboxSections({
     ...input.source,
-    autoSettleAfterDays: input.autoSettleAfterDays,
+    ...(input.autoSettleAfterDays === undefined
+      ? {}
+      : { autoSettleAfterDays: input.autoSettleAfterDays }),
     nowMs: input.nowMs,
   });
   const needsYou = countNeedsYouByEnvironment(

@@ -15,7 +15,7 @@ import {
   threadAlertModeOf,
   threadAlertRefOf,
   threadAlertSubtitle,
-} from "./threadAlerts.logic";
+} from "./threadAlerts.ts";
 
 const ref = (threadId: string): ScopedThreadRef => ({
   environmentId: EnvironmentId.make("environment-alerts"),

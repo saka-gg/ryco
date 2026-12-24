@@ -1,13 +1,13 @@
 import { encodeBase64Url } from "@ryco/client-runtime/relay/base64url";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import vectors from "../../../../../packages/shared/src/pushSeal.vectors.json";
+import vectors from "../../../../../shared/src/pushSeal.vectors.json" with { type: "json" };
 import {
   UNAVAILABLE_PUSH_KEY_STORE,
   createPushKeyStore,
   pushKeyOf,
   type RycoPushNativeModule,
-} from "./pushKeyStore";
+} from "./pushKeyStore.ts";
 
 function hexToBytes(hex: string): Uint8Array {
   return Uint8Array.from(hex.match(/../gu) ?? [], (byte) => Number.parseInt(byte, 16));

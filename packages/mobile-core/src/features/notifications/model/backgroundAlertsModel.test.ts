@@ -6,7 +6,7 @@ import {
 import { EnvironmentId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { backgroundAlertsSupport, describeBackgroundAlerts } from "./backgroundAlertsModel";
+import { backgroundAlertsSupport, describeBackgroundAlerts } from "./backgroundAlertsModel.ts";
 
 const A = EnvironmentId.make("env-a");
 const B = EnvironmentId.make("env-b");

@@ -12,10 +12,7 @@ import {
 import type { ServerConfig } from "@ryco/contracts";
 import { getModelDisplayName } from "@ryco/shared/model";
 
-import type {
-  InboxEnvironment,
-  InboxSection,
-} from "@ryco/mobile-core/features/chats/model/inboxModel";
+import type { InboxEnvironment, InboxSection } from "../../chats/model/inboxModel.ts";
 
 /**
  * The phone's Live Activity for running agents. The app starts, updates and ends one card from its

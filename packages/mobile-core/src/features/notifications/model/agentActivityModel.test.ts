@@ -6,7 +6,7 @@ import type {
   InboxEnvironment,
   InboxSection,
   InboxThreadRow,
-} from "@ryco/mobile-core/features/chats/model/inboxModel";
+} from "../../chats/model/inboxModel.ts";
 import {
   AGENT_ACTIVITY_DISMISS_AFTER_MS,
   AGENT_ACTIVITY_MAX_STATE_BYTES,
@@ -21,7 +21,7 @@ import {
   encodeAgentActivityState,
   type AgentActivityCard,
   type AgentActivityContext,
-} from "./agentActivityModel";
+} from "./agentActivityModel.ts";
 
 const NOW = Date.parse("2026-10-31T10:00:00Z");
 const LINKS = {

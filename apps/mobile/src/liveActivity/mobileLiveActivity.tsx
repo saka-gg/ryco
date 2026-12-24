@@ -7,7 +7,7 @@ import { AppState } from "react-native";
 import { useInboxSource } from "../features/home/useInboxSource";
 import { buildInboxSections } from "@ryco/mobile-core/features/chats/model/inboxModel";
 import { useHostedHubStore } from "../hostedHub/state";
-import { threadAlertLinkPath } from "../notifications/threadAlerts.logic";
+import { threadAlertLinkPath } from "@ryco/mobile-core/features/notifications/model/threadAlerts";
 import { useEnvironmentServerConfigs } from "../state/environmentServerConfigs";
 import { usePreferences } from "../state/preferencesStore";
 import { startAgentWidgetRuntime, type AgentWidgetRuntime } from "../widgets/agentWidgetTimeline";
@@ -17,7 +17,7 @@ import {
   agentActivityModelName,
   agentActivityThreads,
   type AgentActivityLinks,
-} from "./agentActivityModel";
+} from "@ryco/mobile-core/features/notifications/model/agentActivityModel";
 import { startLiveActivityRuntime, type LiveActivityRuntime } from "./liveActivityRuntime";
 
 /** How often the results' 15 minutes are checked while Ryco runs. */

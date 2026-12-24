@@ -2,7 +2,7 @@ import type { BackgroundAlertsSnapshot } from "@ryco/client-runtime/notification
 import { useEffect, useRef, useState } from "react";
 
 import { useHostedHubStore } from "../../hostedHub/state";
-import { describeBackgroundAlerts } from "../../notifications/push/backgroundAlertsModel";
+import { describeBackgroundAlerts } from "@ryco/mobile-core/features/notifications/model/backgroundAlertsModel";
 import { updatePreferences, usePreferences } from "../../state/preferencesStore";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 

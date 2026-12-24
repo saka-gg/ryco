@@ -13,7 +13,7 @@ import {
   notificationRouteOf,
   type NotificationResponseLike,
   type PendingThreadAction,
-} from "./notificationActionsModel";
+} from "./notificationActions.ts";
 
 const environmentId = EnvironmentId.make("env-a");
 const threadId = ThreadId.make("thread-a");
@@ -287,7 +287,7 @@ describe("decideNotificationThreadAction", () => {
   });
 
   it("answers a waiting free-text question with the reply instead of queuing behind it", () => {
-    const waiting = question("q", freeText, { userInputIdentity: undefined });
+    const waiting = question("q", freeText);
     expect(
       decideNotificationThreadAction({
         ...base,
@@ -297,7 +297,7 @@ describe("decideNotificationThreadAction", () => {
       }),
     ).toEqual({
       kind: "answer",
-      userInput: { requestId: "q", userInputIdentity: undefined },
+      userInput: { requestId: "q" },
       answers: { q1: "go on" },
     });
     // An answer needs the live connection: no grace, no outbox.

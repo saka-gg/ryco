@@ -19,7 +19,7 @@ import {
   AGENT_ACTIVITY_STATE_BUDGET_BYTES,
   agentActivityContentState,
   encodeAgentActivityState,
-} from "../../../src/liveActivity/agentActivityModel";
+} from "@ryco/mobile-core/features/notifications/model/agentActivityModel";
 import { encodeWidgetTimeline } from "../../../src/widgets/widgetTimeline";
 
 /**

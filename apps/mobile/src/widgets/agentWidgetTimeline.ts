@@ -3,7 +3,7 @@ import {
   AGENT_ACTIVITY_STALE_AFTER_MS,
   agentActivityShownKey,
   type AgentActivityContentState,
-} from "../liveActivity/agentActivityModel";
+} from "@ryco/mobile-core/features/notifications/model/agentActivityModel";
 import type { RycoWidgetsNativeModule } from "./rycoWidgetsNative";
 import { AGENT_WIDGET_KIND } from "./widgetKinds";
 import { encodeWidgetTimeline, type WidgetTimelineEntry } from "./widgetTimeline";

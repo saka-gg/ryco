@@ -1,8 +1,8 @@
 import type { PushKey } from "@ryco/client-runtime/notifications/push";
 import type { KVService } from "@ryco/client-runtime/platform";
 
-import { EARLIER_INSTALL_PUSH_KEY, type EarlierInstallPushKeyRecord } from "./pushKeyCustody";
-import { pushKeyOf } from "./pushKeyStore";
+import { EARLIER_INSTALL_PUSH_KEY, type EarlierInstallPushKeyRecord } from "./pushKeyCustody.ts";
+import { pushKeyOf } from "./pushKeyStore.ts";
 
 /**
  * What background alerts keep in the app's storage across restarts

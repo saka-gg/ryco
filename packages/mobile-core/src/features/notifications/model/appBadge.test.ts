@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createAppBadge } from "./appBadge";
+import { createAppBadge } from "./appBadge.ts";
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 

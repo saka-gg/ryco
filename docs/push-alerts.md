@@ -276,7 +276,7 @@ Settings → Notifications lists the six kinds; a kind turned off is left out of
 and of the `kinds` the device registers, so the node never seals it. With every kind off,
 background alerts count as off.
 
-Every alert has a category (`src/notifications/notificationActionsModel.ts`, and the extension's
+Every alert has a category (`packages/mobile-core/src/features/notifications/model/notificationActions.ts`, and the extension's
 `kindCategories`): **Approve / Deny** on an approval, **Reply / Open** on a question, a plan, or a
 result. Each action needs an unlocked phone and opens Ryco: answering needs a live, authorized
 connection with a current shell, which a suspended app does not have, so nothing is answered from

@@ -18,24 +18,18 @@ import {
 } from "@ryco/client-runtime/state/threads";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-// The tests pass their own platform; the native modules only need to load.
-vi.mock("expo-notifications", () => ({}));
-vi.mock("expo-linking", () => ({}));
-vi.mock("react-native", () => ({}));
-vi.mock("../platform/appInFront", () => ({ isAppInFront: () => true }));
-
-import type { Preferences } from "../state/preferencesStore";
-import type { MobileThreadAlert } from "./threadAlerts.logic";
-import type { NotificationRoute } from "./notificationActionsModel";
+import type { Preferences } from "../../../preferences/preferences.ts";
+import type { MobileThreadAlert } from "./threadAlerts.ts";
+import type { NotificationRoute } from "./notificationActions.ts";
 import {
   readPendingNotificationAction,
   resetPendingNotificationActionsForTests,
-} from "./pendingNotificationAction";
+} from "./pendingNotificationActions.ts";
 import {
   startMobileThreadAlerts,
   type MobileThreadAlertsDeps,
   type MobileThreadAlertsPlatform,
-} from "./threadAlerts";
+} from "./threadAlertDelivery.ts";
 
 const env = EnvironmentId.make("environment-alerts");
 const T0 = "2026-10-20T10:00:00.000Z";

@@ -7,8 +7,8 @@ vi.mock("expo-sqlite/kv-store", () => ({
 
 import { encodeBase64Url } from "@ryco/client-runtime/relay/base64url";
 
-import vectors from "../../../../../packages/shared/src/pushSeal.vectors.json";
-import { EARLIER_INSTALL_PUSH_KEY } from "./pushKeyCustody";
+import vectors from "../../../../../shared/src/pushSeal.vectors.json" with { type: "json" };
+import { EARLIER_INSTALL_PUSH_KEY } from "./pushKeyCustody.ts";
 import {
   EARLIER_INSTALL_KEY_RETIRE_MS,
   HUB_REMOVAL_OWED_KEY,
@@ -16,7 +16,7 @@ import {
   createEarlierInstallKeyMemo,
   createHubRemovalMarker,
   createNodeRegistrationsMemo,
-} from "./pushMemos";
+} from "./pushMemos.ts";
 
 // A pinned vector: the node knows a key by this id.
 const VECTOR = vectors.vectors[0]!;

@@ -159,6 +159,11 @@ export interface BackgroundAlertsPorts {
     readonly readPermission: () => Promise<boolean>;
     /** The APNs device token, hex. */
     readonly readDeviceToken: () => Promise<string>;
+    /**
+     * The system gave the app another token (optional): the Hub's registration follows it. Only
+     * for a token that differs from the last one read: a call for each read would discard it.
+     */
+    readonly subscribeDeviceToken?: (listener: () => void) => () => void;
   };
   readonly app: {
     readonly isActive: () => boolean;
@@ -301,6 +306,8 @@ export function createBackgroundAlerts(ports: BackgroundAlertsPorts): Background
   /** What the extension last got told this run: the enrollment and the sound setting. */
   let keyRegistration: string | null = null;
   let token: string | null = null;
+  /** Counts the tokens the system announced, so a read under way never keeps an old one. */
+  let tokenChanges = 0;
   /** The account, enrollment and token the Hub holds a registration for. */
   let hubRegistration: string | null = null;
   /** The account whose Hub registration is still to be removed; undefined until read. */
@@ -937,7 +944,11 @@ export function createBackgroundAlerts(ports: BackgroundAlertsPorts): Background
     if (token === null) {
       if (ports.now() < hubRetryAt) return;
       try {
-        token = await ports.notifications.readDeviceToken();
+        const changes = tokenChanges;
+        const read = await ports.notifications.readDeviceToken();
+        // The change asked for another run, which reads the new one.
+        if (changes !== tokenChanges) return;
+        token = read;
       } catch (error) {
         report("Reading the APNs token failed", error);
         hubRetryAt = ports.now() + HUB_PUSH_CAPABILITY_RETRY_MS;
@@ -1082,6 +1093,16 @@ export function createBackgroundAlerts(ports: BackgroundAlertsPorts): Background
           request();
         }),
         ports.app.subscribe(onAppState),
+        ...(ports.notifications.subscribeDeviceToken
+          ? [
+              ports.notifications.subscribeDeviceToken(() => {
+                tokenChanges += 1;
+                token = null;
+                hubRetryAt = 0;
+                request();
+              }),
+            ]
+          : []),
       ];
       followConnections();
       request();

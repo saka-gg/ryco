@@ -6,7 +6,7 @@
  *
  * The card it builds is provisional: it stands only until the thread's live detail loads, which
  * replaces it with the real one. Answering never bypasses the connection: an approval's Allow or
- * Deny becomes the same pending action an alert's own buttons set (`pendingNotificationAction.ts`),
+ * Deny becomes the same pending action an alert's own buttons set (`pendingNotificationActions.ts`),
  * carried out by request id once the thread is live, or refused there when it was answered
  * meanwhile; a question's choices are kept in the same draft the live card reads, and are sent
  * from it.

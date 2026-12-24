@@ -3,7 +3,7 @@ import type { PushAlertKind } from "@ryco/contracts/push";
 import type { PendingApproval, PendingUserInput } from "@ryco/client-runtime/state/session";
 import type { ProviderApprovalDecision } from "@ryco/contracts";
 
-import { threadAlertRefOf } from "./threadAlerts.logic";
+import { threadAlertRefOf } from "./threadAlerts.ts";
 
 /**
  * Actionable thread alerts. Every alert carries a category for its kind, so the Lock Screen and
@@ -12,7 +12,7 @@ import { threadAlertRefOf } from "./threadAlerts.logic";
  * An action never acts from the background. Answering an approval or sending a message needs a
  * live, authorized connection with a current shell, and a closed Ryco has none; the Hub lifecycle
  * rules (`AGENTS.md`) and the outbox decide when one exists. So every action opens Ryco: the
- * response becomes a pending action for that thread (`pendingNotificationAction.ts`), and the
+ * response becomes a pending action for that thread (`pendingNotificationActions.ts`), and the
  * thread's own screen carries it out once the connection is ready for mutations, with the same
  * calls and checks as its own buttons and composer. Nothing in a URL can start an action: deep
  * links stay read-only, only a notification response from iOS sets one.
@@ -294,7 +294,10 @@ export function decideNotificationThreadAction(input: {
       }
       return {
         kind: "answer",
-        userInput: { requestId: question.requestId, userInputIdentity: question.userInputIdentity },
+        userInput: {
+          requestId: question.requestId,
+          ...(question.userInputIdentity && { userInputIdentity: question.userInputIdentity }),
+        },
         answers: { [questionId]: action.text },
       };
     }
@@ -341,7 +344,10 @@ export function decideNotificationThreadAction(input: {
   }
   return {
     kind: "respond",
-    approval: { requestId: approval.requestId, approvalIdentity: approval.approvalIdentity },
+    approval: {
+      requestId: approval.requestId,
+      ...(approval.approvalIdentity && { approvalIdentity: approval.approvalIdentity }),
+    },
     decision: action.kind === "approve" ? "accept" : "decline",
   };
 }

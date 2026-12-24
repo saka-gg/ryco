@@ -5,7 +5,7 @@ import {
   alertExcerptPrompts,
   NO_ALERT_EXCERPT_PROMPTS,
   type AlertExcerptPrompts,
-} from "./alertExcerpts";
+} from "@ryco/mobile-core/features/notifications/model/alertExcerpts";
 import { readMobileRycoPush } from "./pushKeyCustody";
 
 /**

@@ -1,12 +1,11 @@
 import { scopedThreadKey } from "@ryco/client-runtime/scoped";
 import type { ScopedThreadRef } from "@ryco/contracts";
-import { useSyncExternalStore } from "react";
 
 import {
   NOTIFICATION_ACTION_TTL_MS,
   type NotificationThreadAction,
   type PendingThreadAction,
-} from "./notificationActionsModel";
+} from "./notificationActions.ts";
 
 /**
  * The actions people tapped on a notification, per thread, until that thread's screen carries
@@ -59,7 +58,8 @@ export function clearPendingNotificationAction(
   emit();
 }
 
-function subscribe(listener: () => void) {
+/** Calls back whenever an action is set or cleared. */
+export function subscribePendingNotificationActions(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -67,12 +67,8 @@ function subscribe(listener: () => void) {
 }
 
 /** Changes whenever an action is set or cleared. */
-export function usePendingNotificationActionVersion(): number {
-  return useSyncExternalStore(
-    subscribe,
-    () => version,
-    () => version,
-  );
+export function pendingNotificationActionVersion(): number {
+  return version;
 }
 
 /**

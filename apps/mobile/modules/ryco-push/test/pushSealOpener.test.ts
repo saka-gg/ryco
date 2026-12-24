@@ -11,7 +11,7 @@ import { PushAlertKind } from "@ryco/contracts/push";
 import { pushSealAssociatedData, sealPushPayload } from "@ryco/shared/pushSeal";
 import { e2eeX25519KeyPair } from "@ryco/shared/relayE2eeKeys";
 
-import { notificationCategoryForKind } from "../../../src/notifications/notificationActionsModel";
+import { notificationCategoryForKind } from "@ryco/mobile-core/features/notifications/model/notificationActions";
 import { describe, expect, it } from "vite-plus/test";
 
 /**

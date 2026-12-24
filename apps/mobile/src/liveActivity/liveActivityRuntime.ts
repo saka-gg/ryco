@@ -8,7 +8,7 @@ import {
   encodeAgentActivityState,
   type AgentActivityCard,
   type AgentActivityLinks,
-} from "./agentActivityModel";
+} from "@ryco/mobile-core/features/notifications/model/agentActivityModel";
 
 /** The Live Activity half of the widgets module (`RycoWidgetsModule.swift`). */
 export type LiveActivityNative = Pick<

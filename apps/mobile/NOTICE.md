@@ -76,7 +76,8 @@ The notification and Live Activity work ports mechanisms and numbers from the sa
 upstream at a later commit (`e4552000`), rewritten for Ryco rather than copied: the
 foreground rule that keeps an alert for the thread on screen quiet and the
 once-per-response tap routing including the response that launched the app
-(`src/notifications/threadAlerts.ts`, `threadAlerts.logic.ts`, from upstream's
+(`src/notifications/threadAlerts.ts` and `threadAlerts.ts` in
+`packages/mobile-core/src/features/notifications/model/`, from upstream's
 `foregroundNotificationBehavior.ts` / `notificationResponseConsumer.ts`); the agent
 card's row content (project, model, phase, status), its lead-row order and phase
 tints (`modules/ryco-widgets/extension/AgentActivityWidget.swift`,
