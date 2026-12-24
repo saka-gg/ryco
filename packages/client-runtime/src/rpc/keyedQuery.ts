@@ -769,14 +769,21 @@ export function createKeyedQueryRegistry<TState>(
         isError ||
         (controller.staleTime !== Infinity &&
           now - controller.lastFetchedAt >= controller.staleTime);
-      if (!isStale) continue;
       const readInCurrentEpoch =
         epoch !== undefined &&
         controller.hasData &&
         controller.lastFetchedAt !== 0 &&
         !isError &&
         (publishedReadSequences.get(controller) ?? 0) > epoch;
-      if (readInCurrentEpoch) continue;
+      if (!isStale || readInCurrentEpoch) {
+        // The fence cleared the poll timer. Retaining a fresh sample must
+        // still resume its mounted pollers, without moving an existing
+        // timer or overlapping a read that will schedule its own.
+        if (controller.pollTimer === null && controller.inFlightPromise === null) {
+          scheduleControllerPoll(controller);
+        }
+        continue;
+      }
       runs.push(runController(controller));
     }
     await Promise.all(runs);
