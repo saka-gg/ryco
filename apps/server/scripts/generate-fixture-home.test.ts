@@ -11,6 +11,52 @@ const directory = mkdtempSync(join(tmpdir(), "ryco-fixture-home-test-"));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 describe("generateFixtureHome", () => {
+  it("writes real direct children and keeps the matched parent identical", async () => {
+    const options = {
+      projects: 1,
+      threads: 1,
+      turns: 16,
+      archivedShare: 1,
+      usageReportsPerTurn: 0,
+      seed: 7,
+    };
+    const control = await generateFixtureHome({
+      ...options,
+      out: join(directory, "fanout-control"),
+      delegatedChildren: 0,
+    });
+    const output = join(directory, "fanout");
+    const fanout = await generateFixtureHome({ ...options, out: output, delegatedChildren: 3 });
+    expect(fanout.threads).toBe(4);
+    await expect(
+      generateFixtureHome({ ...options, out: output, delegatedChildren: 0 }),
+    ).rejects.toThrow();
+    const db = new DatabaseSync(fanout.dbPath, { readOnly: true });
+    const baseline = new DatabaseSync(control.dbPath, { readOnly: true });
+    try {
+      const parentMessages = `SELECT * FROM projection_thread_messages
+        WHERE thread_id = 'fixture-thread-1' ORDER BY message_id`;
+      expect(db.prepare(parentMessages).all()).toHaveLength(32);
+      expect(db.prepare(parentMessages).all()).toEqual(baseline.prepare(parentMessages).all());
+      expect(
+        db
+          .prepare(`SELECT thread_id FROM projection_threads
+        WHERE lineage_relationship = 'delegated' AND lineage_parent_thread_id = 'fixture-thread-1'
+          AND lineage_root_thread_id = 'fixture-thread-1' AND archived_at IS NULL`)
+          .all(),
+      ).toHaveLength(3);
+      expect(
+        db
+          .prepare(`SELECT message_id FROM projection_thread_messages
+        WHERE thread_id <> 'fixture-thread-1'`)
+          .all(),
+      ).toHaveLength(6);
+    } finally {
+      baseline.close();
+      db.close();
+    }
+  });
+
   it("writes a consistent, deterministic home through the real engine", async () => {
     const options = {
       projects: 2,
