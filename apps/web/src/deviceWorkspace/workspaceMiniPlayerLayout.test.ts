@@ -14,12 +14,11 @@ describe("workspace mini-player layout", () => {
     const frame = resolveMiniPlayerFrame({ width: null, position: null, aspect, container });
     expect(frame.x + frame.width).toBe(container.width - MINI_PLAYER_EDGE_GAP);
     expect(frame.y).toBe(MINI_PLAYER_EDGE_GAP);
-    // The content keeps the aspect ratio; the chrome does not scale.
-    expect(frame.height - 28).toBeCloseTo(frame.width / aspect, 0);
+    expect(frame.height).toBeCloseTo(frame.width / aspect, 0);
   });
 
   it("can shrink a wide view-only preview while fitting both rows of controls", () => {
-    const input = { aspect: 16 / 9, container, chrome: 0 };
+    const input = { aspect: 16 / 9, container };
     const start = resolveMiniPlayerFrame({ ...input, width: null, position: null });
     const frame = resizeMiniPlayer({ ...input, start, direction: "west", delta: { x: 240, y: 0 } });
     expect(frame.width).toBe(160);
@@ -65,7 +64,7 @@ describe("workspace mini-player layout", () => {
     });
     expect(next.width).toBe(250);
     expect(next.x + next.width).toBe(start.x + start.width);
-    expect(next.height - 28).toBeCloseTo(next.width / aspect, 0);
+    expect(next.height).toBeCloseTo(next.width / aspect, 0);
   });
 
   it("follows the aspect-ratio diagonal from a corner", () => {

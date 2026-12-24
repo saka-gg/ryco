@@ -11,16 +11,8 @@ import type {
  */
 
 export const MINI_PLAYER_EDGE_GAP = 12;
-/** Height of the drag handle above the content. */
-export const MINI_PLAYER_HANDLE_HEIGHT = 28;
-/**
- * The window's height beyond its scaled content: the handle, plus whatever a
- * source draws at a fixed height (a control rail). Keeps the aspect ratio on
- * the content rather than on the whole window.
- */
-export type MiniPlayerChrome = number;
 const DEFAULT_BOX = { width: 300, height: 560 } as const;
-const MIN_SIZE = { width: 160, height: 150 } as const;
+const MIN_SIZE = { width: 160, height: 88 } as const;
 
 export type MiniPlayerResizeDirection =
   | "north"
@@ -82,31 +74,25 @@ function floorFor(
     : container.height;
 }
 
-/** Height of the whole window (chrome included) for a content width. */
-const frameHeight = (width: number, aspect: number, chrome: MiniPlayerChrome) =>
-  width / aspect + chrome;
-
-const minimumWidth = (aspect: number, chrome: MiniPlayerChrome) =>
-  // An edge-to-edge preview needs only enough height for two rows of overlay buttons.
-  Math.max(MIN_SIZE.width, (chrome === 0 ? 88 : Math.max(0, MIN_SIZE.height - chrome)) * aspect);
+// Allow room for the two rows of overlay controls.
+const minimumWidth = (aspect: number) => Math.max(MIN_SIZE.width, MIN_SIZE.height * aspect);
 
 function fitWidth(
   desired: number,
   aspect: number,
-  chrome: MiniPlayerChrome,
   max: WorkspaceMiniPlayerSize,
-  minimum = minimumWidth(aspect, chrome),
+  minimum = minimumWidth(aspect),
 ): WorkspaceMiniPlayerSize {
   const width = Math.min(
     Math.max(desired, minimum),
     Math.max(1, max.width),
-    Math.max(1, (max.height - chrome) * aspect),
+    Math.max(1, max.height * aspect),
   );
-  return { width: Math.round(width), height: Math.round(frameHeight(width, aspect, chrome)) };
+  return { width: Math.round(width), height: Math.round(width / aspect) };
 }
 
-function defaultWidth(aspect: number, chrome: MiniPlayerChrome): number {
-  return Math.min(DEFAULT_BOX.width, (DEFAULT_BOX.height - chrome) * aspect);
+function defaultWidth(aspect: number): number {
+  return Math.min(DEFAULT_BOX.width, DEFAULT_BOX.height * aspect);
 }
 
 export function clampMiniPlayerPosition(
@@ -133,12 +119,10 @@ export function resolveMiniPlayerFrame(input: {
   readonly position: WorkspaceMiniPlayerPosition | null;
   /** Content aspect ratio, width over height. */
   readonly aspect: number;
-  readonly chrome?: MiniPlayerChrome;
   readonly container: WorkspaceMiniPlayerSize;
   readonly obstacles?: MiniPlayerObstacles;
 }): MiniPlayerFrame {
   const { position, aspect, container, obstacles = NO_OBSTACLES } = input;
-  const chrome = input.chrome ?? MINI_PLAYER_HANDLE_HEIGHT;
   const gap = MINI_PLAYER_EDGE_GAP;
   const span = position && input.width ? spanOf(position.x, input.width) : null;
   const available = {
@@ -151,9 +135,8 @@ export function resolveMiniPlayerFrame(input: {
       gap,
   };
   const size = fitWidth(
-    input.width ?? defaultWidth(aspect, chrome),
+    input.width ?? defaultWidth(aspect),
     aspect,
-    chrome,
     available,
     input.width ?? undefined,
   );
@@ -167,12 +150,10 @@ export function resizeMiniPlayer(input: {
   readonly direction: MiniPlayerResizeDirection;
   readonly delta: WorkspaceMiniPlayerPosition;
   readonly aspect: number;
-  readonly chrome?: MiniPlayerChrome;
   readonly container: WorkspaceMiniPlayerSize;
   readonly obstacles?: MiniPlayerObstacles;
 }): MiniPlayerFrame {
   const { start, direction, delta, aspect, container, obstacles = NO_OBSTACLES } = input;
-  const chrome = input.chrome ?? MINI_PLAYER_HANDLE_HEIGHT;
   const gap = MINI_PLAYER_EDGE_GAP;
   const east = direction.includes("east");
   const west = direction.includes("west");
@@ -190,8 +171,7 @@ export function resizeMiniPlayer(input: {
         : floor - ceilingOf(obstacles) - gap,
   };
   const desiredWidth = start.width + (east ? delta.x : west ? -delta.x : 0);
-  // Compare content heights: the chrome does not scale with the window.
-  const desiredContentHeight = start.height - chrome + (south ? delta.y : north ? -delta.y : 0);
+  const desiredContentHeight = start.height + (south ? delta.y : north ? -delta.y : 0);
   const horizontal = east || west;
   const vertical = north || south;
   // Project onto the aspect-ratio diagonal; switching on the dominant axis
@@ -202,13 +182,7 @@ export function resizeMiniPlayer(input: {
       : horizontal
         ? desiredWidth
         : desiredContentHeight * aspect;
-  const size = fitWidth(
-    desired,
-    aspect,
-    chrome,
-    max,
-    Math.min(start.width, minimumWidth(aspect, chrome)),
-  );
+  const size = fitWidth(desired, aspect, max, Math.min(start.width, minimumWidth(aspect)));
   const position = clampMiniPlayerPosition(
     { x: west ? right - size.width : start.x, y: north ? bottom - size.height : start.y },
     container,

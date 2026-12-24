@@ -8,6 +8,7 @@ import {
   SquareIcon,
   GripIcon,
 } from "lucide-react";
+import { control, reveal } from "~/deviceWorkspace/miniPlayerStyles";
 import { WorkspaceMiniPlayerFrame } from "~/deviceWorkspace/WorkspaceMiniPlayerFrame";
 import type { WorkspaceMiniPlayerPosition } from "~/deviceWorkspace/workspaceMiniPlayerStore";
 import { Button } from "../ui/button";
@@ -19,10 +20,6 @@ interface PreviewPresentation {
   position: WorkspaceMiniPlayerPosition | null;
 }
 const largeWidth = 640;
-const reveal =
-  "opacity-0 transition-opacity group-hover/player:opacity-100 group-has-[:focus-visible]/player:opacity-100 [@media(hover:none)]:opacity-100";
-const control =
-  "pointer-events-auto grid size-7 shrink-0 place-items-center rounded-full bg-black/55 text-white shadow-md backdrop-blur-md hover:bg-black/80 focus-visible:outline-2 focus-visible:outline-white";
 const presentations = new Map<string, PreviewPresentation>();
 const presentationId = (threadId: string, turnId: string) => JSON.stringify([threadId, turnId]);
 
@@ -223,10 +220,7 @@ export function ComputerBetaPreview({
       key={task.turnId}
       containerRef={containerRef}
       {...(composerRef ? { composerRef } : {})}
-      overlay
       label="Computer preview"
-      title={task.label}
-      bodyChrome={0}
       aspect={aspect}
       position={position}
       width={width}

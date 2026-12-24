@@ -3,7 +3,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -12,9 +11,9 @@ import {
 } from "react";
 
 import { cn } from "~/lib/utils";
+import { control, reveal } from "./miniPlayerStyles";
 import { GripGlyph } from "./miniPlayerGlyphs";
 import {
-  MINI_PLAYER_HANDLE_HEIGHT,
   MINI_PLAYER_RESIZE_DIRECTIONS,
   resizeMiniPlayer,
   resolveMiniPlayerFrame,
@@ -28,8 +27,9 @@ import type {
 } from "./workspaceMiniPlayerStore";
 
 /*
- * The floating window itself, independent of what it shows: a drag handle
- * with a title and actions, eight resize edges, and a body. Placed inside the
+ * The floating window itself. Interactive content keeps the pointer, and
+ * the user moves it by its grip. A view-only image doubles as its own grip.
+ * Both have eight resize handles and overlay actions. Placed inside the
  * chat column, clear of the composer. During a gesture the frame lives in
  * local state and is committed once, on release.
  */
@@ -56,9 +56,10 @@ const EDGE_LABEL: Record<MiniPlayerResizeDirection, string> = {
   "south-east": "bottom right",
 };
 
+// Read parent refs after commit, even if the chat and its player mount together.
 function useElementSize(ref: RefObject<HTMLElement | null>): WorkspaceMiniPlayerSize | null {
   const [size, setSize] = useState<WorkspaceMiniPlayerSize | null>(null);
-  useLayoutEffect(() => {
+  useEffect(() => {
     const element = ref.current;
     if (!element) return;
     const measure = () => {
@@ -80,7 +81,7 @@ function useComposerObstacle(
   composerRef: RefObject<HTMLElement | null> | undefined,
 ): MiniPlayerObstacles {
   const [obstacles, setObstacles] = useState<MiniPlayerObstacles>({ composer: null });
-  useLayoutEffect(() => {
+  useEffect(() => {
     const composer = composerRef?.current;
     const host = containerRef.current;
     if (!composer || !host) return;
@@ -137,14 +138,11 @@ export function WorkspaceMiniPlayerFrame(props: {
   readonly containerRef: RefObject<HTMLElement | null>;
   /** What the window keeps clear of, along the bottom. */
   readonly composerRef?: RefObject<HTMLElement | null>;
-  readonly title: string;
+  /** A title gives interactive content a separate drag handle. */
+  readonly interactiveTitle?: string;
   readonly label: string;
   /** Content width over height. */
   readonly aspect: number;
-  /** Fixed-height parts of the body (a control rail), beyond the handle. */
-  readonly bodyChrome: number;
-  /** A view-only image doubles as the drag surface, with controls over the pixels. */
-  readonly overlay?: boolean;
   readonly position: WorkspaceMiniPlayerPosition | null;
   readonly width: number | null;
   readonly onPlace: (frame: {
@@ -157,7 +155,7 @@ export function WorkspaceMiniPlayerFrame(props: {
   const { onPlace } = props;
   const container = useElementSize(props.containerRef);
   const obstacles = useComposerObstacle(props.containerRef, props.composerRef);
-  const chrome = (props.overlay ? 0 : MINI_PLAYER_HANDLE_HEIGHT) + props.bodyChrome;
+  const interactive = props.interactiveTitle !== undefined;
   const [live, setLiveState] = useState<MiniPlayerFrame | null>(null);
   const liveRef = useRef<MiniPlayerFrame | null>(null);
   const setLive = useCallback((next: MiniPlayerFrame | null) => {
@@ -172,7 +170,6 @@ export function WorkspaceMiniPlayerFrame(props: {
           width: props.width,
           position: props.position,
           aspect: props.aspect,
-          chrome,
           container,
           obstacles,
         })
@@ -182,13 +179,6 @@ export function WorkspaceMiniPlayerFrame(props: {
   const begin = useCallback(
     (event: ReactPointerEvent<HTMLElement>, direction: MiniPlayerResizeDirection | null) => {
       if (event.button !== 0 || !resolved || gesture.current) return;
-      // Buttons in the handle keep their own clicks.
-      if (
-        direction === null &&
-        event.target !== event.currentTarget &&
-        (event.target as Element).closest("button")
-      )
-        return;
       event.preventDefault();
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -215,7 +205,6 @@ export function WorkspaceMiniPlayerFrame(props: {
           width: current.start.width,
           position: { x: current.start.x + delta.x, y: current.start.y + delta.y },
           aspect: props.aspect,
-          chrome,
           container,
           obstacles,
         });
@@ -228,13 +217,12 @@ export function WorkspaceMiniPlayerFrame(props: {
           direction: current.direction,
           delta,
           aspect: props.aspect,
-          chrome,
           container,
           obstacles,
         }),
       );
     },
-    [chrome, container, obstacles, props.aspect, setLive],
+    [container, obstacles, props.aspect, setLive],
   );
 
   const end = useCallback(
@@ -258,75 +246,74 @@ export function WorkspaceMiniPlayerFrame(props: {
   useEffect(() => () => void (gesture.current = null), []);
 
   if (!frame) return null;
+  const handle = (
+    <button
+      type="button"
+      data-slot="workspace-mini-player-handle"
+      aria-label={interactive ? "Move device" : "Move preview"}
+      title="Drag or use arrow keys to move"
+      className={cn(
+        "cursor-grab touch-none active:cursor-grabbing",
+        interactive
+          ? control
+          : "absolute inset-0 size-full rounded-xl ring-1 ring-black/10 ring-inset focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+      )}
+      onPointerDown={(event) => begin(event, null)}
+      onPointerMove={move}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
+      onKeyDown={(event) => {
+        const step = event.shiftKey ? 40 : 10;
+        const x = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+        const y = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+        if (x || y) {
+          event.preventDefault();
+          event.stopPropagation();
+          onPlace({ position: { x: frame.x + x, y: frame.y + y } });
+        }
+      }}
+    >
+      {interactive ? <GripGlyph className="pointer-events-none size-4" /> : null}
+    </button>
+  );
   return (
     <div
-      role={props.overlay ? "region" : "dialog"}
+      role={interactive ? "dialog" : "region"}
       aria-label={props.label}
       data-slot="workspace-mini-player"
-      className={cn(
-        "absolute z-30 flex flex-col overflow-visible rounded-xl",
-        props.overlay
-          ? "group/player select-none shadow-[0_3px_8px_#0002,0_14px_38px_#0003] [-webkit-app-region:no-drag]"
-          : "border border-border bg-card shadow-2xl",
-        live && "select-none",
-      )}
+      className="group/player absolute z-30 flex select-none flex-col rounded-xl shadow-[0_3px_8px_#0002,0_14px_38px_#0003] [-webkit-app-region:no-drag]"
       style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
     >
-      {props.overlay ? (
-        <div className="relative size-full overflow-hidden rounded-xl bg-card">
-          {props.children}
-          <button
-            type="button"
-            aria-label="Move preview"
-            title="Drag or use arrow keys to move"
-            className="absolute inset-0 size-full cursor-grab touch-none rounded-xl ring-1 ring-black/10 ring-inset focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:cursor-grabbing"
-            onPointerDown={(event) => begin(event, null)}
-            onPointerMove={move}
-            onPointerUp={end}
-            onPointerCancel={end}
-            onLostPointerCapture={end}
-            onKeyDown={(event) => {
-              const step = event.shiftKey ? 40 : 10;
-              const x = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
-              const y = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
-              if (x || y) {
-                event.preventDefault();
-                event.stopPropagation();
-                onPlace({ position: { x: frame.x + x, y: frame.y + y } });
-              }
-            }}
-          />
-          {props.actions}
-        </div>
-      ) : (
-        <>
+      <div className="relative flex size-full flex-col overflow-hidden rounded-xl bg-card">
+        {props.children}
+        {interactive ? (
           <div
-            className="flex shrink-0 cursor-grab items-center gap-1 rounded-t-xl border-b border-border/60 bg-muted/40 pl-2 pr-1 active:cursor-grabbing"
-            style={{ height: MINI_PLAYER_HANDLE_HEIGHT }}
-            data-slot="workspace-mini-player-handle"
-            onPointerDown={(event) => begin(event, null)}
-            onPointerMove={move}
-            onPointerUp={end}
-            onPointerCancel={end}
+            className={cn(
+              "pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-0.5 bg-linear-to-b from-black/50 to-transparent px-1.5 pt-1.5 pb-4 text-white [&_button]:shrink",
+              reveal,
+            )}
           >
-            <GripGlyph className="size-3.5 shrink-0 text-muted-foreground/70" />
-            <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-muted-foreground">
-              {props.title}
+            {handle}
+            <span className="min-w-0 flex-1 truncate text-xs font-medium drop-shadow-md">
+              {props.interactiveTitle}
             </span>
             {props.actions}
           </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-xl">
-            {props.children}
-          </div>
-        </>
-      )}
+        ) : (
+          <>
+            {handle}
+            {props.actions}
+          </>
+        )}
+      </div>
       {MINI_PLAYER_RESIZE_DIRECTIONS.map((direction) => (
         <div
           key={direction}
           role="separator"
           aria-label={`Resize from the ${EDGE_LABEL[direction]} edge`}
           data-resize={direction}
-          className={cn("absolute z-10 touch-none", EDGE_CLASS[direction])}
+          className={cn("absolute z-20 touch-none", EDGE_CLASS[direction])}
           onPointerDown={(event) => begin(event, direction)}
           onPointerMove={move}
           onPointerUp={end}

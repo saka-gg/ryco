@@ -1,7 +1,9 @@
 import { useDeviceStateStore } from "@ryco/client-runtime/state/device";
 import { threadAttachments } from "@ryco/client-runtime/state/device/threadAttachments";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
+import { Maximize2Icon, Minimize2Icon, MinusIcon, SmartphoneIcon } from "lucide-react";
+import { control } from "../../deviceWorkspace/miniPlayerStyles";
 
 import { selectThreadDeviceTabs, useDeviceTabsStore } from "../../deviceWorkspace/deviceTabsStore";
 import {
@@ -21,8 +23,7 @@ import { deviceFrameMetrics } from "./deviceFrameMetrics";
 import { DeviceViewer } from "./DeviceViewer";
 import { useDeviceRuntime } from "./useDeviceRuntime";
 
-/** The floating viewer's rail plus its padding: what does not scale with the window. */
-const FLOATING_BODY_CHROME = 36 + 16;
+const expandedWidth = 640;
 
 /** A device floating over the chat: live and interactive, in the workspace mini-player. */
 export function FloatingDevice(props: {
@@ -53,23 +54,71 @@ export function FloatingDevice(props: {
   const attachment = threadAttachments(threadState).find((entry) => entry.udid === udid) ?? null;
   const sourceKey = workspaceMiniPlayerSourceKey(state.source);
   const title = tabTitle ?? device?.name ?? "Device";
+  const [aspect, setAspect] = useState<number | null>(null);
+  const expanded = state.width !== null && state.width >= expandedWidth;
+  const toggleLabel = expanded ? "Compact device" : "Expand device";
+  const setHidden = (hidden: boolean) =>
+    useWorkspaceMiniPlayerStore.getState().setHidden(threadKey, sourceKey, hidden);
+  if (state.hidden)
+    return (
+      <Button
+        className="absolute right-3 top-[calc(var(--chat-header-clearance,0px)+0.75rem)] z-30 rounded-full shadow-md"
+        variant="outline"
+        size="icon-sm"
+        aria-label={`Show ${title}`}
+        title={`Show ${title}`}
+        onClick={() => setHidden(false)}
+      >
+        <SmartphoneIcon className="size-4" />
+      </Button>
+    );
 
   return (
     <WorkspaceMiniPlayerFrame
       containerRef={props.containerRef}
       {...(props.composerRef ? { composerRef: props.composerRef } : {})}
-      title={title}
+      interactiveTitle={title}
       label={`${title}, floating over the chat`}
-      aspect={device ? deviceFrameMetrics(device).drawnAspect : 0.48}
-      bodyChrome={FLOATING_BODY_CHROME}
+      aspect={
+        device && device.state !== "shutdown"
+          ? (aspect ?? deviceFrameMetrics(device).screenAspect)
+          : 0.48
+      }
       position={state.position}
       width={state.width}
       onPlace={(frame) => useWorkspaceMiniPlayerStore.getState().place(threadKey, sourceKey, frame)}
       actions={
         <>
-          <Button
-            size="icon-xs"
-            variant="ghost"
+          <button
+            type="button"
+            className={control}
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            onClick={() => {
+              useWorkspaceMiniPlayerStore.getState().place(threadKey, sourceKey, {
+                position: state.position,
+                width: expanded ? null : expandedWidth,
+              });
+            }}
+          >
+            {expanded ? (
+              <Minimize2Icon className="size-3.5" />
+            ) : (
+              <Maximize2Icon className="size-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            className={control}
+            aria-label="Hide device"
+            title="Hide device"
+            onClick={() => setHidden(true)}
+          >
+            <MinusIcon className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            className={control}
             aria-label="Open in right panel"
             title="Open in right panel"
             onClick={() => {
@@ -77,16 +126,16 @@ export function FloatingDevice(props: {
             }}
           >
             <DockGlyph className="size-3.5" />
-          </Button>
-          <Button
-            size="icon-xs"
-            variant="ghost"
+          </button>
+          <button
+            type="button"
+            className={control}
             aria-label="Close floating device"
             title="Close"
             onClick={() => closeFloatingDevice(thread)}
           >
             <CloseGlyph className="size-3.5" />
-          </Button>
+          </button>
         </>
       }
     >
@@ -97,6 +146,7 @@ export function FloatingDevice(props: {
           device={device}
           attachment={attachment}
           variant="floating"
+          onScreenAspectChange={setAspect}
           generation={environmentState?.generation ?? 0}
         />
       ) : (

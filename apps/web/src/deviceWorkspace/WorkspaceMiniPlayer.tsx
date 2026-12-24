@@ -21,6 +21,7 @@ export default function WorkspaceMiniPlayer(props: {
     case "device":
       return (
         <FloatingDevice
+          key={JSON.stringify([props.environmentId, props.threadId, state.source.udid])}
           environmentId={props.environmentId}
           threadId={props.threadId}
           state={{ ...state, source: state.source }}

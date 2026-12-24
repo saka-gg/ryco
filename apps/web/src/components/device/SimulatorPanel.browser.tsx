@@ -1,4 +1,12 @@
 import "../../index.css";
+import { useRef } from "react";
+import WorkspaceMiniPlayer from "../../deviceWorkspace/WorkspaceMiniPlayer";
+import {
+  deviceWorkspaceThreadKey,
+  floatWorkspaceDevice,
+  forgetReleasedDevice,
+} from "../../deviceWorkspace/deviceWorkspaceActions";
+import { useWorkspaceMiniPlayerStore } from "../../deviceWorkspace/workspaceMiniPlayerStore";
 import { page } from "vite-plus/test/browser";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
@@ -43,6 +51,8 @@ const mocks = vi.hoisted(() => ({
     swipe: vi.fn(),
     pressButton: vi.fn(),
     attach: vi.fn(),
+    detach: vi.fn(),
+    setOrientation: vi.fn(),
   },
   nativeVideo: vi.fn(),
   openFrameSource: vi.fn(),
@@ -95,6 +105,41 @@ async function mount() {
     </div>,
   );
 }
+const thread = { environmentId, threadId };
+const threadKey = deviceWorkspaceThreadKey(thread);
+const openPanel = vi.fn();
+function FloatingChat() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const state = useWorkspaceMiniPlayerStore((store) => store.byThreadKey[threadKey]);
+  return (
+    <div
+      ref={containerRef}
+      data-testid="chat"
+      className="relative"
+      style={{ width: 700, height: 680 }}
+    >
+      {state ? (
+        <WorkspaceMiniPlayer
+          {...thread}
+          containerRef={containerRef}
+          state={state}
+          onOpenDevicePanel={openPanel}
+        />
+      ) : null}
+    </div>
+  );
+}
+function drag(element: Element, dx: number, dy: number) {
+  for (const [type, clientX, clientY] of [
+    ["pointerdown", 0, 0],
+    ["pointermove", dx, dy],
+    ["pointerup", dx, dy],
+  ] as const) {
+    element.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, pointerId: 77, clientX, clientY }),
+    );
+  }
+}
 function sendKey(key: string) {
   const canvas = document.querySelector("canvas")!;
   canvas.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
@@ -102,6 +147,8 @@ function sendKey(key: string) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  forgetReleasedDevice(threadKey, android.udid);
+  useWorkspaceMiniPlayerStore.setState({ byThreadKey: {} });
   useDeviceStateStore.setState({ environmentById: {}, threadByKey: {} });
   useDeviceTabsStore.setState({ byThreadKey: {} });
   generation = useDeviceStateStore.getState().beginConnection(environmentId);
@@ -135,6 +182,8 @@ beforeEach(() => {
     mocks.api.tap,
     mocks.api.swipe,
     mocks.api.pressButton,
+    mocks.api.detach,
+    mocks.api.setOrientation,
   ])
     method.mockResolvedValue(undefined);
   mocks.nativeVideo.mockReturnValue({
@@ -143,23 +192,96 @@ beforeEach(() => {
     dimensions: null,
     input: { ready: false, send: () => false },
   });
+  mockAndroidScreen(200, 400);
+});
+
+function mockAndroidScreen(width: number, height: number) {
   const image = document.createElement("canvas");
-  image.width = 200;
-  image.height = 400;
-  image.getContext("2d")!.fillRect(0, 0, 200, 400);
+  image.width = width;
+  image.height = height;
+  image.getContext("2d")!.fillRect(0, 0, width, height);
   mocks.api.screenshot.mockResolvedValue({
     udid: android.udid,
     name: "screen.png",
     mimeType: "image/png",
-    width: 200,
-    height: 400,
+    width,
+    height,
     bytesBase64: image.toDataURL().split(",")[1],
     capturedAt: new Date().toISOString(),
     sizeBytes: 100,
   });
-});
+}
 
 describe("Android simulator pane", () => {
+  it("floats a full-screen interactive preview, resizes and restores it without detaching", async () => {
+    await page.viewport(840, 760);
+    floatWorkspaceDevice(thread, android.udid);
+    await render(<FloatingChat />);
+    const screen = page.getByLabelText("Pixel screen");
+    await expect.poll(() => document.querySelector("canvas")?.width).toBe(200);
+    const box = () =>
+      page
+        .getByRole("dialog", { name: "Pixel, floating over the chat" })
+        .element()
+        .getBoundingClientRect();
+    const chat = page.getByTestId("chat").element();
+    const offset = () => box().left - chat.getBoundingClientRect().left;
+    await expect
+      .poll(() => screen.element().getBoundingClientRect().toJSON())
+      .toEqual(box().toJSON());
+    const controls = page.getByRole("toolbar", { name: "Pixel controls" }).element();
+    await screen.hover();
+    await expect.poll(() => getComputedStyle(controls).opacity).toBe("1");
+    await page.getByTestId("chat").hover({ position: { x: 12, y: 12 } });
+    await expect
+      .poll(() => getComputedStyle(controls).opacity)
+      .toBe(window.matchMedia("(hover: hover)").matches ? "0" : "1");
+    const start = offset();
+    const width = box().width;
+    drag(page.getByRole("button", { name: "Move device" }).element(), -80, 20);
+    await expect.poll(offset).toBe(start - 80);
+    drag(page.getByRole("separator", { name: "Resize from the right edge" }).element(), -60, 0);
+    await expect.poll(() => box().width).toBe(width - 60);
+    expect(box().height).toBe(2 * box().width);
+    expect(mocks.api.tap).not.toHaveBeenCalled();
+    expect(mocks.api.swipe).not.toHaveBeenCalled();
+    await screen.click();
+    expect(mocks.api.tap).toHaveBeenCalledWith(
+      expect.objectContaining({ udid: android.udid, x: 100, y: 200 }),
+    );
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    expect(mocks.api.pressButton).toHaveBeenCalledWith({ udid: android.udid, button: "back" });
+    await page.getByRole("button", { name: "Hide device" }).click();
+    await expect.element(screen).not.toBeInTheDocument();
+    expect(mocks.api.detach).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Show Pixel" }).click();
+    await expect.element(screen).toBeVisible();
+    expect(offset()).toBe(start - 80);
+    expect(box().width).toBe(width - 60);
+    await page.getByRole("button", { name: "Open in right panel" }).click();
+    expect(openPanel).toHaveBeenCalledOnce();
+    await expect.element(screen).not.toBeInTheDocument();
+    expect(mocks.api.detach).not.toHaveBeenCalled();
+  });
+  it("fits a rotated Android stream even before discovery reports the new geometry", async () => {
+    mockAndroidScreen(400, 200);
+    await page.viewport(840, 760);
+    floatWorkspaceDevice(thread, android.udid);
+    await render(<FloatingChat />);
+    const screen = page.getByLabelText("Pixel screen");
+    await expect.poll(() => document.querySelector("canvas")?.width).toBe(400);
+    await expect
+      .poll(
+        () =>
+          screen.element().getBoundingClientRect().width /
+          screen.element().getBoundingClientRect().height,
+      )
+      .toBe(2);
+    await screen.click();
+    expect(mocks.api.tap).toHaveBeenCalledWith(expect.objectContaining({ x: 200, y: 100 }));
+    await page.getByRole("button", { name: "Close floating device" }).click();
+    await expect.element(screen).not.toBeInTheDocument();
+  });
   it("renders the PNG preview, maps pixel input, and exposes Android buttons", async () => {
     await mount();
     await expect.poll(() => document.querySelector("canvas")?.width).toBe(200);
@@ -330,6 +452,49 @@ describe("iOS simulator pane live input", () => {
     );
   }
 
+  it("keeps live iOS swipes on the device and maps touch coordinates after rotation", async () => {
+    await page.viewport(840, 760);
+    floatWorkspaceDevice(thread, ios.udid);
+    await render(<FloatingChat />);
+    const screen = page.getByLabelText("iPhone screen");
+    await expect.element(screen).toBeVisible();
+    const canvas = document.querySelector("canvas")!;
+    const box = () =>
+      page
+        .getByRole("dialog", { name: "iPhone, floating over the chat" })
+        .element()
+        .getBoundingClientRect();
+    const start = box().toJSON();
+    pointer("pointerdown", canvas, 0.5, 0.7);
+    pointer("pointermove", canvas, 0.5, 0.4);
+    pointer("pointerup", canvas, 0.5, 0.4);
+    expect(sent[0]).toMatchObject({ type: "device.touch", phase: "down" });
+    expect(sent.at(-1)).toMatchObject({ type: "device.touch", phase: "up" });
+    expect(box().toJSON()).toEqual(start);
+    await page.getByRole("button", { name: "Rotate right" }).click();
+    expect(mocks.api.setOrientation).toHaveBeenCalledWith({
+      udid: ios.udid,
+      orientation: "landscape-right",
+    });
+    useDeviceStateStore
+      .getState()
+      .applyInventory(
+        environmentId,
+        generation,
+        [{ ...ios, orientation: "landscape-right" }],
+        snapshot.availability,
+      );
+    await expect.poll(() => box().width / box().height).toBeCloseTo(874 / 402, 1);
+    expect(canvas.getBoundingClientRect().toJSON()).toEqual(box().toJSON());
+    sent = [];
+    pointer("pointerdown", canvas, 0.25, 0.5);
+    pointer("pointerup", canvas, 0.25, 0.5);
+    expect(sent[0]).toMatchObject({ type: "device.touch", phase: "down", x: 201, y: 656 });
+    await page.getByRole("button", { name: "Expand device" }).click();
+    await expect.poll(() => box().width).toBe(640);
+    await page.getByRole("button", { name: "Compact device" }).click();
+    await expect.poll(() => box().width).toBe(300);
+  });
   it("streams a touch while the pointer moves instead of on release", async () => {
     await mount();
     const canvas = await vi.waitFor(() => {
