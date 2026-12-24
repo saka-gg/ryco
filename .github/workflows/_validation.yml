@@ -426,6 +426,9 @@ jobs:
         with:
           restore-turbo-cache: "false"
           install-resource-monitor-toolchain: "false"
+          # The root provides CI tooling; the web filter includes its workspace
+          # dependencies. Leave the shared install cache read-only for shards.
+          install-args: --filter=./ --filter=@ryco/web
 
       # No build step and no Turbo cache: browser tests run Vitest directly,
       # which serves the app through the Vite dev server, and every `@ryco/*`
