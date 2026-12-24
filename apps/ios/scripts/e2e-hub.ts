@@ -11,8 +11,8 @@
  *   --relying-party     its passkey relying party, by default the origin's host
  *                       (RYCO_HUB_RELYING_PARTY)
  *   --certificate       the authority that signed the Hub's certificate, as a PEM file, when the
- *                       system does not trust it. The simulator trusts it during the run; its
- *                       keychain is reset afterwards (RYCO_HUB_CERTIFICATE)
+ *                       system does not trust it. The simulator keeps trusting it until it is
+ *                       erased, so use one whose key you throw away (RYCO_HUB_CERTIFICATE)
  *   --credentials       a JSON file with the `username`, `password` and, if the account has a
  *                       second factor, the `code` to sign in with on the Hub's page
  *                       (RYCO_HUB_CREDENTIALS)
@@ -145,6 +145,7 @@ await runUITests({
     };
   },
   cleanUp: (simulator) => {
+    // Forgets the phone's sign-in and keys. The certificate stays trusted.
     if (certificate) keychain(simulator, "reset");
   },
 });
