@@ -146,3 +146,12 @@ import Testing
     }
   }
 }
+
+@Suite struct FloatingStatusTests {
+  @Test(arguments: [
+    (-3, "0s"), (42.9, "42s"), (60, "1:00"), (187, "3:07"), (3729, "1:02:09"),
+  ])
+  func tellsHowLongATurnRuns(seconds: TimeInterval, text: String) {
+    #expect(RycoFloatingStatus.elapsed(seconds) == text)
+  }
+}

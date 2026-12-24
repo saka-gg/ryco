@@ -71,33 +71,38 @@ written in component files before and have no CSS name: `merged`, `machineConnec
 
 ### Components
 
-| React Native                             | Swift                                                           |
-| ---------------------------------------- | --------------------------------------------------------------- |
-| `AppText`                                | `Text` with `.rycoFont`                                         |
-| `AppTextInput`                           | `RycoTextField`, `.rycoInputSurface()`                          |
-| `AppSymbol`, `icons`                     | `RycoSymbol` (SF Symbols), `RycoGlyphIcon` (Tabler)             |
-| `GlassSurface`                           | `.rycoGlass()`                                                  |
-| `MotionReveal`                           | `.rycoReveal()`                                                 |
-| `RycoWordmark`, `HighlightedText`        | `RycoWordmark`, `RycoHighlightedText`                           |
-| `AnchoredMenu`                           | `RycoMenu`; searchable: `RycoMenuPanel` in `.rycoPopover`       |
-| `AnchoredPopover`                        | `.rycoPopover`                                                  |
-| `BottomSheet`                            | `.rycoSheet`                                                    |
-| `SidebarUndoNoticeHost`                  | `.rycoToast`                                                    |
-| `ConfirmDialogHost`                      | `.alert`, `.confirmationDialog`                                 |
-| `OverlayPortal`                          | not needed                                                      |
-| `ChipBar`, `SegmentedControl`            | `RycoChipBar`, `RycoSegmentedControl`                           |
-| `OptionRow`, `FloatingActionButton`      | `RycoOptionRow`, `RycoFloatingActionButton`                     |
-| `HeaderIconButton`                       | `RycoHeaderIconButton`; as a menu's label: `RycoHeaderIcon`     |
-| `NavigationHeaderButton`                 | `RycoNavigationButton`                                          |
-| `CopyTextButton`                         | `RycoCopyButton`                                                |
-| `EmptyState`, `ErrorBanner`              | `RycoEmptyState`, `RycoErrorBanner`                             |
-| `LoadingScreen`, `LoadingStrip`          | `RycoLoadingScreen`, `RycoLoadingStrip`                         |
-| `StatusPill`, `ChangeRequestBadge`       | `RycoStatusPill`, `RycoChangeRequestBadge`                      |
-| `CheckSummaryBadge`, `FollowUpQueueMark` | `RycoCheckSummaryBadge`, `RycoFollowUpQueueMark`                |
-| `ProjectBadge`, `ProjectFavicon`         | `RycoProjectBadge`, `RycoProjectIcon` (the app loads the image) |
-| `ProviderIcon`, `SourceControlIcon`      | `RycoProviderIcon`, `RycoSourceControlIcon`                     |
-| `MachineAvatar`, `DeviceIcon`            | `RycoMachineAvatar`, `RycoMachineIcon`                          |
-| `MachinePickerButton`                    | `RycoMachinePicker`                                             |
+| React Native                              | Swift                                                           |
+| ----------------------------------------- | --------------------------------------------------------------- |
+| `AppText`                                 | `Text` with `.rycoFont`                                         |
+| `AppTextInput`                            | `RycoTextField`, `.rycoInputSurface()`                          |
+| `AppSymbol`, `icons`                      | `RycoSymbol` (SF Symbols), `RycoGlyphIcon` (Tabler)             |
+| `GlassSurface`                            | `.rycoGlass()`                                                  |
+| `MotionReveal`                            | `.rycoReveal()`                                                 |
+| `RycoWordmark`, `HighlightedText`         | `RycoWordmark`, `RycoHighlightedText`                           |
+| `AnchoredMenu`                            | `RycoMenu`; searchable: `RycoMenuPanel` in `.rycoPopover`       |
+| `AnchoredPopover`                         | `.rycoPopover`                                                  |
+| `BottomSheet`                             | `.rycoSheet`                                                    |
+| `SidebarUndoNoticeHost`                   | `.rycoToast`                                                    |
+| `ConfirmDialogHost`                       | `.alert`, `.confirmationDialog`                                 |
+| `OverlayPortal`                           | not needed                                                      |
+| `ChipBar`, `SegmentedControl`             | `RycoChipBar`, `RycoSegmentedControl`                           |
+| `OptionRow`, `FloatingActionButton`       | `RycoOptionRow`, `RycoFloatingActionButton`                     |
+| `HeaderIconButton`                        | `RycoHeaderIconButton`; as a menu's label: `RycoHeaderIcon`     |
+| `NavigationHeaderButton`                  | `RycoNavigationButton`                                          |
+| `CopyTextButton`                          | `RycoCopyButton`                                                |
+| `EmptyState`, `ErrorBanner`               | `RycoEmptyState`, `RycoErrorBanner`                             |
+| `LoadingScreen`, `LoadingStrip`           | `RycoLoadingScreen`, `RycoLoadingStrip`                         |
+| `StatusPill`, `ChangeRequestBadge`        | `RycoStatusPill`, `RycoChangeRequestBadge`                      |
+| `CheckSummaryBadge`, `FollowUpQueueMark`  | `RycoCheckSummaryBadge`, `RycoFollowUpQueueMark`                |
+| `ProjectBadge`, `ProjectFavicon`          | `RycoProjectBadge`, `RycoProjectIcon` (the app loads the image) |
+| `ProviderIcon`, `SourceControlIcon`       | `RycoProviderIcon`, `RycoSourceControlIcon`                     |
+| `MachineAvatar`, `DeviceIcon`             | `RycoMachineAvatar`, `RycoMachineIcon`                          |
+| `MachinePickerButton`                     | `RycoMachinePicker`                                             |
+| `ThreadTitlePill`, `ThreadHeaderFade`     | `RycoTitlePill`, `RycoHeaderFade`                               |
+| `FloatingThreadControl`                   | `RycoFloatingStatus`                                            |
+| `ThreadNoticeBanners`, usage limit banner | `RycoNotice`                                                    |
+| Request cards                             | `.rycoPromptCard`, `.buttonStyle(.rycoDecision())`              |
+| Marker rows                               | `RycoDividerLabel`                                              |
 
 Main buttons use `.buttonStyle(.rycoPrimary)`; custom rows and icons use `.buttonStyle(.rycoPress)`.
 
