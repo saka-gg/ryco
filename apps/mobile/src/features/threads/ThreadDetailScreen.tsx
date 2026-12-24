@@ -4,7 +4,7 @@ import { latestClaudeCacheObservation } from "@ryco/shared/claudeCacheReview";
 import { mobileClaudeCacheReview } from "./claudeCacheReview";
 import { mobileConfirmStopBackgroundWork } from "./stopBackgroundWork";
 import { prewarmThreadProviderSession, releaseThreadProviderSession } from "./threadSessionPrewarm";
-import { liveThreadModelSelectionSupported } from "./liveThreadModelSelection";
+import { liveThreadModelSelectionSupported } from "@ryco/mobile-core/features/composer/model/liveThreadModelSelection";
 import { useLiveThreadModelSelection } from "./useLiveThreadModelSelection";
 import {
   readServerFollowUpQueueWaiting,
@@ -229,8 +229,8 @@ import {
   useFollowUpQueuePendingStore,
 } from "../../state/followUpQueue";
 import { buildQueuedThreadMessageAttachments } from "../../state/queuedThreadMessageAttachments";
-import type { QueuedThreadMessage } from "../../state/threadOutboxModel";
-import { modelSelectionsEqual } from "../../state/threadOutboxModel";
+import type { QueuedThreadMessage } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
+import { modelSelectionsEqual } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
 import { useThreadTimelineOf } from "../../state/threadTimeline";
 import { createThreadChromeSelector, createThreadSummaryChromeSelector } from "./threadChromeModel";
 import { ThreadFeedList } from "./ThreadFeedList";
@@ -269,7 +269,10 @@ import { useAlertExcerptPrompts } from "../../notifications/push/useAlertExcerpt
 import { sendOptionalAnswerAsMessage } from "@ryco/client-runtime/state/user-input";
 import { mobileSecretRequestCards } from "./secretRequestCardModel";
 import { useUserActionRequestCards } from "./useUserActionRequestCards";
-import { resolveThreadSendAction, sendThreadTurn } from "./sendThreadTurn";
+import {
+  resolveThreadSendAction,
+  sendThreadTurn,
+} from "@ryco/mobile-core/features/composer/model/sendThreadTurn";
 import { startOptimisticDispatch } from "./optimisticSend";
 import { useFailedSendRestore } from "./useFailedSendRestore";
 import {
@@ -277,7 +280,7 @@ import {
   threadStopping,
   type PendingRename,
   type PendingStop,
-} from "./optimisticThreadActionsModel";
+} from "@ryco/mobile-core/features/thread/model/optimisticThreadActionsModel";
 import { runUndoFileChanges } from "./undoFileChanges";
 import {
   clearThreadGoal,
@@ -302,8 +305,8 @@ import {
   useComposerFileUploadMaxBytes,
   useComposerFileUploadRecords,
 } from "../../state/composerFileUpload";
-import { buildModelPickerModel } from "./modelPickerModel";
-import { resolveSessionPolicySelection } from "./sessionPolicyModel";
+import { buildModelPickerModel } from "@ryco/mobile-core/features/composer/model/modelPickerModel";
+import { resolveSessionPolicySelection } from "@ryco/mobile-core/features/composer/model/sessionPolicyModel";
 import { useThreadAgents } from "./ThreadAgentsSheet";
 import { ThreadContextSheet } from "./ThreadContextSheet";
 import { buildThreadParentLink, threadTitlePillGoal } from "./threadContextSheetModel";
@@ -326,7 +329,7 @@ import { useTerminalHeaderActivity } from "../terminal/useTerminalHeaderActivity
 import { ThreadTitlePill } from "./ThreadTitlePill";
 import { ThreadContextCard } from "./ThreadContextCard";
 import { machineStatusTone, threadContextCardRows } from "./threadContextCardModel";
-import { composerCaptionLabel } from "./composerFooterModel";
+import { composerCaptionLabel } from "@ryco/mobile-core/features/composer/model/composerFooterModel";
 import {
   COMPOSER_BUBBLE_HEIGHT,
   ComposerShrinkFade,
@@ -345,7 +348,7 @@ import { openTaskCapture } from "../tasks/taskCaptureStore";
 import { useThreadWorkspaceRoot } from "../files/useThreadWorkspaceRoot";
 import { ThreadComposer } from "./ThreadComposer";
 import { SideChatCard } from "./SideChatCard";
-import { deriveThreadCachedView } from "./threadCachedViewModel";
+import { deriveThreadCachedView } from "@ryco/mobile-core/features/thread/model/threadCachedViewModel";
 import {
   acknowledgeThreadDelivery,
   buildThreadDeliveryNotice,
@@ -409,7 +412,7 @@ import {
   implementPlanInNewThread,
   planMarkdownExport,
 } from "./proposedPlanActions";
-import { derivePendingComposerHandoff } from "./contextHandoffModel";
+import { derivePendingComposerHandoff } from "@ryco/mobile-core/features/thread/model/contextHandoffModel";
 import { ForkDestinationSheet } from "./ForkDestinationSheet";
 import { readAloudThreadKey, stopReadAloudInThread } from "../readAloud/readAloud";
 import { mobileForkSheetPorts } from "./forkActions";

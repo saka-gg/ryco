@@ -8,7 +8,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@ryco/contracts/orchestration";
 
-import { attachesInline } from "../../lib/composerAttachmentBudget";
+import { attachesInline } from "@ryco/mobile-core/features/composer/model/composerAttachmentBudget";
 import type { DraftComposerAttachment } from "../../lib/composerFiles";
 
 /** The fields of an expo-sharing payload this model reads. */

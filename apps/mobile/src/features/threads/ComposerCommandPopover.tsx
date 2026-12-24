@@ -8,7 +8,7 @@ import { SymbolView, type SFSymbol } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { GlassSurface } from "../../components/GlassSurface";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { ComposerCommandItem } from "./composerCommandMenuModel";
+import type { ComposerCommandItem } from "@ryco/mobile-core/features/composer/model/composerCommandMenuModel";
 
 // The autocomplete list that floats just above the composer, which itself rides
 // the keyboard, so the rows stay next to the caret while typing. Taps keep the

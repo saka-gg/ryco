@@ -10,7 +10,7 @@ import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@ryco/contracts";
 import { retainSpeculativeThreadDetailSubscription } from "../../connection/threadDetail";
 import { requestSavedThreadBody } from "../../persistence/savedThreadBodies";
 import { mobileAppLifecycle } from "../../platform/appLifecycle";
-import { readEnvironmentMutationReady } from "../../state/environmentMutationReady";
+import { readEnvironmentMutationReady } from "@ryco/mobile-core/connection/environmentMutationReady";
 import { useStore } from "../../state/threadsRuntime";
 import {
   createHomeThreadPrefetch,

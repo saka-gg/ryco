@@ -10,7 +10,7 @@ vi.mock("react-native", () => ({ Pressable: "Pressable", ScrollView: "ScrollView
 vi.mock("../../components/AppText", () => ({ AppText: "Text" }));
 vi.mock("../../native/ComposerEditor", () => ({ ComposerEditor: "ComposerEditor" }));
 vi.mock("./ModelPickerSheet", () => ({ ModelPickerSheet: "ModelPickerSheet" }));
-vi.mock("./modelPickerModel", () => ({
+vi.mock("@ryco/mobile-core/features/composer/model/modelPickerModel", () => ({
   buildModelPickerModel: () => ({ pillLabel: "Side model", pillReasoningLabel: "Medium" }),
   applyModelOption: vi.fn(),
   resolveModelPickerSelection: vi.fn(),

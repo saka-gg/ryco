@@ -13,8 +13,14 @@ import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { updatePreferences, usePreferences } from "../../state/preferencesStore";
 import { ComposerModelTuningDial } from "./ComposerModelTuningDial";
-import { applyComposerTuningChange, resolveComposerTuning } from "./composerFooterModel";
-import { listModelPickerEntries, type ModelPickerModel } from "./modelPickerModel";
+import {
+  applyComposerTuningChange,
+  resolveComposerTuning,
+} from "@ryco/mobile-core/features/composer/model/composerFooterModel";
+import {
+  listModelPickerEntries,
+  type ModelPickerModel,
+} from "@ryco/mobile-core/features/composer/model/modelPickerModel";
 import {
   buildModelPickerList,
   buildModelPickerTabs,
@@ -23,7 +29,7 @@ import {
   searchModelPickerGroups,
   type ModelPickerModelRow,
   type ModelPickerTabId,
-} from "./modelPickerTabsModel";
+} from "@ryco/mobile-core/features/composer/model/modelPickerTabsModel";
 
 // The composer's model picker, ported from the desktop one (apps/web ModelPickerContent,
 // ModelPickerTabs, ModelListRow, ModelTuningDial): source tabs on top — favorites, one per

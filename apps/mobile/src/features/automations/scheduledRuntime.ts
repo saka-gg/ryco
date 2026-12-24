@@ -29,7 +29,7 @@ import { awaitSavedQueryStore } from "../../rpc/savedQueries";
 import { schemaSavedQueryCodec } from "../../rpc/savedQueryCodec";
 import { uuidv4 } from "../../lib/uuid";
 import { useAgentControlStore } from "../../state/agentControlRuntime";
-import { readEnvironmentMutationReady } from "../../state/environmentMutationReady";
+import { readEnvironmentMutationReady } from "@ryco/mobile-core/connection/environmentMutationReady";
 import { changedAutomationProjects } from "./scheduledModel";
 
 /** Said when the machine has no connection to send a change through. */

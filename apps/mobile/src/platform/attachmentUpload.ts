@@ -1,18 +1,6 @@
+import { buildChatAttachmentUploadUrl } from "@ryco/client-runtime/state/composer";
 import type { EnvironmentId, FileAttachmentCreateUploadUrlInput } from "@ryco/contracts";
 import type { ChatFileUploadTransport as ChatFileUploadTransportPort } from "@ryco/client-runtime/state/composer";
-
-// ---------------------------------------------------------------------------
-// Single upload endpoint construction (mirrors apps/web/src/platform/attachmentUpload.ts).
-// ---------------------------------------------------------------------------
-
-export function buildChatAttachmentUploadUrl(input: {
-  readonly httpBaseUrl: string;
-  readonly uploadToken: string;
-}): string {
-  const url = new URL("/attachments/upload", input.httpBaseUrl);
-  url.searchParams.set("token", input.uploadToken);
-  return url.toString();
-}
 
 interface ChatAttachmentUploadResponse {
   readonly name?: unknown;

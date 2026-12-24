@@ -23,12 +23,12 @@
     "@ryco/contracts": "workspace:*",
     "@ryco/shared": "workspace:*",
     "effect": "catalog:",
-    "whatwg-url-minimum": "0.1.2"
+    "whatwg-url-minimum": "0.1.2",
+    "zustand": "^5.0.15"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "vite-plus": "catalog:",
-    "vitest": "catalog:",
-    "zustand": "^5.0.15"
+    "vitest": "catalog:"
   }
 }

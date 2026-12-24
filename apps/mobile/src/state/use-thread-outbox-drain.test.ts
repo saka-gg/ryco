@@ -59,7 +59,7 @@ import {
   queueThreadMessageOnServer,
   useFollowUpQueuePendingStore,
 } from "./followUpQueue";
-import type { QueuedThreadMessage } from "./threadOutboxModel";
+import type { QueuedThreadMessage } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
 import {
   createOutboxLimitWake,
   createThreadOutboxDetailRetention,

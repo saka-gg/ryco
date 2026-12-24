@@ -35,7 +35,7 @@ import {
   subscribeThreadOutbox,
   type ThreadOutboxDrainDeps,
 } from "./threadOutbox";
-import type { QueuedThreadMessage } from "./threadOutboxModel";
+import type { QueuedThreadMessage } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
 
 // The outbox on a node that keeps follow-up queues itself (design §3.7): its messages move to
 // the node's queue as `thread.queue.add` under their own ids instead of being sent as turns.

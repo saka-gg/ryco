@@ -60,7 +60,7 @@ import {
   useComposerFileUploadRecords,
 } from "../../state/composerFileUpload";
 import { newCommandId, newMessageId, newProjectId, newThreadId } from "../../lib/ids";
-import { buildModelOptions } from "../../lib/modelOptions";
+import { buildModelOptions } from "@ryco/mobile-core/features/composer/model/modelOptions";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { useEnvironmentServerConfigs } from "../../state/environmentServerConfigs";
 import {

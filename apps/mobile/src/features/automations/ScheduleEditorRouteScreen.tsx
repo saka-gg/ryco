@@ -50,7 +50,7 @@ import { cn } from "../../lib/cn";
 import { uuidv4 } from "../../lib/uuid";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { ComposerModelControls } from "../threads/ComposerModelControls";
-import { isComposerFooterCompact } from "../threads/composerFooterModel";
+import { isComposerFooterCompact } from "@ryco/mobile-core/features/composer/model/composerFooterModel";
 import {
   scheduleEditorOpening,
   HEARTBEAT_MODEL_HINT,

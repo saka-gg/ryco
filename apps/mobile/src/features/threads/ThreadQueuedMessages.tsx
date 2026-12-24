@@ -9,7 +9,7 @@ import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { QueuedThreadMessage } from "../../state/threadOutboxModel";
+import type { QueuedThreadMessage } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
 
 /** Rows move only among rows of their own kind (the node's, or this device's). */
 function movableRange(rows: ReadonlyArray<FollowUpQueueRow>, index: number) {

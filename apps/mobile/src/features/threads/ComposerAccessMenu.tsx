@@ -4,7 +4,10 @@ import type { ProviderInteractionMode, RuntimeMode } from "@ryco/contracts";
 import { AnchoredMenu } from "../../components/AnchoredMenu";
 import { SymbolView } from "../../components/AppSymbol";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { resolveSessionPolicySelection, type SessionPolicyModel } from "./sessionPolicyModel";
+import {
+  resolveSessionPolicySelection,
+  type SessionPolicyModel,
+} from "@ryco/mobile-core/features/composer/model/sessionPolicyModel";
 
 export function ComposerAccessMenu(props: {
   readonly model: SessionPolicyModel;

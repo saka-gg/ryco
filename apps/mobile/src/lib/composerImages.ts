@@ -4,12 +4,10 @@ import {
   type UploadChatImageAttachment,
 } from "@ryco/contracts/orchestration";
 import { estimateBase64ByteSize } from "./base64";
+import type { DraftComposerImageAttachment } from "@ryco/mobile-core/features/composer/model/draftAttachments";
 import { uuidv4 } from "./uuid";
 
-export interface DraftComposerImageAttachment extends UploadChatImageAttachment {
-  readonly id: string;
-  readonly previewUri: string;
-}
+export type { DraftComposerImageAttachment } from "@ryco/mobile-core/features/composer/model/draftAttachments";
 
 /** Wire shape for startTurn: pure uploads without client draft id / previewUri. */
 export function toUploadChatImageAttachments(

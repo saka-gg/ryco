@@ -7,7 +7,7 @@ import { newCommandId } from "../../lib/ids";
 import {
   mobileThreadModelSelectionSync,
   mobileThreadModelSelectionView,
-} from "./liveThreadModelSelection";
+} from "@ryco/mobile-core/features/composer/model/liveThreadModelSelection";
 
 /**
  * Connects the task composer to the live model selection sync (`liveThreadModelSelection.ts`).

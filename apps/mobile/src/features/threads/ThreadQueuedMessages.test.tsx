@@ -11,7 +11,7 @@ vi.mock("react-native", () => ({ Pressable: "Pressable", View: "View" }));
 vi.mock("../../components/AppText", () => ({ AppText: "Text" }));
 vi.mock("../../components/AppSymbol", () => ({ SymbolView: "SymbolView" }));
 vi.mock("../../lib/useThemeColor", () => ({ useThemeColor: () => "#000" }));
-import type { QueuedThreadMessage } from "../../state/threadOutboxModel";
+import type { QueuedThreadMessage } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
 import { ThreadQueuedMessages } from "./ThreadQueuedMessages";
 
 type Element = ReactElement<Record<string, unknown>>;

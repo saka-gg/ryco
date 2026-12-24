@@ -9,6 +9,7 @@ import {
   isJoinableHostedEnvironmentSession,
 } from "@ryco/client-runtime/authorization";
 import type { EnvironmentId } from "@ryco/contracts";
+import type { ThreadConnectionDegradedReason } from "@ryco/mobile-core/features/thread/model/threadCachedViewModel";
 
 import {
   resolveLaunchAccountStatus,
@@ -43,14 +44,6 @@ import { acquireMobileHostedNode } from "../hostedHub/acquireNode";
  *   every one of its silent no-op guard returns. The intent stays pending until
  *   a store evaluation observes the selection actually landed.
  */
-
-export type ThreadConnectionDegradedReason =
-  | "revoked"
-  | "node-missing"
-  | "directory-unavailable"
-  | "signed-out"
-  | "hub-unreachable"
-  | "hosted-unavailable";
 
 export type ThreadConnectionRetargetDecision =
   | { readonly kind: "none" }

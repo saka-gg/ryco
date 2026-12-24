@@ -14,7 +14,7 @@ import {
   htmlRenderMessageConfirmationTitle,
 } from "@ryco/client-runtime/state/session";
 
-import type { QueuedThreadMessage } from "../../state/threadOutboxModel";
+import type { QueuedThreadMessage } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
 
 /** The confirmation, shaped as `showConfirmDialog` takes it. */
 export interface HtmlRenderMessageConfirmRequest {

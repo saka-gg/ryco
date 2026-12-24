@@ -19,7 +19,7 @@ import { ContextHandoffEndpointLabel } from "./ContextHandoffEndpointLabel";
 import {
   CONTEXT_HANDOFF_ENDPOINT_LABELERS,
   contextHandoffMarkerAccessibilityLabel,
-} from "./contextHandoffModel";
+} from "@ryco/mobile-core/features/thread/model/contextHandoffModel";
 
 export function ContextHandoffMarkerRow(props: { readonly marker: ContextHandoffTimelineEntry }) {
   const { marker } = props;
