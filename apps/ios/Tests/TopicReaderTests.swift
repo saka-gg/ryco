@@ -117,7 +117,8 @@ import Testing
     let file = FileManager.default.temporaryDirectory
       .appending(path: "counting-core-\(UUID().uuidString).js")
     try script.write(to: file, atomically: true, encoding: .utf8)
-    var configuration = CoreConfiguration(script: .file(file))
+    var configuration = CoreConfiguration(
+      script: .file(file), variant: .development, appVersion: "0", deviceLabel: "Test")
     configuration.allowsMissingFingerprints = true
     return RycoCore(configuration: configuration, services: .inMemory())
   }
