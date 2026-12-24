@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { Empty, type CommandDefinition, command } from "../bridge/define.ts";
 import { encodeJson } from "../bridge/json.ts";
+import { wireDecoder } from "../bridge/unreadable.ts";
 import type { NativeHost } from "./native.ts";
 
 /**
@@ -161,6 +162,48 @@ export const HOST_SERVICES = {
 
 type Services = typeof HOST_SERVICES;
 
+/**
+ * Seconds a call may take before it fails with `HostServiceTimeout`. Without a limit, one answer
+ * the host lost would hold a launch, a send or a sign-out for good. Null where no time is too
+ * long: a person decides, or the system ends the call itself.
+ *
+ * The host runs the calls of a store one after the other, so a limit covers the ones ahead too.
+ */
+export const HOST_CALL_LIMITS_S: {
+  readonly [Service in keyof Services]: {
+    readonly [Method in keyof Services[Service]]: number | null;
+  };
+} = {
+  storage: { get: 15, set: 15, remove: 15 },
+  secrets: { get: 15, set: 15, remove: 15 },
+  "device-key": { describe: 15, sign: 15 },
+  "device-secrets": { get: 15, set: 15, remove: 15 },
+  "client-cache": { execute: 30, run: 30, all: 30 },
+  // A person signs in there.
+  "authorization-browser": { open: null },
+  // `get` and `create` show the system's sheet.
+  passkeys: { supported: 15, get: null, create: null },
+  // Answers when the time is over: that is the call.
+  "background-stay": { hold: null },
+  // An upload takes as long as the network does; URLSession ends one that stands still.
+  attachments: { read: 60, save: 60, upload: null, keepOnly: 60 },
+};
+
+/** The host did not answer in time. What it was asked to do may still happen. */
+export class HostServiceTimeout extends Error {
+  readonly call: string;
+
+  constructor(call: string, seconds: number) {
+    super(`${call} did not answer within ${seconds} s.`);
+    this.name = "HostServiceTimeout";
+    this.call = call;
+  }
+}
+
+type Limits = Readonly<Record<string, Readonly<Record<string, number | null>>>>;
+
+const TICK_MS = 1_000;
+
 export type HostServices = {
   readonly [Service in keyof Services]: {
     readonly [
@@ -183,30 +226,65 @@ export function createHostServices(host: Pick<NativeHost, "callService" | "cance
   let nextId = 1;
   const pending = new Map<
     number,
-    { readonly resolve: (value: unknown) => void; readonly reject: (error: Error) => void }
+    {
+      readonly name: string;
+      readonly limit: number | null;
+      readonly resolve: (value: unknown) => void;
+      readonly reject: (error: Error) => void;
+      waited: number;
+    }
   >();
-  const callable =
-    (name: string, definition: CommandDefinition) => (payload: unknown, signal?: AbortSignal) => {
+
+  /**
+   * One timer for all calls, which counts the seconds the core ran. A deadline would be wrong:
+   * iOS suspends the app, and on return it would have passed before the answer could arrive.
+   */
+  let ticking = false;
+  const tick = () => {
+    if (ticking || ![...pending.values()].some((call) => call.limit !== null)) return;
+    ticking = true;
+    setTimeout(() => {
+      ticking = false;
+      for (const [id, call] of [...pending]) {
+        if (call.limit === null) continue;
+        call.waited += 1;
+        // One more than the limit, because the first second had begun before the call.
+        if (call.waited <= call.limit) continue;
+        // Its answer, if one comes, finds nobody.
+        pending.delete(id);
+        host.cancelService(id);
+        call.reject(new HostServiceTimeout(call.name, call.limit));
+      }
+      tick();
+    }, TICK_MS);
+  };
+
+  const callable = (name: string, definition: CommandDefinition, limit: number | null) => {
+    const decode = wireDecoder(definition.result, `The answer of ${name}`);
+    return (payload: unknown, signal?: AbortSignal) => {
       const id = nextId;
       nextId += 1;
       const cancel = () => host.cancelService(id);
       return new Promise<unknown>((resolve, reject) => {
-        pending.set(id, { resolve, reject });
+        pending.set(id, { name, limit, resolve, reject, waited: 0 });
+        tick();
         host.callService(id, name, encodeJson(payload));
         if (signal?.aborted) cancel();
         else signal?.addEventListener("abort", cancel, { once: true });
       })
         .finally(() => signal?.removeEventListener("abort", cancel))
-        .then((value) => Schema.decodeUnknownSync(definition.result)(value));
+        .then(decode);
     };
+  };
 
+  const limits: Limits = HOST_CALL_LIMITS_S;
   const services = Object.fromEntries(
     Object.entries(HOST_SERVICES).map(([service, methods]) => [
       service,
       Object.fromEntries(
         Object.entries(methods).map(([method, definition]) => [
           method,
-          callable(`${service}.${method}`, definition),
+          callable(`${service}.${method}`, definition, limits[service]?.[method] ?? null),
         ]),
       ),
     ]),

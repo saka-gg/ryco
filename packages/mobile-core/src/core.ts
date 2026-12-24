@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { createBridgeServer, type BridgeServer } from "./bridge/server.ts";
+import { wireDecoder } from "./bridge/unreadable.ts";
 import { createFeatures } from "./features.ts";
 import { createHubDevice } from "./host/hubDevice.ts";
 import { createHostClientCache } from "./host/clientCache.ts";
@@ -32,7 +33,7 @@ export const CoreConfig = Schema.Struct({
   deviceLabel: Schema.String,
 });
 
-const decodeConfig = Schema.decodeUnknownSync(Schema.fromJsonString(CoreConfig));
+const decodeConfig = wireDecoder(Schema.fromJsonString(CoreConfig), "The configuration");
 
 /** One 60 Hz frame. Not the display's: the core must also run while nothing is drawn. */
 const FRAME_MS = 16;

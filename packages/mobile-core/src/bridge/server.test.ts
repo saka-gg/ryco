@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../test/support/eventually.ts";
 import { createBridgeClient } from "../../test/support/fakeHost.ts";
 import { command, defineFeature, Empty, list, topic } from "./define.ts";
 import { CommandFailure, implementFeature, type CommandContext } from "./implement.ts";
@@ -20,13 +21,19 @@ const contract = defineFeature("notes", {
   },
   commands: {
     add: command({
-      payload: Schema.Struct({ id: Schema.String }),
+      payload: Schema.Struct({
+        id: Schema.String,
+        tags: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+      }),
       result: Schema.Struct({ total: Schema.Int }),
       errors: ["full"],
     }),
     wait: command({ payload: Empty, result: Empty }),
   },
 });
+
+/** Content nobody may find in a log. */
+const PRIVATE = "a private message";
 
 function setup() {
   const frames: Array<() => void> = [];
@@ -63,6 +70,7 @@ function setup() {
         commands: {
           add: ({ id }) => {
             if (id === "bug") throw new Error("secret detail");
+            if (id === "schema-bug") Schema.decodeUnknownSync(Schema.Int)(PRIVATE);
             if (rows.length === 2) throw new CommandFailure("full", "No room.");
             setRows([...rows, { id, text: "" }]);
             return { total: rows.length };
@@ -248,6 +256,46 @@ describe("commands", () => {
   it("refuses unknown commands and unreadable payloads", async () => {
     expect((await bridge.client.run("notes.drop", {})).error?.code).toBe("invalid-request");
     expect((await bridge.client.run("notes.add", {})).error?.code).toBe("invalid-request");
+  });
+});
+
+describe("the log", () => {
+  const written = (value: unknown): string =>
+    value instanceof Error
+      ? `${value.stack}${value.cause === undefined ? "" : written(value.cause)}`
+      : String(value);
+  const logged = () => bridge.logError.mock.calls.flat().map(written).join("\n");
+
+  it.each([
+    ["a payload", { type: "command", id: 90, name: "notes.add", payload: { id: [PRIVATE] } }, "id"],
+    [
+      "parameters",
+      { type: "subscribe", id: 90, topic: "notes.all", params: { limit: PRIVATE } },
+      "limit",
+    ],
+    [
+      "a record in a payload",
+      { type: "command", id: 90, name: "notes.add", payload: { id: "a", tags: { [PRIVATE]: 1 } } },
+      "tags",
+    ],
+    ["a message", { type: "command", id: PRIVATE, name: "notes.add", payload: PRIVATE }, "id"],
+    [
+      "a handler's value",
+      { type: "command", id: 90, name: "notes.add", payload: { id: "schema-bug" } },
+      "Int|Number",
+    ],
+  ])("names the field of %s it cannot read and never its value", async (_what, message, field) => {
+    bridge.client.post(message);
+    await eventually(() => expect(bridge.logError).toHaveBeenCalledTimes(1));
+    expect(logged()).toMatch(new RegExp(field, "u"));
+    expect(logged()).not.toContain(PRIVATE);
+    expect(JSON.stringify(bridge.client.received)).not.toContain(PRIVATE);
+  });
+
+  it("does not quote a message that is not JSON", () => {
+    bridge.server.receive(`{"payload":"${PRIVATE}`);
+    expect(bridge.logError).toHaveBeenCalledTimes(1);
+    expect(logged()).not.toContain(PRIVATE);
   });
 });
 

@@ -316,8 +316,9 @@ export function createSnapshotDb(open: () => Promise<SnapshotDbHandle>): Snapsho
   };
   const transaction = (work: (handle: SnapshotDbHandle) => Promise<void>): Promise<void> =>
     write(async (handle) => {
-      await handle.execAsync("BEGIN");
       try {
+        // Inside: a BEGIN that failed for its caller may still have run (`HostServiceTimeout`).
+        await handle.execAsync("BEGIN");
         await work(handle);
         await handle.execAsync("COMMIT");
       } catch (error) {

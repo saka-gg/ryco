@@ -1,8 +1,9 @@
-import * as Schema from "effect/Schema";
-
+import { wireDecoder } from "../bridge/unreadable.ts";
 import type { AttachmentFilesService } from "../features/composer/attachmentFiles.ts";
 import type { HostServices } from "./services.ts";
 import { HOST_SIGNALS } from "./signals.ts";
+
+const readProgress = wireDecoder(HOST_SIGNALS["upload-progress"], "The signal upload-progress");
 
 declare const btoa: (binary: string) => string;
 
@@ -27,9 +28,7 @@ export function createHostAttachmentFiles(
   const listeners = new Map<string, (progress: number) => void>();
   return {
     reportProgress: (payload) => {
-      const { uploadId, progress } = Schema.decodeUnknownSync(HOST_SIGNALS["upload-progress"])(
-        payload,
-      );
+      const { uploadId, progress } = readProgress(payload);
       // Unknown: the upload ended or was cancelled meanwhile.
       listeners.get(uploadId)?.(progress);
     },
