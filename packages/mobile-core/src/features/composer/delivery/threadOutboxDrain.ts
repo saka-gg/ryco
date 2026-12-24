@@ -27,7 +27,6 @@ import {
 } from "@ryco/client-runtime/state/threads";
 import type { CommandId, EnvironmentApi, EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 import { DEFAULT_AGENT_TOKEN_MODE, ORCHESTRATION_WS_METHODS } from "@ryco/contracts/orchestration";
-import { truncate } from "@ryco/shared/String";
 
 import type { EnvironmentConnectionReading } from "../../../connection/environmentApis.ts";
 import {
@@ -36,7 +35,7 @@ import {
 } from "../../../connection/environmentMutationReady.ts";
 import { mobileHostedConnectionsStore } from "../../../connection/hostedConnectionCoordinator.ts";
 import { readNodeMethodCapability } from "../../../connection/nodeMethodCapability.ts";
-import type { QueuedThreadMessage } from "../model/threadOutboxModel.ts";
+import { turnTitleSeed, type QueuedThreadMessage } from "../model/threadOutboxModel.ts";
 import { buildDispatchAttachments } from "./dispatchAttachments.ts";
 import { readServerFollowUpQueueSupported, type FollowUpQueue } from "./followUpQueue.ts";
 import type { ThreadOutbox, ThreadOutboxDrainState } from "./threadOutbox.ts";
@@ -235,8 +234,7 @@ export function createThreadOutboxDrain({
       threadId: message.threadId,
       isFirstMessage: false,
       isServerThread: true,
-      // The command takes no empty title seed.
-      title: thread?.title ?? truncate(message.text || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT),
+      title: turnTitleSeed(thread?.title, message.text),
       messageId: message.messageId,
       outgoingMessageText:
         composeOutgoingPrompt({ prompt: message.text }) || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -308,7 +306,11 @@ export function createThreadOutboxDrain({
     };
     // Drain once hydration lands: on a cold start a socket can open before the stored queue
     // exists, and a machine already connected would otherwise wait for an unrelated change.
-    void outbox.hydrateThreadOutbox().then(run);
+    // A queue that could not be read then goes out once it can be.
+    void outbox.hydrateThreadOutbox().then((readable) => {
+      run();
+      if (!readable) void outbox.whenStoredQueueRead().then(run);
+    });
     const retention = createThreadOutboxDetailRetention({
       listMessages: outbox.listThreadOutboxMessages,
       isEnvironmentReady: (environmentId) =>
@@ -319,13 +321,17 @@ export function createThreadOutboxDrain({
     const stops = [
       // The opened counter, not a global phase edge: with one machine connected the global phase
       // never leaves "connected" when a second one's socket opens.
-      appAtomRegistry.subscribe(wsConnectionOpenedCountAtom, run),
+      appAtomRegistry.subscribe(wsConnectionOpenedCountAtom, () => {
+        outbox.retryStoredQueueRead();
+        run();
+      }),
       subscribeOutboxSettleDrain(run, 50, () => outbox.listThreadOutboxMessages().length > 0),
       // A machine that keeps follow-up queues takes the outbox's messages as soon as it says so.
       subscribeEnvironmentServerConfigs(run),
       // A Hub machine's session is ready only after its shell arrived.
       mobileHostedConnectionsStore.subscribe(() => {
-        run();
+        // This changes with every step of every machine's session.
+        if (outbox.listThreadOutboxMessages().length > 0) run();
         retention.sync();
       }),
       // The failures each thread showed live baseline a message composed later on cached rows.
@@ -338,6 +344,7 @@ export function createThreadOutboxDrain({
     if (appAtomRegistry.get(wsConnectionOpenedCountAtom) > 0) run();
     return () => {
       stopped = true;
+      outbox.stopStoredQueueRead();
       for (const stop of stops) stop();
       retention.dispose();
       outboxLimitWake.sync(null, 0);

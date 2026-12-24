@@ -164,6 +164,10 @@ export interface PhoneHubHarness {
   /** Nodes keep the shells asked for from now on until the returned function is called. */
   readonly holdShells: () => () => void;
   readonly setOnline: (nodeIndex: number, online: boolean) => void;
+  /** Whether the account may still see the node; every one until said otherwise. */
+  readonly setListed: (nodeIndex: number, listed: boolean) => void;
+  /** Directory requests from now on are answered only once the returned function is called. */
+  readonly holdDirectory: () => () => void;
   /** Requests fail as they do without a network, and open sockets close. */
   readonly setReachable: (reachable: boolean) => void;
   readonly dispose: () => Promise<void>;
@@ -195,6 +199,8 @@ export function createPhoneHubHarness(options: {
   const relays = new Map<string, (bytes: Uint8Array) => void>();
   const sockets = new Set<PhoneSocket>();
   const offline = new Set<number>();
+  const unlisted = new Set<number>();
+  let directoryHold: Promise<void> = Promise.resolve();
   let session: PhoneSession | null = null;
   let enrollment: Schema.Schema.Type<typeof NativeE2eeEnrollmentUpsertRequest> | null = null;
   let sequence = 0;
@@ -375,11 +381,18 @@ export function createPhoneHubHarness(options: {
         session = null;
         return {};
       case "/api/nodes":
+        await directoryHold;
         return {
-          nodes: nodes.map((_, index) => ({
-            ...selectedNodeRecord(index),
-            presence: { online: !offline.has(index), lastHeartbeatAt: Date.now() },
-          })),
+          nodes: nodes.flatMap((_, index) =>
+            unlisted.has(index)
+              ? []
+              : [
+                  {
+                    ...selectedNodeRecord(index),
+                    presence: { online: !offline.has(index), lastHeartbeatAt: Date.now() },
+                  },
+                ],
+          ),
         };
       case NATIVE_E2EE_CURRENT_DEVICE_PATH: {
         const now = Date.now();
@@ -579,6 +592,17 @@ export function createPhoneHubHarness(options: {
     setOnline: (nodeIndex, online) => {
       if (online) offline.delete(nodeIndex);
       else offline.add(nodeIndex);
+    },
+    setListed: (nodeIndex, listed) => {
+      if (listed) unlisted.delete(nodeIndex);
+      else unlisted.add(nodeIndex);
+    },
+    holdDirectory: () => {
+      let release = () => {};
+      directoryHold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
     },
     setReachable: (next) => {
       reachable = next;

@@ -2,10 +2,18 @@ type Subscribe = (listener: () => void) => () => void;
 
 /** One subscription over several stores; the returned stop ends all of them. */
 export function subscribeAll(sources: ReadonlyArray<Subscribe>, listener: () => void): () => void {
-  const stops = sources.map((subscribe) => subscribe(listener));
-  return () => {
-    for (const stop of stops) stop();
+  const stops: Array<() => void> = [];
+  const stopAll = () => {
+    for (const stop of stops.splice(0)) stop();
   };
+  try {
+    for (const subscribe of sources) stops.push(subscribe(listener));
+  } catch (error) {
+    // Nobody gets a stop to call, so the ones that did open end here.
+    stopAll();
+    throw error;
+  }
+  return stopAll;
 }
 
 /** Calls `listener` every `intervalMs`, for values that change with time alone. */

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../../test/support/eventually.ts";
 import {
   LAPTOP,
   minutesAgo,
@@ -204,7 +205,7 @@ describe("the list", () => {
     host.sync([thread("a")]);
     const list = openList();
     host.goOffline(STUDIO);
-    await vi.waitFor(() => expect(list.read().state.connection).not.toBeNull());
+    await eventually(() => expect(list.read().state.connection).not.toBeNull());
     expect(chat(list, "a")).toMatchObject({ projectIcon: { readable: false } });
     expect(actionsOf(list, "a")).toMatchObject({
       archive: null,
@@ -229,7 +230,7 @@ describe("the list", () => {
     host.sync([thread("a"), thread("b"), thread("c")]);
     const list = openList();
     host.sync([thread("a"), thread("b", { title: "Renamed" }), thread("c")]);
-    await vi.waitFor(() => expect(list.deltas()).toHaveLength(1));
+    await eventually(() => expect(list.deltas()).toHaveLength(1));
     expect(list.deltas()[0]!.body).toMatchObject({
       lists: { rows: { upsert: [{ id: rowId("b") }] } },
     });
@@ -244,7 +245,7 @@ describe("the list", () => {
   it("fetches the top chats once, and lets go when the list closes", async () => {
     host.sync([thread("a")]);
     const list = openList();
-    await vi.waitFor(() => expect(host.retain).toHaveBeenCalledTimes(1), { timeout: 3_000 });
+    await eventually(() => expect(host.retain).toHaveBeenCalledTimes(1));
     expect(host.retain).toHaveBeenCalledWith(STUDIO, "a", { speculative: true });
     list.close();
     expect(host.release).toHaveBeenCalled();
@@ -287,7 +288,7 @@ describe("a row's actions", () => {
       threadId: "a",
       undoCommandId: host.commands()[0]!.commandId,
     });
-    await vi.waitFor(() => expect(undo.read().state.notice).toBeNull());
+    await eventually(() => expect(undo.read().state.notice).toBeNull());
   });
 
   it("reports a refused command and a refused undo", async () => {
@@ -316,7 +317,7 @@ describe("a row's actions", () => {
     expect(list.read().state.pinnedCount).toBe(1);
     expect(await act("b", "pin")).toEqual({ outcome: { kind: "done" } });
     expect(host.commands()).toEqual([]);
-    await vi.waitFor(() => expect(host.storage.size).toBeGreaterThan(0));
+    await eventually(() => expect(host.storage.size).toBeGreaterThan(0));
 
     const { storage } = host;
     host.dispose();
@@ -325,7 +326,7 @@ describe("a row's actions", () => {
     host.addMachine(STUDIO, "Studio");
     host.sync([thread("a"), thread("b")]);
     const again = openList();
-    await vi.waitFor(() => expect(lines(again)[0]).toBe("Pinned · 1"));
+    await eventually(() => expect(lines(again)[0]).toBe("Pinned · 1"));
   });
 
   it("copies an id and asks for a snooze time", async () => {
@@ -361,7 +362,7 @@ describe("waking from a snooze", () => {
     expect(chat(list, "a").woke).toBe(true);
     expect(lines(list)[0]).toBe("Needs you · 1");
     await host.run("opened", { rowId: rowId("a") });
-    await vi.waitFor(() => expect(chat(list, "a").woke).toBe(false));
+    await eventually(() => expect(chat(list, "a").woke).toBe(false));
   });
 });
 
@@ -449,9 +450,9 @@ describe("what the tab remembers", () => {
 
     await relaunch();
     const again = openList();
-    await vi.waitFor(() => expect(again.read().state.filter).toBe("done"));
+    await eventually(() => expect(again.read().state.filter).toBe("done"));
     await host.run("clearFilters");
-    await vi.waitFor(() => expect(again.read().state.filter).toBe("all"));
+    await eventually(() => expect(again.read().state.filter).toBe("all"));
 
     await relaunch();
     expect(openList().read().state.filter).toBe("all");
@@ -463,7 +464,7 @@ describe("what the tab remembers", () => {
     const storage = new Map([["ryco.preferences", '{"chatsFilter":"done","baseFontSize":18}']]);
     host = await startChatsHost(storage);
     await host.run("selectFilter", { filter: "working" });
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(JSON.parse(storage.get("ryco.preferences")!)).toEqual({
         chatsFilter: "working",
         baseFontSize: 18,
@@ -495,22 +496,22 @@ describe("what the tab remembers", () => {
     fill();
     await host.run("selectFilter", { filter: "by-project" });
     const list = openList();
-    await vi.waitFor(() => expect(list.read().lists.projects).toHaveLength(1));
+    await eventually(() => expect(list.read().lists.projects).toHaveLength(1));
 
     host.preferences.updatePreferences({
       projectGroupingEnabled: false,
       sidebarAutoSettleAfterDays: null,
     });
-    await vi.waitFor(() => expect(list.read().lists.projects).toHaveLength(2));
+    await eventually(() => expect(list.read().lists.projects).toHaveLength(2));
 
     await relaunch();
     fill();
     const again = openList();
-    await vi.waitFor(() => expect(again.read().lists.projects).toHaveLength(2));
+    await eventually(() => expect(again.read().lists.projects).toHaveLength(2));
     await host.run("selectFilter", { filter: "all" });
-    await vi.waitFor(() => expect(lines(again)[0]).toBe("Recent · 2"));
+    await eventually(() => expect(lines(again)[0]).toBe("Recent · 2"));
     host.preferences.updatePreferences({ sidebarAutoSettleAfterDays: 7 });
-    await vi.waitFor(() => expect(lines(again)[0]).not.toBe("Recent · 2"));
+    await eventually(() => expect(lines(again)[0]).not.toBe("Recent · 2"));
   });
 });
 
@@ -536,7 +537,7 @@ describe("a project's picture", () => {
     let answer = (_icon: typeof png) => {};
     host.readIcon.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     const late = icon("r1", "late");
-    await vi.waitFor(() => expect(host.readIcon).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(host.readIcon).toHaveBeenCalledTimes(1));
     host.setConnected(STUDIO, false);
     answer(png);
     await late;
@@ -548,7 +549,7 @@ describe("a project's picture", () => {
       (await host.clientCache.getAllAsync("SELECT * FROM saved_queries", [])).map((row) =>
         JSON.stringify(row),
       );
-    await vi.waitFor(async () => expect(await kept()).toHaveLength(1));
+    await eventually(async () => expect(await kept()).toHaveLength(1));
     expect((await kept())[0]).toContain("kept");
   });
 
@@ -559,7 +560,7 @@ describe("a project's picture", () => {
     await icon("r1", "p1");
     await icon(null, "p2");
     // The app keeps them after a moment, not with every answer.
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       const rows = await host.clientCache.getAllAsync("SELECT * FROM saved_queries", []);
       expect(rows).toHaveLength(2);
     });

@@ -5,6 +5,8 @@ import type { accessContract } from "../src/features/access/contract.ts";
 import type { composerContract } from "../src/features/composer/contract.ts";
 import type { hubContract } from "../src/features/hub/contract.ts";
 import type { threadContract } from "../src/features/thread/contract.ts";
+import { createTestClientCache } from "./support/clientCache.ts";
+import { settle } from "./support/eventually.ts";
 import { createPhoneHub, launchPhone } from "./support/hubWorld.ts";
 
 const WAIT = { timeout: 15_000, interval: 20 };
@@ -568,6 +570,80 @@ describe("what an ended account leaves on the phone", () => {
     }, WAIT);
     return stored;
   };
+  /** The app is closed with both on the phone; the next launch finds what this one stored. */
+  const closedWithBoth = async (hosted: Awaited<ReturnType<typeof world>>) => {
+    const phone = await hosted.signedIn({ clientCache: createTestClientCache() });
+    const stored = await written(hosted, phone);
+    phone.dispose();
+    hosted.hub.setReachable(true);
+    const { storage, secrets, deviceSecrets, deviceKey, clientCache } = phone;
+    return {
+      stored,
+      relaunch: () => hosted.launch({ storage, secrets, deviceSecrets, deviceKey, clientCache }),
+    };
+  };
+  const nothingLeft = async (stored: () => string) =>
+    await vi.waitFor(() => {
+      expect(stored()).not.toContain("Waiting text");
+      expect(stored()).not.toContain("Unsent text");
+    }, WAIT);
+
+  it("removes what it kept of a machine taken away while the app was closed", async () => {
+    const hosted = await world(2, "owner");
+    const { stored, relaunch } = await closedWithBoth(hosted);
+    hosted.hub.setListed(0, false);
+    const phone = await relaunch();
+    await vi.waitFor(() => expect(phone.account()).toBe("authenticated"), WAIT);
+    await nothingLeft(stored);
+  });
+
+  it("removes it when another account signs in after the session expired and a relaunch", async () => {
+    const hosted = await world(2, "owner");
+    const { stored, relaunch } = await closedWithBoth(hosted);
+    hosted.hub.endSession();
+    const phone = await relaunch();
+    await vi.waitFor(() => expect([...phone.secrets.keys()]).toEqual([]), WAIT);
+    // The same account may come back: until somebody signs in, both stay.
+    expect(stored()).toContain("Waiting text");
+    expect(stored()).toContain("Unsent text");
+    hosted.hub.setListed(0, false);
+    await phone.signIn();
+    await vi.waitFor(() => expect(phone.account()).toBe("authenticated"), WAIT);
+    await nothingLeft(stored);
+  });
+
+  it("removes it on a sign-out before the Hub listed any machine", async () => {
+    const hosted = await world(1, "owner");
+    const { stored, relaunch } = await closedWithBoth(hosted);
+    const release = hosted.hub.holdDirectory();
+    const phone = await relaunch();
+    await vi.waitFor(() => expect(phone.account()).toBe("authenticated"), WAIT);
+    expect(phone.hosted.hostedHubStore.getState().directoryStatus).not.toBe("ready");
+    await phone.run("hub.signOut", {});
+    await nothingLeft(stored);
+    release();
+  });
+
+  it("starts no session once the core has stopped", async () => {
+    const { hub, signedIn } = await world();
+    const { dispose, storage, secrets, deviceSecrets, deviceKey } = await signedIn();
+    dispose();
+    const fetched = vi.spyOn(globalThis, "fetch");
+    vi.resetModules();
+    const { DIRECT_ONLY, startFakeHost } = await import("./support/fakeHost.ts");
+    startFakeHost({
+      storage,
+      secrets,
+      deviceSecrets,
+      deviceKey,
+      config: { ...DIRECT_ONLY, hub: { baseUrl: hub.origin, relyingParty: "hub.example.test" } },
+    }).dispose();
+    await vi.dynamicImportSettled();
+    // A session that did start asks the Hub as soon as it has read this phone's storage.
+    await settle();
+    expect(fetched).not.toHaveBeenCalled();
+    fetched.mockRestore();
+  });
 
   it("removes drafts and waiting messages on sign-out", async () => {
     const hosted = await world(1, "owner");
@@ -841,7 +917,7 @@ describe("the Hub on the bridge", () => {
       });
     }, WAIT);
     expect(
-      await phone.run("hub.acknowledgeComparison", { ...target, acknowledged: true }),
+      await phone.run("hub.acknowledgeComparison", { ...target, safetyNumber, acknowledged: true }),
     ).toMatchObject({ error: { code: "not-offered" } });
 
     await phone.run("hub.enterFingerprint", { ...target, fingerprint });
@@ -856,7 +932,20 @@ describe("the Hub on the bridge", () => {
     expect(await phone.run("hub.confirmVerification", target)).toMatchObject({
       error: { code: "not-offered" },
     });
-    await phone.run("hub.acknowledgeComparison", { ...target, acknowledged: true });
+    // The word for a number that was on the screen before counts for nothing.
+    const earlier = `${safetyNumber.slice(0, -1)}${safetyNumber.endsWith("0") ? "1" : "0"}`;
+    const refused = await phone.run("hub.acknowledgeComparison", {
+      ...target,
+      safetyNumber: earlier,
+      acknowledged: true,
+    });
+    expect(refused).toMatchObject({ error: { code: "number-changed" } });
+    expect(refused.error?.message).not.toMatch(/\d/u);
+    expect(shown()).toMatchObject({ comparison: { acknowledged: false }, confirmLabel: null });
+    expect(await phone.run("hub.confirmVerification", target)).toMatchObject({
+      error: { code: "not-offered" },
+    });
+    await phone.run("hub.acknowledgeComparison", { ...target, safetyNumber, acknowledged: true });
     await vi.waitFor(() => expect(shown().confirmLabel).toMatch(/verify this node/u), WAIT);
     expect(await phone.run("hub.confirmVerification", target)).toMatchObject({ value: {} });
 

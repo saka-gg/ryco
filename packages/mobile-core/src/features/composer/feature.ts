@@ -121,6 +121,7 @@ function chatState(chat: ChatFacts, warningsEnabled: boolean) {
     running,
     stopping: chat.stopping,
     canStop,
+    storageProblem: chat.storageProblem,
     error: session.error,
     editingQueued: chat.edit.active !== null,
     handoff: handoffOf(chat),

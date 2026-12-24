@@ -1,6 +1,7 @@
 import { EnvironmentId } from "@ryco/contracts";
 import { vi } from "vite-plus/test";
 
+import { eventually } from "./eventually.ts";
 import type { chatsContract } from "../../src/features/chats/contract.ts";
 import type { FakeHostOptions } from "./fakeHost.ts";
 
@@ -27,6 +28,8 @@ interface PhoneHub {
   readonly endSession: () => void;
   readonly holdShells: () => () => void;
   readonly setOnline: (nodeIndex: number, online: boolean) => void;
+  readonly setListed: (nodeIndex: number, listed: boolean) => void;
+  readonly holdDirectory: () => () => void;
   readonly setReachable: (reachable: boolean) => void;
   readonly dispose: () => Promise<void>;
 }
@@ -60,7 +63,7 @@ export async function launchPhone(hub: PhoneHub, options: Omit<FakeHostOptions, 
     config: { ...DIRECT_ONLY, hub: { baseUrl: hub.origin, relyingParty: "hub.example.test" } },
   });
   const chats = host.subscribe("chats.list", {});
-  await vi.waitFor(() => host.value(chats));
+  await eventually(() => host.value(chats));
   const hosted = await import("@ryco/client-runtime/authorization");
   const list = () => host.value<(typeof chatsContract)["topics"]["list"]>(chats);
   return {

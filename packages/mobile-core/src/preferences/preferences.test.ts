@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createPreferencesStore } from "./preferences.ts";
 
@@ -78,5 +78,85 @@ describe("this device's preferences", () => {
 
   it.each(["", "{", "null", "[1]", '"text"', "7"])("are the defaults for %j", async (stored) => {
     expect((await load(stored)).read()).toEqual({});
+  });
+});
+
+describe("preferences that cannot be read", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function unreadable(stored: string) {
+    const kv = memoryKV(stored);
+    let fails = true;
+    const store = createPreferencesStore({
+      ...kv,
+      getItem: async (key) => {
+        if (fails) throw new Error("It could not be read.");
+        return await kv.getItem(key);
+      },
+    });
+    await store.whenPreferencesHydrated();
+    return { kv, store, answer: () => (fails = false), read: store.getPreferencesSnapshot };
+  }
+
+  it("count as the more private choice until they are read", async () => {
+    const { answer, read, store } = await unreadable(
+      JSON.stringify({ rememberThreadContent: true, sharingMode: false, baseFontSize: 18 }),
+    );
+    expect(store.arePreferencesUnreadable()).toBe(true);
+    expect(read()).toEqual({ rememberThreadContent: false, sharingMode: true });
+    expect(store.isThreadContentCacheEnabled()).toBe(false);
+    // Unknown is not off: nothing that is kept may be removed for it.
+    expect(store.isThreadContentTurnedOff()).toBe(false);
+    answer();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(store.arePreferencesUnreadable()).toBe(false);
+    expect(read()).toEqual({ rememberThreadContent: true, sharingMode: false, baseFontSize: 18 });
+  });
+
+  it("are the usual defaults once they are read and hold nothing", async () => {
+    const { answer, read } = await unreadable("{}");
+    answer();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(read()).toEqual({});
+  });
+
+  it("are not written over, and take in every change made meanwhile", async () => {
+    const original = { baseFontSize: 18, language: "de" };
+    const { answer, kv, read, store } = await unreadable(JSON.stringify(original));
+    store.updatePreferences({ chatsFilter: "done" });
+    store.updatePreferences({ baseFontSize: 20 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(kv.setItem).not.toHaveBeenCalled();
+    expect(read()).toMatchObject({ chatsFilter: "done", baseFontSize: 20 });
+    answer();
+    // The next change reads first.
+    store.updatePreferences({ codeWordBreak: true });
+    await vi.advanceTimersByTimeAsync(0);
+    const all = { ...original, chatsFilter: "done", baseFontSize: 20, codeWordBreak: true };
+    expect(read()).toEqual(all);
+    // The private values were never the person's choice, so they are not stored.
+    expect(JSON.parse(kv.values.get("ryco.preferences")!)).toEqual(all);
+  });
+
+  it("keep the stored items of a list that gets a new one meanwhile", async () => {
+    const { answer, read, store } = await unreadable(
+      JSON.stringify({ privateThreadTags: ["family"], collapsedProjectGroups: ["a"] }),
+    );
+    answer();
+    store.updatePreferences({ privateThreadTags: ["health"] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read()).toEqual({
+      privateThreadTags: ["family", "health"],
+      collapsedProjectGroups: ["a"],
+    });
+  });
+
+  it("follow a choice made while they are unreadable", async () => {
+    const { store } = await unreadable("{}");
+    store.updatePreferences({ rememberThreadContent: true });
+    expect(store.isThreadContentCacheEnabled()).toBe(true);
+    store.updatePreferences({ rememberThreadContent: false });
+    expect(store.isThreadContentTurnedOff()).toBe(true);
   });
 });

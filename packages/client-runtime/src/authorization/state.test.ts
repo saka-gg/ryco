@@ -68,6 +68,7 @@ import {
   HOSTED_SESSION_SYNC_DEADLINE_MS,
   markHostedSessionReady,
   retainHostedDirectoryPresenceDemand,
+  subscribeHostedAccountEnded,
 } from "./state.ts";
 
 const hasHostedRelayPendingRequests = vi.fn(() => false);
@@ -102,6 +103,7 @@ const hostedHubApi = {
   beginTotpEnrollment: vi.fn(),
   confirmTotpEnrollment: vi.fn(),
   revokeTotp: vi.fn(),
+  deleteAccount: vi.fn(),
   requestEmailVerification: vi.fn(),
   cancelEmailVerification: vi.fn(),
   confirmEmailVerificationCode: vi.fn(),
@@ -822,6 +824,129 @@ describe("hosted account state", () => {
       accountStatus: "session-expired",
       effectiveRole: null,
       selectedNode: null,
+    });
+  });
+
+  describe("the end of an account", () => {
+    const refused = new HostedHubApiError("session_invalid", 401);
+    const FLOWS: Record<string, () => void | Promise<unknown>> = {
+      "the Hub rejects the stored session": () => {
+        vi.mocked(hostedHubApi.restoreSession).mockRejectedValue(refused);
+        return hostedHubController.bootstrap();
+      },
+      "the Hub cannot be reached": () => {
+        vi.mocked(hostedHubApi.restoreSession).mockRejectedValue(
+          new HostedHubApiError("unavailable", 0),
+        );
+        return hostedHubController.bootstrap();
+      },
+      "a stored session is restored": () => hostedHubController.bootstrap(),
+      "an adopted credential is rejected": () => {
+        vi.mocked(hostedHubApi.restoreSession).mockRejectedValue(refused);
+        return hostedHubController.adoptSessionCredential(async () => true);
+      },
+      "a passkey sign-in fails": () => {
+        vi.mocked(hostedHubApi.signIn).mockRejectedValue(refused);
+        return hostedHubController.signIn();
+      },
+      "a provider sign-in fails": () => {
+        vi.mocked(hostedHubApi.signInWithExternalProvider).mockRejectedValue(refused);
+        return hostedHubController.signInWithExternalProvider("github");
+      },
+      "an invitation is refused": () => {
+        vi.mocked(hostedHubApi.redeemInvitation).mockRejectedValue(refused);
+        const input = { secret: "secret", displayName: "Ada", passkeyLabel: null };
+        return hostedHubController.redeemInvitation(input);
+      },
+      "a sign-in works": () => {
+        vi.mocked(hostedHubApi.signIn).mockResolvedValue(sessionResponse);
+        return hostedHubController.signIn();
+      },
+      "a sign-in is cancelled": () => hostedHubController.cancelAuthentication(),
+      "the person signs out": () => hostedHubController.signOut(),
+      "the person signs out while the Hub is away": () => {
+        vi.mocked(hostedHubApi.signOut).mockRejectedValue(new HostedHubApiError("unavailable", 0));
+        return hostedHubController.signOut();
+      },
+      "the account is cleared": () => hostedHubController.clearAccount("signed-out"),
+      "the session expires": () => hostedHubController.expireSession(),
+      "the Hub address changes": async () => {
+        await hostedHubController.expireSession();
+        await hostedHubController.clearAccount("signed-out");
+      },
+      "the account is deleted": () => hostedHubController.deleteAccount({ identifier: "ada" }),
+      "the last way to sign in is disconnected": () => {
+        vi.mocked(hostedHubApi.disconnectExternalIdentity).mockResolvedValue({
+          status: "disconnected",
+          signedOut: true,
+        });
+        return hostedHubController.disconnectExternalIdentity("github");
+      },
+    };
+    const STATUSES = [
+      "signed-out",
+      "authenticating",
+      "authenticated",
+      "signing-out",
+      "session-expired",
+      "unavailable",
+    ] as const;
+
+    beforeEach(() => {
+      vi.mocked(hostedHubApi.restoreSession).mockResolvedValue(sessionResponse);
+      vi.mocked(hostedHubApi.getBootstrapAvailability).mockResolvedValue(false);
+      vi.mocked(hostedHubApi.signOut).mockResolvedValue();
+      vi.mocked(hostedHubApi.deleteAccount).mockResolvedValue();
+      vi.mocked(hostedHubApi.listNodes).mockResolvedValue([]);
+    });
+
+    // What the shipped phone app went by before the signal existed: any status, then `signed-out`.
+    it.each(
+      Object.keys(FLOWS).flatMap((flow) => STATUSES.map((status) => [flow, status] as const)),
+    )("is heard exactly when the status becomes signed-out: %s, from %s", async (flow, from) => {
+      hostedHubStore.setState({
+        accountStatus: from,
+        account: sessionResponse.account,
+        session: sessionResponse.session,
+      });
+      let previous: string = from;
+      let becameSignedOut = 0;
+      const statuses = [previous];
+      const stopStatus = hostedHubStore.subscribe(() => {
+        const { accountStatus } = hostedHubStore.getState();
+        if (accountStatus === "signed-out" && previous !== "signed-out") becameSignedOut += 1;
+        if (accountStatus !== previous) statuses.push(accountStatus);
+        previous = accountStatus;
+      });
+      const heard = vi.fn(() => expect(hostedHubStore.getState().accountStatus).toBe("signed-out"));
+      const stopHearing = subscribeHostedAccountEnded(heard);
+
+      await FLOWS[flow]!();
+
+      expect(heard, statuses.join(" > ")).toHaveBeenCalledTimes(becameSignedOut);
+      stopStatus();
+      stopHearing();
+    });
+
+    it("ends the account when its session expires while it signs out", async () => {
+      hostedHubStore.setState({ accountStatus: "authenticated", account: sessionResponse.account });
+      vi.mocked(hostedHubApi.signOut).mockImplementation(
+        (signal) =>
+          new Promise((_resolve, reject) =>
+            signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+          ),
+      );
+      const heard = vi.fn();
+      const stop = subscribeHostedAccountEnded(heard);
+      const signingOut = hostedHubController.signOut();
+      await hostedHubController.expireSession(refused);
+      await signingOut;
+      expect(hostedHubStore.getState()).toMatchObject({
+        accountStatus: "signed-out",
+        errorMessage: null,
+      });
+      expect(heard).toHaveBeenCalledOnce();
+      stop();
     });
   });
 

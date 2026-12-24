@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { startFakeHost } from "../test/support/fakeHost.ts";
+import { startCore } from "./core.ts";
 import type { accessContract } from "./features/access/contract.ts";
 import type { chatsContract } from "./features/chats/contract.ts";
 import type { connectionContract } from "./features/connection/contract.ts";
@@ -27,10 +28,10 @@ describe("the core on a fake host", () => {
     expect(host.received[0]?.kind).toBe("ready");
     const status = host.subscribe("connection.status", {});
     const chats = host.subscribe("chats.list", {});
-    await vi.waitFor(() =>
+    await host.until(() =>
       expect(host!.value<StatusTopic>(status).state.phase).toBe("no-machines"),
     );
-    await vi.waitFor(() =>
+    await host.until(() =>
       expect(host!.value<ChatsTopic>(chats).state.emptyState?.action).toBe("connect-node"),
     );
   });
@@ -40,20 +41,20 @@ describe("the core on a fake host", () => {
     host = startFakeHost();
     const empty = host.subscribe("access.gate", {});
     expect(status(empty)).toBe("hydrating");
-    await vi.waitFor(() => expect(status(empty)).toBe("locked"));
+    await host.until(() => expect(status(empty)).toBe("locked"));
     host.dispose();
 
     const storage = new Map([["ryco.savedEnvironments.registry", JSON.stringify([RECORD])]]);
     host = startFakeHost({ storage });
     const unreadable = host.subscribe("access.gate", {});
-    await vi.waitFor(() => expect(status(unreadable)).toBe("locked"));
+    await host.until(() => expect(status(unreadable)).toBe("locked"));
     host.dispose();
 
     host = startFakeHost({ storage, secrets: new Map([[RECORD.environmentId, "token"]]) });
     const paired = host.subscribe("access.gate", {});
-    await vi.waitFor(() => expect(status(paired)).toBe("unlocked"));
+    await host.until(() => expect(status(paired)).toBe("unlocked"));
     await host.run("connection.remove", { environmentId: RECORD.environmentId });
-    await vi.waitFor(() => expect(status(paired)).toBe("locked"));
+    await host.until(() => expect(status(paired)).toBe("locked"));
   });
 
   it("resolves a link", async () => {
@@ -75,9 +76,9 @@ describe("the core on a fake host", () => {
     host = startFakeHost();
     const status = host.subscribe("connection.status", {});
     host.post({ type: "signal", name: "network-path", payload: { online: false, path: null } });
-    await vi.waitFor(() => expect(host!.value<StatusTopic>(status).state.online).toBe(false));
+    await host.until(() => expect(host!.value<StatusTopic>(status).state.online).toBe(false));
     host.post({ type: "signal", name: "network-path", payload: { online: true, path: "wifi" } });
-    await vi.waitFor(() => expect(host!.value<StatusTopic>(status).state.online).toBe(true));
+    await host.until(() => expect(host!.value<StatusTopic>(status).state.online).toBe(true));
   });
 
   it("names why a pairing failed", async () => {
@@ -98,11 +99,27 @@ describe("the core on a fake host", () => {
       storage: new Map([["ryco.savedEnvironments.registry", JSON.stringify([RECORD])]]),
     });
     const id = host.subscribe("connection.status", {});
-    await vi.waitFor(() =>
+    await host.until(() =>
       expect(host!.value<StatusTopic>(id)).toMatchObject({
         state: { phase: "ready" },
         lists: { machines: [{ label: "Studio", address: "127.0.0.1:9" }] },
       }),
     );
   });
+});
+
+it("does not quote a configuration it cannot read", () => {
+  const start = () =>
+    startCore(JSON.stringify({ deviceLabel: ["Ada's phone"] }), {
+      host: {
+        now: () => 0,
+        randomUUID: () => "id",
+        send: () => undefined,
+        callService: () => undefined,
+        cancelService: () => undefined,
+      },
+      contracts: {},
+    });
+  expect(start).toThrow("The configuration could not be read");
+  expect(start).not.toThrow("Ada");
 });

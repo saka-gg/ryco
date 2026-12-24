@@ -1,6 +1,7 @@
 import type { EnvironmentId } from "@ryco/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../../../test/support/eventually.ts";
 import { watchDirectCredentialAccess } from "./directCredentialAccess.ts";
 
 const NODE_A = "node-a" as EnvironmentId;
@@ -52,7 +53,7 @@ describe("watchDirectCredentialAccess", () => {
     fake.setToken(NODE_A, "bearer");
     const publish = vi.fn();
     const stop = watchDirectCredentialAccess(fake.catalog, publish);
-    await vi.waitFor(() => expect(publish).toHaveBeenCalledExactlyOnceWith(true));
+    await eventually(() => expect(publish).toHaveBeenCalledExactlyOnceWith(true));
     expect(fake.readBearerToken).toHaveBeenCalledOnce();
 
     fake.notify();
@@ -69,13 +70,13 @@ describe("watchDirectCredentialAccess", () => {
     fake.setToken(NODE_A, "bearer");
     const publish = vi.fn();
     const stop = watchDirectCredentialAccess(fake.catalog, publish);
-    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith(true));
+    await eventually(() => expect(publish).toHaveBeenCalledWith(true));
 
     // The only paired machine is removed.
     fake.setEnvironments([]);
     fake.notify();
 
-    await vi.waitFor(() => expect(publish).toHaveBeenLastCalledWith(false));
+    await eventually(() => expect(publish).toHaveBeenLastCalledWith(false));
     stop();
   });
 
@@ -83,13 +84,13 @@ describe("watchDirectCredentialAccess", () => {
     const fake = fakeCatalog([NODE_A, NODE_B]);
     const publish = vi.fn();
     const stop = watchDirectCredentialAccess(fake.catalog, publish);
-    await vi.waitFor(() => expect(publish).toHaveBeenCalledExactlyOnceWith(false));
+    await eventually(() => expect(publish).toHaveBeenCalledExactlyOnceWith(false));
 
     // Paired again: the same id, a new credential, then the record upsert.
     fake.setToken(NODE_B, "new-bearer");
     fake.notify();
 
-    await vi.waitFor(() => expect(publish).toHaveBeenLastCalledWith(true));
+    await eventually(() => expect(publish).toHaveBeenLastCalledWith(true));
     stop();
   });
 
@@ -98,19 +99,19 @@ describe("watchDirectCredentialAccess", () => {
     fake.setToken(NODE_A, "bearer");
     const publish = vi.fn();
     const stop = watchDirectCredentialAccess(fake.catalog, publish);
-    await vi.waitFor(() => expect(publish).toHaveBeenCalledExactlyOnceWith(true));
+    await eventually(() => expect(publish).toHaveBeenCalledExactlyOnceWith(true));
 
     // NODE_A is swapped for NODE_B, whose keychain read is slow ...
     const releaseB = fake.holdReads(NODE_B);
     fake.setEnvironments([NODE_B]);
     fake.notify();
-    await vi.waitFor(() => expect(fake.readBearerToken).toHaveBeenCalledWith(NODE_B));
+    await eventually(() => expect(fake.readBearerToken).toHaveBeenCalledWith(NODE_B));
     // ... and swapped back before that read answers.
     fake.setEnvironments([NODE_A]);
     fake.notify();
     releaseB();
 
-    await vi.waitFor(() => expect(fake.readBearerToken).toHaveBeenCalledTimes(3));
+    await eventually(() => expect(fake.readBearerToken).toHaveBeenCalledTimes(3));
     await Promise.resolve();
     await Promise.resolve();
     // The answer for NODE_B alone is never published over the restored set.

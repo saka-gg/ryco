@@ -14,7 +14,8 @@ export function createSavedContent(deps: {
   readonly appLifecycle: AppLifecycleService;
 }) {
   const { db, preferences, appLifecycle } = deps;
-  const isEnabled = () => preferences.isThreadContentCacheEnabled();
+  const isEnabled = () =>
+    preferences.isPreferencesHydrated() && preferences.isThreadContentCacheEnabled();
   const warn = (what: string) => (error: unknown) =>
     console.warn(`The saved answers could not be ${what}.`, error);
 
@@ -27,16 +28,16 @@ export function createSavedContent(deps: {
         now: () => Date.now(),
       });
       setSavedQueryStore(store);
-      let wasEnabled = true;
+      let wasTurnedOff = false;
       const stops = [
         // Before the system may suspend the app.
         appLifecycle.subscribe((event) => {
           if (event === "background") void store.flush();
         }),
         preferences.subscribePreferences(() => {
-          const enabled = isEnabled();
-          if (wasEnabled && !enabled) void db.clearSavedQueries().catch(warn("removed"));
-          wasEnabled = enabled;
+          const turnedOff = preferences.isThreadContentTurnedOff();
+          if (turnedOff && !wasTurnedOff) void db.clearSavedQueries().catch(warn("removed"));
+          wasTurnedOff = turnedOff;
         }),
       ];
       return () => {

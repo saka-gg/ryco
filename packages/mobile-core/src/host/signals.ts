@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import type { AppLifecycleService } from "@ryco/client-runtime/platform";
 
 import type { WireSchema } from "../bridge/define.ts";
+import { wireDecoder } from "../bridge/unreadable.ts";
 import { createPhoneLifecycle } from "../platform/phoneLifecycle.ts";
 
 /** What the host tells the core without being asked. */
@@ -27,6 +28,9 @@ export const HOST_SIGNALS = {
   }),
 } as const satisfies Readonly<Record<string, WireSchema>>;
 
+const readAppPhase = wireDecoder(HOST_SIGNALS["app-phase"], "The signal app-phase");
+const readNetworkPath = wireDecoder(HOST_SIGNALS["network-path"], "The signal network-path");
+
 /** `AppLifecycleService` from the host's signals. */
 export function createHostAppLifecycle(): {
   readonly lifecycle: AppLifecycleService;
@@ -38,10 +42,10 @@ export function createHostAppLifecycle(): {
     receive: (name, payload) => {
       switch (name) {
         case "app-phase":
-          lifecycle.reportPhase(Schema.decodeUnknownSync(HOST_SIGNALS["app-phase"])(payload).phase);
+          lifecycle.reportPhase(readAppPhase(payload).phase);
           return;
         case "network-path":
-          lifecycle.reportNetwork(Schema.decodeUnknownSync(HOST_SIGNALS["network-path"])(payload));
+          lifecycle.reportNetwork(readNetworkPath(payload));
           return;
         default:
           throw new Error(`Unknown host signal ${name}.`);

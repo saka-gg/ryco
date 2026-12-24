@@ -1,5 +1,8 @@
+import { ClientThreadTurnStartCommand } from "@ryco/contracts/orchestration";
+import * as Schema from "effect/Schema";
 import {
   OrchestrationDispatchCommandError,
+  ProviderInstanceId,
   type CommandId,
   type EnvironmentId,
   type MessageId,
@@ -613,6 +616,24 @@ describe("queued Claude send", () => {
     });
     expect(fakeApi.dispatchCommand.mock.calls[0]?.[0]).not.toHaveProperty("claudeResumeGuard");
   });
+});
+
+it("gives a queued message without words a title the turn command accepts", async () => {
+  const environmentId = "env-blank" as EnvironmentId;
+  fakeApi.dispatchCommand.mockClear();
+  // No loaded thread to take the title from.
+  await sendQueuedThreadMessage(
+    {
+      ...queuedFor(environmentId),
+      text: " \n ",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+    },
+    { onBeforeTurnStart: () => undefined },
+  );
+  const command = fakeApi.dispatchCommand.mock.calls.at(-1)?.[0] as { titleSeed: string };
+  expect(Schema.is(ClientThreadTurnStartCommand.fields.titleSeed)(command.titleSeed)).toBe(true);
 });
 
 describe("outbox on a node that keeps the follow-up queue", () => {

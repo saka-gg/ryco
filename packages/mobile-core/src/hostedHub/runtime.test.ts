@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../test/support/eventually.ts";
 const hoisted = vi.hoisted(() => ({
   readMobileHostedConfig: vi.fn(),
   createMobileDpopSigner: vi.fn(),
@@ -130,6 +131,7 @@ vi.mock("@ryco/client-runtime/authorization/e2ee", async (importOriginal) => {
 });
 
 import { installFakeHubHost } from "../../test/support/fakeHubHost.ts";
+import { hubNode } from "../../test/support/hubFixtures.ts";
 import {
   configureHostedEnvironmentSessions,
   configureHostedRuntime,
@@ -138,6 +140,7 @@ import {
   hostedHubController,
   hostedHubStore,
   resetHostedEnvironmentSessionsForTests,
+  subscribeHostedAccountEnded,
   type HostedHubNode,
 } from "@ryco/client-runtime/authorization";
 import { createNativeE2eeEnrollmentCoordinator } from "@ryco/client-runtime/authorization/e2ee";
@@ -156,6 +159,8 @@ import {
   resetMobileHubProfileCacheForTests,
   serializeHubProfile,
 } from "./hubProfile.ts";
+import { getCachedHubNodeRoster } from "./nodeRoster.ts";
+import { installHubRosterMirror } from "./rosterMirror.ts";
 import { resetMobileHostedRuntimeConfigForTests } from "./runtimeConfig.ts";
 import { getMobileHostedUnavailableReason } from "./runtimeAvailability.ts";
 import {
@@ -359,6 +364,37 @@ describe("hosted runtime configuration", () => {
     expect(clearAccount).toHaveBeenCalledWith("signed-out");
     expect(hostedHubStore.getState().accountStatus).toBe("signed-out");
   });
+
+  // The steps of Settings > Hub address for an account it cannot sign out at the old Hub.
+  it.each(["unavailable", "session-expired"] as const)(
+    "leaves nothing of the old Hub's machines when its address changes while %s",
+    async (accountStatus) => {
+      await configureMobileHostedRuntime();
+      const forgotten: string[] = [];
+      const machine = hubNode("old");
+      hostedHubStore.setState({
+        accountStatus: "authenticated",
+        directoryStatus: "ready",
+        nodes: [machine],
+      });
+      const stop = installHubRosterMirror({
+        store: hostedHubStore,
+        subscribeAccountEnded: subscribeHostedAccountEnded,
+        now: () => 1,
+        hasDirectEnvironment: () => false,
+        forgetEnvironment: (environmentId) => forgotten.push(environmentId),
+      });
+      hostedHubStore.setState({ accountStatus, directoryStatus: "idle", nodes: [] });
+
+      await hostedHubController.expireSession();
+      expect(forgotten).toEqual([]);
+      invalidateMobileHostedRuntime();
+
+      expect(forgotten).toEqual([machine.environmentId]);
+      expect(getCachedHubNodeRoster()).toEqual([]);
+      stop();
+    },
+  );
 
   it("leaves an authenticated account to the profile-change flow", async () => {
     await configureMobileHostedRuntime();
@@ -728,7 +764,7 @@ describe("session bootstrap ordering", () => {
       return signer;
     });
     const session = ensureMobileHostedSession();
-    await vi.waitFor(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalledTimes(1));
 
     // The stored token was found, so the key load started; configuration and
     // the access check wait for it, because restoring the session signs.
@@ -748,7 +784,7 @@ describe("session bootstrap ordering", () => {
     const hydrateTrust = vi
       .spyOn(mobileE2eeTrustStore, "hydrate")
       .mockImplementationOnce(async () => {
-        await vi.waitFor(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalled());
+        await eventually(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalled());
         signerStartedBeforeTrust = !trustHydrated;
         trustHydrated = true;
       });
@@ -773,6 +809,26 @@ describe("session bootstrap ordering", () => {
     expect(orderedCalls()).toEqual(["hydrate", "trust-hydrate", "configure"]);
     expect(hostedHubStore.getState().accountStatus).toBe("signed-out");
   });
+  it("asks the Hub nothing once the session is not wanted any more", async () => {
+    let wanted = true;
+    hoisted.hydrate.mockImplementation(async () => {
+      wanted = false;
+    });
+    await ensureMobileHostedSession(() => wanted);
+    expect(hoisted.calls).toContain("trust-hydrate");
+    expect(hoisted.calls).not.toContain("configure");
+    expect(hoisted.calls).not.toContain("bootstrap");
+  });
+
+  it("goes on with a setup that somebody else joined and still wants", async () => {
+    let wanted = true;
+    const first = ensureMobileHostedSession(() => wanted);
+    const second = ensureMobileHostedSession();
+    wanted = false;
+    await Promise.all([first, second]);
+    expect(hoisted.calls).toContain("bootstrap");
+  });
+
   it("runs the session bootstrap once across repeated calls", async () => {
     await Promise.all([ensureMobileHostedSession(), ensureMobileHostedSession()]);
     await ensureMobileHostedSession();
@@ -853,7 +909,7 @@ describe("deferred hardware key", () => {
       return signer;
     });
     const probe = ensureMobileHostedDeviceKey();
-    await vi.waitFor(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(hoisted.createMobileDpopSigner).toHaveBeenCalledTimes(1));
 
     invalidateMobileHostedRuntime();
     releaseSigner();

@@ -17,7 +17,7 @@ import { WS_METHODS } from "@ryco/contracts/rpc";
 
 import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import { registerEnvironmentDevicePurge } from "@ryco/mobile-core/persistence/environmentDevicePurge";
-import type { ThreadContentCacheSetting } from "./environmentSnapshotPersistence";
+import { isContentTurnedOff, type ThreadContentCacheSetting } from "./threadContentSetting";
 import {
   planSavedQueryEvictions,
   storedSavedQueryVersion,
@@ -167,6 +167,7 @@ export function createOfflineReviewStore(deps: {
     return result;
   };
   const enabled = () => !disposed && setting.isEnabled();
+  const turnedOff = () => isContentTurnedOff(setting);
   const allowed = (row: SavedReviewEntry) =>
     row.authority === deps.readAuthority(row.environmentId);
   const denied = (row: SavedReviewEntry) => {
@@ -203,6 +204,8 @@ export function createOfflineReviewStore(deps: {
   };
 
   const reload = async (generation: number, valid?: () => boolean) => {
+    // The choice cannot be read: the copies are not shown, and stay for when it can be.
+    if (!enabled() && !turnedOff()) return;
     const stats = await db.listSavedQueryStats(PREFIX);
     if (generation !== epoch || disposed) return;
     const retained: SavedReviewEntry[] = [];
@@ -257,15 +260,24 @@ export function createOfflineReviewStore(deps: {
       publish(indexed);
   });
   let ready = false;
+  let wasTurnedOff = false;
   const unsubscribe = setting.subscribe?.(() => {
-    if (!ready || snapshot.enabled === enabled()) return;
-    if (!enabled()) void purge().catch(warn);
-    else publish([]);
+    if (!ready) return;
+    const off = turnedOff();
+    const turned = off && !wasTurnedOff;
+    wasTurnedOff = off;
+    if (turned) void purge().catch(warn);
+    if (off || snapshot.enabled === enabled()) return;
+    publish([]);
+    // Copies kept while the choice could not be read; none after it was off.
+    const generation = epoch;
+    if (enabled()) void enqueue(() => reload(generation)).catch(warn);
   });
   const hydrated = Promise.resolve(setting.ready)
     .then(async () => {
       if (disposed) return;
       ready = true;
+      wasTurnedOff = turnedOff();
       publish([]);
       const generation = epoch;
       await enqueue(() => reload(generation));

@@ -3,6 +3,7 @@ import type { AuthLinkedDirectAccess, EnvironmentId } from "@ryco/contracts";
 import { encodeDirectRouteIdentityTranscript } from "@ryco/shared/directRouteIdentity";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../test/support/eventually.ts";
 import { capLinkedRole, createMobileLinkedDirectAccess } from "./linkedDirectAccess.ts";
 
 const HUB = "env_hub_studio" as EnvironmentId;
@@ -170,7 +171,7 @@ describe("the phone's linked direct access", () => {
     issueLinkedDirectAccess.mockClear();
     node.authenticated = false;
     await expect(linked.resolveRoute(machine, signal())).resolves.toBeNull();
-    await vi.waitFor(() => expect(issueLinkedDirectAccess).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(issueLinkedDirectAccess).toHaveBeenCalledTimes(1));
   });
 
   it("leaves a direct route that was removed, and checks better routes while on the relay", async () => {
@@ -223,7 +224,7 @@ describe("the phone's linked direct access", () => {
     expect(issueLinkedDirectAccess).not.toHaveBeenCalled();
     advance(3 * 24 * 60 * 60 * 1000);
     fire?.("interval");
-    await vi.waitFor(() => expect(issueLinkedDirectAccess).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(issueLinkedDirectAccess).toHaveBeenCalledTimes(1));
 
     current = false;
     advance(3 * 24 * 60 * 60 * 1000);
@@ -242,7 +243,7 @@ describe("the phone's linked direct access", () => {
         }),
     );
     const linking = linked.link(machine);
-    await vi.waitFor(() => expect(releaseBootstrap).toBeDefined());
+    await eventually(() => expect(releaseBootstrap).toBeDefined());
     // Sign-out (or Remove direct access) while the code is being redeemed.
     const forgetting = linked.forget();
     releaseBootstrap?.();

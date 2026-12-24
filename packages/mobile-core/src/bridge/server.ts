@@ -12,6 +12,7 @@ import {
   type CoreMessages,
   type ListDelta,
 } from "./protocol.ts";
+import { describeUnreadable, loggableError, wireDecoder } from "./unreadable.ts";
 
 export interface BridgeServerOptions {
   readonly features: ReadonlyArray<Feature>;
@@ -55,7 +56,7 @@ interface ActiveSubscription {
   scheduled: boolean;
 }
 
-const decodeHostMessage = Schema.decodeUnknownSync(Schema.fromJsonString(HostMessage));
+const decodeHostMessage = wireDecoder(Schema.fromJsonString(HostMessage), "The message");
 
 const INTERNAL_MESSAGE = "Something went wrong. Try again.";
 
@@ -109,7 +110,8 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
     try {
       Schema.encodeUnknownSync(schema)(value);
     } catch (cause) {
-      throw new Error(`${name} does not match its contract.`, { cause });
+      // oxlint-disable-next-line eslint/preserve-caught-error -- The cause quotes the value, and whoever logs an error logs its cause.
+      throw new Error(`${name} does not match its contract (${describeUnreadable(cause)}).`);
     }
   };
 
@@ -217,7 +219,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
       subscription.value = null;
       if (subscription.failed && !asked) return;
       subscription.failed = true;
-      options.logError(`Topic ${subscription.topic} failed.`, error);
+      options.logError(`Topic ${subscription.topic} failed.`, loggableError(error));
       send("failed", id, { error: wireErrorOf(error) });
     }
   };
@@ -238,7 +240,9 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
         try {
           params = Schema.decodeUnknownSync(entry.definition.params)(rawParams);
         } catch (cause) {
-          throw new InvalidRequest(`Unreadable parameters for ${topic}.`, { cause });
+          throw new InvalidRequest(
+            `Unreadable parameters for ${topic} (${describeUnreadable(cause)}).`,
+          );
         }
         return entry.open(params);
       },
@@ -262,7 +266,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
     try {
       payload = Schema.decodeUnknownSync(entry.definition.payload)(rawPayload);
     } catch (error) {
-      options.logError(`Command ${name} got an unreadable payload.`, error);
+      options.logError(`Command ${name} got an unreadable payload.`, describeUnreadable(error));
       send("error", id, { error: invalidRequest(`Unreadable payload for ${name}.`) });
       return;
     }
@@ -276,7 +280,9 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
       send("result", id, { value });
     } catch (error) {
       if (running.get(id) !== controller) return;
-      if (!(error instanceof CommandFailure)) options.logError(`Command ${name} failed.`, error);
+      if (!(error instanceof CommandFailure)) {
+        options.logError(`Command ${name} failed.`, loggableError(error));
+      }
       send("error", id, { error: wireErrorOf(error) });
     } finally {
       if (running.get(id) === controller) running.delete(id);

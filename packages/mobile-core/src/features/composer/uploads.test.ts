@@ -6,6 +6,7 @@ import {
 import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../../test/support/eventually.ts";
 import type { PhoneConnectionRegistry } from "../../connection/environmentActions.ts";
 import type { AttachmentFilesService } from "./attachmentFiles.ts";
 import { createUploads } from "./uploads.ts";
@@ -72,7 +73,7 @@ describe("a picked file", () => {
   it("is sent by the host to where the core says, and never read by the core", async () => {
     const { uploads, upload } = setup({ status: 200, body: "{}" });
     uploads.add(ref, FILE);
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(uploads.engine.get("file-1")?.status).toMatchObject({
         kind: "uploaded",
         uploadToken: "token-1",
@@ -87,11 +88,11 @@ describe("a picked file", () => {
   it("fails with the machine's refusal and uploads again on retry", async () => {
     const { uploads, upload } = setup({ status: 507, body: "" });
     uploads.add(ref, FILE);
-    await vi.waitFor(() => expect(uploads.engine.get("file-1")?.status.kind).toBe("failed"));
+    await eventually(() => expect(uploads.engine.get("file-1")?.status.kind).toBe("failed"));
     const before = upload.mock.calls.length;
     upload.mockResolvedValue({ status: 200, body: "{}" });
     uploads.engine.retry("file-1");
-    await vi.waitFor(() => expect(uploads.engine.get("file-1")?.status.kind).toBe("uploaded"));
+    await eventually(() => expect(uploads.engine.get("file-1")?.status.kind).toBe("uploaded"));
     expect(upload.mock.calls.length).toBeGreaterThan(before);
   });
 

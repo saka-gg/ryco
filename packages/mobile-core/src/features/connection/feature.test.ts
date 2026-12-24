@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { eventually } from "../../../test/support/eventually.ts";
 import { startFakeHost } from "../../../test/support/fakeHost.ts";
 import { startFakeMachine, type FakeMachine } from "../../../test/support/fakeMachine.ts";
 import type { connectionContract } from "./contract.ts";
@@ -38,7 +39,7 @@ function start(saved: ReadonlyArray<{ id: string; label: string; address: string
     state: () => host.value<Topics["pairing"]>(pairing).state,
     rows: () => host.value<Topics["machines"]>(machines).lists.rows,
     prompt: async (step: Topics["pairing"]["state"]["Type"]["step"]) =>
-      vi.waitFor(() => {
+      eventually(() => {
         const { state } = host.value<Topics["pairing"]>(pairing);
         expect(state.step).toBe(step);
         return state.prompt!;
@@ -70,7 +71,7 @@ describe("a link that was typed", () => {
   it("says so in the form when it is none", async () => {
     const app = start();
     expect((await pair("hello")).error?.code).toBe("invalid-link");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(app.state()).toMatchObject({
         step: "failed",
         prompt: null,
@@ -93,7 +94,7 @@ describe("a link that was opened or scanned", () => {
     expect(value).toEqual({ environmentId: "environment-1", label: "Studio" });
     expect(machine.tokens).toEqual(["ABC"]);
     expect(host.secrets.get("environment-1")).toBe("bearer-environment-1");
-    await vi.waitFor(() => expect(app.rows()).toMatchObject([{ label: "Studio" }]));
+    await eventually(() => expect(app.rows()).toMatchObject([{ label: "Studio" }]));
     expect(app.state().step).toBe("idle");
   });
 
@@ -122,7 +123,7 @@ describe("a link that was opened or scanned", () => {
     await review("http://10.0.0.1:1/pair#token=FIRST");
     const first = await app.prompt("confirm");
     await review(machine.link("ABC"));
-    await vi.waitFor(() => expect(app.state().prompt?.host).toBe(machine.host));
+    await eventually(() => expect(app.state().prompt?.host).toBe(machine.host));
     expect((await confirm(first.id)).error?.code).toBe("closed");
     expect(machine.requests).toEqual([]);
     expect(app.state().step).toBe("confirm");
@@ -133,9 +134,9 @@ describe("a link that was opened or scanned", () => {
     let describe = () => undefined as void;
     machine.beforeDescribe = () => new Promise((resolve) => (describe = resolve));
     const paired = pair(machine.link("ABC"));
-    await vi.waitFor(() => expect(machine.requests).toHaveLength(1));
+    await eventually(() => expect(machine.requests).toHaveLength(1));
     await review("http://10.0.0.1:1/pair#token=OTHER");
-    await vi.waitFor(() => expect(app.state().notice).toContain("Another pairing"));
+    await eventually(() => expect(app.state().notice).toContain("Another pairing"));
     expect(app.state()).toMatchObject({ step: "connecting", prompt: { host: machine.host } });
     describe();
     expect((await paired).value).toBeDefined();
@@ -144,7 +145,7 @@ describe("a link that was opened or scanned", () => {
   it("says when a link or code is no pairing link", async () => {
     const app = start();
     await review("https://example.com", "scanned");
-    await vi.waitFor(() => expect(app.state()).toMatchObject({ step: "failed", prompt: null }));
+    await eventually(() => expect(app.state()).toMatchObject({ step: "failed", prompt: null }));
     expect(app.state().error).toContain("not a pairing link");
     await host.run("connection.cancelPairing", { promptId: null });
     await app.prompt("idle");
@@ -207,7 +208,7 @@ describe("a machine that is saved already", () => {
     const first = await app.prompt("confirm-address");
     machine.environmentId = "environment-2";
     expect((await confirm(first.id)).error?.code).toBe("needs-confirmation");
-    await vi.waitFor(() => expect(app.state().prompt?.title).toBe("Change the address of Laptop?"));
+    await eventually(() => expect(app.state().prompt?.title).toBe("Change the address of Laptop?"));
     expect(machine.tokens).toEqual([]);
     expect(app.savedAddress("environment-2")).toBe("http://127.0.0.1:10/");
   });
@@ -248,7 +249,7 @@ describe("a pairing that fails", () => {
     const typed = await pair(machine.link("SECRET-TOKEN"));
     expect(typed.error).toMatchObject({ code: "refused" });
     expect(typed.error?.message).toContain("expired or was already used");
-    await vi.waitFor(() => expect(app.state()).toMatchObject({ step: "failed", prompt: null }));
+    await eventually(() => expect(app.state()).toMatchObject({ step: "failed", prompt: null }));
 
     await review(machine.link("SECRET-TOKEN"));
     await confirm((await app.prompt("confirm")).id);
@@ -277,7 +278,7 @@ describe("a pairing that fails", () => {
     machine.beforeDescribe = () => new Promise((resolve) => (describe = resolve));
     const paired = pair(machine.link("ABC"));
     const prompt = await app.prompt("connecting");
-    await vi.waitFor(() => expect(machine.requests).toHaveLength(1));
+    await eventually(() => expect(machine.requests).toHaveLength(1));
     await host.run("connection.cancelPairing", { promptId: prompt.id });
     await app.prompt("idle");
     describe();
@@ -303,7 +304,7 @@ describe("the saved machines", () => {
 
   it("prefills the form with a machine's own saved address", async () => {
     const app = start([SAVED]);
-    await vi.waitFor(() => expect(app.rows()).toHaveLength(1));
+    await eventually(() => expect(app.rows()).toHaveLength(1));
     const repair = host.subscribe("connection.pairing", { repairEnvironmentId: "environment-1" });
     expect(host.value<Topics["pairing"]>(repair).state).toMatchObject({
       initialMethod: "lan",
@@ -314,7 +315,7 @@ describe("the saved machines", () => {
 
   it("shows, renames, switches off and forgets one", async () => {
     const app = start([SAVED]);
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(app.rows()).toMatchObject([{ label: "Studio", detailRest: " · LAN · 127.0.0.1:9" }]),
     );
     const topic = host.subscribe("connection.machine", { environmentId: "environment-1" });
@@ -325,13 +326,13 @@ describe("the saved machines", () => {
       host.run("connection.rename", { environmentId: "environment-1", label });
     expect((await rename("  ")).error?.code).toBe("not-allowed");
     await rename(" Desk ");
-    await vi.waitFor(() => expect(page(topic)?.label).toBe("Desk"));
+    await eventually(() => expect(page(topic)?.label).toBe("Desk"));
 
     const run = (action: string) =>
       host.run("connection.runMachineAction", { environmentId: "environment-1", action });
     expect((await run("switch-on")).error?.code).toBe("not-allowed");
     expect((await run("switch-off")).error).toBeUndefined();
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(page(topic)).toMatchObject({
         dimmed: true,
         actions: [{ id: "switch-on" }, {}, {}, {}],
@@ -340,14 +341,14 @@ describe("the saved machines", () => {
     expect((await run("disconnect")).error?.code).toBe("not-allowed");
 
     await host.run("connection.remove", { environmentId: "environment-1" });
-    await vi.waitFor(() => expect(page(topic)).toBeNull());
+    await eventually(() => expect(page(topic)).toBeNull());
     expect(app.rows()).toEqual([]);
     expect(host.secrets.size).toBe(0);
   });
 
   it("explains why access cannot be managed", async () => {
     const app = start([SAVED]);
-    await vi.waitFor(() => expect(app.rows()).toHaveLength(1));
+    await eventually(() => expect(app.rows()).toHaveLength(1));
     await host.run("connection.runMachineAction", {
       environmentId: "environment-1",
       action: "switch-off",

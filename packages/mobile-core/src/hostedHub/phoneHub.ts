@@ -1,4 +1,4 @@
-import { hostedHubStore } from "@ryco/client-runtime/authorization";
+import { hostedHubStore, subscribeHostedAccountEnded } from "@ryco/client-runtime/authorization";
 import { bindClientVisibility, forgetEnvironmentServerConfig } from "@ryco/client-runtime/rpc";
 import { useStore } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId } from "@ryco/contracts";
@@ -7,12 +7,14 @@ import type { PhoneConnectionRegistry } from "../connection/environmentActions.t
 import type { HubDevice } from "../host/hubDevice.ts";
 import { installHubHost, installHubPlane } from "../platform/hubHost.ts";
 import { mobileRuntimeStartupBarrier } from "../runtime/startupBarrier.ts";
+import type { SnapshotDb } from "../persistence/snapshotDb.ts";
 import type { CorePlatform } from "../runtime.ts";
 import { startHubAccountRuntime } from "./accountRuntime.ts";
 import { startHostedAppLifecycle } from "./appLifecycle.ts";
 import { getCachedHubNodeRoster, subscribeCachedHubNodeRoster } from "./nodeRoster.ts";
 import { createNodeTrustStore } from "./nodeTrust.ts";
 import { installHubRosterMirror } from "./rosterMirror.ts";
+import { createHubRosterStorage } from "./rosterStorage.ts";
 import { installHubSelectionPersistence } from "./selectionPersistence.ts";
 import { createHostedWorkspaceDemand } from "./workspaceDemand.ts";
 
@@ -36,6 +38,7 @@ export interface PhoneHub {
 export function createPhoneHub(
   platform: Omit<CorePlatform, "hub"> & { readonly hub: HubDevice },
   registry: PhoneConnectionRegistry,
+  db: SnapshotDb,
   /** Removes what this phone stored of a machine: a sign-out leaves nothing of it behind. */
   forgetStored: (environmentId: EnvironmentId) => void,
 ): PhoneHub {
@@ -70,6 +73,8 @@ export function createPhoneHub(
     trust,
     retainWorkspace: demand.retain,
     start: () => {
+      let stopped = false;
+      const rosterStorage = createHubRosterStorage({ db, now: () => Date.now() });
       // The relay waits for the saved machines: it never reaches one the direct plane owns.
       void mobileRuntimeStartupBarrier.beginHydration(
         () => catalog.waitForHydration(),
@@ -80,6 +85,7 @@ export function createPhoneHub(
         startHostedAppLifecycle(),
         installHubRosterMirror({
           store: hostedHubStore,
+          subscribeAccountEnded: subscribeHostedAccountEnded,
           now: () => Date.now(),
           hasDirectEnvironment: (environmentId) => catalog.get(environmentId) !== null,
           forgetEnvironment: (environmentId) => {
@@ -87,14 +93,23 @@ export function createPhoneHub(
             forgetEnvironmentServerConfig(environmentId);
             forgetStored(environmentId);
           },
+          loadStored: async () => {
+            await catalog.requireStoredRecords();
+            return await rosterStorage.load();
+          },
+          onChanged: rosterStorage.save,
         }),
+        rosterStorage.dispose,
         installHubSelectionPersistence({ kv, store: hostedHubStore }),
       ];
       // The transport, the relay and its encryption, evaluated only from here on.
       void import("./runtime.ts")
-        .then(({ ensureMobileHostedSession }) => ensureMobileHostedSession())
+        .then(({ ensureMobileHostedSession }) =>
+          stopped ? undefined : ensureMobileHostedSession(() => !stopped),
+        )
         .catch((error: unknown) => console.error("The Hub session could not be set up.", error));
       return () => {
+        stopped = true;
         for (const stop of stops.reverse()) stop();
         stopVisibility?.();
         stopVisibility = null;

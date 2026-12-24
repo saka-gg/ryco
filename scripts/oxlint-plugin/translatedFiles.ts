@@ -1,7 +1,8 @@
 /**
- * Web files the interface language fully covers: `ryco/no-untranslated-text` is an error in
- * exactly these, so a translated surface cannot drift back to English. Add a file once every
- * string it shows comes from a catalog (docs/i18n.md); the list only grows.
+ * Files the interface language fully covers, of the web app, the Expo app and the phone core they
+ * share models with: `ryco/no-untranslated-text` is an error in exactly these, so a translated
+ * surface cannot drift back to English. A model that moves to another package keeps its line.
+ * Add a file once every string it shows comes from a catalog (docs/i18n.md); the list only grows.
  * `translatedFiles.test.ts` fails on a listed path that no longer exists.
  */
 export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
@@ -293,5 +294,6 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/tasks/TaskStartButton.tsx",
   "apps/web/src/components/tasks/TasksPage.tsx",
   "apps/web/src/components/tasks/TasksView.tsx",
+  "packages/mobile-core/src/features/connection/machines.ts",
   "packages/mobile-core/src/features/connection/model/machineSettingsModel.ts",
 ];

@@ -775,6 +775,7 @@ public struct HubChooseVerificationPathCommand: BridgeCommand, Codable, Hashable
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notOffered = "not-offered"
+    case numberChanged = "number-changed"
     case failed
     case notConnected = "not-connected"
   }
@@ -801,6 +802,7 @@ public struct HubRequestApprovalCommand: BridgeCommand, Codable, Hashable {
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notOffered = "not-offered"
+    case numberChanged = "number-changed"
     case failed
     case notConnected = "not-connected"
   }
@@ -827,6 +829,7 @@ public struct HubCancelApprovalRequestCommand: BridgeCommand, Codable, Hashable 
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notOffered = "not-offered"
+    case numberChanged = "number-changed"
     case failed
     case notConnected = "not-connected"
   }
@@ -856,6 +859,7 @@ public struct HubApproveWithCodeCommand: BridgeCommand, Codable, Hashable {
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notOffered = "not-offered"
+    case numberChanged = "number-changed"
     case failed
     case notConnected = "not-connected"
   }
@@ -885,6 +889,7 @@ public struct HubEnterFingerprintCommand: BridgeCommand, Codable, Hashable {
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notOffered = "not-offered"
+    case numberChanged = "number-changed"
     case failed
     case notConnected = "not-connected"
   }
@@ -893,17 +898,20 @@ public struct HubEnterFingerprintCommand: BridgeCommand, Codable, Hashable {
 public struct HubAcknowledgeComparisonCommand: BridgeCommand, Codable, Hashable {
   public var nodeId: String
   public var environmentId: String
+  public var safetyNumber: String
   public var acknowledged: Bool
 
-  public init(nodeId: String, environmentId: String, acknowledged: Bool) {
+  public init(nodeId: String, environmentId: String, safetyNumber: String, acknowledged: Bool) {
     self.nodeId = nodeId
     self.environmentId = environmentId
+    self.safetyNumber = safetyNumber
     self.acknowledged = acknowledged
   }
 
   public static func == (left: HubAcknowledgeComparisonCommand, right: HubAcknowledgeComparisonCommand) -> Bool {
     guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
     guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.safetyNumber, right.safetyNumber) else { return false }
     guard left.acknowledged == right.acknowledged else { return false }
     return true
   }
@@ -914,6 +922,7 @@ public struct HubAcknowledgeComparisonCommand: BridgeCommand, Codable, Hashable 
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notOffered = "not-offered"
+    case numberChanged = "number-changed"
     case failed
     case notConnected = "not-connected"
   }
@@ -940,6 +949,7 @@ public struct HubConfirmVerificationCommand: BridgeCommand, Codable, Hashable {
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notOffered = "not-offered"
+    case numberChanged = "number-changed"
     case failed
     case notConnected = "not-connected"
   }
@@ -1769,5 +1779,5 @@ public enum HubSecurityDecision: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HubContract {
-  public static let fingerprint = "fec2d2288a5e53cd"
+  public static let fingerprint = "9700548f7d3fc951"
 }

@@ -1,4 +1,6 @@
 import type { EnvironmentId, MessageId, ModelSelection, ThreadId } from "@ryco/contracts";
+import { ThreadTurnStartCommand } from "@ryco/contracts/orchestration";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -11,6 +13,7 @@ import {
   queuedThreadMessageFollowUpFailure,
   resolveThreadOutboxFailureAction,
   summarizeQueuedThreadMessage,
+  turnTitleSeed,
   type QueuedThreadMessage,
 } from "./threadOutboxModel.ts";
 
@@ -228,5 +231,26 @@ describe("threadOutboxModel", () => {
       );
       expect(summarizeQueuedThreadMessage({ text: "", attachments: [] })).toBe("Queued message");
     });
+  });
+});
+
+describe("turnTitleSeed", () => {
+  const isSeed = Schema.is(ThreadTurnStartCommand.fields.titleSeed);
+  it.each([
+    ["Fix the build", "text", "Fix the build"],
+    ["", "Hello there", "Hello there"],
+    ["  ", " Hello there ", "Hello there"],
+    [undefined, "Hello there", "Hello there"],
+    ["", "", undefined],
+    [undefined, " \n\t ", undefined],
+  ])("gives the turn command a title it takes for %j and %j", (title, text, expected) => {
+    const seed = turnTitleSeed(title, text);
+    expect(isSeed(seed)).toBe(true);
+    if (expected !== undefined) expect(seed).toBe(expected);
+  });
+
+  it("is needed: the command refuses a blank one", () => {
+    expect(isSeed("")).toBe(false);
+    expect(isSeed("  ")).toBe(false);
   });
 });

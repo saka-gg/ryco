@@ -18,6 +18,7 @@ import {
 } from "@ryco/shared/relayE2eeWire";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../test/support/eventually.ts";
 const HUB = "https://hub.example.com";
 const ACCOUNT = "acct_0123456789";
 
@@ -1464,7 +1465,7 @@ describe("per-channel attempts: each environment resolves for its own target", (
     const preparingB = prepareMobileRelayE2eeAttempt(b.target);
     const repeatedA = prepareMobileRelayE2eeAttempt(a.target);
     // Both environments are inside their credential reads at the same time.
-    await vi.waitFor(() => expect(custody.prekeyCalls).toBe(2));
+    await eventually(() => expect(custody.prekeyCalls).toBe(2));
     release();
     await Promise.all([preparingA, preparingB, repeatedA]);
 

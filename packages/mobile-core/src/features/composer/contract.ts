@@ -181,6 +181,18 @@ const ChatState = Schema.Struct({
   /** Stop was asked for and the turn has not ended yet. */
   stopping: Schema.Boolean,
   canStop: Schema.Boolean,
+  /**
+   * What this phone kept of earlier launches cannot be read, so it is missing here and what is
+   * written now is not kept either. Says so until the storage answers.
+   */
+  storageProblem: Schema.NullOr(
+    Schema.Struct({
+      missing: Schema.Literals(["drafts", "messages", "both"]).annotate({
+        identifier: "StorageProblemKind",
+      }),
+      message: Schema.String,
+    }).annotate({ identifier: "StorageProblem" }),
+  ),
   /** The last thing that did not work, until the next action or `dismissError`. */
   error: Schema.NullOr(Schema.String),
   /** The field holds a queued message being edited; a send saves it, `cancelEdit` leaves it. */

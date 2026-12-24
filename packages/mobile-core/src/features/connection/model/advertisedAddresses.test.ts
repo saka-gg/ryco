@@ -1,6 +1,7 @@
 import type { AdvertisedEndpoint } from "@ryco/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../../../test/support/eventually.ts";
 import { readAdvertisedAddresses } from "./advertisedAddresses.ts";
 
 const endpointAt = (httpBaseUrl: string): AdvertisedEndpoint => ({
@@ -42,7 +43,7 @@ describe("a machine's advertised addresses", () => {
       .mockRejectedValueOnce(new Error("lost again"))
       .mockResolvedValueOnce([endpointAt("http://192.168.1.4:3773")]);
     const addresses = readAdvertisedAddresses(read, () => undefined);
-    await vi.waitFor(() => expect(addresses.status()).toBe("failed"));
+    await eventually(() => expect(addresses.status()).toBe("failed"));
     expect(addresses.reachable()).toBe(true);
     await expect(addresses.settled()).rejects.toThrow("lost again");
     await addresses.settled();

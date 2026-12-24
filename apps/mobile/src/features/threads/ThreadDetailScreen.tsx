@@ -388,6 +388,7 @@ import {
   sendGoalPlan,
   waitForThreadInStore,
 } from "./threadDetailActions";
+import { changeThreadGoal } from "./threadGoalChange";
 import {
   actionFailureMessage,
   actionableThreadPlanId,
@@ -2018,12 +2019,10 @@ export function ThreadDetailScreen(props: {
       setSendError("A goal is text only. Remove the attachments first.");
       return false;
     }
-    if (connectionUiState !== "connected") {
-      setSendError("Reconnect to change the goal.");
-      return false;
-    }
     return runWhileBusy(setSendBusy, () =>
-      sendGoalPlan(environmentId, threadId, plan).then(
+      changeThreadGoal(environmentId, connectionUiState === "connected", (api) =>
+        sendGoalPlan(api, threadId, plan),
+      ).then(
         () => true,
         (error: unknown) => {
           setSendError(actionFailureMessage(error));
@@ -3068,7 +3067,10 @@ export function ThreadDetailScreen(props: {
   );
   const goalRunning = thread?.latestTurn?.state === "running";
   const runGoalAction = (send: (api: EnvironmentApi) => Promise<void>) =>
-    void runAction(() => send(ensureEnvironmentApi(environmentId)), "Could not update the goal");
+    void runAction(
+      () => changeThreadGoal(environmentId, connectionUiState === "connected", send),
+      "Could not update the goal",
+    );
   const clearGoal = () =>
     confirmClearThreadGoal(() => runGoalAction((api) => clearThreadGoal(api, threadId)));
   const goalSheetActions = (goal: ThreadGoal): ThreadGoalActions => ({

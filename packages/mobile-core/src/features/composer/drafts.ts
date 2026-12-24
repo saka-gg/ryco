@@ -1,5 +1,6 @@
 import type { AppLifecycleService, KVService } from "@ryco/client-runtime/platform";
 
+import { createStoredLoad, parseStored } from "../../persistence/storedLoad.ts";
 import {
   isDraftComposerFileAttachment,
   type DraftComposerAttachment,
@@ -117,7 +118,28 @@ export function createDrafts({
     attachments: ReadonlyArray<DraftComposerAttachment>,
   ) => void;
 }) {
+  /** The stored drafts were read, or the first read failed and typing goes on without them. */
   let loaded = false;
+  /** What was removed before the stored drafts were read; those are left out when they are. */
+  const removedBeforeRead: Array<(key: string) => boolean> = [];
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
+  const settle = () => {
+    loaded = true;
+    // Anything typed while this was loading could not be saved yet.
+    if (drafts.size > 0) saveSoon();
+    notify();
+  };
+  const storedDrafts = createStoredLoad({
+    read: () => kv.getItem(STORAGE_KEY),
+    onRead: (raw) => {
+      mergeStored(parseStored(raw, "The drafts"));
+      settle();
+    },
+    onUnreadable: settle,
+    onGaveUp: notify,
+  });
   const drafts = new Map<string, DraftEntry>();
   const listeners = new Set<() => void>();
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -127,8 +149,8 @@ export function createDrafts({
   function save(): void {
     if (saveTimer !== null) clearTimeout(saveTimer);
     saveTimer = null;
-    // Before the stored drafts loaded, writing would replace them.
-    if (!loaded) return;
+    // Before the stored drafts were read, writing would replace them; reading them saves these.
+    if (!storedDrafts.isRead()) return storedDrafts.retry();
     const kept = [...drafts]
       .map(([key, { text, attachments, leaving }]) => {
         const unsent = [...leaving.values()];
@@ -155,7 +177,7 @@ export function createDrafts({
     drafts.delete(key);
     drafts.set(key, next);
     saveSoon();
-    for (const listener of listeners) listener();
+    notify();
   }
 
   function replaceText(key: string, replace: ReplaceText): void {
@@ -191,42 +213,50 @@ export function createDrafts({
     );
   }
 
-  /** False when the stored drafts could not be read. */
-  async function load(): Promise<boolean> {
-    let readable = true;
-    let stored: unknown = null;
-    try {
-      const raw = await kv.getItem(STORAGE_KEY);
-      stored = raw === null ? null : JSON.parse(raw);
-    } catch {
-      // Unreadable drafts are gone; typing starts from an empty field.
-      readable = false;
-    }
+  function mergeStored(stored: unknown): void {
+    const removed = removedBeforeRead.splice(0);
+    const typed = [...drafts.keys()];
     for (const [key, value] of isRecord(stored) ? Object.entries(stored) : []) {
       if (!isRecord(value)) continue;
+      if (removed.some((matches) => matches(key))) {
+        // Nothing else may change after this, so storage has to follow by itself.
+        saveSoon();
+        continue;
+      }
       const draft = restoreMessage(value.text, value.attachments);
       const leaving = (Array.isArray(value.leaving) ? value.leaving : [])
         .filter(isRecord)
         .map((message) => restoreMessage(message.prompt, message.attachments));
       // What had left the field goes in front of what was typed after it.
       const messages = [...leaving, draft];
+      if (isBorrowed(key)) {
+        // The field holds a queued message now, and ends empty. The draft waits for the next
+        // launch, as a message that never went out does.
+        const entry = entryOf(key);
+        const aside = messages.map((message, index) => [`stored-${index}`, message] as const);
+        write(key, { ...entry, leaving: new Map([...aside, ...entry.leaving]) });
+        continue;
+      }
       for (const message of messages.toReversed()) restore(key, message);
       const attachments = messages.flatMap((message) => message.attachments);
       if (attachments.length > 0) onRestored(key, attachments);
     }
-    loaded = true;
-    // Anything typed while this was loading could not be saved yet.
-    if (drafts.size > 0) saveSoon();
-    for (const listener of listeners) listener();
-    return readable;
+    // Written after the stored ones, so kept longer than they are.
+    for (const key of typed) write(key, entryOf(key));
   }
 
-  let loading: Promise<boolean> | null = null;
-  const whenLoaded = () => (loading ??= load());
+  /** False when the stored drafts could not be read; they join later if they can be. */
+  const whenLoaded = () => storedDrafts.load();
+
+  function remove(key: string): void {
+    if (drafts.has(key)) write(key, { ...EMPTY, revision: entryOf(key).revision + 1 });
+  }
 
   return {
     isLoaded: () => loaded,
     whenLoaded,
+    /** The stored drafts stay unreadable: what is typed now ends with this launch. */
+    isUnreadable: storedDrafts.hasGivenUp,
     read: (key: string): ChatDraft => entryOf(key),
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
@@ -277,8 +307,10 @@ export function createDrafts({
     },
     /** `isBorrowed` changed without the text changing. */
     saveSoon,
-    remove: (key: string): void => {
-      if (drafts.has(key)) write(key, { ...EMPTY, revision: entryOf(key).revision + 1 });
+    /** Removes every draft whose chat matches, also those that are stored and not read yet. */
+    removeMatching: (matches: (key: string) => boolean): void => {
+      if (!storedDrafts.isRead()) removedBeforeRead.push(matches);
+      for (const key of [...drafts.keys()]) if (matches(key)) remove(key);
     },
     keys: (): ReadonlyArray<string> => [...drafts.keys()],
     /** Per chat: what its body must stay in memory for (`readUnsentThreadWork`). */
@@ -300,10 +332,12 @@ export function createDrafts({
       void whenLoaded();
       const stop = lifecycle.subscribe((event) => {
         if (event === "background") save();
+        if (event === "foreground") storedDrafts.retry();
       });
       return () => {
         stop();
         if (saveTimer !== null) save();
+        storedDrafts.stop();
       };
     },
   };

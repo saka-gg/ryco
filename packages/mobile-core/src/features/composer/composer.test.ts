@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { eventually } from "../../../test/support/eventually.ts";
 import { createFakeChat } from "../../../test/support/fakeChat.ts";
 import { startFakeHost } from "../../../test/support/fakeHost.ts";
 import type { chatsContract } from "../chats/contract.ts";
@@ -40,7 +41,7 @@ const open = async () => {
     suggestions: () => host.value<Topics["suggestions"]>(ids.suggestions!),
     questions: () => host.value<Topics["questions"]>(questions).lists.open,
   };
-  await vi.waitFor(() => expect(view.draft().state.loaded).toBe(true));
+  await eventually(() => expect(view.draft().state.loaded).toBe(true));
   return view;
 };
 
@@ -72,9 +73,9 @@ describe("sending", () => {
 
     expect(await send(view, "Fix the build")).toBe("sent");
     expect(bubbles()).toEqual(["Fix the build"]);
-    await vi.waitFor(() => expect(view.draft().state).toMatchObject({ text: "", revision: 1 }));
+    await eventually(() => expect(view.draft().state).toMatchObject({ text: "", revision: 1 }));
     answer();
-    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    await eventually(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
     const [turn] = chat.commands("thread.turn.start");
     expect(turn).toMatchObject({
       message: { text: "Fix the build" },
@@ -96,7 +97,7 @@ describe("sending", () => {
         },
       ],
     });
-    await vi.waitFor(() => expect(bubbles() ?? []).toEqual([]));
+    await eventually(() => expect(bubbles() ?? []).toEqual([]));
   });
 
   it("sends a second tap of the same text once", async () => {
@@ -107,7 +108,7 @@ describe("sending", () => {
       run("send", { text: "Once", revision }),
     ]);
     expect(outcomes.map(({ outcome }) => outcome)).toEqual(["sent", "kept"]);
-    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    await eventually(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
     expect(view.draft().state.text).toBe("");
   });
 
@@ -118,11 +119,11 @@ describe("sending", () => {
       return { sequence: 1 };
     });
     expect(await send(view, "Fix it")).toBe("sent");
-    await vi.waitFor(() => expect(view.chat().error).toBe("The provider is not signed in."));
+    await eventually(() => expect(view.chat().error).toBe("The provider is not signed in."));
     expect(view.draft().state.text).toBe("Fix it");
     expect(bubbles() ?? []).toEqual([]);
     await run("dismissError");
-    await vi.waitFor(() => expect(view.chat().error).toBeNull());
+    await eventually(() => expect(view.chat().error).toBeNull());
   });
 
   it("neither loses nor repeats a turn whose answer the connection swallowed", async () => {
@@ -133,7 +134,7 @@ describe("sending", () => {
       throw new Error("SocketCloseError: 1006");
     });
     await send(view, "Deploy");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(view.queue().lists.rows).toMatchObject([{ text: "Deploy", onThisPhone: true }]),
     );
     expect(view.draft().state.text).toBe("");
@@ -155,7 +156,7 @@ describe("sending", () => {
       ],
     });
     chat.reconnect();
-    await vi.waitFor(() => expect(view.queue().lists.rows).toEqual([]));
+    await eventually(() => expect(view.queue().lists.rows).toEqual([]));
     expect(chat.commands("thread.turn.start")).toHaveLength(1);
   });
 
@@ -170,7 +171,7 @@ describe("sending", () => {
           : Promise.resolve({ sequence: 1 }),
       );
       await send(view, "Cut off");
-      await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+      await eventually(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
       const { environmentId } = chat.params;
       expect((await host.run("connection.remove", { environmentId })).error).toBeUndefined();
       fail();
@@ -179,7 +180,7 @@ describe("sending", () => {
       const typed = { ...elsewhere, text: "Typed later", revision: 0 };
       expect((await host.run("composer.setDraft", typed)).error).toBeUndefined();
       const stored = () => [...host.storage.values()].join("\n");
-      await vi.waitFor(() => expect(stored()).toContain("Typed later"));
+      await eventually(() => expect(stored()).toContain("Typed later"));
       expect(stored()).not.toContain("Cut off");
     },
   );
@@ -187,10 +188,10 @@ describe("sending", () => {
   it("keeps a message while the machine is away and sends it from the service, not a screen", async () => {
     const view = await open();
     chat.disconnect();
-    await vi.waitFor(() => expect(view.chat().delivery.route).toBe("later"));
+    await eventually(() => expect(view.chat().delivery.route).toBe("later"));
     expect(view.chat().blocked).toBeNull();
     expect(await send(view, "Later")).toBe("saved");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(JSON.parse(host.storage.get("ryco.threadOutbox.v1") ?? "[]")).toHaveLength(1),
     );
     const { storage } = host;
@@ -199,19 +200,19 @@ describe("sending", () => {
     // The app was closed meanwhile. Nothing is subscribed in the next run.
     host = startFakeHost({ storage });
     chat.reconnect();
-    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    await eventually(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
     expect(chat.commands("thread.turn.start")[0]).toMatchObject({ message: { text: "Later" } });
   });
 
   it("waits for a current snapshot while saved rows are shown", async () => {
     const view = await open();
     chat.demote();
-    await vi.waitFor(() => expect(view.chat().delivery.route).toBe("later"));
+    await eventually(() => expect(view.chat().delivery.route).toBe("later"));
     expect(view.chat().delivery.note).toContain("Catching up");
     expect(await send(view, "Soon")).toBe("saved");
     expect(chat.commands("thread.turn.start")).toHaveLength(0);
     chat.reconnect();
-    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    await eventually(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
   });
 
   it("queues on the machine behind a running turn", async () => {
@@ -232,21 +233,21 @@ describe("sending", () => {
     chat.startTurn();
     const view = await open();
     expect(await send(view, "Then test")).toBe("queued");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(view.queue().lists.rows).toMatchObject([
         { text: "Then test", onThisPhone: true, steerUnavailable: null },
       ]),
     );
     expect(chat.commands("thread.turn.start")).toHaveLength(0);
     chat.endTurn();
-    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    await eventually(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
   });
 
   it("steers a queued message into the running turn", async () => {
     chat.startTurn();
     const view = await open();
     await send(view, "Use pnpm");
-    await vi.waitFor(() => expect(view.queue().lists.rows).toHaveLength(1));
+    await eventually(() => expect(view.queue().lists.rows).toHaveLength(1));
     const [row] = view.queue().lists.rows;
     expect(await run("changeQueued", { messageId: row!.id, action: "steer" })).toEqual({
       done: true,
@@ -268,14 +269,14 @@ describe("sending", () => {
         },
       ],
     });
-    await vi.waitFor(() => expect(view.queue().lists.rows).toEqual([]));
+    await eventually(() => expect(view.queue().lists.rows).toEqual([]));
     expect(chat.commands("thread.turn.start")).toHaveLength(0);
   });
 
   it("keeps the text and says why when a send is refused", async () => {
     const view = await open();
     expect(await send(view, "/btw what is this?")).toBe("kept");
-    await vi.waitFor(() => expect(view.chat().error).toContain("Side questions"));
+    await eventually(() => expect(view.chat().error).toContain("Side questions"));
     expect(view.draft().state.text).toBe("/btw what is this?");
     expect(await send(view, "   ")).toBe("kept");
     expect(chat.dispatchCommand).not.toHaveBeenCalled();
@@ -286,7 +287,7 @@ describe("sending", () => {
     expect(await send(view, "/goal Ship it")).toBe("goal-changed");
     expect(chat.commands("thread.turn.start")).toHaveLength(0);
     expect(chat.dispatchCommand).toHaveBeenCalled();
-    await vi.waitFor(() => expect(view.draft().state.text).toBe(""));
+    await eventually(() => expect(view.draft().state.text).toBe(""));
   });
 });
 
@@ -304,12 +305,12 @@ describe("beside the conversation", () => {
     const view = await open();
     const timeline = conversation();
     await send(view, "Hello");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(timeline().lists.rows).toMatchObject([
         { kind: "user", text: "Hello", message: { sending: true } },
       ]),
     );
-    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    await eventually(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
     const { messageId } = chat.commands("thread.turn.start")[0]!.message;
     answer({ sequence: 2 });
     chat.update({
@@ -325,7 +326,7 @@ describe("beside the conversation", () => {
         },
       ],
     });
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(timeline().lists.rows).toMatchObject([
         { kind: "user", text: "Hello", message: { sending: false } },
       ]),
@@ -374,15 +375,15 @@ describe("stopping", () => {
     await send(view, "After that");
     expect(await run("stop")).toEqual({ done: true });
     expect(chat.commands("thread.turn.interrupt")).toHaveLength(1);
-    await vi.waitFor(() => expect(view.chat().stopping).toBe(true));
+    await eventually(() => expect(view.chat().stopping).toBe(true));
     chat.endTurn();
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(view.chat()).toMatchObject({ stopping: false, running: false, canStop: false }),
     );
-    await vi.waitFor(() => expect(view.queue().state.canResume).toBe(true));
+    await eventually(() => expect(view.queue().state.canResume).toBe(true));
     expect(chat.commands("thread.turn.start")).toHaveLength(0);
     await run("pauseQueue", { paused: false });
-    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    await eventually(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
   });
 
   it("gives the button back when the interrupt never arrived", async () => {
@@ -390,7 +391,7 @@ describe("stopping", () => {
     const view = await open();
     chat.dispatchCommand.mockRejectedValueOnce(new Error("Timed out."));
     expect(await run("stop")).toEqual({ done: false });
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(view.chat()).toMatchObject({ stopping: false, error: "Could not stop. Timed out." }),
     );
   });
@@ -418,7 +419,7 @@ describe("the queue", () => {
       followUpQueue: { entries: [entry("m1", "One"), entry("m2", "Two")], hold: null },
     });
     const view = await open();
-    await vi.waitFor(() => expect(view.queue().lists.rows).toHaveLength(2));
+    await eventually(() => expect(view.queue().lists.rows).toHaveLength(2));
     return view;
   };
 
@@ -429,13 +430,13 @@ describe("the queue", () => {
       { id: "m2", canMoveUp: true, canMoveDown: false },
     ]);
     expect(await run("changeQueued", { messageId: "m2", action: "edit" })).toEqual({ done: true });
-    await vi.waitFor(() => expect(view.chat().editingQueued).toBe(true));
+    await eventually(() => expect(view.chat().editingQueued).toBe(true));
     expect(view.draft().state).toMatchObject({ text: "Two", revision: 1 });
     expect(await send(view, "Two, but better")).toBe("edited");
     expect(chat.commands("thread.queue.edit")).toMatchObject([
       { messageId: "m2", text: "Two, but better" },
     ]);
-    await vi.waitFor(() => expect(view.chat().editingQueued).toBe(false));
+    await eventually(() => expect(view.chat().editingQueued).toBe(false));
     expect(view.draft().state.text).toBe("");
   });
 
@@ -456,15 +457,15 @@ describe("the queue", () => {
     chat.startTurn();
     const view = await open();
     await send(view, "Mine");
-    await vi.waitFor(() => expect(view.queue().lists.rows).toHaveLength(1));
+    await eventually(() => expect(view.queue().lists.rows).toHaveLength(1));
     await run("changeQueued", { messageId: view.queue().lists.rows[0]!.id, action: "edit" });
-    await vi.waitFor(() => expect(view.queue().lists.rows).toEqual([]));
+    await eventually(() => expect(view.queue().lists.rows).toEqual([]));
     expect(view.draft().state.text).toBe("Mine");
     expect(view.chat().editingQueued).toBe(false);
     await send(view, "Mine again");
-    await vi.waitFor(() => expect(view.queue().lists.rows).toHaveLength(1));
+    await eventually(() => expect(view.queue().lists.rows).toHaveLength(1));
     await run("changeQueued", { messageId: view.queue().lists.rows[0]!.id, action: "remove" });
-    await vi.waitFor(() => expect(view.queue().lists.rows).toEqual([]));
+    await eventually(() => expect(view.queue().lists.rows).toEqual([]));
     expect(chat.dispatchCommand).not.toHaveBeenCalled();
   });
 
@@ -472,14 +473,14 @@ describe("the queue", () => {
     const view = await queued();
     await run("changeQueued", { messageId: "m1", action: "edit" });
     await run("cancelEdit");
-    await vi.waitFor(() => expect(view.chat().editingQueued).toBe(false));
+    await eventually(() => expect(view.chat().editingQueued).toBe(false));
     expect(view.draft().state.text).toBe("");
     expect(chat.dispatchCommand).not.toHaveBeenCalled();
 
     await run("changeQueued", { messageId: "m1", action: "edit" });
     chat.update({ followUpQueue: { entries: [entry("m2", "Two")], hold: null } });
-    await vi.waitFor(() => expect(view.chat().editingQueued).toBe(false));
-    await vi.waitFor(() => expect(view.chat().error).not.toBeNull());
+    await eventually(() => expect(view.chat().editingQueued).toBe(false));
+    await eventually(() => expect(view.chat().error).not.toBeNull());
     // What was written stays in the field.
     expect(view.draft().state.text).toBe("One");
   });
@@ -511,15 +512,15 @@ describe("model and access", () => {
   it("sends the next message on the picked model", async () => {
     const view = await open();
     const list = await models();
-    await vi.waitFor(() => expect(list().lists.rows).toHaveLength(2));
+    await eventually(() => expect(list().lists.rows).toHaveLength(2));
     // The dial leads from another tab to the one of the model in use.
     expect(view.chat().model?.tab).toBe("codex-1");
     expect(list().state.tabs.map(({ id }) => id)).toEqual(["favorites", "codex-1", "claude-1"]);
     const other = list().lists.rows.find((row) => !row.active);
     expect(await run("pickModel", { rowId: other!.id })).toEqual({ done: true });
-    await vi.waitFor(() => expect(view.chat().model?.label).toBe("GPT-B"));
+    await eventually(() => expect(view.chat().model?.label).toBe("GPT-B"));
     await send(view, "Go");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(chat.commands("thread.turn.start")).toMatchObject([
         { modelSelection: { instanceId: "codex-1", model: "gpt-b" } },
       ]),
@@ -530,7 +531,7 @@ describe("model and access", () => {
     chat.allow(["liveThreadModelSelection"]);
     const view = await open();
     expect(await run("setTuning", { change: "scale", value: "high" })).toEqual({ done: true });
-    await vi.waitFor(() => expect(chat.commands("thread.meta.update")).toHaveLength(1), 3000);
+    await eventually(() => expect(chat.commands("thread.meta.update")).toHaveLength(1));
     const stored = (value: string) => ({
       modelSelection: {
         instanceId: "codex-1",
@@ -541,23 +542,23 @@ describe("model and access", () => {
     expect(chat.commands("thread.meta.update")[0]).toMatchObject(stored("high"));
     chat.update(stored("high"));
     chat.update(stored("low"));
-    await vi.waitFor(() => expect(view.chat().model?.dial?.scale?.index).toBe(0));
+    await eventually(() => expect(view.chat().model?.dial?.scale?.index).toBe(0));
   });
 
   it("stars a model and finds it by search", async () => {
     await open();
     const list = await models("gpt-b");
-    await vi.waitFor(() => expect(list().lists.rows).toHaveLength(1));
+    await eventually(() => expect(list().lists.rows).toHaveLength(1));
     expect(list().state.openTab).toBeNull();
     await run("toggleFavoriteModel", { rowId: list().lists.rows[0]!.id });
-    await vi.waitFor(() => expect(list().lists.rows[0]!.favorite).toBe(true));
+    await eventually(() => expect(list().lists.rows[0]!.favorite).toBe(true));
   });
 
   it("keeps a starred model and the chat list's filter side by side for the next launch", async () => {
     await open();
     const stars = async () => {
       const list = await models("gpt-b");
-      await vi.waitFor(() => expect(list().lists.rows).toHaveLength(1));
+      await eventually(() => expect(list().lists.rows).toHaveLength(1));
       return list;
     };
     const before = await stars();
@@ -567,7 +568,7 @@ describe("model and access", () => {
       host.run("chats.selectFilter", { filter: "done" }),
     ]);
     const { storage } = host;
-    await vi.waitFor(() =>
+    await eventually(() =>
       // The key the Expo app reads and writes too.
       expect(JSON.parse(storage.get("ryco.preferences") ?? "{}")).toMatchObject({
         favorites: [{ provider: "codex-1", model: "gpt-b" }],
@@ -580,7 +581,7 @@ describe("model and access", () => {
     await open();
     const after = await stars();
     const chats = host.subscribe("chats.list", {});
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(after().lists.rows[0]!.favorite).toBe(true);
       expect(host.value<(typeof chatsContract)["topics"]["list"]>(chats).state.filter).toBe("done");
     });
@@ -590,10 +591,10 @@ describe("model and access", () => {
     const view = await open();
     expect(view.chat().model?.dial?.scale).toMatchObject({ kind: "effort", index: 1 });
     expect(await run("setTuning", { change: "scale", value: "high" })).toEqual({ done: true });
-    await vi.waitFor(() => expect(view.chat().model?.dial?.scale?.index).toBe(2));
+    await eventually(() => expect(view.chat().model?.dial?.scale?.index).toBe(2));
     expect(await run("setTuning", { change: "scale", value: "nonsense" })).toEqual({ done: false });
     await run("setTuning", { change: "reset", value: "" });
-    await vi.waitFor(() => expect(view.chat().model?.dial?.isDefault).toBe(true));
+    await eventually(() => expect(view.chat().model?.dial?.isDefault).toBe(true));
   });
 
   it("changes access on the machine and shows the caution once it is stored", async () => {
@@ -606,13 +607,13 @@ describe("model and access", () => {
       { runtimeMode: "full-access" },
     ]);
     chat.update({ runtimeMode: "full-access" });
-    await vi.waitFor(() => expect(view.chat().access?.caution).toBe(true));
+    await eventually(() => expect(view.chat().access?.caution).toBe(true));
   });
 
   it("holds both while the machine is away", async () => {
     const view = await open();
     chat.disconnect();
-    await vi.waitFor(() => expect(view.chat().controlsEnabled).toBe(false));
+    await eventually(() => expect(view.chat().controlsEnabled).toBe(false));
     expect(await run("setPolicy", { policy: "tokens", value: "off" })).toEqual({ done: false });
   });
 });
@@ -624,7 +625,7 @@ describe("suggestions", () => {
   it("lists commands and skills for a slash and carries out a mode command", async () => {
     const view = await open();
     await type("/");
-    await vi.waitFor(() => expect(view.suggestions().state.open).toBe(true));
+    await eventually(() => expect(view.suggestions().state.open).toBe(true));
     expect(view.suggestions().lists.items.map(({ label }) => label)).toEqual([
       "/model",
       "/plan",
@@ -640,18 +641,18 @@ describe("suggestions", () => {
     });
     await type("/pl");
     await run("acceptSuggestion", { id: "cmd:plan", text: "/pl", cursor: 3 });
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(chat.commands("thread.interaction-mode.set")).toMatchObject([
         { interactionMode: "plan" },
       ]),
     );
-    expect(view.suggestions().state.open).toBe(false);
+    await eventually(() => expect(view.suggestions().state.open).toBe(false));
   });
 
   it("lists the top of the project for a bare at-sign and searches for a name", async () => {
     const view = await open();
     await type("See @");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(view.suggestions().lists.items).toMatchObject([
         { label: "src", kind: "folder" },
         { label: "README.md", kind: "file" },
@@ -659,10 +660,14 @@ describe("suggestions", () => {
     );
     await type("See @a");
     await type("See @ap");
-    await vi.waitFor(() => expect(view.suggestions().state.loading).toBe(false));
+    const file = await eventually(() => {
+      const { state, lists } = view.suggestions();
+      expect(state.loading).toBe(false);
+      expect(lists.items).toMatchObject([{ label: "app.ts" }]);
+      return lists.items[0];
+    });
     // Only the last of two quick keystrokes is searched for.
     expect(chat.searchEntries.mock.calls.map(([{ query }]) => query)).toEqual(["ap"]);
-    const [file] = view.suggestions().lists.items;
     expect(
       await run("acceptSuggestion", { id: file!.id, text: "See @ap", cursor: 7 }),
     ).toMatchObject({ text: "See @src/app.ts ", cursor: 16 });
@@ -692,7 +697,7 @@ describe("suggestions", () => {
     const view = await open();
     await type("/");
     await type("/", null);
-    await vi.waitFor(() => expect(view.suggestions().state.open).toBe(false));
+    await eventually(() => expect(view.suggestions().state.open).toBe(false));
     const late = await host.run("composer.acceptSuggestion", {
       ...chat.params,
       id: "cmd:model",
@@ -732,7 +737,7 @@ describe("approvals and limits", () => {
     });
     // Too soon to have read it.
     expect(await send(view, "No, use trash")).toBe("kept");
-    await vi.waitFor(() => expect(view.chat().error).not.toBeNull());
+    await eventually(() => expect(view.chat().error).not.toBeNull());
     expect(chat.dispatchCommand).not.toHaveBeenCalled();
 
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
@@ -743,7 +748,7 @@ describe("approvals and limits", () => {
     });
     expect(await send(view, "No, use trash")).toBe("steered");
     expect(chat.commands("thread.approval.respond")).toMatchObject([{ decision: "decline" }]);
-    await vi.waitFor(() => expect(chat.commands("thread.turn.steer")).toHaveLength(1));
+    await eventually(() => expect(chat.commands("thread.turn.steer")).toHaveLength(1));
     clock.mockRestore();
   });
 
@@ -767,7 +772,7 @@ describe("approvals and limits", () => {
     expect(view.chat().usageLimit?.actions.map(({ id }) => id)).toContain("configure");
     chat.dispatchCommand.mockRejectedValueOnce(new Error("Not now."));
     expect(await run("usageLimitAction", { action: "configure" })).toEqual({ done: false });
-    await vi.waitFor(() => expect(view.chat().usageLimit?.error).toBe("Not now."));
+    await eventually(() => expect(view.chat().usageLimit?.error).toBe("Not now."));
     expect(await run("usageLimitAction", { action: "configure" })).toEqual({ done: true });
     expect(chat.commands("thread.usage-limit.configure").at(-1)).toMatchObject({
       autoResume: true,
@@ -783,8 +788,8 @@ describe("the draft", () => {
       revision: 0,
     });
     await send(view, "Go on");
+    await eventually(() => expect(view.draft().state.revision).toBeGreaterThan(0));
     const { revision } = view.draft().state;
-    expect(revision).toBeGreaterThan(0);
     expect(await run("setDraft", { text: "Go on", revision: 0 })).toEqual({ text: "", revision });
   });
 
@@ -792,13 +797,40 @@ describe("the draft", () => {
     await open();
     await run("setDraft", { text: "Half a thou", revision: 0 });
     host.post({ type: "signal", name: "app-phase", payload: { phase: "background" } });
-    await vi.waitFor(() => expect(host.storage.get("ryco.composer.drafts.v1")).toContain("Half"));
+    await eventually(() => expect(host.storage.get("ryco.composer.drafts.v1")).toContain("Half"));
     const { storage } = host;
     host.dispose();
     host = startFakeHost({ storage });
     const view = await open();
     expect(view.draft().state.text).toBe("Half a thou");
     expect(view.draft().state.revision).toBeGreaterThan(0);
+  });
+
+  it("is kept, and the chat says so, while the phone's storage does not answer", async () => {
+    const { storage } = host;
+    host.dispose();
+    storage.set("ryco.composer.drafts.v1", JSON.stringify({ [chat.key]: { text: "Stored" } }));
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      host = startFakeHost({ storage });
+      host.unreadable.add("ryco.composer.drafts.v1");
+      host.unreadable.add("ryco.threadOutbox.v1");
+      const view = await open();
+      expect(view.chat().storageProblem).toBeNull();
+      await run("setDraft", { text: "Typed", revision: 0 });
+      await vi.advanceTimersByTimeAsync(6_000);
+      await eventually(() => expect(view.chat().storageProblem).toMatchObject({ missing: "both" }));
+      expect(storage.get("ryco.composer.drafts.v1")).not.toContain("Typed");
+
+      host.unreadable.clear();
+      host.post({ type: "signal", name: "app-phase", payload: { phase: "background" } });
+      host.post({ type: "signal", name: "app-phase", payload: { phase: "active" } });
+      await eventually(() => expect(view.draft().state.text).toContain("Stored"));
+      expect(view.draft().state.text).toContain("Typed");
+      await eventually(() => expect(view.chat().storageProblem).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("comes back when the app was closed at a question the machine's refusal raised", async () => {
@@ -811,9 +843,9 @@ describe("the draft", () => {
     });
     const asked = await open();
     await send(asked, "Go on");
-    await vi.waitFor(() => expect(asked.questions()).toHaveLength(1));
+    await eventually(() => expect(asked.questions()).toHaveLength(1));
     host.post({ type: "signal", name: "app-phase", payload: { phase: "background" } });
-    await vi.waitFor(() => expect(host.storage.get("ryco.composer.drafts.v1")).toContain("Go on"));
+    await eventually(() => expect(host.storage.get("ryco.composer.drafts.v1")).toContain("Go on"));
     // What a killed app leaves behind: nothing of its shutdown.
     const storage = new Map(host.storage);
     host.dispose();
@@ -835,25 +867,25 @@ describe("attachments", () => {
     const view = await open();
     host.files.set(image.reference, { mimeType: "image/jpeg", base64: "AAAA" });
     expect(await run("addAttachments", { files: [image] })).toEqual({ added: 1 });
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(view.draft().lists.attachments).toMatchObject([
         { kind: "image", reference: "picked/a.jpg", status: "ready", kept: false },
       ]),
     );
     expect(view.draft().state.freeSlots).toBe(19);
     expect(await send(view, "")).toBe("sent");
-    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    await eventually(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
     expect(chat.commands("thread.turn.start")[0]!.message.attachments).toMatchObject([
       { type: "image", dataUrl: "data:image/jpeg;base64,AAAA" },
     ]);
-    await vi.waitFor(() => expect(view.draft().lists.attachments).toEqual([]));
+    await eventually(() => expect(view.draft().lists.attachments).toEqual([]));
   });
 
   it("gives the message back when its image cannot be read any more", async () => {
     const view = await open();
     await run("addAttachments", { files: [image] });
     await send(view, "Look");
-    await vi.waitFor(() => expect(view.chat().error).toContain("The file is gone."));
+    await eventually(() => expect(view.chat().error).toContain("The file is gone."));
     expect(view.draft().state.text).toBe("Look");
     expect(view.draft().lists.attachments).toHaveLength(1);
     expect(chat.commands("thread.turn.start")).toEqual([]);
@@ -864,11 +896,11 @@ describe("attachments", () => {
     host.files.set(image.reference, { mimeType: "image/jpeg", base64: "AAAA" });
     await run("addAttachments", { files: [image] });
     chat.disconnect();
-    await vi.waitFor(() => expect(view.chat().delivery.route).toBe("later"));
+    await eventually(() => expect(view.chat().delivery.route).toBe("later"));
     let read = () => {};
     host.beforeRead.mockImplementationOnce(() => new Promise((resolve) => (read = resolve)));
     const sent = send(view, "Look");
-    await vi.waitFor(() => expect(host.beforeRead).toHaveBeenCalled());
+    await eventually(() => expect(host.beforeRead).toHaveBeenCalled());
     const { environmentId } = chat.params;
     expect((await host.run("connection.remove", { environmentId })).error).toBeUndefined();
     read();
@@ -880,18 +912,18 @@ describe("attachments", () => {
       revision: 0,
     });
     const stored = () => [...host.storage.values()].join("\n");
-    await vi.waitFor(() => expect(stored()).toContain("Typed later"));
+    await eventually(() => expect(stored()).toContain("Typed later"));
     expect(stored()).not.toContain("Look");
   });
 
   it("removes one, and keeps the files drafts still name at the next launch", async () => {
     const view = await open();
     await run("addAttachments", { files: [image, { ...image, reference: "picked/b.jpg" }] });
-    await vi.waitFor(() => expect(view.draft().lists.attachments).toHaveLength(2));
+    await eventually(() => expect(view.draft().lists.attachments).toHaveLength(2));
     await run("removeAttachment", { id: view.draft().lists.attachments[0]!.id });
-    await vi.waitFor(() => expect(view.draft().lists.attachments).toHaveLength(1));
+    await eventually(() => expect(view.draft().lists.attachments).toHaveLength(1));
     const { storage } = host;
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(storage.get("ryco.composer.drafts.v1")).toContain("picked/b.jpg"),
     );
     host.dispose();
@@ -903,6 +935,6 @@ describe("attachments", () => {
         ["picked/b.jpg", file],
       ]),
     });
-    await vi.waitFor(() => expect([...host.files.keys()]).toEqual(["picked/b.jpg"]));
+    await eventually(() => expect([...host.files.keys()]).toEqual(["picked/b.jpg"]));
   });
 });

@@ -129,13 +129,14 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     readUnsentThreadWork: () => composer.unsentWork(),
   });
   const registry: PhoneConnectionRegistry = { catalog, remoteApi, driver };
-  const hub = createPhoneHub(platform, registry, (environmentId) =>
+  const db = createSnapshotDb(platform.openClientCache);
+  const hub = createPhoneHub(platform, registry, db, (environmentId) =>
     forgetEnvironment(environmentId),
   );
   const preferences = createPreferencesStore(platform.kv);
   preferences.hydratePreferences();
   const savedContent = createSavedContent({
-    db: createSnapshotDb(platform.openClientCache),
+    db,
     preferences,
     appLifecycle,
   });
@@ -170,6 +171,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       const stops = [
         savedContent.start(),
         composer.start(),
+        on("foreground", preferences.retryStoredRead),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),
         on("offline", () => seedWsConnectionOnlineStatus(appLifecycle)),
         hub.start(),

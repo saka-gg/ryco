@@ -262,6 +262,30 @@ function patchState(patch: Partial<HostedHubState>): void {
   hostedHubStore.setState(clearsReason ? { ...patch, errorReason: null } : patch);
 }
 
+const accountEndedListeners = new Set<() => void>();
+
+/**
+ * Hears every end of an account on this device: a sign-out, a deleted or
+ * disconnected account, a Hub change, a sign-in that was cancelled or refused
+ * and an access check the Hub answered with "no such session". Called once per
+ * end, after the store says `signed-out`; a store that said so already ends
+ * nothing, so a launch whose first check finds the session gone does not either
+ * (one that first found the Hub out of reach does). A session that only expired
+ * is still the account's and is not an end. A client that keeps content of the
+ * account's machines removes it here.
+ */
+export function subscribeHostedAccountEnded(listener: () => void): () => void {
+  accountEndedListeners.add(listener);
+  return () => accountEndedListeners.delete(listener);
+}
+
+/** The only way the controller says `signed-out`, so no flow can end an account unheard. */
+function publishAccountEnded(patch: Partial<Omit<HostedHubState, "accountStatus">>): void {
+  const ended = hostedHubStore.getState().accountStatus !== "signed-out";
+  patchState({ ...patch, accountStatus: "signed-out" });
+  if (ended) for (const listener of accountEndedListeners) listener();
+}
+
 function patchAccountState(patch: Partial<HostedAccountState>): void {
   hostedAccountStore.setState(patch);
 }
@@ -1021,7 +1045,8 @@ class HostedHubController {
             )
             .catch(() => false)
             .then((bootstrapAvailable) => {
-              if (!operation.signal.aborted) patchState({ ...initialState, bootstrapAvailable });
+              if (!operation.signal.aborted)
+                publishAccountEnded({ ...initialState, bootstrapAvailable });
             });
         }
         // No answer, the request deadline, a busy or failing Hub, or a captive
@@ -1175,7 +1200,7 @@ class HostedHubController {
       await this.refreshDirectory();
     } catch (error) {
       if (operation.signal.aborted) return;
-      patchState({ accountStatus: "signed-out", ...hostedErrorPatch(error) });
+      publishAccountEnded(hostedErrorPatch(error));
     } finally {
       if (this.#operation === operation) this.#operation = null;
     }
@@ -1202,7 +1227,7 @@ class HostedHubController {
       await this.refreshDirectory();
     } catch (error) {
       if (operation.signal.aborted) return;
-      patchState({ accountStatus: "signed-out", ...hostedErrorPatch(error) });
+      publishAccountEnded(hostedErrorPatch(error));
     } finally {
       if (this.#operation === operation) this.#operation = null;
     }
@@ -1296,7 +1321,7 @@ class HostedHubController {
       await this.refreshDirectory();
     } catch (error) {
       if (operation.signal.aborted) return;
-      patchState({ accountStatus: "signed-out", ...hostedErrorPatch(error) });
+      publishAccountEnded(hostedErrorPatch(error));
     } finally {
       if (this.#operation === operation) this.#operation = null;
     }
@@ -1311,8 +1336,7 @@ class HostedHubController {
     // secret material.
     this.#totpEnrollmentFence.bump();
     this.#recoveryCodesFence.bump();
-    patchState({
-      accountStatus: "signed-out",
+    publishAccountEnded({
       errorMessage: null,
       recoveryCodes: [],
       totpEnrollment: null,
@@ -2611,11 +2635,17 @@ class HostedHubController {
     // A Git action of this account session that waits to be followed again stops waiting.
     getGitActionRecovery().endAccountSession();
     const previousEnvironmentId = hostedHubStore.getState().selectedNode?.environmentId ?? null;
-    patchState({
+    const cleared = {
       ...initialState,
-      accountStatus: status,
       generation: hostedHubStore.getState().generation + 1,
-    });
+    };
+    // A session that expires while the person is signing out completes the
+    // sign-out they asked for: the request it aborts can no longer do so.
+    if (status === "signed-out" || hostedHubStore.getState().accountStatus === "signing-out") {
+      publishAccountEnded(cleared);
+    } else {
+      patchState({ ...cleared, accountStatus: status });
+    }
     const sessions = this.#retainedSessions();
     if (sessions) {
       this.#projectedError = null;
