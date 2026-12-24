@@ -94,4 +94,57 @@ import Testing
     #expect(changes.withLock { $0 } == [])
     #expect(list["a"]?.text == "resynced")
   }
+
+  /// A title typed on another device: the same to look at, other bytes.
+  @Test(arguments: [true, false])
+  func aRowWhoseTextOnlyLooksTheSameIsReplacedAndDrawnAgain(byResync: Bool) throws {
+    let composed = "caf\u{E9}"
+    let decomposed = "cafe\u{301}"
+    #expect(composed == decomposed)
+    let list = KeyedList<ThreadRow>()
+    try list.replace(with: [row("a", composed)])
+    let kept = list.rows[0]
+    let redrawn = Mutex(false)
+    withObservationTracking {
+      _ = kept.value
+    } onChange: {
+      redrawn.withLock { $0 = true }
+    }
+    if byResync {
+      try list.replace(with: [row("a", decomposed)])
+    } else {
+      try list.apply(delta(upsert: [row("a", decomposed)]))
+    }
+    #expect(list.rows[0] === kept)
+    #expect(Array(kept.value.text.utf8) == Array(decomposed.utf8))
+    #expect(redrawn.withLock { $0 })
+  }
+
+  @Test func aResyncOfTheSameTextDrawsNothingAgain() throws {
+    let list = KeyedList<ThreadRow>()
+    try list.replace(with: [row("a", "caf\u{E9}")])
+    let redrawn = Mutex(false)
+    withObservationTracking {
+      _ = list.rows[0].value
+    } onChange: {
+      redrawn.withLock { $0 = true }
+    }
+    try list.replace(with: [row("a", "caf\u{E9}")])
+    #expect(!redrawn.withLock { $0 })
+  }
+
+  @Test func exactTextLooksIntoWhatHoldsIt() {
+    let (composed, decomposed) = ("\u{E9}", "e\u{301}")
+    #expect(ExactText.equal(composed, composed))
+    #expect(ExactText.equal("", ""))
+    #expect(!ExactText.equal(composed, decomposed))
+    #expect(!ExactText.equal(composed as String?, decomposed))
+    #expect(!ExactText.equal(composed as String?, nil))
+    #expect(!ExactText.equal([composed], [decomposed]))
+    #expect(!ExactText.equal([composed: "a"], [decomposed: "a"]))
+    #expect(!ExactText.equal(["a": composed], ["a": decomposed]))
+    #expect(ExactText.equal(["a": composed], ["a": composed]))
+    #expect(JSONValue.object(["a": .string(composed)]) != .object(["a": .string(decomposed)]))
+    #expect(JSONValue.array([.string(composed)]) != .array([.string(decomposed)]))
+  }
 }

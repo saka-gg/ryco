@@ -69,6 +69,23 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.archivedCount, forKey: .archivedCount)
       try container.encode(self.emptyState, forKey: .emptyState)
     }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard left.loading == right.loading else { return false }
+      guard ExactText.equal(left.listKey, right.listKey) else { return false }
+      guard left.filter == right.filter else { return false }
+      guard left.chips == right.chips else { return false }
+      guard left.machines == right.machines else { return false }
+      guard ExactText.equal(left.selectedMachineId, right.selectedMachineId) else { return false }
+      guard left.projectChoices == right.projectChoices else { return false }
+      guard ExactText.equal(left.selectedProjectId, right.selectedProjectId) else { return false }
+      guard left.connection == right.connection else { return false }
+      guard left.actionSets == right.actionSets else { return false }
+      guard left.pinnedCount == right.pinnedCount else { return false }
+      guard left.archivedCount == right.archivedCount else { return false }
+      guard left.emptyState == right.emptyState else { return false }
+      return true
+    }
   }
 
   public struct Snapshot: Decodable, Sendable {
@@ -117,6 +134,12 @@ public struct ChatsArchivedTopic: BridgeTopic, Codable, Hashable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.query, forKey: .query)
     try container.encode(self.machineId, forKey: .machineId)
+  }
+
+  public static func == (left: ChatsArchivedTopic, right: ChatsArchivedTopic) -> Bool {
+    guard ExactText.equal(left.query, right.query) else { return false }
+    guard ExactText.equal(left.machineId, right.machineId) else { return false }
+    return true
   }
 
   public static let name = "chats.archived"
@@ -234,6 +257,11 @@ public struct ChatsSelectMachineCommand: BridgeCommand, Codable, Hashable {
     try container.encode(self.machineId, forKey: .machineId)
   }
 
+  public static func == (left: ChatsSelectMachineCommand, right: ChatsSelectMachineCommand) -> Bool {
+    guard ExactText.equal(left.machineId, right.machineId) else { return false }
+    return true
+  }
+
   public static let name = "chats.selectMachine"
 
   public typealias Result = EmptyResult
@@ -255,6 +283,11 @@ public struct ChatsSelectProjectCommand: BridgeCommand, Codable, Hashable {
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.projectId, forKey: .projectId)
+  }
+
+  public static func == (left: ChatsSelectProjectCommand, right: ChatsSelectProjectCommand) -> Bool {
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    return true
   }
 
   public static let name = "chats.selectProject"
@@ -295,6 +328,11 @@ public struct ChatsToggleGroupCommand: BridgeCommand, Codable, Hashable {
     self.hostId = hostId
   }
 
+  public static func == (left: ChatsToggleGroupCommand, right: ChatsToggleGroupCommand) -> Bool {
+    guard ExactText.equal(left.hostId, right.hostId) else { return false }
+    return true
+  }
+
   public static let name = "chats.toggleGroup"
 
   public typealias Result = EmptyResult
@@ -333,6 +371,11 @@ public struct ChatsPressInCommand: BridgeCommand, Codable, Hashable {
     self.rowId = rowId
   }
 
+  public static func == (left: ChatsPressInCommand, right: ChatsPressInCommand) -> Bool {
+    guard ExactText.equal(left.rowId, right.rowId) else { return false }
+    return true
+  }
+
   public static let name = "chats.pressIn"
 
   public typealias Result = EmptyResult
@@ -345,6 +388,11 @@ public struct ChatsOpenedCommand: BridgeCommand, Codable, Hashable {
 
   public init(rowId: String) {
     self.rowId = rowId
+  }
+
+  public static func == (left: ChatsOpenedCommand, right: ChatsOpenedCommand) -> Bool {
+    guard ExactText.equal(left.rowId, right.rowId) else { return false }
+    return true
   }
 
   public static let name = "chats.opened"
@@ -361,6 +409,12 @@ public struct ChatsRunActionCommand: BridgeCommand, Codable, Hashable {
   public init(rowId: String, actionId: String) {
     self.rowId = rowId
     self.actionId = actionId
+  }
+
+  public static func == (left: ChatsRunActionCommand, right: ChatsRunActionCommand) -> Bool {
+    guard ExactText.equal(left.rowId, right.rowId) else { return false }
+    guard ExactText.equal(left.actionId, right.actionId) else { return false }
+    return true
   }
 
   public static let name = "chats.runAction"
@@ -383,6 +437,12 @@ public struct ChatsSnoozeUntilCommand: BridgeCommand, Codable, Hashable {
   public init(rowId: String, until: String) {
     self.rowId = rowId
     self.until = until
+  }
+
+  public static func == (left: ChatsSnoozeUntilCommand, right: ChatsSnoozeUntilCommand) -> Bool {
+    guard ExactText.equal(left.rowId, right.rowId) else { return false }
+    guard ExactText.equal(left.until, right.until) else { return false }
+    return true
   }
 
   public static let name = "chats.snoozeUntil"
@@ -439,6 +499,13 @@ public struct ChatsEditSnoozeCommand: BridgeCommand, Codable, Hashable {
       self.dayLabel = dayLabel
       self.canStepDayBack = canStepDayBack
     }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard left.draft == right.draft else { return false }
+      guard ExactText.equal(left.dayLabel, right.dayLabel) else { return false }
+      guard left.canStepDayBack == right.canStepDayBack else { return false }
+      return true
+    }
   }
 
   public typealias Failure = NoFailure
@@ -472,6 +539,12 @@ public struct ChatsResolveSnoozeCommand: BridgeCommand, Codable, Hashable {
       try container.encode(self.until, forKey: .until)
       try container.encode(self.error, forKey: .error)
     }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.until, right.until) else { return false }
+      guard ExactText.equal(left.error, right.error) else { return false }
+      return true
+    }
   }
 
   public typealias Failure = NoFailure
@@ -482,6 +555,11 @@ public struct ChatsRestoreCommand: BridgeCommand, Codable, Hashable {
 
   public init(rowId: String) {
     self.rowId = rowId
+  }
+
+  public static func == (left: ChatsRestoreCommand, right: ChatsRestoreCommand) -> Bool {
+    guard ExactText.equal(left.rowId, right.rowId) else { return false }
+    return true
   }
 
   public static let name = "chats.restore"
@@ -577,6 +655,14 @@ public struct ChatsProjectIconCommand: BridgeCommand, Codable, Hashable {
     try container.encode(self.acceptsSaved, forKey: .acceptsSaved)
   }
 
+  public static func == (left: ChatsProjectIconCommand, right: ChatsProjectIconCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.revision, right.revision) else { return false }
+    guard left.acceptsSaved == right.acceptsSaved else { return false }
+    return true
+  }
+
   public static let name = "chats.projectIcon"
 
   public struct Result: Codable, Hashable, Sendable {
@@ -598,6 +684,12 @@ public struct ChatsProjectIconCommand: BridgeCommand, Codable, Hashable {
       try container.encode(self.source, forKey: .source)
       try container.encode(self.current, forKey: .current)
     }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.source, right.source) else { return false }
+      guard left.current == right.current else { return false }
+      return true
+    }
   }
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
@@ -614,6 +706,13 @@ public struct ChatsRowContentSection: Codable, Hashable, Sendable {
     self.title = title
     self.count = count
     self.pinned = pinned
+  }
+
+  public static func == (left: ChatsRowContentSection, right: ChatsRowContentSection) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard left.count == right.count else { return false }
+    guard left.pinned == right.pinned else { return false }
+    return true
   }
 }
 
@@ -634,6 +733,14 @@ public struct ChatsRowContentShelf: Codable, Hashable, Sendable {
     self.title = title
     self.count = count
     self.expanded = expanded
+  }
+
+  public static func == (left: ChatsRowContentShelf, right: ChatsRowContentShelf) -> Bool {
+    guard left.shelf == right.shelf else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard left.count == right.count else { return false }
+    guard left.expanded == right.expanded else { return false }
+    return true
   }
 }
 
@@ -657,6 +764,12 @@ public struct ChatsQueueMark: Codable, Hashable, Sendable {
   public init(label: String, held: Bool) {
     self.label = label
     self.held = held
+  }
+
+  public static func == (left: ChatsQueueMark, right: ChatsQueueMark) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.held == right.held else { return false }
+    return true
   }
 }
 
@@ -687,6 +800,14 @@ public struct ChatsProjectIcon: Codable, Hashable, Sendable {
     try container.encode(self.revision, forKey: .revision)
     try container.encode(self.readable, forKey: .readable)
   }
+
+  public static func == (left: ChatsProjectIcon, right: ChatsProjectIcon) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.revision, right.revision) else { return false }
+    guard left.readable == right.readable else { return false }
+    return true
+  }
 }
 
 public enum ChatsChangeRequestKind: String, Codable, Hashable, Sendable, CaseIterable {
@@ -714,6 +835,14 @@ public struct ChatsChangeRequest: Codable, Hashable, Sendable {
     self.label = label
     self.tone = tone
     self.accessibilityLabel = accessibilityLabel
+  }
+
+  public static func == (left: ChatsChangeRequest, right: ChatsChangeRequest) -> Bool {
+    guard left.kind == right.kind else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.tone == right.tone else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    return true
   }
 }
 
@@ -837,6 +966,33 @@ public struct ChatsRowContentChat: Codable, Hashable, Sendable {
     try container.encode(self.machineLabel, forKey: .machineLabel)
     try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
   }
+
+  public static func == (left: ChatsRowContentChat, right: ChatsRowContentChat) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard left.nested == right.nested else { return false }
+    guard ExactText.equal(left.actionsId, right.actionsId) else { return false }
+    guard ExactText.equal(left.resetKey, right.resetKey) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.timeLabel, right.timeLabel) else { return false }
+    guard left.state == right.state else { return false }
+    guard ExactText.equal(left.status, right.status) else { return false }
+    guard left.woke == right.woke else { return false }
+    guard ExactText.equal(left.parentTitle, right.parentTitle) else { return false }
+    guard ExactText.equal(left.roleLabel, right.roleLabel) else { return false }
+    guard left.queue == right.queue else { return false }
+    guard ExactText.equal(left.snoozed, right.snoozed) else { return false }
+    guard ExactText.equal(left.projectLabel, right.projectLabel) else { return false }
+    guard left.projectIcon == right.projectIcon else { return false }
+    guard left.changeRequest == right.changeRequest else { return false }
+    guard ExactText.equal(left.providerDriver, right.providerDriver) else { return false }
+    guard left.workspace == right.workspace else { return false }
+    guard ExactText.equal(left.workspaceLabel, right.workspaceLabel) else { return false }
+    guard left.machineKind == right.machineKind else { return false }
+    guard ExactText.equal(left.machineLabel, right.machineLabel) else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    return true
+  }
 }
 
 public struct ChatsRowContentDelegated: Codable, Hashable, Sendable {
@@ -851,6 +1007,14 @@ public struct ChatsRowContentDelegated: Codable, Hashable, Sendable {
     self.accessibilityLabel = accessibilityLabel
     self.expanded = expanded
   }
+
+  public static func == (left: ChatsRowContentDelegated, right: ChatsRowContentDelegated) -> Bool {
+    guard ExactText.equal(left.hostId, right.hostId) else { return false }
+    guard ExactText.equal(left.summary, right.summary) else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    guard left.expanded == right.expanded else { return false }
+    return true
+  }
 }
 
 public struct ChatsRowContentShowMore: Codable, Hashable, Sendable {
@@ -858,6 +1022,11 @@ public struct ChatsRowContentShowMore: Codable, Hashable, Sendable {
 
   public init(label: String) {
     self.label = label
+  }
+
+  public static func == (left: ChatsRowContentShowMore, right: ChatsRowContentShowMore) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
   }
 }
 
@@ -920,6 +1089,12 @@ public struct ChatsRow: Codable, Hashable, Sendable {
     self.id = id
     self.content = content
   }
+
+  public static func == (left: ChatsRow, right: ChatsRow) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard left.content == right.content else { return false }
+    return true
+  }
 }
 
 public struct ChatsProjectMachine: Codable, Hashable, Sendable {
@@ -933,6 +1108,14 @@ public struct ChatsProjectMachine: Codable, Hashable, Sendable {
     self.label = label
     self.kind = kind
     self.notes = notes
+  }
+
+  public static func == (left: ChatsProjectMachine, right: ChatsProjectMachine) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.kind == right.kind else { return false }
+    guard ExactText.equal(left.notes, right.notes) else { return false }
+    return true
   }
 }
 
@@ -955,6 +1138,18 @@ public struct ChatsProjectRow: Codable, Hashable, Sendable {
     self.tasks = tasks
     self.machines = machines
     self.accessibilityLabel = accessibilityLabel
+  }
+
+  public static func == (left: ChatsProjectRow, right: ChatsProjectRow) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard left.icon == right.icon else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.path, right.path) else { return false }
+    guard ExactText.equal(left.worktrees, right.worktrees) else { return false }
+    guard ExactText.equal(left.tasks, right.tasks) else { return false }
+    guard left.machines == right.machines else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    return true
   }
 }
 
@@ -997,6 +1192,14 @@ public struct ChatsChip: Codable, Hashable, Sendable {
     try container.encode(self.count, forKey: .count)
     try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
   }
+
+  public static func == (left: ChatsChip, right: ChatsChip) -> Bool {
+    guard left.filter == right.filter else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.count == right.count else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    return true
+  }
 }
 
 public enum ChatsMachineTone: String, Codable, Hashable, Sendable, CaseIterable {
@@ -1021,6 +1224,16 @@ public struct ChatsMachine: Codable, Hashable, Sendable {
     self.status = status
     self.detail = detail
   }
+
+  public static func == (left: ChatsMachine, right: ChatsMachine) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.kind == right.kind else { return false }
+    guard left.tone == right.tone else { return false }
+    guard ExactText.equal(left.status, right.status) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    return true
+  }
 }
 
 public struct ChatsProjectChoice: Codable, Hashable, Sendable {
@@ -1031,6 +1244,12 @@ public struct ChatsProjectChoice: Codable, Hashable, Sendable {
     self.id = id
     self.title = title
   }
+
+  public static func == (left: ChatsProjectChoice, right: ChatsProjectChoice) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    return true
+  }
 }
 
 public struct ChatsConnectionNotice: Codable, Hashable, Sendable {
@@ -1040,6 +1259,12 @@ public struct ChatsConnectionNotice: Codable, Hashable, Sendable {
   public init(label: String, busy: Bool) {
     self.label = label
     self.busy = busy
+  }
+
+  public static func == (left: ChatsConnectionNotice, right: ChatsConnectionNotice) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.busy == right.busy else { return false }
+    return true
   }
 }
 
@@ -1054,6 +1279,14 @@ public struct ChatsRowAction: Codable, Hashable, Sendable {
     self.title = title
     self.enabled = enabled
     self.dismisses = dismisses
+  }
+
+  public static func == (left: ChatsRowAction, right: ChatsRowAction) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard left.enabled == right.enabled else { return false }
+    guard left.dismisses == right.dismisses else { return false }
+    return true
   }
 }
 
@@ -1092,6 +1325,16 @@ public struct ChatsRowActions: Codable, Hashable, Sendable {
     try container.encode(self.pin, forKey: .pin)
     try container.encode(self.pinned, forKey: .pinned)
   }
+
+  public static func == (left: ChatsRowActions, right: ChatsRowActions) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard left.menu == right.menu else { return false }
+    guard left.snooze == right.snooze else { return false }
+    guard left.archive == right.archive else { return false }
+    guard left.pin == right.pin else { return false }
+    guard left.pinned == right.pinned else { return false }
+    return true
+  }
 }
 
 public enum ChatsEmptyAction: String, Codable, Hashable, Sendable, CaseIterable {
@@ -1113,6 +1356,14 @@ public struct ChatsEmptyState: Codable, Hashable, Sendable {
     self.detail = detail
     self.actionLabel = actionLabel
   }
+
+  public static func == (left: ChatsEmptyState, right: ChatsEmptyState) -> Bool {
+    guard left.action == right.action else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard ExactText.equal(left.actionLabel, right.actionLabel) else { return false }
+    return true
+  }
 }
 
 public struct ChatsArchivedContentSection: Codable, Hashable, Sendable {
@@ -1122,6 +1373,12 @@ public struct ChatsArchivedContentSection: Codable, Hashable, Sendable {
   public init(title: String, detail: String) {
     self.title = title
     self.detail = detail
+  }
+
+  public static func == (left: ChatsArchivedContentSection, right: ChatsArchivedContentSection) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    return true
   }
 }
 
@@ -1163,6 +1420,17 @@ public struct ChatsArchivedContentChat: Codable, Hashable, Sendable {
     try container.encode(self.canRestore, forKey: .canRestore)
     try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
     try container.encode(self.accessibilityHint, forKey: .accessibilityHint)
+  }
+
+  public static func == (left: ChatsArchivedContentChat, right: ChatsArchivedContentChat) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.archived, right.archived) else { return false }
+    guard left.canRestore == right.canRestore else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    guard ExactText.equal(left.accessibilityHint, right.accessibilityHint) else { return false }
+    return true
   }
 }
 
@@ -1207,6 +1475,12 @@ public struct ChatsArchivedRow: Codable, Hashable, Sendable {
     self.id = id
     self.content = content
   }
+
+  public static func == (left: ChatsArchivedRow, right: ChatsArchivedRow) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard left.content == right.content else { return false }
+    return true
+  }
 }
 
 extension ChatsArchivedRow: BridgeRow {}
@@ -1221,6 +1495,13 @@ public struct ChatsArchivedMachine: Codable, Hashable, Sendable {
     self.label = label
     self.kind = kind
   }
+
+  public static func == (left: ChatsArchivedMachine, right: ChatsArchivedMachine) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.kind == right.kind else { return false }
+    return true
+  }
 }
 
 public struct ChatsArchivedEmptyState: Codable, Hashable, Sendable {
@@ -1230,6 +1511,12 @@ public struct ChatsArchivedEmptyState: Codable, Hashable, Sendable {
   public init(title: String, detail: String) {
     self.title = title
     self.detail = detail
+  }
+
+  public static func == (left: ChatsArchivedEmptyState, right: ChatsArchivedEmptyState) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    return true
   }
 }
 
@@ -1264,6 +1551,15 @@ public struct ChatsUndoNotice: Codable, Hashable, Sendable {
     try container.encode(self.undoLabel, forKey: .undoLabel)
     try container.encode(self.undoDisabled, forKey: .undoDisabled)
   }
+
+  public static func == (left: ChatsUndoNotice, right: ChatsUndoNotice) -> Bool {
+    guard left.id == right.id else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard ExactText.equal(left.undoLabel, right.undoLabel) else { return false }
+    guard left.undoDisabled == right.undoDisabled else { return false }
+    return true
+  }
 }
 
 public struct ChatsActionOutcomeDone: Codable, Hashable, Sendable {
@@ -1280,6 +1576,11 @@ public struct ChatsActionOutcomeCopy: Codable, Hashable, Sendable {
   public init(text: String) {
     self.text = text
   }
+
+  public static func == (left: ChatsActionOutcomeCopy, right: ChatsActionOutcomeCopy) -> Bool {
+    guard ExactText.equal(left.text, right.text) else { return false }
+    return true
+  }
 }
 
 public struct ChatsActionOutcomeAskSnoozeTime: Codable, Hashable, Sendable {
@@ -1293,6 +1594,12 @@ public struct ChatsFailure: Codable, Hashable, Sendable {
   public init(title: String, message: String) {
     self.title = title
     self.message = message
+  }
+
+  public static func == (left: ChatsFailure, right: ChatsFailure) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    return true
   }
 }
 
@@ -1380,6 +1687,15 @@ public struct ChatsSnoozeDraft: Codable, Hashable, Sendable {
     self.amount = amount
     self.unit = unit
   }
+
+  public static func == (left: ChatsSnoozeDraft, right: ChatsSnoozeDraft) -> Bool {
+    guard left.mode == right.mode else { return false }
+    guard ExactText.equal(left.date, right.date) else { return false }
+    guard ExactText.equal(left.time, right.time) else { return false }
+    guard ExactText.equal(left.amount, right.amount) else { return false }
+    guard left.unit == right.unit else { return false }
+    return true
+  }
 }
 
 public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
@@ -1390,5 +1706,5 @@ public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ChatsContract {
-  public static let fingerprint = "4aee1fdf9fd99d15"
+  public static let fingerprint = "0937684039ab7840"
 }

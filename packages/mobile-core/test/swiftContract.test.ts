@@ -79,6 +79,13 @@ describe("the generated Swift", () => {
     expect(swift).toContain("container.encodeIfPresent(self.count, forKey: .count)");
   });
 
+  it("compares text exactly, and leaves a struct without any to Swift", () => {
+    const swift = swiftOf(Schema.Struct({ count: Schema.Int, tags: Schema.Array(Schema.String) }));
+    expect(swift).toContain("guard left.count == right.count else");
+    expect(swift).toContain("guard ExactText.equal(left.tags, right.tags) else");
+    expect(swiftOf(Schema.Struct({ count: Schema.Int }))).not.toContain("static func ==");
+  });
+
   it("turns structs with a shared literal into an enum", () => {
     const swift = swiftOf(
       Schema.Struct({
@@ -251,7 +258,7 @@ describe("the generated Swift", () => {
             return file;
           },
         );
-        const support = ["BridgeTypes.swift", "KeyedList.swift"].map((file) =>
+        const support = ["BridgeTypes.swift", "ExactText.swift", "KeyedList.swift"].map((file) =>
           path.join(packageSources, "Contract", file),
         );
         const compile = () =>

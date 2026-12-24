@@ -10,6 +10,12 @@ public struct ThreadTimelineTopic: BridgeTopic, Codable, Hashable {
     self.threadId = threadId
   }
 
+  public static func == (left: ThreadTimelineTopic, right: ThreadTimelineTopic) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    return true
+  }
+
   public static let name = "thread.timeline"
 
   public struct State: Codable, Hashable, Sendable {
@@ -55,6 +61,18 @@ public struct ThreadTimelineTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.loadingOlder, forKey: .loadingOlder)
       try container.encode(self.olderError, forKey: .olderError)
     }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard left.phase == right.phase else { return false }
+      guard ExactText.equal(left.title, right.title) else { return false }
+      guard ExactText.equal(left.subtitle, right.subtitle) else { return false }
+      guard ExactText.equal(left.statusLabel, right.statusLabel) else { return false }
+      guard left.working == right.working else { return false }
+      guard left.hasOlder == right.hasOlder else { return false }
+      guard left.loadingOlder == right.loadingOlder else { return false }
+      guard ExactText.equal(left.olderError, right.olderError) else { return false }
+      return true
+    }
   }
 
   public struct Snapshot: Decodable, Sendable {
@@ -87,6 +105,12 @@ public struct ThreadLoadOlderCommand: BridgeCommand, Codable, Hashable {
   public init(environmentId: String, threadId: String) {
     self.environmentId = environmentId
     self.threadId = threadId
+  }
+
+  public static func == (left: ThreadLoadOlderCommand, right: ThreadLoadOlderCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    return true
   }
 
   public static let name = "thread.loadOlder"
@@ -151,6 +175,18 @@ public struct ThreadRow: Codable, Hashable, Sendable {
     try container.encode(self.truncated, forKey: .truncated)
     try container.encode(self.failed, forKey: .failed)
   }
+
+  public static func == (left: ThreadRow, right: ThreadRow) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.createdAt, right.createdAt) else { return false }
+    guard left.kind == right.kind else { return false }
+    guard ExactText.equal(left.text, right.text) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard left.streaming == right.streaming else { return false }
+    guard left.truncated == right.truncated else { return false }
+    guard left.failed == right.failed else { return false }
+    return true
+  }
 }
 
 extension ThreadRow: BridgeRow {
@@ -169,5 +205,5 @@ public enum ThreadPhase: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "34777a385bf00f61"
+  public static let fingerprint = "8f42c0f3c1b64c64"
 }

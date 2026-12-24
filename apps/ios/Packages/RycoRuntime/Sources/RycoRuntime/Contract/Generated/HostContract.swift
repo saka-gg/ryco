@@ -8,6 +8,11 @@ public struct HostStorageGetCall: HostServiceCall, Codable, Hashable {
     self.key = key
   }
 
+  public static func == (left: HostStorageGetCall, right: HostStorageGetCall) -> Bool {
+    guard ExactText.equal(left.key, right.key) else { return false }
+    return true
+  }
+
   public static let name = "storage.get"
 
   public struct Result: Codable, Hashable, Sendable {
@@ -25,6 +30,11 @@ public struct HostStorageGetCall: HostServiceCall, Codable, Hashable {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.value, forKey: .value)
     }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.value, right.value) else { return false }
+      return true
+    }
   }
 }
 
@@ -35,6 +45,12 @@ public struct HostStorageSetCall: HostServiceCall, Codable, Hashable {
   public init(key: String, value: String) {
     self.key = key
     self.value = value
+  }
+
+  public static func == (left: HostStorageSetCall, right: HostStorageSetCall) -> Bool {
+    guard ExactText.equal(left.key, right.key) else { return false }
+    guard ExactText.equal(left.value, right.value) else { return false }
+    return true
   }
 
   public static let name = "storage.set"
@@ -49,6 +65,11 @@ public struct HostStorageRemoveCall: HostServiceCall, Codable, Hashable {
     self.key = key
   }
 
+  public static func == (left: HostStorageRemoveCall, right: HostStorageRemoveCall) -> Bool {
+    guard ExactText.equal(left.key, right.key) else { return false }
+    return true
+  }
+
   public static let name = "storage.remove"
 
   public typealias Result = EmptyResult
@@ -59,6 +80,11 @@ public struct HostSecretsGetCall: HostServiceCall, Codable, Hashable {
 
   public init(key: String) {
     self.key = key
+  }
+
+  public static func == (left: HostSecretsGetCall, right: HostSecretsGetCall) -> Bool {
+    guard ExactText.equal(left.key, right.key) else { return false }
+    return true
   }
 
   public static let name = "secrets.get"
@@ -78,6 +104,11 @@ public struct HostSecretsGetCall: HostServiceCall, Codable, Hashable {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.value, forKey: .value)
     }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.value, right.value) else { return false }
+      return true
+    }
   }
 }
 
@@ -88,6 +119,12 @@ public struct HostSecretsSetCall: HostServiceCall, Codable, Hashable {
   public init(key: String, value: String) {
     self.key = key
     self.value = value
+  }
+
+  public static func == (left: HostSecretsSetCall, right: HostSecretsSetCall) -> Bool {
+    guard ExactText.equal(left.key, right.key) else { return false }
+    guard ExactText.equal(left.value, right.value) else { return false }
+    return true
   }
 
   public static let name = "secrets.set"
@@ -108,6 +145,11 @@ public struct HostSecretsRemoveCall: HostServiceCall, Codable, Hashable {
     self.key = key
   }
 
+  public static func == (left: HostSecretsRemoveCall, right: HostSecretsRemoveCall) -> Bool {
+    guard ExactText.equal(left.key, right.key) else { return false }
+    return true
+  }
+
   public static let name = "secrets.remove"
 
   public typealias Result = EmptyResult
@@ -126,6 +168,12 @@ public struct HostDeviceKeyDescribeCall: HostServiceCall, Codable, Hashable {
       self.publicKey = publicKey
       self.hardwareBacked = hardwareBacked
     }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.publicKey, right.publicKey) else { return false }
+      guard left.hardwareBacked == right.hardwareBacked else { return false }
+      return true
+    }
   }
 }
 
@@ -136,6 +184,11 @@ public struct HostDeviceKeySignCall: HostServiceCall, Codable, Hashable {
     self.message = message
   }
 
+  public static func == (left: HostDeviceKeySignCall, right: HostDeviceKeySignCall) -> Bool {
+    guard ExactText.equal(left.message, right.message) else { return false }
+    return true
+  }
+
   public static let name = "device-key.sign"
 
   public struct Result: Codable, Hashable, Sendable {
@@ -143,6 +196,11 @@ public struct HostDeviceKeySignCall: HostServiceCall, Codable, Hashable {
 
     public init(signature: String) {
       self.signature = signature
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.signature, right.signature) else { return false }
+      return true
     }
   }
 }
@@ -152,6 +210,11 @@ public struct HostClientCacheExecuteCall: HostServiceCall, Codable, Hashable {
 
   public init(sql: String) {
     self.sql = sql
+  }
+
+  public static func == (left: HostClientCacheExecuteCall, right: HostClientCacheExecuteCall) -> Bool {
+    guard ExactText.equal(left.sql, right.sql) else { return false }
+    return true
   }
 
   public static let name = "client-cache.execute"
@@ -168,6 +231,12 @@ public struct HostClientCacheRunCall: HostServiceCall, Codable, Hashable {
     self.params = params
   }
 
+  public static func == (left: HostClientCacheRunCall, right: HostClientCacheRunCall) -> Bool {
+    guard ExactText.equal(left.sql, right.sql) else { return false }
+    guard left.params == right.params else { return false }
+    return true
+  }
+
   public static let name = "client-cache.run"
 
   public typealias Result = EmptyResult
@@ -182,6 +251,12 @@ public struct HostClientCacheAllCall: HostServiceCall, Codable, Hashable {
     self.params = params
   }
 
+  public static func == (left: HostClientCacheAllCall, right: HostClientCacheAllCall) -> Bool {
+    guard ExactText.equal(left.sql, right.sql) else { return false }
+    guard left.params == right.params else { return false }
+    return true
+  }
+
   public static let name = "client-cache.all"
 
   public struct Result: Codable, Hashable, Sendable {
@@ -189,6 +264,11 @@ public struct HostClientCacheAllCall: HostServiceCall, Codable, Hashable {
 
     public init(rows: [[String: JSONValue]]) {
       self.rows = rows
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.rows, right.rows) else { return false }
+      return true
     }
   }
 }
@@ -200,6 +280,12 @@ public struct HostAuthorizationBrowserOpenCall: HostServiceCall, Codable, Hashab
   public init(url: String, callbackUri: String) {
     self.url = url
     self.callbackUri = callbackUri
+  }
+
+  public static func == (left: HostAuthorizationBrowserOpenCall, right: HostAuthorizationBrowserOpenCall) -> Bool {
+    guard ExactText.equal(left.url, right.url) else { return false }
+    guard ExactText.equal(left.callbackUri, right.callbackUri) else { return false }
+    return true
   }
 
   public static let name = "authorization-browser.open"
@@ -222,6 +308,12 @@ public struct HostAuthorizationBrowserOpenCall: HostServiceCall, Codable, Hashab
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.outcome, forKey: .outcome)
       try container.encode(self.url, forKey: .url)
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard left.outcome == right.outcome else { return false }
+      guard ExactText.equal(left.url, right.url) else { return false }
+      return true
     }
   }
 }
@@ -280,5 +372,5 @@ public enum HostNetworkPathKind: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HostContract {
-  public static let fingerprint = "ada132d9f28451db"
+  public static let fingerprint = "66cce0b368b52e6d"
 }
