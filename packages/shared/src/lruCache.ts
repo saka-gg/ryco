@@ -9,10 +9,17 @@ export class LRUCache<T> {
 
   private readonly maxEntries: number;
   private readonly maxMemoryBytes: number;
+  private readonly onEviction: ((key: string, value: T) => void) | undefined;
 
-  constructor(maxEntries: number, maxMemoryBytes: number) {
+  constructor(
+    maxEntries: number,
+    maxMemoryBytes: number,
+    /** Called only for capacity and weight evictions. */
+    onEviction?: (key: string, value: T) => void,
+  ) {
     this.maxEntries = maxEntries;
     this.maxMemoryBytes = maxMemoryBytes;
+    this.onEviction = onEviction;
   }
 
   get(key: string): T | null {
@@ -81,6 +88,7 @@ export class LRUCache<T> {
         this.totalSize -= oldestEntry.approximateSize;
       }
       this.cache.delete(oldestKey);
+      if (oldestEntry) this.onEviction?.(oldestKey, oldestEntry.value);
     }
   }
 }

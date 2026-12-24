@@ -160,4 +160,56 @@ describe("DiffParseCache", () => {
     cache.set(key("conversation:a,b", "*", "2"), "second again", { slot: "thread-1" });
     expect(cache.get(key("conversation:a,b", "*", "2"))).toBe("second again");
   });
+
+  it("bounds replacement metadata as count-evicted entries are churned", () => {
+    const cache = new DiffParseCache<string>(3);
+    for (let i = 0; i < 200; i++) {
+      cache.set(key(`conversation:${i}`, "*", "1"), "parse", { slot: `thread-${i}` });
+      expect(cache.retainedSlots).toBeLessThanOrEqual(3);
+    }
+    expect(cache.retainedSlots).toBe(3);
+    expect(cache.retainedWeight).toBe(3);
+  });
+
+  it("forgets weighted victims without deleting a reused key from a different slot", () => {
+    const cache = new DiffParseCache<string>(10, 5);
+    const first = key("conversation:first", "*", "1");
+    cache.set(first, "first", { slot: "old", weight: 3 });
+    cache.set(key("conversation:second", "*", "2"), "second", { slot: "other", weight: 3 });
+    expect(cache.get(first)).toBeUndefined();
+    expect(cache.retainedSlots).toBe(1);
+
+    cache.set(first, "reused", { slot: "new", weight: 1 });
+    cache.set(key("conversation:third", "*", "3"), "third", { slot: "old", weight: 1 });
+    expect(cache.get(first)).toBe("reused");
+    expect(cache.retainedSlots).toBe(3);
+    expect(cache.retainedWeight).toBe(5);
+
+    // Keep the existing LRU policy of retaining one oversized payload.
+    cache.set(key("conversation:large", "*", "1"), "large", { slot: "large", weight: 6 });
+    expect(cache.retainedSlots).toBe(1);
+    expect(cache.retainedWeight).toBe(6);
+    cache.set(first, "small", { slot: "new", weight: 1 });
+    expect(cache.retainedSlots).toBe(1);
+    expect(cache.retainedWeight).toBe(1);
+  });
+
+  it("tracks one current slot per key, including empty keys and slot names", () => {
+    const cache = new DiffParseCache<string>(5);
+    const first = key("", "", "");
+    cache.set(first, "first", { slot: "" });
+    cache.set(first, "moved", { slot: "new" });
+    expect(cache.retainedSlots).toBe(1);
+    cache.set(key("old", "*", "1"), "replacement", { slot: "" });
+    expect(cache.get(first)).toBe("moved");
+
+    cache.set(first, "updated");
+    cache.set(key("new", "*", "1"), "replacement", { slot: "new" });
+    expect(cache.get(first)).toBeUndefined();
+    expect(cache.retainedSlots).toBe(2);
+
+    cache.clear();
+    expect(cache.retainedSlots).toBe(0);
+    expect(cache.retainedWeight).toBe(0);
+  });
 });
