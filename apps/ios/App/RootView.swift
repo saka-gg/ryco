@@ -28,7 +28,7 @@ struct RootView: View {
           // Nothing to keep on screen: the launch surface would look like loading.
           if let failure { gateFailure(failure) } else { LaunchScreen() }
         case .locked: FirstRunScreen().topicFailureBanner(model.gate)
-        case .unlocked: RootTabs().topicFailureBanner(model.gate)
+        case .unlocked: RootTabs().composerQuestions().topicFailureBanner(model.gate)
         }
       }
     }

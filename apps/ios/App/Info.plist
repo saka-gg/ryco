@@ -41,6 +41,8 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Allow camera access to take a photo.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Allow Ryco to connect to Ryco nodes on your local network or tailnet.</string>
 	<key>UIApplicationSceneManifest</key>
