@@ -30,8 +30,7 @@ import XCTest
     let node = try ScratchNode()
     launchFresh()
 
-    let field = app.textFields["pairing.link"]
-    try require(field, "The pairing screen never appeared.")
+    let field = try addMachine()
     field.tap()
     field.typeText("hello\n")
     try require(app.staticTexts["pairing.error"], "A bad link had no message.")
@@ -52,7 +51,7 @@ import XCTest
 
     app.launchEnvironment["RYCO_CORE_URL"] = node.coreURL.absoluteString
     launchFresh()
-    try require(app.textFields["pairing.link"], "The served core did not start.")
+    try require(app.buttons["access.add-machine"], "The served core did not start.")
   }
 
   private func messages(_ identifier: String, containing text: String) -> XCUIElementQuery {
