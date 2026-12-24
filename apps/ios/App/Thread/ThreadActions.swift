@@ -1,4 +1,6 @@
 import Observation
+import RycoMarkdown
+import RycoPlatform
 import RycoRuntime
 import SwiftUI
 
@@ -24,7 +26,7 @@ import SwiftUI
   let environmentId: String
   let threadId: String
 
-  /// What did not work, or what the machine said about what did.
+  /// What the machine said about something that worked. What did not goes to `CoreNotices`.
   var notice: Notice?
   /// Which way back the reader has to choose.
   var revert: Revert?
@@ -34,6 +36,9 @@ import SwiftUI
   var openedFile: URL?
   /// A plan on its way to the share sheet.
   var sharedFile: URL?
+
+  /// The tiles read so far: a row that scrolls back does not ask the machine again.
+  @ObservationIgnored let tiles = NSCache<NSString, UIImage>()
 
   @ObservationIgnored private let core: RycoCore
   @ObservationIgnored private let files: ThreadFiles
@@ -45,52 +50,26 @@ import SwiftUI
     files = ThreadFiles()
   }
 
-  /// Runs a command whose failure belongs in an alert.
-  @discardableResult
-  private func run<Command: BridgeCommand>(
-    _ command: Command, orSay title: String
-  ) async -> Command.Result? {
-    do {
-      return try await core.run(command)
-    } catch {
-      if error != .cancelled { notice = Notice(title: title, detail: error.message) }
-      return nil
-    }
-  }
-
-  /// Runs an answer. A failure the machine or the core names is on its card already.
+  /// Runs an answer. One the machine did not take is no failure here: its card says so.
   private func answer<Command: BridgeCommand>(_ command: Command) {
-    Task {
-      do throws(CommandError<Command.Failure>) {
-        _ = try await core.run(command)
-      } catch {
-        switch error {
-        case .cancelled: break
-        case .failed(let code, _) where code.rawValue == "failed": break
-        case .failed, .notRunning, .unexpected:
-          notice = Notice(title: "Not sent", detail: error.message)
-        }
-      }
-    }
+    core.send(command, orSay: "Not sent")
   }
 
   // MARK: Reading
 
   func loadOlder(_ trigger: ThreadOlderTrigger, readerDragged: Bool) {
-    Task {
-      // The row at the start says that it failed.
-      _ = try? await core.run(
-        ThreadLoadOlderCommand(
-          environmentId: environmentId, threadId: threadId, trigger: trigger,
-          readerDragged: readerDragged))
-    }
+    // The row at the start says when the machine did not answer.
+    core.send(
+      ThreadLoadOlderCommand(
+        environmentId: environmentId, threadId: threadId, trigger: trigger,
+        readerDragged: readerDragged), orSay: "Could not load older messages")
   }
 
   /// The row that shows a message, once the history around it is there.
   func row(showing messageId: String) async -> String? {
     let title = "Message not found"
     guard
-      let result = await run(
+      let result = await core.attempt(
         ThreadShowMessageCommand(
           environmentId: environmentId, threadId: threadId, messageId: messageId), orSay: title)
     else { return nil }
@@ -121,7 +100,7 @@ import SwiftUI
 
   func retryStep(_ stepId: String) {
     Task {
-      await run(
+      await core.attempt(
         ThreadRetryStepCommand(environmentId: environmentId, threadId: threadId, stepId: stepId),
         orSay: "Could not load the output")
     }
@@ -135,6 +114,50 @@ import SwiftUI
         environmentId: environmentId, threadId: threadId, messageId: messageId,
         attachmentId: attachment.id))
     return try await files.save(answer.base64, of: attachment)
+  }
+
+  /// Shows an attachment over the screen.
+  func open(_ attachment: ThreadAttachment, of messageId: String) async {
+    do {
+      openedFile = try await file(attachment, of: messageId)
+    } catch let error as CommandError<ThreadReadAttachmentCommand.Failure> {
+      if error != .cancelled {
+        CoreNotices.shared.say("Could not open \(attachment.name)", detail: error.message)
+      }
+    } catch {
+      CoreNotices.shared.say(
+        "Could not open \(attachment.name)", detail: error.localizedDescription)
+    }
+  }
+
+  /// A small copy of an image, for its tile. Nil when only a large original is there, which the
+  /// reader has to ask for.
+  func preview(
+    of attachment: ThreadAttachment, in messageId: String, asked: Bool
+  ) async throws -> Data? {
+    try await core.run(
+      ThreadReadAttachmentPreviewCommand(
+        environmentId: environmentId, threadId: threadId, messageId: messageId,
+        attachmentId: attachment.id, asked: asked)
+    ).base64.flatMap { Data(base64Encoded: $0) }
+  }
+
+  /// An image in a message's markdown, from where the core says it is.
+  func image(_ link: MarkdownLink, asked: Bool) async throws -> MarkdownImage {
+    let answer = try await core.run(
+      ThreadLoadImageCommand(
+        environmentId: environmentId, threadId: threadId, source: link.source, asked: asked))
+    switch answer.image {
+    case .data(let image):
+      guard let data = Data(base64Encoded: image.base64) else {
+        throw CocoaError(.fileReadCorruptFile)
+      }
+      return .data(data)
+    case .fetch(let image):
+      guard let url = URL(string: image.url) else { throw URLError(.badURL) }
+      return .data(try await RemoteImages.shared.data(from: url))
+    case .ask(let image): return .ask(label: image.label)
+    }
   }
 
   // MARK: Cards
@@ -199,7 +222,7 @@ import SwiftUI
 
   func askRevert(_ target: ThreadRevertTarget, messageId: String) async {
     guard
-      let choice = await run(
+      let choice = await core.attempt(
         ThreadRevertChoiceCommand(
           environmentId: environmentId, threadId: threadId, messageId: messageId, target: target),
         orSay: target == .edit ? "Could not go back" : "Could not undo the changes")
@@ -209,7 +232,7 @@ import SwiftUI
 
   func carryOut(_ revert: Revert, _ mode: ThreadRevertMode) {
     Task {
-      let result = await run(
+      let result = await core.attempt(
         ThreadRevertCommand(
           environmentId: environmentId, threadId: threadId, messageId: revert.messageId,
           target: revert.target, mode: mode),
@@ -222,26 +245,30 @@ import SwiftUI
 
   /// Answers with the new chat's id when the plan went to one.
   func implementPlan(_ planId: String, inNewChat: Bool) async -> String? {
-    await run(
+    await core.attempt(
       ThreadImplementPlanCommand(
         environmentId: environmentId, threadId: threadId, planId: planId, inNewChat: inNewChat),
       orSay: "Could not start the plan")?.threadId
   }
 
   func exportPlan(_ planId: String) async -> ThreadExportPlanCommand.Result? {
-    await run(
+    await core.attempt(
       ThreadExportPlanCommand(environmentId: environmentId, threadId: threadId, planId: planId),
       orSay: "Could not read the plan")
   }
 
   func sharePlan(_ planId: String) async {
     guard let plan = await exportPlan(planId) else { return }
-    sharedFile = try? files.save(plan.contents, named: plan.filename)
+    do {
+      sharedFile = try files.save(plan.contents, named: plan.filename)
+    } catch {
+      CoreNotices.shared.say("Could not share the plan", detail: error.localizedDescription)
+    }
   }
 
   func savePlan(_ file: PlanFile) {
     Task {
-      let saved = await run(
+      let saved = await core.attempt(
         ThreadSavePlanCommand(
           environmentId: environmentId, threadId: threadId, planId: file.planId, path: file.path),
         orSay: "Could not save the plan")
@@ -253,7 +280,7 @@ import SwiftUI
 
   func rename(_ title: String) {
     Task {
-      await run(
+      await core.attempt(
         ThreadRenameCommand(environmentId: environmentId, threadId: threadId, title: title),
         orSay: "Could not rename the chat")
     }
@@ -261,7 +288,7 @@ import SwiftUI
 
   func setSettled(_ settled: Bool) {
     Task {
-      await run(
+      await core.attempt(
         ThreadSetSettledCommand(
           environmentId: environmentId, threadId: threadId, settled: settled),
         orSay: settled ? "Could not settle the chat" : "Could not reopen the chat")
@@ -269,21 +296,21 @@ import SwiftUI
   }
 
   func setArchived(_ archived: Bool) async -> Bool {
-    await run(
+    await core.attempt(
       ThreadSetArchivedCommand(
         environmentId: environmentId, threadId: threadId, archived: archived),
       orSay: archived ? "Could not archive the chat" : "Could not restore the chat") != nil
   }
 
   func delete() async -> Bool {
-    await run(
+    await core.attempt(
       ThreadDeleteChatCommand(environmentId: environmentId, threadId: threadId),
       orSay: "Could not delete the chat") != nil
   }
 
   func compact() {
     Task {
-      await run(
+      await core.attempt(
         ThreadCompactCommand(environmentId: environmentId, threadId: threadId),
         orSay: "Could not compact the chat")
     }
@@ -291,7 +318,7 @@ import SwiftUI
 
   func stopSession() {
     Task {
-      await run(
+      await core.attempt(
         ThreadStopSessionCommand(environmentId: environmentId, threadId: threadId),
         orSay: "Could not stop the session")
     }

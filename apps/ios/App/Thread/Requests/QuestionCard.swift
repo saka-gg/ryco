@@ -58,7 +58,8 @@ private struct QuestionField: View {
       Text(field.question).rycoFont(.body)
       if let link = field.link, let url = URL(string: link) {
         Button { openURL(url) } label: {
-          Text(link).rycoFont(.footnote).foregroundStyle(.ryco.accentStrong).lineLimit(2)
+          Text(link).rycoFont(.footnote).foregroundStyle(.ryco.accentStrong)
+            .multilineTextAlignment(.leading)
             .frame(minHeight: 44)
         }
         .buttonStyle(.rycoPress)

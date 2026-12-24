@@ -3,7 +3,8 @@ import RycoRuntime
 import SwiftUI
 
 /// A key or password the agent needs. What is typed goes to the machine and is then forgotten
-/// here: it is in no state that outlives the card and in no log.
+/// here: it is in no state that outlives the card and in no log. A visit to another screen does not
+/// end the card, so half a value is still there afterwards.
 struct SecretCard: View {
   let request: ThreadSecretRequest
   /// The card the reader types into.
@@ -39,7 +40,6 @@ struct SecretCard: View {
     .onChange(of: isWriting) {
       if isWriting { writing = request.id } else if writing == request.id { writing = nil }
     }
-    .onDisappear { value = "" }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("thread.secret")
   }

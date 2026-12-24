@@ -56,7 +56,7 @@ struct UserActionCard: View {
     HStack(spacing: .ryco.x3) {
       Text(code).kerning(1.6).rycoMono(.body).textSelection(.enabled)
       Button {
-        UIPasteboard.general.string = code
+        copyText(code)
         copiedCode = code
       } label: {
         Text(copiedCode == code ? "Copied" : "Copy").rycoFont(.footnote)
@@ -65,7 +65,6 @@ struct UserActionCard: View {
       }
       .buttonStyle(.rycoPress)
       .accessibilityLabel("Copy code \(code)")
-      .sensoryFeedback(.success, trigger: copiedCode)
     }
   }
 
@@ -77,7 +76,7 @@ struct UserActionCard: View {
         if let warning = link.warning {
           Text(warning).rycoFont(.label).foregroundStyle(.ryco.warning)
         }
-        Text(link.url).rycoMono(.label).foregroundStyle(.ryco.foregroundMuted).lineLimit(1)
+        Text(link.url).rycoMono(.label).foregroundStyle(.ryco.foregroundMuted)
       }
       .multilineTextAlignment(.leading)
       .frame(minHeight: 44)

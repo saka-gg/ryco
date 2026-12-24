@@ -29,6 +29,7 @@ struct ThreadText: View {
               line: line.map(String.init)))
         }
       }
+      .markdownImageLoader { link, asked in try await actions.image(link, asked: asked) }
   }
 
   /// Lays out replies that will be scrolled to soon. `width` is the list's.

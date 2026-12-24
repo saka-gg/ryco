@@ -430,6 +430,9 @@ const RevertTarget = Schema.Literals(["edit", "undo-files"]).annotate({
 /** `not-ready`: it cannot be done now, and the message says why. `failed`: it did not work. */
 const ACTION_ERRORS = ["not-ready", "failed"] as const;
 
+/** False when the machine did not take it: the card or banner says so and offers it again. */
+const Delivered = Schema.Struct({ delivered: Schema.Boolean });
+
 export const threadContract = defineFeature("thread", {
   topics: {
     /**
@@ -559,8 +562,8 @@ export const threadContract = defineFeature("thread", {
         /** The reader has dragged the list since it opened. */
         readerDragged: Schema.Boolean,
       }),
-      result: Empty,
-      errors: ["failed"],
+      /** False when it did not work: the timeline's `older` says so and offers it again. */
+      result: Schema.Struct({ loaded: Schema.Boolean }),
     }),
     /** Loads the history around a message a link names, and answers with the row showing it. */
     showMessage: command({
@@ -584,6 +587,37 @@ export const threadContract = defineFeature("thread", {
       result: Schema.Struct({ base64: Schema.String }),
       errors: ["failed"],
     }),
+    /**
+     * What an image's tile shows: a small copy, or the original from a machine that makes none.
+     * Null when only a large original is there and the reader has not asked for it.
+     */
+    readAttachmentPreview: command({
+      payload: inThread({
+        messageId: Schema.String,
+        attachmentId: Schema.String,
+        asked: Schema.Boolean,
+      }),
+      result: Schema.Struct({ base64: Text }),
+      errors: ["failed"],
+    }),
+    /**
+     * Where an image in a message's markdown comes from. Its text is the agent's, so the address
+     * may be anyone's; `asked` once the reader tapped it.
+     */
+    loadImage: command({
+      payload: inThread({ source: Schema.String, asked: Schema.Boolean }),
+      result: Schema.Struct({
+        image: Schema.Union([
+          /** Read over the machine's connection. */
+          Schema.Struct({ kind: Schema.Literal("data"), base64: Schema.String }),
+          /** On the web, for the app to fetch without cookies, sign-ins or a referrer. */
+          Schema.Struct({ kind: Schema.Literal("fetch"), url: Schema.String }),
+          /** Not without a tap. */
+          Schema.Struct({ kind: Schema.Literal("ask"), label: Schema.String }),
+        ]).annotate({ identifier: "ImageOrigin" }),
+      }),
+      errors: ["failed"],
+    }),
     /** Puts the whole of a very long message into its row. */
     showWholeMessage: command({
       payload: inThread({ messageId: Schema.String }),
@@ -594,8 +628,8 @@ export const threadContract = defineFeature("thread", {
 
     answerApproval: command({
       payload: inThread({ requestId: Schema.String, allow: Schema.Boolean }),
-      result: Empty,
-      errors: ACTION_ERRORS,
+      result: Delivered,
+      errors: ["not-ready"],
     }),
     /** Taps one of a question's options. The draft is kept when the screen closes. */
     chooseAnswer: command({
@@ -618,34 +652,34 @@ export const threadContract = defineFeature("thread", {
     }),
     submitAnswers: command({
       payload: inThread({ requestId: Schema.String }),
-      result: Empty,
-      errors: ACTION_ERRORS,
+      result: Delivered,
+      errors: ["not-ready"],
     }),
     dismissQuestion: command({
       payload: inThread({ requestId: Schema.String }),
-      result: Empty,
-      errors: ACTION_ERRORS,
+      result: Delivered,
+      errors: ["not-ready"],
     }),
     /** The value goes to the machine and nowhere else: it is never stored, logged or repeated. */
     answerSecret: command({
       payload: inThread({ requestId: Schema.String, value: Schema.String }),
-      result: Empty,
-      errors: ACTION_ERRORS,
+      result: Delivered,
+      errors: ["not-ready"],
     }),
     declineSecret: command({
       payload: inThread({ requestId: Schema.String }),
-      result: Empty,
-      errors: ACTION_ERRORS,
+      result: Delivered,
+      errors: ["not-ready"],
     }),
     finishUserAction: command({
       payload: inThread({ requestId: Schema.String, done: Schema.Boolean }),
-      result: Empty,
-      errors: ACTION_ERRORS,
+      result: Delivered,
+      errors: ["not-ready"],
     }),
     decideProposal: command({
       payload: inThread({ proposalId: Schema.String, approve: Schema.Boolean }),
-      result: Empty,
-      errors: ACTION_ERRORS,
+      result: Delivered,
+      errors: ["not-ready"],
     }),
 
     /** What to ask before "Edit from here" or "Undo file changes". */
@@ -713,8 +747,8 @@ export const threadContract = defineFeature("thread", {
         banner: Banner.fields.kind,
         action: BannerAction.fields.id,
       }),
-      result: Empty,
-      errors: ACTION_ERRORS,
+      result: Delivered,
+      errors: ["not-ready"],
     }),
   },
 });

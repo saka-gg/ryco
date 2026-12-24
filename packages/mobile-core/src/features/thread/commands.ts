@@ -1,4 +1,5 @@
 import { readAttachmentBytesFromTransport } from "@ryco/client-runtime/rpc";
+import { readAttachmentPreviewFromTransport } from "@ryco/client-runtime/rpc/attachmentPreviewRead";
 import {
   buildUsageLimitResumeDispatch,
   captureReviewedSendReadiness,
@@ -6,6 +7,10 @@ import {
   commitSendTurnDispatch,
   loadReturnedSentMessage,
 } from "@ryco/client-runtime/state/composer";
+import {
+  resolveThreadWorkspaceRoot,
+  resolveWorkspaceImageReference,
+} from "@ryco/client-runtime/state/files";
 import {
   loadWholeMessageText,
   MESSAGE_TEXT_PREVIEW_COPY,
@@ -72,6 +77,10 @@ import {
   undoTurnCountByReplyIdOf,
 } from "./model/threadDetailModel.ts";
 import { resolveThreadRename } from "./model/threadHeaderMenuModel.ts";
+import {
+  imageAttachmentPreviewSize,
+  readAttachmentDimensions,
+} from "./model/threadAttachmentModel.ts";
 import { threadMessageRowIndex } from "./model/threadTimelineList.ts";
 import { buildThreadTimeline } from "./model/threadTimelineModel.ts";
 import { sendUserActionRequestAnswer } from "./model/userActionRequestCardModel.ts";
@@ -91,11 +100,18 @@ import {
 } from "./requests.ts";
 import { requestKey, type ThreadServices } from "./services.ts";
 import { retryStep } from "./stepTopic.ts";
+import { AUTO_LOAD_MAX_BYTES } from "./timelineRows.ts";
 
 type Commands = FeatureHandlers<typeof threadContract>["commands"];
 type RevertTarget = "edit" | "undo-files";
 
-const OLDER_FAILED = "Older messages could not be loaded.";
+const FILE_FAILED = "This file could not be loaded.";
+const IMAGE_FAILED = "This image could not be loaded.";
+/**
+ * Whether an image an agent's text names on the web loads by itself, as in Ryco's other clients,
+ * or after a tap (`ask`). Loading tells the image's server that, when and from where it was read.
+ */
+const REMOTE_IMAGES: "load" | "ask" = "load" as "load" | "ask";
 const APPROVAL_FAILED = "The decision could not be delivered. Reconnect and try again.";
 const ANSWER_FAILED = "The answers could not be delivered. Reconnect and try again.";
 const PROPOSAL_FAILED = "Failed to submit the decision.";
@@ -133,6 +149,27 @@ export function createThreadCommands(services: ThreadServices): Commands {
     if (message === undefined) throw failed("This message is no longer in the chat.");
     return message;
   };
+  const openAttachment = (
+    payload: ThreadParams & { readonly messageId: string; readonly attachmentId: string },
+  ) => {
+    const { reader, view } = open(payload);
+    const message = messageOf(view, payload.messageId);
+    const attachment = message.attachments?.find(({ id }) => id === payload.attachmentId);
+    const { sizeBytes } = attachment ?? {};
+    if (attachment === undefined || sizeBytes === undefined) {
+      throw failed("This file is no longer in the chat.");
+    }
+    const read = {
+      reference: {
+        threadId: reader.threadId,
+        messageId: message.id,
+        attachmentId: payload.attachmentId,
+      },
+      sizeBytes,
+      currentTransport: () => services.readApi(reader.environmentId)?.attachments,
+    };
+    return { attachment, read };
+  };
   const planOf = (view: ThreadView, planId: string) => {
     const plan = view.thread?.proposedPlans.find(({ id }) => id === planId);
     if (plan === undefined) throw notReady("This plan is no longer in the chat.");
@@ -147,26 +184,25 @@ export function createThreadCommands(services: ThreadServices): Commands {
     );
 
   /**
-   * Sends one answer: its card shows it at once, and what went wrong with it after. `send`
-   * answers with what the card says until the request leaves.
+   * Sends one answer: its card shows it at once, and what went wrong with it after, so a failure
+   * is an answer here and not an error to show a second time. `send` answers with what the card says until the request leaves.
    */
   const answering = async (
     key: string,
     pending: { readonly sending: string; readonly attemptId?: string | undefined },
     send: () => Promise<{ readonly outcome?: string; readonly keep?: true }>,
     failure: (error: unknown) => string,
-  ): Promise<Record<string, never>> => {
+  ): Promise<{ readonly delivered: boolean }> => {
     overlays.answers.set(key, { ...pending, error: null });
     try {
       const { outcome, keep } = await send();
       if (outcome !== undefined) {
         overlays.answers.set(key, { sending: null, error: null, outcome });
       } else if (keep !== true) overlays.answers.set(key, undefined);
-      return {};
+      return { delivered: true };
     } catch (error) {
-      const message = failure(error);
-      overlays.answers.set(key, { sending: null, error: message });
-      throw failed(message);
+      overlays.answers.set(key, { sending: null, error: failure(error) });
+      return { delivered: false };
     }
   };
   const answerKey = (reader: ThreadReader, kind: Parameters<typeof requestKey>[2], id: string) =>
@@ -387,10 +423,12 @@ export function createThreadCommands(services: ThreadServices): Commands {
     loadOlder: async (payload) => {
       const { reader, view } = open(payload);
       const page = view.environmentState?.threadHistoryByThreadId?.[reader.threadId]?.messages;
-      if (!page?.hasMoreBefore) return {};
+      if (!page?.hasMoreBefore) return { loaded: true };
       const read = olderHistoryRead(payload.trigger, payload.readerDragged);
       const load = view.environmentState?.threadHistoryLoadByThreadId?.[reader.threadId]?.messages;
-      if (read.priority === "speculative" && load?.status === "loading") return {};
+      if (read.priority === "speculative" && load?.status === "loading") {
+        return { loaded: true };
+      }
       try {
         await supervisor.loadOlderThreadHistory({
           environmentId: reader.environmentId,
@@ -399,9 +437,9 @@ export function createThreadCommands(services: ThreadServices): Commands {
           page,
           ...read,
         });
-        return {};
-      } catch (error) {
-        throw failed(OLDER_FAILED, error);
+        return { loaded: true };
+      } catch {
+        return { loaded: false };
       }
     },
     showMessage: async (payload) => {
@@ -439,24 +477,53 @@ export function createThreadCommands(services: ThreadServices): Commands {
       return { text, truncated };
     },
     readAttachment: async (payload) => {
-      const { reader, view } = open(payload);
-      const message = messageOf(view, payload.messageId);
-      const attachment = message.attachments?.find(({ id }) => id === payload.attachmentId);
-      const { sizeBytes } = attachment ?? {};
-      if (sizeBytes === undefined) throw failed("This file is no longer in the chat.");
+      const { read } = openAttachment(payload);
       try {
-        const bytes = await readAttachmentBytesFromTransport({
-          reference: {
-            threadId: reader.threadId,
-            messageId: message.id,
-            attachmentId: payload.attachmentId,
-          },
-          sizeBytes,
-          currentTransport: () => services.readApi(reader.environmentId)?.attachments,
-        });
-        return { base64: bytesToBase64(bytes) };
+        return { base64: bytesToBase64(await readAttachmentBytesFromTransport(read)) };
       } catch (error) {
-        throw failed("This file could not be loaded.", error);
+        throw failed(FILE_FAILED, error);
+      }
+    },
+    readAttachmentPreview: async (payload) => {
+      const { attachment, read } = openAttachment(payload);
+      try {
+        const loaded = await readAttachmentPreviewFromTransport({
+          ...read,
+          size: imageAttachmentPreviewSize(readAttachmentDimensions(attachment)),
+          ...(payload.asked ? {} : { maxBytes: AUTO_LOAD_MAX_BYTES }),
+        });
+        return { base64: loaded && bytesToBase64(loaded.bytes) };
+      } catch (error) {
+        throw failed(FILE_FAILED, error);
+      }
+    },
+    loadImage: async (payload) => {
+      const { reader, view } = open(payload);
+      const url = readUrl(payload.source);
+      if (url !== null) {
+        // Plain http would show the image, and that it was read, to everyone on the way.
+        if (url.protocol !== "https:") throw failed(IMAGE_FAILED);
+        return {
+          image:
+            REMOTE_IMAGES === "load" || payload.asked
+              ? { kind: "fetch", url: url.href }
+              : { kind: "ask", label: `Load image from ${url.hostname}` },
+        };
+      }
+      const cwd = resolveThreadWorkspaceRoot({ ...view, thread: view.thread ?? null });
+      const relativePath =
+        cwd === null
+          ? null
+          : resolveWorkspaceImageReference(payload.source, { workspaceRoot: cwd });
+      if (cwd === null || relativePath === null) throw failed(IMAGE_FAILED);
+      try {
+        const { dataBase64 } = await requireApi(reader.environmentId).projects.readFileBinary({
+          cwd,
+          relativePath,
+        });
+        return { image: { kind: "data", base64: dataBase64 } };
+      } catch (error) {
+        throw failed(IMAGE_FAILED, error);
       }
     },
     showWholeMessage: async (payload) => {
@@ -849,7 +916,7 @@ export function createThreadCommands(services: ThreadServices): Commands {
       const turnId = view.chrome ? (failedTurnNotice(view.chrome)?.turnId ?? null) : null;
       if (payload.action === "dismiss" && turnId !== null) {
         overlays.dismissedTurns.set(reader.key, turnId);
-        return {};
+        return { delivered: true };
       }
       const limit = payload.banner === "usage-limit" ? usageLimit : null;
       const subject =
@@ -864,11 +931,11 @@ export function createThreadCommands(services: ThreadServices): Commands {
         // The failed turn stays on screen until the machine moves on: a second tap must not send
         // again. A limit's own actions repeat safely, and may be offered again.
         if (limit) overlays.banners.set(key, undefined);
-        return {};
+        return { delivered: true };
       } catch (error) {
-        const failure = asFailure(error);
-        overlays.banners.set(key, { subject, sending: null, error: failure.message });
-        throw failure;
+        const { message } = asFailure(error);
+        overlays.banners.set(key, { subject, sending: null, error: message });
+        return { delivered: false };
       }
     },
   };
@@ -917,6 +984,16 @@ export function createThreadCommands(services: ThreadServices): Commands {
       },
       actionFailureMessage,
     );
+  }
+}
+
+/** The address a markdown image names, or null for a path. */
+function readUrl(source: string): URL | null {
+  if (!/^https?:/i.test(source.trim())) return null;
+  try {
+    return new URL(source.trim());
+  } catch {
+    throw failed(IMAGE_FAILED);
   }
 }
 

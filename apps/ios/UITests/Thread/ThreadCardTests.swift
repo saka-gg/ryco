@@ -15,6 +15,50 @@ import XCTest
     XCTAssertFalse(allow.exists)
   }
 
+  func testTheEndOfALongCommandCanBeReadBeforeItIsAllowed() async throws {
+    let node = try ScratchNode()
+    let chat = try await node.startChat(
+      "Long command", "[approve 1]", asksFirst: true, detached: true)
+    launchFresh(pairingLink: try await node.pairingLink())
+    try open(chat: chat)
+    let more = app.descendants(matching: .any)["thread.request.more"].firstMatch
+    try require(more, "Nothing says that the command goes on.")
+    let command = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '| sh'")).firstMatch
+    XCTAssertTrue(command.exists, "The end of the command is missing.")
+    screenshotInBothAppearances("card long command")
+    // Inside the box, whose lower edge the cue marks.
+    more.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -1.5))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: more.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -20)))
+    let end = app.descendants(matching: .any)["thread.request.end"].firstMatch
+    try require(end, "The end of the command cannot be scrolled to.", within: 5)
+    XCTAssertLessThanOrEqual(command.frame.maxY, end.frame.minY + 1, "The last line is cut off.")
+    XCTAssertTrue(app.buttons["thread.approval.allow"].isHittable)
+    screenshotInBothAppearances("card long command end")
+  }
+
+  /// Leaving the chat and coming back keeps the cards and what was typed into them.
+  func testAHalfTypedSecretOutlivesAVisitToAnotherScreen() async throws {
+    let node = try ScratchNode()
+    let chat = try await node.startChat("Half a secret", "[secret]")
+    launchFresh(pairingLink: try await node.pairingLink())
+    try open(chat: chat)
+    let field = app.secureTextFields["thread.secret.value"]
+    try require(field, "The secret's card is missing.")
+    field.tap()
+    field.typeText("half")
+    let typed = field.value as? String
+    app.buttons["thread.title"].tap()
+    let files = app.buttons["Files"].firstMatch
+    try require(files, "The chat's details did not open.")
+    files.tap()
+    XCTAssertTrue(field.waitForNonExistence(timeout: 10), "No other screen opened.")
+    app.navigationBars.buttons.firstMatch.tap()
+    try require(field, "The card is gone.")
+    XCTAssertEqual(field.value as? String, typed)
+  }
+
   func testDeclinesAnApproval() async throws {
     let node = try ScratchNode()
     let chat = try await node.startChat("Approval", "[approve]", asksFirst: true, detached: true)

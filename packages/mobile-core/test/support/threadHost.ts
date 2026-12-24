@@ -157,7 +157,15 @@ function createMachine() {
     },
     chatAttachments: { readChunk: vi.fn() },
     threads: { answerSecretRequest: vi.fn(), answerUserActionRequest: vi.fn() },
-    projects: { writeFile: vi.fn(async () => ({})) },
+    projects: {
+      writeFile: vi.fn(async () => ({})),
+      readFileBinary: vi.fn(async () => ({
+        relativePath: "a.png",
+        dataBase64: "AQID",
+        mimeType: "image/png",
+        sizeBytes: 3,
+      })),
+    },
     agentControl: {
       acceptProposal: vi.fn(async () => ({})),
       rejectProposal: vi.fn(async () => ({})),
