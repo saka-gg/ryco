@@ -18,7 +18,11 @@ The permissions belong to **Ryco Computer Use**, a small helper app inside Ryco 
 
 After that, any chat from this Mac can use the computer; you don't need a command. `/computer-use` followed by a task still works, also when **Use in every chat** is off. A chat that cannot use the computer (unsupported provider, external OpenCode, Agent Control off, setup not finished) is sent without it; a `/computer-use` task reports what blocks it instead. Turning Computer Use off leaves Agent Control on for its other uses.
 
-Drag the view-only preview anywhere in the chat above the composer. Resize it from any edge or corner. Hover or focus to expand, shrink or hide it. Use **Show Computer** to bring it back. Use **Stop** in the preview to end Computer authority for the task. Hiding the preview only stops its capture subscription. With Input Monitoring, physical **Escape** interrupts the current input and requires a fresh observation before another action.
+Drag the view-only preview anywhere in the chat above the composer. Resize it from any edge or corner. Hover or focus to expand, shrink or hide it. Use **Show Computer** to bring it back.
+
+Choose **Place below sidebar** or drag the preview to the far right below the sidebar icons. The preview fits between the icons and the composer. If space runs out, it moves into the chat until there’s room again. Choose **Return to chat** or drag it away to move it freely.
+
+Use **Stop** in the preview to end Computer authority for the task. Hiding the preview only stops its capture subscription. With Input Monitoring, physical **Escape** interrupts the current input and requires a fresh observation before another action.
 
 The bundle macOS grants these permissions to is decided in one place (`apps/desktop/src/computerUse/permissionTarget.ts`): Ryco Computer Use when the build carries it, otherwise Ryco itself.
 

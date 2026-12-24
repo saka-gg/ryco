@@ -11,6 +11,8 @@ import { create } from "zustand";
 export interface WorkspaceMiniPlayerPosition {
   readonly x: number;
   readonly y: number;
+  /** When set, follow the sidebar's bottom and right edges as the chat changes size. */
+  readonly sidebarOffset?: number;
 }
 
 export interface WorkspaceMiniPlayerSize {
@@ -97,6 +99,7 @@ export const useWorkspaceMiniPlayerStore = create<WorkspaceMiniPlayerStoreState>
       if (
         current.position?.x === frame.position?.x &&
         current.position?.y === frame.position?.y &&
+        current.position?.sidebarOffset === frame.position?.sidebarOffset &&
         current.width === width
       ) {
         return state;

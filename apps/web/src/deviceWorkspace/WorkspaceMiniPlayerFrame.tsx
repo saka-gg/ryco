@@ -12,9 +12,12 @@ import {
 
 import { cn } from "~/lib/utils";
 import { control, reveal } from "./miniPlayerStyles";
-import { GripGlyph } from "./miniPlayerGlyphs";
+import { GripGlyph, SidebarPlacementGlyph } from "./miniPlayerGlyphs";
 import {
+  MINI_PLAYER_EDGE_GAP,
   MINI_PLAYER_RESIZE_DIRECTIONS,
+  belowSidebarFrame,
+  moveMiniPlayer,
   resizeMiniPlayer,
   resolveMiniPlayerFrame,
   type MiniPlayerFrame,
@@ -57,65 +60,103 @@ const EDGE_LABEL: Record<MiniPlayerResizeDirection, string> = {
 };
 
 // Read parent refs after commit, even if the chat and its player mount together.
-function useElementSize(ref: RefObject<HTMLElement | null>): WorkspaceMiniPlayerSize | null {
-  const [size, setSize] = useState<WorkspaceMiniPlayerSize | null>(null);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const measure = () => {
-      const next = { width: element.clientWidth, height: element.clientHeight };
-      setSize((current) =>
-        current?.width === next.width && current.height === next.height ? current : next,
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return size;
-}
-
-function useComposerObstacle(
+function useMiniPlayerBounds(
   containerRef: RefObject<HTMLElement | null>,
   composerRef: RefObject<HTMLElement | null> | undefined,
-): MiniPlayerObstacles {
-  const [obstacles, setObstacles] = useState<MiniPlayerObstacles>({ composer: null });
+) {
+  const [bounds, setBounds] = useState<{
+    container: WorkspaceMiniPlayerSize;
+    obstacles: MiniPlayerObstacles;
+  } | null>(null);
   useEffect(() => {
-    const composer = composerRef?.current;
     const host = containerRef.current;
-    if (!composer || !host) return;
+    if (!host) return;
+    const composer = composerRef?.current;
+    let rail: HTMLElement | null = null;
+    let tile: HTMLElement | null = null;
     const measure = () => {
-      const hostRect = host.getBoundingClientRect();
-      const rect = composer.getBoundingClientRect();
+      const origin = host.getBoundingClientRect();
+      const rect = composer?.getBoundingClientRect();
       const next =
-        rect.height > 0
+        rect && rect.height > 0
           ? {
-              left: rect.left - hostRect.left,
-              right: rect.right - hostRect.left,
-              height: Math.max(0, hostRect.bottom - rect.top),
+              left: rect.left - origin.left,
+              right: rect.right - origin.left,
+              height: Math.max(0, origin.bottom - rect.top),
             }
           : null;
-      // The chat publishes its floating header's height on the column.
       const header =
         Number.parseFloat(getComputedStyle(host).getPropertyValue("--chat-header-clearance")) || 0;
-      setObstacles((current) =>
-        current.composer?.left === next?.left &&
-        current.composer?.right === next?.right &&
-        current.composer?.height === next?.height &&
-        current.header === header
+      const sidebar =
+        rail && rail.offsetWidth && rail.parentElement?.offsetWidth
+          ? {
+              // Use the layout position, independent of the rail's entry animation.
+              right:
+                Math.round(rail.parentElement.getBoundingClientRect().left - origin.left) +
+                rail.offsetLeft +
+                rail.offsetWidth,
+              bottom: Math.ceil(
+                Math.max(
+                  rail.getBoundingClientRect().bottom,
+                  tile?.offsetHeight ? tile.getBoundingClientRect().bottom : 0,
+                ) - origin.top,
+              ),
+            }
+          : null;
+      const container = { width: host.clientWidth, height: host.clientHeight };
+      setBounds((current) =>
+        current &&
+        current.container.width === container.width &&
+        current.container.height === container.height &&
+        current.obstacles.composer?.left === next?.left &&
+        current.obstacles.composer?.right === next?.right &&
+        current.obstacles.composer?.height === next?.height &&
+        current.obstacles.header === header &&
+        current.obstacles.sidebar?.bottom === sidebar?.bottom &&
+        current.obstacles.sidebar?.right === sidebar?.right
           ? current
-          : { composer: next, header },
+          : { container, obstacles: { composer: next, header, sidebar } },
       );
     };
-    measure();
-    // The composer's span is measured against the column, so either resizing moves it.
-    const observer = new ResizeObserver(measure);
-    observer.observe(composer);
-    observer.observe(host);
-    return () => observer.disconnect();
+    const resize = new ResizeObserver(measure);
+    // The overview mounts lazily and can be replaced by an inspection panel.
+    // Watch only the row and its rail, never the scrolling message subtree.
+    const tree = new MutationObserver(observe);
+    function observe() {
+      if (!host) return;
+      resize.disconnect();
+      tree.disconnect();
+      resize.observe(host);
+      if (composer) resize.observe(composer);
+      if (host.parentElement) tree.observe(host.parentElement, { childList: true });
+      const slot = host.nextElementSibling?.matches('[data-slot="crown-rail-slot"]')
+        ? host.nextElementSibling
+        : null;
+      rail =
+        slot?.querySelector<HTMLElement>('[data-slot="crown-overview"][data-state="open"]') ?? null;
+      tile = rail?.querySelector<HTMLElement>('[data-slot="crown-preview-dock"]') ?? null;
+      if (slot) {
+        resize.observe(slot);
+        tree.observe(slot, { childList: true });
+        const root = slot.querySelector('[data-slot="crown-overview"]');
+        if (root)
+          tree.observe(root, {
+            childList: true,
+            attributes: true,
+            attributeFilter: ["data-state"],
+          });
+      }
+      if (rail) resize.observe(rail);
+      if (tile) resize.observe(tile);
+      measure();
+    }
+    observe();
+    return () => {
+      resize.disconnect();
+      tree.disconnect();
+    };
   }, [composerRef, containerRef]);
-  return obstacles;
+  return bounds;
 }
 
 type Gesture =
@@ -149,12 +190,13 @@ export function WorkspaceMiniPlayerFrame(props: {
     readonly position: WorkspaceMiniPlayerPosition;
     readonly width?: number;
   }) => void;
-  readonly actions: ReactNode;
+  readonly actions: (sidebarButton: ReactNode) => ReactNode;
   readonly children: ReactNode;
 }) {
   const { onPlace } = props;
-  const container = useElementSize(props.containerRef);
-  const obstacles = useComposerObstacle(props.containerRef, props.composerRef);
+  const bounds = useMiniPlayerBounds(props.containerRef, props.composerRef);
+  const container = bounds?.container;
+  const obstacles = bounds?.obstacles;
   const interactive = props.interactiveTitle !== undefined;
   const [live, setLiveState] = useState<MiniPlayerFrame | null>(null);
   const liveRef = useRef<MiniPlayerFrame | null>(null);
@@ -165,7 +207,7 @@ export function WorkspaceMiniPlayerFrame(props: {
   const gesture = useRef<Gesture | null>(null);
 
   const resolved =
-    container && container.width > 0 && container.height > 0
+    container && obstacles && container.width > 0 && container.height > 0
       ? resolveMiniPlayerFrame({
           width: props.width,
           position: props.position,
@@ -198,17 +240,10 @@ export function WorkspaceMiniPlayerFrame(props: {
   const move = useCallback(
     (event: ReactPointerEvent<HTMLElement>) => {
       const current = gesture.current;
-      if (!current || current.pointerId !== event.pointerId || !container) return;
+      if (!current || current.pointerId !== event.pointerId || !container || !obstacles) return;
       const delta = { x: event.clientX - current.origin.x, y: event.clientY - current.origin.y };
       if (current.kind === "drag") {
-        const next = resolveMiniPlayerFrame({
-          width: current.start.width,
-          position: { x: current.start.x + delta.x, y: current.start.y + delta.y },
-          aspect: props.aspect,
-          container,
-          obstacles,
-        });
-        setLive(next);
+        setLive(moveMiniPlayer(current.start, delta, container, obstacles, props.aspect));
         return;
       }
       setLive(
@@ -233,11 +268,11 @@ export function WorkspaceMiniPlayerFrame(props: {
       const final = liveRef.current;
       setLive(null);
       if (!final) return;
-      onPlace(
-        current.kind === "drag"
-          ? { position: { x: final.x, y: final.y } }
-          : { position: { x: final.x, y: final.y }, width: final.width },
-      );
+      const { width, height: _height, ...position } = final;
+      // Pulling a scaled device out of the rail should keep its on-screen size.
+      const pulledOut =
+        current.start.sidebarOffset !== undefined && position.sidebarOffset === undefined;
+      onPlace(current.kind === "resize" || pulledOut ? { position, width } : { position });
     },
     [onPlace, setLive],
   );
@@ -245,7 +280,30 @@ export function WorkspaceMiniPlayerFrame(props: {
   // A gesture never outlives the window's source.
   useEffect(() => () => void (gesture.current = null), []);
 
-  if (!frame) return null;
+  if (!frame || !container || !obstacles) return null;
+  const pinned = props.position?.sidebarOffset !== undefined;
+  const placementLabel = pinned ? "Return to chat" : "Place below sidebar";
+  const sidebarButton =
+    pinned || belowSidebarFrame(container, obstacles, props.aspect, props.width) ? (
+      <button
+        type="button"
+        className={control}
+        aria-label={placementLabel}
+        title={placementLabel}
+        aria-pressed={pinned}
+        onClick={() => {
+          const { x, y } = props.position ?? frame;
+          onPlace({
+            position: pinned
+              ? { x: Math.min(x, container.width - frame.width - MINI_PLAYER_EDGE_GAP), y }
+              : { x, y, sidebarOffset: 0 },
+          });
+        }}
+      >
+        <SidebarPlacementGlyph pinned={pinned} className="size-3.5" />
+      </button>
+    ) : null;
+  const compact = frame.width < 160 && sidebarButton !== null;
   const handle = (
     <button
       type="button"
@@ -270,7 +328,14 @@ export function WorkspaceMiniPlayerFrame(props: {
         if (x || y) {
           event.preventDefault();
           event.stopPropagation();
-          onPlace({ position: { x: frame.x + x, y: frame.y + y } });
+          const {
+            width,
+            height: _height,
+            ...position
+          } = moveMiniPlayer(frame, { x, y }, container, obstacles, props.aspect);
+          onPlace(
+            pinned && position.sidebarOffset === undefined ? { position, width } : { position },
+          );
         }
       }}
     >
@@ -290,20 +355,23 @@ export function WorkspaceMiniPlayerFrame(props: {
         {interactive ? (
           <div
             className={cn(
-              "pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-0.5 bg-linear-to-b from-black/50 to-transparent px-1.5 pt-1.5 pb-4 text-white [&_button]:shrink",
+              "pointer-events-none absolute inset-x-0 top-0 z-10 items-center gap-0.5 bg-linear-to-b from-black/50 to-transparent px-1.5 pt-1.5 pb-4 text-white [&_button]:shrink",
+              compact ? "grid grid-cols-3 justify-items-center" : "flex",
               reveal,
             )}
           >
             {handle}
-            <span className="min-w-0 flex-1 truncate text-xs font-medium drop-shadow-md">
-              {props.interactiveTitle}
-            </span>
-            {props.actions}
+            {!compact ? (
+              <span className="min-w-0 flex-1 truncate text-xs font-medium drop-shadow-md">
+                {props.interactiveTitle}
+              </span>
+            ) : null}
+            {props.actions(sidebarButton)}
           </div>
         ) : (
           <>
             {handle}
-            {props.actions}
+            {props.actions(sidebarButton)}
           </>
         )}
       </div>

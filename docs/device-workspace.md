@@ -81,6 +81,12 @@ Drag the grip at the top left to move the window, or focus it and use the arrow 
 edge or corner to resize it. The preview follows screen rotation and stays clear of the composer.
 Taps, swipes and typing on the screen go to the device.
 
+Choose **Place below sidebar** or drag the window to the far right below the sidebar icons.
+The device scales to fit above the composer. If space runs out, it floats in the chat until
+there’s room again. Choose **Return to chat** or drag it away to move it freely.
+
+![Sample phone preview aligned directly below the right sidebar](images/computer-use/sidebar.png)
+
 **Hide device** pauses the preview and leaves a phone icon in the chat. Select the icon to
 restore the window at its previous size and position. **Open in right panel** returns the device
 to its tab. **Close floating device** dismisses the window without shutting down the simulator.

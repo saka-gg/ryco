@@ -263,6 +263,56 @@ describe("Android simulator pane", () => {
     await expect.element(screen).not.toBeInTheDocument();
     expect(mocks.api.detach).not.toHaveBeenCalled();
   });
+  it("moves an interactive device beneath the sidebar and keeps it there after hiding", async () => {
+    await page.viewport(840, 760);
+    floatWorkspaceDevice(thread, android.udid);
+    await render(
+      <div className="flex">
+        <FloatingChat />
+        <div data-slot="crown-rail-slot" className="relative w-[72px]">
+          <div
+            data-slot="crown-overview"
+            data-state="open"
+            className="absolute right-3 top-3 h-[420px] w-12"
+          />
+        </div>
+      </div>,
+    );
+    const box = () =>
+      page
+        .getByRole("dialog", { name: "Pixel, floating over the chat" })
+        .element()
+        .getBoundingClientRect();
+    const rail = () =>
+      document.querySelector('[data-slot="crown-overview"]')!.getBoundingClientRect();
+    await expect.poll(() => document.querySelector("canvas")?.width).toBe(200);
+    const width = box().width;
+    await page.getByRole("button", { name: "Place below sidebar" }).click();
+    await expect.poll(() => box().right).toBe(rail().right);
+    expect(box().top).toBe(rail().bottom + 12);
+    expect(box().width).toBeLessThan(width);
+    const move = page
+      .getByRole("button", { name: "Move device" })
+      .element()
+      .getBoundingClientRect();
+    const close = page
+      .getByRole("button", { name: "Close floating device" })
+      .element()
+      .getBoundingClientRect();
+    expect(close.top).toBeGreaterThan(move.bottom);
+    expect(close.right).toBeLessThan(box().right);
+    await page.getByRole("button", { name: "Hide device" }).click();
+    await page.getByRole("button", { name: "Show Pixel" }).click();
+    await expect.poll(() => box().right).toBe(rail().right);
+    await expect.poll(() => document.querySelector("canvas")?.width).toBe(200);
+    await page.getByLabelText("Pixel screen").click();
+    expect(mocks.api.tap).toHaveBeenCalledWith(expect.objectContaining({ x: 100, y: 200 }));
+    await page.getByRole("button", { name: "Return to chat" }).click();
+    await expect.poll(() => box().width).toBe(width);
+    expect(box().right).toBeLessThan(rail().left);
+    expect(openPanel).not.toHaveBeenCalled();
+  });
+
   it("fits a rotated Android stream even before discovery reports the new geometry", async () => {
     mockAndroidScreen(400, 200);
     await page.viewport(840, 760);

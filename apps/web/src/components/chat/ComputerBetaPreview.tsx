@@ -228,14 +228,15 @@ export function ComputerBetaPreview({
         setPosition(next.position);
         if (next.width !== undefined) setWidth(next.width);
       }}
-      actions={
+      actions={(sidebarButton) => (
         <>
           <div
-            className={`pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1.5 bg-linear-to-b from-black/50 to-transparent p-2 pb-5 text-white ${reveal}`}
+            className={`pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1.5 bg-linear-to-b from-black/50 to-transparent p-2 pb-5 text-white [&_button]:shrink ${reveal}`}
           >
             <span className="min-w-0 flex-1 truncate pl-1 text-xs font-medium drop-shadow-md">
               {task.label}
             </span>
+            {sidebarButton}
             <button
               type="button"
               className={control}
@@ -287,7 +288,7 @@ export function ComputerBetaPreview({
             <GripIcon className="size-3.5 self-end drop-shadow-md" />
           </div>
         </>
-      }
+      )}
     >
       {frame ? (
         <img

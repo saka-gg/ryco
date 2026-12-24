@@ -87,8 +87,9 @@ export function FloatingDevice(props: {
       position={state.position}
       width={state.width}
       onPlace={(frame) => useWorkspaceMiniPlayerStore.getState().place(threadKey, sourceKey, frame)}
-      actions={
+      actions={(sidebarButton) => (
         <>
+          {sidebarButton}
           <button
             type="button"
             className={control}
@@ -137,7 +138,7 @@ export function FloatingDevice(props: {
             <CloseGlyph className="size-3.5" />
           </button>
         </>
-      }
+      )}
     >
       {device && device.state !== "shutdown" ? (
         <DeviceViewer
