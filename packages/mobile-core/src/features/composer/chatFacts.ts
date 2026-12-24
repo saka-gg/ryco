@@ -45,7 +45,7 @@ import { deriveThreadCachedView } from "../thread/model/threadCachedViewModel.ts
 import type { createComposerContext } from "./context.ts";
 import { readServerFollowUpQueueSupported } from "./delivery/followUpQueue.ts";
 import type { Drafts } from "./drafts.ts";
-import { composerBlock } from "./model/composerGate.ts";
+import { composerBlock, composerStorageProblem } from "./model/composerGate.ts";
 import { isDraftComposerFileAttachment } from "./model/draftAttachments.ts";
 import { threadFilesArrivalNotice } from "./model/filesArrival.ts";
 import { buildModelPickerModel } from "./model/modelPickerModel.ts";
@@ -107,8 +107,7 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
       environmentId,
       ORCHESTRATION_WS_METHODS.dispatchCommand,
     );
-    const takesCommands = socketConnected && commands.allowed;
-    const connected = takesCommands && cachedAt === null;
+    const connected = socketConnected && commands.allowed && cachedAt === null;
     // The home row's readiness includes this phone's role on the machine.
     const mutationReady =
       commands.allowed && (machine ? machine.mutationReady === true : connected);
@@ -268,8 +267,8 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
       session,
       draft,
       socketConnected,
-      /** The machine takes commands now, though the rows shown may still be saved ones. */
-      takesCommands,
+      /** What the machine takes from this phone, whether or not its socket is open. */
+      commands,
       connected,
       mutationReady,
       actionsDisabled,
@@ -306,6 +305,10 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
       steerEligibility,
       redirectFor,
       block,
+      storageProblem: composerStorageProblem({
+        drafts: drafts.isUnreadable(),
+        messages: outbox.isStoredQueueUnreadable(),
+      }),
     };
   }
 

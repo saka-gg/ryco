@@ -145,7 +145,7 @@ export function createComposer(deps: ComposerDeps) {
   function forgetChat(ref: ScopedThreadRef): void {
     const key = scopedThreadKey(ref);
     uploads.release(drafts.read(key).attachments);
-    drafts.remove(key);
+    drafts.removeMatching((other) => other === key);
     sessions.remove(key);
     suggestions.remove(key);
     readers.delete(key);
@@ -208,13 +208,10 @@ export function createComposer(deps: ComposerDeps) {
     /** The machine was removed from this phone: so is everything written to it. */
     forgetEnvironment: (environmentId: EnvironmentId): void => {
       outbox.forgetEnvironment(environmentId);
-      const forget = () => {
-        const refs = [...drafts.keys().map(parseScopedThreadKey), ...sessions.refs()];
-        for (const ref of refs) if (ref?.environmentId === environmentId) forgetChat(ref);
-      };
-      forget();
-      // What an earlier run stored may still be loading.
-      if (!drafts.isLoaded()) void drafts.whenLoaded().then(forget);
+      const refs = [...drafts.keys().map(parseScopedThreadKey), ...sessions.refs()];
+      for (const ref of refs) if (ref?.environmentId === environmentId) forgetChat(ref);
+      // And what an earlier run stored of its other chats, once it is read.
+      drafts.removeMatching((key) => parseScopedThreadKey(key)?.environmentId === environmentId);
     },
     /** The chats whose body has to stay in memory for a message or draft of this phone. */
     unsentWork: () => ({
@@ -236,6 +233,9 @@ export function createComposer(deps: ComposerDeps) {
         stop,
         drafts.start(),
         context.drain.start(),
+        deps.platform.appLifecycle.subscribe((event) => {
+          if (event === "foreground") outbox.retryStoredQueueRead();
+        }),
         // A finished upload leaves its token on the draft, so the draft outlives the process.
         uploads.engine.subscribe(() => {
           for (const key of drafts.keys()) {

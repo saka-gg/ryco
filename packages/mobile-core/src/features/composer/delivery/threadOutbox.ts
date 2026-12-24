@@ -31,6 +31,7 @@ import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@ryco/contracts";
 import { usageLimitHoldReleaseAtMs } from "@ryco/shared/usageLimit";
 import type { KVService } from "@ryco/client-runtime/platform";
 import type { createMessageQueueStore } from "@ryco/client-runtime/state/message-queue";
+import { createStoredLoad, parseStored } from "../../../persistence/storedLoad.ts";
 import type { DraftComposerFileAttachment } from "../model/draftAttachments.ts";
 import { selectEnvironmentShellLive, useStore } from "@ryco/client-runtime/state/threads";
 import {
@@ -211,8 +212,14 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
    * Only threads with a cause are kept, bounded.
    */
   let seenLive: Record<string, readonly string[]> = {};
-  let hydrated = false;
-  let hydration: Promise<boolean> | null = null;
+  const stored = createStoredLoad({
+    // Both or neither: a queue without its holds would send what the person stopped.
+    read: () => Promise.all([kv.getItem(OUTBOX_STORAGE_KEY), kv.getItem(HOLDS_STORAGE_KEY)]),
+    onRead: ([queue, holdState]) => mergeStored(queue, holdState),
+    onGaveUp: () => notifyListeners(),
+  });
+  /** Messages removed before the stored queue was read: their stored copies go as well. */
+  const removedBeforeRead = new Set<string>();
   const listeners = new Set<() => void>();
 
   // In memory only: an app kill loses a pending ack (bounded to one early send).
@@ -316,6 +323,8 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
   }
 
   function persist(): void {
+    // Writing now would replace messages nobody has seen; reading them merges these in.
+    if (!stored.isRead()) return stored.retry();
     // The local read uri is transient: restored files carry token metadata or a
     // needsReattach marker only, never a byte source.
     void kv
@@ -336,6 +345,7 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
   }
 
   function persistHolds(): void {
+    if (!stored.isRead()) return;
     void kv
       .setItem(HOLDS_STORAGE_KEY, JSON.stringify({ holds, acknowledged, seenLive }))
       .catch(() => {
@@ -422,9 +432,9 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
         }
       }
       previous = state;
-      // Before hydration a write would replace the persisted holds; hydration
-      // merges what was recorded meanwhile and persists it.
-      if (changed && hydrated) persistHolds();
+      // Before the stored holds were read this writes nothing; reading them merges
+      // what was recorded meanwhile and persists it.
+      if (changed) persistHolds();
     };
     sync();
     return useStore.subscribe(sync);
@@ -461,88 +471,58 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
 
   /**
    * Loads the persisted queue once; every caller waits for that one load. False when the stored
-   * queue could not be read, so nothing may be concluded from a message that is not there.
+   * queue could not be read, so nothing may be concluded from a message that is not there. It is
+   * then read again for a while and before every write (`createStoredLoad`).
    */
-  function hydrateThreadOutbox(): Promise<boolean> {
-    hydration ??= loadPersisted();
-    return hydration;
-  }
+  const hydrateThreadOutbox = (): Promise<boolean> => stored.load();
 
-  /** Keeps what was queued or recorded while the stored queue loaded. */
-  async function loadPersisted(): Promise<boolean> {
-    let readable = true;
-    let persisted: QueuedThreadMessage[] = [];
-    try {
-      const raw = await kv.getItem(OUTBOX_STORAGE_KEY);
-      const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-      persisted = Array.isArray(parsed)
-        ? parsed.flatMap((message) => {
-            if (!message || typeof message !== "object") return [];
-            const candidate = message as Record<string, unknown>;
-            if (
-              typeof candidate.messageId !== "string" ||
-              typeof candidate.commandId !== "string" ||
-              typeof candidate.text !== "string"
-            ) {
-              return [];
-            }
-            const queued = message as QueuedThreadMessage;
-            return [
-              {
-                ...queued,
-                attachments: normalizePersistedQueuedThreadMessageAttachments(
-                  candidate.attachments,
-                ),
-              },
-            ];
-          })
-        : [];
-    } catch {
-      persisted = [];
-      readable = false;
-    }
+  /** Merges the stored queue with what was queued or recorded before it could be read. */
+  function mergeStored(rawQueue: string | null, rawHolds: string | null): void {
+    const parsed = parseStored(rawQueue, "The waiting messages");
+    const persisted = Array.isArray(parsed)
+      ? parsed.flatMap((message) => {
+          if (!message || typeof message !== "object") return [];
+          const candidate = message as Record<string, unknown>;
+          if (
+            typeof candidate.messageId !== "string" ||
+            typeof candidate.commandId !== "string" ||
+            typeof candidate.text !== "string"
+          ) {
+            return [];
+          }
+          const queued = message as QueuedThreadMessage;
+          return [
+            {
+              ...queued,
+              attachments: normalizePersistedQueuedThreadMessageAttachments(candidate.attachments),
+            },
+          ];
+        })
+      : [];
+    const kept = persisted.filter(
+      (message) => !isForgotten(message) && !removedBeforeRead.has(message.messageId),
+    );
+    removedBeforeRead.clear();
     // Messages queued while the read was pending are newer than their stored copies and
     // follow the stored queue.
-    const queuedBeforeHydration = messages;
-    const queuedIds = new Set(queuedBeforeHydration.map((message) => message.messageId));
-    messages = [
-      ...persisted.filter((message) => !queuedIds.has(message.messageId)),
-      ...queuedBeforeHydration,
-    ];
-    if (queuedBeforeHydration.length > 0) persist();
-    // Causes recorded live while the KV read was pending are newer than the
+    const queuedBefore = messages;
+    const queuedIds = new Set(queuedBefore.map((message) => message.messageId));
+    messages = [...kept.filter((message) => !queuedIds.has(message.messageId)), ...queuedBefore];
+    // Causes recorded live while the read was pending are newer than the
     // persisted ones and win.
-    const recordedBeforeHydration = seenLive;
-    const holdsBeforeHydration = holds;
-    const acknowledgedBeforeHydration = acknowledged;
-    try {
-      const raw = await kv.getItem(HOLDS_STORAGE_KEY);
-      let persistedSeenLive: Record<string, readonly string[]>;
-      ({
-        holds,
-        acknowledged,
-        seenLive: persistedSeenLive,
-      } = sanitizeHoldState(raw ? (JSON.parse(raw) as unknown) : null));
-      seenLive = persistedSeenLive;
-      holds = { ...holds, ...holdsBeforeHydration };
-      acknowledged = { ...acknowledged, ...acknowledgedBeforeHydration };
-    } catch {
-      holds = { ...holdsBeforeHydration };
-      acknowledged = { ...acknowledgedBeforeHydration };
-      seenLive = {};
-    }
-    for (const [key, keys] of Object.entries(recordedBeforeHydration)) recordSeenLive(key, keys);
+    const before = { holds, acknowledged, seenLive };
+    const persistedHolds = sanitizeHoldState(
+      parseStored(rawHolds, "What holds the waiting messages"),
+    );
+    holds = { ...persistedHolds.holds, ...before.holds };
+    acknowledged = { ...persistedHolds.acknowledged, ...before.acknowledged };
+    seenLive = persistedHolds.seenLive;
+    for (const [key, keys] of Object.entries(before.seenLive)) recordSeenLive(key, keys);
     pruneEmptyThreads();
-    hydrated = true;
-    if (
-      Object.keys(recordedBeforeHydration).length > 0 ||
-      Object.keys(holdsBeforeHydration).length > 0 ||
-      Object.keys(acknowledgedBeforeHydration).length > 0
-    )
-      persistHolds();
+    if (queuedBefore.length > 0 || kept.length < persisted.length) persist();
+    if (Object.values(before).some((record) => Object.keys(record).length > 0)) persistHolds();
     mirrorToQueueStore();
     notifyListeners();
-    return readable;
   }
 
   function dispatchedFor(key: string): ReadonlySet<string> {
@@ -571,15 +551,14 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
         ...seenBeforeOffline,
         ...currentCauseKeys(view, key),
       ]);
-      // Before hydration a write would replace the persisted holds; hydration merges this
-      // baseline in and persists it.
-      if (hydrated) persistHolds();
+      persistHolds();
     }
     commitMessages([...messages.filter((m) => m.messageId !== message.messageId), message]);
   }
 
   function removeThreadOutboxMessage(messageId: string): void {
     steeringOutboxAttempts.delete(messageId);
+    if (!stored.isRead()) removedBeforeRead.add(messageId);
     const next = messages.filter((m) => m.messageId !== messageId);
     if (next.length === messages.length) return;
     commitMessages(next);
@@ -597,13 +576,10 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
   /** Drops every message written to the machine, also those still loading or being sent. */
   function forgetEnvironment(environmentId: EnvironmentId): void {
     forgottenAt.set(environmentId, new Date().toISOString());
-    const drop = () => {
-      for (const message of messages) {
-        if (isForgotten(message)) removeThreadOutboxMessage(message.messageId);
-      }
-    };
-    drop();
-    if (!hydrated) void hydrateThreadOutbox().then(drop);
+    // What is stored and not read yet is left out when it is.
+    for (const message of messages) {
+      if (isForgotten(message)) removeThreadOutboxMessage(message.messageId);
+    }
   }
 
   /** Rewrites one message in place, keeping its queue position. */
@@ -747,8 +723,8 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
     holds = {};
     acknowledged = {};
     seenLive = {};
-    hydrated = false;
-    hydration = null;
+    stored.resetForTests();
+    removedBeforeRead.clear();
     pendingDispatchByThreadKey.clear();
     dispatchedByThreadKey.clear();
     failedSnapshots.clear();
@@ -1067,6 +1043,12 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
     subscribeThreadOutbox,
     trackThreadOutboxLiveCauses,
     hydrateThreadOutbox,
+    /** Resolves once the stored queue is known, however often the read failed before. */
+    whenStoredQueueRead: stored.whenRead,
+    retryStoredQueueRead: stored.retry,
+    stopStoredQueueRead: stored.stop,
+    /** The stored queue stays unreadable: what is queued now ends with this launch. */
+    isStoredQueueUnreadable: stored.hasGivenUp,
     enqueueThreadOutboxMessage,
     removeThreadOutboxMessage,
     isForgotten,

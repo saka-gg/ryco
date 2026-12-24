@@ -24,6 +24,7 @@ import {
 } from "@ryco/client-runtime/state/composer";
 
 import type { DraftComposerAttachment } from "../model/draftAttachments.ts";
+import { turnTitleSeed } from "../model/threadOutboxModel.ts";
 import { buildDispatchAttachments } from "./dispatchAttachments.ts";
 
 // §2.3 pt5 / send pipeline. Mirrors apps/web/src/hooks/executeChatSendTurn.ts but
@@ -120,6 +121,7 @@ export async function executeSendTurn(input: ExecuteSendTurnInput): Promise<bool
     input.clearDraft();
     input.setThreadError(input.thread.threadId, null);
 
+    const title = turnTitleSeed(input.title, input.composer.prompt);
     const threadCreateModelSelection = resolveThreadCreateModelSelection({
       selectedModelSelection: input.composer.selectedModelSelection,
       selectedModel: input.composer.selectedModel,
@@ -133,7 +135,7 @@ export async function executeSendTurn(input: ExecuteSendTurnInput): Promise<bool
       shouldMaterializeLegacyBranchWorktree: false,
       projectId: input.project.projectId,
       projectCwd: input.project.projectCwd,
-      title: input.title,
+      title,
       threadCreateModelSelection,
       runtimeMode: input.settings.runtimeMode,
       interactionMode: input.settings.interactionMode,
@@ -163,7 +165,7 @@ export async function executeSendTurn(input: ExecuteSendTurnInput): Promise<bool
       threadId: input.thread.threadId,
       isFirstMessage: input.thread.isFirstMessage,
       isServerThread: input.thread.isServerThread,
-      title: input.title,
+      title,
       messageId,
       outgoingMessageText,
       turnAttachments,

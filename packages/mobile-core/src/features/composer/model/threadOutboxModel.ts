@@ -1,5 +1,6 @@
 import { isTransportConnectionErrorMessage } from "@ryco/client-runtime/errors";
 import { scopeThreadRef, scopedThreadKey } from "@ryco/client-runtime/scoped";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@ryco/client-runtime/state/composer";
 import { movedFollowUpQueueFailure } from "@ryco/client-runtime/state/message-queue";
 import type {
   CommandId,
@@ -14,6 +15,7 @@ import type {
 } from "@ryco/contracts";
 import { quoteCitationsToInlineText } from "@ryco/shared/quoteCitations";
 import { hasRetiredProjectMemory } from "@ryco/shared/retiredFeatures";
+import { truncate } from "@ryco/shared/String";
 
 import type { DraftComposerAttachment } from "./draftAttachments.ts";
 
@@ -49,6 +51,11 @@ export interface QueuedThreadMessage {
   readonly interactionMode?: ProviderInteractionMode;
   readonly tokenMode?: AgentTokenMode;
   readonly createdAt: string;
+}
+
+/** What a turn titles its thread after: the command takes no blank seed. */
+export function turnTitleSeed(threadTitle: string | undefined, text: string): string {
+  return threadTitle?.trim() || truncate(text.trim() || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT);
 }
 
 export interface ThreadSettingsSnapshot {

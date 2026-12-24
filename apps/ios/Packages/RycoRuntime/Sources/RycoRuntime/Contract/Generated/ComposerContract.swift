@@ -94,6 +94,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
     public var running: Bool
     public var stopping: Bool
     public var canStop: Bool
+    public var storageProblem: ComposerStorageProblem?
     public var error: String?
     public var editingQueued: Bool
     public var handoff: ComposerHandoff?
@@ -103,7 +104,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
     public var controlsEnabled: Bool
     public var usageLimit: ComposerUsageLimit?
 
-    public init(phase: ComposerPhase, placeholder: String, buttonWhenEmpty: ComposerButton, buttonWithContent: ComposerButton, blocked: ComposerBlock?, delivery: ComposerDelivery, sending: Bool, running: Bool, stopping: Bool, canStop: Bool, error: String?, editingQueued: Bool, handoff: ComposerHandoff?, model: ComposerModelControl?, access: ComposerAccessControl?, contextPercent: Int, controlsEnabled: Bool, usageLimit: ComposerUsageLimit?) {
+    public init(phase: ComposerPhase, placeholder: String, buttonWhenEmpty: ComposerButton, buttonWithContent: ComposerButton, blocked: ComposerBlock?, delivery: ComposerDelivery, sending: Bool, running: Bool, stopping: Bool, canStop: Bool, storageProblem: ComposerStorageProblem?, error: String?, editingQueued: Bool, handoff: ComposerHandoff?, model: ComposerModelControl?, access: ComposerAccessControl?, contextPercent: Int, controlsEnabled: Bool, usageLimit: ComposerUsageLimit?) {
       self.phase = phase
       self.placeholder = placeholder
       self.buttonWhenEmpty = buttonWhenEmpty
@@ -114,6 +115,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       self.running = running
       self.stopping = stopping
       self.canStop = canStop
+      self.storageProblem = storageProblem
       self.error = error
       self.editingQueued = editingQueued
       self.handoff = handoff
@@ -135,6 +137,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       case running
       case stopping
       case canStop
+      case storageProblem
       case error
       case editingQueued
       case handoff
@@ -157,6 +160,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.running, forKey: .running)
       try container.encode(self.stopping, forKey: .stopping)
       try container.encode(self.canStop, forKey: .canStop)
+      try container.encode(self.storageProblem, forKey: .storageProblem)
       try container.encode(self.error, forKey: .error)
       try container.encode(self.editingQueued, forKey: .editingQueued)
       try container.encode(self.handoff, forKey: .handoff)
@@ -178,6 +182,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       guard left.running == right.running else { return false }
       guard left.stopping == right.stopping else { return false }
       guard left.canStop == right.canStop else { return false }
+      guard left.storageProblem == right.storageProblem else { return false }
       guard ExactText.equal(left.error, right.error) else { return false }
       guard left.editingQueued == right.editingQueued else { return false }
       guard left.handoff == right.handoff else { return false }
@@ -1333,6 +1338,28 @@ public struct ComposerDelivery: Codable, Hashable, Sendable {
   }
 }
 
+public enum ComposerStorageProblemKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case drafts
+  case messages
+  case both
+}
+
+public struct ComposerStorageProblem: Codable, Hashable, Sendable {
+  public var missing: ComposerStorageProblemKind
+  public var message: String
+
+  public init(missing: ComposerStorageProblemKind, message: String) {
+    self.missing = missing
+    self.message = message
+  }
+
+  public static func == (left: ComposerStorageProblem, right: ComposerStorageProblem) -> Bool {
+    guard left.missing == right.missing else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    return true
+  }
+}
+
 public struct ComposerHandoffModel: Codable, Hashable, Sendable {
   public var label: String
   public var provider: String
@@ -2217,5 +2244,5 @@ public struct ComposerPickedFile: Codable, Hashable, Sendable {
 }
 
 public enum ComposerContract {
-  public static let fingerprint = "b8193d67d2e941f4"
+  public static let fingerprint = "64b4705a6f2e59e3"
 }

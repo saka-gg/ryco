@@ -22,6 +22,7 @@ import {
 } from "@ryco/client-runtime/state/threads";
 import type { ModelSelection, ScopedThreadRef } from "@ryco/contracts";
 
+import { threadGoalBlock } from "../thread/model/threadGoalChange.ts";
 import type { ChatFacts, ComposerServices, OpenChat } from "./chatFacts.ts";
 import { withoutSentText } from "./drafts.ts";
 import { executeSendTurn } from "./delivery/executeSendTurn.ts";
@@ -111,7 +112,8 @@ export function createMessageSender(
     if (chat.draft.attachments.length > 0) {
       return fail(ref, "A goal is text only. Remove the attachments first.");
     }
-    if (!chat.takesCommands) return fail(ref, "Reconnect to change the goal.");
+    const block = threadGoalBlock({ connected: chat.socketConnected, capability: chat.commands });
+    if (block !== null) return fail(ref, block);
     return sessions.busy(ref, "sending", async () => {
       try {
         const api = apis.ensure(ref.environmentId);

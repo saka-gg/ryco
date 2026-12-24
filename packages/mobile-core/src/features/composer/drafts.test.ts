@@ -12,9 +12,14 @@ function setup(stored: Record<string, string> = {}) {
   const storage = new Map(Object.entries(stored));
   const onRestored = vi.fn();
   const borrowed = new Set<string>();
+  /** Reading one of these fails, until it is taken out again. */
+  const unreadable = new Set<string>();
   const drafts = createDrafts({
     kv: {
-      getItem: async (key) => storage.get(key) ?? null,
+      getItem: async (key) => {
+        if (unreadable.has(key)) throw new Error("It could not be read.");
+        return storage.get(key) ?? null;
+      },
       setItem: async (key, value) => void storage.set(key, value),
       removeItem: async (key) => void storage.delete(key),
     },
@@ -22,7 +27,7 @@ function setup(stored: Record<string, string> = {}) {
     isBorrowed: (key) => borrowed.has(key),
     onRestored,
   });
-  return { drafts, storage, onRestored, borrowed };
+  return { drafts, storage, unreadable, onRestored, borrowed };
 }
 
 describe("text typed while the core changes it", () => {
@@ -121,17 +126,106 @@ describe("stored drafts", () => {
     expect(text.indexOf("waiting")).toBeLessThan(text.indexOf("typed after"));
   });
 
-  it("do not overwrite storage before they were read", async () => {
-    const { drafts, storage } = setup({ [STORED]: JSON.stringify({ other: { text: "kept" } }) });
-    drafts.push(KEY, "early", 0);
-    await vi.advanceTimersByTimeAsync(500);
-    expect(storage.get(STORED)).toContain("kept");
-    expect(storage.get(STORED)).not.toContain("early");
+  it("make room for what was typed before they could be read", async () => {
+    const stored = Object.fromEntries(
+      Array.from({ length: 64 }, (_, index) => [`chat-${index}`, { text: `old ${index}` }]),
+    );
+    const { drafts, storage, unreadable } = setup({ [STORED]: JSON.stringify(stored) });
+    unreadable.add(STORED);
+    await drafts.whenLoaded();
+    drafts.push(KEY, "typed meanwhile", 0);
+    unreadable.clear();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(JSON.parse(storage.get(STORED)!)[KEY]).toMatchObject({ text: "typed meanwhile" });
   });
 
-  it("say when they could not be read", async () => {
-    expect(await setup({ [STORED]: "{" }).drafts.whenLoaded()).toBe(false);
-    expect(await setup().drafts.whenLoaded()).toBe(true);
+  it("stay out of a queued message being edited, and in storage", async () => {
+    const { drafts, storage, unreadable, borrowed } = setup({
+      [STORED]: JSON.stringify({ [KEY]: { text: "half a thought" } }),
+    });
+    unreadable.add(STORED);
+    await drafts.whenLoaded();
+    borrowed.add(KEY);
+    drafts.push(KEY, "from the queue", 0);
+    unreadable.clear();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(drafts.read(KEY).text).toBe("from the queue");
+    // The edit was cancelled.
+    drafts.replaceText(KEY, () => "");
+    borrowed.delete(KEY);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const next = setup(Object.fromEntries(storage));
+    await next.drafts.whenLoaded();
+    expect(next.drafts.read(KEY).text).toBe("half a thought");
+  });
+
+  it("do not overwrite storage before they were read", async () => {
+    const { drafts, storage, unreadable } = setup({
+      [STORED]: JSON.stringify({ other: { text: "kept" } }),
+    });
+    unreadable.add(STORED);
+    drafts.push(KEY, "early", 0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(JSON.parse(storage.get(STORED)!)).toEqual({ other: { text: "kept" } });
+    expect(await drafts.whenLoaded()).toBe(false);
+    expect(drafts.isLoaded()).toBe(true);
+    expect(drafts.isUnreadable()).toBe(true);
+
+    // The next change reads again first, and storage then has both.
+    unreadable.clear();
+    drafts.push(KEY, "early and late", 0);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(drafts.isUnreadable()).toBe(false);
+    expect(drafts.read("other").text).toBe("kept");
+    expect(JSON.parse(storage.get(STORED)!)).toMatchObject({
+      other: { text: "kept" },
+      [KEY]: { text: "early and late" },
+    });
+  });
+
+  it("join what was typed once a read that failed works again", async () => {
+    const { drafts, storage, unreadable } = setup({
+      [STORED]: JSON.stringify({ [KEY]: { text: "stored" } }),
+    });
+    unreadable.add(STORED);
+    drafts.start();
+    await vi.advanceTimersByTimeAsync(0);
+    drafts.push(KEY, "typed", 0);
+    unreadable.clear();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const { text, revision } = drafts.read(KEY);
+    expect(text.indexOf("stored")).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf("stored")).toBeLessThan(text.indexOf("typed"));
+    // The field has to take the text over.
+    expect(revision).toBeGreaterThan(0);
+    expect(storage.get(STORED)).toContain("stored");
+  });
+
+  it("stay removed when they were removed before they could be read", async () => {
+    const { drafts, storage, unreadable } = setup({
+      [STORED]: JSON.stringify({ [KEY]: { text: "theirs" }, other: { text: "kept" } }),
+    });
+    unreadable.add(STORED);
+    await drafts.whenLoaded();
+    drafts.removeMatching((key) => key === KEY);
+    drafts.push(KEY, "written after", 0);
+    unreadable.clear();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(drafts.read(KEY).text).toBe("written after");
+    expect(storage.get(STORED)).not.toContain("theirs");
+    expect(storage.get(STORED)).toContain("kept");
+  });
+
+  it("are replaced when nobody can make sense of them, and the log does not quote them", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { drafts, storage } = setup({ [STORED]: '{"my secret' });
+    expect(await drafts.whenLoaded()).toBe(true);
+    drafts.push(KEY, "new", 0);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(JSON.parse(storage.get(STORED)!)).toMatchObject({ [KEY]: { text: "new" } });
+    expect(warn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("secret");
+    warn.mockRestore();
   });
 
   it("keep a file that never uploaded and is gone as one to attach again", async () => {

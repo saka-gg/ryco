@@ -246,12 +246,23 @@ Expo app writes; both apps read it through `src/preferences/preferences.ts`.
    Values load right after the core starts. From then on a change is handed to the app's storage before the
    call returns; one made earlier is stored once they are loaded, over the stored one and beside the others.
 
+3. If the preference keeps something private, wrap its line in `privateWhileUnreadable(value, read)`. The app's
+   storage can fail to answer, and until it did, `value` holds: conversations are not kept, sharing mode is
+   on. Nothing already stored is deleted on the strength of it (`isThreadContentTurnedOff`).
+
 There is one store per core, `core.preferences`. Never make a second: each writes the whole object. Do not
 put anything in it that belongs to a machine; forgetting the machine would leave it behind.
 
 **What machines answered** and the next start should show at once goes into the client cache instead
 (`src/persistence/`): the SQLite file and tables of the Expo app, bounded, removed with the machine, and only
 kept while the preference `rememberThreadContent` is on. Project pictures are there.
+
+**A store that is read once and written back whole** reads through `createStoredLoad`
+(`src/persistence/storedLoad.ts`): preferences, drafts and waiting messages. A read that failed says nothing
+about what is stored, so nothing is written until one succeeds. It is tried again three times, when the app
+comes to the front and before a write, and what came up meanwhile is merged then. If it stays unreadable,
+`composer.chat` says so in `storageProblem`. Content that was read but is not valid is dropped and logged
+without quoting it.
 
 ### Platform services
 
@@ -261,6 +272,8 @@ key, the system's sign-in browser, the app phase and the network path. Tests use
 service call goes into `HOST_SERVICES` in `host/services.ts`, then into `HostServiceDispatcher`. Calls to
 one service are answered in the order they were made. The browser, passkeys and background time wait for
 a person or the system, and an upload takes long, so they are not queued and the core can cancel them.
+Every other call has a limit in `HOST_CALL_LIMITS_S` and fails with `HostServiceTimeout` after it; time the app
+was suspended does not count.
 
 **Attachments.** The app copies a picked file into its Library (`AttachmentStore`) and gives the core a
 reference, never the bytes. The core decides whether it fits and asks the app to read, upload or delete it.
@@ -298,10 +311,11 @@ change".
 The end of an account, and a machine the Hub no longer lists, remove what this phone stored of it: saved
 answers, drafts and waiting messages. The controller says when an account ended
 (`subscribeHostedAccountEnded`): a sign-out, a deleted account, another Hub, a sign-in that was cancelled or
-refused. Never derive it from the account status. A session that only expired removes nothing, and neither
-does a launch that finds it ended: the same person may sign in again, and another account's first listing
-removes what it does not have. Which machines those are is in the stored roster (`rosterStorage.ts`, the row the
-Expo app uses), so it also holds for a machine taken away while the app was closed.
+refused. Never derive it from the account status. A session that only expired removes nothing. Neither
+does a launch whose first check finds the session gone; after a launch without the Hub, that answer does.
+Another account's first listing removes the machines it does not have. Which machines those are is in the
+stored roster (`rosterStorage.ts`, the row the Expo app uses), so it also holds for a machine taken away
+while the app was closed.
 
 A build names its Hub in `Config/Local.xcconfig` (`RYCO_HUB_URL`, and `RYCO_HUB_RELYING_PARTY` for
 passkeys). Without one, `hub.session` says `unavailable` with `not-configured`.
@@ -338,7 +352,8 @@ Native or Expo module ends up in the bundle. The runtime's zustand stores import
 entry needs React; the web and the Expo app use them as hooks, so the import stays and the bundler and
 Vitest alias it to `scripts/zustandVanilla.ts`, the same store without the hook.
 
-The core's console, and uncaught exceptions, are in the system log. So are promises rejected without a
+The core's console, and uncaught exceptions, are in the system log. A payload that cannot be read is
+logged by its command and fields, never its values (`bridge/unreadable.ts`): log no decode error directly. So are promises rejected without a
 handler, in a debug build only: JavaScriptCore reports them through a private function.
 
 ```sh

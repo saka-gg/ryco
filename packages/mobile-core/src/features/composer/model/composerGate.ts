@@ -74,6 +74,25 @@ export function blocksGoal(block: ComposerBlock | null): boolean {
   );
 }
 
+/** What to say while earlier drafts or waiting messages cannot be read from this phone. */
+export function composerStorageProblem(unreadable: {
+  readonly drafts: boolean;
+  readonly messages: boolean;
+}): { readonly missing: "drafts" | "messages" | "both"; readonly message: string } | null {
+  const { drafts, messages } = unreadable;
+  if (!drafts && !messages) return null;
+  const [missing, what] =
+    drafts && messages
+      ? (["both", "Your drafts and waiting messages"] as const)
+      : drafts
+        ? (["drafts", "Your drafts"] as const)
+        : (["messages", "Your waiting messages"] as const);
+  return {
+    missing,
+    message: `${what} on this iPhone cannot be read right now. Nothing is deleted, but what you write now is lost if you close Ryco.`,
+  };
+}
+
 export type ComposerButton = "send" | "queue" | "steer" | "stop";
 
 /** What the round button does with an empty and with a filled field. */
