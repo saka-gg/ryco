@@ -10,6 +10,7 @@ import { encodeJson } from "../bridge/json.ts";
  * base64.
  */
 const Key = Schema.Struct({ key: Schema.String });
+const Reference = Schema.Struct({ reference: Schema.String });
 const Value = Schema.Struct({ value: Schema.NullOr(Schema.String) });
 
 /** A key pair in the Secure Enclave (or the Keychain where there is none). */
@@ -58,6 +59,36 @@ export const HOST_SERVICES = {
         }),
         url: Schema.NullOr(Schema.String),
       }),
+    }),
+  },
+  /**
+   * `AttachmentFilesService`: files a person picked, kept in the app's container. A reference is
+   * a path relative to it. An upload's progress arrives as the signal `upload-progress`.
+   */
+  attachments: {
+    read: command({
+      payload: Reference,
+      result: Schema.Struct({ mimeType: Schema.String, base64: Schema.String }),
+    }),
+    save: command({
+      payload: Schema.Struct({ name: Schema.String, base64: Schema.String }),
+      result: Reference,
+    }),
+    /** Runs beside other calls until it ends or `cancelUpload` names it. */
+    upload: command({
+      payload: Schema.Struct({
+        uploadId: Schema.String,
+        reference: Schema.String,
+        url: Schema.String,
+        headers: Schema.Record(Schema.String, Schema.String),
+      }),
+      result: Schema.Struct({ status: Schema.Int, body: Schema.String }),
+    }),
+    cancelUpload: command({ payload: Schema.Struct({ uploadId: Schema.String }), result: Empty }),
+    /** Deletes the files of earlier launches but these. */
+    keepOnly: command({
+      payload: Schema.Struct({ references: Schema.Array(Schema.String) }),
+      result: Empty,
     }),
   },
 } as const satisfies Readonly<Record<string, Readonly<Record<string, CommandDefinition>>>>;

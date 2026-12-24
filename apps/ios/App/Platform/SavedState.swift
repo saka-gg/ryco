@@ -9,6 +9,8 @@
     static func erase() {
       SecItemDelete([kSecClass as String: kSecClassGenericPassword] as CFDictionary)
       try? FileManager.default.removeItem(at: .documentsDirectory.appending(path: "SQLite"))
+      try? FileManager.default.removeItem(
+        at: .applicationSupportDirectory.appending(path: "Attachments"))
     }
   }
 #endif

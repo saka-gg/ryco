@@ -20,6 +20,11 @@ export const HOST_SIGNALS = {
       }),
     ),
   }),
+  "upload-progress": Schema.Struct({
+    uploadId: Schema.String,
+    /** 0 to 1. */
+    progress: Schema.Number,
+  }),
 } as const satisfies Readonly<Record<string, WireSchema>>;
 
 /** `AppLifecycleService` from the host's signals. */

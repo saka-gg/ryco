@@ -89,7 +89,6 @@ export function createMessageSender(
     Promise.all(
       attachments.map(async (attachment) => {
         if (isDraftComposerFileAttachment(attachment) || attachment.dataUrl) return attachment;
-        if (!files) throw new Error(`Attach '${attachment.name}' again to send this message.`);
         return { ...attachment, dataUrl: await files.readDataUrl(attachment.previewUri) };
       }),
     );

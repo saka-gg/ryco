@@ -6,6 +6,8 @@
 export interface AttachmentFilesService {
   /** A picked image as a data URL, read once its message goes out. */
   readonly readDataUrl: (reference: string) => Promise<string>;
+  /** Keeps bytes read from a machine as if they had been picked. Resolves to the reference. */
+  readonly save: (name: string, bytes: Uint8Array) => Promise<string>;
   /** Streams the file as the body of one POST; rejects when the server was not reached. */
   readonly upload: (input: {
     readonly reference: string;

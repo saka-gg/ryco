@@ -13,6 +13,7 @@ extension PlatformServices {
       secrets: KeychainStorage(store: SecretStore()),
       deviceKey: EnclaveSigner(key: DeviceKey()),
       authorizationBrowser: SystemAuthorizationBrowser(),
+      attachments: StoredAttachments(store: .shared),
       appPhase: LifecycleSource(lifecycle: lifecycle),
       networkPath: LifecycleSource(lifecycle: lifecycle))
   }
@@ -67,6 +68,37 @@ private struct SystemAuthorizationBrowser: AuthorizationBrowser {
     case .cancel: .init(outcome: .cancel, url: nil)
     }
   }
+}
+
+extension AttachmentStore {
+  /// One for the app: the composer puts files in, and the core reads and sends them.
+  static let shared = AttachmentStore()
+}
+
+private struct StoredAttachments: AttachmentFiles {
+  let store: AttachmentStore
+  private let uploader = AttachmentUploader()
+
+  init(store: AttachmentStore) { self.store = store }
+
+  func read(_ reference: String) async throws -> HostAttachmentsReadCall.Result {
+    let (data, mimeType) = try await store.read(reference)
+    return .init(mimeType: mimeType, base64: data.base64EncodedString())
+  }
+  func save(_ data: Data, name: String) async throws -> String {
+    try await store.add(data, name: name).reference
+  }
+  func upload(
+    _ upload: HostAttachmentsUploadCall, progress: @escaping @Sendable (Double) -> Void
+  ) async throws -> HostAttachmentsUploadCall.Result {
+    guard let file = store.url(for: upload.reference), let url = URL(string: upload.url) else {
+      throw AttachmentStoreError.unknownReference
+    }
+    let answer = try await uploader.upload(
+      file, to: url, headers: upload.headers, progress: progress)
+    return .init(status: answer.status, body: answer.body)
+  }
+  func keepOnly(_ references: [String]) async throws { try await store.keepOnly(references) }
 }
 
 /// Reports what happened; `createHostAppLifecycle` in the core decides what it means.

@@ -58,7 +58,12 @@ function setup(answer: { readonly status: number; readonly body: string }) {
   } as unknown as PhoneConnectionRegistry;
   const uploads = createUploads({
     registry,
-    files: { upload, readDataUrl: async () => "", keepOnly: async () => undefined },
+    files: {
+      save: async (name) => name,
+      upload,
+      readDataUrl: async () => "",
+      keepOnly: async () => undefined,
+    },
   });
   return { uploads, upload, createFileUpload };
 }

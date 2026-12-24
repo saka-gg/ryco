@@ -673,8 +673,8 @@ export function createThreadCommands(services: ThreadServices): Commands {
           loadReturnedSentMessage({
             message,
             composerAttachments: returned.heldAttachments(reader.key),
-            refuse: returned.refuse,
-            load: (attachment) => returned.load(reader.key, attachment),
+            refuse: (attachments) => returned.refuse(reader.key, attachments),
+            load: (attachment) => returned.load(reader.key, message.id, attachment),
           }),
         returned,
       });

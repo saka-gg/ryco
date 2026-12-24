@@ -34,6 +34,20 @@ public protocol AuthorizationBrowser: Sendable {
   func open(_ url: URL, callback: URL) async throws -> HostAuthorizationBrowserOpenCall.Result
 }
 
+/// `AttachmentFilesService` in `features/composer/attachmentFiles.ts`: copies of the files a
+/// person attached, by a reference that outlives an update of the app.
+public protocol AttachmentFiles: Sendable {
+  func read(_ reference: String) async throws -> HostAttachmentsReadCall.Result
+  /// Keeps bytes as if they had been picked. Returns the reference.
+  func save(_ data: Data, name: String) async throws -> String
+  /// Cancelled when the core gives the upload up.
+  func upload(
+    _ upload: HostAttachmentsUploadCall, progress: @escaping @Sendable (Double) -> Void
+  ) async throws -> HostAttachmentsUploadCall.Result
+  /// Deletes the files of earlier launches but these.
+  func keepOnly(_ references: [String]) async throws
+}
+
 /// The app half of `AppLifecycleService`.
 public protocol AppPhaseSource: Sendable {
   /// The current phase first, then every change.
@@ -51,6 +65,7 @@ public struct PlatformServices: Sendable {
   public var secrets: any SecretStorage
   public var deviceKey: any DeviceKeySigner
   public var authorizationBrowser: any AuthorizationBrowser
+  public var attachments: any AttachmentFiles
   public var appPhase: any AppPhaseSource
   public var networkPath: any NetworkPathSource
 
@@ -59,6 +74,7 @@ public struct PlatformServices: Sendable {
     secrets: any SecretStorage,
     deviceKey: any DeviceKeySigner,
     authorizationBrowser: any AuthorizationBrowser,
+    attachments: any AttachmentFiles,
     appPhase: any AppPhaseSource,
     networkPath: any NetworkPathSource
   ) {
@@ -66,6 +82,7 @@ public struct PlatformServices: Sendable {
     self.secrets = secrets
     self.deviceKey = deviceKey
     self.authorizationBrowser = authorizationBrowser
+    self.attachments = attachments
     self.appPhase = appPhase
     self.networkPath = networkPath
   }

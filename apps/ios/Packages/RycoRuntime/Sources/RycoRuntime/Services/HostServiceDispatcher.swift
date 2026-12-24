@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 struct HostServiceRequest: Sendable {
   let id: Int
@@ -8,7 +9,8 @@ struct HostServiceRequest: Sendable {
 
 /// Answers the core's service calls. Calls to one service run one after the
 /// other, so two writes to a key land in the order the core made them; a slow
-/// service (a sign-in sheet) does not hold up the others.
+/// service (a sign-in sheet) does not hold up the others. Only uploads run side by
+/// side, because they take long and can be cancelled.
 ///
 /// It outlives a core: what a stopped core had asked to store is still stored,
 /// and before the next core reads it.
@@ -18,10 +20,13 @@ final class HostServiceDispatcher: Sendable {
   private typealias Job = (request: HostServiceRequest, reply: Reply)
 
   private let queues: [String: AsyncStream<Job>.Continuation]
+  private let services: PlatformServices
+  private let uploads = Mutex<[String: Task<Void, Never>]>([:])
 
   init(services: PlatformServices) {
+    self.services = services
     var queues: [String: AsyncStream<Job>.Continuation] = [:]
-    for service in ["storage", "secrets", "device-key", "authorization-browser"] {
+    for service in ["storage", "secrets", "device-key", "authorization-browser", "attachments"] {
       let (jobs, continuation) = AsyncStream<Job>.makeStream()
       queues[service] = continuation
       Task {
@@ -39,12 +44,50 @@ final class HostServiceDispatcher: Sendable {
   }
 
   func handle(_ request: HostServiceRequest, reply: @escaping Reply) {
+    switch request.name {
+    case HostAttachmentsUploadCall.name: return startUpload(request, reply: reply)
+    case HostAttachmentsCancelUploadCall.name: return cancelUpload(request, reply: reply)
+    default: break
+    }
     let service = String(request.name.prefix { $0 != "." })
     guard let queue = queues[service] else {
       reply(Self.failure(request, "The app has no service named \(service)."))
       return
     }
     queue.yield((request, reply))
+  }
+
+  // MARK: Uploads
+
+  /// Registered before this returns, so a cancel that follows finds it.
+  private func startUpload(_ request: HostServiceRequest, reply: @escaping Reply) {
+    guard let call = try? JSONDecoder().decode(HostAttachmentsUploadCall.self, from: request.payload)
+    else { return reply(Self.failure(request, HostServiceError.unreadable.localizedDescription)) }
+    let attachments = services.attachments
+    uploads.withLock { uploads in
+      uploads[call.uploadId] = Task { [weak self] in
+        let answer: String
+        do {
+          let result = try await attachments.upload(call) { progress in
+            let signal = HostUploadProgressSignal(uploadId: call.uploadId, progress: progress)
+            if let message = Wire.encodeOrLog(SignalMessage(signal)) { reply(message) }
+          }
+          answer = try Wire.encode(ResultMessage(id: request.id, result: result))
+        } catch {
+          answer = Self.failure(request, error.localizedDescription)
+        }
+        self?.uploads.withLock { $0[call.uploadId] = nil }
+        reply(answer)
+      }
+    }
+  }
+
+  private func cancelUpload(_ request: HostServiceRequest, reply: @escaping Reply) {
+    let call = try? JSONDecoder().decode(HostAttachmentsCancelUploadCall.self, from: request.payload)
+    let upload = call.flatMap { call in uploads.withLock { $0[call.uploadId] } }
+    upload?.cancel()
+    let answer = ResultMessage(id: request.id, result: HostAttachmentsCancelUploadCall.Result())
+    reply(Wire.encodeOrLog(answer) ?? "")
   }
 
   private struct ResultMessage<Result: Encodable>: Encodable {
@@ -125,6 +168,20 @@ final class HostServiceDispatcher: Sendable {
           }
           return try await services.authorizationBrowser.open(url, callback: callback)
         }
+      case HostAttachmentsReadCall.name:
+        return try await call(HostAttachmentsReadCall.self) {
+          try await services.attachments.read($0.reference)
+        }
+      case HostAttachmentsSaveCall.name:
+        return try await call(HostAttachmentsSaveCall.self) {
+          guard let data = Data(base64Encoded: $0.base64) else { throw HostServiceError.unreadable }
+          return .init(reference: try await services.attachments.save(data, name: $0.name))
+        }
+      case HostAttachmentsKeepOnlyCall.name:
+        return try await call(HostAttachmentsKeepOnlyCall.self) {
+          try await services.attachments.keepOnly($0.references)
+          return .init()
+        }
       default:
         return failure(request, "The app has no service call named \(request.name).")
       }
@@ -138,6 +195,14 @@ enum HostServiceError: LocalizedError {
   case unreadable
 
   var errorDescription: String? { "The request could not be read." }
+}
+
+struct SignalMessage<Signal: HostSignal & Encodable>: Encodable {
+  let type = "signal"
+  let name = Signal.name
+  let payload: Signal
+
+  init(_ signal: Signal) { payload = signal }
 }
 
 enum Wire {

@@ -189,6 +189,12 @@ export function startThreadHost() {
     secretKV: { get: async () => null, set: async () => true, remove: async () => undefined },
     frameScheduler: { scheduleFrame },
     now: () => performance.now(),
+    attachmentFiles: {
+      readDataUrl: async () => "",
+      save: async (name) => name,
+      upload: async () => ({ status: 200, body: "{}" }),
+      keepOnly: async () => undefined,
+    },
     randomUUID: () => crypto.randomUUID(),
   });
   const { catalog, driver } = core.registry;
@@ -366,6 +372,7 @@ export function startThreadHost() {
       threadComposerSeat(core).connect<unknown>({
         subscribe: () => () => undefined,
         sendBusy: () => false,
+        pendingMessages: () => undefined,
         isSending: () => false,
         stagedModelSelection: () => null,
         returned: {

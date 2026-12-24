@@ -180,6 +180,96 @@ public struct HostAuthorizationBrowserOpenCall: HostServiceCall, Codable, Hashab
   }
 }
 
+public struct HostAttachmentsReadCall: HostServiceCall, Codable, Hashable {
+  public var reference: String
+
+  public init(reference: String) {
+    self.reference = reference
+  }
+
+  public static let name = "attachments.read"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var mimeType: String
+    public var base64: String
+
+    public init(mimeType: String, base64: String) {
+      self.mimeType = mimeType
+      self.base64 = base64
+    }
+  }
+}
+
+public struct HostAttachmentsSaveCall: HostServiceCall, Codable, Hashable {
+  public var name: String
+  public var base64: String
+
+  public init(name: String, base64: String) {
+    self.name = name
+    self.base64 = base64
+  }
+
+  public static let name = "attachments.save"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var reference: String
+
+    public init(reference: String) {
+      self.reference = reference
+    }
+  }
+}
+
+public struct HostAttachmentsUploadCall: HostServiceCall, Codable, Hashable {
+  public var uploadId: String
+  public var reference: String
+  public var url: String
+  public var headers: [String: String]
+
+  public init(uploadId: String, reference: String, url: String, headers: [String: String]) {
+    self.uploadId = uploadId
+    self.reference = reference
+    self.url = url
+    self.headers = headers
+  }
+
+  public static let name = "attachments.upload"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var status: Int
+    public var body: String
+
+    public init(status: Int, body: String) {
+      self.status = status
+      self.body = body
+    }
+  }
+}
+
+public struct HostAttachmentsCancelUploadCall: HostServiceCall, Codable, Hashable {
+  public var uploadId: String
+
+  public init(uploadId: String) {
+    self.uploadId = uploadId
+  }
+
+  public static let name = "attachments.cancelUpload"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostAttachmentsKeepOnlyCall: HostServiceCall, Codable, Hashable {
+  public var references: [String]
+
+  public init(references: [String]) {
+    self.references = references
+  }
+
+  public static let name = "attachments.keepOnly"
+
+  public typealias Result = EmptyResult
+}
+
 public struct HostAppPhaseSignal: HostSignal, Codable, Hashable {
   public var phase: HostAppPhase
 
@@ -213,6 +303,18 @@ public struct HostNetworkPathSignal: HostSignal, Codable, Hashable {
   public static let name = "network-path"
 }
 
+public struct HostUploadProgressSignal: HostSignal, Codable, Hashable {
+  public var uploadId: String
+  public var progress: Double
+
+  public init(uploadId: String, progress: Double) {
+    self.uploadId = uploadId
+    self.progress = progress
+  }
+
+  public static let name = "upload-progress"
+}
+
 public enum HostAuthorizationBrowserOutcome: String, Codable, Hashable, Sendable, CaseIterable {
   case success
   case cancel
@@ -234,5 +336,5 @@ public enum HostNetworkPathKind: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HostContract {
-  public static let fingerprint = "a191de18e58ca35c"
+  public static let fingerprint = "150528d18b4bb8eb"
 }

@@ -12,6 +12,7 @@ import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
 import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
+import { threadComposerSeat } from "../thread/composerPort.ts";
 import { derivePendingComposerHandoff } from "../thread/model/contextHandoffModel.ts";
 import { attachmentRowsOf, KEPT_ATTACHMENT_PREFIX } from "./attachments.ts";
 import type { ChatFacts } from "./chatFacts.ts";
@@ -22,6 +23,7 @@ import { composerButtons, composerDelivery } from "./model/composerGate.ts";
 import type { ModelPickerRow } from "./model/modelPickerTabsModel.ts";
 import { accessControlOf, modelControlOf, modelListOf } from "./modelControl.ts";
 import { queueRowOffers } from "./queueActions.ts";
+import { createThreadComposerPort } from "./threadPort.ts";
 import { usageLimitOf } from "./usageLimit.ts";
 
 type Topics = (typeof composerContract)["topics"];
@@ -183,7 +185,8 @@ const outOfDate = failureOf(composerContract.commands.acceptSuggestion);
 export function composerFeature(core: PhoneCore): Feature {
   const { composer } = core;
   const { services, questions, models, queue, suggestions, attachments } = composer;
-  const { drafts, sessions, uploads, files, preferences } = services;
+  const { drafts, sessions, uploads, preferences } = services;
+  threadComposerSeat(core).connect(createThreadComposerPort(composer));
   const { supervisor } = core.registry.driver;
 
   /** A topic read from the chat's facts, computed again only when one of them may have changed. */
@@ -200,8 +203,7 @@ export function composerFeature(core: PhoneCore): Feature {
             loaded: drafts.isLoaded(),
             text: chat.draft.text,
             revision: chat.draft.revision,
-            acceptsImages: files !== undefined,
-            acceptsFiles: files !== undefined && uploads.maxBytes(chat.ref.environmentId) !== null,
+            acceptsFiles: uploads.maxBytes(chat.ref.environmentId) !== null,
           },
           lists: { attachments: attachmentRowsOf(chat, services) },
         })),

@@ -92,7 +92,7 @@ export function createAttachmentActions(
   services: ComposerServices,
   read: (ref: ScopedThreadRef) => ChatFacts,
 ) {
-  const { drafts, sessions, uploads, files, newId } = services;
+  const { drafts, sessions, uploads, newId } = services;
 
   return {
     /** Adds what fits; the reason the first one did not is shown. */
@@ -101,7 +101,7 @@ export function createAttachmentActions(
       const maxBytes = uploads.maxBytes(ref.environmentId);
       const added: DraftComposerAttachment[] = [];
       const errors: string[] = [];
-      for (const { reference, ...file } of files ? picked : []) {
+      for (const { reference, ...file } of picked) {
         const existing = [...draft.attachments, ...added];
         const budget = {
           existingCount: existing.length,
@@ -133,7 +133,6 @@ export function createAttachmentActions(
           if (attachment) added.push(attachment);
         }
       }
-      if (!files) errors.push("Attachments are not available in this version of the app.");
       sessions.update(ref, { error: errors[0] ?? null });
       if (added.length > 0) {
         drafts.setAttachments(key, (current) => [...current, ...added]);

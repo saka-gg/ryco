@@ -44,8 +44,7 @@ export interface CorePlatform {
   readonly frameScheduler: FrameSchedulerService;
   readonly now: () => number;
   readonly randomUUID: () => string;
-  /** Absent on a host that cannot hold picked files: the composer then takes no attachments. */
-  readonly attachmentFiles?: AttachmentFilesService;
+  readonly attachmentFiles: AttachmentFilesService;
 }
 
 /** What every feature builds on. A feature reads the shared stores beside it. */

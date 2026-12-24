@@ -23,7 +23,7 @@ const Choice = Schema.Struct({
   caution: Schema.Boolean,
   selected: Schema.Boolean,
   disabledReason: Schema.NullOr(Schema.String),
-}).annotate({ identifier: "ComposerChoice" });
+}).annotate({ identifier: "Choice" });
 
 const Tone = Schema.Literals([
   "low",
@@ -35,28 +35,28 @@ const Tone = Schema.Literals([
   "ultracode",
   "thinking",
   "off",
-]).annotate({ identifier: "ComposerEffortTone" });
+]).annotate({ identifier: "EffortTone" });
 
 const Speed = Schema.Literals(["standard", "fast", "ultrafast"]).annotate({
-  identifier: "ComposerSpeed",
+  identifier: "Speed",
 });
 
 const Button = Schema.Literals(["send", "queue", "steer", "stop"]).annotate({
-  identifier: "ComposerButton",
+  identifier: "Button",
 });
 
 const OptionChoice = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
   selected: Schema.Boolean,
-}).annotate({ identifier: "ComposerOptionChoice" });
+}).annotate({ identifier: "OptionChoice" });
 
 /** The tuning dial. Every change goes back through `setTuning` with an id from here. */
 const Dial = Schema.Struct({
   /** Null: this model has neither effort levels nor a thinking switch. */
   scale: Schema.NullOr(
     Schema.Struct({
-      kind: Schema.Literals(["effort", "thinking"]).annotate({ identifier: "ComposerScaleKind" }),
+      kind: Schema.Literals(["effort", "thinking"]).annotate({ identifier: "ScaleKind" }),
       /** Weakest first. */
       stops: Schema.Array(
         Schema.Struct({
@@ -64,24 +64,24 @@ const Dial = Schema.Struct({
           label: Schema.String,
           isDefault: Schema.Boolean,
           tone: Schema.NullOr(Tone),
-        }).annotate({ identifier: "ComposerDialStop" }),
+        }).annotate({ identifier: "DialStop" }),
       ),
       /** The stop it is on. */
       index: Schema.Int,
       lockedReason: Schema.NullOr(Schema.String),
-    }).annotate({ identifier: "ComposerScale" }),
+    }).annotate({ identifier: "Scale" }),
   ),
   /** Null: the model runs at one speed only. */
   speed: Schema.NullOr(
     Schema.Struct({ value: Speed, label: Schema.String, next: Speed }).annotate({
-      identifier: "ComposerDialSpeed",
+      identifier: "DialSpeed",
     }),
   ),
   /** Empty: not a choice for this model. */
   contextWindow: Schema.Array(OptionChoice),
   /** Everything is as the model ships: there is nothing to reset. */
   isDefault: Schema.Boolean,
-}).annotate({ identifier: "ComposerDial" });
+}).annotate({ identifier: "Dial" });
 
 const ModelControl = Schema.Struct({
   label: Schema.String,
@@ -89,7 +89,7 @@ const ModelControl = Schema.Struct({
   provider: Schema.NullOr(Schema.String),
   accessibilityLabel: Schema.String,
   effort: Schema.NullOr(
-    Schema.Struct({ label: Schema.String, tone: Tone }).annotate({ identifier: "ComposerEffort" }),
+    Schema.Struct({ label: Schema.String, tone: Tone }).annotate({ identifier: "Effort" }),
   ),
   speed: Speed,
   /** What the provider reports about its fast mode, when that differs from what was asked. */
@@ -98,7 +98,7 @@ const ModelControl = Schema.Struct({
       symbol: Schema.NullOr(Schema.String),
       muted: Schema.Boolean,
       label: Schema.String,
-    }).annotate({ identifier: "ComposerSpeedNotice" }),
+    }).annotate({ identifier: "SpeedNotice" }),
   ),
   contextWindow: Schema.NullOr(Schema.String),
   dial: Schema.NullOr(Dial),
@@ -107,14 +107,14 @@ const ModelControl = Schema.Struct({
     Schema.Struct({
       id: Schema.String,
       label: Schema.String,
-      kind: Schema.Literals(["select", "boolean"]).annotate({ identifier: "ComposerOptionKind" }),
+      kind: Schema.Literals(["select", "boolean"]).annotate({ identifier: "OptionKind" }),
       /** `boolean` only. */
       enabled: Schema.Boolean,
       /** `select` only. */
       choices: Schema.Array(OptionChoice),
-    }).annotate({ identifier: "ComposerModelOption" }),
+    }).annotate({ identifier: "ModelOption" }),
   ),
-}).annotate({ identifier: "ComposerModelControl" });
+}).annotate({ identifier: "ModelControl" });
 
 const AccessControl = Schema.Struct({
   /** Full access is on: the control takes the caution colour. */
@@ -126,16 +126,16 @@ const AccessControl = Schema.Struct({
   /** Empty: this provider has one mode. */
   mode: Schema.Array(Choice),
   tokens: Schema.Array(Choice),
-}).annotate({ identifier: "ComposerAccessControl" });
+}).annotate({ identifier: "AccessControl" });
 
 const UsageLimitAction = Schema.Literals(["handoff", "resume", "configure", "snooze"]).annotate({
-  identifier: "ComposerUsageLimitAction",
+  identifier: "UsageLimitAction",
 });
 
 const ChatState = Schema.Struct({
   /** `missing`: the machine no longer has the chat. */
   phase: Schema.Literals(["loading", "ready", "missing"]).annotate({
-    identifier: "ComposerPhase",
+    identifier: "Phase",
   }),
   placeholder: Schema.String,
   /** What the round button does. Which one applies is the field's to know: it holds the text. */
@@ -154,15 +154,15 @@ const ChatState = Schema.Struct({
         "attachments",
         "no-model",
         "handoff",
-      ]).annotate({ identifier: "ComposerBlockReason" }),
+      ]).annotate({ identifier: "BlockReason" }),
       message: Schema.String,
-    }).annotate({ identifier: "ComposerBlock" }),
+    }).annotate({ identifier: "Block" }),
   ),
   /** What becomes of a message sent now. `later`: kept on this iPhone until the machine is back. */
   delivery: Schema.Struct({
-    route: Schema.Literals(["now", "queue", "later"]).annotate({ identifier: "ComposerRoute" }),
+    route: Schema.Literals(["now", "queue", "later"]).annotate({ identifier: "Route" }),
     note: Schema.NullOr(Schema.String),
-  }).annotate({ identifier: "ComposerDelivery" }),
+  }).annotate({ identifier: "Delivery" }),
   /** A send whose answer decides whether the text stays: hold the field and the button. */
   sending: Schema.Boolean,
   running: Schema.Boolean,
@@ -188,16 +188,16 @@ const ChatState = Schema.Struct({
       busy: Schema.Boolean,
       actions: Schema.Array(
         Schema.Struct({ id: UsageLimitAction, label: Schema.String }).annotate({
-          identifier: "ComposerUsageLimitButton",
+          identifier: "UsageLimitButton",
         }),
       ),
-    }).annotate({ identifier: "ComposerUsageLimit" }),
+    }).annotate({ identifier: "UsageLimit" }),
   ),
 });
 
 const Attachment = Schema.Struct({
   id: Schema.String,
-  kind: Schema.Literals(["image", "file"]).annotate({ identifier: "ComposerAttachmentKind" }),
+  kind: Schema.Literals(["image", "file"]).annotate({ identifier: "AttachmentKind" }),
   name: Schema.String,
   sizeBytes: Schema.NullOr(Schema.Int),
   /** The app's own reference to the file, for a thumbnail; null when this phone has none. */
@@ -205,20 +205,20 @@ const Attachment = Schema.Struct({
   /** Already stored with the queued message being edited. */
   kept: Schema.Boolean,
   status: Schema.Literals(["ready", "waiting", "uploading", "failed", "attach-again"]).annotate({
-    identifier: "ComposerAttachmentStatus",
+    identifier: "AttachmentStatus",
   }),
   /** 0 to 1 while it uploads. */
   progress: Schema.NullOr(Schema.Number),
   problem: Schema.NullOr(Schema.String),
   canRetry: Schema.Boolean,
-}).annotate({ identifier: "ComposerAttachment" });
+}).annotate({ identifier: "Attachment" });
 
 const QueueRow = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
   /** `queuing`: on its way to the machine's queue, nothing can be done to it yet. */
   status: Schema.Literals(["queued", "queuing", "sending", "steering", "failed"]).annotate({
-    identifier: "ComposerQueueStatus",
+    identifier: "QueueStatus",
   }),
   /** Kept on this iPhone rather than on the machine. */
   onThisPhone: Schema.Boolean,
@@ -227,7 +227,7 @@ const QueueRow = Schema.Struct({
   problem: Schema.NullOr(Schema.String),
   retry: Schema.NullOr(
     Schema.Literals(["retry", "review", "send-again"]).annotate({
-      identifier: "ComposerQueueRetry",
+      identifier: "QueueRetry",
     }),
   ),
   /** Null: it can be steered, or edited, now. */
@@ -236,12 +236,12 @@ const QueueRow = Schema.Struct({
   canMoveUp: Schema.Boolean,
   canMoveDown: Schema.Boolean,
   canRemove: Schema.Boolean,
-}).annotate({ identifier: "ComposerQueueRow" });
+}).annotate({ identifier: "QueueRow" });
 
 const ModelRow = Schema.Struct({
   id: Schema.String,
   /** `legacy` is the fold over a provider's older models: a tap toggles it in `expandedLegacy`. */
-  kind: Schema.Literals(["model", "legacy"]).annotate({ identifier: "ComposerModelRowKind" }),
+  kind: Schema.Literals(["model", "legacy"]).annotate({ identifier: "ModelRowKind" }),
   label: Schema.String,
   detail: Schema.NullOr(Schema.String),
   /** The driver, for its logo; null where every row has the same. */
@@ -250,16 +250,16 @@ const ModelRow = Schema.Struct({
   favorite: Schema.Boolean,
   expanded: Schema.Boolean,
   disabledReason: Schema.NullOr(Schema.String),
-}).annotate({ identifier: "ComposerModelRow" });
+}).annotate({ identifier: "ModelRow" });
 
 const Suggestion = Schema.Struct({
   id: Schema.String,
   kind: Schema.Literals(["file", "folder", "chat", "command", "skill"]).annotate({
-    identifier: "ComposerSuggestionKind",
+    identifier: "SuggestionKind",
   }),
   label: Schema.String,
   detail: Schema.String,
-}).annotate({ identifier: "ComposerSuggestion" });
+}).annotate({ identifier: "Suggestion" });
 
 const Question = Schema.Struct({
   id: Schema.String,
@@ -270,11 +270,11 @@ const Question = Schema.Struct({
       id: Schema.String,
       label: Schema.String,
       role: Schema.Literals(["default", "cancel", "destructive"]).annotate({
-        identifier: "ComposerQuestionRole",
+        identifier: "QuestionRole",
       }),
-    }).annotate({ identifier: "ComposerQuestionChoice" }),
+    }).annotate({ identifier: "QuestionChoice" }),
   ),
-}).annotate({ identifier: "ComposerQuestion" });
+}).annotate({ identifier: "Question" });
 
 /**
  * The composer of a chat. The text field lives in the app and never waits for the core: it shows
@@ -296,9 +296,7 @@ export const composerContract = defineFeature("composer", {
          * is an echo of the field's own typing. Goes back to the core with every text.
          */
         revision: Schema.Int,
-        /** Offer photos and the camera. */
-        acceptsImages: Schema.Boolean,
-        /** Offer other files too: the machine takes uploads. */
+        /** The machine takes files too, not only images. */
         acceptsFiles: Schema.Boolean,
       }),
       lists: { attachments: list(Attachment) },
@@ -336,7 +334,7 @@ export const composerContract = defineFeature("composer", {
             label: Schema.String,
             /** The driver, for its logo; null for the favorites (a star). */
             provider: Schema.NullOr(Schema.String),
-          }).annotate({ identifier: "ComposerModelTab" }),
+          }).annotate({ identifier: "ModelTab" }),
         ),
         /** Null while a search spans every provider. */
         openTab: Schema.NullOr(Schema.String),
@@ -387,7 +385,7 @@ export const composerContract = defineFeature("composer", {
           "goal-changed",
           "show-goal",
           "kept",
-        ]).annotate({ identifier: "ComposerSendOutcome" }),
+        ]).annotate({ identifier: "SendOutcome" }),
       }),
     }),
     /** The field got focus: warms the chat's agent up, so the first send is faster. */
@@ -404,7 +402,7 @@ export const composerContract = defineFeature("composer", {
           "retry",
           "move-up",
           "move-down",
-        ]).annotate({ identifier: "ComposerQueueAction" }),
+        ]).annotate({ identifier: "QueueAction" }),
       }),
       result: Done,
     }),
@@ -416,7 +414,7 @@ export const composerContract = defineFeature("composer", {
     setTuning: command({
       payload: inChat({
         change: Schema.Literals(["scale", "speed", "context-window", "reset"]).annotate({
-          identifier: "ComposerTuningChange",
+          identifier: "TuningChange",
         }),
         /** The id of the stop, the speed or the context window; empty for `reset`. */
         value: Schema.String,
@@ -434,7 +432,7 @@ export const composerContract = defineFeature("composer", {
     setPolicy: command({
       payload: inChat({
         policy: Schema.Literals(["access", "mode", "tokens"]).annotate({
-          identifier: "ComposerPolicy",
+          identifier: "Policy",
         }),
         /** The choice's id. */
         value: Schema.String,
@@ -470,7 +468,7 @@ export const composerContract = defineFeature("composer", {
             name: Schema.String,
             mimeType: Schema.String,
             sizeBytes: Schema.Int,
-          }).annotate({ identifier: "ComposerPickedFile" }),
+          }).annotate({ identifier: "PickedFile" }),
         ),
       }),
       result: Schema.Struct({ added: Schema.Int }),

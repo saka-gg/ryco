@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { createBridgeServer, type BridgeServer } from "./bridge/server.ts";
 import { createFeatures } from "./features.ts";
-import type { AttachmentFilesService } from "./features/composer/attachmentFiles.ts";
+import { createHostAttachmentFiles } from "./host/attachmentFiles.ts";
 import type { NativeHost } from "./host/native.ts";
 import { createHostServices } from "./host/services.ts";
 import { createHostAppLifecycle } from "./host/signals.ts";
@@ -24,8 +24,6 @@ export interface CoreOptions {
   readonly host: Pick<NativeHost, "callService" | "now" | "randomUUID" | "send">;
   readonly contracts: Readonly<Record<string, string>>;
   readonly validateOutput?: boolean;
-  /** Picked files; no host provides them yet (see `AttachmentFilesService`). */
-  readonly attachmentFiles?: AttachmentFilesService;
 }
 
 /**
@@ -40,6 +38,10 @@ export function startCore(
   const { host } = options;
   const { services, settle } = createHostServices(host.callService);
   const { lifecycle, receive: receiveSignal } = createHostAppLifecycle();
+  const { files, reportProgress } = createHostAttachmentFiles(
+    services.attachments,
+    host.randomUUID,
+  );
   const scheduleFrame = (callback: () => void) => {
     setTimeout(callback, FRAME_MS);
   };
@@ -69,14 +71,15 @@ export function startCore(
     frameScheduler: { scheduleFrame },
     now: host.now,
     randomUUID: () => host.randomUUID(),
-    ...(options.attachmentFiles === undefined ? {} : { attachmentFiles: options.attachmentFiles }),
+    attachmentFiles: files,
   });
 
   const server = createBridgeServer({
     features: createFeatures(core),
     send: host.send,
     scheduleFrame,
-    onSignal: receiveSignal,
+    onSignal: (name, payload) =>
+      name === "upload-progress" ? reportProgress(payload) : receiveSignal(name, payload),
     onServiceReply: settle,
     epoch: host.randomUUID(),
     contracts: options.contracts,

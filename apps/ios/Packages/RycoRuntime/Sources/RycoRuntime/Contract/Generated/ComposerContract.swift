@@ -16,28 +16,26 @@ public struct ComposerDraftTopic: BridgeTopic, Codable, Hashable {
     public var loaded: Bool
     public var text: String
     public var revision: Int
-    public var acceptsImages: Bool
     public var acceptsFiles: Bool
 
-    public init(loaded: Bool, text: String, revision: Int, acceptsImages: Bool, acceptsFiles: Bool) {
+    public init(loaded: Bool, text: String, revision: Int, acceptsFiles: Bool) {
       self.loaded = loaded
       self.text = text
       self.revision = revision
-      self.acceptsImages = acceptsImages
       self.acceptsFiles = acceptsFiles
     }
   }
 
   public struct Snapshot: Decodable, Sendable {
-    public let attachments: [ComposerComposerAttachment]
+    public let attachments: [ComposerAttachment]
   }
 
   public struct Delta: Decodable, Sendable {
-    public let attachments: ListDelta<ComposerComposerAttachment>?
+    public let attachments: ListDelta<ComposerAttachment>?
   }
 
   @MainActor public final class Lists: TopicLists {
-    public let attachments = KeyedList<ComposerComposerAttachment>()
+    public let attachments = KeyedList<ComposerAttachment>()
 
     public init() {}
 
@@ -63,12 +61,12 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
   public static let name = "composer.chat"
 
   public struct State: Codable, Hashable, Sendable {
-    public var phase: ComposerComposerPhase
+    public var phase: ComposerPhase
     public var placeholder: String
-    public var buttonWhenEmpty: ComposerComposerButton
-    public var buttonWithContent: ComposerComposerButton
-    public var blocked: ComposerComposerBlock?
-    public var delivery: ComposerComposerDelivery
+    public var buttonWhenEmpty: ComposerButton
+    public var buttonWithContent: ComposerButton
+    public var blocked: ComposerBlock?
+    public var delivery: ComposerDelivery
     public var sending: Bool
     public var running: Bool
     public var stopping: Bool
@@ -76,12 +74,12 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
     public var error: String?
     public var editingQueued: Bool
     public var handoff: String?
-    public var model: ComposerComposerModelControl?
-    public var access: ComposerComposerAccessControl?
+    public var model: ComposerModelControl?
+    public var access: ComposerAccessControl?
     public var controlsEnabled: Bool
-    public var usageLimit: ComposerComposerUsageLimit?
+    public var usageLimit: ComposerUsageLimit?
 
-    public init(phase: ComposerComposerPhase, placeholder: String, buttonWhenEmpty: ComposerComposerButton, buttonWithContent: ComposerComposerButton, blocked: ComposerComposerBlock?, delivery: ComposerComposerDelivery, sending: Bool, running: Bool, stopping: Bool, canStop: Bool, error: String?, editingQueued: Bool, handoff: String?, model: ComposerComposerModelControl?, access: ComposerComposerAccessControl?, controlsEnabled: Bool, usageLimit: ComposerComposerUsageLimit?) {
+    public init(phase: ComposerPhase, placeholder: String, buttonWhenEmpty: ComposerButton, buttonWithContent: ComposerButton, blocked: ComposerBlock?, delivery: ComposerDelivery, sending: Bool, running: Bool, stopping: Bool, canStop: Bool, error: String?, editingQueued: Bool, handoff: String?, model: ComposerModelControl?, access: ComposerAccessControl?, controlsEnabled: Bool, usageLimit: ComposerUsageLimit?) {
       self.phase = phase
       self.placeholder = placeholder
       self.buttonWhenEmpty = buttonWhenEmpty
@@ -205,15 +203,15 @@ public struct ComposerQueueTopic: BridgeTopic, Codable, Hashable {
   }
 
   public struct Snapshot: Decodable, Sendable {
-    public let rows: [ComposerComposerQueueRow]
+    public let rows: [ComposerQueueRow]
   }
 
   public struct Delta: Decodable, Sendable {
-    public let rows: ListDelta<ComposerComposerQueueRow>?
+    public let rows: ListDelta<ComposerQueueRow>?
   }
 
   @MainActor public final class Lists: TopicLists {
-    public let rows = KeyedList<ComposerComposerQueueRow>()
+    public let rows = KeyedList<ComposerQueueRow>()
 
     public init() {}
 
@@ -263,13 +261,13 @@ public struct ComposerModelsTopic: BridgeTopic, Codable, Hashable {
 
   public struct State: Codable, Hashable, Sendable {
     public var loading: Bool
-    public var tabs: [ComposerComposerModelTab]
+    public var tabs: [ComposerModelTab]
     public var openTab: String?
     public var lockNotice: String?
     public var notices: [String]
     public var emptyMessage: String?
 
-    public init(loading: Bool, tabs: [ComposerComposerModelTab], openTab: String?, lockNotice: String?, notices: [String], emptyMessage: String?) {
+    public init(loading: Bool, tabs: [ComposerModelTab], openTab: String?, lockNotice: String?, notices: [String], emptyMessage: String?) {
       self.loading = loading
       self.tabs = tabs
       self.openTab = openTab
@@ -299,15 +297,15 @@ public struct ComposerModelsTopic: BridgeTopic, Codable, Hashable {
   }
 
   public struct Snapshot: Decodable, Sendable {
-    public let rows: [ComposerComposerModelRow]
+    public let rows: [ComposerModelRow]
   }
 
   public struct Delta: Decodable, Sendable {
-    public let rows: ListDelta<ComposerComposerModelRow>?
+    public let rows: ListDelta<ComposerModelRow>?
   }
 
   @MainActor public final class Lists: TopicLists {
-    public let rows = KeyedList<ComposerComposerModelRow>()
+    public let rows = KeyedList<ComposerModelRow>()
 
     public init() {}
 
@@ -343,15 +341,15 @@ public struct ComposerSuggestionsTopic: BridgeTopic, Codable, Hashable {
   }
 
   public struct Snapshot: Decodable, Sendable {
-    public let items: [ComposerComposerSuggestion]
+    public let items: [ComposerSuggestion]
   }
 
   public struct Delta: Decodable, Sendable {
-    public let items: ListDelta<ComposerComposerSuggestion>?
+    public let items: ListDelta<ComposerSuggestion>?
   }
 
   @MainActor public final class Lists: TopicLists {
-    public let items = KeyedList<ComposerComposerSuggestion>()
+    public let items = KeyedList<ComposerSuggestion>()
 
     public init() {}
 
@@ -375,15 +373,15 @@ public struct ComposerQuestionsTopic: BridgeTopic, Codable, Hashable {
   }
 
   public struct Snapshot: Decodable, Sendable {
-    public let open: [ComposerComposerQuestion]
+    public let open: [ComposerQuestion]
   }
 
   public struct Delta: Decodable, Sendable {
-    public let open: ListDelta<ComposerComposerQuestion>?
+    public let open: ListDelta<ComposerQuestion>?
   }
 
   @MainActor public final class Lists: TopicLists {
-    public let open = KeyedList<ComposerComposerQuestion>()
+    public let open = KeyedList<ComposerQuestion>()
 
     public init() {}
 
@@ -433,9 +431,9 @@ public struct ComposerSendCommand: BridgeCommand, Codable, Hashable {
   public static let name = "composer.send"
 
   public struct Result: Codable, Hashable, Sendable {
-    public var outcome: ComposerComposerSendOutcome
+    public var outcome: ComposerSendOutcome
 
-    public init(outcome: ComposerComposerSendOutcome) {
+    public init(outcome: ComposerSendOutcome) {
       self.outcome = outcome
     }
   }
@@ -501,9 +499,9 @@ public struct ComposerChangeQueuedCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var threadId: String
   public var messageId: String
-  public var action: ComposerComposerQueueAction
+  public var action: ComposerQueueAction
 
-  public init(environmentId: String, threadId: String, messageId: String, action: ComposerComposerQueueAction) {
+  public init(environmentId: String, threadId: String, messageId: String, action: ComposerQueueAction) {
     self.environmentId = environmentId
     self.threadId = threadId
     self.messageId = messageId
@@ -620,10 +618,10 @@ public struct ComposerToggleFavoriteModelCommand: BridgeCommand, Codable, Hashab
 public struct ComposerSetTuningCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var threadId: String
-  public var change: ComposerComposerTuningChange
+  public var change: ComposerTuningChange
   public var value: String
 
-  public init(environmentId: String, threadId: String, change: ComposerComposerTuningChange, value: String) {
+  public init(environmentId: String, threadId: String, change: ComposerTuningChange, value: String) {
     self.environmentId = environmentId
     self.threadId = threadId
     self.change = change
@@ -672,10 +670,10 @@ public struct ComposerSetModelOptionCommand: BridgeCommand, Codable, Hashable {
 public struct ComposerSetPolicyCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var threadId: String
-  public var policy: ComposerComposerPolicy
+  public var policy: ComposerPolicy
   public var value: String
 
-  public init(environmentId: String, threadId: String, policy: ComposerComposerPolicy, value: String) {
+  public init(environmentId: String, threadId: String, policy: ComposerPolicy, value: String) {
     self.environmentId = environmentId
     self.threadId = threadId
     self.policy = policy
@@ -698,9 +696,9 @@ public struct ComposerSetPolicyCommand: BridgeCommand, Codable, Hashable {
 public struct ComposerUsageLimitActionCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var threadId: String
-  public var action: ComposerComposerUsageLimitAction
+  public var action: ComposerUsageLimitAction
 
-  public init(environmentId: String, threadId: String, action: ComposerComposerUsageLimitAction) {
+  public init(environmentId: String, threadId: String, action: ComposerUsageLimitAction) {
     self.environmentId = environmentId
     self.threadId = threadId
     self.action = action
@@ -791,9 +789,9 @@ public struct ComposerAcceptSuggestionCommand: BridgeCommand, Codable, Hashable 
 public struct ComposerAddAttachmentsCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var threadId: String
-  public var files: [ComposerComposerPickedFile]
+  public var files: [ComposerPickedFile]
 
-  public init(environmentId: String, threadId: String, files: [ComposerComposerPickedFile]) {
+  public init(environmentId: String, threadId: String, files: [ComposerPickedFile]) {
     self.environmentId = environmentId
     self.threadId = threadId
     self.files = files
@@ -887,12 +885,12 @@ public struct ComposerAnswerQuestionCommand: BridgeCommand, Codable, Hashable {
   public typealias Failure = NoFailure
 }
 
-public enum ComposerComposerAttachmentKind: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerAttachmentKind: String, Codable, Hashable, Sendable, CaseIterable {
   case image
   case file
 }
 
-public enum ComposerComposerAttachmentStatus: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerAttachmentStatus: String, Codable, Hashable, Sendable, CaseIterable {
   case ready
   case waiting
   case uploading
@@ -900,19 +898,19 @@ public enum ComposerComposerAttachmentStatus: String, Codable, Hashable, Sendabl
   case attachAgain = "attach-again"
 }
 
-public struct ComposerComposerAttachment: Codable, Hashable, Sendable {
+public struct ComposerAttachment: Codable, Hashable, Sendable {
   public var id: String
-  public var kind: ComposerComposerAttachmentKind
+  public var kind: ComposerAttachmentKind
   public var name: String
   public var sizeBytes: Int?
   public var reference: String?
   public var kept: Bool
-  public var status: ComposerComposerAttachmentStatus
+  public var status: ComposerAttachmentStatus
   public var progress: Double?
   public var problem: String?
   public var canRetry: Bool
 
-  public init(id: String, kind: ComposerComposerAttachmentKind, name: String, sizeBytes: Int?, reference: String?, kept: Bool, status: ComposerComposerAttachmentStatus, progress: Double?, problem: String?, canRetry: Bool) {
+  public init(id: String, kind: ComposerAttachmentKind, name: String, sizeBytes: Int?, reference: String?, kept: Bool, status: ComposerAttachmentStatus, progress: Double?, problem: String?, canRetry: Bool) {
     self.id = id
     self.kind = kind
     self.name = name
@@ -953,22 +951,22 @@ public struct ComposerComposerAttachment: Codable, Hashable, Sendable {
   }
 }
 
-extension ComposerComposerAttachment: BridgeRow {}
+extension ComposerAttachment: BridgeRow {}
 
-public enum ComposerComposerPhase: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerPhase: String, Codable, Hashable, Sendable, CaseIterable {
   case loading
   case ready
   case missing
 }
 
-public enum ComposerComposerButton: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerButton: String, Codable, Hashable, Sendable, CaseIterable {
   case send
   case queue
   case steer
   case stop
 }
 
-public enum ComposerComposerBlockReason: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerBlockReason: String, Codable, Hashable, Sendable, CaseIterable {
   case missing
   case loading
   case readOnly = "read-only"
@@ -980,27 +978,27 @@ public enum ComposerComposerBlockReason: String, Codable, Hashable, Sendable, Ca
   case handoff
 }
 
-public struct ComposerComposerBlock: Codable, Hashable, Sendable {
-  public var reason: ComposerComposerBlockReason
+public struct ComposerBlock: Codable, Hashable, Sendable {
+  public var reason: ComposerBlockReason
   public var message: String
 
-  public init(reason: ComposerComposerBlockReason, message: String) {
+  public init(reason: ComposerBlockReason, message: String) {
     self.reason = reason
     self.message = message
   }
 }
 
-public enum ComposerComposerRoute: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerRoute: String, Codable, Hashable, Sendable, CaseIterable {
   case now
   case queue
   case later
 }
 
-public struct ComposerComposerDelivery: Codable, Hashable, Sendable {
-  public var route: ComposerComposerRoute
+public struct ComposerDelivery: Codable, Hashable, Sendable {
+  public var route: ComposerRoute
   public var note: String?
 
-  public init(route: ComposerComposerRoute, note: String?) {
+  public init(route: ComposerRoute, note: String?) {
     self.route = route
     self.note = note
   }
@@ -1017,7 +1015,7 @@ public struct ComposerComposerDelivery: Codable, Hashable, Sendable {
   }
 }
 
-public enum ComposerComposerEffortTone: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerEffortTone: String, Codable, Hashable, Sendable, CaseIterable {
   case low
   case medium
   case high
@@ -1029,23 +1027,23 @@ public enum ComposerComposerEffortTone: String, Codable, Hashable, Sendable, Cas
   case off
 }
 
-public struct ComposerComposerEffort: Codable, Hashable, Sendable {
+public struct ComposerEffort: Codable, Hashable, Sendable {
   public var label: String
-  public var tone: ComposerComposerEffortTone
+  public var tone: ComposerEffortTone
 
-  public init(label: String, tone: ComposerComposerEffortTone) {
+  public init(label: String, tone: ComposerEffortTone) {
     self.label = label
     self.tone = tone
   }
 }
 
-public enum ComposerComposerSpeed: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerSpeed: String, Codable, Hashable, Sendable, CaseIterable {
   case standard
   case fast
   case ultrafast
 }
 
-public struct ComposerComposerSpeedNotice: Codable, Hashable, Sendable {
+public struct ComposerSpeedNotice: Codable, Hashable, Sendable {
   public var symbol: String?
   public var muted: Bool
   public var label: String
@@ -1070,18 +1068,18 @@ public struct ComposerComposerSpeedNotice: Codable, Hashable, Sendable {
   }
 }
 
-public enum ComposerComposerScaleKind: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerScaleKind: String, Codable, Hashable, Sendable, CaseIterable {
   case effort
   case thinking
 }
 
-public struct ComposerComposerDialStop: Codable, Hashable, Sendable {
+public struct ComposerDialStop: Codable, Hashable, Sendable {
   public var id: String
   public var label: String
   public var isDefault: Bool
-  public var tone: ComposerComposerEffortTone?
+  public var tone: ComposerEffortTone?
 
-  public init(id: String, label: String, isDefault: Bool, tone: ComposerComposerEffortTone?) {
+  public init(id: String, label: String, isDefault: Bool, tone: ComposerEffortTone?) {
     self.id = id
     self.label = label
     self.isDefault = isDefault
@@ -1104,13 +1102,13 @@ public struct ComposerComposerDialStop: Codable, Hashable, Sendable {
   }
 }
 
-public struct ComposerComposerScale: Codable, Hashable, Sendable {
-  public var kind: ComposerComposerScaleKind
-  public var stops: [ComposerComposerDialStop]
+public struct ComposerScale: Codable, Hashable, Sendable {
+  public var kind: ComposerScaleKind
+  public var stops: [ComposerDialStop]
   public var index: Int
   public var lockedReason: String?
 
-  public init(kind: ComposerComposerScaleKind, stops: [ComposerComposerDialStop], index: Int, lockedReason: String?) {
+  public init(kind: ComposerScaleKind, stops: [ComposerDialStop], index: Int, lockedReason: String?) {
     self.kind = kind
     self.stops = stops
     self.index = index
@@ -1133,19 +1131,19 @@ public struct ComposerComposerScale: Codable, Hashable, Sendable {
   }
 }
 
-public struct ComposerComposerDialSpeed: Codable, Hashable, Sendable {
-  public var value: ComposerComposerSpeed
+public struct ComposerDialSpeed: Codable, Hashable, Sendable {
+  public var value: ComposerSpeed
   public var label: String
-  public var next: ComposerComposerSpeed
+  public var next: ComposerSpeed
 
-  public init(value: ComposerComposerSpeed, label: String, next: ComposerComposerSpeed) {
+  public init(value: ComposerSpeed, label: String, next: ComposerSpeed) {
     self.value = value
     self.label = label
     self.next = next
   }
 }
 
-public struct ComposerComposerOptionChoice: Codable, Hashable, Sendable {
+public struct ComposerOptionChoice: Codable, Hashable, Sendable {
   public var id: String
   public var label: String
   public var selected: Bool
@@ -1157,13 +1155,13 @@ public struct ComposerComposerOptionChoice: Codable, Hashable, Sendable {
   }
 }
 
-public struct ComposerComposerDial: Codable, Hashable, Sendable {
-  public var scale: ComposerComposerScale?
-  public var speed: ComposerComposerDialSpeed?
-  public var contextWindow: [ComposerComposerOptionChoice]
+public struct ComposerDial: Codable, Hashable, Sendable {
+  public var scale: ComposerScale?
+  public var speed: ComposerDialSpeed?
+  public var contextWindow: [ComposerOptionChoice]
   public var isDefault: Bool
 
-  public init(scale: ComposerComposerScale?, speed: ComposerComposerDialSpeed?, contextWindow: [ComposerComposerOptionChoice], isDefault: Bool) {
+  public init(scale: ComposerScale?, speed: ComposerDialSpeed?, contextWindow: [ComposerOptionChoice], isDefault: Bool) {
     self.scale = scale
     self.speed = speed
     self.contextWindow = contextWindow
@@ -1186,19 +1184,19 @@ public struct ComposerComposerDial: Codable, Hashable, Sendable {
   }
 }
 
-public enum ComposerComposerOptionKind: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerOptionKind: String, Codable, Hashable, Sendable, CaseIterable {
   case select
   case boolean
 }
 
-public struct ComposerComposerModelOption: Codable, Hashable, Sendable {
+public struct ComposerModelOption: Codable, Hashable, Sendable {
   public var id: String
   public var label: String
-  public var kind: ComposerComposerOptionKind
+  public var kind: ComposerOptionKind
   public var enabled: Bool
-  public var choices: [ComposerComposerOptionChoice]
+  public var choices: [ComposerOptionChoice]
 
-  public init(id: String, label: String, kind: ComposerComposerOptionKind, enabled: Bool, choices: [ComposerComposerOptionChoice]) {
+  public init(id: String, label: String, kind: ComposerOptionKind, enabled: Bool, choices: [ComposerOptionChoice]) {
     self.id = id
     self.label = label
     self.kind = kind
@@ -1207,18 +1205,18 @@ public struct ComposerComposerModelOption: Codable, Hashable, Sendable {
   }
 }
 
-public struct ComposerComposerModelControl: Codable, Hashable, Sendable {
+public struct ComposerModelControl: Codable, Hashable, Sendable {
   public var label: String
   public var provider: String?
   public var accessibilityLabel: String
-  public var effort: ComposerComposerEffort?
-  public var speed: ComposerComposerSpeed
-  public var speedNotice: ComposerComposerSpeedNotice?
+  public var effort: ComposerEffort?
+  public var speed: ComposerSpeed
+  public var speedNotice: ComposerSpeedNotice?
   public var contextWindow: String?
-  public var dial: ComposerComposerDial?
-  public var options: [ComposerComposerModelOption]
+  public var dial: ComposerDial?
+  public var options: [ComposerModelOption]
 
-  public init(label: String, provider: String?, accessibilityLabel: String, effort: ComposerComposerEffort?, speed: ComposerComposerSpeed, speedNotice: ComposerComposerSpeedNotice?, contextWindow: String?, dial: ComposerComposerDial?, options: [ComposerComposerModelOption]) {
+  public init(label: String, provider: String?, accessibilityLabel: String, effort: ComposerEffort?, speed: ComposerSpeed, speedNotice: ComposerSpeedNotice?, contextWindow: String?, dial: ComposerDial?, options: [ComposerModelOption]) {
     self.label = label
     self.provider = provider
     self.accessibilityLabel = accessibilityLabel
@@ -1256,7 +1254,7 @@ public struct ComposerComposerModelControl: Codable, Hashable, Sendable {
   }
 }
 
-public struct ComposerComposerChoice: Codable, Hashable, Sendable {
+public struct ComposerChoice: Codable, Hashable, Sendable {
   public var id: String
   public var label: String
   public var shortLabel: String
@@ -1301,16 +1299,16 @@ public struct ComposerComposerChoice: Codable, Hashable, Sendable {
   }
 }
 
-public struct ComposerComposerAccessControl: Codable, Hashable, Sendable {
+public struct ComposerAccessControl: Codable, Hashable, Sendable {
   public var caution: Bool
   public var label: String
   public var symbol: String
   public var accessibilityLabel: String
-  public var access: [ComposerComposerChoice]
-  public var mode: [ComposerComposerChoice]
-  public var tokens: [ComposerComposerChoice]
+  public var access: [ComposerChoice]
+  public var mode: [ComposerChoice]
+  public var tokens: [ComposerChoice]
 
-  public init(caution: Bool, label: String, symbol: String, accessibilityLabel: String, access: [ComposerComposerChoice], mode: [ComposerComposerChoice], tokens: [ComposerComposerChoice]) {
+  public init(caution: Bool, label: String, symbol: String, accessibilityLabel: String, access: [ComposerChoice], mode: [ComposerChoice], tokens: [ComposerChoice]) {
     self.caution = caution
     self.label = label
     self.symbol = symbol
@@ -1321,31 +1319,31 @@ public struct ComposerComposerAccessControl: Codable, Hashable, Sendable {
   }
 }
 
-public enum ComposerComposerUsageLimitAction: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerUsageLimitAction: String, Codable, Hashable, Sendable, CaseIterable {
   case handoff
   case resume
   case configure
   case snooze
 }
 
-public struct ComposerComposerUsageLimitButton: Codable, Hashable, Sendable {
-  public var id: ComposerComposerUsageLimitAction
+public struct ComposerUsageLimitButton: Codable, Hashable, Sendable {
+  public var id: ComposerUsageLimitAction
   public var label: String
 
-  public init(id: ComposerComposerUsageLimitAction, label: String) {
+  public init(id: ComposerUsageLimitAction, label: String) {
     self.id = id
     self.label = label
   }
 }
 
-public struct ComposerComposerUsageLimit: Codable, Hashable, Sendable {
+public struct ComposerUsageLimit: Codable, Hashable, Sendable {
   public var title: String
   public var detail: String
   public var error: String?
   public var busy: Bool
-  public var actions: [ComposerComposerUsageLimitButton]
+  public var actions: [ComposerUsageLimitButton]
 
-  public init(title: String, detail: String, error: String?, busy: Bool, actions: [ComposerComposerUsageLimitButton]) {
+  public init(title: String, detail: String, error: String?, busy: Bool, actions: [ComposerUsageLimitButton]) {
     self.title = title
     self.detail = detail
     self.error = error
@@ -1371,7 +1369,7 @@ public struct ComposerComposerUsageLimit: Codable, Hashable, Sendable {
   }
 }
 
-public enum ComposerComposerQueueStatus: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerQueueStatus: String, Codable, Hashable, Sendable, CaseIterable {
   case queued
   case queuing
   case sending
@@ -1379,27 +1377,27 @@ public enum ComposerComposerQueueStatus: String, Codable, Hashable, Sendable, Ca
   case failed
 }
 
-public enum ComposerComposerQueueRetry: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerQueueRetry: String, Codable, Hashable, Sendable, CaseIterable {
   case retry
   case review
   case sendAgain = "send-again"
 }
 
-public struct ComposerComposerQueueRow: Codable, Hashable, Sendable {
+public struct ComposerQueueRow: Codable, Hashable, Sendable {
   public var id: String
   public var text: String
-  public var status: ComposerComposerQueueStatus
+  public var status: ComposerQueueStatus
   public var onThisPhone: Bool
   public var editing: Bool
   public var problem: String?
-  public var retry: ComposerComposerQueueRetry?
+  public var retry: ComposerQueueRetry?
   public var steerUnavailable: String?
   public var editUnavailable: String?
   public var canMoveUp: Bool
   public var canMoveDown: Bool
   public var canRemove: Bool
 
-  public init(id: String, text: String, status: ComposerComposerQueueStatus, onThisPhone: Bool, editing: Bool, problem: String?, retry: ComposerComposerQueueRetry?, steerUnavailable: String?, editUnavailable: String?, canMoveUp: Bool, canMoveDown: Bool, canRemove: Bool) {
+  public init(id: String, text: String, status: ComposerQueueStatus, onThisPhone: Bool, editing: Bool, problem: String?, retry: ComposerQueueRetry?, steerUnavailable: String?, editUnavailable: String?, canMoveUp: Bool, canMoveDown: Bool, canRemove: Bool) {
     self.id = id
     self.text = text
     self.status = status
@@ -1446,16 +1444,16 @@ public struct ComposerComposerQueueRow: Codable, Hashable, Sendable {
   }
 }
 
-extension ComposerComposerQueueRow: BridgeRow {}
+extension ComposerQueueRow: BridgeRow {}
 
-public enum ComposerComposerModelRowKind: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerModelRowKind: String, Codable, Hashable, Sendable, CaseIterable {
   case model
   case legacy
 }
 
-public struct ComposerComposerModelRow: Codable, Hashable, Sendable {
+public struct ComposerModelRow: Codable, Hashable, Sendable {
   public var id: String
-  public var kind: ComposerComposerModelRowKind
+  public var kind: ComposerModelRowKind
   public var label: String
   public var detail: String?
   public var provider: String?
@@ -1464,7 +1462,7 @@ public struct ComposerComposerModelRow: Codable, Hashable, Sendable {
   public var expanded: Bool
   public var disabledReason: String?
 
-  public init(id: String, kind: ComposerComposerModelRowKind, label: String, detail: String?, provider: String?, active: Bool, favorite: Bool, expanded: Bool, disabledReason: String?) {
+  public init(id: String, kind: ComposerModelRowKind, label: String, detail: String?, provider: String?, active: Bool, favorite: Bool, expanded: Bool, disabledReason: String?) {
     self.id = id
     self.kind = kind
     self.label = label
@@ -1502,9 +1500,9 @@ public struct ComposerComposerModelRow: Codable, Hashable, Sendable {
   }
 }
 
-extension ComposerComposerModelRow: BridgeRow {}
+extension ComposerModelRow: BridgeRow {}
 
-public struct ComposerComposerModelTab: Codable, Hashable, Sendable {
+public struct ComposerModelTab: Codable, Hashable, Sendable {
   public var id: String
   public var label: String
   public var provider: String?
@@ -1529,7 +1527,7 @@ public struct ComposerComposerModelTab: Codable, Hashable, Sendable {
   }
 }
 
-public enum ComposerComposerSuggestionKind: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerSuggestionKind: String, Codable, Hashable, Sendable, CaseIterable {
   case file
   case folder
   case chat
@@ -1537,13 +1535,13 @@ public enum ComposerComposerSuggestionKind: String, Codable, Hashable, Sendable,
   case skill
 }
 
-public struct ComposerComposerSuggestion: Codable, Hashable, Sendable {
+public struct ComposerSuggestion: Codable, Hashable, Sendable {
   public var id: String
-  public var kind: ComposerComposerSuggestionKind
+  public var kind: ComposerSuggestionKind
   public var label: String
   public var detail: String
 
-  public init(id: String, kind: ComposerComposerSuggestionKind, label: String, detail: String) {
+  public init(id: String, kind: ComposerSuggestionKind, label: String, detail: String) {
     self.id = id
     self.kind = kind
     self.label = label
@@ -1551,33 +1549,33 @@ public struct ComposerComposerSuggestion: Codable, Hashable, Sendable {
   }
 }
 
-extension ComposerComposerSuggestion: BridgeRow {}
+extension ComposerSuggestion: BridgeRow {}
 
-public enum ComposerComposerQuestionRole: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerQuestionRole: String, Codable, Hashable, Sendable, CaseIterable {
   case `default`
   case cancel
   case destructive
 }
 
-public struct ComposerComposerQuestionChoice: Codable, Hashable, Sendable {
+public struct ComposerQuestionChoice: Codable, Hashable, Sendable {
   public var id: String
   public var label: String
-  public var role: ComposerComposerQuestionRole
+  public var role: ComposerQuestionRole
 
-  public init(id: String, label: String, role: ComposerComposerQuestionRole) {
+  public init(id: String, label: String, role: ComposerQuestionRole) {
     self.id = id
     self.label = label
     self.role = role
   }
 }
 
-public struct ComposerComposerQuestion: Codable, Hashable, Sendable {
+public struct ComposerQuestion: Codable, Hashable, Sendable {
   public var id: String
   public var title: String
   public var message: String
-  public var choices: [ComposerComposerQuestionChoice]
+  public var choices: [ComposerQuestionChoice]
 
-  public init(id: String, title: String, message: String, choices: [ComposerComposerQuestionChoice]) {
+  public init(id: String, title: String, message: String, choices: [ComposerQuestionChoice]) {
     self.id = id
     self.title = title
     self.message = message
@@ -1585,9 +1583,9 @@ public struct ComposerComposerQuestion: Codable, Hashable, Sendable {
   }
 }
 
-extension ComposerComposerQuestion: BridgeRow {}
+extension ComposerQuestion: BridgeRow {}
 
-public enum ComposerComposerSendOutcome: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerSendOutcome: String, Codable, Hashable, Sendable, CaseIterable {
   case sent
   case queued
   case steered
@@ -1598,7 +1596,7 @@ public enum ComposerComposerSendOutcome: String, Codable, Hashable, Sendable, Ca
   case kept
 }
 
-public enum ComposerComposerQueueAction: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerQueueAction: String, Codable, Hashable, Sendable, CaseIterable {
   case steer
   case edit
   case remove
@@ -1607,20 +1605,20 @@ public enum ComposerComposerQueueAction: String, Codable, Hashable, Sendable, Ca
   case moveDown = "move-down"
 }
 
-public enum ComposerComposerTuningChange: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerTuningChange: String, Codable, Hashable, Sendable, CaseIterable {
   case scale
   case speed
   case contextWindow = "context-window"
   case reset
 }
 
-public enum ComposerComposerPolicy: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerPolicy: String, Codable, Hashable, Sendable, CaseIterable {
   case access
   case mode
   case tokens
 }
 
-public struct ComposerComposerPickedFile: Codable, Hashable, Sendable {
+public struct ComposerPickedFile: Codable, Hashable, Sendable {
   public var reference: String
   public var name: String
   public var mimeType: String
@@ -1635,5 +1633,5 @@ public struct ComposerComposerPickedFile: Codable, Hashable, Sendable {
 }
 
 public enum ComposerContract {
-  public static let fingerprint = "a6579c145ce08417"
+  public static let fingerprint = "b0522486ffe231df"
 }

@@ -15,6 +15,7 @@ extension PlatformServices {
       secrets: InMemorySecretStorage(),
       deviceKey: InMemoryDeviceKeySigner(),
       authorizationBrowser: UnavailableAuthorizationBrowser(),
+      attachments: InMemoryAttachmentFiles(),
       appPhase: appPhase,
       networkPath: networkPath
     )
@@ -56,6 +57,27 @@ public struct InMemoryDeviceKeySigner: DeviceKeySigner {
   public func signature(for message: Data) throws -> Data {
     try key.signature(for: message).rawRepresentation
   }
+}
+
+/// Holds files, but reaches no machine.
+public actor InMemoryAttachmentFiles: AttachmentFiles {
+  private var files: [String: Data] = [:]
+
+  public init() {}
+
+  public func read(_ reference: String) throws -> HostAttachmentsReadCall.Result {
+    guard let data = files[reference] else { throw HostServiceError.unreadable }
+    return .init(mimeType: "application/octet-stream", base64: data.base64EncodedString())
+  }
+  public func save(_ data: Data, name: String) -> String {
+    let reference = "\(UUID().uuidString)/\(name)"
+    files[reference] = data
+    return reference
+  }
+  public func upload(
+    _ upload: HostAttachmentsUploadCall, progress: @escaping @Sendable (Double) -> Void
+  ) throws -> HostAttachmentsUploadCall.Result { throw URLError(.notConnectedToInternet) }
+  public func keepOnly(_ references: [String]) {}
 }
 
 /// Answers every request as a person who closed the sheet would.

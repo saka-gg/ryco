@@ -226,7 +226,7 @@ public struct CoreConfiguration: Sendable {
   }
 
   private func send<Signal: HostSignal>(_ signal: Signal) {
-    guard let message = Wire.encodeOrLog(SignalMessage(name: Signal.name, payload: signal)) else {
+    guard let message = Wire.encodeOrLog(SignalMessage(signal)) else {
       return
     }
     signals[Signal.name] = message
@@ -392,12 +392,6 @@ private struct UnsubscribeMessage: Encodable {
 private struct ResyncMessage: Encodable {
   let type = "resync"
   let id: Int
-}
-
-private struct SignalMessage<Payload: Encodable>: Encodable {
-  let type = "signal"
-  let name: String
-  let payload: Payload
 }
 
 /// `CoreConfig` in packages/mobile-core/src/core.ts.

@@ -153,7 +153,6 @@ export function createComposer(deps: ComposerDeps) {
 
   /** Files no draft and no queued message names are leftovers of messages long delivered. */
   async function sweepFiles(): Promise<void> {
-    if (!files) return;
     const readable = await Promise.all([drafts.whenLoaded(), outbox.hydrateThreadOutbox()]);
     // What could not be read may still name a file.
     if (readable.includes(false)) return;

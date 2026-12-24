@@ -2,11 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { createFakeChat } from "../../../test/support/fakeChat.ts";
 import { startFakeHost } from "../../../test/support/fakeHost.ts";
-import type { AttachmentFilesService } from "./attachmentFiles.ts";
+import type { threadContract } from "../thread/contract.ts";
 import type { composerContract } from "./contract.ts";
+import type { DraftComposerAttachment } from "./model/draftAttachments.ts";
+import { holdReturnedMessage } from "./threadPort.ts";
 import { optimisticUserMessagesStore } from "./delivery/optimisticUserMessages.ts";
 
 type Topics = (typeof composerContract)["topics"];
+type ThreadTopics = (typeof threadContract)["topics"];
 
 let host: ReturnType<typeof startFakeHost>;
 let chat: ReturnType<typeof createFakeChat>;
@@ -258,6 +261,83 @@ describe("sending", () => {
     expect(chat.commands("thread.turn.start")).toHaveLength(0);
     expect(chat.dispatchCommand).toHaveBeenCalled();
     await vi.waitFor(() => expect(view.draft().state.text).toBe(""));
+  });
+});
+
+describe("beside the conversation", () => {
+  const conversation = () => {
+    const id = host.subscribe("thread.timeline", chat.params);
+    return () => host.value<ThreadTopics["timeline"]>(id);
+  };
+
+  it("shows a message at once, and once when the machine echoes it", async () => {
+    let answer = (_: { sequence: number }) => {};
+    chat.dispatchCommand.mockImplementation(async ({ type }) =>
+      type === "thread.turn.start" ? new Promise((resolve) => (answer = resolve)) : { sequence: 1 },
+    );
+    const view = await open();
+    const timeline = conversation();
+    await send(view, "Hello");
+    await vi.waitFor(() =>
+      expect(timeline().lists.rows).toMatchObject([
+        { kind: "user", text: "Hello", message: { sending: true } },
+      ]),
+    );
+    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    const { messageId } = chat.commands("thread.turn.start")[0]!.message;
+    answer({ sequence: 2 });
+    chat.update({
+      messages: [
+        {
+          id: messageId,
+          role: "user",
+          text: "Hello",
+          turnId: null,
+          streaming: false,
+          createdAt: "2026-08-19T10:00:01.000Z",
+          updatedAt: "2026-08-19T10:00:01.000Z",
+        },
+      ],
+    });
+    await vi.waitFor(() =>
+      expect(timeline().lists.rows).toMatchObject([
+        { kind: "user", text: "Hello", message: { sending: false } },
+      ]),
+    );
+  });
+
+  it("takes back a message the chat was rewound to, files included, below what is typed", () => {
+    // Without a bridge: the revert itself is the conversation's, and tested there.
+    const added: DraftComposerAttachment[] = [];
+    let text = "Typed";
+    let attachments: ReadonlyArray<DraftComposerAttachment> = [];
+    const services: Parameters<typeof holdReturnedMessage>[0] = {
+      drafts: {
+        replaceText: (_key, replace) => {
+          text = replace(text);
+        },
+        setAttachments: (_key, update) => {
+          attachments = update(attachments);
+        },
+      },
+      uploads: {
+        add: (_ref, attachment) => {
+          added.push(attachment);
+        },
+      },
+    };
+    const file = {
+      type: "file" as const,
+      id: "f",
+      name: "log.txt",
+      mimeType: "text/plain",
+      sizeBytes: 1,
+      readUri: "picked/log.txt",
+    };
+    holdReturnedMessage(services, chat.key, { prompt: "Go on", attachments: [file] });
+    expect(text).toBe("Typed\n\nGo on");
+    expect(attachments).toEqual([file]);
+    expect(added).toEqual([file]);
   });
 });
 
@@ -658,29 +738,15 @@ describe("attachments", () => {
     sizeBytes: 1000,
   };
 
-  it("are refused by a host that cannot hold files", async () => {
-    const view = await open();
-    expect(view.draft().state).toMatchObject({ acceptsImages: false, acceptsFiles: false });
-    expect(await run("addAttachments", { files: [image] })).toEqual({ added: 0 });
-    await vi.waitFor(() => expect(view.chat().error).toContain("not available"));
-  });
-
   it("read an image's bytes only when its message goes out", async () => {
-    host.dispose();
-    const attachmentFiles = {
-      readDataUrl: vi.fn(async () => "data:image/jpeg;base64,AAAA"),
-      upload: vi.fn(async () => ({ status: 200, body: "{}" })),
-      keepOnly: vi.fn(async () => {}),
-    } satisfies AttachmentFilesService;
-    host = startFakeHost({ attachmentFiles });
     const view = await open();
+    host.files.set(image.reference, { mimeType: "image/jpeg", base64: "AAAA" });
     expect(await run("addAttachments", { files: [image] })).toEqual({ added: 1 });
     await vi.waitFor(() =>
       expect(view.draft().lists.attachments).toMatchObject([
         { kind: "image", reference: "picked/a.jpg", status: "ready", kept: false },
       ]),
     );
-    expect(attachmentFiles.readDataUrl).not.toHaveBeenCalled();
     expect(await send(view, "")).toBe("sent");
     await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
     expect(chat.commands("thread.turn.start")[0]!.message.attachments).toMatchObject([
@@ -689,14 +755,17 @@ describe("attachments", () => {
     await vi.waitFor(() => expect(view.draft().lists.attachments).toEqual([]));
   });
 
+  it("gives the message back when its image cannot be read any more", async () => {
+    const view = await open();
+    await run("addAttachments", { files: [image] });
+    await send(view, "Look");
+    await vi.waitFor(() => expect(view.chat().error).toContain("The file is gone."));
+    expect(view.draft().state.text).toBe("Look");
+    expect(view.draft().lists.attachments).toHaveLength(1);
+    expect(chat.commands("thread.turn.start")).toEqual([]);
+  });
+
   it("removes one, and keeps the files drafts still name at the next launch", async () => {
-    host.dispose();
-    const attachmentFiles = {
-      readDataUrl: async () => "data:,",
-      upload: async () => ({ status: 200, body: "{}" }),
-      keepOnly: vi.fn(async (_references: ReadonlyArray<string>) => {}),
-    } satisfies AttachmentFilesService;
-    host = startFakeHost({ attachmentFiles });
     const view = await open();
     await run("addAttachments", { files: [image, { ...image, reference: "picked/b.jpg" }] });
     await vi.waitFor(() => expect(view.draft().lists.attachments).toHaveLength(2));
@@ -707,10 +776,14 @@ describe("attachments", () => {
       expect(storage.get("ryco.composer.drafts.v1")).toContain("picked/b.jpg"),
     );
     host.dispose();
-    attachmentFiles.keepOnly.mockClear();
-    host = startFakeHost({ storage, attachmentFiles });
-    await vi.waitFor(() =>
-      expect(attachmentFiles.keepOnly).toHaveBeenCalledExactlyOnceWith(["picked/b.jpg"]),
-    );
+    const file = { mimeType: "image/jpeg", base64: "AAAA" };
+    host = startFakeHost({
+      storage,
+      files: new Map([
+        ["picked/a.jpg", file],
+        ["picked/b.jpg", file],
+      ]),
+    });
+    await vi.waitFor(() => expect([...host.files.keys()]).toEqual(["picked/b.jpg"]));
   });
 });

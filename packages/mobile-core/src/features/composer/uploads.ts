@@ -39,7 +39,7 @@ export function createUploads({
   files,
 }: {
   readonly registry: PhoneConnectionRegistry;
-  readonly files: AttachmentFilesService | undefined;
+  readonly files: AttachmentFilesService;
 }) {
   const engine = createChatFileUploadEngine<string>(
     {
@@ -51,7 +51,7 @@ export function createUploads({
       },
       transferBytes: async ({ environmentId, uploadToken, bytes: reference, ...transfer }) => {
         const record = catalog.get(environmentId);
-        if (!record || !files) throw new Error("The environment is not connected.");
+        if (!record) throw new Error("The environment is not connected.");
         const bearerToken = await catalog.readBearerToken(environmentId);
         const response = await files.upload({
           reference,
