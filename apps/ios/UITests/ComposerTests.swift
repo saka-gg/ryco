@@ -321,8 +321,19 @@ import XCTest
     type(text)
     let button = app.buttons["composer.send"]
     try waitUntil(button, "is not enabled") { $0.exists && $0.isEnabled }
+    let frame = button.frame
     button.tap()
-    try waitUntil(field, "still holds the message") { self.text(of: $0).isEmpty }
+    // Typed text hides the simulator's keyboard, and the next touch brings it back: the button may
+    // move out from under that touch.
+    var mayHaveMissed = true
+    try waitUntil(field, "still holds the message") {
+      if self.text(of: $0).isEmpty { return true }
+      if mayHaveMissed, button.exists, button.isEnabled, button.frame != frame {
+        mayHaveMissed = false
+        button.tap()
+      }
+      return false
+    }
   }
 
   /// An empty field answers with its placeholder.
