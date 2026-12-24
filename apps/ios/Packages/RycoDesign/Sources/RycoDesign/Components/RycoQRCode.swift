@@ -19,7 +19,8 @@ public struct RycoQRCode: View {
       // Four modules of quiet zone on each side, and whole pixels, so that no line shows between
       // two dark modules.
       let count = CGFloat(code.size + 8)
-      let module = (canvas.width * context.environment.displayScale / count).rounded(.down)
+      let module =
+        (canvas.width * context.environment.displayScale / count).rounded(.down)
         / context.environment.displayScale
       let inset = (canvas.width - module * CGFloat(code.size)) / 2
       var path = Path()

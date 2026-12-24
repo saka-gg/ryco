@@ -10,13 +10,14 @@ import SwiftUI
   /// Whether this phone may enter the workspace. The core decides.
   let gate: TopicStore<AccessGateTopic>
   let router = Router()
-  let pairing: PairingModel
+  let launch: LaunchOptions
   #if DEBUG
     var showsDesignGallery = false
   #endif
 
   /// Links that wait for the gate, oldest first.
   @ObservationIgnored private var waitingLinks: [NavigationResolveLinkCommand.Result] = []
+  @ObservationIgnored private var gateStatus: AccessStatus?
 
   init(launch: LaunchOptions) {
     #if DEBUG
@@ -26,14 +27,17 @@ import SwiftUI
       preconditionFailure("scripts/embed-core.sh puts the core into every build.")
     }
     core = RycoCore(
-      configuration: CoreConfiguration(script: launch.coreURL.map { .remote($0) } ?? .file(embedded)),
+      configuration: CoreConfiguration(
+        script: launch.coreURL.map { .remote($0) } ?? .file(embedded)),
       services: .system())
     gate = core.subscribe(to: AccessGateTopic())
-    pairing = PairingModel(core: core)
+    self.launch = launch
     // Before any link can arrive, so that its command waits for the core.
-    Task { [core, pairing] in
+    Task { [core] in
       await core.start()
-      if let link = launch.pairingLink { await pairing.pair(link: link) }
+      if let link = launch.pairingLink {
+        _ = try? await core.run(ConnectionPairCommand(link: link, label: ""))
+      }
     }
   }
 
@@ -55,15 +59,18 @@ import SwiftUI
 
   /// Follows the links the gate held back, or drops them, as the core said to.
   func gateDidChange() {
-    switch gate.state?.status {
+    let status = gate.state?.status
+    // The first run and the workspace share a stack: neither starts with the other's screens.
+    if let status, status != .hydrating, status != gateStatus {
+      gateStatus = status
+      router.reset()
+    }
+    switch status {
     case .none, .hydrating: return
     case .locked:
-      router.reset()
-      for link in waitingLinks where link.whileLocked == .open {
-        // The first run is the screen that adds a machine.
-        if case .pairing(let target) = link.target { pairing.link = target.link }
-      }
-      waitingLinks = waitingLinks.first { $0.whileLocked == .wait }.map { [$0] } ?? []
+      let links = waitingLinks
+      waitingLinks = links.first { $0.whileLocked == .wait }.map { [$0] } ?? []
+      for link in links where link.whileLocked == .open { follow(link.target) }
     case .unlocked:
       let links = waitingLinks
       waitingLinks = []
@@ -81,9 +88,12 @@ import SwiftUI
         router.showsUnknownLink = true
       }
     case .pairing(let pairing):
-      // Shown, not used: a web page can open links too, and pairing trusts a machine.
-      self.pairing.link = pairing.link
-      router.openOverSheets(ConnectionsNewRoute())
+      // Asks, and contacts nothing: a web page can open links too, and pairing trusts a machine.
+      Task {
+        _ = try? await core.run(
+          ConnectionReviewPairingCommand(link: pairing.link, source: .opened))
+        router.showAddMachine()
+      }
     case .unknown: router.showsUnknownLink = true
     }
   }

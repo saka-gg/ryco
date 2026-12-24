@@ -21,7 +21,7 @@ struct RootView: View {
     } else {
       switch model.gate.state?.status {
       case .none, .hydrating: LaunchScreen()
-      case .locked: FirstRunScreen()
+      case .locked: StageView(stage: model.router.stage(of: .chats)) { FirstRunScreen() }
       case .unlocked: RootTabs()
       }
     }
@@ -31,7 +31,7 @@ struct RootView: View {
 /// Usually on screen for a few frames, so it has nothing that moves.
 private struct LaunchScreen: View {
   var body: some View {
-    RycoWordmark.compact
+    RycoLogo(size: 128)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .screenBackground()
       .accessibilityLabel("Ryco is loading")

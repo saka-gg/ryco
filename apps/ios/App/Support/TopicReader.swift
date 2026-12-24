@@ -17,7 +17,9 @@ struct TopicReader<Topic: BridgeTopic, Content: View>: View {
   }
 
   var body: some View {
-    Group {
+    // A container of its own: a `Group` would give `onChange` to each branch, and every new branch
+    // would subscribe again.
+    ZStack {
       if let failure = store?.failure {
         RycoErrorBanner(failure.message).padding(.ryco.x4)
       } else if let store, store.topic == topic {
