@@ -89,6 +89,7 @@ public struct CoreConfiguration: Sendable {
 
   isolated deinit {
     for task in signalTasks { task.cancel() }
+    instance?.messages.close()
     instance?.host.stop()
   }
 
@@ -108,6 +109,9 @@ public struct CoreConfiguration: Sendable {
   }
 
   private func stopInstance() {
+    // At once: the host stops when its thread gets to it, and the old core may
+    // still answer with a snapshot after the new one's.
+    instance?.messages.close()
     instance?.host.stop()
     instance = nil
     let unanswered = commands.values
@@ -131,6 +135,13 @@ public struct CoreConfiguration: Sendable {
 
     let messages = instance.messages
     let host = instance.host
+    let start: String
+    do {
+      start = try Wire.encode(StartConfiguration(hostedAppUrl: configuration.hostedAppURL))
+    } catch {
+      fail(.couldNotStart("\(error)"))
+      return
+    }
     messages.setHandler(
       { [weak self, weak instance] _, body in
         let ready = try? JSONDecoder().decode(ReadyBody.self, from: body)
@@ -142,7 +153,7 @@ public struct CoreConfiguration: Sendable {
     host.start(
       script: script.source,
       sourceURL: script.url,
-      config: Wire.encode(StartConfiguration(hostedAppUrl: configuration.hostedAppURL)),
+      config: start,
       output: EngineOutput(
         message: { messages.post(kind: $0, id: $1, body: $2) },
         serviceCall: { [dispatcher, weak host] request in
@@ -203,7 +214,9 @@ public struct CoreConfiguration: Sendable {
   }
 
   private func send<Signal: HostSignal>(_ signal: Signal) {
-    let message = Wire.encode(SignalMessage(name: Signal.name, payload: signal))
+    guard let message = Wire.encodeOrLog(SignalMessage(name: Signal.name, payload: signal)) else {
+      return
+    }
     signals[Signal.name] = message
     if phase == .running { instance?.host.receive(message) }
   }
@@ -216,25 +229,27 @@ public struct CoreConfiguration: Sendable {
     let id = nextID
     nextID += 1
     let store = TopicStore(topic: topic)
+    let message = SubscribeMessage(id: id, topic: Topic.name, params: topic)
+    guard let request = Wire.encodeOrLog(message) else {
+      store.fail(BridgeError(code: "invalid-request", message: "This could not be shown."))
+      return store
+    }
     let subscription = Subscription(
-      request: Wire.encode(SubscribeMessage(id: id, topic: Topic.name, params: topic)),
-      attach: { [weak self, weak store] messages in
+      request: request,
+      attach: { [weak store] messages in
         guard let store else { return false }
         store.coreDidRestart()
         messages.setHandler(
-          { [weak self, weak store] kind, body in
+          { [weak store] kind, body in
             let update = TopicUpdate<Topic>(kind: kind, body: body)
-            return {
-              guard let store, !store.apply(update) else { return }
-              self?.post(ResyncMessage(id: id))
-            }
+            return { store?.apply(update) }
           }, for: id)
         return true
       })
     subscriptions[id] = subscription
-    store.register { [weak self] in
-      Task { @MainActor in self?.unsubscribe(id) }
-    }
+    store.register(
+      requestSnapshot: { [weak self] in self?.post(ResyncMessage(id: id)) ?? false },
+      onEnd: { [weak self] in Task { @MainActor in self?.unsubscribe(id) } })
     if phase == .running, let instance, subscription.attach(instance.messages) {
       instance.host.receive(subscription.request)
     }
@@ -262,6 +277,14 @@ public struct CoreConfiguration: Sendable {
       if Task.isCancelled { throw .cancelled }
     }
     guard phase == .running, let instance else { throw .notRunning }
+    let message: String
+    do {
+      message = try Wire.encode(CommandMessage(id: id, name: Command.name, payload: command))
+    } catch {
+      // A number that is not finite: a bug in the caller, and no reason to crash.
+      CoreLog.error("\(Command.name) cannot be sent: \(error)")
+      throw .unexpected(message: "Something went wrong. Try again.")
+    }
     let answer = await withTaskCancellationHandler {
       await withCheckedContinuation { (continuation: CheckedContinuation<Answer, Never>) in
         // Whoever takes the entry out resumes: the answer or the end of the core.
@@ -275,7 +298,7 @@ public struct CoreConfiguration: Sendable {
               continuation.resume(returning: answer)
             }
           }, for: id)
-        post(CommandMessage(id: id, name: Command.name, payload: command))
+        instance.host.receive(message)
         if Task.isCancelled { post(CancelMessage(id: id)) }
       }
     } onCancel: {
@@ -312,13 +335,19 @@ public struct CoreConfiguration: Sendable {
       }
       return .failure(error.code == "cancelled" ? .cancelled : .unexpected(message: error.message))
     } catch {
-      CoreLog.error("\(Command.name) got an unreadable answer: \(error)")
+      CoreLog.error(
+        "\(Command.name) got an unreadable answer: \(describeUnreadable(error, in: body))")
       return .failure(.unexpected(message: "Something went wrong. Try again."))
     }
   }
 
-  private func post(_ message: some Encodable) {
-    instance?.host.receive(Wire.encode(message))
+  /// False when no core is running, which would not hear it.
+  @discardableResult private func post(_ message: some Encodable) -> Bool {
+    guard phase == .running, let instance, let json = Wire.encodeOrLog(message) else {
+      return false
+    }
+    instance.host.receive(json)
+    return true
   }
 }
 

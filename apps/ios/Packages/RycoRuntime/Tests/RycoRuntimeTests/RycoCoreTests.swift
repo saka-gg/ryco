@@ -63,12 +63,116 @@ import Testing
     await #expect(throws: CommandError<NoFailure>.cancelled) { try await command.value }
   }
 
-  @Test func aRestartRevivesASubscriptionThatFailed() {
+  @Test func aFailureIsNotMistakenForLoading() {
     let store = TopicStore(topic: ConnectionStatusTopic())
-    #expect(store.apply(.failed(BridgeError(code: "internal", message: "No."))))
-    #expect(store.failure != nil)
+    let error = BridgeError(code: "internal", message: "No.")
+    #expect(store.status == .loading)
+    store.apply(.failed(error))
+    #expect(store.status == .failed(error))
     store.coreDidRestart()
+    #expect(store.status == .loading)
+    let state = ConnectionStatusTopic.State(phase: .ready, online: true)
+    store.apply(.snapshot(.init(seq: 0, state: state, lists: .init(machines: []))))
+    store.apply(.failed(error))
+    #expect(store.status == .showing(state, failure: error))
+  }
+
+  /// `machines` in turn: what the core answers to the subscription and each resync.
+  private func core(answering answers: String...) throws -> RycoCore {
+    try scriptedCore(
+      receive: """
+        \(Self.machine)
+        if (message.type === "command") {
+          send("delta", globalThis.topic, { seq: 1, state: { phase: "ready", online: false } });
+          send("result", message.id, { value: {} });
+        }
+        if (message.type !== "subscribe" && message.type !== "resync") return;
+        globalThis.topic = message.id;
+        const answers = [\(answers.joined(separator: ", "))];
+        const answer = answers[globalThis.asked = (globalThis.asked ?? -1) + 1];
+        if (answer === undefined) return;
+        if (answer.error) send("failed", message.id, answer);
+        else send("snapshot", message.id,
+          { seq: 0, state: { phase: "ready", online: true }, lists: { machines: answer } });
+        """)
+  }
+
+  @Test func anUnreadableRowIsNamedAndTheTopicComesBack() async throws {
+    let core = try core(
+      answering: #"[machine("a", "A"), { ...machine("b", "B"), status: "asleep" }]"#,
+      #"[machine("a", "A"), { id: "b" }]"#, #"[machine("a", "A")]"#)
+    let store = core.subscribe(to: ConnectionStatusTopic())
+    await running(core)
+    await eventually("the failure") { store.failure != nil }
+    // A case this app does not know, as a newer core might send.
+    #expect(store.failure?.detail?.hasPrefix(#"lists.machines["b"].status: "#) == true)
+    #expect(store.status == .failed(store.failure!))
+
+    store.retry()
+    #expect(store.isRetrying)
+    await eventually("the second failure") { !store.isRetrying }
+    #expect(store.failure?.detail == #"lists.machines["b"].label: is missing"#)
+
+    // A change in the core asks again by itself.
+    _ = try await core.run(ConnectionRemoveCommand(environmentId: ""))
+    await eventually("the value") { store.failure == nil }
+    #expect(store.lists.machines.rows.map(\.id) == ["a"])
+    #expect(store.status == .showing(.init(phase: .ready, online: true), failure: nil))
+  }
+
+  @Test func aTopicTheCoreCouldNotReadComesBackWithARetry() async throws {
+    let core = try core(
+      answering: #"{ error: { code: "internal", message: "No." } }"#, #"[machine("a", "A")]"#)
+    let store = core.subscribe(to: ConnectionStatusTopic())
+    // Nobody to ask yet, so nothing to wait for either.
+    store.retry()
+    #expect(!store.isRetrying)
+    await running(core)
+    await eventually("the failure") { store.failure?.message == "No." }
+    store.retry()
+    await eventually("the value") { store.lists.machines["a"] != nil }
     #expect(store.failure == nil)
+  }
+
+  @Test func aStoppedCoreThatIsStillBusyChangesNothing() async throws {
+    let core = try scriptedCore(
+      receive: """
+        \(Self.machine)
+        if (message.type === "command") { globalThis.old = true; send("result", message.id, { value: {} }); }
+        if (message.type !== "subscribe") return;
+        if (globalThis.old) { const until = host.now() + 600; while (host.now() < until); }
+        send("snapshot", message.id, { seq: 0, state: { phase: "ready", online: !globalThis.old },
+          lists: { machines: [machine(globalThis.old ? "old" : "new", "")] } });
+        """)
+    await running(core)
+    _ = try await core.run(ConnectionRemoveCommand(environmentId: ""))
+    let store = core.subscribe(to: ConnectionStatusTopic())
+    try await Task.sleep(for: .milliseconds(50))
+    await core.restart()
+    await eventually("the new core's value") { store.lists.machines["new"] != nil }
+    try await Task.sleep(for: .milliseconds(900))
+    #expect(store.lists.machines.rows.map(\.id) == ["new"])
+    #expect(store.state?.online == true)
+  }
+
+  /// A command as the generator writes one, with a number that may be anything.
+  private struct SetVolumeCommand: BridgeCommand {
+    typealias Result = EmptyResult
+    typealias Failure = NoFailure
+    static let name = "test.setVolume"
+    let volume: Double
+  }
+
+  @Test func aNumberJSONCannotHoldFailsTheCommandAndNotTheApp() async throws {
+    let core = try scriptedCore(
+      receive: #"if (message.type === "command") send("result", message.id, { value: {} });"#)
+    await running(core)
+    for volume in [Double.nan, .infinity] {
+      await #expect(
+        throws: CommandError<NoFailure>.unexpected(message: "Something went wrong. Try again.")
+      ) { try await core.run(SetVolumeCommand(volume: volume)) }
+    }
+    _ = try await core.run(SetVolumeCommand(volume: 0.5))
   }
 
   @Test func cancellingTheTaskCancelsTheCommand() async throws {

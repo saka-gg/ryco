@@ -3,7 +3,7 @@ import {
   MVP_ALL_ROOT_ROUTES,
   type MvpRouteDescriptor,
 } from "../src/features/navigation/model/routeTable.ts";
-import { camel, HEADER, member, type SwiftFile } from "./swiftContract.ts";
+import { enumCase, HEADER, member, type SwiftFile } from "./swiftContract.ts";
 
 function presentationOf({ ios }: MvpRouteDescriptor): string {
   switch (ios.presentation) {
@@ -20,7 +20,7 @@ function presentationOf({ ios }: MvpRouteDescriptor): string {
 export function routePresentationsSource(): SwiftFile {
   const cases = LINK_ROUTE_NAMES.map((name) => {
     const route: MvpRouteDescriptor = MVP_ALL_ROOT_ROUTES[name];
-    return { swift: member(camel(name)), presentation: presentationOf(route), route };
+    return { swift: member(enumCase(name)), presentation: presentationOf(route), route };
   });
   const solid = cases.filter(({ route }) => route.headerPreset === "solid");
   return {

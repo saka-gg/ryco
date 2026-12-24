@@ -7,7 +7,7 @@ struct EngineOutput: Sendable {
   /// A bridge message (`CoreMessages` in `packages/mobile-core/src/bridge/protocol.ts`).
   let message: @Sendable (_ kind: String, _ id: Int, _ body: String) -> Void
   let serviceCall: @Sendable (HostServiceRequest) -> Void
-  /// An exception nothing in JavaScript caught.
+  /// An exception nothing in JavaScript caught, or (in a debug build) a rejected promise.
   let uncaughtException: @Sendable (_ message: String, _ stack: String) -> Void
 }
 
@@ -42,8 +42,38 @@ final class JSEngine {
       self?.lastException = (message, stack)
       output.uncaughtException(message, stack)
     }
+    #if DEBUG
+      reportUnhandledRejections()
+    #endif
     install(onTimer: onTimer)
   }
+
+  #if DEBUG
+    /// Reports a promise that is rejected and has no handler when the running
+    /// JavaScript is done, like an exception nothing caught. JavaScriptCore offers
+    /// this only as a private function, which must not be in a released app; that
+    /// one's log hides messages anyway (`CoreLog`).
+    private func reportUnhandledRejections() {
+      typealias SetCallback = @convention(c) (
+        JSGlobalContextRef, JSObjectRef, UnsafeMutablePointer<JSValueRef?>?
+      ) -> Void
+      let anyLibrary = UnsafeMutableRawPointer(bitPattern: -2)  // RTLD_DEFAULT
+      guard let symbol = dlsym(anyLibrary, "JSGlobalContextSetUnhandledRejectionCallback") else {
+        CoreLog.error("Unhandled promise rejections are not reported on this system.")
+        return
+      }
+      let output = output
+      let report: @convention(block) (JSValue, JSValue) -> Void = { _, reason in
+        let stack = reason.isObject ? reason.objectForKeyedSubscript("stack") : nil
+        output.uncaughtException(
+          "Unhandled rejection: \(reason.toString() ?? "unknown")",
+          stack.flatMap { $0.isString ? $0.toString() : nil } ?? "")
+      }
+      let callback = JSValue(object: report, in: context)!
+      unsafeBitCast(symbol, to: SetCallback.self)(
+        context.jsGlobalContextRef, callback.jsValueRef, nil)
+    }
+  #endif
 
   /// Evaluates the core and boots it.
   func start(script: String, sourceURL: URL, config: String) throws(CoreFault) {
@@ -82,7 +112,7 @@ final class JSEngine {
 
   func handle(_ event: NetworkEvent) {
     network.settle(event)
-    let (name, arguments): (String, [Any]) =
+    let call: (name: String, arguments: [Any])? =
       switch event {
       case .fetchCompleted(let id, let status, let url, let headers, let body):
         ("fetchCompleted", [id, status, url, headers, context.arrayBuffer(body)])
@@ -91,10 +121,11 @@ final class JSEngine {
       case .socketText(let id, let text): ("socketMessage", [id, text])
       case .socketBytes(let id, let data): ("socketMessage", [id, context.arrayBuffer(data)])
       case .socketSent(let id): ("socketSent", [id])
+      case .socketFlushed, .socketReceiveFailed: nil
       case .socketClosed(let id, let code, let reason, let clean):
         ("socketClosed", [id, code, reason, clean])
       }
-    callbacks?.invokeMethod(name, withArguments: arguments)
+    if let call { callbacks?.invokeMethod(call.name, withArguments: call.arguments) }
   }
 
   // MARK: What JavaScript can call

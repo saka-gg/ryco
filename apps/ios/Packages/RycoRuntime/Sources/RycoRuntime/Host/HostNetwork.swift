@@ -8,6 +8,10 @@ enum NetworkEvent: Sendable {
   case socketText(id: Int, String)
   case socketBytes(id: Int, Data)
   case socketSent(id: Int)
+  /// The peer has everything sent before the socket was closed.
+  case socketFlushed(id: Int)
+  /// Nothing more arrives, though the socket may still be open.
+  case socketReceiveFailed(id: Int)
   case socketClosed(id: Int, code: Int, reason: String, clean: Bool)
 }
 
@@ -18,11 +22,20 @@ final class HostNetwork {
   private static let maximumMessageSize = 64 << 20
   /// What a closed socket reports when no close frame said otherwise (RFC 6455, 7.1.5).
   fileprivate static let abnormalClosure = 1006
+  /// How long a closed socket may take to deliver what was queued before the close.
+  static let flushLimit: DispatchTimeInterval = .seconds(5)
+
+  private struct Socket {
+    let task: URLSessionWebSocketTask
+    var hasSent = false
+    /// Set while a closed socket still sends what was queued before the close.
+    var close: (code: Int, reason: String)?
+  }
 
   private let session: URLSession
   private let events: Events
   private var fetches: [Int: URLSessionDataTask] = [:]
-  private var sockets: [Int: URLSessionWebSocketTask] = [:]
+  private var sockets: [Int: Socket] = [:]
 
   init(onEvent: @escaping @Sendable (NetworkEvent) -> Void) {
     let configuration = URLSessionConfiguration.ephemeral
@@ -43,7 +56,7 @@ final class HostNetwork {
 
   func startFetch(id: Int, url: String, method: String, headers: [String: String], body: Data?) {
     let send = events.send
-    guard let target = URL(string: url) else {
+    guard let target = exactURL(url) else {
       send(.fetchFailed(id: id, message: "Invalid URL."))
       return
     }
@@ -72,7 +85,7 @@ final class HostNetwork {
   }
 
   func openSocket(id: Int, url: String, protocols: [String], headers: [String: String]) {
-    guard let target = URL(string: url) else {
+    guard let target = exactURL(url) else {
       events.send(.socketClosed(id: id, code: Self.abnormalClosure, reason: "", clean: false))
       return
     }
@@ -85,13 +98,14 @@ final class HostNetwork {
     let task = session.webSocketTask(with: request)
     task.maximumMessageSize = Self.maximumMessageSize
     task.taskDescription = String(id)
-    sockets[id] = task
+    sockets[id] = Socket(task: task)
     events.receive(from: task, id: id)
     task.resume()
   }
 
   func send(_ message: URLSessionWebSocketTask.Message, to id: Int) {
-    guard let task = sockets[id] else { return }
+    guard let task = sockets[id]?.task, sockets[id]?.close == nil else { return }
+    sockets[id]?.hasSent = true
     let send = events.send
     task.send(message) { error in
       // The runtime must learn that a message is lost: a failed send ends the socket.
@@ -99,24 +113,64 @@ final class HostNetwork {
     }
   }
 
-  /// Reports the close at once: a peer that is gone would never confirm it.
+  /// Closes once the peer has what was sent before. A close given to the system
+  /// cuts off a large message, even one whose sending it has reported as done, so
+  /// a ping goes first: its answer comes after everything ahead of it. Without an
+  /// answer in time the socket ends as lost (1006), because messages may be.
   func closeSocket(id: Int, code: Int, reason: String) {
-    guard let task = sockets.removeValue(forKey: id) else { return }
-    task.cancel(with: .init(rawValue: code) ?? .normalClosure, reason: Data(reason.utf8))
+    guard let socket = sockets[id], socket.close == nil else { return }
+    guard socket.hasSent else {
+      finishClose(id: id, code: code, reason: reason)
+      return
+    }
+    sockets[id]?.close = (code, reason)
+    let task = socket.task
+    let send = events.send
+    task.sendPing { error in
+      if error == nil { send(.socketFlushed(id: id)) } else { task.cancel() }
+    }
+    // Does nothing to a task that has ended by then.
+    DispatchQueue.global().asyncAfter(deadline: .now() + Self.flushLimit) { task.cancel() }
+  }
+
+  /// Reports the close without waiting for the peer to confirm it.
+  private func finishClose(id: Int, code: Int, reason: String) {
+    guard let task = sockets.removeValue(forKey: id)?.task else { return }
+    // Given a reason of one byte, the system ends the connection without a close frame.
+    let sent = reason.utf8.count == 1 ? nil : Data(reason.utf8)
+    task.cancel(with: .init(rawValue: code) ?? .normalClosure, reason: sent)
     events.send(.socketClosed(id: id, code: code, reason: reason, clean: true))
   }
 
-  /// Forgets what an event ended.
+  /// Forgets what an event ended, and goes on with what waited for it.
   func settle(_ event: NetworkEvent) {
     switch event {
     case .fetchCompleted(let id, _, _, _, _), .fetchFailed(let id, _):
       fetches[id] = nil
+    case .socketFlushed(let id):
+      if let close = sockets[id]?.close {
+        finishClose(id: id, code: close.code, reason: close.reason)
+      }
+    case .socketReceiveFailed(let id):
+      // A message over the limit fails there alone and leaves the task open; any
+      // other end the delegate reports too. Decided here and not where it failed:
+      // a cancel that ran into a close of ours would drop what the close still sends.
+      if let task = sockets[id]?.task, task.closeCode == .invalid { task.cancel() }
     case .socketClosed(let id, _, _, _):
       sockets[id] = nil
     default:
       break
     }
   }
+}
+
+/// The URL with exactly the bytes JavaScript serialized. `URL(string:)` would find
+/// characters the URL standard leaves alone (`|`, `^`, `[`) invalid and escape
+/// them, together with the `%` of everything that is escaped already.
+private func exactURL(_ url: String) -> URL? {
+  let bytes = Array(url.utf8)
+  return CFURLCreateWithBytes(
+    nil, bytes, bytes.count, CFStringBuiltInEncodings.UTF8.rawValue, nil) as URL?
 }
 
 /// The session's delegate: holds no state, so it can live on the session's queue.
@@ -135,9 +189,7 @@ private final class Events: NSObject, URLSessionWebSocketDelegate {
       case .success(.data(let data)): send(.socketBytes(id: id, data))
       case .success: break
       case .failure:
-        // The delegate reports the end. A message over the limit fails here
-        // alone, and leaves the task open.
-        if task.closeCode == .invalid { task.cancel() }
+        send(.socketReceiveFailed(id: id))
         return
       }
       receive(from: task, id: id)

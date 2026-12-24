@@ -55,10 +55,19 @@ public enum CommandError<Failure: CommandFailureCode>: Error, Equatable {
   }
 }
 
-/// A failure as the core sends it.
+/// Why a topic or a command failed.
 public struct BridgeError: Codable, Equatable, Sendable {
   public let code: String
+  /// A sentence that may be shown.
   public let message: String
+  /// For whoever looks for the bug, when it is on this side of the bridge.
+  public let detail: String?
+
+  public init(code: String, message: String, detail: String? = nil) {
+    self.code = code
+    self.message = message
+    self.detail = detail
+  }
 }
 
 /// A question the core asks of a platform service.
