@@ -128,6 +128,15 @@ export function createHubSession() {
       actionStatus: hostedAccountStore.getState().actionStatus,
     });
     const signOut = account.rows.find((row) => row.id === "sign-out")?.confirm;
+    const title = starting ? "Connecting to your Hub" : view.title;
+    const detail = starting ? "Checking this device's sign-in." : view.detail;
+    // The account's page only knows signed in or not; why the Hub cannot be used is said by the other.
+    const namesAccount =
+      !starting &&
+      (account.signedIn ||
+        phase === "signed-out" ||
+        phase === "first-run" ||
+        phase === "session-expired");
     return {
       phase,
       unavailableReason:
@@ -136,12 +145,10 @@ export function createHubSession() {
           : isMobileHostedModeConfigured()
             ? (getMobileHostedUnavailableReason() ?? ("device-security" as const))
             : ("not-configured" as const),
-      title: starting ? "Connecting to your Hub" : account.signedIn ? account.title : view.title,
-      detail: starting
-        ? "Checking this device's sign-in."
-        : account.signedIn
-          ? account.detail
-          : view.detail,
+      title,
+      detail,
+      accountTitle: namesAccount ? account.title : title,
+      accountDetail: namesAccount ? account.detail : detail,
       account: account.signedIn
         ? { displayName: account.displayName ?? "", role: account.roleLabel }
         : null,

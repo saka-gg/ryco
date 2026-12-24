@@ -11,6 +11,8 @@ public struct HubSessionTopic: BridgeTopic, Codable, Hashable {
     public var unavailableReason: HubUnavailableReason?
     public var title: String
     public var detail: String
+    public var accountTitle: String
+    public var accountDetail: String
     public var account: HubAccount?
     public var status: HubStatus?
     public var failure: HubSessionFailure?
@@ -20,11 +22,13 @@ public struct HubSessionTopic: BridgeTopic, Codable, Hashable {
     public var signOut: HubConfirmation?
     public var deliveryUnknown: HubDeliveryUnknown?
 
-    public init(phase: HubSessionPhase, unavailableReason: HubUnavailableReason?, title: String, detail: String, account: HubAccount?, status: HubStatus?, failure: HubSessionFailure?, signInMethods: [HubSignInMethod], canCancel: Bool, canRetry: Bool, signOut: HubConfirmation?, deliveryUnknown: HubDeliveryUnknown?) {
+    public init(phase: HubSessionPhase, unavailableReason: HubUnavailableReason?, title: String, detail: String, accountTitle: String, accountDetail: String, account: HubAccount?, status: HubStatus?, failure: HubSessionFailure?, signInMethods: [HubSignInMethod], canCancel: Bool, canRetry: Bool, signOut: HubConfirmation?, deliveryUnknown: HubDeliveryUnknown?) {
       self.phase = phase
       self.unavailableReason = unavailableReason
       self.title = title
       self.detail = detail
+      self.accountTitle = accountTitle
+      self.accountDetail = accountDetail
       self.account = account
       self.status = status
       self.failure = failure
@@ -40,6 +44,8 @@ public struct HubSessionTopic: BridgeTopic, Codable, Hashable {
       case unavailableReason
       case title
       case detail
+      case accountTitle
+      case accountDetail
       case account
       case status
       case failure
@@ -56,6 +62,8 @@ public struct HubSessionTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.unavailableReason, forKey: .unavailableReason)
       try container.encode(self.title, forKey: .title)
       try container.encode(self.detail, forKey: .detail)
+      try container.encode(self.accountTitle, forKey: .accountTitle)
+      try container.encode(self.accountDetail, forKey: .accountDetail)
       try container.encode(self.account, forKey: .account)
       try container.encode(self.status, forKey: .status)
       try container.encode(self.failure, forKey: .failure)
@@ -71,6 +79,8 @@ public struct HubSessionTopic: BridgeTopic, Codable, Hashable {
       guard left.unavailableReason == right.unavailableReason else { return false }
       guard ExactText.equal(left.title, right.title) else { return false }
       guard ExactText.equal(left.detail, right.detail) else { return false }
+      guard ExactText.equal(left.accountTitle, right.accountTitle) else { return false }
+      guard ExactText.equal(left.accountDetail, right.accountDetail) else { return false }
       guard left.account == right.account else { return false }
       guard left.status == right.status else { return false }
       guard left.failure == right.failure else { return false }
@@ -597,6 +607,30 @@ public struct HubRunMachineActionCommand: BridgeCommand, Codable, Hashable {
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notAllowed = "not-allowed"
     case failed
+  }
+}
+
+public struct HubPrepareSecurityCommand: BridgeCommand, Codable, Hashable {
+  public var nodeId: String
+  public var environmentId: String
+
+  public init(nodeId: String, environmentId: String) {
+    self.nodeId = nodeId
+    self.environmentId = environmentId
+  }
+
+  public static func == (left: HubPrepareSecurityCommand, right: HubPrepareSecurityCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
+  }
+
+  public static let name = "hub.prepareSecurity"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notAllowed = "not-allowed"
   }
 }
 
@@ -1735,5 +1769,5 @@ public enum HubSecurityDecision: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HubContract {
-  public static let fingerprint = "e6fc41983d596695"
+  public static let fingerprint = "fec2d2288a5e53cd"
 }

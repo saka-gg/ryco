@@ -177,6 +177,8 @@ describe("hosted sign-in surface", () => {
   it("offers one browser sign-in when signed out, and calls signIn()", () => {
     const view = signInView();
     expect(view.surface).toBe("signed-out");
+    // The Expo app's heading over its own form; here the Hub's page does both.
+    expect(view.title).toBe("Log in or sign up");
     expect(view.primaryAction?.id).toBe("sign-in");
     expect(view.primaryAction?.label).toBe("Continue in browser");
     expect(view.secondaryAction).toBeNull();

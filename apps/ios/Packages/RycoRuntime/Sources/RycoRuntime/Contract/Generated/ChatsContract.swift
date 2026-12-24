@@ -16,12 +16,13 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
     public var projectChoices: [ChatsProjectChoice]
     public var selectedProjectId: String?
     public var connection: ChatsConnectionNotice?
+    public var needsVerification: ChatsNeedsVerification?
     public var actionSets: [ChatsRowActions]
     public var pinnedCount: Int
     public var archivedCount: Int
     public var emptyState: ChatsEmptyState?
 
-    public init(loading: Bool, listKey: String, filter: ChatsFilter, chips: [ChatsChip], machines: [ChatsMachine], selectedMachineId: String?, projectChoices: [ChatsProjectChoice], selectedProjectId: String?, connection: ChatsConnectionNotice?, actionSets: [ChatsRowActions], pinnedCount: Int, archivedCount: Int, emptyState: ChatsEmptyState?) {
+    public init(loading: Bool, listKey: String, filter: ChatsFilter, chips: [ChatsChip], machines: [ChatsMachine], selectedMachineId: String?, projectChoices: [ChatsProjectChoice], selectedProjectId: String?, connection: ChatsConnectionNotice?, needsVerification: ChatsNeedsVerification?, actionSets: [ChatsRowActions], pinnedCount: Int, archivedCount: Int, emptyState: ChatsEmptyState?) {
       self.loading = loading
       self.listKey = listKey
       self.filter = filter
@@ -31,6 +32,7 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       self.projectChoices = projectChoices
       self.selectedProjectId = selectedProjectId
       self.connection = connection
+      self.needsVerification = needsVerification
       self.actionSets = actionSets
       self.pinnedCount = pinnedCount
       self.archivedCount = archivedCount
@@ -47,6 +49,7 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       case projectChoices
       case selectedProjectId
       case connection
+      case needsVerification
       case actionSets
       case pinnedCount
       case archivedCount
@@ -64,6 +67,7 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.projectChoices, forKey: .projectChoices)
       try container.encode(self.selectedProjectId, forKey: .selectedProjectId)
       try container.encode(self.connection, forKey: .connection)
+      try container.encode(self.needsVerification, forKey: .needsVerification)
       try container.encode(self.actionSets, forKey: .actionSets)
       try container.encode(self.pinnedCount, forKey: .pinnedCount)
       try container.encode(self.archivedCount, forKey: .archivedCount)
@@ -80,6 +84,7 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       guard left.projectChoices == right.projectChoices else { return false }
       guard ExactText.equal(left.selectedProjectId, right.selectedProjectId) else { return false }
       guard left.connection == right.connection else { return false }
+      guard left.needsVerification == right.needsVerification else { return false }
       guard left.actionSets == right.actionSets else { return false }
       guard left.pinnedCount == right.pinnedCount else { return false }
       guard left.archivedCount == right.archivedCount else { return false }
@@ -1268,6 +1273,69 @@ public struct ChatsConnectionNotice: Codable, Hashable, Sendable {
   }
 }
 
+public struct ChatsUnverifiedMachine: Codable, Hashable, Sendable {
+  public var nodeId: String
+  public var environmentId: String
+  public var label: String
+  public var detail: String
+  public var warning: String?
+  public var accessibilityLabel: String
+
+  public init(nodeId: String, environmentId: String, label: String, detail: String, warning: String?, accessibilityLabel: String) {
+    self.nodeId = nodeId
+    self.environmentId = environmentId
+    self.label = label
+    self.detail = detail
+    self.warning = warning
+    self.accessibilityLabel = accessibilityLabel
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case nodeId
+    case environmentId
+    case label
+    case detail
+    case warning
+    case accessibilityLabel
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.nodeId, forKey: .nodeId)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.warning, forKey: .warning)
+    try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
+  }
+
+  public static func == (left: ChatsUnverifiedMachine, right: ChatsUnverifiedMachine) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard ExactText.equal(left.warning, right.warning) else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    return true
+  }
+}
+
+public struct ChatsNeedsVerification: Codable, Hashable, Sendable {
+  public var title: String
+  public var machines: [ChatsUnverifiedMachine]
+
+  public init(title: String, machines: [ChatsUnverifiedMachine]) {
+    self.title = title
+    self.machines = machines
+  }
+
+  public static func == (left: ChatsNeedsVerification, right: ChatsNeedsVerification) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard left.machines == right.machines else { return false }
+    return true
+  }
+}
+
 public struct ChatsRowAction: Codable, Hashable, Sendable {
   public var id: String
   public var title: String
@@ -1706,5 +1774,5 @@ public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ChatsContract {
-  public static let fingerprint = "0937684039ab7840"
+  public static let fingerprint = "fc48b07b7b3456c3"
 }

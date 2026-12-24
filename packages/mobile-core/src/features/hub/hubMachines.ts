@@ -3,6 +3,7 @@ import {
   deriveHostedConnectionStatusText,
   hostedHubStore,
   retainHostedDirectoryPresenceDemand,
+  type HostedHubNode,
 } from "@ryco/client-runtime/authorization";
 import {
   getEnvironmentServerConfigsSnapshot,
@@ -267,6 +268,21 @@ export function isDirectoryPending(): boolean {
   );
 }
 
+/** Whether this phone knows how far it trusts a node. Nothing is said about one before that. */
+function isTrustSettled(trust: Trust, node: { readonly environmentId: string }): boolean {
+  const known = trust.get(node.environmentId);
+  // Securing the account can still make an unverified node usable.
+  const enrolling = getMobileNativeE2eeEnrollmentState().status === "securing";
+  return known !== undefined && !(enrolling && known === "unverified");
+}
+
+/** The nodes of the account that is signed in whose trust this phone knows. */
+export function settledHubNodes(trust: Trust): ReadonlyArray<HostedHubNode> {
+  const { accountStatus, nodes } = readHubState();
+  if (accountStatus !== "authenticated") return [];
+  return nodes.filter((node) => isTrustSettled(trust, node));
+}
+
 /**
  * Whether the Hub still owes a machine this phone could work on: its directory
  * is on its way, or how far a listed machine is trusted is not known yet.
@@ -279,14 +295,9 @@ export function isAwaitingHubMachines(trust: Trust): boolean {
     (state.browserStatus === "stale" && state.accessRecoveryPending !== true);
   if (stopped && state.nodes.length === 0) return false;
   if (isDirectoryPending()) return true;
-  const enrolling = getMobileNativeE2eeEnrollmentState().status === "securing";
   return (
     state.accountStatus === "authenticated" &&
-    state.nodes.some((node) => {
-      if (node.revokedAt !== null) return false;
-      const known = trust.get(node.environmentId);
-      return known === undefined || (enrolling && known === "unverified");
-    })
+    state.nodes.some((node) => node.revokedAt === null && !isTrustSettled(trust, node))
   );
 }
 

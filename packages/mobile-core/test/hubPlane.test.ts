@@ -616,6 +616,8 @@ describe("the Hub on the bridge", () => {
     const shown = screens(phone);
     await vi.waitFor(() => expect(shown.session().phase).toBe("signed-out"), WAIT);
     expect(shown.session()).toMatchObject({
+      title: "Log in or sign up",
+      accountTitle: "Not signed in",
       signInMethods: [{ id: "browser", label: "Continue in browser" }],
       account: null,
       signOut: null,
@@ -627,7 +629,12 @@ describe("the Hub on the bridge", () => {
       value: { displayName: expect.stringMatching(/./u) },
     });
     await vi.waitFor(() => {
-      expect(shown.session()).toMatchObject({ phase: "signed-in", failure: null });
+      expect(shown.session()).toMatchObject({
+        phase: "signed-in",
+        failure: null,
+        title: "Connected to your Hub",
+        accountTitle: shown.session().account!.displayName,
+      });
       expect(shown.session().signOut).toMatchObject({ confirmLabel: "Sign out" });
       expect(shown.machines()).toMatchObject({
         state: { phase: "ready", empty: null },
@@ -885,11 +892,35 @@ describe("the Hub on the bridge", () => {
     expect(await phone.run("hub.approveWithCode", { ...target, code: "x" })).toMatchObject({
       error: { code: "not-offered" },
     });
+    // Its chats are away until then, and the Chats tab leads back to it.
+    await vi.waitFor(() => {
+      expect(phone.list().state).toMatchObject({
+        loading: false,
+        machines: [],
+        needsVerification: {
+          title: "Needs verification",
+          machines: [
+            {
+              ...target,
+              detail: "Not verified · Online · Operator",
+              warning: null,
+              accessibilityLabel: expect.stringMatching(/^Verify /u),
+            },
+          ],
+        },
+      });
+    }, WAIT);
+    expect(await phone.run("hub.prepareSecurity", target)).toMatchObject({ value: {} });
+    expect(await phone.run("hub.prepareSecurity", { ...target, nodeId: "gone" })).toMatchObject({
+      error: { code: "not-allowed" },
+    });
 
     expect(await phone.run("hub.cancelApprovalRequest", target)).toMatchObject({ value: {} });
     await vi.waitFor(() => {
       expect(shown()).toMatchObject({ cancelRequestLabel: null, safetyNumber: null, error: null });
       expect(phone.session(machine)?.sessionStatus).toBe("ready");
+      expect(phone.chatsOf(machine)).toEqual(CHATS);
+      expect(phone.list().state.needsVerification).toBeNull();
     }, WAIT);
   });
 

@@ -166,8 +166,12 @@ export const hubContract = defineFeature("hub", {
             identifier: "UnavailableReason",
           }),
         ),
+        /** For the screen that signs in. */
         title: Schema.String,
         detail: Schema.String,
+        /** For the account's page. */
+        accountTitle: Schema.String,
+        accountDetail: Schema.String,
         account: Schema.NullOr(
           Schema.Struct({
             displayName: Schema.String,
@@ -347,6 +351,8 @@ export const hubContract = defineFeature("hub", {
       result: Empty,
       errors: ["not-allowed", "failed"],
     }),
+    /** Connects a machine the Chats tab lists as not verified, for `hub.security`, which opens next. */
+    prepareSecurity: command({ payload: Node, result: Empty, errors: ["not-allowed"] }),
     /** Leaves the machine in use; its chats stay listed. */
     leaveMachine: command({ payload: Empty, result: Empty }),
     /** Connects the machine in use again after it failed. */

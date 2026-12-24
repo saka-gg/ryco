@@ -12,6 +12,11 @@ export interface NeedsVerificationRow {
   readonly lockedHistory: boolean;
 }
 
+export const NEEDS_VERIFICATION_TITLE = "Needs verification";
+/** Said of a row with `lockedHistory`. */
+export const LOCKED_HISTORY_WARNING =
+  "Prior workspace history is locked until this machine is verified again.";
+
 const ROLE_LABELS = { viewer: "Viewer", operator: "Operator", owner: "Owner" } as const;
 
 function trustLabel(trust: WorkspaceNativeTrustState): string {

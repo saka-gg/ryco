@@ -13,7 +13,7 @@ import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import { subscribeMobileNativeE2eeEnrollment } from "../../hostedHub/e2eeEnrollment.ts";
 import { subscribeHubLaunchState } from "../../hostedHub/retainedSessionAccess.ts";
-import { isAwaitingHubMachines } from "../hub/hubMachines.ts";
+import { isAwaitingHubMachines, settledHubNodes } from "../hub/hubMachines.ts";
 import type { Preferences } from "../../preferences/preferences.ts";
 import type { chatsContract } from "./contract.ts";
 import { countArchivedThreads } from "./model/archivedThreadsModel.ts";
@@ -33,6 +33,11 @@ import {
 } from "./model/inboxModel.ts";
 import { resolveSnoozeMenuPresets } from "./model/inboxRowActions.ts";
 import { buildMachinePickerModel } from "./model/machinePickerModel.ts";
+import {
+  buildNeedsVerificationRows,
+  LOCKED_HISTORY_WARNING,
+  NEEDS_VERIFICATION_TITLE,
+} from "./model/needsVerificationModel.ts";
 import { buildProjectRows, projectsEmptyCopy } from "./model/projectsModel.ts";
 import { createRowWriter, wireProject, type RowContext } from "./rows.ts";
 import type { ChatsSession, ChatsView } from "./session.ts";
@@ -63,6 +68,7 @@ interface ListInput extends Record<string, unknown> {
   readonly hydrated: boolean;
   /** The Hub may still list a machine. */
   readonly awaitingHub: boolean;
+  readonly needsVerification: ListValue["state"]["needsVerification"];
   readonly view: ChatsView;
   readonly pins: ReturnType<ChatsSession["pins"]["read"]>;
   readonly wokeSeen: ReturnType<ChatsSession["wokeSeen"]["read"]>;
@@ -264,6 +270,7 @@ export function createChatsList(session: ChatsSession) {
             : awaitingMachines
               ? LOADING_MACHINES
               : null,
+        needsVerification: input.needsVerification,
         actionSets,
         pinnedCount: sections.find((section) => section.key === "pinned")?.rows.length ?? 0,
         archivedCount: countArchivedThreads(threads, chats.nodeScope),
@@ -272,6 +279,27 @@ export function createChatsList(session: ChatsSession) {
       lists: { rows, projects: projectRows },
     };
   });
+
+  const needsVerificationOf = derived(
+    (input: {
+      readonly nodes: ReturnType<typeof settledHubNodes>;
+      readonly trustByEnvironmentId: ReturnType<typeof core.hub.trust.read>;
+    }): ListValue["state"]["needsVerification"] => {
+      const machines = buildNeedsVerificationRows(input);
+      if (machines.length === 0) return null;
+      return {
+        title: NEEDS_VERIFICATION_TITLE,
+        machines: machines.map(({ nodeId, environmentId, label, detail, lockedHistory }) => ({
+          nodeId,
+          environmentId,
+          label,
+          detail,
+          warning: lockedHistory ? LOCKED_HISTORY_WARNING : null,
+          accessibilityLabel: `Verify ${label}`,
+        })),
+      };
+    },
+  );
 
   // Read at the clock's own pace, so a store change alone never moves it.
   let nowMs = Date.now();
@@ -282,9 +310,14 @@ export function createChatsList(session: ChatsSession) {
     const connection = notice.read();
     const { projectGroupingEnabled, sidebarAutoSettleAfterDays } =
       preferences.getPreferencesSnapshot();
+    const trust = core.hub.trust.read();
     return build({
       workspace: workspace.read(),
-      awaitingHub: isAwaitingHubMachines(core.hub.trust.read()),
+      awaitingHub: isAwaitingHubMachines(trust),
+      needsVerification: needsVerificationOf({
+        nodes: settledHubNodes(trust),
+        trustByEnvironmentId: trust,
+      }),
       hydrated: catalog.hasHydrated() && preferences.isPreferencesHydrated(),
       view: view.read(),
       pins: pins.read(),

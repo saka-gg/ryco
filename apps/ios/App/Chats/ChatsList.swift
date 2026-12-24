@@ -81,6 +81,7 @@ struct ChatsList: View {
       .padding(.bottom, .ryco.x2)
       .accessibilityElement(children: .contain)
       .accessibilityLabel("Show chats")
+      if let waiting = state.needsVerification { NeedsVerificationCard(waiting: waiting) }
       if state.filter != .byProject, let connection = state.connection {
         ConnectionNotice(notice: connection)
       }

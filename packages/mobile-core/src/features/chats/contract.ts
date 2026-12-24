@@ -46,6 +46,23 @@ const ConnectionNotice = Schema.Struct({
   busy: Schema.Boolean,
 }).annotate({ identifier: "ConnectionNotice" });
 
+/** The Hub's machines whose chats stay away until they are verified. */
+const NeedsVerification = Schema.Struct({
+  title: Schema.String,
+  machines: Schema.Array(
+    Schema.Struct({
+      nodeId: Schema.String,
+      environmentId: Schema.String,
+      label: Schema.String,
+      /** "Not verified · Online · Operator". */
+      detail: Schema.String,
+      /** Why chats seen before are gone; null when there were none to lose. */
+      warning: Schema.NullOr(Schema.String),
+      accessibilityLabel: Schema.String,
+    }).annotate({ identifier: "UnverifiedMachine" }),
+  ),
+}).annotate({ identifier: "NeedsVerification" });
+
 const EmptyState = Schema.Struct({
   /** What its button does. */
   action: Schema.Literals([
@@ -288,6 +305,8 @@ export const chatsContract = defineFeature("chats", {
         /** Null for all projects. */
         selectedProjectId: Schema.NullOr(Schema.String),
         connection: Schema.NullOr(ConnectionNotice),
+        /** Above the list, whatever is in it; null when no machine waits. */
+        needsVerification: Schema.NullOr(NeedsVerification),
         /** The menus and swipes the listed rows name. */
         actionSets: Schema.Array(RowActions),
         /** A pin that lands above the rows in view scrolls the list up. */

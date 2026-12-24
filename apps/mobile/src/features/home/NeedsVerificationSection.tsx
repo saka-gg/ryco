@@ -8,7 +8,11 @@ import { useHostedHubStore } from "../../hostedHub/state";
 import { acquireMobileHostedNode } from "@ryco/mobile-core/hostedHub/acquireNode";
 import { acquireBeforeNodeSecurity } from "@ryco/mobile-core/features/hub/model/acquireBeforeNodeSecurity";
 import { useAuthoritativeNodeTrust } from "./useAuthoritativeNodeTrust";
-import { buildNeedsVerificationRows } from "@ryco/mobile-core/features/chats/model/needsVerificationModel";
+import {
+  buildNeedsVerificationRows,
+  LOCKED_HISTORY_WARNING,
+  NEEDS_VERIFICATION_TITLE,
+} from "@ryco/mobile-core/features/chats/model/needsVerificationModel";
 
 export function NeedsVerificationSection() {
   const navigation = useNavigation();
@@ -23,7 +27,7 @@ export function NeedsVerificationSection() {
   return (
     <View className="mx-4 mb-3 mt-3 rounded-2xl border border-warning-border bg-warning-bg">
       <Text className="px-4 pb-2 pt-3 text-xs font-ryco-bold uppercase tracking-wide text-foreground-muted">
-        Needs verification
+        {NEEDS_VERIFICATION_TITLE}
       </Text>
       {rows.map((row, index) => (
         <Pressable
@@ -47,9 +51,7 @@ export function NeedsVerificationSection() {
               {row.detail}
             </Text>
             {row.lockedHistory ? (
-              <Text className="mt-1 font-sans text-xs text-warning">
-                Prior workspace history is locked until this machine is verified again.
-              </Text>
+              <Text className="mt-1 font-sans text-xs text-warning">{LOCKED_HISTORY_WARNING}</Text>
             ) : null}
           </View>
           <SymbolView name="chevron.right" size={14} tintColor={iconColor} type="monochrome" />

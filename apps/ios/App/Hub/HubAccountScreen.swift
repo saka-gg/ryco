@@ -24,7 +24,7 @@ struct HubAccountScreen: View {
             .disabled(!unknown.enabled)
           }
           if !state.signInMethods.isEmpty || state.phase == .signingIn {
-            Button("Sign in") { router.open(AccessRoute()) }
+            Button("Continue in browser") { router.open(AccessRoute()) }
               .buttonStyle(.rycoPrimary(.large))
               .accessibilityIdentifier("account.sign-in")
           }
@@ -60,12 +60,12 @@ struct HubAccountScreen: View {
 
   private func header(_ state: HubSessionTopic.State) -> some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
-      Text(state.title)
+      Text(state.accountTitle)
         .rycoFont(.largeTitle, .bold)
         .foregroundStyle(.ryco.foreground)
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("account.title")
-      Text(state.detail)
+      Text(state.accountDetail)
         .rycoFont(.footnote, leading: .relaxed)
         .foregroundStyle(.ryco.foregroundMuted)
         .accessibilityIdentifier("account.detail")

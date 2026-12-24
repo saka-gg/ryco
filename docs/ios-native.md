@@ -499,8 +499,7 @@ CI does not build the app yet.
 - **A Hub machine taken away while the app was closed** keeps its drafts, waiting messages and saved answers
   on the phone, and so does every machine when signing out before the Hub listed any: the list of known Hub
   machines is not stored yet, so nothing says which ones are gone.
-- **Chats list**: "Waiting to start" (tasks queued on this phone) and Hub machines that need verification
-  are not wired in. The rows last seen are not kept for the next start. Settings has no switch for
+- **Chats list**: "Waiting to start" (tasks queued on this phone) is not wired in. The rows last seen are not kept for the next start. Settings has no switch for
   `projectGroupingEnabled` and `sidebarAutoSettleAfterDays` yet; the list follows both. The undo notice
   belongs to the Chats tab and the archive; other screens that archive or pin should share it.
 - **Thread**: forks, side chats, goals, subagents, artifacts, find in chat, read aloud and pull request

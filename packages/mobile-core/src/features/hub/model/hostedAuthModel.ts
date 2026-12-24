@@ -550,7 +550,7 @@ export function deriveHostedSignInView(input: HostedSignInViewInput): HostedSign
     case "signed-out":
       return {
         ...base,
-        title: "Connect to your Hub",
+        title: "Log in or sign up",
         detail:
           "Continue in your browser, choose any sign-in method your Hub supports, then approve this device.",
         primaryAction: signInAction("Continue in browser"),

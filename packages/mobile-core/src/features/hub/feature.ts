@@ -14,11 +14,13 @@ import type { MachineActionId } from "../connection/model/machinesSheetModel.ts"
 import { hubContract } from "./contract.ts";
 import { hubMachinesSource, readHubMachine, type HubMachineReference } from "./hubMachines.ts";
 import { createHubSession } from "./hubSession.ts";
+import { resolveExactNodeRoute } from "./model/exactNodeRouteModel.ts";
 import { machineSecuritySource, runSecurityDecision } from "./machineSecurity.ts";
 import { CeremonyError, createCeremonies } from "./machineVerification.ts";
 
 const signInFailure = failureOf(hubContract.commands.signIn);
 const actionFailure = failureOf(hubContract.commands.runMachineAction);
+const prepareFailure = failureOf(hubContract.commands.prepareSecurity);
 const renameFailure = failureOf(hubContract.commands.renameMachine);
 const iconFailure = failureOf(hubContract.commands.setMachineIcon);
 const securityFailure = failureOf(hubContract.commands.runSecurityAction);
@@ -175,6 +177,14 @@ export function hubFeature(core: PhoneCore): Feature {
         if (machine === null || !offered) throw actionFailure("not-allowed", NOT_OFFERED);
         const problem = await runAction(reference, machine.row.label, action);
         if (problem !== null) throw actionFailure("failed", problem);
+        return {};
+      },
+      prepareSecurity: async (reference) => {
+        const target = resolveExactNodeRoute(reference, hostedHubStore.getState().nodes);
+        if (target === null) {
+          throw prepareFailure("not-allowed", "Your Hub does not list this machine.");
+        }
+        await acquireMobileHostedNode(target.nodeId);
         return {};
       },
       leaveMachine: async () => {
