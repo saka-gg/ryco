@@ -1,0 +1,148 @@
+import AppKit
+import SwiftUI
+import Testing
+
+@testable import RycoDesign
+
+@Suite struct HighlightTests {
+  private func parts(_ query: String, _ text: String) -> [String] {
+    RycoHighlight.ranges(of: query, in: text).map { String(text[$0]) }
+  }
+
+  @Test func findsEveryWord() {
+    #expect(parts("log fix", "Fix the login log") == ["Fix", "log", "log"])
+    #expect(parts("  ", "text") == [])
+    #expect(parts("none", "text") == [])
+    #expect(parts("a", "") == [])
+  }
+
+  @Test func mergesOverlaps() {
+    #expect(parts("abc bcd", "xabcdx") == ["abcd"])
+    #expect(parts("ab c", "abc") == ["abc"])
+    #expect(parts("a a", "aa") == ["aa"])
+  }
+}
+
+@Suite struct ProjectBadgeTests {
+  @Test func takesTheFirstLetterOrDigit() {
+    #expect(RycoProjectBadge.initial(of: "web-app") == "W")
+    #expect(RycoProjectBadge.initial(of: "  .dotfiles") == "D")
+    #expect(RycoProjectBadge.initial(of: "2fa") == "2")
+    #expect(RycoProjectBadge.initial(of: "über") == "Ü")
+    #expect(RycoProjectBadge.initial(of: "---") == "#")
+  }
+
+  /// Values computed with the old app's `projectBadgeColor`, so projects keep their color.
+  @Test(arguments: [
+    ("project-a", 6),
+    ("ryco", 0),
+    ("über", 0),
+    ("", 1),
+    ("🦊 fox", 6),
+    ("0b9c6f0e-1f0a-4b7e-9d53-6c1d2a4f8e77", 3),
+  ])
+  func keepsTheOldAppsColor(key: String, index: Int) {
+    #expect(RycoProjectBadge.palette.count == 10)
+    #expect(RycoProjectBadge.colorIndex(for: key) == index)
+  }
+}
+
+@Suite struct MenuTests {
+  private let actions = [
+    RycoMenuAction(
+      id: "claude", title: "Claude",
+      children: [
+        RycoMenuAction(id: "opus", title: "Opus"),
+        RycoMenuAction(
+          id: "legacy", title: "Legacy", isDisabled: true,
+          children: [RycoMenuAction(id: "old", title: "Old Opus", subtitle: "Retired")]),
+        RycoMenuAction(id: "secret", title: "Opus secret", isHidden: true),
+      ]),
+    RycoMenuAction(id: "heading", title: "Opus and others", role: .heading),
+    RycoMenuAction(id: "settings", title: "Settings", startsGroup: true),
+  ]
+
+  @Test func splitsIntoSections() {
+    let sections = RycoMenuSection.split(
+      actions + [RycoMenuAction(id: "hidden", title: "Hidden", isHidden: true, startsGroup: true)])
+    #expect(sections.map(\.heading) == [nil, "Opus and others", nil])
+    #expect(sections.map { $0.actions.map(\.id) } == [["claude"], [], ["settings"]])
+  }
+
+  @Test func resolvesTheOpenSubmenu() {
+    #expect(RycoMenuLevel.parent(in: actions, path: []) == nil)
+    #expect(RycoMenuLevel.parent(in: actions, path: ["claude", "legacy"])?.id == "legacy")
+    #expect(RycoMenuLevel.parent(in: actions, path: ["claude", "gone"]) == nil)
+  }
+
+  @Test func listsALevel() {
+    let claude = RycoMenuLevel.parent(in: actions, path: ["claude"])
+    #expect(
+      RycoMenuLevel.actions(in: actions, parent: claude, query: " ").map(\.id)
+        == ["opus", "legacy"])
+  }
+
+  @Test func searchesEveryLevel() {
+    let found = RycoMenuLevel.actions(in: actions, parent: nil, query: "OPUS")
+    #expect(found.map(\.id) == ["opus", "old"])
+    #expect(found.map(\.subtitle) == ["Claude", "Retired"])
+    #expect(found.map(\.isDisabled) == [false, true])
+  }
+}
+
+@Suite struct MachineTests {
+  private func machine(_ id: String, _ tone: RycoMachineTone) -> RycoMachine<String> {
+    RycoMachine(id: id, name: id, kind: .laptop, tone: tone, status: "", detail: "")
+  }
+
+  @Test func stacksTheOnlineMachines() {
+    let machines = [
+      machine("a", .offline), machine("b", .connected), machine("c", .connecting),
+      machine("d", .connected), machine("e", .connected),
+    ]
+    let face = RycoMachinePickerFace(machines: machines, selection: nil, allowsAll: true)
+    #expect(
+      face == .all(stack: [machines[1], machines[2], machines[3]], onlineCount: 4))
+    #expect(face.status == "4 online")
+  }
+
+  @Test func showsOneMachineWhenItMust() {
+    let machines = [machine("a", .offline), machine("b", .connected)]
+    func face(_ machines: [RycoMachine<String>], _ selection: String?) -> String? {
+      RycoMachinePickerFace(machines: machines, selection: selection, allowsAll: false).key
+    }
+    #expect(face(machines, "a") == "a")
+    #expect(face(machines, nil) == "b")
+    #expect(face([machines[0]], "gone") == "a")
+    #expect(face([], nil) == nil)
+  }
+
+  @Test(arguments: RycoMachineKind.allCases)
+  func drawsEveryKind(kind: RycoMachineKind) {
+    #expect(NSImage(systemSymbolName: kind.systemImage, accessibilityDescription: nil) != nil)
+  }
+}
+
+@Test func toastsLeaveOnADragOrAFling() {
+  func leaves(_ translation: CGFloat, _ velocity: CGFloat) -> Bool {
+    RycoToast.shouldDismiss(translation: translation, velocity: velocity, width: 200)
+  }
+  #expect(leaves(51, 0))
+  #expect(leaves(-51, 0))
+  #expect(!leaves(50, 0))
+  #expect(leaves(10, 900))
+  #expect(!leaves(10, -900))
+}
+
+@Suite struct AssetTests {
+  @Test func shipsEveryMark() {
+    let names =
+      RycoGlyph.allCases.map { "Glyph/\($0.rawValue)" }
+      + RycoProviderIcon.Provider.allCases.map { "Provider/\($0.rawValue)" }
+      + RycoSourceControlIcon.Forge.allCases.map { "SourceControl/\($0.rawValue)" }
+      + ["Provider/unknown"]
+    for name in names {
+      #expect(RycoFonts.bundle.image(forResource: name) != nil, "\(name)")
+    }
+  }
+}
