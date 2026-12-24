@@ -392,9 +392,8 @@ A test asks `ScratchNode` for a pairing link, a chat of its own or a message "fr
 words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …) are listed at the top of
 `scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
 
-Screenshots are
-attachments; the script exports them and prints where. Look at them there, not by tapping through a
-simulator. Give views an `accessibilityIdentifier` of the form `<feature>.<thing>`.
+Screenshots are attachments; the script exports them and prints where. Look at them there, not by
+tapping through a simulator. Give views an `accessibilityIdentifier` of the form `<feature>.<thing>`.
 
 CI does not build the app yet.
 
