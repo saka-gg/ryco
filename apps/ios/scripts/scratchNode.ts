@@ -3,6 +3,7 @@
  * agent that answers without a model. It never reads or writes `~/.ryco`.
  */
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
@@ -13,6 +14,15 @@ const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../../..");
 const cli = path.join(repo, "apps/server/src/bin.ts");
 const homes = path.join(os.homedir(), "Library/Caches/ryco-native/homes");
+
+/** A Hub the node connects to. It keeps its key in a file, not in this Mac's keychain. */
+export interface ScratchNodeHub {
+  readonly origin: string;
+  /** What the Hub calls the node. */
+  readonly nodeName: string;
+  /** A certificate authority (PEM file) to trust beside the system's. */
+  readonly certificate?: string | undefined;
+}
 
 export interface ScratchNode {
   readonly environmentId: string;
@@ -34,6 +44,8 @@ export interface ScratchNode {
   ) => Promise<string>;
   /** Sends to a chat without waiting for the reply. */
   readonly sendMessage: (threadId: string, prompt: string) => Promise<void>;
+  /** Runs the node's own command line and answers with what it prints. */
+  readonly cli: (...args: ReadonlyArray<string>) => Promise<string>;
   /** Stops the server and keeps its data. */
   readonly pause: () => Promise<void>;
   /** Starts it again where it was. */
@@ -71,6 +83,21 @@ if [ "$1" = about ]; then
 fi
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(import.meta.dirname, "scratchAgent.ts"))}
 `;
+}
+
+/** The identity of a node that never enrolled. Without the file the node asks this Mac's keychain. */
+function writeHubIdentity(file: string): void {
+  const identity = {
+    version: 1,
+    revision: 1,
+    environmentId: `env_${randomBytes(16).toString("base64url")}`,
+    protectedStoreBackend: "permissioned-file",
+    pendingEnrollment: null,
+    activeNode: null,
+    stagedRotation: null,
+    pendingTeardown: null,
+  };
+  fs.writeFileSync(file, JSON.stringify(identity), { mode: 0o600 });
 }
 
 function settings(agent: string) {
@@ -113,16 +140,21 @@ async function waitUntilReady(
 }
 
 /** Another process can take the free port before the server does; then the next one is tried. */
-export async function startScratchNode(attempts = 3): Promise<ScratchNode> {
+export async function startScratchNode(
+  options: { readonly hub?: ScratchNodeHub } = {},
+  attempts = 3,
+): Promise<ScratchNode> {
   try {
-    return await startOnFreePort();
+    return await startOnFreePort(options.hub);
   } catch (error) {
-    if (attempts > 1 && String(error).includes("EADDRINUSE")) return startScratchNode(attempts - 1);
+    if (attempts > 1 && String(error).includes("EADDRINUSE")) {
+      return startScratchNode(options, attempts - 1);
+    }
     throw error;
   }
 }
 
-async function startOnFreePort(): Promise<ScratchNode> {
+async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<ScratchNode> {
   fs.mkdirSync(homes, { recursive: true });
   const root = fs.mkdtempSync(path.join(homes, "e2e-"));
   const home = path.join(root, "home");
@@ -138,9 +170,14 @@ async function startOnFreePort(): Promise<ScratchNode> {
   fs.writeFileSync(path.join(project, "favicon.svg"), PROJECT_ICON);
   fs.writeFileSync(agent, agentScript(), { mode: 0o755 });
   fs.writeFileSync(path.join(home, "userdata/settings.json"), JSON.stringify(settings(agent)));
+  if (hub !== undefined) writeHubIdentity(path.join(home, "userdata/hub-identity.json"));
 
   // The server also reads what the person at this Mac set up for the agents' own CLIs.
-  const env = { ...cleanEnvironment(), HOME: root };
+  const env = {
+    ...cleanEnvironment(),
+    HOME: root,
+    ...(hub?.certificate === undefined ? {} : { NODE_EXTRA_CA_CERTS: hub.certificate }),
+  };
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const serve = () => {
@@ -150,6 +187,12 @@ async function startOnFreePort(): Promise<ScratchNode> {
       [cli, "serve", "--base-dir", home, "--host", "127.0.0.1", "--port", String(port)].concat(
         "--no-browser",
         "--no-keep-awake-while-working",
+        ...(hub === undefined
+          ? []
+          : [
+              ...["--hub-connector-enabled", "--hub-allow-file-secret-store"],
+              ...["--hub-origin", hub.origin, "--hub-node-name", hub.nodeName],
+            ]),
       ),
       { env, stdio: ["ignore", output, output] },
     );
@@ -217,6 +260,7 @@ async function startOnFreePort(): Promise<ScratchNode> {
     sendMessage: async (threadId, prompt) => {
       await command("thread", "send", threadId, prompt);
     },
+    cli: command,
     pause,
     resume,
     stop,

@@ -73,6 +73,15 @@ struct ScratchNode {
     _ = try await post(isOnline ? "online" : "offline", [String: String]())
   }
 
+  /// Where the control server answers with the approval code the node shows at that moment.
+  var approvalCodeURL: URL { control.appending(path: "approval-code") }
+
+  /// Something only a run against a Hub can ask of the node, `scripts/e2e-hub.ts` says what.
+  @discardableResult
+  func ask(_ request: String) async throws -> String {
+    try await post(request, [String: String]())
+  }
+
   private func post(_ path: String, _ body: some Encodable) async throws -> String {
     var request = URLRequest(url: control.appending(path: path))
     request.httpMethod = "POST"
