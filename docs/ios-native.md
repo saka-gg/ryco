@@ -252,7 +252,12 @@ CI does not build the app yet.
 - **SHA-256 and HKDF** of the relay's encryption run in JavaScript; the runtime has no native hook for
   them. X25519, Ed25519, P-256 and ChaCha20-Poly1305 use CryptoKit.
 - **Chats list**: pins, the message queue, the "woke" marks and hosted machines are not wired in.
-- **Thread**: rows are plain text; context hand-offs show a fixed sentence. No composer, no approvals.
+- **Thread**: rows are plain text; context hand-offs show a fixed sentence. No approvals.
+- **Composer**: the core has all of it (`features/composer`), the app draws none of it yet. Attachments
+  need a host service for `AttachmentFilesService` (`attachmentFiles.ts`): the app copies a picked file
+  into its container and names it, and the host uploads it with `URLSession` when the core says so.
+  Without the service the core refuses attachments. Side questions, dictation and the share extension
+  are missing.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
   pairings live in Expo's storage and would have to be migrated.

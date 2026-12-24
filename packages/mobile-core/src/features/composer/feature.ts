@@ -1,0 +1,360 @@
+import { APPROVAL_REDIRECT_PLACEHOLDER } from "@ryco/client-runtime/state/composer";
+
+import {
+  describeQueueHold,
+  providerSteering,
+  type FollowUpQueueRow,
+} from "@ryco/client-runtime/state/message-queue";
+import { FORK_ORIGIN_COPY } from "@ryco/client-runtime/state/session";
+import { scopeThreadRef } from "@ryco/client-runtime/scoped";
+import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
+
+import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
+import { derived, every, subscribeAll } from "../../bridge/source.ts";
+import type { PhoneCore } from "../../runtime.ts";
+import { derivePendingComposerHandoff } from "../thread/model/contextHandoffModel.ts";
+import { attachmentRowsOf, KEPT_ATTACHMENT_PREFIX } from "./attachments.ts";
+import type { ChatFacts } from "./chatFacts.ts";
+import { composerContract } from "./contract.ts";
+import type { ComposerCommandItem } from "./model/composerCommandMenuModel.ts";
+import { composerPlaceholder, type ComposerTuningChange } from "./model/composerFooterModel.ts";
+import { composerButtons, composerDelivery } from "./model/composerGate.ts";
+import type { ModelPickerRow } from "./model/modelPickerTabsModel.ts";
+import { accessControlOf, modelControlOf, modelListOf } from "./modelControl.ts";
+import { queueRowOffers } from "./queueActions.ts";
+import { usageLimitOf } from "./usageLimit.ts";
+
+type Topics = (typeof composerContract)["topics"];
+type Commands = (typeof composerContract)["commands"];
+type ChatParams = Topics["chat"]["params"]["Type"];
+
+/** A usage limit counts down to its reset without anything else changing. */
+const USAGE_LIMIT_REFRESH_MS = 30_000;
+
+const refOf = ({ environmentId, threadId }: ChatParams) =>
+  scopeThreadRef(EnvironmentId.make(environmentId), ThreadId.make(threadId));
+
+const done = (value: boolean) => ({ done: value });
+
+function handoffLine(chat: ChatFacts): string | null {
+  const handoff = derivePendingComposerHandoff({
+    activities: chat.activities,
+    threadStarted: chat.started,
+    canonicalSelection: chat.canonicalModel,
+    targetSelection: chat.selectedModel,
+    serverConfig: chat.config,
+  });
+  if (handoff === null) return null;
+  return handoff.kind === "fork" ? FORK_ORIGIN_COPY.handoffPending : handoff.accessibilityLabel;
+}
+
+function chatState(chat: ChatFacts, warningsEnabled: boolean) {
+  const { thread, selectedModel, running, canStop, session } = chat;
+  const redirects =
+    thread !== undefined &&
+    selectedModel !== null &&
+    chat.redirectFor(
+      {
+        modelSelection: selectedModel,
+        runtimeMode: thread.runtimeMode,
+        interactionMode: thread.interactionMode,
+        tokenMode: chat.tokenMode,
+      },
+      "",
+    ).kind !== "none";
+  const buttons = composerButtons({ running, canStop, redirects });
+  return {
+    phase: chat.phase,
+    placeholder: composerPlaceholder({
+      running,
+      override: redirects ? APPROVAL_REDIRECT_PLACEHOLDER : undefined,
+    }),
+    buttonWhenEmpty: buttons.empty,
+    buttonWithContent: buttons.filled,
+    blocked: chat.block,
+    delivery: composerDelivery({
+      socketConnected: chat.socketConnected,
+      connected: chat.connected,
+      waits: chat.threadBusy || chat.serverQueueWaiting,
+      machine: chat.machine?.label ?? null,
+    }),
+    sending: session.sending,
+    running,
+    stopping: chat.stopping,
+    canStop,
+    error: session.error,
+    editingQueued: chat.edit.active !== null,
+    handoff: handoffLine(chat),
+    model: modelControlOf(chat),
+    access: accessControlOf(chat),
+    controlsEnabled: !chat.policyBlocked && !session.changingPolicy,
+    usageLimit: usageLimitOf(chat, warningsEnabled),
+  };
+}
+
+const queueRowOf = (chat: ChatFacts, row: FollowUpQueueRow) => ({
+  id: row.id,
+  text: row.summary,
+  status: row.status === "moving" ? ("queuing" as const) : row.status,
+  onThisPhone: row.source === "local",
+  ...queueRowOffers(chat, row),
+});
+
+function queueState(chat: ChatFacts) {
+  const { hold, rows } = chat.queue;
+  const held = hold && describeQueueHold(hold);
+  const activeInstance =
+    chat.thread?.session?.providerInstanceId ?? chat.canonicalModel?.instanceId;
+  return {
+    title: held?.title ?? "Queued",
+    detail: held?.detail ?? null,
+    canPause: hold === null && rows.some((row) => row.source === "server"),
+    canResume: hold !== null,
+    steerRestarts:
+      providerSteering(chat.providers.find(({ instanceId }) => instanceId === activeInstance)) ===
+      "restart",
+  };
+}
+
+const modelRowOf = (row: ModelPickerRow) =>
+  row.kind === "legacy"
+    ? {
+        id: row.key,
+        kind: row.kind,
+        label: "Legacy models",
+        detail: row.countLabel,
+        provider: null,
+        active: false,
+        favorite: false,
+        expanded: row.expanded,
+        disabledReason: null,
+      }
+    : {
+        id: row.key,
+        kind: row.kind,
+        label: row.entry.label,
+        detail: row.detail,
+        provider: row.showProvider ? row.entry.providerDriver : null,
+        active: row.active,
+        favorite: row.isFavorite,
+        expanded: false,
+        disabledReason: row.entry.disabledReason,
+      };
+
+function suggestionKind(item: ComposerCommandItem) {
+  switch (item.type) {
+    case "path":
+      return item.kind === "directory" ? ("folder" as const) : ("file" as const);
+    case "thread":
+      return "chat" as const;
+    case "skill":
+      return "skill" as const;
+    case "slash-command":
+    case "provider-slash-command":
+      return "command" as const;
+  }
+}
+
+function tuningChangeOf(
+  chat: ChatFacts,
+  { change, value }: Commands["setTuning"]["payload"]["Type"],
+): ComposerTuningChange | null {
+  const dial = modelControlOf(chat)?.dial;
+  if (!dial) return null;
+  switch (change) {
+    case "scale":
+      if (!dial.scale?.stops.some((stop) => stop.id === value)) return null;
+      return dial.scale.kind === "effort"
+        ? { kind: "effort", value }
+        : { kind: "thinking", enabled: value !== "off" };
+    case "speed":
+      return value === "standard" || value === "fast" || value === "ultrafast"
+        ? { kind: "speed", tier: value }
+        : null;
+    case "context-window":
+      return { kind: "contextWindow", value };
+    case "reset":
+      return { kind: "reset" };
+  }
+}
+
+const outOfDate = failureOf(composerContract.commands.acceptSuggestion);
+
+export function composerFeature(core: PhoneCore): Feature {
+  const { composer } = core;
+  const { services, questions, models, queue, suggestions, attachments } = composer;
+  const { drafts, sessions, uploads, files, preferences } = services;
+  const { supervisor } = core.registry.driver;
+
+  /** A topic read from the chat's facts, computed again only when one of them may have changed. */
+  const chatTopic = <Value>(params: ChatParams, read: (chat: ChatFacts) => Value) => {
+    const facts = composer.chat(refOf(params));
+    return { read: () => read(facts.read()), subscribe: facts.subscribe };
+  };
+
+  return implementFeature(composerContract, {
+    topics: {
+      draft: (params) =>
+        chatTopic(params, (chat) => ({
+          state: {
+            loaded: drafts.isLoaded(),
+            text: chat.draft.text,
+            revision: chat.draft.revision,
+            acceptsImages: files !== undefined,
+            acceptsFiles: files !== undefined && uploads.maxBytes(chat.ref.environmentId) !== null,
+          },
+          lists: { attachments: attachmentRowsOf(chat, services) },
+        })),
+      chat: (params) => {
+        const source = chatTopic(params, (chat) => ({
+          state: chatState(chat, preferences.isUsageLimitWarningsEnabled()),
+          lists: {},
+        }));
+        return {
+          read: source.read,
+          subscribe: (onChange) => {
+            const ref = refOf(params);
+            const release = supervisor.retainThreadDetailSubscription(
+              ref.environmentId,
+              ref.threadId,
+            );
+            const leave = composer.watch(ref);
+            const stop = subscribeAll([source.subscribe, every(USAGE_LIMIT_REFRESH_MS)], onChange);
+            return () => {
+              stop();
+              leave();
+              release();
+            };
+          },
+        };
+      },
+      queue: (params) =>
+        chatTopic(params, (chat) => ({
+          state: queueState(chat),
+          lists: { rows: chat.queue.rows.map((row) => queueRowOf(chat, row)) },
+        })),
+      models: (params) => {
+        const list = derived(
+          (input: Pick<ChatFacts, "modelPicker" | "selectedModel" | "favorites">) =>
+            modelListOf(input, params),
+        );
+        return chatTopic(params, ({ modelPicker, selectedModel, favorites }) => {
+          const shown = list({ modelPicker, selectedModel, favorites });
+          return {
+            state: {
+              loading: modelPicker === null || modelPicker.loading,
+              tabs: (shown?.tabs ?? []).map(({ id, label, providerDriver }) => ({
+                id,
+                label,
+                provider: providerDriver,
+              })),
+              openTab: shown?.openTab ?? null,
+              lockNotice: modelPicker?.lockNotice ?? null,
+              notices: shown?.notices ?? [],
+              emptyMessage: shown?.emptyMessage ?? null,
+            },
+            lists: { rows: (shown?.rows ?? []).map(modelRowOf) },
+          };
+        });
+      },
+      suggestions: (params) => {
+        const source = chatTopic(params, (chat) => {
+          const { items, ...state } = suggestions.read(chat);
+          return {
+            state,
+            lists: {
+              items: items.map((item) => ({
+                id: item.id,
+                kind: suggestionKind(item),
+                label: item.label,
+                detail: item.description,
+              })),
+            },
+          };
+        });
+        return {
+          read: source.read,
+          subscribe: (onChange) =>
+            subscribeAll([source.subscribe, suggestions.subscribe], onChange),
+        };
+      },
+      questions: () => ({
+        read: () => ({ state: {}, lists: { open: questions.read() } }),
+        subscribe: questions.subscribe,
+      }),
+    },
+    commands: {
+      setDraft: async (payload) => {
+        drafts.push(composer.chat(refOf(payload)).read().key, payload.text, payload.revision);
+        return {};
+      },
+      send: async (payload) => ({ outcome: await composer.send(refOf(payload), payload) }),
+      prepare: async (payload) => {
+        composer.prepare(refOf(payload));
+        return {};
+      },
+      stop: async (payload) => done(await composer.stop(refOf(payload))),
+      dismissError: async (payload) => {
+        sessions.update(refOf(payload), { error: null });
+        return {};
+      },
+      changeQueued: async (payload) =>
+        done(await queue.run(refOf(payload), payload.messageId, payload.action)),
+      pauseQueue: async (payload) => done(await queue.setPaused(refOf(payload), payload.paused)),
+      cancelEdit: async (payload) => done(queue.cancelEdit(refOf(payload))),
+      pickModel: async (payload) => done(await models.pick(refOf(payload), payload.rowId)),
+      toggleFavoriteModel: async (payload) =>
+        done(models.toggleFavorite(refOf(payload), payload.rowId)),
+      setTuning: async (payload) => {
+        const ref = refOf(payload);
+        const change = tuningChangeOf(composer.chat(ref).read(), payload);
+        return done(change !== null && (await models.tune(ref, change)));
+      },
+      setModelOption: async (payload) => {
+        const ref = refOf(payload);
+        const option = modelControlOf(composer.chat(ref).read())?.options.find(
+          ({ id }) => id === payload.optionId,
+        );
+        if (!option) return done(false);
+        const value = option.kind === "boolean" ? payload.value === "on" : payload.value;
+        return done(await models.setOption(ref, option.id, value));
+      },
+      setPolicy: async (payload) =>
+        done(await models.setPolicy(refOf(payload), payload.policy, payload.value)),
+      usageLimitAction: async (payload) =>
+        done(await composer.usageLimit(refOf(payload), payload.action)),
+      suggest: async (payload) => {
+        suggestions.suggest(refOf(payload), payload.text, payload.cursor);
+        return {};
+      },
+      acceptSuggestion: async (payload) => {
+        const ref = refOf(payload);
+        const picked = suggestions.accept(ref, payload.id, payload.text, payload.cursor);
+        if (picked === null) {
+          throw outOfDate("out-of-date", "The text changed since this was suggested.");
+        }
+        const { text, cursor, action } = picked;
+        // Not awaited: the field takes its new text now, and a failure shows in the chat's error.
+        if (action?.kind === "interaction-mode") void models.setPolicy(ref, "mode", action.mode);
+        return { text, cursor, opensModelPicker: action?.kind === "open-model-picker" };
+      },
+      addAttachments: async (payload) => ({
+        added: attachments.add(refOf(payload), payload.files),
+      }),
+      removeAttachment: async (payload) => {
+        const { id } = payload;
+        const ref = refOf(payload);
+        return done(
+          id.startsWith(KEPT_ATTACHMENT_PREFIX)
+            ? queue.dropKeptAttachment(ref, id.slice(KEPT_ATTACHMENT_PREFIX.length))
+            : attachments.remove(ref, id),
+        );
+      },
+      retryAttachment: async (payload) => done(attachments.retry(refOf(payload), payload.id)),
+      answerQuestion: async ({ id, choice }) => {
+        questions.answer(id, choice);
+        return {};
+      },
+    },
+  });
+}

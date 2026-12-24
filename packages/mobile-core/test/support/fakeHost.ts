@@ -4,6 +4,7 @@ import type { TopicDefinition } from "../../src/bridge/define.ts";
 import type { TopicValue } from "../../src/bridge/implement.ts";
 import type { CoreMessageKind, CoreMessages, ListDelta } from "../../src/bridge/protocol.ts";
 import { startCore } from "../../src/core.ts";
+import type { AttachmentFilesService } from "../../src/features/composer/attachmentFiles.ts";
 
 type Row = { readonly id: string };
 
@@ -106,7 +107,11 @@ export function createBridgeClient() {
  * contract.
  */
 export function startFakeHost(
-  stored: { readonly storage?: Map<string, string>; readonly secrets?: Map<string, string> } = {},
+  stored: {
+    readonly storage?: Map<string, string>;
+    readonly secrets?: Map<string, string>;
+    readonly attachmentFiles?: AttachmentFilesService;
+  } = {},
 ) {
   const storage = stored.storage ?? new Map<string, string>();
   const secrets = stored.secrets ?? new Map<string, string>();
@@ -143,6 +148,7 @@ export function startFakeHost(
         ),
     },
     contracts: {},
+    ...(stored.attachmentFiles ? { attachmentFiles: stored.attachmentFiles } : {}),
     validateOutput: true,
   });
   client.connect(core.receive);

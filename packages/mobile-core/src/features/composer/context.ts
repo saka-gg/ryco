@@ -1,0 +1,85 @@
+import { createMessageQueueStore } from "@ryco/client-runtime/state/message-queue";
+import { CommandId, MessageId } from "@ryco/contracts/base-schemas";
+
+import { createEnvironmentApis } from "../../connection/environmentApis.ts";
+import type { PhoneConnectionRegistry } from "../../connection/environmentActions.ts";
+import { createPreferencesStore } from "../../preferences/preferences.ts";
+import type { CorePlatform } from "../../runtime.ts";
+import { homeEnvironmentsSource } from "../chats/homeEnvironments.ts";
+import { createThreadSessionActions } from "../thread/model/sessionActions.ts";
+import { createFollowUpQueue } from "./delivery/followUpQueue.ts";
+import { createThreadOutbox } from "./delivery/threadOutbox.ts";
+import { createThreadOutboxDrain } from "./delivery/threadOutboxDrain.ts";
+import { createThreadSessionPrewarm } from "./delivery/threadSessionPrewarm.ts";
+import {
+  claudeCacheReviewQuestion,
+  createQuestions,
+  stopBackgroundWorkQuestion,
+} from "./questions.ts";
+import { createSessions } from "./sessions.ts";
+import { createUploads } from "./uploads.ts";
+
+export interface ComposerDeps {
+  readonly platform: CorePlatform;
+  readonly registry: PhoneConnectionRegistry;
+}
+
+/** The services every part of the composer works with, made once per core. */
+export function createComposerContext({ platform, registry }: ComposerDeps) {
+  const { kv, randomUUID: newId, attachmentFiles: files } = platform;
+  const newCommandId = () => CommandId.make(newId());
+  const { supervisor } = registry.driver;
+
+  const preferences = createPreferencesStore(kv);
+  const isClaudeResumeReviewEnabled = () => preferences.isClaudeResumeReviewEnabled();
+  const questions = createQuestions(newId);
+  const claudeCacheReview = claudeCacheReviewQuestion(questions, () =>
+    preferences.updatePreferences({ claudeResumeReview: false }),
+  );
+  const confirmStopBackgroundWork = stopBackgroundWorkQuestion(questions);
+
+  const apis = createEnvironmentApis(supervisor);
+  const queueStore = createMessageQueueStore();
+  const outbox = createThreadOutbox({ kv, queueStore });
+  const followUps = createFollowUpQueue({
+    kv,
+    ensureEnvironmentApi: apis.ensure,
+    newCommandId,
+    isClaudeResumeReviewEnabled,
+    enqueue: outbox.enqueueThreadOutboxMessage,
+  });
+  const drain = createThreadOutboxDrain({
+    outbox,
+    followUps,
+    ensureEnvironmentApi: apis.ensure,
+    readConnection: apis.readConnection,
+    retainThreadDetail: (ref) =>
+      supervisor.retainThreadDetailSubscription(ref.environmentId, ref.threadId),
+    newCommandId,
+    isClaudeResumeReviewEnabled,
+    claudeCacheReview,
+    confirmStopBackgroundWork,
+  });
+
+  return {
+    newId,
+    newCommandId,
+    newMessageId: () => MessageId.make(newId()),
+    preferences,
+    questions,
+    claudeCacheReview,
+    confirmStopBackgroundWork,
+    isClaudeResumeReviewEnabled,
+    apis,
+    queueStore,
+    outbox,
+    followUps,
+    drain,
+    sessions: createSessions(),
+    actions: createThreadSessionActions({ newCommandId, newId }),
+    prewarm: createThreadSessionPrewarm({ readEnvironmentApi: apis.read }),
+    files,
+    uploads: createUploads({ registry, files }),
+    environments: homeEnvironmentsSource({ registry }),
+  };
+}

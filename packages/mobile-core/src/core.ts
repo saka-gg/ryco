@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { createBridgeServer, type BridgeServer } from "./bridge/server.ts";
 import { createFeatures } from "./features.ts";
+import type { AttachmentFilesService } from "./features/composer/attachmentFiles.ts";
 import type { NativeHost } from "./host/native.ts";
 import { createHostServices } from "./host/services.ts";
 import { createHostAppLifecycle } from "./host/signals.ts";
@@ -23,6 +24,8 @@ export interface CoreOptions {
   readonly host: Pick<NativeHost, "callService" | "now" | "randomUUID" | "send">;
   readonly contracts: Readonly<Record<string, string>>;
   readonly validateOutput?: boolean;
+  /** Picked files; no host provides them yet (see `AttachmentFilesService`). */
+  readonly attachmentFiles?: AttachmentFilesService;
 }
 
 /**
@@ -65,6 +68,8 @@ export function startCore(
     },
     frameScheduler: { scheduleFrame },
     now: host.now,
+    randomUUID: () => host.randomUUID(),
+    ...(options.attachmentFiles === undefined ? {} : { attachmentFiles: options.attachmentFiles }),
   });
 
   const server = createBridgeServer({

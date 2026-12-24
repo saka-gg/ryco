@@ -1,0 +1,716 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { createFakeChat } from "../../../test/support/fakeChat.ts";
+import { startFakeHost } from "../../../test/support/fakeHost.ts";
+import type { AttachmentFilesService } from "./attachmentFiles.ts";
+import type { composerContract } from "./contract.ts";
+import { optimisticUserMessagesStore } from "./delivery/optimisticUserMessages.ts";
+
+type Topics = (typeof composerContract)["topics"];
+
+let host: ReturnType<typeof startFakeHost>;
+let chat: ReturnType<typeof createFakeChat>;
+
+beforeEach(() => {
+  chat = createFakeChat();
+  host = startFakeHost();
+});
+afterEach(() => {
+  host.dispose();
+  chat.dispose();
+});
+
+/** The topics of the chat's composer, read by name. */
+const open = async () => {
+  const ids = Object.fromEntries(
+    (["draft", "chat", "queue", "suggestions"] as const).map((name) => [
+      name,
+      host.subscribe(`composer.${name}`, chat.params),
+    ]),
+  );
+  const questions = host.subscribe("composer.questions", {});
+  const view = {
+    draft: () => host.value<Topics["draft"]>(ids.draft!),
+    chat: () => host.value<Topics["chat"]>(ids.chat!).state,
+    queue: () => host.value<Topics["queue"]>(ids.queue!),
+    suggestions: () => host.value<Topics["suggestions"]>(ids.suggestions!),
+    questions: () => host.value<Topics["questions"]>(questions).lists.open,
+  };
+  await vi.waitFor(() => expect(view.draft().state.loaded).toBe(true));
+  return view;
+};
+
+const run = async (name: string, payload: Record<string, unknown> = {}) => {
+  const answer = await host.run(`composer.${name}`, { ...chat.params, ...payload });
+  expect(answer.error).toBeUndefined();
+  return answer.value as Record<string, unknown>;
+};
+const send = async (view: Awaited<ReturnType<typeof open>>, text: string) =>
+  (await run("send", { text, revision: view.draft().state.revision })).outcome;
+
+const bubbles = () =>
+  optimisticUserMessagesStore.getState().byThreadKey[chat.key]?.map(({ message }) => message.text);
+
+describe("sending", () => {
+  it("shows the message at once and starts a turn", async () => {
+    const view = await open();
+    expect(view.chat()).toMatchObject({
+      phase: "ready",
+      blocked: null,
+      delivery: { route: "now", note: null },
+      buttonWhenEmpty: "send",
+      buttonWithContent: "send",
+    });
+    let answer = () => {};
+    chat.dispatchCommand.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve({ sequence: 2 }))),
+    );
+
+    expect(await send(view, "Fix the build")).toBe("sent");
+    expect(bubbles()).toEqual(["Fix the build"]);
+    await vi.waitFor(() => expect(view.draft().state).toMatchObject({ text: "", revision: 1 }));
+    answer();
+    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    const [turn] = chat.commands("thread.turn.start");
+    expect(turn).toMatchObject({
+      message: { text: "Fix the build" },
+      modelSelection: { model: "gpt-a" },
+      runtimeMode: "approval-required",
+    });
+
+    // The machine's own copy takes the bubble's place.
+    chat.update({
+      messages: [
+        {
+          id: turn!.message.messageId,
+          role: "user",
+          text: "Fix the build",
+          turnId: null,
+          streaming: false,
+          createdAt: turn!.createdAt,
+          updatedAt: turn!.createdAt,
+        },
+      ],
+    });
+    await vi.waitFor(() => expect(bubbles() ?? []).toEqual([]));
+  });
+
+  it("sends a second tap of the same text once", async () => {
+    const view = await open();
+    const { revision } = view.draft().state;
+    const outcomes = await Promise.all([
+      run("send", { text: "Once", revision }),
+      run("send", { text: "Once", revision }),
+    ]);
+    expect(outcomes.map(({ outcome }) => outcome)).toEqual(["sent", "kept"]);
+    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    expect(view.draft().state.text).toBe("");
+  });
+
+  it("puts the text back in front of newer typing when the machine refuses the turn", async () => {
+    const view = await open();
+    chat.dispatchCommand.mockImplementation(async (command) => {
+      if (command.type === "thread.turn.start") throw new Error("The provider is not signed in.");
+      return { sequence: 1 };
+    });
+    expect(await send(view, "Fix it")).toBe("sent");
+    await vi.waitFor(() => expect(view.chat().error).toBe("The provider is not signed in."));
+    expect(view.draft().state.text).toBe("Fix it");
+    expect(bubbles() ?? []).toEqual([]);
+    await run("dismissError");
+    await vi.waitFor(() => expect(view.chat().error).toBeNull());
+  });
+
+  it("neither loses nor repeats a turn whose answer the connection swallowed", async () => {
+    const view = await open();
+    chat.dispatchCommand.mockImplementation(async (command) => {
+      if (command.type !== "thread.turn.start") return { sequence: 1 };
+      chat.disconnect();
+      throw new Error("SocketCloseError: 1006");
+    });
+    await send(view, "Deploy");
+    await vi.waitFor(() =>
+      expect(view.queue().lists.rows).toMatchObject([{ text: "Deploy", onThisPhone: true }]),
+    );
+    expect(view.draft().state.text).toBe("");
+    const [first] = chat.commands("thread.turn.start");
+
+    // The turn had arrived after all: the chat comes back with the message in it.
+    chat.dispatchCommand.mockImplementation(async () => ({ sequence: 1 }));
+    chat.update({
+      messages: [
+        {
+          id: first!.message.messageId,
+          role: "user",
+          text: "Deploy",
+          turnId: null,
+          streaming: false,
+          createdAt: first!.createdAt,
+          updatedAt: first!.createdAt,
+        },
+      ],
+    });
+    chat.reconnect();
+    await vi.waitFor(() => expect(view.queue().lists.rows).toEqual([]));
+    expect(chat.commands("thread.turn.start")).toHaveLength(1);
+  });
+
+  it("keeps a message while the machine is away and sends it from the service, not a screen", async () => {
+    const view = await open();
+    chat.disconnect();
+    await vi.waitFor(() => expect(view.chat().delivery.route).toBe("later"));
+    expect(view.chat().blocked).toBeNull();
+    expect(await send(view, "Later")).toBe("saved");
+    await vi.waitFor(() =>
+      expect(JSON.parse(host.storage.get("ryco.threadOutbox.v1") ?? "[]")).toHaveLength(1),
+    );
+    const { storage } = host;
+    host.dispose();
+
+    // The app was closed meanwhile. Nothing is subscribed in the next run.
+    host = startFakeHost({ storage });
+    chat.reconnect();
+    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    expect(chat.commands("thread.turn.start")[0]).toMatchObject({ message: { text: "Later" } });
+  });
+
+  it("waits for a current snapshot while saved rows are shown", async () => {
+    const view = await open();
+    chat.demote();
+    await vi.waitFor(() => expect(view.chat().delivery.route).toBe("later"));
+    expect(view.chat().delivery.note).toContain("Catching up");
+    expect(await send(view, "Soon")).toBe("saved");
+    expect(chat.commands("thread.turn.start")).toHaveLength(0);
+    chat.reconnect();
+    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+  });
+
+  it("queues on the machine behind a running turn", async () => {
+    chat.allow(["serverFollowUpQueue"]);
+    chat.startTurn();
+    const view = await open();
+    expect(view.chat()).toMatchObject({
+      buttonWhenEmpty: "stop",
+      buttonWithContent: "queue",
+      delivery: { route: "queue" },
+    });
+    expect(await send(view, "Then test")).toBe("queued");
+    expect(chat.commands("thread.queue.add")).toHaveLength(1);
+    expect(chat.commands("thread.turn.start")).toHaveLength(0);
+  });
+
+  it("queues on this phone for a machine without a queue, and sends when the turn ends", async () => {
+    chat.startTurn();
+    const view = await open();
+    expect(await send(view, "Then test")).toBe("queued");
+    await vi.waitFor(() =>
+      expect(view.queue().lists.rows).toMatchObject([
+        { text: "Then test", onThisPhone: true, steerUnavailable: null },
+      ]),
+    );
+    expect(chat.commands("thread.turn.start")).toHaveLength(0);
+    chat.endTurn();
+    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+  });
+
+  it("steers a queued message into the running turn", async () => {
+    chat.startTurn();
+    const view = await open();
+    await send(view, "Use pnpm");
+    await vi.waitFor(() => expect(view.queue().lists.rows).toHaveLength(1));
+    const [row] = view.queue().lists.rows;
+    expect(await run("changeQueued", { messageId: row!.id, action: "steer" })).toEqual({
+      done: true,
+    });
+    const [steer] = chat.commands("thread.turn.steer");
+    expect(steer).toMatchObject({ expectedTurnId: "turn-1" });
+    chat.endTurn();
+    // Once the machine shows the message, it leaves the queue without a turn of its own.
+    chat.update({
+      messages: [
+        {
+          id: row!.id,
+          role: "user",
+          text: "Use pnpm",
+          turnId: "turn-1",
+          streaming: false,
+          createdAt: "2026-08-19T10:01:00.000Z",
+          updatedAt: "2026-08-19T10:01:00.000Z",
+        },
+      ],
+    });
+    await vi.waitFor(() => expect(view.queue().lists.rows).toEqual([]));
+    expect(chat.commands("thread.turn.start")).toHaveLength(0);
+  });
+
+  it("keeps the text and says why when a send is refused", async () => {
+    const view = await open();
+    expect(await send(view, "/btw what is this?")).toBe("kept");
+    await vi.waitFor(() => expect(view.chat().error).toContain("Side questions"));
+    expect(view.draft().state.text).toBe("/btw what is this?");
+    expect(await send(view, "   ")).toBe("kept");
+    expect(chat.dispatchCommand).not.toHaveBeenCalled();
+  });
+
+  it("sets a goal instead of starting a turn with its text", async () => {
+    const view = await open();
+    expect(await send(view, "/goal Ship it")).toBe("goal-changed");
+    expect(chat.commands("thread.turn.start")).toHaveLength(0);
+    expect(chat.dispatchCommand).toHaveBeenCalled();
+    await vi.waitFor(() => expect(view.draft().state.text).toBe(""));
+  });
+});
+
+describe("stopping", () => {
+  it("interrupts the turn, says so until it ended, and holds this phone's queue", async () => {
+    chat.startTurn();
+    const view = await open();
+    await send(view, "After that");
+    expect(await run("stop")).toEqual({ done: true });
+    expect(chat.commands("thread.turn.interrupt")).toHaveLength(1);
+    await vi.waitFor(() => expect(view.chat().stopping).toBe(true));
+    chat.endTurn();
+    await vi.waitFor(() =>
+      expect(view.chat()).toMatchObject({ stopping: false, running: false, canStop: false }),
+    );
+    await vi.waitFor(() => expect(view.queue().state.canResume).toBe(true));
+    expect(chat.commands("thread.turn.start")).toHaveLength(0);
+    await run("pauseQueue", { paused: false });
+    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+  });
+
+  it("gives the button back when the interrupt never arrived", async () => {
+    chat.startTurn();
+    const view = await open();
+    chat.dispatchCommand.mockRejectedValueOnce(new Error("Timed out."));
+    expect(await run("stop")).toEqual({ done: false });
+    await vi.waitFor(() =>
+      expect(view.chat()).toMatchObject({ stopping: false, error: "Could not stop. Timed out." }),
+    );
+  });
+});
+
+describe("the queue", () => {
+  const entry = (id: string, text: string) => ({
+    messageId: id,
+    text,
+    attachments: [],
+    modelSelection: { instanceId: "codex-1", model: "gpt-a" },
+    runtimeMode: "approval-required",
+    interactionMode: "default",
+    tokenMode: "balanced",
+    createdAt: "2026-08-19T10:00:00.000Z",
+    updatedAt: "2026-08-19T10:00:00.000Z",
+    revision: 1,
+    status: "queued",
+    author: "user",
+  });
+  const queued = async () => {
+    chat.allow(["serverFollowUpQueue"]);
+    chat.startTurn();
+    chat.update({
+      followUpQueue: { entries: [entry("m1", "One"), entry("m2", "Two")], hold: null },
+    });
+    const view = await open();
+    await vi.waitFor(() => expect(view.queue().lists.rows).toHaveLength(2));
+    return view;
+  };
+
+  it("edits a message on the machine in the text field", async () => {
+    const view = await queued();
+    expect(view.queue().lists.rows).toMatchObject([
+      { id: "m1", canMoveUp: false, canMoveDown: true, canRemove: true, onThisPhone: false },
+      { id: "m2", canMoveUp: true, canMoveDown: false },
+    ]);
+    expect(await run("changeQueued", { messageId: "m2", action: "edit" })).toEqual({ done: true });
+    await vi.waitFor(() => expect(view.chat().editingQueued).toBe(true));
+    expect(view.draft().state).toMatchObject({ text: "Two", revision: 1 });
+    expect(await send(view, "Two, but better")).toBe("edited");
+    expect(chat.commands("thread.queue.edit")).toMatchObject([
+      { messageId: "m2", text: "Two, but better" },
+    ]);
+    await vi.waitFor(() => expect(view.chat().editingQueued).toBe(false));
+    expect(view.draft().state.text).toBe("");
+  });
+
+  it("does not turn an edit into a second message when the app is closed during it", async () => {
+    await queued();
+    await run("changeQueued", { messageId: "m1", action: "edit" });
+    await run("setDraft", { text: "One more", revision: 1 });
+    host.post({ type: "signal", name: "app-phase", payload: { phase: "background" } });
+    const { storage } = host;
+    host.dispose();
+    host = startFakeHost({ storage });
+    const view = await open();
+    expect(view.draft().state.text).toBe("");
+    expect(view.queue().lists.rows).toHaveLength(2);
+  });
+
+  it("edits and removes a message kept on this phone", async () => {
+    chat.startTurn();
+    const view = await open();
+    await send(view, "Mine");
+    await vi.waitFor(() => expect(view.queue().lists.rows).toHaveLength(1));
+    await run("changeQueued", { messageId: view.queue().lists.rows[0]!.id, action: "edit" });
+    await vi.waitFor(() => expect(view.queue().lists.rows).toEqual([]));
+    expect(view.draft().state.text).toBe("Mine");
+    expect(view.chat().editingQueued).toBe(false);
+    await send(view, "Mine again");
+    await vi.waitFor(() => expect(view.queue().lists.rows).toHaveLength(1));
+    await run("changeQueued", { messageId: view.queue().lists.rows[0]!.id, action: "remove" });
+    await vi.waitFor(() => expect(view.queue().lists.rows).toEqual([]));
+    expect(chat.dispatchCommand).not.toHaveBeenCalled();
+  });
+
+  it("leaves the message alone when the edit is cancelled, and says when it was sent meanwhile", async () => {
+    const view = await queued();
+    await run("changeQueued", { messageId: "m1", action: "edit" });
+    await run("cancelEdit");
+    await vi.waitFor(() => expect(view.chat().editingQueued).toBe(false));
+    expect(view.draft().state.text).toBe("");
+    expect(chat.dispatchCommand).not.toHaveBeenCalled();
+
+    await run("changeQueued", { messageId: "m1", action: "edit" });
+    chat.update({ followUpQueue: { entries: [entry("m2", "Two")], hold: null } });
+    await vi.waitFor(() => expect(view.chat().editingQueued).toBe(false));
+    await vi.waitFor(() => expect(view.chat().error).not.toBeNull());
+    // What was written stays in the field.
+    expect(view.draft().state.text).toBe("One");
+  });
+
+  it("removes, moves and pauses on the machine", async () => {
+    await queued();
+    await run("changeQueued", { messageId: "m1", action: "remove" });
+    await run("changeQueued", { messageId: "m2", action: "move-up" });
+    await run("pauseQueue", { paused: true });
+    expect(chat.dispatchCommand.mock.calls.map(([command]) => command.type)).toEqual([
+      "thread.queue.remove",
+      "thread.queue.move",
+      "thread.queue.hold",
+    ]);
+  });
+});
+
+describe("model and access", () => {
+  const models = async (query = "") => {
+    const id = host.subscribe("composer.models", {
+      ...chat.params,
+      tab: "codex-1",
+      query,
+      expandedLegacy: [],
+    });
+    return () => host.value<Topics["models"]>(id);
+  };
+
+  it("sends the next message on the picked model", async () => {
+    const view = await open();
+    const list = await models();
+    await vi.waitFor(() => expect(list().lists.rows).toHaveLength(2));
+    expect(list().state.tabs.map(({ id }) => id)).toEqual(["favorites", "codex-1", "claude-1"]);
+    const other = list().lists.rows.find((row) => !row.active);
+    expect(await run("pickModel", { rowId: other!.id })).toEqual({ done: true });
+    await vi.waitFor(() => expect(view.chat().model?.label).toBe("GPT-B"));
+    await send(view, "Go");
+    await vi.waitFor(() =>
+      expect(chat.commands("thread.turn.start")).toMatchObject([
+        { modelSelection: { instanceId: "codex-1", model: "gpt-b" } },
+      ]),
+    );
+  });
+
+  it("stores a pick on a machine that shares it, and takes over one made elsewhere", async () => {
+    chat.allow(["liveThreadModelSelection"]);
+    const view = await open();
+    expect(await run("setTuning", { change: "scale", value: "high" })).toEqual({ done: true });
+    await vi.waitFor(() => expect(chat.commands("thread.meta.update")).toHaveLength(1), 3000);
+    const stored = (value: string) => ({
+      modelSelection: {
+        instanceId: "codex-1",
+        model: "gpt-a",
+        options: [{ id: "reasoningEffort", value }],
+      },
+    });
+    expect(chat.commands("thread.meta.update")[0]).toMatchObject(stored("high"));
+    chat.update(stored("high"));
+    chat.update(stored("low"));
+    await vi.waitFor(() => expect(view.chat().model?.dial?.scale?.index).toBe(0));
+  });
+
+  it("stars a model and finds it by search", async () => {
+    await open();
+    const list = await models("gpt-b");
+    await vi.waitFor(() => expect(list().lists.rows).toHaveLength(1));
+    expect(list().state.openTab).toBeNull();
+    await run("toggleFavoriteModel", { rowId: list().lists.rows[0]!.id });
+    await vi.waitFor(() => expect(list().lists.rows[0]!.favorite).toBe(true));
+  });
+
+  it("turns the effort dial and back", async () => {
+    const view = await open();
+    expect(view.chat().model?.dial?.scale).toMatchObject({ kind: "effort", index: 1 });
+    expect(await run("setTuning", { change: "scale", value: "high" })).toEqual({ done: true });
+    await vi.waitFor(() => expect(view.chat().model?.dial?.scale?.index).toBe(2));
+    expect(await run("setTuning", { change: "scale", value: "nonsense" })).toEqual({ done: false });
+    await run("setTuning", { change: "reset", value: "" });
+    await vi.waitFor(() => expect(view.chat().model?.dial?.isDefault).toBe(true));
+  });
+
+  it("changes access on the machine and shows the caution once it is stored", async () => {
+    const view = await open();
+    expect(view.chat().access).toMatchObject({ caution: false });
+    expect(await run("setPolicy", { policy: "access", value: "full-access" })).toEqual({
+      done: true,
+    });
+    expect(chat.commands("thread.runtime-mode.set")).toMatchObject([
+      { runtimeMode: "full-access" },
+    ]);
+    chat.update({ runtimeMode: "full-access" });
+    await vi.waitFor(() => expect(view.chat().access?.caution).toBe(true));
+  });
+
+  it("holds both while the machine is away", async () => {
+    const view = await open();
+    chat.disconnect();
+    await vi.waitFor(() => expect(view.chat().controlsEnabled).toBe(false));
+    expect(await run("setPolicy", { policy: "tokens", value: "off" })).toEqual({ done: false });
+  });
+});
+
+describe("suggestions", () => {
+  const type = (text: string, cursor: number | null = text.length) =>
+    run("suggest", { text, cursor });
+
+  it("lists commands and skills for a slash and carries out a mode command", async () => {
+    const view = await open();
+    await type("/");
+    await vi.waitFor(() => expect(view.suggestions().state.open).toBe(true));
+    expect(view.suggestions().lists.items.map(({ label }) => label)).toEqual([
+      "/model",
+      "/plan",
+      "/default",
+      "/goal",
+      "/review",
+      "skill:pdf",
+    ]);
+    expect(await run("acceptSuggestion", { id: "cmd:model", text: "/", cursor: 1 })).toEqual({
+      text: "",
+      cursor: 0,
+      opensModelPicker: true,
+    });
+    await type("/pl");
+    await run("acceptSuggestion", { id: "cmd:plan", text: "/pl", cursor: 3 });
+    await vi.waitFor(() =>
+      expect(chat.commands("thread.interaction-mode.set")).toMatchObject([
+        { interactionMode: "plan" },
+      ]),
+    );
+    expect(view.suggestions().state.open).toBe(false);
+  });
+
+  it("lists the top of the project for a bare at-sign and searches for a name", async () => {
+    const view = await open();
+    await type("See @");
+    await vi.waitFor(() =>
+      expect(view.suggestions().lists.items).toMatchObject([
+        { label: "src", kind: "folder" },
+        { label: "README.md", kind: "file" },
+      ]),
+    );
+    await type("See @a");
+    await type("See @ap");
+    await vi.waitFor(() => expect(view.suggestions().state.loading).toBe(false));
+    // Only the last of two quick keystrokes is searched for.
+    expect(chat.searchEntries.mock.calls.map(([{ query }]) => query)).toEqual(["ap"]);
+    const [file] = view.suggestions().lists.items;
+    expect(
+      await run("acceptSuggestion", { id: file!.id, text: "See @ap", cursor: 7 }),
+    ).toMatchObject({ text: "See @src/app.ts ", cursor: 16 });
+  });
+
+  it("closes without a caret and refuses a row that no longer applies", async () => {
+    const view = await open();
+    await type("/");
+    await type("/", null);
+    await vi.waitFor(() => expect(view.suggestions().state.open).toBe(false));
+    const late = await host.run("composer.acceptSuggestion", {
+      ...chat.params,
+      id: "cmd:model",
+      text: "hello",
+      cursor: 5,
+    });
+    expect(late.error?.code).toBe("out-of-date");
+  });
+});
+
+describe("approvals and limits", () => {
+  it("lets a message decline the approval on screen and join the turn", async () => {
+    chat.startTurn();
+    chat.update({
+      session: { ...chat.session("running", "turn-1"), runtimeSessionId: "runtime-1" },
+      activities: [
+        {
+          id: "activity-1",
+          kind: "approval.requested",
+          payload: {
+            requestId: "request-1",
+            requestKind: "command",
+            approvalIdentity: { requestEventId: "activity-1", runtimeSessionId: "runtime-1" },
+          },
+          tone: "approval",
+          turnId: "turn-1",
+          summary: "Run rm",
+          createdAt: "2026-08-19T10:00:00.000Z",
+          sequence: 1,
+        },
+      ],
+    });
+    const view = await open();
+    expect(view.chat()).toMatchObject({
+      buttonWithContent: "steer",
+      placeholder: "Send a message to decline and redirect",
+    });
+    // Too soon to have read it.
+    expect(await send(view, "No, use trash")).toBe("kept");
+    await vi.waitFor(() => expect(view.chat().error).not.toBeNull());
+    expect(chat.dispatchCommand).not.toHaveBeenCalled();
+
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+    // The provider takes the decline: the approval is gone before the message joins the turn.
+    chat.dispatchCommand.mockImplementation(async (command) => {
+      if (command.type === "thread.approval.respond") chat.update({ activities: [] });
+      return { sequence: 1 };
+    });
+    expect(await send(view, "No, use trash")).toBe("steered");
+    expect(chat.commands("thread.approval.respond")).toMatchObject([{ decision: "decline" }]);
+    await vi.waitFor(() => expect(chat.commands("thread.turn.steer")).toHaveLength(1));
+    clock.mockRestore();
+  });
+
+  it("offers what a usage limit leaves to do and still sends", async () => {
+    chat.allow(["usageLimitRecovery"]);
+    chat.update({
+      usageLimit: {
+        limitId: "usage-limit:thread-1:turn-1",
+        provider: "codex",
+        providerInstanceId: "codex-1",
+        turnId: "turn-1",
+        message: "Limit reached",
+        limitedAt: "2026-08-19T10:00:00.000Z",
+        resetAt: new Date(Date.now() + 3_600_000).toISOString(),
+        autoResume: null,
+        updatedAt: "2026-08-19T10:00:00.000Z",
+      },
+    });
+    const view = await open();
+    expect(view.chat().blocked).toBeNull();
+    expect(view.chat().usageLimit?.actions.map(({ id }) => id)).toContain("configure");
+    chat.dispatchCommand.mockRejectedValueOnce(new Error("Not now."));
+    expect(await run("usageLimitAction", { action: "configure" })).toEqual({ done: false });
+    await vi.waitFor(() => expect(view.chat().usageLimit?.error).toBe("Not now."));
+    expect(await run("usageLimitAction", { action: "configure" })).toEqual({ done: true });
+    expect(chat.commands("thread.usage-limit.configure").at(-1)).toMatchObject({
+      autoResume: true,
+    });
+  });
+});
+
+describe("the draft", () => {
+  it("comes back after the app was closed", async () => {
+    await open();
+    await run("setDraft", { text: "Half a thou", revision: 0 });
+    host.post({ type: "signal", name: "app-phase", payload: { phase: "background" } });
+    await vi.waitFor(() => expect(host.storage.get("ryco.composer.drafts.v1")).toContain("Half"));
+    const { storage } = host;
+    host.dispose();
+    host = startFakeHost({ storage });
+    const view = await open();
+    expect(view.draft().state.text).toBe("Half a thou");
+    expect(view.draft().state.revision).toBeGreaterThan(0);
+  });
+
+  it("comes back when the app was closed at a question the machine's refusal raised", async () => {
+    chat.dispatchCommand.mockImplementation(async ({ type }) => {
+      if (type !== "thread.turn.start") return { sequence: 1 };
+      throw Object.assign(new Error("Background tasks are running."), {
+        _tag: "OrchestrationDispatchCommandError",
+        modelSwitchBlockedByBackgroundWork: { taskIds: ["task-1"] },
+      });
+    });
+    const asked = await open();
+    await send(asked, "Go on");
+    await vi.waitFor(() => expect(asked.questions()).toHaveLength(1));
+    host.post({ type: "signal", name: "app-phase", payload: { phase: "background" } });
+    await vi.waitFor(() => expect(host.storage.get("ryco.composer.drafts.v1")).toContain("Go on"));
+    // What a killed app leaves behind: nothing of its shutdown.
+    const storage = new Map(host.storage);
+    host.dispose();
+    host = startFakeHost({ storage });
+    const view = await open();
+    expect(view.draft().state.text).toBe("Go on");
+  });
+});
+
+describe("attachments", () => {
+  const image = {
+    reference: "picked/a.jpg",
+    name: "a.jpg",
+    mimeType: "image/jpeg",
+    sizeBytes: 1000,
+  };
+
+  it("are refused by a host that cannot hold files", async () => {
+    const view = await open();
+    expect(view.draft().state).toMatchObject({ acceptsImages: false, acceptsFiles: false });
+    expect(await run("addAttachments", { files: [image] })).toEqual({ added: 0 });
+    await vi.waitFor(() => expect(view.chat().error).toContain("not available"));
+  });
+
+  it("read an image's bytes only when its message goes out", async () => {
+    host.dispose();
+    const attachmentFiles = {
+      readDataUrl: vi.fn(async () => "data:image/jpeg;base64,AAAA"),
+      upload: vi.fn(async () => ({ status: 200, body: "{}" })),
+      keepOnly: vi.fn(async () => {}),
+    } satisfies AttachmentFilesService;
+    host = startFakeHost({ attachmentFiles });
+    const view = await open();
+    expect(await run("addAttachments", { files: [image] })).toEqual({ added: 1 });
+    await vi.waitFor(() =>
+      expect(view.draft().lists.attachments).toMatchObject([
+        { kind: "image", reference: "picked/a.jpg", status: "ready", kept: false },
+      ]),
+    );
+    expect(attachmentFiles.readDataUrl).not.toHaveBeenCalled();
+    expect(await send(view, "")).toBe("sent");
+    await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+    expect(chat.commands("thread.turn.start")[0]!.message.attachments).toMatchObject([
+      { type: "image", dataUrl: "data:image/jpeg;base64,AAAA" },
+    ]);
+    await vi.waitFor(() => expect(view.draft().lists.attachments).toEqual([]));
+  });
+
+  it("removes one, and keeps the files drafts still name at the next launch", async () => {
+    host.dispose();
+    const attachmentFiles = {
+      readDataUrl: async () => "data:,",
+      upload: async () => ({ status: 200, body: "{}" }),
+      keepOnly: vi.fn(async (_references: ReadonlyArray<string>) => {}),
+    } satisfies AttachmentFilesService;
+    host = startFakeHost({ attachmentFiles });
+    const view = await open();
+    await run("addAttachments", { files: [image, { ...image, reference: "picked/b.jpg" }] });
+    await vi.waitFor(() => expect(view.draft().lists.attachments).toHaveLength(2));
+    await run("removeAttachment", { id: view.draft().lists.attachments[0]!.id });
+    await vi.waitFor(() => expect(view.draft().lists.attachments).toHaveLength(1));
+    const { storage } = host;
+    await vi.waitFor(() =>
+      expect(storage.get("ryco.composer.drafts.v1")).toContain("picked/b.jpg"),
+    );
+    host.dispose();
+    attachmentFiles.keepOnly.mockClear();
+    host = startFakeHost({ storage, attachmentFiles });
+    await vi.waitFor(() =>
+      expect(attachmentFiles.keepOnly).toHaveBeenCalledExactlyOnceWith(["picked/b.jpg"]),
+    );
+  });
+});
