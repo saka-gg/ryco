@@ -35,7 +35,10 @@ import {
   refreshPullRequestReads,
   resetPullRequestAtomsForTests,
 } from "./pullRequestAtoms";
-import { resetSavedQueryStoreForTests, setSavedQueryStore } from "./savedQueries";
+import {
+  resetSavedQueryStoreForTests,
+  setSavedQueryStore,
+} from "@ryco/mobile-core/persistence/savedQueries";
 import { createMemorySavedQueryStore } from "./savedQueries.testSupport";
 
 const ENV = "env-a" as EnvironmentId;

@@ -62,7 +62,7 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 vi.mock("react-native", () => ({ View: "View" }));
-vi.mock("../rpc/savedProjectIcons", () => ({
+vi.mock("@ryco/mobile-core/persistence/savedProjectIcons", () => ({
   peekSavedProjectIcon: () => undefined,
   loadSavedProjectIcon: async (_environmentId: string, projectId: string) =>
     hoisted.saved.has(projectId) ? hoisted.saved.get(projectId) : undefined,

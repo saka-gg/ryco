@@ -21,11 +21,7 @@ struct AddDeviceSheet: View {
       .frame(maxHeight: .infinity)
       .screenBackground()
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done", action: close).accessibilityIdentifier("add-device.done")
-        }
-      }
+      .toolbar { RycoDismissButton(.done, action: close) }
     }
     .task {
       _ = try? await core.run(

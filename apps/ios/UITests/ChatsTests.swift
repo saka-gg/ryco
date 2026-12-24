@@ -45,6 +45,31 @@ import XCTest
     try require(row(asking), "The whole list did not come back.")
   }
 
+  func testShowsTheListChosenBeforeTheRelaunch() async throws {
+    let node = try ScratchNode()
+    try await launch(node)
+    // Any chat will do: the later tests look for theirs near the top of the same node's list.
+    let chats = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.'"))
+    try require(chats.firstMatch, "No chat is listed.")
+    XCTAssertTrue(chip("All").isSelected)
+    chip("By project").tap()
+    let project = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chats.project.'"))
+    try require(project.firstMatch, "The projects are missing.")
+
+    // At once: a person may swipe the app away right after the tap.
+    relaunch()
+    try require(project.firstMatch, "The projects chosen before are not shown.", within: 30)
+    XCTAssertTrue(chip("By project").isSelected)
+    XCTAssertFalse(chats.firstMatch.exists)
+    screenshot("projects after the relaunch")
+
+    chip("All").tap()
+    try require(chats.firstMatch, "The whole list did not come back.")
+    relaunch()
+    try require(chats.firstMatch, "The whole list is not shown after the relaunch.", within: 30)
+    XCTAssertTrue(chip("All").isSelected)
+  }
+
   func testArchivesWithASwipeAndTakesItBack() async throws {
     let node = try ScratchNode()
     let thread = try await node.start("Archive me")

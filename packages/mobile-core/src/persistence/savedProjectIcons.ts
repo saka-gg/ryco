@@ -1,7 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
 
-import { registerEnvironmentDevicePurge } from "../persistence/environmentDevicePurge";
-import { awaitSavedQueryStore } from "./savedQueries";
+import { registerEnvironmentDevicePurge } from "./environmentDevicePurge.ts";
+import { awaitSavedQueryStore } from "./savedQueries.ts";
 
 /**
  * Project artwork kept on the device, so a project's icon shows on the first
@@ -88,4 +88,9 @@ export function saveProjectIcon(
       JSON.stringify({ source }),
     ),
   );
+}
+
+/** A new launch remembers only what the store kept. */
+export function resetSavedProjectIconsForTests(): void {
+  remembered.clear();
 }

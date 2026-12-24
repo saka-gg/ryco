@@ -5,35 +5,25 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { schemaSavedQueryCodec } from "../rpc/savedQueryCodec";
+import { createTestClientCache } from "../../test/support/clientCache.ts";
+import { schemaSavedQueryCodec } from "./savedQueryCodec.ts";
 import {
   purgeEnvironmentDeviceData,
   resetEnvironmentDevicePurgesForTests,
-} from "./environmentDevicePurge";
+} from "./environmentDevicePurge.ts";
 import {
   createSavedQueryStore,
   planSavedQueryEvictions,
   SAVED_QUERY_MAX_BYTES,
   storedSavedQueryKey,
   storedSavedQueryVersion,
-} from "./savedQueryStore";
-import { createSnapshotDb, type SnapshotDbHandle } from "./snapshotDb";
+} from "./savedQueryStore.ts";
+import { createSnapshotDb } from "./snapshotDb.ts";
 
 const ENV = "env-1" as EnvironmentId;
 const OTHER = "env-2" as EnvironmentId;
 
-async function openNodeSqliteHandle(): Promise<SnapshotDbHandle> {
-  const { DatabaseSync } = await import("node:sqlite");
-  const db = new DatabaseSync(":memory:");
-  return {
-    execAsync: async (source) => {
-      db.exec(source);
-    },
-    runAsync: async (source, params) => db.prepare(source).run(...params),
-    getAllAsync: async (source, params) => db.prepare(source).all(...params) as never,
-    getFirstAsync: async (source, params) => (db.prepare(source).get(...params) ?? null) as never,
-  };
-}
+const openNodeSqliteHandle = async () => createTestClientCache();
 
 const row: ChangeRequest = {
   provider: "github",

@@ -25,7 +25,7 @@ struct ChatsScreen: View {
     .chatActions(actions)
     .chatUndoToast()
     .onChange(of: isInFront, initial: true) { _, isInFront in
-      core.send(ChatsSetFocusedCommand(focused: isInFront))
+      core.keep(ChatsSetFocusedCommand(focused: isInFront))
     }
   }
 

@@ -41,7 +41,7 @@ import { readEnvironmentSession, readRpcClient } from "../connection/environment
 import { cachedPayloadBytes } from "../persistence/cacheSize";
 import { createMobileQueryCache, runWithRetry } from "./mobileQueryCache";
 import { PullRequestNodeOfflineError } from "./pullRequestAtoms";
-import { schemaSavedQueryCodec } from "./savedQueryCodec";
+import { schemaSavedQueryCodec } from "@ryco/mobile-core/persistence/savedQueryCodec";
 
 // A list reopened within this window answers from cache; pull to refresh and a
 // reconnect always read again. Runs move fastest, so they go stale soonest.

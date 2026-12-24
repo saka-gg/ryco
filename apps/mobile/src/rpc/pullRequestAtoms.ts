@@ -44,7 +44,7 @@ import {
   runWithRetry,
   type MobileQuery,
 } from "./mobileQueryCache";
-import { schemaSavedQueryCodec } from "./savedQueryCodec";
+import { schemaSavedQueryCodec } from "@ryco/mobile-core/persistence/savedQueryCodec";
 
 // A list or a pull request reopened within this window answers from cache; pull
 // to refresh and a reconnect always read again.

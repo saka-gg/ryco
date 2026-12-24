@@ -13,7 +13,13 @@ struct ProjectIconView: View {
 
   var body: some View {
     RycoProjectIcon(image.map { Image(uiImage: $0) }, size: size)
-      .task(id: icon) { loaded = await ProjectIcons.shared.load(icon, from: core) }
+      .task(id: icon) {
+        // The one from an earlier start at once, and then whether it changed.
+        loaded = await ProjectIcons.shared.load(icon, acceptsSaved: true, from: core)
+        if icon.readable, loaded?.mayHaveChanged == true, !Task.isCancelled {
+          loaded = await ProjectIcons.shared.load(icon, acceptsSaved: false, from: core)
+        }
+      }
   }
 
   /// From memory on the first pass, so that a row that scrolls in does not flash.
@@ -42,46 +48,60 @@ struct ProjectIconView: View {
   struct Loaded {
     let key: Key
     let image: UIImage?
+    /// The machine should be asked. Not after it failed to answer: the next row asks again.
+    var mayHaveChanged = false
   }
 
   private struct Entry {
     let image: UIImage?
     let readAt: Date
+    /// False for one from an earlier start, which the machine was not asked about.
+    let isCurrent: Bool
+  }
+
+  private struct Read: Hashable {
+    let key: Key
+    let acceptsSaved: Bool
   }
 
   /// A picture found in the project can change; the core asks the machine again after as long.
   private static let lifetime: TimeInterval = 5 * 60
 
   private var entries: [Key: Entry] = [:]
-  private var reads: [Key: Task<UIImage?, Never>] = [:]
+  private var reads: [Read: Task<Loaded, Never>] = [:]
 
   func image(for key: Key) -> UIImage? { entries[key]?.image }
 
-  func load(_ icon: ChatsProjectIcon, from core: RycoCore) async -> Loaded {
+  func load(_ icon: ChatsProjectIcon, acceptsSaved: Bool, from core: RycoCore) async -> Loaded {
     let key = Key(icon)
-    if let entry = entries[key],
-      key.revision != nil || entry.readAt.timeIntervalSinceNow > -Self.lifetime
-    {
-      return Loaded(key: key, image: entry.image)
+    if let entry = entries[key] {
+      let mayHaveChanged =
+        key.revision == nil
+        && (!entry.isCurrent || entry.readAt.timeIntervalSinceNow <= -Self.lifetime)
+      if acceptsSaved || !mayHaveChanged {
+        return Loaded(key: key, image: entry.image, mayHaveChanged: mayHaveChanged)
+      }
     }
+    let id = Read(key: key, acceptsSaved: acceptsSaved)
     let read =
-      reads[key]
+      reads[id]
       ?? Task {
-        defer { reads[key] = nil }
+        defer { reads[id] = nil }
         let command = ChatsProjectIconCommand(
-          environmentId: key.environmentId, projectId: key.projectId, revision: key.revision)
-        // Without an answer the picture on screen stays, and the next row asks again.
-        guard let answer = try? await core.run(command) else { return entries[key]?.image }
+          environmentId: key.environmentId, projectId: key.projectId, revision: key.revision,
+          acceptsSaved: acceptsSaved)
         do {
+          let answer = try await core.run(command)
           let image = try await Self.decode(answer.source)
-          entries[key] = Entry(image: image, readAt: .now)
-          return image
+          entries[key] = Entry(image: image, readAt: .now, isCurrent: answer.current)
+          return Loaded(key: key, image: image, mayHaveChanged: !answer.current)
         } catch {
-          return entries[key]?.image
+          // The picture on screen stays.
+          return Loaded(key: key, image: entries[key]?.image)
         }
       }
-    reads[key] = read
-    return Loaded(key: key, image: await read.value)
+    reads[id] = read
+    return await read.value
   }
 
   /// Nil for what is no picture; throws when it could not be drawn this time.

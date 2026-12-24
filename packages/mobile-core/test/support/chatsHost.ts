@@ -1,4 +1,7 @@
-import type { EnvironmentConnection } from "@ryco/client-runtime/connection";
+import {
+  clearAllProjectIconCaches,
+  type EnvironmentConnection,
+} from "@ryco/client-runtime/connection";
 import {
   recordWsConnectionClosed,
   recordWsConnectionOpened,
@@ -26,7 +29,9 @@ import type { TopicDefinition } from "../../src/bridge/define.ts";
 import { createBridgeServer } from "../../src/bridge/server.ts";
 import type { chatsContract } from "../../src/features/chats/contract.ts";
 import { chatsFeature } from "../../src/features/chats/feature.ts";
+import { resetSavedProjectIconsForTests } from "../../src/persistence/savedProjectIcons.ts";
 import { createPhoneCore } from "../../src/runtime.ts";
+import { createTestClientCache } from "./clientCache.ts";
 import { createBridgeClient } from "./fakeHost.ts";
 import { createFakeHubDevice } from "./fakeHubHost.ts";
 
@@ -133,8 +138,13 @@ function serverConfig(environmentId: EnvironmentIdType, label: string): ServerCo
 }
 
 /** The chats feature over the real bridge, stores and rules, with machines in memory. */
-export async function startChatsHost(storage = new Map<string, string>()) {
+export async function startChatsHost(
+  storage = new Map<string, string>(),
+  clientCache = createTestClientCache(),
+) {
   resetWsConnectionStateForTests();
+  clearAllProjectIconCaches();
+  resetSavedProjectIconsForTests();
   useStore.setState(useStore.getInitialState(), true);
 
   const kv = {
@@ -153,6 +163,7 @@ export async function startChatsHost(storage = new Map<string, string>()) {
       subscribe: () => () => undefined,
     },
     kv,
+    openClientCache: async () => clientCache,
     secretKV: { get: async () => null, set: async () => true, remove: async () => undefined },
     frameScheduler: { scheduleFrame },
     now: () => performance.now(),
@@ -161,6 +172,7 @@ export async function startChatsHost(storage = new Map<string, string>()) {
   const { catalog, driver } = core.registry;
   const { supervisor } = driver;
   await catalog.waitForHydration();
+  const stopSavedContent = core.savedContent.start();
 
   const dispatchCommand = vi.fn(async (_command: Fields): Promise<unknown> => ({ sequence: 2 }));
   const readIcon = vi.fn();
@@ -282,6 +294,8 @@ export async function startChatsHost(storage = new Map<string, string>()) {
 
   return {
     storage,
+    clientCache,
+    preferences: core.preferences,
     logged,
     dispatchCommand,
     readIcon,
@@ -302,6 +316,9 @@ export async function startChatsHost(storage = new Map<string, string>()) {
       bridge.run(`chats.${command}`, payload),
     /** What the machines were asked to do. */
     commands: () => dispatchCommand.mock.calls.map(([sent]) => sent),
-    dispose: () => server.dispose(),
+    dispose: () => {
+      server.dispose();
+      stopSavedContent();
+    },
   };
 }

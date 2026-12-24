@@ -86,6 +86,21 @@ import XCTest
     add(attachment)
   }
 
+  /// Whether anything in the element is as blue as the system's tint, which Ryco never shows.
+  func showsBlue(_ element: XCUIElement) throws -> Bool {
+    let image = try XCTUnwrap(element.screenshot().image.cgImage)
+    var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+    let context = try XCTUnwrap(
+      CGContext(
+        data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8,
+        bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return stride(from: 0, to: pixels.count, by: 4).contains {
+      Int(pixels[$0 + 2]) - Int(pixels[$0]) > 120
+    }
+  }
+
   /// The same screen in both appearances; leaves the simulator light.
   func screenshotInBothAppearances(_ name: String) {
     for (appearance, suffix) in [(XCUIDevice.Appearance.dark, "dark"), (.light, "light")] {

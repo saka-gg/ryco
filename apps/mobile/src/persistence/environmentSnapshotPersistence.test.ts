@@ -56,7 +56,7 @@ import { useStore } from "../state/threadsRuntime";
 import {
   registerEnvironmentDevicePurge,
   resetEnvironmentDevicePurgesForTests,
-} from "./environmentDevicePurge";
+} from "@ryco/mobile-core/persistence/environmentDevicePurge";
 import {
   decodeStoredEnvironmentEnvelope,
   decodeStoredThreadBody,

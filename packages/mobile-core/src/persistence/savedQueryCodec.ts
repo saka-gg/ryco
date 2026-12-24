@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import type { SavedQueryCodec } from "./savedQueries";
+import type { SavedQueryCodec } from "./savedQueries.ts";
 
 /**
  * A saved-query codec from a contracts schema: the JSON form of the schema's

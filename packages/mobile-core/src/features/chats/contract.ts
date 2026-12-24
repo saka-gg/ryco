@@ -400,14 +400,22 @@ export const chatsContract = defineFeature("chats", {
     restore: command({ payload: RowReference, result: FailureResult }),
     undo: command({ payload: Schema.Struct({ noticeId: Schema.Int }), result: FailureResult }),
     dismissUndo: command({ payload: Schema.Struct({ noticeId: Schema.Int }), result: Empty }),
-    /** A project's picture as a data URL; null when it has none. */
+    /**
+     * A project's picture as a data URL; null when it has none. `current` is false for one that
+     * may have changed since it was read: ask again, without `acceptsSaved`, once it is readable.
+     */
     projectIcon: command({
       payload: Schema.Struct({
         environmentId: Schema.String,
         projectId: Schema.String,
         revision: Schema.NullOr(Schema.String),
+        /** Answer with the one this device has, if any, before asking the machine. */
+        acceptsSaved: Schema.Boolean,
       }),
-      result: Schema.Struct({ source: Schema.NullOr(Schema.String) }),
+      result: Schema.Struct({
+        source: Schema.NullOr(Schema.String),
+        current: Schema.Boolean,
+      }),
       errors: ["unavailable"],
     }),
   },

@@ -15,6 +15,7 @@ extension PlatformServices {
       secrets: InMemorySecretStorage(),
       deviceKey: InMemoryDeviceKeySigner(),
       deviceSecrets: InMemoryDeviceSecretStorage(),
+      clientCache: UnavailableClientCache(),
       authorizationBrowser: UnavailableAuthorizationBrowser(),
       passkeys: UnavailablePasskeys(),
       backgroundTime: NoBackgroundTime(),
@@ -69,6 +70,19 @@ public struct InMemoryDeviceKeySigner: DeviceKeySigner {
   public func publicKey() -> Data { key.publicKey.x963Representation }
   public func signature(for message: Data) throws -> Data {
     try key.signature(for: message).rawRepresentation
+  }
+}
+
+/// A database that cannot be opened: the core then keeps nothing for the next start.
+public struct UnavailableClientCache: ClientCacheDatabase {
+  private struct Unavailable: Error {}
+
+  public init() {}
+
+  public func execute(_ sql: String) throws { throw Unavailable() }
+  public func run(_ sql: String, _ parameters: [JSONValue]) throws { throw Unavailable() }
+  public func all(_ sql: String, _ parameters: [JSONValue]) throws -> [[String: JSONValue]] {
+    throw Unavailable()
   }
 }
 

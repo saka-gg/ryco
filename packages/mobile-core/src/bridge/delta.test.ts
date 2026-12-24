@@ -38,6 +38,20 @@ describe("diffList", () => {
     });
   });
 
+  it("takes two spellings of one text for two texts, in ids and in values", () => {
+    const [composed, decomposed] = ["caf\u00e9", "cafe\u0301"];
+    expect(composed.normalize()).toBe(decomposed.normalize());
+    const changed = [row("a", decomposed)];
+    expect(diffList([row("a", composed)], changed, plain)).toEqual({ upsert: changed });
+    expect(diffList([row("a", composed)], changed, streamed)).toEqual({ upsert: changed });
+    expect(jsonEqual({ [composed]: 1 }, { [decomposed]: 1 })).toBe(false);
+    expect(duplicateId([row(composed), row(decomposed)])).toBeNull();
+    expect(diffList([row(composed)], [row(decomposed)], plain)).toEqual({
+      upsert: [row(decomposed)],
+      splice: { at: 0, remove: 1, insert: [decomposed] },
+    });
+  });
+
   it("always leads to the next list", () => {
     // A small deterministic generator: the same lists on every run.
     let seed = 7;

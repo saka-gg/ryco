@@ -5,7 +5,7 @@ import {
   purgeEnvironmentDeviceData,
   registerEnvironmentDevicePurge,
   resetEnvironmentDevicePurgesForTests,
-} from "./environmentDevicePurge";
+} from "./environmentDevicePurge.ts";
 
 const ENV = "env-1" as EnvironmentId;
 

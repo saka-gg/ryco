@@ -14,6 +14,7 @@ extension PlatformServices {
       secrets: KeychainStorage(store: SecretStore()),
       deviceKey: EnclaveSigner(key: DeviceKey()),
       deviceSecrets: EncryptionKeychain(store: E2eeSecureStore(keyValueStore: keyValueStore)),
+      clientCache: ClientCache(database: AppDatabases().clientCache()),
       authorizationBrowser: SystemAuthorizationBrowser(),
       passkeys: SystemPasskeys(),
       backgroundTime: SystemBackgroundTime(),
@@ -70,6 +71,43 @@ private struct EnclaveSigner: DeviceKeySigner {
   func signature(for message: Data) async throws -> Data {
     let der = try await key.sign(message)
     return try P256.Signing.ECDSASignature(derRepresentation: der).rawRepresentation
+  }
+}
+
+private struct ClientCache: ClientCacheDatabase {
+  private struct NotStorable: Error {}
+
+  let database: SQLiteDatabase
+
+  func execute(_ sql: String) async throws { try await database.execute(sql) }
+  func run(_ sql: String, _ parameters: [JSONValue]) async throws {
+    _ = try await database.run(sql, try parameters.map(Self.stored))
+  }
+  func all(_ sql: String, _ parameters: [JSONValue]) async throws -> [[String: JSONValue]] {
+    try await database.all(sql, try parameters.map(Self.stored)).map { row in
+      Dictionary(
+        try zip(row.columns, row.values).map { ($0, try Self.json($1)) },
+        uniquingKeysWith: { _, last in last })
+    }
+  }
+
+  private static func stored(_ value: JSONValue) throws -> SQLiteValue {
+    switch value {
+    case .null: .null
+    case .number(let number): SQLiteValue(number: number)
+    case .string(let text): .text(text)
+    case .bool, .array, .object: throw NotStorable()
+    }
+  }
+
+  private static func json(_ value: SQLiteValue) throws -> JSONValue {
+    switch value {
+    case .null: .null
+    case .integer(let integer): .number(Double(integer))
+    case .real(let real): .number(real)
+    case .text(let text): .string(text)
+    case .blob: throw NotStorable()
+    }
   }
 }
 

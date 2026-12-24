@@ -24,12 +24,7 @@
       content.fullScreenCover(isPresented: $model.showsDesignGallery) {
         NavigationStack {
           RycoDesignGallery()
-            .toolbar {
-              ToolbarItem(placement: .cancellationAction) {
-                Button("Close", systemImage: "xmark") { model.showsDesignGallery = false }
-                  .accessibilityIdentifier("shell.close")
-              }
-            }
+            .toolbar { RycoDismissButton { model.showsDesignGallery = false } }
         }
       }
     }

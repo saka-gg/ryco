@@ -39,7 +39,7 @@ final class HostServiceDispatcher: Sendable {
 
   init(services: PlatformServices) {
     var queues: [String: AsyncStream<Job>.Continuation] = [:]
-    for service in ["storage", "secrets", "device-key", "device-secrets"] {
+    for service in ["storage", "secrets", "device-key", "device-secrets", "client-cache"] {
       let (jobs, continuation) = AsyncStream<Job>.makeStream()
       queues[service] = continuation
       Task {
@@ -178,6 +178,20 @@ final class HostServiceDispatcher: Sendable {
         return try await call(HostDeviceSecretsRemoveCall.self) {
           try await services.deviceSecrets.removeSecret(forKey: $0.key)
           return .init()
+        }
+      case HostClientCacheExecuteCall.name:
+        return try await call(HostClientCacheExecuteCall.self) {
+          try await services.clientCache.execute($0.sql)
+          return .init()
+        }
+      case HostClientCacheRunCall.name:
+        return try await call(HostClientCacheRunCall.self) {
+          try await services.clientCache.run($0.sql, $0.params)
+          return .init()
+        }
+      case HostClientCacheAllCall.name:
+        return try await call(HostClientCacheAllCall.self) {
+          .init(rows: try await services.clientCache.all($0.sql, $0.params))
         }
       case HostAuthorizationBrowserOpenCall.name:
         return try await call(HostAuthorizationBrowserOpenCall.self) {

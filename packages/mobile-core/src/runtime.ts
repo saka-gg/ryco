@@ -31,7 +31,10 @@ import { createSavedSessionHints } from "./connection/savedSessionHints.ts";
 import type { HubDevice } from "./host/hubDevice.ts";
 import { createPhoneHub, type PhoneHub } from "./hostedHub/phoneHub.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
+import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
+import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
 import { createMobileEndpoint } from "./platform/endpoint.ts";
+import { createPreferencesStore, type PreferencesStore } from "./preferences/preferences.ts";
 
 /** The platform services the runtime is built on (`@ryco/client-runtime/platform`). */
 export interface CorePlatform {
@@ -41,6 +44,8 @@ export interface CorePlatform {
   readonly appLifecycle: AppLifecycleService;
   readonly kv: KVService;
   readonly secretKV: SecretKVService;
+  /** The database of what the machines answered (`persistence/snapshotDb.ts`). */
+  readonly openClientCache: () => Promise<SnapshotDbHandle>;
   readonly frameScheduler: FrameSchedulerService;
   readonly now: () => number;
   /** What the Hub plane needs of the device beyond the services above. */
@@ -53,6 +58,9 @@ export interface PhoneCore {
   readonly registry: PhoneConnectionRegistry;
   readonly environmentActions: EnvironmentActions;
   readonly hub: PhoneHub;
+  /** The one store of them: a second would write over the first's changes. */
+  readonly preferences: PreferencesStore;
+  readonly savedContent: SavedContent;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
   readonly start: () => () => void;
 }
@@ -110,10 +118,19 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
   });
   const registry: PhoneConnectionRegistry = { catalog, remoteApi, driver };
   const hub = createPhoneHub(platform, registry);
+  const preferences = createPreferencesStore(platform.kv);
+  preferences.hydratePreferences();
+  const savedContent = createSavedContent({
+    db: createSnapshotDb(platform.openClientCache),
+    preferences,
+    appLifecycle,
+  });
 
   return {
     platform,
     registry,
+    preferences,
+    savedContent,
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),
@@ -124,11 +141,13 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
             await import("./platform/e2eeTrustStore.ts")
           ).mobileE2eeTrustStore.forgetEnvironment(environmentId),
       },
+      purgeEnvironmentContent: savedContent.forgetEnvironment,
     }),
     hub,
     start: () => {
       seedWsConnectionOnlineStatus(appLifecycle);
       const stops = [
+        savedContent.start(),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),
         on("offline", () => seedWsConnectionOnlineStatus(appLifecycle)),
         hub.start(),

@@ -7,7 +7,7 @@ import {
   resetSavedQueryStoreForTests,
   setSavedQueryStore,
   type SavedQueryCodec,
-} from "./savedQueries";
+} from "@ryco/mobile-core/persistence/savedQueries";
 import { createMemorySavedQueryStore } from "./savedQueries.testSupport";
 
 const ENV = "env-1" as EnvironmentId;
