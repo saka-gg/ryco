@@ -187,6 +187,9 @@ import XCTest
     screenshotInBothAppearances("machines")
     app.buttons.matching(NSPredicate(format: "label CONTAINS 'Manage machines'")).firstMatch.tap()
     try require(app.navigationBars["Machines"], "Manage machines leads nowhere.")
+    try require(
+      app.buttons["machines.row.\(node.environmentID)"], "Manage machines does not list the machine.")
+    screenshotInBothAppearances("manage machines")
     app.navigationBars.buttons.firstMatch.tap()
 
     try require(app.buttons["chats.filter-project"], "The project filter is missing.")
