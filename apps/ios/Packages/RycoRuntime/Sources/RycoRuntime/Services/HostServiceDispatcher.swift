@@ -1,0 +1,149 @@
+import Foundation
+
+struct HostServiceRequest: Sendable {
+  let id: Int
+  let name: String
+  let payload: Data
+}
+
+/// Answers the core's service calls. Calls to one service run one after the
+/// other, so two writes to a key land in the order the core made them; a slow
+/// service (a sign-in sheet) does not hold up the others.
+///
+/// It outlives a core: what a stopped core had asked to store is still stored,
+/// and before the next core reads it.
+final class HostServiceDispatcher: Sendable {
+  typealias Reply = @Sendable (String) -> Void
+
+  private typealias Job = (request: HostServiceRequest, reply: Reply)
+
+  private let queues: [String: AsyncStream<Job>.Continuation]
+
+  init(services: PlatformServices) {
+    var queues: [String: AsyncStream<Job>.Continuation] = [:]
+    for service in ["storage", "secrets", "device-key", "authorization-browser"] {
+      let (jobs, continuation) = AsyncStream<Job>.makeStream()
+      queues[service] = continuation
+      Task {
+        for await job in jobs {
+          job.reply(await Self.answer(job.request, services: services))
+        }
+      }
+    }
+    self.queues = queues
+  }
+
+  deinit {
+    // The workers end once they have done what is queued.
+    for queue in queues.values { queue.finish() }
+  }
+
+  func handle(_ request: HostServiceRequest, reply: @escaping Reply) {
+    let service = String(request.name.prefix { $0 != "." })
+    guard let queue = queues[service] else {
+      reply(Self.failure(request, "The app has no service named \(service)."))
+      return
+    }
+    queue.yield((request, reply))
+  }
+
+  private struct ResultMessage<Result: Encodable>: Encodable {
+    let type = "service-result"
+    let id: Int
+    let result: Result
+  }
+
+  private struct ErrorMessage: Encodable {
+    let type = "service-error"
+    let id: Int
+    let message: String
+  }
+
+  private static func failure(_ request: HostServiceRequest, _ message: String) -> String {
+    Wire.encode(ErrorMessage(id: request.id, message: message))
+  }
+
+  private static func answer(
+    _ request: HostServiceRequest, services: PlatformServices
+  ) async -> String {
+    func call<Call: HostServiceCall>(
+      _: Call.Type, _ run: (Call) async throws -> Call.Result
+    ) async throws -> String {
+      let call = try JSONDecoder().decode(Call.self, from: request.payload)
+      return Wire.encode(ResultMessage(id: request.id, result: try await run(call)))
+    }
+
+    do {
+      switch request.name {
+      case HostStorageGetCall.name:
+        return try await call(HostStorageGetCall.self) {
+          .init(value: try await services.storage.value(forKey: $0.key))
+        }
+      case HostStorageSetCall.name:
+        return try await call(HostStorageSetCall.self) {
+          try await services.storage.setValue($0.value, forKey: $0.key)
+          return .init()
+        }
+      case HostStorageRemoveCall.name:
+        return try await call(HostStorageRemoveCall.self) {
+          try await services.storage.removeValue(forKey: $0.key)
+          return .init()
+        }
+      case HostSecretsGetCall.name:
+        return try await call(HostSecretsGetCall.self) {
+          .init(value: try await services.secrets.secret(forKey: $0.key))
+        }
+      case HostSecretsSetCall.name:
+        return try await call(HostSecretsSetCall.self) {
+          .init(stored: try await services.secrets.setSecret($0.value, forKey: $0.key))
+        }
+      case HostSecretsRemoveCall.name:
+        return try await call(HostSecretsRemoveCall.self) {
+          try await services.secrets.removeSecret(forKey: $0.key)
+          return .init()
+        }
+      case HostDeviceKeyDescribeCall.name:
+        return try await call(HostDeviceKeyDescribeCall.self) { _ in
+          .init(
+            publicKey: try await services.deviceKey.publicKey().base64EncodedString(),
+            hardwareBacked: services.deviceKey.isHardwareBacked)
+        }
+      case HostDeviceKeySignCall.name:
+        return try await call(HostDeviceKeySignCall.self) {
+          guard let message = Data(base64Encoded: $0.message) else {
+            throw HostServiceError.unreadable
+          }
+          return .init(
+            signature: try await services.deviceKey.signature(for: message).base64EncodedString())
+        }
+      case HostAuthorizationBrowserOpenCall.name:
+        return try await call(HostAuthorizationBrowserOpenCall.self) {
+          guard let url = URL(string: $0.url), let callback = URL(string: $0.callbackUri) else {
+            throw HostServiceError.unreadable
+          }
+          return try await services.authorizationBrowser.open(url, callback: callback)
+        }
+      default:
+        return failure(request, "The app has no service call named \(request.name).")
+      }
+    } catch {
+      return failure(request, "\(request.name) failed: \(error.localizedDescription)")
+    }
+  }
+}
+
+enum HostServiceError: LocalizedError {
+  case unreadable
+
+  var errorDescription: String? { "The request could not be read." }
+}
+
+enum Wire {
+  /// Bridge values are plain structs, which always encode.
+  static func encode(_ value: some Encodable) -> String {
+    guard let data = try? JSONEncoder().encode(value) else {
+      preconditionFailure("\(type(of: value)) cannot be written as JSON.")
+    }
+    return String(decoding: data, as: UTF8.self)
+  }
+}

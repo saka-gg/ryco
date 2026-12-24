@@ -1,0 +1,383 @@
+import Foundation
+import Observation
+
+/// Where the core's script comes from.
+public enum CoreScript: Sendable, Equatable {
+  case file(URL)
+  /// Downloaded at every start: a development build pointed at a script server.
+  case remote(URL)
+
+  func load() async throws(CoreFault) -> (source: String, url: URL) {
+    do {
+      switch self {
+      case .file(let url):
+        return (try String(contentsOf: url, encoding: .utf8), url)
+      case .remote(let url):
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let response = response as? HTTPURLResponse, response.statusCode != 200 {
+          throw URLError(.badServerResponse)
+        }
+        return (String(decoding: data, as: UTF8.self), url)
+      }
+    } catch {
+      throw .scriptUnavailable(error.localizedDescription)
+    }
+  }
+}
+
+public struct CoreConfiguration: Sendable {
+  public var script: CoreScript
+  /// The Hub this build signs in to; nil for a build that only pairs directly.
+  public var hostedAppURL: URL?
+
+  public init(script: CoreScript, hostedAppURL: URL? = nil) {
+    self.script = script
+    self.hostedAppURL = hostedAppURL
+  }
+}
+
+/// The running TypeScript core, and the app's only way to it: commands,
+/// subscriptions and signals, all typed by `Contract/Generated`.
+@MainActor @Observable public final class RycoCore {
+  public enum Phase: Equatable, Sendable {
+    case stopped
+    case starting
+    case running
+    case failed(CoreFault)
+  }
+
+  public private(set) var phase: Phase = .stopped {
+    didSet {
+      guard phase != .starting else { return }
+      let waiting = startWaiters
+      startWaiters = [:]
+      for waiter in waiting.values { waiter.resume() }
+    }
+  }
+
+  @ObservationIgnored private let configuration: CoreConfiguration
+  @ObservationIgnored private let services: PlatformServices
+  @ObservationIgnored private let dispatcher: HostServiceDispatcher
+  @ObservationIgnored private var instance: Instance?
+  @ObservationIgnored private var nextID = 1
+  @ObservationIgnored private var subscriptions: [Int: Subscription] = [:]
+  @ObservationIgnored private var commands: [Int: @MainActor () -> Void] = [:]
+  /// Commands that came while the core was starting.
+  @ObservationIgnored private var startWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
+  /// The last signal of each kind, for a core that starts later.
+  @ObservationIgnored private var signals: [String: String] = [:]
+  @ObservationIgnored private var signalTasks: [Task<Void, Never>] = []
+
+  /// One started core; a restart replaces it, and with it everything it still sends.
+  @MainActor private final class Instance {
+    let host = CoreHost()
+    let messages = InboundMessages()
+  }
+
+  private struct Subscription {
+    let request: String
+    /// Connects the store to an instance; nil once the store is gone.
+    let attach: @MainActor (InboundMessages) -> Bool
+  }
+
+  public init(configuration: CoreConfiguration, services: PlatformServices) {
+    self.configuration = configuration
+    self.services = services
+    dispatcher = HostServiceDispatcher(services: services)
+  }
+
+  isolated deinit {
+    for task in signalTasks { task.cancel() }
+    instance?.host.stop()
+  }
+
+  // MARK: Lifecycle
+
+  public func start() async {
+    guard instance == nil else { return }
+    followSignals()
+    await boot()
+  }
+
+  /// Drops the JavaScript context and starts a new one. Subscriptions carry on
+  /// with the new core's snapshots; commands in flight end as `notRunning`.
+  public func restart() async {
+    stopInstance()
+    await boot()
+  }
+
+  private func stopInstance() {
+    instance?.host.stop()
+    instance = nil
+    let unanswered = commands.values
+    commands = [:]
+    for end in unanswered { end() }
+  }
+
+  private func boot() async {
+    let instance = Instance()
+    self.instance = instance
+    phase = .starting
+    let script: (source: String, url: URL)
+    do {
+      script = try await configuration.script.load()
+    } catch {
+      if self.instance === instance { fail(error) }
+      return
+    }
+    // A restart may have come in while the script loaded.
+    guard self.instance === instance else { return }
+
+    let messages = instance.messages
+    let host = instance.host
+    messages.setHandler(
+      { [weak self, weak instance] _, body in
+        let ready = try? JSONDecoder().decode(ReadyBody.self, from: body)
+        return {
+          guard let self, let instance, self.instance === instance else { return }
+          self.coreIsReady(ready, instance)
+        }
+      }, for: 0)
+    host.start(
+      script: script.source,
+      sourceURL: script.url,
+      config: Wire.encode(StartConfiguration(hostedAppUrl: configuration.hostedAppURL)),
+      output: EngineOutput(
+        message: { messages.post(kind: $0, id: $1, body: $2) },
+        serviceCall: { [dispatcher, weak host] request in
+          dispatcher.handle(request) { [weak host] in host?.receive($0) }
+        },
+        uncaughtException: { CoreLog.error("Uncaught \($0)\n\($1)") }),
+      onFault: { [weak self, weak instance] fault in
+        Task { @MainActor in
+          guard let self, let instance, self.instance === instance else { return }
+          self.fail(fault)
+        }
+      })
+  }
+
+  private func coreIsReady(_ ready: ReadyBody?, _ instance: Instance) {
+    guard let ready, ready.protocol == BridgeContracts.protocolVersion else {
+      fail(.incompatible(features: []))
+      return
+    }
+    // A core that was not built (a test's) has no fingerprints to compare.
+    let differing = ready.contracts.isEmpty
+      ? [] : BridgeContracts.fingerprints.filter { ready.contracts[$0.key] != $0.value }.keys.sorted()
+    guard differing.isEmpty else {
+      fail(.incompatible(features: differing))
+      return
+    }
+    phase = .running
+    for signal in signals.values { instance.host.receive(signal) }
+    for (id, subscription) in subscriptions {
+      if subscription.attach(instance.messages) {
+        instance.host.receive(subscription.request)
+      } else {
+        subscriptions[id] = nil
+      }
+    }
+  }
+
+  private func fail(_ fault: CoreFault) {
+    CoreLog.error("The core is not running: \(fault)")
+    stopInstance()
+    phase = .failed(fault)
+  }
+
+  // MARK: Signals
+
+  private func followSignals() {
+    guard signalTasks.isEmpty else { return }
+    let phases = services.appPhase.phases()
+    let paths = services.networkPath.paths()
+    signalTasks = [
+      Task { [weak self] in
+        for await phase in phases { self?.send(HostAppPhaseSignal(phase: phase)) }
+      },
+      Task { [weak self] in
+        for await path in paths { self?.send(path) }
+      },
+    ]
+  }
+
+  private func send<Signal: HostSignal>(_ signal: Signal) {
+    let message = Wire.encode(SignalMessage(name: Signal.name, payload: signal))
+    signals[Signal.name] = message
+    if phase == .running { instance?.host.receive(message) }
+  }
+
+  // MARK: Subscriptions
+
+  /// Opens a subscription that lasts as long as the store is held. It survives
+  /// a restart of the core and may be made before the core has started.
+  public func subscribe<Topic: BridgeTopic>(to topic: Topic) -> TopicStore<Topic> {
+    let id = nextID
+    nextID += 1
+    let store = TopicStore(topic: topic)
+    let subscription = Subscription(
+      request: Wire.encode(SubscribeMessage(id: id, topic: Topic.name, params: topic)),
+      attach: { [weak self, weak store] messages in
+        guard let store else { return false }
+        store.coreDidRestart()
+        messages.setHandler(
+          { [weak self, weak store] kind, body in
+            let update = TopicUpdate<Topic>(kind: kind, body: body)
+            return {
+              guard let store, !store.apply(update) else { return }
+              self?.post(ResyncMessage(id: id))
+            }
+          }, for: id)
+        return true
+      })
+    subscriptions[id] = subscription
+    store.register { [weak self] in
+      Task { @MainActor in self?.unsubscribe(id) }
+    }
+    if phase == .running, let instance, subscription.attach(instance.messages) {
+      instance.host.receive(subscription.request)
+    }
+    return store
+  }
+
+  private func unsubscribe(_ id: Int) {
+    guard subscriptions.removeValue(forKey: id) != nil else { return }
+    instance?.messages.setHandler(nil, for: id)
+    post(UnsubscribeMessage(id: id))
+  }
+
+  // MARK: Commands
+
+  /// Runs a command and waits for its answer, while the core is still starting
+  /// for that first. Cancelling the task cancels the command.
+  public func run<Command: BridgeCommand>(
+    _ command: Command
+  ) async throws(CommandError<Command.Failure>) -> Command.Result {
+    typealias Answer = Result<Command.Result, CommandError<Command.Failure>>
+    let id = nextID
+    nextID += 1
+    if phase == .starting {
+      await waitForStart(id)
+      if Task.isCancelled { throw .cancelled }
+    }
+    guard phase == .running, let instance else { throw .notRunning }
+    let answer = await withTaskCancellationHandler {
+      await withCheckedContinuation { (continuation: CheckedContinuation<Answer, Never>) in
+        // Whoever takes the entry out resumes: the answer or the end of the core.
+        commands[id] = { continuation.resume(returning: .failure(.notRunning)) }
+        instance.messages.setHandler(
+          { [weak self] kind, body in
+            let answer = Self.answer(to: Command.self, kind: kind, body: body)
+            return {
+              guard let self, self.commands.removeValue(forKey: id) != nil else { return }
+              self.instance?.messages.setHandler(nil, for: id)
+              continuation.resume(returning: answer)
+            }
+          }, for: id)
+        post(CommandMessage(id: id, name: Command.name, payload: command))
+        if Task.isCancelled { post(CancelMessage(id: id)) }
+      }
+    } onCancel: {
+      Task { @MainActor [weak self] in
+        guard let self, self.commands[id] != nil else { return }
+        self.post(CancelMessage(id: id))
+      }
+    }
+    return try answer.get()
+  }
+
+  /// Returns when the core runs or has failed to, or when the task is cancelled.
+  private func waitForStart(_ id: Int) async {
+    await withTaskCancellationHandler {
+      await withCheckedContinuation { continuation in
+        if Task.isCancelled { continuation.resume() } else { startWaiters[id] = continuation }
+      }
+    } onCancel: {
+      Task { @MainActor [weak self] in self?.startWaiters.removeValue(forKey: id)?.resume() }
+    }
+  }
+
+  private nonisolated static func answer<Command: BridgeCommand>(
+    to _: Command.Type, kind: CoreMessageKind, body: Data
+  ) -> Result<Command.Result, CommandError<Command.Failure>> {
+    let decoder = JSONDecoder()
+    do {
+      if kind == .result {
+        return .success(try decoder.decode(ResultBody<Command.Result>.self, from: body).value)
+      }
+      let error = try decoder.decode(ErrorBody.self, from: body).error
+      if let failure = Command.Failure(rawValue: error.code) {
+        return .failure(.failed(failure, message: error.message))
+      }
+      return .failure(error.code == "cancelled" ? .cancelled : .unexpected(message: error.message))
+    } catch {
+      CoreLog.error("\(Command.name) got an unreadable answer: \(error)")
+      return .failure(.unexpected(message: "Something went wrong. Try again."))
+    }
+  }
+
+  private func post(_ message: some Encodable) {
+    instance?.host.receive(Wire.encode(message))
+  }
+}
+
+// MARK: Messages (`HostMessage` in packages/mobile-core/src/bridge/protocol.ts)
+
+private struct CommandMessage<Payload: Encodable>: Encodable {
+  let type = "command"
+  let id: Int
+  let name: String
+  let payload: Payload
+}
+
+private struct CancelMessage: Encodable {
+  let type = "cancel"
+  let id: Int
+}
+
+private struct SubscribeMessage<Params: Encodable>: Encodable {
+  let type = "subscribe"
+  let id: Int
+  let topic: String
+  let params: Params
+}
+
+private struct UnsubscribeMessage: Encodable {
+  let type = "unsubscribe"
+  let id: Int
+}
+
+private struct ResyncMessage: Encodable {
+  let type = "resync"
+  let id: Int
+}
+
+private struct SignalMessage<Payload: Encodable>: Encodable {
+  let type = "signal"
+  let name: String
+  let payload: Payload
+}
+
+/// `CoreConfig` in packages/mobile-core/src/core.ts.
+private struct StartConfiguration: Encodable {
+  let hostedAppUrl: URL?
+
+  func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(hostedAppUrl, forKey: .hostedAppUrl)
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case hostedAppUrl
+  }
+}
+
+private struct ReadyBody: Decodable {
+  let `protocol`: Int
+  let contracts: [String: String]
+}
+
+private struct ResultBody<Value: Decodable>: Decodable {
+  let value: Value
+}
