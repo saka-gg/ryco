@@ -232,9 +232,15 @@ import { buildQueuedThreadMessageAttachments } from "../../state/queuedThreadMes
 import type { QueuedThreadMessage } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
 import { modelSelectionsEqual } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
 import { useThreadTimelineOf } from "../../state/threadTimeline";
-import { createThreadChromeSelector, createThreadSummaryChromeSelector } from "./threadChromeModel";
+import {
+  createThreadChromeSelector,
+  createThreadSummaryChromeSelector,
+} from "@ryco/mobile-core/features/thread/model/threadChromeModel";
 import { ThreadFeedList } from "./ThreadFeedList";
-import { olderHistoryRead, type OlderHistoryTrigger } from "./olderHistoryIntent";
+import {
+  olderHistoryRead,
+  type OlderHistoryTrigger,
+} from "@ryco/mobile-core/features/thread/model/olderHistoryIntent";
 import {
   selectEnvironmentHydratedFromCacheAt,
   selectProjectByRef,
@@ -267,7 +273,7 @@ import { useNotificationThreadAction } from "../../notifications/useNotification
 import { ThreadPromptCards } from "./ThreadPromptCards";
 import { useAlertExcerptPrompts } from "../../notifications/push/useAlertExcerptPrompts";
 import { sendOptionalAnswerAsMessage } from "@ryco/client-runtime/state/user-input";
-import { mobileSecretRequestCards } from "./secretRequestCardModel";
+import { mobileSecretRequestCards } from "@ryco/mobile-core/features/thread/model/secretRequestCardModel";
 import { useUserActionRequestCards } from "./useUserActionRequestCards";
 import {
   resolveThreadSendAction,
@@ -297,7 +303,10 @@ import {
 } from "./sessionActions";
 import { answerThreadApproval, answerThreadUserInput } from "./threadRequestAnswers";
 import { useThreadChecks } from "./useThreadChecks";
-import { buildThreadTimelineRows, toggleFold } from "./threadActivityFold";
+import {
+  buildThreadTimelineRows,
+  toggleFold,
+} from "@ryco/mobile-core/features/thread/model/threadActivityFold";
 import { HtmlRenderFullScreenProvider } from "./HtmlRenderFullScreen";
 import { ThreadActivityFoldRow } from "./ThreadActivityFoldRow";
 import {
@@ -316,7 +325,7 @@ import {
   resolveThreadRename,
   type ThreadHeaderMenuActionId,
   type ThreadHeaderMenuSection,
-} from "./threadHeaderMenuModel";
+} from "@ryco/mobile-core/features/thread/model/threadHeaderMenuModel";
 import {
   androidThreadHeaderMenuActions,
   iosThreadHeaderRightItems,
@@ -358,7 +367,10 @@ import { ThreadQueuedMessages } from "./ThreadQueuedMessages";
 import { clearCancelledServerQueueEdit } from "./serverQueueEdit";
 import type { ThreadComposerHandle } from "./ThreadComposer";
 import { ThreadDevicePill } from "../devices/ThreadDevicePill";
-import { buildThreadHeaderModel, findThreadWorktree } from "./threadHeaderModel";
+import {
+  buildThreadHeaderModel,
+  findThreadWorktree,
+} from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 import type { ProposedPlanCardActions } from "./ProposedPlanCard";
 import { TimelineRow } from "./TimelineRow";
 import {
@@ -375,43 +387,45 @@ import {
 import {
   actionFailureMessage,
   actionableThreadPlanId,
-  ANCHOR_ROWS_CLOCK,
   buildThreadSettlementModel,
+  firstThreadSettlementEntry,
+  floatingThreadAttention,
+  NO_REVERT_TARGETS,
+  RENAME_ECHO_WAIT_MS,
+  revertTurnCountByUserMessageIdOf,
+  threadErrorBannerMessage,
+  threadHeaderSettlement,
+  undoTurnCountByReplyIdOf,
+  visibleFailedTurnNotice,
+} from "@ryco/mobile-core/features/thread/model/threadDetailModel";
+import {
+  ANCHOR_ROWS_CLOCK,
   claudeCacheSummary,
   composerAttachmentsTotalBytes,
   contextWindowModelLimitOf,
   contextWindowOptionOf,
   delegatedChildAttention,
-  firstThreadSettlementEntry,
-  floatingThreadAttention,
   localFollowUpQueueRows,
   MESSAGE_ANCHOR_HIGHLIGHT_MS,
   modelPickerSelectionAvailable,
-  NO_REVERT_TARGETS,
   queuedMessageEditUnavailableReason,
   queuedRowEditUnavailableReason,
-  RENAME_ECHO_WAIT_MS,
-  revertTurnCountByUserMessageIdOf,
   SERVER_QUEUE_EDIT_IN_PROGRESS,
   serverQueueEditView,
-  threadErrorBannerMessage,
   threadForkSheetRequest,
   threadHasStarted,
-  threadHeaderSettlement,
   threadQueuedMessageSteerEligibility,
   threadSessionPhase,
   threadSessionPolicyModel,
   threadTitlePillView,
   threadWorkspaceTools,
-  undoTurnCountByReplyIdOf,
-  visibleFailedTurnNotice,
   withUploadedFileTokens,
 } from "./threadDetailModel";
 import {
   implementPlanHere,
   implementPlanInNewThread,
   planMarkdownExport,
-} from "./proposedPlanActions";
+} from "@ryco/mobile-core/features/thread/model/proposedPlanActions";
 import { derivePendingComposerHandoff } from "@ryco/mobile-core/features/thread/model/contextHandoffModel";
 import { ForkDestinationSheet } from "./ForkDestinationSheet";
 import { readAloudThreadKey, stopReadAloudInThread } from "../readAloud/readAloud";
@@ -424,10 +438,12 @@ import {
 import { useForkSheetState } from "./useForkSheetState";
 import {
   nextThreadMessageAnchorStep,
+  type ThreadListRow,
+} from "@ryco/mobile-core/features/thread/model/threadTimelineList";
+import {
   resolveOpenThreadNavigation,
   THREAD_LIST_ESTIMATED_ROW_SIZE,
   threadListRowType,
-  type ThreadListRow,
 } from "./threadTimelineList";
 
 const NO_FORKABLE_MESSAGES: ReadonlySet<MessageId> = new Set();

@@ -4,13 +4,16 @@ import { useMemo, useState, type Ref } from "react";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 
 import { useThreadTimeline } from "../../state/threadTimeline";
-import { buildThreadTimelineRows, createThreadTimelineRowKeeper } from "./threadActivityFold";
+import {
+  buildThreadTimelineRows,
+  createThreadTimelineRowKeeper,
+} from "@ryco/mobile-core/features/thread/model/threadActivityFold";
 import { useThreadStreamHaptics } from "./threadStreamHaptics";
 import {
   createThreadListRowAnnotator,
   type ThreadListRow,
   type ThreadListRowFlags,
-} from "./threadTimelineList";
+} from "@ryco/mobile-core/features/thread/model/threadTimelineList";
 
 /**
  * The thread's feed. It subscribes to the live thread itself, so a streamed delta re-renders the

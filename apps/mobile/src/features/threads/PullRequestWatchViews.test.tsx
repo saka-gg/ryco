@@ -51,7 +51,10 @@ vi.mock("../../connection/environmentApi", () => ({
 
 import { PullRequestWatchSection } from "./PullRequestWatchViews";
 import { usePullRequestWatchControl } from "./usePullRequestWatchControl";
-import { buildThreadHeaderModel, type ThreadHeaderModel } from "./threadHeaderModel";
+import {
+  buildThreadHeaderModel,
+  type ThreadHeaderModel,
+} from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 
 const environmentId = EnvironmentId.make("env-sheet");
 const threadId = ThreadId.make("thread-sheet");

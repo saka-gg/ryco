@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { AgentControlProposalId, type EnvironmentApi } from "@ryco/contracts";
 
-import { acceptAgentControlProposal, rejectAgentControlProposal } from "./agentControlActions";
+import { acceptAgentControlProposal, rejectAgentControlProposal } from "./agentControlActions.ts";
 
 const proposalId = AgentControlProposalId.make("proposal-1");
 

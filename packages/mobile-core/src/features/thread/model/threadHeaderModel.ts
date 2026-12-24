@@ -26,7 +26,7 @@ import type { ThreadSettlementBlocker } from "@ryco/shared/threadSettlement";
 import {
   buildChangeRequestBadge,
   type ChangeRequestBadge,
-} from "@ryco/mobile-core/features/chats/model/changeRequestBadge";
+} from "../../chats/model/changeRequestBadge.ts";
 
 /**
  * Worktree matching lives in client-runtime so the file browser can resolve a

@@ -5,7 +5,7 @@ import { AppText as Text } from "../../components/AppText";
 import { SymbolView, type AppSymbolName } from "../../components/AppSymbol";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { ThreadPullRequestWatchChip } from "./threadHeaderModel";
+import type { ThreadPullRequestWatchChip } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 import type { PullRequestWatchControl } from "./usePullRequestWatchControl";
 
 // The node's watch of a thread's pull request, as the thread's context sheet shows it: the

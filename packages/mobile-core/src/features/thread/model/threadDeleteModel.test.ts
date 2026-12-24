@@ -11,7 +11,7 @@ import {
   chatFolderForThreadDelete,
   scheduleChatFolderDelete,
   threadDeleteConfirmation,
-} from "./threadDeleteModel";
+} from "./threadDeleteModel.ts";
 
 const environmentId = EnvironmentId.make("env");
 const threadId = ThreadId.make("thread-1");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { olderHistoryRead } from "./olderHistoryIntent";
+import { olderHistoryRead } from "./olderHistoryIntent.ts";
 
 describe("olderHistoryRead", () => {
   it("reads a screen's worth in the background when the layout reaches the start before any drag", () => {

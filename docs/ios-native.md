@@ -380,7 +380,9 @@ CI does not build the app yet.
   the `device-key` service, trust records, background stay, inflation, and passing the host's upgrade headers to the relay socket
   (the host supports them).
 - **Chats list**: pins, the message queue, the "woke" marks and hosted machines are not wired in.
-- **Thread**: rows are plain text; context hand-offs show a fixed sentence. No approvals.
+- **Thread**: the `thread` contract carries the whole conversation, the cards that wait on the reader
+  and the header, but the screen still draws plain text rows. The core does not cover forks, side chats, goals, subagents, artifacts, find in chat,
+  read aloud and pull request watches yet.
 - **Composer**: the core has all of it (`features/composer`), the app draws none of it yet. Attachments
   need a host service for `AttachmentFilesService` (`attachmentFiles.ts`): the app copies a picked file
   into its container and names it, and the host uploads it with `URLSession` when the core says so.

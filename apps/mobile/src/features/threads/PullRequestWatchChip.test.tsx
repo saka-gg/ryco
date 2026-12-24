@@ -11,7 +11,7 @@ vi.mock("../../components/AppSymbol", () => ({ SymbolView: "SymbolView" }));
 vi.mock("../../lib/useThemeColor", () => ({ useThemeColor: () => "#888888" }));
 
 import { PullRequestWatchChip } from "./PullRequestWatchViews";
-import type { ThreadPullRequestWatchChip } from "./threadHeaderModel";
+import type { ThreadPullRequestWatchChip } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 
 function elements(node: unknown): ReactElement<Record<string, unknown>>[] {
   if (!node || typeof node !== "object" || !("props" in node)) return [];

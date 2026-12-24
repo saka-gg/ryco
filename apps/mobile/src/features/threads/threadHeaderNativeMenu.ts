@@ -8,7 +8,7 @@ import {
   type ThreadHeaderMenuAction,
   type ThreadHeaderMenuActionId,
   type ThreadHeaderMenuSection,
-} from "./threadHeaderMenuModel";
+} from "@ryco/mobile-core/features/thread/model/threadHeaderMenuModel";
 
 /**
  * The thread header's ⋯ menu (`buildThreadHeaderMenu`) in each platform's native form: iOS

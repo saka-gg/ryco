@@ -6,7 +6,7 @@ import { useMemo } from "react";
 
 import { useHomeWorkspaceData } from "../../state/homeData";
 import { selectProjectByRef, selectThreadByRef, useStore } from "../../state/threadsRuntime";
-import { findThreadWorktree } from "../threads/threadHeaderModel";
+import { findThreadWorktree } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 
 /**
  * The `cwd` both file screens hand to the node.

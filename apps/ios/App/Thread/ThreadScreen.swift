@@ -6,6 +6,21 @@ struct ThreadScreen: View {
   let topic: ThreadTimelineTopic
 
   var body: some View {
+    TopicReader(
+      ThreadHeaderTopic(environmentId: topic.environmentId, threadId: topic.threadId)
+    ) { _, header in
+      conversation
+        .navigationTitle(header.title)
+        .safeAreaInset(edge: .bottom) {
+          Text(header.statusLabel)
+            .rycoFont(.footnote)
+            .foregroundStyle(.ryco.foregroundMuted)
+            .accessibilityIdentifier("thread.status")
+        }
+    }
+  }
+
+  private var conversation: some View {
     TopicReader(topic) { thread, state in
       switch state.phase {
       case .ready: ThreadTimeline(thread: thread, state: state)
@@ -27,36 +42,26 @@ private struct ThreadTimeline: View {
   var body: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: .ryco.x3) {
-        if state.hasOlder { olderMessages }
+        if state.older.available { olderMessages }
         ForEach(thread.lists.rows.rows) { ThreadRowView(row: $0) }
       }
       .padding()
     }
     .defaultScrollAnchor(.bottom)
     .accessibilityIdentifier("thread.timeline")
-    .navigationTitle(state.title)
-    .safeAreaInset(edge: .bottom) {
-      Text(state.statusLabel)
-        .rycoFont(.footnote)
-        .foregroundStyle(.ryco.foregroundMuted)
-        .accessibilityIdentifier("thread.status")
-    }
   }
 
-  @ViewBuilder private var olderMessages: some View {
-    let isLoading = state.loadingOlder
-    Button(isLoading ? "Loading…" : "Load older messages") {
+  private var olderMessages: some View {
+    Button(state.older.label) {
       Task {
-        // What went wrong is in the topic's `olderError`, wherever it was asked for.
+        // The topic says that it failed, wherever it was asked for.
         try? await core.run(
           ThreadLoadOlderCommand(
-            environmentId: thread.topic.environmentId, threadId: thread.topic.threadId))
+            environmentId: thread.topic.environmentId, threadId: thread.topic.threadId,
+            trigger: .tap, readerDragged: true))
       }
     }
-    .disabled(isLoading)
-    if let error = state.olderError {
-      Text(error).rycoFont(.footnote).foregroundStyle(.ryco.dangerForeground)
-    }
+    .disabled(state.older.loading)
   }
 }
 
@@ -64,20 +69,11 @@ private struct ThreadRowView: View {
   let row: KeyedRow<ThreadRow>
 
   var body: some View {
-    let message = row.value
     VStack(alignment: .leading, spacing: 2) {
-      Text(message.kind.rawValue)
-        .rycoFont(.caption)
-        .foregroundStyle(.ryco.foregroundMuted)
-      Text(message.text)
+      Text(row.value.kind.rawValue).rycoFont(.caption).foregroundStyle(.ryco.foregroundMuted)
+      Text(row.value.text)
         .rycoFont(.body)
-        .foregroundStyle(message.failed ? .ryco.dangerForeground : .ryco.foreground)
-        .accessibilityIdentifier("thread.\(message.kind.rawValue)")
-      if let detail = message.detail {
-        Text(detail)
-          .rycoFont(.footnote)
-          .foregroundStyle(.ryco.foregroundMuted)
-      }
+        .accessibilityIdentifier("thread.\(row.value.kind.rawValue)")
     }
   }
 }

@@ -9,7 +9,7 @@ import {
 } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadHeaderModel, findThreadWorktree } from "./threadHeaderModel";
+import { buildThreadHeaderModel, findThreadWorktree } from "./threadHeaderModel.ts";
 
 const ENVIRONMENT_ID = "node-a" as EnvironmentId;
 const PROJECT_ID = "project-a" as ProjectId;

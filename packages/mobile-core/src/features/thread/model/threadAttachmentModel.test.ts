@@ -8,7 +8,7 @@ import {
   imageAttachmentPreviewSize,
   isVideoFileAttachment,
   readAttachmentDimensions,
-} from "./threadAttachmentModel";
+} from "./threadAttachmentModel.ts";
 
 describe("readAttachmentDimensions", () => {
   it("returns both dimensions when they are present and positive", () => {

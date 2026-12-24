@@ -33,7 +33,7 @@ import {
   selectThreadByRef,
   useStore,
 } from "../../state/threadsRuntime";
-import { findThreadWorktree } from "../threads/threadHeaderModel";
+import { findThreadWorktree } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 import { useThreadWorkspaceLayout } from "../workspace/ThreadWorkspaceLayout";
 import { buildThreadFilesScreenModel } from "./threadFilesModel";
 import { useThreadWorkspaceRoot } from "./useThreadWorkspaceRoot";

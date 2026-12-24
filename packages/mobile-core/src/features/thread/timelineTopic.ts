@@ -1,0 +1,201 @@
+import {
+  selectFilesRevertSupported,
+  type ForkOriginTimelineEntry,
+  type TimelineEntry,
+} from "@ryco/client-runtime/state/session";
+import { scopeThreadRef } from "@ryco/client-runtime/scoped";
+import { selectThreadAvailabilityByRef, useStore } from "@ryco/client-runtime/state/threads";
+import type { MessageId, ServerProvider } from "@ryco/contracts";
+
+import type { TopicSource } from "../../bridge/implement.ts";
+import { derived } from "../../bridge/source.ts";
+import type { threadContract, ThreadParams, WireRow } from "./contract.ts";
+import { buildForkOriginRowModel } from "./model/forkOriginRowModel.ts";
+import {
+  buildThreadTimelineRows,
+  createThreadTimelineRowKeeper,
+  type ThreadTimelineRow,
+} from "./model/threadActivityFold.ts";
+import { deriveThreadCachedView } from "./model/threadCachedViewModel.ts";
+import {
+  actionableThreadPlanId,
+  revertTurnCountByUserMessageIdOf,
+  undoTurnCountByReplyIdOf,
+} from "./model/threadDetailModel.ts";
+import { createThreadListRowAnnotator } from "./model/threadTimelineList.ts";
+import { createThreadTimelineBuilder } from "./model/threadTimelineModel.ts";
+import { createThreadReader } from "./reader.ts";
+import type { ThreadServices } from "./services.ts";
+import { createRowWire } from "./timelineRows.ts";
+
+const NO_ENTRIES: ReadonlyArray<TimelineEntry> = [];
+const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
+const NO_MESSAGES: ReadonlySet<MessageId> = new Set();
+/** Which folds are open is the app's state; the rows carry every step either way. */
+const NO_FOLDS: ReadonlySet<string> = new Set();
+
+const OLDER_LABELS = {
+  idle: "Load earlier history",
+  loading: "Loading earlier history…",
+  failed: "Retry earlier history",
+} as const;
+
+function lastSentRowId(rows: ReadonlyArray<WireRow>): string | null {
+  return rows.findLast((row) => row.kind === "user")?.id ?? null;
+}
+
+export function timelineTopic(
+  services: ThreadServices,
+  params: ThreadParams,
+): TopicSource<(typeof threadContract)["topics"]["timeline"]> {
+  const reader = createThreadReader(services, params);
+  const buildTimeline = createThreadTimelineBuilder();
+  const keepRows = createThreadTimelineRowKeeper();
+  const annotate = createThreadListRowAnnotator();
+  const wire = createRowWire();
+
+  const feedRows = derived(
+    (input: {
+      readonly entries: ReadonlyArray<TimelineEntry>;
+      readonly runningTurnId: string | null;
+    }): ReadonlyArray<ThreadTimelineRow> =>
+      keepRows(
+        buildThreadTimelineRows({
+          ...input,
+          expandedFoldIds: NO_FOLDS,
+          now: new Date().toISOString(),
+        }),
+      ),
+  );
+  const workCreatedAt = derived(
+    (input: { readonly entries: ReadonlyArray<TimelineEntry> }) =>
+      new Map(
+        input.entries.flatMap((entry) =>
+          entry.kind === "work" ? [[entry.entry.id, entry.createdAt] as const] : [],
+        ),
+      ),
+  );
+  const editable = derived((input: Parameters<typeof revertTargets>[0]) => revertTargets(input));
+  const undoable = derived((input: Parameters<typeof undoTargets>[0]) => undoTargets(input));
+
+  const forkOrigin = (marker: ForkOriginTimelineEntry) =>
+    buildForkOriginRowModel({
+      marker,
+      source: selectThreadAvailabilityByRef(
+        useStore.getState(),
+        scopeThreadRef(reader.environmentId, marker.sourceThreadId),
+      ),
+      originConnected:
+        marker.origin !== undefined &&
+        services.readApi(marker.origin.sourceEnvironmentId) !== undefined,
+    });
+
+  return {
+    read: () => {
+      const view = reader.read();
+      const { thread, chrome } = view;
+      const built = buildTimeline(thread);
+      const entries = built?.timeline ?? NO_ENTRIES;
+      const flags = {
+        forkableMessageIds: NO_MESSAGES,
+        highlightedMessageId: null,
+        editableMessageIds: editable({
+          offered: view.revertOffered && services.composer.read() !== null,
+          messages: chrome?.messages,
+          turnDiffSummaries: chrome?.turnDiffSummaries,
+        }),
+        undoableMessageIds: undoable({
+          offered: view.revertOffered && selectFilesRevertSupported(view.config),
+          turnDiffSummaries: chrome?.turnDiffSummaries,
+        }),
+        actionablePlanId: actionableThreadPlanId(
+          thread,
+          view.canTakeTurn && built?.viewModel.pendingUserInputs.length === 0,
+        ),
+      };
+      const createdAt = workCreatedAt({ entries });
+      const composer = services.composer.read();
+      const lists = wire(
+        annotate(feedRows({ entries, runningTurnId: view.runningTurnId }), flags),
+        {
+          isSending: (messageId) => composer?.isSending(reader.key, messageId) === true,
+          providers: view.config?.providers ?? NO_PROVIDERS,
+          forkOrigin,
+        },
+        (fold) => createdAt.get(fold.rows[0]?.id ?? "") ?? "",
+      );
+
+      const cached = deriveThreadCachedView({
+        ...view.cachedInput,
+        hasMessages: lists.rows.length > 0,
+      });
+      const phase =
+        view.availability === "missing" ? "missing" : view.detailLoaded ? "ready" : "loading";
+      const history = view.environmentState?.threadHistoryByThreadId?.[reader.threadId]?.messages;
+      const load = view.environmentState?.threadHistoryLoadByThreadId?.[reader.threadId]?.messages;
+      const loading = load?.status === "loading";
+      const failed = load?.status === "error";
+      const working = view.runningTurnId !== null || (view.running && !cached.headerForcedOffline);
+      return {
+        state: {
+          phase,
+          emptyState:
+            lists.rows.length > 0 || phase === "missing"
+              ? null
+              : {
+                  title: thread?.title.trim() || "Loading task",
+                  detail:
+                    cached.emptyStateDetail ??
+                    (phase === "ready"
+                      ? "No messages yet. Send one to get started."
+                      : "Syncing the conversation from the node."),
+                },
+          older: {
+            available: history?.hasMoreBefore === true,
+            loading,
+            failed,
+            label: loading
+              ? OLDER_LABELS.loading
+              : failed
+                ? OLDER_LABELS.failed
+                : OLDER_LABELS.idle,
+          },
+          live: {
+            working,
+            turnId: view.runningTurnId,
+            arriving: working && lists.rows.at(-1)?.streaming === true,
+            lastSentRowId: lastSentRowId(lists.rows),
+          },
+        },
+        lists,
+      };
+    },
+    subscribe: (onChange) => {
+      const release = reader.retain(true);
+      const stop = reader.subscribe(onChange);
+      return () => {
+        stop();
+        release();
+      };
+    },
+  };
+}
+
+function revertTargets(input: {
+  readonly offered: boolean;
+  readonly messages: Parameters<typeof revertTurnCountByUserMessageIdOf>[0];
+  readonly turnDiffSummaries: Parameters<typeof revertTurnCountByUserMessageIdOf>[1];
+}): ReadonlySet<MessageId> {
+  return input.offered
+    ? new Set(revertTurnCountByUserMessageIdOf(input.messages, input.turnDiffSummaries).keys())
+    : NO_MESSAGES;
+}
+
+function undoTargets(input: {
+  readonly offered: boolean;
+  readonly turnDiffSummaries: Parameters<typeof undoTurnCountByReplyIdOf>[0] | undefined;
+}): ReadonlySet<MessageId> {
+  return input.offered && input.turnDiffSummaries
+    ? new Set(undoTurnCountByReplyIdOf(input.turnDiffSummaries).keys())
+    : NO_MESSAGES;
+}

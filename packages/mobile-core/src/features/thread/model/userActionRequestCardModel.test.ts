@@ -13,7 +13,7 @@ import {
   sendUserActionRequestAnswer,
   UserActionRequestUnavailableError,
   userActionOpenTabRoute,
-} from "./userActionRequestCardModel";
+} from "./userActionRequestCardModel.ts";
 
 const threadId = ThreadId.make("thread-1");
 const requestId = UserActionRequestId.make(`user-action-${"d".repeat(32)}`);

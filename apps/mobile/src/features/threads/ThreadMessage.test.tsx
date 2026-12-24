@@ -144,7 +144,7 @@ import {
   expandQuoteCitations,
   serializeQuoteCitation,
 } from "@ryco/shared/quoteCitations";
-import type { TurnHtmlRender } from "./threadActivityFold";
+import type { TurnHtmlRender } from "@ryco/mobile-core/features/thread/model/threadActivityFold";
 
 const environmentId = EnvironmentId.make("env-1");
 const threadId = ThreadId.make("thread-1");

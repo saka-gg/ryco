@@ -42,11 +42,11 @@ public struct ComposerDraftTopic: BridgeTopic, Codable, Hashable {
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
-      try attachments.replace(with: snapshot.attachments)
+      try self.attachments.replace(with: snapshot.attachments)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
-      if let change = delta.attachments { try attachments.apply(change) }
+      if let change = delta.attachments { try self.attachments.apply(change) }
     }
   }
 }
@@ -123,23 +123,23 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(phase, forKey: .phase)
-      try container.encode(placeholder, forKey: .placeholder)
-      try container.encode(buttonWhenEmpty, forKey: .buttonWhenEmpty)
-      try container.encode(buttonWithContent, forKey: .buttonWithContent)
-      try container.encode(blocked, forKey: .blocked)
-      try container.encode(delivery, forKey: .delivery)
-      try container.encode(sending, forKey: .sending)
-      try container.encode(running, forKey: .running)
-      try container.encode(stopping, forKey: .stopping)
-      try container.encode(canStop, forKey: .canStop)
-      try container.encode(error, forKey: .error)
-      try container.encode(editingQueued, forKey: .editingQueued)
-      try container.encode(handoff, forKey: .handoff)
-      try container.encode(model, forKey: .model)
-      try container.encode(access, forKey: .access)
-      try container.encode(controlsEnabled, forKey: .controlsEnabled)
-      try container.encode(usageLimit, forKey: .usageLimit)
+      try container.encode(self.phase, forKey: .phase)
+      try container.encode(self.placeholder, forKey: .placeholder)
+      try container.encode(self.buttonWhenEmpty, forKey: .buttonWhenEmpty)
+      try container.encode(self.buttonWithContent, forKey: .buttonWithContent)
+      try container.encode(self.blocked, forKey: .blocked)
+      try container.encode(self.delivery, forKey: .delivery)
+      try container.encode(self.sending, forKey: .sending)
+      try container.encode(self.running, forKey: .running)
+      try container.encode(self.stopping, forKey: .stopping)
+      try container.encode(self.canStop, forKey: .canStop)
+      try container.encode(self.error, forKey: .error)
+      try container.encode(self.editingQueued, forKey: .editingQueued)
+      try container.encode(self.handoff, forKey: .handoff)
+      try container.encode(self.model, forKey: .model)
+      try container.encode(self.access, forKey: .access)
+      try container.encode(self.controlsEnabled, forKey: .controlsEnabled)
+      try container.encode(self.usageLimit, forKey: .usageLimit)
     }
   }
 
@@ -196,11 +196,11 @@ public struct ComposerQueueTopic: BridgeTopic, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(title, forKey: .title)
-      try container.encode(detail, forKey: .detail)
-      try container.encode(canPause, forKey: .canPause)
-      try container.encode(canResume, forKey: .canResume)
-      try container.encode(steerRestarts, forKey: .steerRestarts)
+      try container.encode(self.title, forKey: .title)
+      try container.encode(self.detail, forKey: .detail)
+      try container.encode(self.canPause, forKey: .canPause)
+      try container.encode(self.canResume, forKey: .canResume)
+      try container.encode(self.steerRestarts, forKey: .steerRestarts)
     }
   }
 
@@ -218,11 +218,11 @@ public struct ComposerQueueTopic: BridgeTopic, Codable, Hashable {
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
-      try rows.replace(with: snapshot.rows)
+      try self.rows.replace(with: snapshot.rows)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
-      if let change = delta.rows { try rows.apply(change) }
+      if let change = delta.rows { try self.rows.apply(change) }
     }
   }
 }
@@ -252,11 +252,11 @@ public struct ComposerModelsTopic: BridgeTopic, Codable, Hashable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(environmentId, forKey: .environmentId)
-    try container.encode(threadId, forKey: .threadId)
-    try container.encode(tab, forKey: .tab)
-    try container.encode(query, forKey: .query)
-    try container.encode(expandedLegacy, forKey: .expandedLegacy)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.threadId, forKey: .threadId)
+    try container.encode(self.tab, forKey: .tab)
+    try container.encode(self.query, forKey: .query)
+    try container.encode(self.expandedLegacy, forKey: .expandedLegacy)
   }
 
   public static let name = "composer.models"
@@ -289,12 +289,12 @@ public struct ComposerModelsTopic: BridgeTopic, Codable, Hashable {
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(loading, forKey: .loading)
-      try container.encode(tabs, forKey: .tabs)
-      try container.encode(openTab, forKey: .openTab)
-      try container.encode(lockNotice, forKey: .lockNotice)
-      try container.encode(notices, forKey: .notices)
-      try container.encode(emptyMessage, forKey: .emptyMessage)
+      try container.encode(self.loading, forKey: .loading)
+      try container.encode(self.tabs, forKey: .tabs)
+      try container.encode(self.openTab, forKey: .openTab)
+      try container.encode(self.lockNotice, forKey: .lockNotice)
+      try container.encode(self.notices, forKey: .notices)
+      try container.encode(self.emptyMessage, forKey: .emptyMessage)
     }
   }
 
@@ -312,11 +312,11 @@ public struct ComposerModelsTopic: BridgeTopic, Codable, Hashable {
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
-      try rows.replace(with: snapshot.rows)
+      try self.rows.replace(with: snapshot.rows)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
-      if let change = delta.rows { try rows.apply(change) }
+      if let change = delta.rows { try self.rows.apply(change) }
     }
   }
 }
@@ -356,11 +356,11 @@ public struct ComposerSuggestionsTopic: BridgeTopic, Codable, Hashable {
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
-      try items.replace(with: snapshot.items)
+      try self.items.replace(with: snapshot.items)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
-      if let change = delta.items { try items.apply(change) }
+      if let change = delta.items { try self.items.apply(change) }
     }
   }
 }
@@ -388,11 +388,11 @@ public struct ComposerQuestionsTopic: BridgeTopic, Codable, Hashable {
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
-      try open.replace(with: snapshot.open)
+      try self.open.replace(with: snapshot.open)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
-      if let change = delta.open { try open.apply(change) }
+      if let change = delta.open { try self.open.apply(change) }
     }
   }
 }
@@ -741,10 +741,10 @@ public struct ComposerSuggestCommand: BridgeCommand, Codable, Hashable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(environmentId, forKey: .environmentId)
-    try container.encode(threadId, forKey: .threadId)
-    try container.encode(text, forKey: .text)
-    try container.encode(cursor, forKey: .cursor)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.threadId, forKey: .threadId)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.cursor, forKey: .cursor)
   }
 
   public static let name = "composer.suggest"
@@ -876,8 +876,8 @@ public struct ComposerAnswerQuestionCommand: BridgeCommand, Codable, Hashable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(choice, forKey: .choice)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.choice, forKey: .choice)
   }
 
   public static let name = "composer.answerQuestion"
@@ -940,16 +940,16 @@ public struct ComposerComposerAttachment: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(kind, forKey: .kind)
-    try container.encode(name, forKey: .name)
-    try container.encode(sizeBytes, forKey: .sizeBytes)
-    try container.encode(reference, forKey: .reference)
-    try container.encode(kept, forKey: .kept)
-    try container.encode(status, forKey: .status)
-    try container.encode(progress, forKey: .progress)
-    try container.encode(problem, forKey: .problem)
-    try container.encode(canRetry, forKey: .canRetry)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.sizeBytes, forKey: .sizeBytes)
+    try container.encode(self.reference, forKey: .reference)
+    try container.encode(self.kept, forKey: .kept)
+    try container.encode(self.status, forKey: .status)
+    try container.encode(self.progress, forKey: .progress)
+    try container.encode(self.problem, forKey: .problem)
+    try container.encode(self.canRetry, forKey: .canRetry)
   }
 }
 
@@ -1012,8 +1012,8 @@ public struct ComposerComposerDelivery: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(route, forKey: .route)
-    try container.encode(note, forKey: .note)
+    try container.encode(self.route, forKey: .route)
+    try container.encode(self.note, forKey: .note)
   }
 }
 
@@ -1064,9 +1064,9 @@ public struct ComposerComposerSpeedNotice: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(symbol, forKey: .symbol)
-    try container.encode(muted, forKey: .muted)
-    try container.encode(label, forKey: .label)
+    try container.encode(self.symbol, forKey: .symbol)
+    try container.encode(self.muted, forKey: .muted)
+    try container.encode(self.label, forKey: .label)
   }
 }
 
@@ -1097,10 +1097,10 @@ public struct ComposerComposerDialStop: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(label, forKey: .label)
-    try container.encode(isDefault, forKey: .isDefault)
-    try container.encode(tone, forKey: .tone)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.isDefault, forKey: .isDefault)
+    try container.encode(self.tone, forKey: .tone)
   }
 }
 
@@ -1126,10 +1126,10 @@ public struct ComposerComposerScale: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(kind, forKey: .kind)
-    try container.encode(stops, forKey: .stops)
-    try container.encode(index, forKey: .index)
-    try container.encode(lockedReason, forKey: .lockedReason)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.stops, forKey: .stops)
+    try container.encode(self.index, forKey: .index)
+    try container.encode(self.lockedReason, forKey: .lockedReason)
   }
 }
 
@@ -1179,10 +1179,10 @@ public struct ComposerComposerDial: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(scale, forKey: .scale)
-    try container.encode(speed, forKey: .speed)
-    try container.encode(contextWindow, forKey: .contextWindow)
-    try container.encode(isDefault, forKey: .isDefault)
+    try container.encode(self.scale, forKey: .scale)
+    try container.encode(self.speed, forKey: .speed)
+    try container.encode(self.contextWindow, forKey: .contextWindow)
+    try container.encode(self.isDefault, forKey: .isDefault)
   }
 }
 
@@ -1244,15 +1244,15 @@ public struct ComposerComposerModelControl: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(label, forKey: .label)
-    try container.encode(provider, forKey: .provider)
-    try container.encode(accessibilityLabel, forKey: .accessibilityLabel)
-    try container.encode(effort, forKey: .effort)
-    try container.encode(speed, forKey: .speed)
-    try container.encode(speedNotice, forKey: .speedNotice)
-    try container.encode(contextWindow, forKey: .contextWindow)
-    try container.encode(dial, forKey: .dial)
-    try container.encode(options, forKey: .options)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.provider, forKey: .provider)
+    try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
+    try container.encode(self.effort, forKey: .effort)
+    try container.encode(self.speed, forKey: .speed)
+    try container.encode(self.speedNotice, forKey: .speedNotice)
+    try container.encode(self.contextWindow, forKey: .contextWindow)
+    try container.encode(self.dial, forKey: .dial)
+    try container.encode(self.options, forKey: .options)
   }
 }
 
@@ -1290,14 +1290,14 @@ public struct ComposerComposerChoice: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(label, forKey: .label)
-    try container.encode(shortLabel, forKey: .shortLabel)
-    try container.encode(detail, forKey: .detail)
-    try container.encode(symbol, forKey: .symbol)
-    try container.encode(caution, forKey: .caution)
-    try container.encode(selected, forKey: .selected)
-    try container.encode(disabledReason, forKey: .disabledReason)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.shortLabel, forKey: .shortLabel)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.symbol, forKey: .symbol)
+    try container.encode(self.caution, forKey: .caution)
+    try container.encode(self.selected, forKey: .selected)
+    try container.encode(self.disabledReason, forKey: .disabledReason)
   }
 }
 
@@ -1363,11 +1363,11 @@ public struct ComposerComposerUsageLimit: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(title, forKey: .title)
-    try container.encode(detail, forKey: .detail)
-    try container.encode(error, forKey: .error)
-    try container.encode(busy, forKey: .busy)
-    try container.encode(actions, forKey: .actions)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.error, forKey: .error)
+    try container.encode(self.busy, forKey: .busy)
+    try container.encode(self.actions, forKey: .actions)
   }
 }
 
@@ -1431,18 +1431,18 @@ public struct ComposerComposerQueueRow: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(text, forKey: .text)
-    try container.encode(status, forKey: .status)
-    try container.encode(onThisPhone, forKey: .onThisPhone)
-    try container.encode(editing, forKey: .editing)
-    try container.encode(problem, forKey: .problem)
-    try container.encode(retry, forKey: .retry)
-    try container.encode(steerUnavailable, forKey: .steerUnavailable)
-    try container.encode(editUnavailable, forKey: .editUnavailable)
-    try container.encode(canMoveUp, forKey: .canMoveUp)
-    try container.encode(canMoveDown, forKey: .canMoveDown)
-    try container.encode(canRemove, forKey: .canRemove)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.text, forKey: .text)
+    try container.encode(self.status, forKey: .status)
+    try container.encode(self.onThisPhone, forKey: .onThisPhone)
+    try container.encode(self.editing, forKey: .editing)
+    try container.encode(self.problem, forKey: .problem)
+    try container.encode(self.retry, forKey: .retry)
+    try container.encode(self.steerUnavailable, forKey: .steerUnavailable)
+    try container.encode(self.editUnavailable, forKey: .editUnavailable)
+    try container.encode(self.canMoveUp, forKey: .canMoveUp)
+    try container.encode(self.canMoveDown, forKey: .canMoveDown)
+    try container.encode(self.canRemove, forKey: .canRemove)
   }
 }
 
@@ -1490,15 +1490,15 @@ public struct ComposerComposerModelRow: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(kind, forKey: .kind)
-    try container.encode(label, forKey: .label)
-    try container.encode(detail, forKey: .detail)
-    try container.encode(provider, forKey: .provider)
-    try container.encode(active, forKey: .active)
-    try container.encode(favorite, forKey: .favorite)
-    try container.encode(expanded, forKey: .expanded)
-    try container.encode(disabledReason, forKey: .disabledReason)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.provider, forKey: .provider)
+    try container.encode(self.active, forKey: .active)
+    try container.encode(self.favorite, forKey: .favorite)
+    try container.encode(self.expanded, forKey: .expanded)
+    try container.encode(self.disabledReason, forKey: .disabledReason)
   }
 }
 
@@ -1523,9 +1523,9 @@ public struct ComposerComposerModelTab: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(label, forKey: .label)
-    try container.encode(provider, forKey: .provider)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.provider, forKey: .provider)
   }
 }
 
@@ -1635,5 +1635,5 @@ public struct ComposerComposerPickedFile: Codable, Hashable, Sendable {
 }
 
 public enum ComposerContract {
-  public static let fingerprint = "72c5c12837937f33"
+  public static let fingerprint = "a6579c145ce08417"
 }

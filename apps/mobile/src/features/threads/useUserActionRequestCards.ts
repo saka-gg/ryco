@@ -6,7 +6,7 @@ import {
   mobileUserActionRequestCards,
   USER_ACTION_EXPIRY_RECHECK_MS,
   type MobileUserActionRequestCards,
-} from "./userActionRequestCardModel";
+} from "@ryco/mobile-core/features/thread/model/userActionRequestCardModel";
 
 /**
  * The thread's user action request cards (`mobileUserActionRequestCards`), with their own clock:

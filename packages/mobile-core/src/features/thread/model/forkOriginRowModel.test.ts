@@ -6,7 +6,7 @@ import {
 import { EnvironmentId, MessageId, ThreadId, TurnId, WorktreeId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildForkOriginRowModel } from "./forkOriginRowModel";
+import { buildForkOriginRowModel } from "./forkOriginRowModel.ts";
 
 function marker(overrides: Partial<ForkOriginTimelineEntry> = {}): ForkOriginTimelineEntry {
   return {

@@ -1,7 +1,7 @@
 import type { SFSymbol } from "expo-symbols";
 
 import type { ThreadParentLink } from "./threadContextSheetModel";
-import type { ThreadHeaderModel } from "./threadHeaderModel";
+import type { ThreadHeaderModel } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 
 // The minimal context card the title pill drops: which quick buttons apply and which compact
 // rows the chat's extras (goal, delegation, cache, Agent Control, pull request watch) need.

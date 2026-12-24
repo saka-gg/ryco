@@ -24,7 +24,10 @@ import {
 import { AppText as Text } from "../../components/AppText";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { ensureEnvironmentApi } from "../../connection/environmentApi";
-import { sendUserActionRequestAnswer, userActionOpenTabRoute } from "./userActionRequestCardModel";
+import {
+  sendUserActionRequestAnswer,
+  userActionOpenTabRoute,
+} from "@ryco/mobile-core/features/thread/model/userActionRequestCardModel";
 
 /**
  * One card for an agent's user action request: a browser tab or terminal on the node that waits

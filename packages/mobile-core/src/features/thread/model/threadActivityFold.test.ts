@@ -6,7 +6,7 @@ import {
   toggleFold,
   type ActivityFold,
   type TimelineEntryRow,
-} from "./threadActivityFold";
+} from "./threadActivityFold.ts";
 
 const T0 = "2026-07-27T10:00:00.000Z";
 const T12 = "2026-07-27T10:00:12.000Z";

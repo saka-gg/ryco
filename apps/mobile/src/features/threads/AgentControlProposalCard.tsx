@@ -20,7 +20,10 @@ import {
   AgentControlCopyPreview,
   useAgentControlCopyApproval,
 } from "../projectCopy/AgentControlCopyApproval";
-import { acceptAgentControlProposal, rejectAgentControlProposal } from "./agentControlActions";
+import {
+  acceptAgentControlProposal,
+  rejectAgentControlProposal,
+} from "@ryco/mobile-core/features/thread/model/agentControlActions";
 
 /**
  * Sends the decision: a proposal this phone runs itself (a copy) is approved
