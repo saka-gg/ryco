@@ -8,7 +8,7 @@ import Testing
 struct ViewTests {
   private func container(_ text: String) -> MarkdownContainer {
     let container = MarkdownContainer()
-    container.actions = MarkdownActions(open: { _ in }, loadImage: { _ in Data() })
+    container.actions = MarkdownActions(open: { _ in }, loadImage: { _, _ in .data(Data()) })
     container.show(source(text))
     return container
   }
@@ -68,7 +68,7 @@ struct ViewTests {
     @Test func opensAClickedLink() throws {
       let container = container("See [a](/work/a.swift:12) and [b](https://b.test/x).")
       var opened: [MarkdownLink] = []
-      container.actions = MarkdownActions(open: { opened.append($0) }, loadImage: { _ in Data() })
+      container.actions = MarkdownActions(open: { opened.append($0) }, loadImage: { _, _ in .data(Data()) })
       container.visibleAreaForTests = CGRect(origin: .zero, size: container.size(for: width))
       let view = textViews(in: container)[0]
       let storage = try #require(view.textStorage)
@@ -94,7 +94,7 @@ struct ViewTests {
     func actions(_ name: String) -> MarkdownActions {
       MarkdownActions(
         open: { _ in },
-        loadImage: { _ in
+        loadImage: { _, _ in
           call.yield(name)
           throw URLError(.notConnectedToInternet)
         })
@@ -114,7 +114,7 @@ struct ViewTests {
     let (events, event) = AsyncStream.makeStream(of: String.self)
     container.actions = MarkdownActions(
       open: { _ in },
-      loadImage: { _ in
+      loadImage: { _, _ in
         event.yield("started")
         do { try await Task.sleep(for: .seconds(60)) } catch { event.yield("cancelled") }
         throw CancellationError()

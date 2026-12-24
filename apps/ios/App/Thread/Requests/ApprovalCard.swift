@@ -18,8 +18,7 @@ struct ApprovalCard: View {
           .padding(.top, .ryco.x1)
       }
       if let detail = approval.detail {
-        Text(detail).rycoMono(.footnote).foregroundStyle(.ryco.foregroundMuted)
-          .lineLimit(4)
+        CardFullText(text: detail) { $0.rycoMono(.footnote) }
           .padding(.top, .ryco.x1)
           .accessibilityIdentifier("thread.approval.detail")
       }

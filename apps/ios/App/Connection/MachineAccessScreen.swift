@@ -125,7 +125,7 @@ private struct MachineAccessContent: View {
         AccessRow(row: row.value) {
           if row.value.canShare {
             Button("Share") { withLink(row.value.id) { shared = SharedLink(id: $0) } }
-            Button("Copy link") { withLink(row.value.id, copyText) }
+            Button("Copy link") { withLink(row.value.id, { copyText($0) }) }
           }
           if let revoke = row.value.revoke {
             Button(busy == row.value.id ? "Revoking…" : "Revoke", role: .destructive) {

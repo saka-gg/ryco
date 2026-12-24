@@ -9,6 +9,7 @@ import {
   resolveComposerFileAttachment,
   type DraftComposerAttachment,
 } from "./model/draftAttachments.ts";
+import type { ArrivingAttachment } from "./sessions.ts";
 import { composerAttachmentsTotalBytes } from "./model/threadComposerModel.ts";
 
 /** Marks the attachments a queued message already has on the node. */
@@ -21,7 +22,13 @@ export interface PickedFile {
   readonly sizeBytes: number;
 }
 
-export type AttachmentStatus = "ready" | "waiting" | "uploading" | "failed" | "attach-again";
+export type AttachmentStatus =
+  | "copying"
+  | "ready"
+  | "waiting"
+  | "uploading"
+  | "failed"
+  | "attach-again";
 
 function progressOf(
   attachment: DraftComposerAttachment,
@@ -57,7 +64,10 @@ function progressOf(
   }
 }
 
-/** The draft's attachments, after those a queued message being edited keeps. */
+/**
+ * The draft's attachments, after those a queued message being edited keeps and before those the
+ * app is still copying.
+ */
 export function attachmentRowsOf(chat: ChatFacts, services: ComposerServices) {
   const kept = chat.editAttachments.map(({ id, name, kind }) => ({
     id: `${KEPT_ATTACHMENT_PREFIX}${id}`,
@@ -85,7 +95,19 @@ export function attachmentRowsOf(chat: ChatFacts, services: ComposerServices) {
       ...progressOf(attachment, services.uploads.engine.get(attachment.id)?.status),
     };
   });
-  return [...kept, ...own];
+  const arriving = chat.session.arriving.map(({ id, kind, name }) => ({
+    id,
+    kind,
+    name,
+    sizeBytes: null,
+    reference: null,
+    kept: false,
+    status: "copying" as const,
+    progress: null,
+    problem: null,
+    canRetry: false,
+  }));
+  return [...kept, ...own, ...arriving];
 }
 
 export function createAttachmentActions(
@@ -94,53 +116,73 @@ export function createAttachmentActions(
 ) {
   const { drafts, sessions, uploads, newId } = services;
 
+  /** The attachment a copied file becomes, or why the message cannot carry it. */
+  function resolve(
+    ref: ScopedThreadRef,
+    id: string,
+    { reference, ...file }: PickedFile,
+  ): { readonly attachment?: DraftComposerAttachment | null; readonly error?: string | null } {
+    const existing = read(ref).draft.attachments;
+    const maxBytes = uploads.maxBytes(ref.environmentId);
+    const input = {
+      ...file,
+      existingCount: existing.length,
+      existingTotalBytes: composerAttachmentsTotalBytes(existing),
+      fileUploadMaxBytes: maxBytes,
+    };
+    const kind = classifyPickedDocument({ ...file, fileUploadMaxBytes: maxBytes });
+    if (typeof kind === "object") return kind;
+    if (kind === "image") {
+      const error = composerAttachmentBudgetError({ ...input, kind });
+      return error
+        ? { error }
+        : { attachment: { ...file, type: "image", id, dataUrl: "", previewUri: reference } };
+    }
+    if (maxBytes === null) return {};
+    return resolveComposerFileAttachment({
+      ...input,
+      readUri: reference,
+      fileUploadMaxBytes: maxBytes,
+      newId: () => id,
+    });
+  }
+
+  /** Takes one off the files still being copied; false when it is not one of them. */
+  function takeArriving(ref: ScopedThreadRef, id: string, error?: string): boolean {
+    const { arriving } = read(ref).session;
+    const left = arriving.filter((attachment) => attachment.id !== id);
+    if (left.length === arriving.length) return false;
+    sessions.update(ref, { arriving: left, ...(error === undefined ? {} : { error }) });
+    return true;
+  }
+
   return {
-    /** Adds what fits; the reason the first one did not is shown. */
-    add: (ref: ScopedThreadRef, picked: ReadonlyArray<PickedFile>): number => {
-      const { key, draft } = read(ref);
-      const maxBytes = uploads.maxBytes(ref.environmentId);
-      const added: DraftComposerAttachment[] = [];
-      const errors: string[] = [];
-      for (const { reference, ...file } of picked) {
-        const existing = [...draft.attachments, ...added];
-        const budget = {
-          existingCount: existing.length,
-          existingTotalBytes: composerAttachmentsTotalBytes(existing),
-        };
-        const kind = classifyPickedDocument({ ...file, fileUploadMaxBytes: maxBytes });
-        if (typeof kind === "object") {
-          errors.push(kind.error);
-        } else if (kind === "image") {
-          const error = composerAttachmentBudgetError({
-            ...file,
-            ...budget,
-            kind,
-            fileUploadMaxBytes: maxBytes,
-          });
-          if (error) errors.push(error);
-          else {
-            added.push({ ...file, type: "image", id: newId(), dataUrl: "", previewUri: reference });
-          }
-        } else if (maxBytes !== null) {
-          const { attachment, error } = resolveComposerFileAttachment({
-            ...file,
-            ...budget,
-            readUri: reference,
-            fileUploadMaxBytes: maxBytes,
-            newId,
-          });
-          if (error) errors.push(error);
-          if (attachment) added.push(attachment);
-        }
-      }
-      sessions.update(ref, { error: errors[0] ?? null });
-      if (added.length > 0) {
-        drafts.setAttachments(key, (current) => [...current, ...added]);
-        for (const attachment of added) uploads.add(ref, attachment);
-      }
-      return added.length;
+    /** Files were picked, and the app starts to copy them. Answers with an id for each. */
+    begin: (
+      ref: ScopedThreadRef,
+      picked: ReadonlyArray<Omit<ArrivingAttachment, "id">>,
+    ): ReadonlyArray<string> => {
+      const added = picked.map((file) => ({ ...file, id: newId() }));
+      sessions.update(ref, ({ arriving }) => ({ arriving: [...arriving, ...added], error: null }));
+      return added.map(({ id }) => id);
     },
+    /** One is copied and joins the draft, unless it was removed meanwhile or does not fit. */
+    finish: (ref: ScopedThreadRef, id: string, file: PickedFile): boolean => {
+      if (!read(ref).session.arriving.some((attachment) => attachment.id === id)) return false;
+      const { attachment, error } = resolve(ref, id, file);
+      if (attachment) {
+        // First into the draft: between the two a send would find neither.
+        drafts.setAttachments(read(ref).key, (current) => [...current, attachment]);
+        uploads.add(ref, attachment);
+      }
+      takeArriving(ref, id, error ?? undefined);
+      return Boolean(attachment);
+    },
+    /** One could not be copied. */
+    fail: (ref: ScopedThreadRef, id: string, problem: string): boolean =>
+      takeArriving(ref, id, problem),
     remove: (ref: ScopedThreadRef, id: string): boolean => {
+      if (takeArriving(ref, id)) return true;
       const { key, draft } = read(ref);
       const removed = draft.attachments.filter((attachment) => attachment.id === id);
       if (removed.length === 0) return false;

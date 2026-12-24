@@ -5,7 +5,7 @@ import SwiftUI
 ///
 ///     MarkdownView(message.text, preservesLineBreaks: true)
 ///       .markdownLinkAction { link in open(link) }
-///       .markdownImageLoader { link in try await connection.data(for: link) }
+///       .markdownImageLoader { link, _ in .data(try await connection.data(for: link)) }
 ///
 /// Pass the whole text each time: when it continues the last one, only what is new is worked out,
 /// off the main thread. The view takes the width it is given and is as tall as its text.
@@ -90,8 +90,17 @@ struct MarkdownSource: Equatable {
   }
 }
 
-/// Loads an image's bytes. The view decodes them off the main thread at the size it needs.
-public typealias MarkdownImageLoader = @Sendable (MarkdownLink) async throws -> Data
+/// What became of an image in markdown.
+public enum MarkdownImage: Sendable {
+  /// Its bytes. The view decodes them off the main thread at the size it needs.
+  case data(Data)
+  /// It is only loaded once the reader taps it; `label` says so in its place.
+  case ask(label: String)
+}
+
+/// Finds an image. `asked` is true once the reader tapped it.
+public typealias MarkdownImageLoader =
+  @Sendable (_ link: MarkdownLink, _ asked: Bool) async throws -> MarkdownImage
 
 struct MarkdownActions {
   var open: @MainActor (MarkdownLink) -> Void
@@ -103,10 +112,8 @@ private struct LinkAction: Sendable {
 }
 
 private struct ImageLoader: Sendable {
-  var load: MarkdownImageLoader = { link in
-    guard case .url(let url) = link else { throw URLError(.unsupportedURL) }
-    return try await URLSession.shared.data(from: url).0
-  }
+  /// The text is not the reader's, so nothing is fetched unless the app says how.
+  var load: MarkdownImageLoader = { _, _ in throw URLError(.unsupportedURL) }
 }
 
 extension EnvironmentValues {
@@ -123,8 +130,8 @@ extension View {
     environment(\.markdownLinkAction, LinkAction(open: action))
   }
 
-  /// Loads the images in markdown, which may be files on the user's machine. Without it, only web
-  /// addresses load.
+  /// Loads the images in markdown, which may be files on the user's machine. Without it, none
+  /// loads.
   public func markdownImageLoader(_ loader: @escaping MarkdownImageLoader) -> some View {
     environment(\.markdownImageLoader, ImageLoader(load: loader))
   }

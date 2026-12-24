@@ -50,17 +50,22 @@ public struct SQLiteError: Error, Equatable, LocalizedError {
 /// use `transaction` on the same database: SQLite has no nested `BEGIN`.
 public final class SQLiteDatabase: Sendable {
   public let path: String
+  private let isExcludedFromBackup: Bool
   private let queue: DispatchQueue
   private let prepare: @Sendable (SQLiteConnection) throws -> Void
   /// Read and written on `queue` only.
   private nonisolated(unsafe) var connection: SQLiteConnection?
+  /// The files that carry the backup mark already. On `queue` only.
+  private nonisolated(unsafe) var marked: Set<String> = []
 
   /// `prepare` runs once after each open, before any other statement.
+  /// `isExcludedFromBackup` is for what the app can fetch again.
   public init(
-    path: String,
+    path: String, isExcludedFromBackup: Bool = false,
     prepare: @escaping @Sendable (SQLiteConnection) throws -> Void = { _ in }
   ) {
     self.path = path
+    self.isExcludedFromBackup = isExcludedFromBackup
     self.prepare = prepare
     queue = DispatchQueue(label: "dev.ryco.platform.sqlite", qos: .userInitiated)
   }
@@ -72,6 +77,7 @@ public final class SQLiteDatabase: Sendable {
     try await withCheckedThrowingContinuation { continuation in
       queue.async {
         continuation.resume(with: Result { try body(self.openConnection()) })
+        self.markForBackup()
       }
     }
   }
@@ -80,7 +86,22 @@ public final class SQLiteDatabase: Sendable {
   /// before it; never call it from inside a `perform` or `transaction` body.
   public func performSync<Output>(_ body: (SQLiteConnection) throws -> Output) throws -> Output {
     dispatchPrecondition(condition: .notOnQueue(queue))
-    return try queue.sync { try body(openConnection()) }
+    return try queue.sync {
+      defer { markForBackup() }
+      return try body(openConnection())
+    }
+  }
+
+  /// The mark is on each file, and SQLite makes and removes the log as it goes.
+  private func markForBackup() {
+    guard isExcludedFromBackup, connection != nil else { return }
+    for suffix in ["", "-wal", "-shm"] where !marked.contains(suffix) {
+      var file = URL(fileURLWithPath: path + suffix)
+      guard FileManager.default.fileExists(atPath: path + suffix) else { continue }
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      if (try? file.setResourceValues(values)) != nil { marked.insert(suffix) }
+    }
   }
 
   /// Runs one or more statements without parameters.
@@ -113,6 +134,7 @@ public final class SQLiteDatabase: Sendable {
     await withCheckedContinuation { continuation in
       queue.async {
         self.connection = nil
+        self.marked = []
         continuation.resume()
       }
     }
@@ -143,7 +165,13 @@ public final class SQLiteConnection {
 
   fileprivate init(path: String) throws {
     var opened: OpaquePointer?
-    let code = sqlite3_open_v2(path, &opened, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
+    var flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
+    #if os(iOS)
+      // Named, so no entitlement or folder can weaken it, or lock out work in the background. It
+      // covers the journal and the log too.
+      flags |= SQLITE_OPEN_FILEPROTECTION_COMPLETEUNTILFIRSTUSERAUTHENTICATION
+    #endif
+    let code = sqlite3_open_v2(path, &opened, flags, nil)
     guard code == SQLITE_OK, let opened else {
       let error = Self.error(opened, code)
       sqlite3_close_v2(opened)

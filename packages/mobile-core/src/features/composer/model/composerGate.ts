@@ -8,6 +8,7 @@ export type ComposerBlockReason =
   | "unavailable"
   | "files-arriving"
   | "reverting"
+  | "adding"
   | "attachments"
   | "no-model"
   | "handoff";
@@ -25,6 +26,8 @@ export interface ComposerGateInput {
   readonly unavailable: string | null;
   readonly filesArriving: string | null;
   readonly reverting: boolean;
+  /** Names of picked files that are still being copied. */
+  readonly adding: ReadonlyArray<string>;
   /** An upload that has to finish, be retried or be attached again. */
   readonly attachments: string | null;
   readonly hasModel: boolean;
@@ -51,6 +54,13 @@ export function composerBlock(input: ComposerGateInput): ComposerBlock | null {
   if (input.reverting) {
     return { reason: "reverting", message: "Wait for the revert to finish." };
   }
+  const [first, ...others] = input.adding;
+  if (first !== undefined) {
+    return {
+      reason: "adding",
+      message: others.length > 0 ? `Adding ${others.length + 1} files…` : `Adding '${first}'…`,
+    };
+  }
   if (input.attachments !== null) return { reason: "attachments", message: input.attachments };
   if (!input.hasModel) {
     return { reason: "no-model", message: "No model is configured for this project." };
@@ -68,6 +78,7 @@ export function composerBlock(input: ComposerGateInput): ComposerBlock | null {
 export function blocksGoal(block: ComposerBlock | null): boolean {
   return (
     block !== null &&
+    block.reason !== "adding" &&
     block.reason !== "attachments" &&
     block.reason !== "no-model" &&
     block.reason !== "handoff"
@@ -78,36 +89,83 @@ export function blocksGoal(block: ComposerBlock | null): boolean {
 export function composerStorageProblem(unreadable: {
   readonly drafts: boolean;
   readonly messages: boolean;
-}): { readonly missing: "drafts" | "messages" | "both"; readonly message: string } | null {
+}): string | null {
   const { drafts, messages } = unreadable;
   if (!drafts && !messages) return null;
-  const [missing, what] =
+  const what =
     drafts && messages
-      ? (["both", "Your drafts and waiting messages"] as const)
+      ? "Your drafts and waiting messages"
       : drafts
-        ? (["drafts", "Your drafts"] as const)
-        : (["messages", "Your waiting messages"] as const);
-  return {
-    missing,
-    message: `${what} on this iPhone cannot be read right now. Nothing is deleted, but what you write now is lost if you close Ryco.`,
-  };
+        ? "Your drafts"
+        : "Your waiting messages";
+  return `${what} on this iPhone cannot be read right now. Nothing is deleted, but what you write now is lost if you close Ryco.`;
 }
 
 export type ComposerButton = "send" | "queue" | "steer" | "stop";
 
-/** What the round button does with an empty and with a filled field. */
+export interface ComposerButtonState {
+  readonly kind: ComposerButton;
+  readonly enabled: boolean;
+}
+
+/**
+ * The round button with an empty field, with a message in it, and with a `/goal`. The field knows
+ * which of the three it holds; everything else about the button is decided here.
+ */
 export function composerButtons(input: {
   readonly running: boolean;
   readonly canStop: boolean;
+  /** Stop was asked for already. */
+  readonly stopping: boolean;
   /** A message now declines the waiting approvals and joins the running turn. */
   readonly redirects: boolean;
-}): { readonly empty: ComposerButton; readonly filled: ComposerButton } {
-  const { running, canStop } = input;
-  const filled = composerPrimaryAction({ hasContent: true, running, canStop });
-  return {
-    empty: composerPrimaryAction({ hasContent: false, running, canStop }),
-    filled: input.redirects ? "steer" : filled,
+  readonly block: ComposerBlock | null;
+  /** A send whose answer decides whether the text stays. */
+  readonly sending: boolean;
+}): Readonly<Record<"empty" | "message" | "goal", ComposerButtonState>> {
+  const { running, canStop, block } = input;
+  const button = (hasContent: boolean, passes: boolean): ComposerButtonState => {
+    const kind =
+      hasContent && input.redirects
+        ? "steer"
+        : composerPrimaryAction({ hasContent, running, canStop });
+    const enabled = kind === "stop" ? canStop && !input.stopping : passes && !input.sending;
+    return { kind, enabled };
   };
+  return {
+    empty: button(false, false),
+    message: button(true, block === null),
+    goal: button(true, !blocksGoal(block)),
+  };
+}
+
+export interface ComposerNotice {
+  /**
+   * `storage` says what this phone cannot read of earlier launches, `note` what will happen,
+   * `blocked` why nothing can be sent, `error` what went wrong. At most one of each.
+   */
+  readonly kind: "storage" | "note" | "blocked" | "error";
+  readonly text: string;
+}
+
+/** The lines over the composer. The conversation says by itself that it is loading or gone. */
+export function composerNotices(input: {
+  /** `composerStorageProblem`. In nobody's way: a message goes out all the same. */
+  readonly storage: string | null;
+  readonly block: ComposerBlock | null;
+  readonly delivery: { readonly note: string | null };
+  readonly error: string | null;
+}): ReadonlyArray<ComposerNotice> {
+  const { storage, block, delivery, error } = input;
+  const passes = block?.reason === "files-arriving" || block?.reason === "adding";
+  const note = passes ? block.message : delivery.note;
+  const notices: ComposerNotice[] = storage === null ? [] : [{ kind: "storage", text: storage }];
+  if (note !== null) notices.push({ kind: "note", text: note });
+  if (error !== null) notices.push({ kind: "error", text: error });
+  else if (block !== null && !passes && block.reason !== "missing" && block.reason !== "loading") {
+    notices.push({ kind: "blocked", text: block.message });
+  }
+  return notices;
 }
 
 export type ComposerDelivery = "now" | "queue" | "later";

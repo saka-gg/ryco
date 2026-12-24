@@ -27,7 +27,7 @@ import type { ChatFacts } from "./chatFacts.ts";
 import { composerContract } from "./contract.ts";
 import type { ComposerCommandItem } from "./model/composerCommandMenuModel.ts";
 import { composerPlaceholder, type ComposerTuningChange } from "./model/composerFooterModel.ts";
-import { blocksGoal, composerButtons, composerDelivery } from "./model/composerGate.ts";
+import { composerButtons, composerDelivery, composerNotices } from "./model/composerGate.ts";
 import type { ModelPickerRow } from "./model/modelPickerTabsModel.ts";
 import { accessControlOf, modelControlOf, modelListOf } from "./modelControl.ts";
 import {
@@ -101,28 +101,25 @@ function chatState(chat: ChatFacts, warningsEnabled: boolean) {
       },
       "",
     ).kind !== "none";
-  const buttons = composerButtons({ running, canStop, redirects });
+  const delivery = composerDelivery({
+    socketConnected: chat.socketConnected,
+    connected: chat.connected,
+    waits: chat.threadBusy || chat.serverQueueWaiting,
+    machine: chat.machine?.label ?? null,
+  });
+  const { stopping, block } = chat;
+  const { error, sending } = session;
   return {
     phase: chat.phase,
     placeholder: composerPlaceholder({
       running,
       override: redirects ? APPROVAL_REDIRECT_PLACEHOLDER : undefined,
     }),
-    buttonWhenEmpty: buttons.empty,
-    buttonWithContent: buttons.filled,
-    blocked: chat.block && { ...chat.block, goalsPass: !blocksGoal(chat.block) },
-    delivery: composerDelivery({
-      socketConnected: chat.socketConnected,
-      connected: chat.connected,
-      waits: chat.threadBusy || chat.serverQueueWaiting,
-      machine: chat.machine?.label ?? null,
-    }),
-    sending: session.sending,
+    buttons: composerButtons({ running, canStop, stopping, redirects, block, sending }),
+    notices: composerNotices({ storage: chat.storageProblem, block, delivery, error }),
+    delivery: delivery.route,
+    sending,
     running,
-    stopping: chat.stopping,
-    canStop,
-    storageProblem: chat.storageProblem,
-    error: session.error,
     editingQueued: chat.edit.active !== null,
     handoff: handoffOf(chat),
     model: modelControlOf(chat),
@@ -391,9 +388,15 @@ export function composerFeature(core: PhoneCore): Feature {
         if (action?.kind === "interaction-mode") void models.setPolicy(ref, "mode", action.mode);
         return { text, cursor, opensModelPicker: action?.kind === "open-model-picker" };
       },
-      addAttachments: async (payload) => ({
-        added: attachments.add(refOf(payload), payload.files),
+      beginAttachments: (payload) => ({
+        ids: attachments.begin(refOf(payload), payload.files),
       }),
+      finishAttachment: ({ id, outcome, ...payload }) =>
+        done(
+          outcome.kind === "copied"
+            ? attachments.finish(refOf(payload), id, outcome.file)
+            : attachments.fail(refOf(payload), id, outcome.problem),
+        ),
       removeAttachment: async (payload) => {
         const { id } = payload;
         const ref = refOf(payload);

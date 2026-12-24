@@ -56,6 +56,7 @@ struct ComposerModelPicker: View {
       }
     }
     .onChange(of: topic, initial: true) {
+      guard store?.topic != topic else { return }
       if store?.state != nil { shown = store }
       store = model.core.subscribe(to: topic)
     }

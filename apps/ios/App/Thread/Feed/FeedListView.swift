@@ -36,6 +36,8 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
   /// Rows that are no message, such as the button for older ones: nothing is held in place by them.
   private var leadingRows = 0
   private var shownWidth: CGFloat = 0
+  /// Where the last scroll left the list, to tell which way the next one goes.
+  private var lastScroll: (offset: CGFloat, end: CGFloat) = (0, 0)
 
   init() {
     super.init(frame: .zero, collectionViewLayout: feedLayout)
@@ -59,9 +61,11 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
     if ids == old { return }
     self.leadingRows = leadingRows
     guard !old.isEmpty, !ids.isEmpty, window != nil else {
+      let held = old.isEmpty || follow.isFollowing ? nil : anchor(keeping: Set(ids))
       feedLayout.setRows(ids, estimate: estimate)
       feedLayout.invalidateLayout()
       reloadData()
+      hold(held)
       return
     }
     // A batch update asks the list how many rows it has first.
@@ -84,6 +88,21 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
     isUpdating = false
     feedLayout.anchor = nil
     askIfAtStart()
+  }
+
+  /// Draws these rows from their content again.
+  func redraw(_ ids: [RowID]) {
+    let paths = ids.compactMap { feedLayout.index(of: $0) }.map { IndexPath(item: $0, section: 0) }
+    if !paths.isEmpty { reconfigureItems(at: paths) }
+  }
+
+  /// After a reload, which forgets where things were.
+  private func hold(_ anchor: FeedLayout.Anchor?) {
+    guard let anchor else { return }
+    super.layoutSubviews()
+    if let index = feedLayout.index(of: anchor.id) {
+      contentOffset.y = feedLayout.frame(at: index).minY - anchor.distance
+    }
   }
 
   func has(_ id: RowID) -> Bool { feedLayout.ids.contains(id) }
@@ -156,11 +175,13 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
     shownWidth = bounds.width
     feedLayout.invalidateLayout()
     reloadData()
-    guard let anchor else { return }
-    super.layoutSubviews()
-    if let index = feedLayout.index(of: anchor.id) {
-      contentOffset.y = feedLayout.frame(at: index).minY - anchor.distance
-    }
+    hold(anchor)
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    // An animation ends without a word when the list leaves the screen.
+    if window == nil { isJumping = false } else { setNeedsLayout() }
   }
 
   func jumpToLatest() {
@@ -260,7 +281,12 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
           offset: contentOffset.y, distanceFromEnd: endOffset - contentOffset.y,
           byReader: isTracking || isDecelerating))
     }
-    if !isPinning, !isJumping, !isUpdating, !follow.isFollowing { send(.scrolled(atEnd: isAtEnd)) }
+    // The first steps of an animation away from the end are so small that it still is there.
+    let movesBack = contentOffset.y < lastScroll.offset && endOffset == lastScroll.end
+    lastScroll = (contentOffset.y, endOffset)
+    if !isPinning, !isJumping, !isUpdating, !follow.isFollowing {
+      send(.scrolled(atEnd: isAtEnd && !movesBack))
+    }
     if !follow.isFollowing { askIfAtStart() }
   }
 
@@ -278,7 +304,8 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
   // VoiceOver scrolls a page at a time without a drag.
   override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
     readerDragged = true
-    send(.leftEnd)
+    // A page forward from the end goes nowhere.
+    if !(isAtEnd && (direction == .down || direction == .next)) { send(.leftEnd) }
     return super.accessibilityScroll(direction)
   }
 }

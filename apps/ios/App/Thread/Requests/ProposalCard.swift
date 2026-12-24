@@ -19,8 +19,9 @@ struct ProposalCard: View {
       Text(proposal.origin).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
         .padding(.top, .ryco.x0_5)
       if let summary = proposal.summary {
-        Text(summary).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted).lineLimit(3)
+        CardFullText(text: summary) { $0.rycoFont(.footnote) }
           .padding(.top, .ryco.x1)
+          .accessibilityIdentifier("thread.proposal.summary")
       }
       if !proposal.facts.isEmpty { facts.padding(.top, .ryco.x2) }
       ForEach(Array(proposal.details.enumerated()), id: \.offset) { _, section in
@@ -69,6 +70,7 @@ struct ProposalCard: View {
         .accessibilityElement(children: .combine)
       }
     }
+    .textSelection(.enabled)
   }
 
   private func details(_ section: ThreadDetailSection) -> some View {
@@ -78,6 +80,7 @@ struct ProposalCard: View {
         Text(line).rycoMono(.label).foregroundStyle(.ryco.foregroundMuted)
       }
     }
+    .textSelection(.enabled)
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.ryco.x3)
     .rycoSurface(.clear, border: .ryco.border, radius: .control)

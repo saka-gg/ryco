@@ -65,8 +65,10 @@ private struct ThreadConversation: View {
     .threadDialogs(actions)
     .environment(actions)
     .environment(feed)
-    .task {
-      self.requests = core.subscribe(
+    .onAppear {
+      // Once: this also runs on the way back from another screen, and new cards would forget what
+      // was typed into them.
+      self.requests = self.requests ?? core.subscribe(
         to: ThreadRequestsTopic(environmentId: topic.environmentId, threadId: topic.threadId))
     }
   }

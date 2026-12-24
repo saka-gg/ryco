@@ -65,7 +65,7 @@ export interface RowSurroundings {
 }
 
 /** Larger files load when they are tapped. */
-const AUTO_LOAD_MAX_BYTES = 12 * 1024 * 1024;
+export const AUTO_LOAD_MAX_BYTES = 12 * 1024 * 1024;
 
 const PARTS = { message: null, work: null, plan: null, exchange: null, marker: null } as const;
 const NO_MARKER_PARTS = {

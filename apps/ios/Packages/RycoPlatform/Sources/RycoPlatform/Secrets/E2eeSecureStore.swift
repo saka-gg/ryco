@@ -37,13 +37,13 @@ public struct E2eeSecureStore: Sendable {
   }
 
   init(keyValueStore: KeyValueStore, keychain: any KeychainBackend) {
-    let items = ExpoKeychainItems(
-      service: Self.keychainService, accessibility: .whenUnlockedThisDeviceOnly, keychain: keychain)
+    let items = ExpoKeychainItems(service: Self.keychainService, keychain: keychain)
     let worker = SerialWorker(label: "dev.ryco.platform.e2ee-secrets")
     self.items = items
     self.worker = worker
     custody = InstallCustody(
-      store: keyValueStore, markerKey: Self.installMarkerKey, markerValue: Self.installMarkerValue
+      store: keyValueStore, markerKey: Self.installMarkerKey, markerValue: Self.installMarkerValue,
+      isForeign: { $0 != Self.installMarkerValue }
     ) {
       try await worker.run { try Self.destroyAll(items) }
     }

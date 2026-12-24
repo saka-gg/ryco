@@ -49,14 +49,15 @@ private struct ImageTile: View {
   var body: some View {
     Button {
       Task {
-        if image == nil { await load() }
-        if image != nil { actions.openedFile = try? await actions.file(attachment, of: message.messageId) }
+        if image == nil { await load(asked: true) }
+        // The original, which the tile never reads.
+        if image != nil { await actions.open(attachment, of: message.messageId) }
       }
     } label: {
       ZStack {
         if let image {
           Image(uiImage: image).resizable().scaledToFill()
-        } else if isLoading {
+        } else if isLoading || message.sending {
           ProgressView().tint(.ryco.spinner)
         } else {
           Text(failed ? "Tap to retry" : "\(attachment.name) · Tap to load")
@@ -72,9 +73,11 @@ private struct ImageTile: View {
     }
     .buttonStyle(.rycoPress)
     .accessibilityLabel(attachment.name)
+    .accessibilityValue(image == nil ? "" : "Loaded")
     .accessibilityHint(failed ? "Loads the image again" : "Opens the image")
     .accessibilityIdentifier("thread.attachment")
-    .task { if attachment.autoLoad { await load() } }
+    // A message on its way has nothing on the machine to read yet.
+    .task(id: message.sending) { if !message.sending { await load(asked: false) } }
   }
 
   /// The size is known before the image is, so the row does not grow when it comes.
@@ -85,14 +88,22 @@ private struct ImageTile: View {
     return min(max(Self.side * height / width, 44), Self.side * 3)
   }
 
-  private func load() async {
+  private func load(asked: Bool) async {
     guard image == nil, !isLoading else { return }
+    let key = "\(message.messageId) \(attachment.id)" as NSString
+    if let known = actions.tiles.object(forKey: key) {
+      image = known
+      return
+    }
     isLoading = true
     defer { isLoading = false }
     do {
-      let url = try await actions.file(attachment, of: message.messageId)
-      image = await Self.thumbnail(of: url, points: max(Self.side, height), scale: displayScale)
+      guard
+        let data = try await actions.preview(of: attachment, in: message.messageId, asked: asked)
+      else { return }
+      image = await Self.thumbnail(data, points: max(Self.side, height), scale: displayScale)
       failed = image == nil
+      if let image, !attachment.id.isEmpty { actions.tiles.setObject(image, forKey: key) }
     } catch {
       failed = !Task.isCancelled
     }
@@ -100,7 +111,7 @@ private struct ImageTile: View {
 
   /// Decoded at the size it is shown, away from the main thread.
   @concurrent private static func thumbnail(
-    of url: URL, points: CGFloat, scale: CGFloat
+    _ data: Data, points: CGFloat, scale: CGFloat
   ) async -> UIImage? {
     let options =
       [
@@ -108,7 +119,7 @@ private struct ImageTile: View {
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceThumbnailMaxPixelSize: points * scale,
       ] as CFDictionary
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
       let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
     else { return nil }
     return UIImage(cgImage: image, scale: scale, orientation: .up)

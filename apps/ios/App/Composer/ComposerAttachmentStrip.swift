@@ -33,6 +33,8 @@ struct ComposerAttachmentStrip: View {
 }
 
 private struct RemoveButton: View {
+  /// How far the circle is from the tile's corner. The touch area ends there: the strip clips it.
+  var inset: CGFloat = 0
   let name: String
   let action: () -> Void
 
@@ -42,7 +44,9 @@ private struct RemoveButton: View {
         .foregroundStyle(.white)
         .frame(width: 22, height: 22)
         .background(.black.opacity(0.55), in: .circle)
-        .contentShape(.interaction, Circle().inset(by: -6))
+        .frame(width: 44, height: 44, alignment: .topTrailing)
+        .padding([.top, .trailing], inset)
+        .contentShape(.interaction, .rect)
     }
     .buttonStyle(.rycoPress)
     .accessibilityLabel("Remove \(name)")
@@ -64,17 +68,19 @@ private struct ImageTile: View {
       Color.ryco.subtle
       if let image {
         Image(uiImage: image).resizable().scaledToFill()
-      } else if attachment.reference == nil {
+      } else if attachment.reference == nil, attachment.status != .copying {
         RycoSymbol("photo", size: 16).foregroundStyle(.ryco.iconSubtle)
       }
+      if attachment.status == .copying { ProgressView().tint(.ryco.spinner) }
     }
     .frame(width: Self.size, height: Self.size)
     .clipShape(.rect(cornerRadius: 10))
     .accessibilityElement()
     .accessibilityAddTraits(.isImage)
     .accessibilityLabel(attachment.name)
+    .accessibilityValue(attachment.status == .copying ? "Adding" : "")
     .overlay(alignment: .topTrailing) {
-      RemoveButton(name: attachment.name, action: onRemove).padding(.ryco.x1)
+      RemoveButton(inset: .ryco.x1, name: attachment.name, action: onRemove)
     }
     .task(id: attachment.reference) {
       guard let url = attachment.reference.flatMap(AttachmentStore.shared.url(for:)) else { return }
@@ -130,6 +136,7 @@ private struct FileTile: View {
 
   @ViewBuilder private var status: some View {
     switch attachment.status {
+    case .copying: note("Adding…")
     case .waiting: note("Uploading…")
     case .uploading: note("Uploading \(Int(((attachment.progress ?? 0) * 100).rounded()))%")
     case .ready:

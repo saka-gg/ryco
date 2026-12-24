@@ -1,4 +1,5 @@
 import RycoDesign
+import RycoPlatform
 import RycoRuntime
 import UIKit
 import UniformTypeIdentifiers
@@ -13,10 +14,8 @@ final class ComposerTextView: UITextView {
   var onChange: () -> Void = {}
   var onFocus: (Bool) -> Void = { _ in }
   var onSubmit: () -> Void = {}
-  /// Images from the pasteboard, as files' bytes with a name.
-  var onPasteImages: ([(data: Data, name: String)]) -> Void = { _ in }
-  /// Keeps the keyboard and the text, and takes no typing: a send decides whether the text stays.
-  var isHeld = false
+  /// Images from the pasteboard.
+  var onPasteImages: ([ComposerModel.Picked]) -> Void = { _ in }
 
   var fonts = ComposerEditorFonts(scale: 1) {
     didSet {
@@ -29,8 +28,9 @@ final class ComposerTextView: UITextView {
   }
 
   private let placeholderLabel = UILabel()
-  private var chips: [ComposerChip] = []
   private var isReplacing = false
+  /// The size or appearance changed while an input method was composing.
+  private var needsRedraw = false
 
   init() {
     super.init(frame: .zero, textContainer: nil)
@@ -48,7 +48,7 @@ final class ComposerTextView: UITextView {
     redraw()
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Self, _) in
       // A chip is a picture, which does not follow the appearance.
-      if !view.chips.isEmpty { view.redraw() }
+      if !view.drawnChips().isEmpty { view.redraw() }
     }
   }
 
@@ -71,53 +71,106 @@ final class ComposerTextView: UITextView {
 
   var isComposing: Bool { markedTextRange != nil }
 
-  /// Replaces the text, with the caret at `cursor` or where it was.
+  /// Takes what an input method is composing as it is.
+  func endComposing() {
+    if isComposing { unmarkText() }
+  }
+
+  override func unmarkText() {
+    super.unmarkText()
+    didEdit()
+  }
+
+  /// Replaces the text, with the caret at `cursor` or where it was. The same text with other chips
+  /// changes only those, and nothing while an input method is composing.
   func show(_ text: String, chips: [ComposerChip], cursor: Int? = nil) {
-    guard text != source || chips != self.chips || cursor != nil else { return }
+    guard !isComposing else { return }
+    let length = (text as NSString).length
+    var end = 0
+    let chips = chips.filter { chip in
+      guard chip.start >= end, chip.end > chip.start, chip.end <= length else { return false }
+      end = chip.end
+      return true
+    }
+    let isSame = text == source
     let selection = cursor.map { NSRange(location: $0, length: 0) } ?? sourceSelection
     isReplacing = true
     defer { isReplacing = false }
-    self.chips = chips
-    let document = NSMutableAttributedString()
-    let source = text as NSString
-    var drawn: [ComposerChip] = []
-    var end = 0
-    for chip in chips where chip.start >= end && chip.end > chip.start && chip.end <= source.length {
-      append(source.substring(with: NSRange(location: end, length: chip.start - end)), to: document)
+    if !isSame {
+      attributedText = NSAttributedString(string: text, attributes: fonts.attributes)
+    }
+    guard draw(chips) || !isSame || cursor != nil else { return }
+    let start = displayOffset(selection.location)
+    let stop = displayOffset(NSMaxRange(selection))
+    selectedRange = NSRange(location: start, length: max(0, stop - start))
+    restoreTypingAttributes()
+    placeholderLabel.isHidden = length > 0
+    // SwiftUI asks how tall it is only then.
+    invalidateIntrinsicContentSize()
+  }
+
+  /// Makes the document show these chips. One that only moved with the text around it is left
+  /// alone, and so are undo and dictation, which a changed document starts over.
+  private func draw(_ wanted: [ComposerChip]) -> Bool {
+    let drawn = drawnChips()
+    let stale = drawn.filter { chip in !wanted.contains { $0 == chip.chip } }
+    let new = wanted.filter { chip in !drawn.contains { $0.chip == chip } }
+    guard !stale.isEmpty || !new.isEmpty else { return false }
+    textStorage.beginEditing()
+    for chip in stale.reversed() {
+      textStorage.replaceCharacters(
+        in: NSRange(location: chip.location, length: 1),
+        with: NSAttributedString(string: chip.source, attributes: fonts.attributes))
+    }
+    let source = source as NSString
+    for chip in new.reversed() {
       let range = NSRange(location: chip.start, length: chip.end - chip.start)
+      let text = source.substring(with: range)
       let attachment = NSMutableAttributedString(
         attachment: ComposerChipAttachment(
-          source: source.substring(with: range), chip: chip, fonts: fonts, traits: traitCollection))
+          source: text, chip: chip, fonts: fonts, traits: traitCollection))
       attachment.addAttributes(
         fonts.attributes.filter { $0.key != .baselineOffset },
         range: NSRange(location: 0, length: attachment.length))
-      document.append(attachment)
-      drawn.append(chip)
-      end = chip.end
+      // Between two chips that stay, the text is as long as it is written.
+      textStorage.replaceCharacters(
+        in: NSRange(location: displayOffset(chip.start), length: range.length), with: attachment)
     }
-    append(source.substring(from: end), to: document)
-    attributedText = document
-    let start = displayOffset(selection.location, chips: drawn, length: document.length)
-    let stop = displayOffset(NSMaxRange(selection), chips: drawn, length: document.length)
-    selectedRange = NSRange(location: start, length: max(0, stop - start))
-    restoreTypingAttributes()
-    placeholderLabel.isHidden = document.length > 0
-    // SwiftUI asks how tall it is only then.
-    invalidateIntrinsicContentSize()
+    textStorage.endEditing()
+    // Its steps count characters that are not there any more.
+    undoManager?.removeAllActions()
+    return true
+  }
+
+  /// The chips in the document, with where they are now, in it and in `source`.
+  private func drawnChips() -> [(chip: ComposerChip, location: Int, source: String)] {
+    var chips: [(chip: ComposerChip, location: Int, source: String)] = []
+    var hidden = 0
+    let all = NSRange(location: 0, length: textStorage.length)
+    textStorage.enumerateAttribute(.attachment, in: all) { value, range, _ in
+      guard let attachment = value as? ComposerChipAttachment else { return }
+      let length = (attachment.source as NSString).length
+      let start = range.location + hidden
+      hidden += length - 1
+      let chip = ComposerChip(
+        kind: attachment.chip.kind, start: start, end: start + length, label: attachment.chip.label)
+      chips.append((chip, range.location, attachment.source))
+    }
+    return chips
   }
 
   /// Draws the same text anew, for another size or appearance.
   private func redraw() {
     placeholderLabel.font = fonts.text
     placeholderLabel.textColor = RycoColorToken.placeholder.platformColor
-    let (text, chips) = (source, chips)
-    self.chips = []
-    show(text, chips: chips, cursor: sourceSelection.location)
+    needsRedraw = isComposing
+    guard !needsRedraw else { return }
+    let (text, chips, selection) = (source, drawnChips().map(\.chip), sourceSelection)
+    isReplacing = true
+    attributedText = NSAttributedString(string: text, attributes: fonts.attributes)
+    isReplacing = false
+    show(text, chips: chips, cursor: selection.location)
     setNeedsLayout()
-  }
-
-  private func append(_ text: String, to document: NSMutableAttributedString) {
-    document.append(NSAttributedString(string: text, attributes: fonts.attributes))
   }
 
   private func source(in range: NSRange) -> String {
@@ -133,13 +186,13 @@ final class ComposerTextView: UITextView {
     (source(in: NSRange(location: 0, length: min(offset, textStorage.length))) as NSString).length
   }
 
-  private func displayOffset(_ offset: Int, chips: [ComposerChip], length: Int) -> Int {
+  private func displayOffset(_ offset: Int) -> Int {
     var hidden = 0
-    for chip in chips where chip.start < offset {
+    for (chip, _, _) in drawnChips() where chip.start < offset {
       // Inside a chip counts as behind it.
       hidden += min(offset, chip.end) - chip.start - 1
     }
-    return min(max(0, offset - hidden), length)
+    return min(max(0, offset - hidden), textStorage.length)
   }
 
   private func restoreTypingAttributes() {
@@ -150,6 +203,7 @@ final class ComposerTextView: UITextView {
     guard !isReplacing else { return }
     placeholderLabel.isHidden = textStorage.length > 0
     invalidateIntrinsicContentSize()
+    if needsRedraw, !isComposing { redraw() }
     onChange()
   }
 
@@ -179,7 +233,7 @@ final class ComposerTextView: UITextView {
 
   override func deleteBackward() {
     let range = selectedRange
-    if range.length == 0, range.location > 0, !isHeld,
+    if range.length == 0, range.location > 0,
       textStorage.attribute(.attachment, at: range.location - 1, effectiveRange: nil)
         is ComposerChipAttachment,
       let end = position(from: beginningOfDocument, offset: range.location),
@@ -195,18 +249,22 @@ final class ComposerTextView: UITextView {
   // MARK: The pasteboard
 
   override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-    if action == #selector(paste(_:)), !isHeld, UIPasteboard.general.hasImages { return true }
+    if action == #selector(paste(_:)), UIPasteboard.general.hasImages { return true }
     return super.canPerformAction(action, withSender: sender)
   }
 
   override func paste(_ sender: Any?) {
     let images = UIPasteboard.general.itemProviders.filter { $0.canLoadObject(ofClass: UIImage.self) }
     guard !images.isEmpty else { return super.paste(sender) }
-    Task {
-      var files: [(data: Data, name: String)] = []
-      for image in images { if let file = await Self.file(of: image) { files.append(file) } }
-      if !files.isEmpty { onPasteImages(files) }
-    }
+    onPasteImages(
+      images.map { image in
+        ComposerModel.Picked("pasted-image") { store in
+          guard let file = await Self.file(of: image) else {
+            throw AttachmentStoreError.unreadable(name: "pasted-image")
+          }
+          return try await store.add(file.data, name: file.name)
+        }
+      })
   }
 
   /// The image's own bytes where a message can carry them, else as a PNG.
@@ -235,7 +293,7 @@ final class ComposerTextView: UITextView {
   }
 
   override func cut(_ sender: Any?) {
-    guard selectedRange.length > 0, !isHeld, let range = selectedTextRange else { return }
+    guard selectedRange.length > 0, let range = selectedTextRange else { return }
     copy(sender)
     replace(range, withText: "")
   }
@@ -254,7 +312,7 @@ extension ComposerTextView: UITextViewDelegate {
     _ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String
   ) -> Bool {
     restoreTypingAttributes()
-    return !isHeld
+    return true
   }
 
   func textViewDidBeginEditing(_ textView: UITextView) { onFocus(true) }

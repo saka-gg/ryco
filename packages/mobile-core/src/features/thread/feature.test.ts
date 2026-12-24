@@ -245,7 +245,7 @@ describe("the conversation", () => {
     });
     const load = (trigger: string, readerDragged: boolean) =>
       host.run("loadOlder", { trigger, readerDragged });
-    expect(await load("start-reached", false)).toEqual({ value: {} });
+    expect(await load("start-reached", false)).toEqual({ value: { loaded: true } });
     expect(host.supervised.loadOlder).toHaveBeenLastCalledWith(
       expect.objectContaining({ priority: "speculative", limit: 30, collection: "messages" }),
     );
@@ -254,10 +254,7 @@ describe("the conversation", () => {
       expect.objectContaining({ priority: "foreground", limit: 100 }),
     );
     host.supervised.loadOlder.mockRejectedValueOnce(new Error("socket closed"));
-    expect((await load("tap", true)).error).toEqual({
-      code: "failed",
-      message: "Older messages could not be loaded.",
-    });
+    expect((await load("tap", true)).value).toEqual({ loaded: false });
 
     host.sync({
       messages: [message("user-0", "user", "Before", { createdAt: at(0) }), ...messages],
@@ -334,6 +331,60 @@ describe("the conversation", () => {
       totalBytes: 3,
     });
     expect(await read()).toEqual({ value: { base64: "AQID" } });
+  });
+
+  it("shows an image's small copy, and a large original only when asked", async () => {
+    host.sync({
+      messages: [
+        message("user-1", "user", "Look", {
+          attachments: [
+            {
+              type: "file",
+              id: "shot",
+              name: "shot.png",
+              mimeType: "image/tiff",
+              sizeBytes: 40_000_000,
+            },
+          ],
+        }),
+      ],
+    });
+    const read = (asked: boolean) =>
+      host.run("readAttachmentPreview", { messageId: "user-1", attachmentId: "shot", asked });
+    const { readChunk } = host.machine.chatAttachments;
+    const small = { dataBase64: "AQID", offset: 0, nextOffset: null, totalBytes: 3, preview: true };
+    readChunk.mockResolvedValueOnce(small);
+    expect(await read(false)).toEqual({ value: { base64: "AQID" } });
+    expect(readChunk).toHaveBeenCalledWith(expect.objectContaining({ preview: 1024 }));
+
+    // This machine makes no small copies.
+    readChunk.mockResolvedValue({ ...small, preview: false, totalBytes: 40_000_000 });
+    expect(await read(false)).toEqual({ value: { base64: null } });
+    readChunk.mockRejectedValue(new Error("gone"));
+    expect((await read(true)).error?.message).toBe("This file could not be loaded.");
+  });
+
+  it("says where an image in a message comes from", async () => {
+    const load = (source: string) => host.run("loadImage", { source, asked: false });
+    expect(await load("https://example.com/a.png?x=1")).toEqual({
+      value: { image: { kind: "fetch", url: "https://example.com/a.png?x=1" } },
+    });
+    const { readFileBinary } = host.machine.projects;
+    expect(await load("docs/a%20b.png")).toEqual({
+      value: { image: { kind: "data", base64: "AQID" } },
+    });
+    expect(readFileBinary).toHaveBeenCalledWith({
+      cwd: "/work/ryco",
+      relativePath: "docs/a b.png",
+    });
+    readFileBinary.mockClear();
+    const error = { code: "failed", message: "This image could not be loaded." };
+    for (const source of ["http://example.com/a.png", "/etc/hosts.png", "../up.png"]) {
+      expect((await load(source)).error).toEqual(error);
+    }
+    expect(readFileBinary).not.toHaveBeenCalled();
+    readFileBinary.mockRejectedValueOnce(new Error("too large"));
+    expect((await load("a.png")).error).toEqual(error);
   });
 
   it("implements, exports and saves a plan", async () => {
@@ -492,7 +543,7 @@ describe("approvals", () => {
         ],
       },
     });
-    expect(await answer(true)).toEqual({ value: {} });
+    expect(await answer(true)).toEqual({ value: { delivered: true } });
     expect(host.commands()).toMatchObject([
       { type: "thread.approval.respond", requestId: "approve-1", decision: "accept" },
     ]);
@@ -512,12 +563,29 @@ describe("approvals", () => {
     expect(requests.read()).toMatchObject({ state: { attention: null }, lists: { approvals: [] } });
   });
 
+  it("says when the machine sent only the start of a command", () => {
+    const ask = (detail: string) =>
+      activity("approval-event", "approval.requested", {
+        requestId: "approve-1",
+        requestKind: "command",
+        detail,
+      });
+    const note = () =>
+      (host.open("requests").read().lists.approvals as readonly { note: string | null }[])[0]!.note;
+    host.sync(waiting(ask(`${"a".repeat(177)}...`)));
+    expect(note()).toContain("only the start");
+    host.sync(waiting(ask("a".repeat(180))));
+    expect(note()).toBeNull();
+    host.sync(waiting(ask("echo ...")));
+    expect(note()).toBeNull();
+  });
+
   it("offers the decision again when it could not be delivered", async () => {
     host.sync(waiting(APPROVAL));
     const requests = host.open("requests");
     host.machine.orchestration.dispatchCommand.mockRejectedValueOnce(new Error("socket closed"));
     const error = "The decision could not be delivered. Reconnect and try again.";
-    expect((await answer(false)).error).toEqual({ code: "failed", message: error });
+    expect(await answer(false)).toEqual({ value: { delivered: false } });
     await host.settle();
     expect(requests.read().lists.approvals).toMatchObject([
       { chosenLabel: null, canAnswer: true, error },
@@ -567,13 +635,13 @@ describe("questions", () => {
     expect(question()?.canSubmit).toBe(true);
 
     host.machine.orchestration.dispatchCommand.mockRejectedValueOnce(new Error("socket closed"));
-    expect((await host.run("submitAnswers", params)).error?.code).toBe("failed");
+    expect(await host.run("submitAnswers", params)).toEqual({ value: { delivered: false } });
     await host.settle();
     expect(question()).toMatchObject({
       canSubmit: true,
       error: "The answers could not be delivered. Reconnect and try again.",
     });
-    expect(await host.run("submitAnswers", params)).toEqual({ value: {} });
+    expect(await host.run("submitAnswers", params)).toEqual({ value: { delivered: true } });
     expect(host.commands().at(-1)).toMatchObject({
       type: "thread.user-input.respond",
       requestId: "ask-1",
@@ -608,7 +676,7 @@ describe("questions", () => {
       canSubmit: true,
       fields: [{ customAnswer: "Green" }],
     });
-    expect(await host.run("dismissQuestion", own)).toEqual({ value: {} });
+    expect(await host.run("dismissQuestion", own)).toEqual({ value: { delivered: true } });
     expect(host.commands()).toMatchObject([{ type: "thread.user-input.respond", answers: {} }]);
   });
 
@@ -659,11 +727,13 @@ describe("secret requests", () => {
       "not-ready",
     );
     answerSecretRequest.mockRejectedValueOnce(new Error(`refused ${TYPED}`));
-    expect((await host.run("answerSecret", { ...params, value: TYPED })).error?.code).toBe(
-      "failed",
-    );
+    expect(await host.run("answerSecret", { ...params, value: TYPED })).toEqual({
+      value: { delivered: false },
+    });
     answerSecretRequest.mockResolvedValue({ status: "provided" });
-    expect(await host.run("answerSecret", { ...params, value: TYPED })).toEqual({ value: {} });
+    expect(await host.run("answerSecret", { ...params, value: TYPED })).toEqual({
+      value: { delivered: true },
+    });
     expect(answerSecretRequest).toHaveBeenLastCalledWith(
       expect.objectContaining({ threadId: THREAD, requestId: SECRET_ID }),
     );
@@ -708,7 +778,7 @@ describe("requests to finish something by hand", () => {
       { surface: "terminal", message: "Sign in to the registry.", canAnswer: true, outcome: null },
     ]);
     host.machine.threads.answerUserActionRequest.mockResolvedValue({ outcome: "done" });
-    expect(await host.run("finishUserAction", params)).toEqual({ value: {} });
+    expect(await host.run("finishUserAction", params)).toEqual({ value: { delivered: true } });
     expect(host.machine.threads.answerUserActionRequest).toHaveBeenCalledWith(
       expect.objectContaining({ requestId: ACTION_ID }),
     );
@@ -768,13 +838,13 @@ describe("Agent Control proposals", () => {
       lists: { proposals: [{ id: "proposal-1", canApprove: true, canReject: true }] },
     });
     host.machine.agentControl.acceptProposal.mockRejectedValueOnce(new Error("Plan expired."));
-    expect((await decide(true)).error).toEqual({ code: "failed", message: "Plan expired." });
+    expect(await decide(true)).toEqual({ value: { delivered: false } });
     await host.settle();
     expect(requests.read().lists.proposals[0]).toMatchObject({
       error: "Plan expired.",
       canApprove: true,
     });
-    expect(await decide(false)).toEqual({ value: {} });
+    expect(await decide(false)).toEqual({ value: { delivered: true } });
     expect(host.machine.agentControl.rejectProposal).toHaveBeenCalledWith({
       proposalId: "proposal-1",
     });
@@ -900,7 +970,7 @@ describe("the header", () => {
       { id: "dismiss", enabled: true },
     ]);
     const act = (action: string) => host.run("runBannerAction", { banner: "failed-turn", action });
-    expect(await act("continue")).toEqual({ value: {} });
+    expect(await act("continue")).toEqual({ value: { delivered: true } });
     expect(host.commands().at(-1)).toMatchObject({ type: "thread.turn.start", threadId: THREAD });
     // Until the new turn arrives, a second tap sends nothing.
     expect((await act("continue")).error?.code).toBe("not-ready");
@@ -909,7 +979,7 @@ describe("the header", () => {
     host.sync({ session: session("error", { lastError: "Still overloaded.", updatedAt: at(12) }) });
     await host.settle();
     expect(failure()?.actions[0]).toMatchObject({ id: "continue", enabled: true });
-    expect(await act("dismiss")).toEqual({ value: {} });
+    expect(await act("dismiss")).toEqual({ value: { delivered: true } });
     await host.settle();
     expect(failure()).toBeUndefined();
     expect((await act("continue")).error?.code).toBe("not-ready");
@@ -941,13 +1011,16 @@ describe("the header", () => {
         }),
       ],
     });
+    const header = openHeader();
     const act = () => host.run("runBannerAction", { banner: "failed-turn", action: "continue" });
-    expect((await act()).error?.message).toContain("needs review");
+    expect(await act()).toEqual({ value: { delivered: false } });
+    await host.settle();
+    expect(header.read().lists.banners[0]?.error).toContain("needs review");
     expect(host.commands()).toEqual([]);
 
     const review = vi.fn(async () => "continue" as const);
     host.connectComposer({ sendReview: { claudeCacheReview: { review } } });
-    expect(await act()).toEqual({ value: {} });
+    expect(await act()).toEqual({ value: { delivered: true } });
     expect(review).toHaveBeenCalledOnce();
     expect(host.commands()).toMatchObject([{ type: "thread.turn.start" }]);
   });
@@ -1008,10 +1081,10 @@ describe("the header", () => {
     expect(banner?.actions.map(({ id }) => id)).toContain("auto-resume");
     const act = (action: string) => host.run("runBannerAction", { banner: "usage-limit", action });
     host.machine.orchestration.dispatchCommand.mockRejectedValueOnce(new Error("Not now."));
-    expect((await act("auto-resume")).error).toEqual({ code: "failed", message: "Not now." });
+    expect(await act("auto-resume")).toEqual({ value: { delivered: false } });
     await host.settle();
     expect(header.read().lists.banners[0]?.error).toBe("Not now.");
-    expect(await act("auto-resume")).toEqual({ value: {} });
+    expect(await act("auto-resume")).toEqual({ value: { delivered: true } });
     expect(host.commands().at(-1)).toMatchObject({
       type: "thread.usage-limit.configure",
       autoResume: true,

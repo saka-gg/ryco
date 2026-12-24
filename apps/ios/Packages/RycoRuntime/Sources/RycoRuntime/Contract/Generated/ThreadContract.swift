@@ -411,11 +411,15 @@ public struct ThreadLoadOlderCommand: BridgeCommand, Codable, Hashable {
 
   public static let name = "thread.loadOlder"
 
-  public typealias Result = EmptyResult
+  public struct Result: Codable, Hashable, Sendable {
+    public var loaded: Bool
 
-  public enum Failure: String, CommandFailureCode, CaseIterable {
-    case failed
+    public init(loaded: Bool) {
+      self.loaded = loaded
+    }
   }
+
+  public typealias Failure = NoFailure
 }
 
 public struct ThreadShowMessageCommand: BridgeCommand, Codable, Hashable {
@@ -547,6 +551,95 @@ public struct ThreadReadAttachmentCommand: BridgeCommand, Codable, Hashable {
   }
 }
 
+public struct ThreadReadAttachmentPreviewCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var messageId: String
+  public var attachmentId: String
+  public var asked: Bool
+
+  public init(environmentId: String, threadId: String, messageId: String, attachmentId: String, asked: Bool) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.messageId = messageId
+    self.attachmentId = attachmentId
+    self.asked = asked
+  }
+
+  public static func == (left: ThreadReadAttachmentPreviewCommand, right: ThreadReadAttachmentPreviewCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard ExactText.equal(left.messageId, right.messageId) else { return false }
+    guard ExactText.equal(left.attachmentId, right.attachmentId) else { return false }
+    guard left.asked == right.asked else { return false }
+    return true
+  }
+
+  public static let name = "thread.readAttachmentPreview"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var base64: String?
+
+    public init(base64: String?) {
+      self.base64 = base64
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case base64
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.base64, forKey: .base64)
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.base64, right.base64) else { return false }
+      return true
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
+public struct ThreadLoadImageCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var source: String
+  public var asked: Bool
+
+  public init(environmentId: String, threadId: String, source: String, asked: Bool) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.source = source
+    self.asked = asked
+  }
+
+  public static func == (left: ThreadLoadImageCommand, right: ThreadLoadImageCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard ExactText.equal(left.source, right.source) else { return false }
+    guard left.asked == right.asked else { return false }
+    return true
+  }
+
+  public static let name = "thread.loadImage"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var image: ThreadImageOrigin
+
+    public init(image: ThreadImageOrigin) {
+      self.image = image
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
 public struct ThreadShowWholeMessageCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var threadId: String
@@ -622,11 +715,16 @@ public struct ThreadAnswerApprovalCommand: BridgeCommand, Codable, Hashable {
 
   public static let name = "thread.answerApproval"
 
-  public typealias Result = EmptyResult
+  public struct Result: Codable, Hashable, Sendable {
+    public var delivered: Bool
+
+    public init(delivered: Bool) {
+      self.delivered = delivered
+    }
+  }
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notReady = "not-ready"
-    case failed
   }
 }
 
@@ -716,11 +814,16 @@ public struct ThreadSubmitAnswersCommand: BridgeCommand, Codable, Hashable {
 
   public static let name = "thread.submitAnswers"
 
-  public typealias Result = EmptyResult
+  public struct Result: Codable, Hashable, Sendable {
+    public var delivered: Bool
+
+    public init(delivered: Bool) {
+      self.delivered = delivered
+    }
+  }
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notReady = "not-ready"
-    case failed
   }
 }
 
@@ -744,11 +847,16 @@ public struct ThreadDismissQuestionCommand: BridgeCommand, Codable, Hashable {
 
   public static let name = "thread.dismissQuestion"
 
-  public typealias Result = EmptyResult
+  public struct Result: Codable, Hashable, Sendable {
+    public var delivered: Bool
+
+    public init(delivered: Bool) {
+      self.delivered = delivered
+    }
+  }
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notReady = "not-ready"
-    case failed
   }
 }
 
@@ -775,11 +883,16 @@ public struct ThreadAnswerSecretCommand: BridgeCommand, Codable, Hashable {
 
   public static let name = "thread.answerSecret"
 
-  public typealias Result = EmptyResult
+  public struct Result: Codable, Hashable, Sendable {
+    public var delivered: Bool
+
+    public init(delivered: Bool) {
+      self.delivered = delivered
+    }
+  }
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notReady = "not-ready"
-    case failed
   }
 }
 
@@ -803,11 +916,16 @@ public struct ThreadDeclineSecretCommand: BridgeCommand, Codable, Hashable {
 
   public static let name = "thread.declineSecret"
 
-  public typealias Result = EmptyResult
+  public struct Result: Codable, Hashable, Sendable {
+    public var delivered: Bool
+
+    public init(delivered: Bool) {
+      self.delivered = delivered
+    }
+  }
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notReady = "not-ready"
-    case failed
   }
 }
 
@@ -834,11 +952,16 @@ public struct ThreadFinishUserActionCommand: BridgeCommand, Codable, Hashable {
 
   public static let name = "thread.finishUserAction"
 
-  public typealias Result = EmptyResult
+  public struct Result: Codable, Hashable, Sendable {
+    public var delivered: Bool
+
+    public init(delivered: Bool) {
+      self.delivered = delivered
+    }
+  }
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notReady = "not-ready"
-    case failed
   }
 }
 
@@ -865,11 +988,16 @@ public struct ThreadDecideProposalCommand: BridgeCommand, Codable, Hashable {
 
   public static let name = "thread.decideProposal"
 
-  public typealias Result = EmptyResult
+  public struct Result: Codable, Hashable, Sendable {
+    public var delivered: Bool
+
+    public init(delivered: Bool) {
+      self.delivered = delivered
+    }
+  }
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notReady = "not-ready"
-    case failed
   }
 }
 
@@ -1274,11 +1402,16 @@ public struct ThreadRunBannerActionCommand: BridgeCommand, Codable, Hashable {
 
   public static let name = "thread.runBannerAction"
 
-  public typealias Result = EmptyResult
+  public struct Result: Codable, Hashable, Sendable {
+    public var delivered: Bool
+
+    public init(delivered: Bool) {
+      self.delivered = delivered
+    }
+  }
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
     case notReady = "not-ready"
-    case failed
   }
 }
 
@@ -2904,6 +3037,84 @@ public enum ThreadOlderTrigger: String, Codable, Hashable, Sendable, CaseIterabl
   case startReached = "start-reached"
 }
 
+public struct ThreadImageOriginData: Codable, Hashable, Sendable {
+  public var base64: String
+
+  public init(base64: String) {
+    self.base64 = base64
+  }
+
+  public static func == (left: ThreadImageOriginData, right: ThreadImageOriginData) -> Bool {
+    guard ExactText.equal(left.base64, right.base64) else { return false }
+    return true
+  }
+}
+
+public struct ThreadImageOriginFetch: Codable, Hashable, Sendable {
+  public var url: String
+
+  public init(url: String) {
+    self.url = url
+  }
+
+  public static func == (left: ThreadImageOriginFetch, right: ThreadImageOriginFetch) -> Bool {
+    guard ExactText.equal(left.url, right.url) else { return false }
+    return true
+  }
+}
+
+public struct ThreadImageOriginAsk: Codable, Hashable, Sendable {
+  public var label: String
+
+  public init(label: String) {
+    self.label = label
+  }
+
+  public static func == (left: ThreadImageOriginAsk, right: ThreadImageOriginAsk) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
+  }
+}
+
+public enum ThreadImageOrigin: Codable, Hashable, Sendable {
+  case data(ThreadImageOriginData)
+  case fetch(ThreadImageOriginFetch)
+  case ask(ThreadImageOriginAsk)
+
+  private enum Tag: String, Codable {
+    case data = "data"
+    case fetch = "fetch"
+    case ask = "ask"
+  }
+
+  private enum TagKey: String, CodingKey {
+    case tag = "kind"
+  }
+
+  public init(from decoder: any Decoder) throws {
+    switch try decoder.container(keyedBy: TagKey.self).decode(Tag.self, forKey: .tag) {
+    case .data: self = .data(try ThreadImageOriginData(from: decoder))
+    case .fetch: self = .fetch(try ThreadImageOriginFetch(from: decoder))
+    case .ask: self = .ask(try ThreadImageOriginAsk(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: TagKey.self)
+    switch self {
+    case .data(let value):
+      try container.encode(Tag.data, forKey: .tag)
+      try value.encode(to: encoder)
+    case .fetch(let value):
+      try container.encode(Tag.fetch, forKey: .tag)
+      try value.encode(to: encoder)
+    case .ask(let value):
+      try container.encode(Tag.ask, forKey: .tag)
+      try value.encode(to: encoder)
+    }
+  }
+}
+
 public enum ThreadRevertMode: String, Codable, Hashable, Sendable, CaseIterable {
   case keepFiles = "keep-files"
   case restoreFiles = "restore-files"
@@ -2951,5 +3162,5 @@ public struct ThreadRevertNotice: Codable, Hashable, Sendable {
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "4fdf2770c1e4fdc9"
+  public static let fingerprint = "e950243e837105e3"
 }

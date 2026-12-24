@@ -109,7 +109,7 @@ export function createMessageSender(
       return "show-goal";
     }
     if (plan.kind === "refuse") return fail(ref, `${plan.title}. ${plan.message}`);
-    if (chat.draft.attachments.length > 0) {
+    if (chat.draft.attachments.length + chat.session.arriving.length > 0) {
       return fail(ref, "A goal is text only. Remove the attachments first.");
     }
     const block = threadGoalBlock({ connected: chat.socketConnected, capability: chat.commands });
@@ -444,13 +444,17 @@ export function createMessageSender(
     if (!current) return "kept";
     const chat = read(ref);
     const { text, attachments } = chat.draft;
-    if (chat.session.sending || (text.trim().length === 0 && attachments.length === 0)) {
+    const { arriving, sending } = chat.session;
+    if (sending || (text.trim() === "" && attachments.length + arriving.length === 0)) {
       return "kept";
     }
     sessions.update(ref, { error: null });
     const { block, thread, selectedModel } = chat;
     const goal = parseThreadGoalSlashCommand(text);
-    if (block !== null && (goal === null || blocksGoal(block))) return fail(ref, block.message);
+    if (block !== null && (goal === null || blocksGoal(block))) {
+      // The composer says that files are on their way; a tap too early is no failure.
+      return block.reason === "adding" ? "kept" : fail(ref, block.message);
+    }
     if (thread === undefined) return fail(ref, "Thread is not loaded yet.");
     const open: OpenChat = { ...chat, thread };
     if (goal !== null) return changeGoal(open, text, goal);

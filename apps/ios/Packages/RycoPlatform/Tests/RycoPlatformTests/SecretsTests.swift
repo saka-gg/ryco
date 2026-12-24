@@ -29,23 +29,88 @@ import Testing
     #expect(try await secrets.get("other") == nil)
   }
 
-  @Test func writesTheSameItemExpoWould() async throws {
+  @Test func writesTheSameItemExpoWouldButForThisDeviceOnly() async throws {
     let keychain = FakeKeychain()
     #expect(await SecretStore(keychain: keychain).set("env-1", "secret"))
     let expected = Dictionary(
-      uniqueKeysWithValues: expoItem("env-1", "secret").map { ($0 as String, $1) })
+      uniqueKeysWithValues: expoItem(
+        "env-1", "secret", accessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      ).map { ($0 as String, $1) })
     #expect(keychain.items.count == 1)
     #expect((keychain.items[0].attributes as NSDictionary).isEqual(to: expected))
   }
 
-  @Test func overwritingKeepsTheItemsAccessibility() async throws {
+  private let thisDeviceOnly = kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String
+
+  @Test func overwritingKeepsTheItemOnThisDevice() async throws {
     let keychain = FakeKeychain()
-    keychain.put(expoItem("key", "old", accessible: kSecAttrAccessibleAfterFirstUnlock))
+    keychain.put(expoItem("key", "old"))
     #expect(await SecretStore(keychain: keychain).set("key", "new"))
     #expect(keychain.items.count == 1)
     #expect(keychain.items[0].data(kSecValueData) == Data("new".utf8))
+    #expect(keychain.items[0].string(kSecAttrAccessible) == thisDeviceOnly)
+  }
+
+  @Test(arguments: ["app:no-auth", "app"]) func readingKeepsTheItemOnThisDevice(service: String)
+    async throws
+  {
+    let keychain = FakeKeychain()
+    keychain.put(expoItem("key", "value", service: service))
+    let secrets = SecretStore(keychain: keychain)
+    #expect(try await secrets.get("key") == "value")
+    #expect(keychain.items[0].string(kSecAttrAccessible) == thisDeviceOnly)
+    #expect(try await secrets.get("key") == "value")
+    if service == "app:no-auth" { #expect(keychain.calls.count { $0.name == "update" } == 1) }
+  }
+
+  @Test func aNewInstallationStartsWithoutTheSecretsOfTheOneBefore() async throws {
+    let folder = try TemporaryFolder()
+    let keychain = FakeKeychain()
+    for key in ["ryco.hostedHub.sessionToken", "a.key.nobody.knows"] {
+      keychain.put(expoItem(key, "old"))
+    }
+    keychain.put(expoItem("other", "kept", service: "someone.else"))
+    let store = AppDatabases(documentsDirectory: folder.url).keyValueStore()
+    // Whatever writes first must not make the installation look like an old one.
+    try await store.setItem("preferences", "{}")
     #expect(
-      keychain.items[0].string(kSecAttrAccessible) == kSecAttrAccessibleAfterFirstUnlock as String)
+      try await SecretStore(keychain: keychain, keyValueStore: store)
+        .get("ryco.hostedHub.sessionToken") == nil)
+    #expect(keychain.items.count == 1)
+    #expect(keychain.calls.first?.name == "delete")
+
+    // The next start finds what this installation saved.
+    #expect(await SecretStore(keychain: keychain, keyValueStore: store).set("key", "new"))
+    #expect(try await SecretStore(keychain: keychain, keyValueStore: store).get("key") == "new")
+  }
+
+  @Test func aPurgeTheKeychainRefusedHandsOutNothingAndRunsAgain() async throws {
+    let folder = try TemporaryFolder()
+    let keychain = FakeKeychain()
+    keychain.put(expoItem("key", "old"))
+    let store = AppDatabases(documentsDirectory: folder.url).keyValueStore()
+    let secrets = SecretStore(keychain: keychain, keyValueStore: store)
+    keychain.failure = errSecInteractionNotAllowed
+    await #expect(throws: KeychainError.self) { try await secrets.get("key") }
+    keychain.failure = nil
+    #expect(try await secrets.get("key") == nil)
+    #expect(keychain.items.isEmpty)
+  }
+
+  @Test func anUpdateFromTheExpoAppKeepsItsSecrets() async throws {
+    let folder = try TemporaryFolder()
+    let directory = folder.url.appending(path: "SQLite")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let fixtures = try #require(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
+    try FileManager.default.copyItem(
+      at: fixtures.appending(path: "expo-kv.sqlite"),
+      to: directory.appending(path: "ExpoSQLiteStorage"))
+    let keychain = FakeKeychain()
+    keychain.put(expoItem("ryco.hostedHub.sessionToken", "token"))
+    let secrets = SecretStore(
+      keychain: keychain,
+      keyValueStore: AppDatabases(documentsDirectory: folder.url).keyValueStore())
+    #expect(try await secrets.get("ryco.hostedHub.sessionToken") == "token")
   }
 
   @Test(arguments: ["app", "app:auth"]) func olderAliasesAreReadAndDeleted(service: String)

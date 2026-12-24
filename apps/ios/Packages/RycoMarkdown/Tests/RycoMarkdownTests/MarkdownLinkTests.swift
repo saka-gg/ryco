@@ -34,6 +34,12 @@ struct MarkdownLinkTests {
       MarkdownLink(destination: destination) == .file(path: path, line: line, column: column))
   }
 
+  @Test(arguments: ["./docs/a%20b.png", "./100%25.png", "./a%23b%3Fc.png", "/abs/shot.png"])
+  func namesAnImagesSourceSoThatItReadsTheSame(_ destination: String) throws {
+    let link = try #require(MarkdownLink(destination: destination))
+    #expect(MarkdownLink(destination: link.source) == link)
+  }
+
   @Test(arguments: ["#heading", "", "/about", "javascript:alert(1)", "word", "two words"])
   func leadsNowhere(_ destination: String) {
     #expect(MarkdownLink(destination: destination) == nil)

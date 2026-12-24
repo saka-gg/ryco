@@ -12,6 +12,8 @@ import SwiftUI
   /// Where text goes in, also while the field has lost its focus to a menu.
   @ObservationIgnored private var insertion = NSRange(location: 0, length: 0)
   @ObservationIgnored private var chips: [ComposerChip] = []
+  /// Chips to draw once the input method is done, if the text is still the one they are for.
+  @ObservationIgnored private var waitingChips: (chips: [ComposerChip], text: String)?
   @ObservationIgnored private weak var view: ComposerTextView?
   @ObservationIgnored private var wantsFocus = false
 
@@ -19,7 +21,7 @@ import SwiftUI
   @ObservationIgnored var onEdit: (_ textChanged: Bool) -> Void = { _ in }
   @ObservationIgnored var onFocus: () -> Void = {}
   @ObservationIgnored var onSubmit: () -> Void = {}
-  @ObservationIgnored var onPasteImages: ([(data: Data, name: String)]) -> Void = { _ in }
+  @ObservationIgnored var onPasteImages: ([ComposerModel.Picked]) -> Void = { _ in }
 
   func attach(_ view: ComposerTextView) {
     self.view = view
@@ -43,8 +45,16 @@ import SwiftUI
 
   func resignFocus() { view?.resignFirstResponder() }
 
-  /// Replaces the text. Without a caret it goes to the end.
+  /// An input method is at work on part of the text. Replacing it now would throw that away.
+  var isComposing: Bool { view?.isComposing == true }
+
+  /// Takes what an input method is composing as it is.
+  func endComposing() { view?.endComposing() }
+
+  /// Replaces the text. Without a caret it goes to the end. What an input method is composing is
+  /// taken as it is first, so only what the reader asks for may come here while it does.
   func show(_ text: String, cursor: Int? = nil) {
+    endComposing()
     chips = []
     let cursor = cursor ?? (text as NSString).length
     insertion = NSRange(location: cursor, length: 0)
@@ -56,7 +66,11 @@ import SwiftUI
 
   /// Draws these chips, unless the text they were found in is not there any more.
   func draw(_ chips: [ComposerChip], in text: String) {
-    guard text == self.text, chips != self.chips, view?.isComposing != true else { return }
+    guard text == self.text else { return }
+    if isComposing {
+      waitingChips = (chips, text)
+      return
+    }
     self.chips = chips
     view?.show(text, chips: chips)
   }
@@ -80,6 +94,10 @@ import SwiftUI
     let changed = text != self.text
     if changed { self.text = text }
     onEdit(changed)
+    if !view.isComposing, let waiting = waitingChips {
+      waitingChips = nil
+      draw(waiting.chips, in: waiting.text)
+    }
   }
 
   private func didFocus(_ focused: Bool) {

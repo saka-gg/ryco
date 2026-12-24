@@ -196,3 +196,44 @@ private final class OneShotServer: Sendable {
     while !server.closed.withLock({ $0 }) { await Task.yield() }
   }
 }
+
+@Suite struct RemoteImagesTests {
+  private func images(maximumBytes: Int = 100) -> RemoteImages {
+    RemoteImages(configuration: .ephemeral, maximumBytes: maximumBytes, schemes: ["http"])
+  }
+
+  @Test func asksWithoutCookiesAndKeepsNone() async throws {
+    let server = try OneShotServer(
+      answer: "HTTP/1.1 200 OK\r\nSet-Cookie: who=me\r\nContent-Length: 2\r\n\r\nab")
+    let url = await server.start()
+    let configuration = URLSessionConfiguration.ephemeral
+    let cookie = HTTPCookie(properties: [
+      .name: "who", .value: "me", .domain: "127.0.0.1", .path: "/",
+    ])!
+    configuration.httpCookieStorage?.setCookie(cookie)
+    let images = RemoteImages(configuration: configuration, maximumBytes: 100, schemes: ["http"])
+    #expect(try await images.data(from: url) == Data("ab".utf8))
+    let head = String(decoding: server.request.withLock { $0 }, as: UTF8.self).lowercased()
+    #expect(!head.contains("cookie:"))
+    #expect(!head.contains("referer:"))
+  }
+
+  @Test(arguments: ["Content-Length: 20000\r\n", ""]) func stopsAtTheLimit(length: String) async throws {
+    let body = String(repeating: "x", count: 20_000)
+    let server = try OneShotServer(answer: "HTTP/1.1 200 OK\r\n\(length)\r\n\(body)")
+    let url = await server.start()
+    await #expect(throws: URLError(.dataLengthExceedsMaximum)) {
+      _ = try await images().data(from: url)
+    }
+  }
+
+  @Test func refusesOtherSchemesAlsoAfterARedirect() async throws {
+    await #expect(throws: URLError(.unsupportedURL)) {
+      _ = try await RemoteImages().data(from: URL(string: "http://127.0.0.1:1/a.png")!)
+    }
+    let server = try OneShotServer(
+      answer: "HTTP/1.1 302 Moved\r\nLocation: ftp://127.0.0.1/a\r\nContent-Length: 0\r\n\r\n")
+    let url = await server.start()
+    await #expect(throws: URLError(.badServerResponse)) { _ = try await images().data(from: url) }
+  }
+}

@@ -30,7 +30,7 @@ struct RenderTests {
   ) async throws -> CGImage {
     let container = MarkdownContainer()
     let picture = try pictureData()
-    container.actions = MarkdownActions(open: { _ in }, loadImage: { _ in picture })
+    container.actions = MarkdownActions(open: { _ in }, loadImage: { _, _ in .data(picture) })
     let source = MarkdownSource(
       text: text, preservesLineBreaks: true,
       skills: [MarkdownSkill(name: "code-review", displayName: "Code Review")],

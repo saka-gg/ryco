@@ -242,6 +242,58 @@ import UIKit
     #expect(abs(list.contentOffset.y - endOffset) < 1)
   }
 
+  /// VoiceOver scrolls with an animation, whose first steps are smaller than a point.
+  @Test func aPageBackWithVoiceOverIsNotPulledToTheEnd() async {
+    await show(1, 100)
+    let end = list.contentOffset.y
+    _ = list.accessibilityScroll(.up)
+    for step in [0.3, 0.9, 5, 40] {
+      list.contentOffset.y = end - step
+      await settle()
+      #expect(abs(list.contentOffset.y - (end - step)) < 1, "after \(step)")
+    }
+    #expect(!list.follow.isFollowing)
+    // Back at the very end it follows again.
+    list.contentOffset.y = endOffset
+    await settle()
+    #expect(list.follow.isFollowing)
+  }
+
+  @Test func aPageForwardAtTheEndKeepsFollowing() async {
+    await show(1, 100)
+    _ = list.accessibilityScroll(.down)
+    await settle()
+    await show(1, 101)
+    #expect(list.follow.isFollowing)
+    #expect(abs(list.contentOffset.y - endOffset) < 1)
+  }
+
+  @Test func followsAgainWhenAJumpWasCutShort() async {
+    await show(1, 300)
+    await readBack(by: 3000)
+    list.jumpToLatest()
+    list.removeFromSuperview()
+    await settle()
+    window.addSubview(list)
+    await settle()
+    rows.heights["300"]! += 400
+    await settle()
+    #expect(abs(list.contentOffset.y - endOffset) < 1)
+  }
+
+  @Test func holdsStillWhenOlderRowsArriveWhileItIsAway() async {
+    await show(200, 300)
+    await readBack(by: 2000)
+    let before = onScreen
+    list.removeFromSuperview()
+    await show(170, 300)
+    window.addSubview(list)
+    await settle()
+    let after = onScreen
+    for (id, y) in before { #expect(abs((after[id] ?? .infinity) - y) < 1, "\(id)") }
+    expectNoGaps()
+  }
+
   /// Replies are laid out off the main thread, so a row can learn its height after it is on screen.
   @Test func givesRepliesTheHeightTheyNeed() async {
     let texts = [

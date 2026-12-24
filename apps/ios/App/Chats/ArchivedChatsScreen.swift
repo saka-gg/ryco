@@ -26,7 +26,8 @@ struct ArchivedChatsScreen: View {
     .chatActions(actions)
     .chatUndoToast()
     .onChange(of: ChatsArchivedTopic(query: query, machineId: machineId), initial: true) {
-      next = core.subscribe(to: $1)
+      // Coming back to this screen asks nothing new.
+      if (next ?? shown)?.topic != $1 { next = core.subscribe(to: $1) }
     }
     .onChange(of: hasAnswer) {
       guard hasAnswer, let next else { return }

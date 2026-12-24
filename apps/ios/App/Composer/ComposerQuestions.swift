@@ -61,7 +61,7 @@ private struct ComposerQuestions: ViewModifier {
 
   private func answer(_ question: ComposerQuestion, _ choice: String?) {
     guard answered.insert(question.id).inserted else { return }
-    Task { _ = try? await core.run(ComposerAnswerQuestionCommand(id: question.id, choice: choice)) }
+    core.send(ComposerAnswerQuestionCommand(id: question.id, choice: choice), orSay: "Not answered")
   }
 }
 

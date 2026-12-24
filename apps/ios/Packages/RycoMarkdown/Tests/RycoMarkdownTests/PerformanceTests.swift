@@ -22,7 +22,7 @@ struct PerformanceTests {
   /// A view as tall as a phone's screen over `document`.
   private func screen(_ text: String) -> MarkdownContainer {
     let container = MarkdownContainer()
-    container.actions = MarkdownActions(open: { _ in }, loadImage: { _ in Data() })
+    container.actions = MarkdownActions(open: { _ in }, loadImage: { _, _ in .data(Data()) })
     container.show(
       MarkdownSource(
         text: text, preservesLineBreaks: true, skills: [], typography: RycoTypography()))

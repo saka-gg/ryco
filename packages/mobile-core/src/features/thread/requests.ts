@@ -65,6 +65,10 @@ const APPROVAL_KIND_LABEL: Record<PendingApproval["requestKind"], string> = {
   "file-change": "Change file",
 };
 const APPROVAL_WAITING = "Decision submitted. Waiting for provider settlement.";
+/** Where a machine cuts what it asks about (`truncateDetail` in `apps/server`). */
+const DETAIL_LIMIT = 180;
+const DETAIL_CUT =
+  "Your machine sent only the start of this. Read all of it there before you allow it.";
 const QUESTION_UNCERTAIN =
   "Answer delivery is unconfirmed. Await provider confirmation or restart the turn; resending could duplicate it.";
 const DESTRUCTIVE_WARNING = "Destructive Ryco record removal · workspace files retained";
@@ -112,10 +116,14 @@ function wireApproval(
     allowLabel: "Allow",
     denyLabel: "Deny",
     chosenLabel: sending,
-    note: sending === null && waiting ? APPROVAL_WAITING : null,
+    note:
+      sending === null && waiting ? APPROVAL_WAITING : isCut(approval.detail) ? DETAIL_CUT : null,
     error,
   };
 }
+
+const isCut = (detail: string | undefined) =>
+  detail !== undefined && detail.length === DETAIL_LIMIT && detail.endsWith("...");
 
 /** One question with the reader's draft, and how its answer would reach the agent. */
 export function questionCard(

@@ -13,15 +13,24 @@ import type { PendingStop } from "../thread/model/optimisticThreadActionsModel.t
 
 export type UsageLimitAction = "handoff" | "resume" | "configure" | "snooze";
 
+/** A picked file the app is still copying. Without a reference there is nothing to send yet. */
+export interface ArrivingAttachment {
+  readonly id: string;
+  readonly kind: "image" | "file";
+  readonly name: string;
+}
+
 /** What one chat's composer holds beside its draft. In memory: it describes work in progress. */
 export interface ChatSession {
   /** A model picked here that the machine does not store on the chat yet. */
   readonly stagedModel: ModelSelection | null;
   /** The last thing that did not work, in words for the person. */
   readonly error: string | null;
+  /** Known from the moment they are picked, so no send can go out without them. */
+  readonly arriving: ReadonlyArray<ArrivingAttachment>;
   /** Plain sends on their way behind their bubbles; the field is free meanwhile. */
   readonly dispatching: number;
-  /** A send whose answer decides whether the text stays (queue, steer, edit, goal). */
+  /** A send whose answer decides whether the text stays (queue, steer, edit, goal). What is typed meanwhile stays. */
   readonly sending: boolean;
   /** A change of model or access on its way. */
   readonly changingPolicy: boolean;
@@ -39,6 +48,7 @@ export interface ChatSession {
 const IDLE: ChatSession = {
   stagedModel: null,
   error: null,
+  arriving: [],
   dispatching: 0,
   sending: false,
   changingPolicy: false,

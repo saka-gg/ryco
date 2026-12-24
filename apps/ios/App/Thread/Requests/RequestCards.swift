@@ -76,6 +76,64 @@ struct CardTitle: View {
   }
 }
 
+/// What the reader is asked to agree to, never cut: whole up to a height that leaves the answers in
+/// sight, and beyond that in a box that scrolls and says how much is still below.
+struct CardFullText<Styled: View>: View {
+  let text: String
+  @ViewBuilder let style: (Text) -> Styled
+
+  @Environment(\.rycoTypography) private var typography
+  @State private var height: CGFloat = 0
+  /// How much of the text is under the lower edge.
+  @State private var below: CGFloat = 0
+
+  /// Seven lines.
+  private var maximum: CGFloat { 7 * typography.fontSize(.footnote) * 1.5 }
+  private var scrolls: Bool { height > maximum + 1 }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ScrollView {
+        style(Text(text))
+          .foregroundStyle(.ryco.foregroundMuted)
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .fixedSize(horizontal: false, vertical: true)
+          .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .onScrollGeometryChange(for: CGFloat.self) {
+        $0.contentSize.height - $0.visibleRect.maxY
+      } action: { below = $1 }
+      .frame(height: min(height, maximum))
+      // Fades out where it goes on.
+      .mask {
+        VStack(spacing: 0) {
+          Color.black
+          LinearGradient(
+            colors: [.black, .black.opacity(hidesText ? 0.1 : 1)], startPoint: .top, endPoint: .bottom
+          )
+          .frame(height: 24)
+        }
+      }
+      if scrolls {
+        // Keeps its place at the end, so the buttons do not jump under a finger.
+        HStack(spacing: .ryco.x1) {
+          RycoSymbol(hidesText ? "chevron.down" : "checkmark", size: 10, weight: .semibold)
+          Text(hidesText ? "More below" : "End of text").rycoFont(.label, .medium)
+        }
+        .foregroundStyle(hidesText ? .ryco.warning : .ryco.foregroundMuted)
+        .padding(.top, .ryco.x1)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(hidesText ? "thread.request.more" : "thread.request.end")
+      }
+    }
+    .accessibilityElement(children: .contain)
+  }
+
+  private var hidesText: Bool { scrolls && below > 2 }
+}
+
 struct CardError: View {
   let text: String?
 

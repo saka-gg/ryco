@@ -86,16 +86,11 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
   public struct State: Codable, Hashable, Sendable {
     public var phase: ComposerPhase
     public var placeholder: String
-    public var buttonWhenEmpty: ComposerButton
-    public var buttonWithContent: ComposerButton
-    public var blocked: ComposerBlock?
+    public var buttons: ComposerButtons
+    public var notices: [ComposerNotice]
     public var delivery: ComposerDelivery
     public var sending: Bool
     public var running: Bool
-    public var stopping: Bool
-    public var canStop: Bool
-    public var storageProblem: ComposerStorageProblem?
-    public var error: String?
     public var editingQueued: Bool
     public var handoff: ComposerHandoff?
     public var model: ComposerModelControl?
@@ -104,19 +99,14 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
     public var controlsEnabled: Bool
     public var usageLimit: ComposerUsageLimit?
 
-    public init(phase: ComposerPhase, placeholder: String, buttonWhenEmpty: ComposerButton, buttonWithContent: ComposerButton, blocked: ComposerBlock?, delivery: ComposerDelivery, sending: Bool, running: Bool, stopping: Bool, canStop: Bool, storageProblem: ComposerStorageProblem?, error: String?, editingQueued: Bool, handoff: ComposerHandoff?, model: ComposerModelControl?, access: ComposerAccessControl?, contextPercent: Int, controlsEnabled: Bool, usageLimit: ComposerUsageLimit?) {
+    public init(phase: ComposerPhase, placeholder: String, buttons: ComposerButtons, notices: [ComposerNotice], delivery: ComposerDelivery, sending: Bool, running: Bool, editingQueued: Bool, handoff: ComposerHandoff?, model: ComposerModelControl?, access: ComposerAccessControl?, contextPercent: Int, controlsEnabled: Bool, usageLimit: ComposerUsageLimit?) {
       self.phase = phase
       self.placeholder = placeholder
-      self.buttonWhenEmpty = buttonWhenEmpty
-      self.buttonWithContent = buttonWithContent
-      self.blocked = blocked
+      self.buttons = buttons
+      self.notices = notices
       self.delivery = delivery
       self.sending = sending
       self.running = running
-      self.stopping = stopping
-      self.canStop = canStop
-      self.storageProblem = storageProblem
-      self.error = error
       self.editingQueued = editingQueued
       self.handoff = handoff
       self.model = model
@@ -129,16 +119,11 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
     private enum CodingKeys: String, CodingKey {
       case phase
       case placeholder
-      case buttonWhenEmpty
-      case buttonWithContent
-      case blocked
+      case buttons
+      case notices
       case delivery
       case sending
       case running
-      case stopping
-      case canStop
-      case storageProblem
-      case error
       case editingQueued
       case handoff
       case model
@@ -152,16 +137,11 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.phase, forKey: .phase)
       try container.encode(self.placeholder, forKey: .placeholder)
-      try container.encode(self.buttonWhenEmpty, forKey: .buttonWhenEmpty)
-      try container.encode(self.buttonWithContent, forKey: .buttonWithContent)
-      try container.encode(self.blocked, forKey: .blocked)
+      try container.encode(self.buttons, forKey: .buttons)
+      try container.encode(self.notices, forKey: .notices)
       try container.encode(self.delivery, forKey: .delivery)
       try container.encode(self.sending, forKey: .sending)
       try container.encode(self.running, forKey: .running)
-      try container.encode(self.stopping, forKey: .stopping)
-      try container.encode(self.canStop, forKey: .canStop)
-      try container.encode(self.storageProblem, forKey: .storageProblem)
-      try container.encode(self.error, forKey: .error)
       try container.encode(self.editingQueued, forKey: .editingQueued)
       try container.encode(self.handoff, forKey: .handoff)
       try container.encode(self.model, forKey: .model)
@@ -174,16 +154,11 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
     public static func == (left: State, right: State) -> Bool {
       guard left.phase == right.phase else { return false }
       guard ExactText.equal(left.placeholder, right.placeholder) else { return false }
-      guard left.buttonWhenEmpty == right.buttonWhenEmpty else { return false }
-      guard left.buttonWithContent == right.buttonWithContent else { return false }
-      guard left.blocked == right.blocked else { return false }
+      guard left.buttons == right.buttons else { return false }
+      guard left.notices == right.notices else { return false }
       guard left.delivery == right.delivery else { return false }
       guard left.sending == right.sending else { return false }
       guard left.running == right.running else { return false }
-      guard left.stopping == right.stopping else { return false }
-      guard left.canStop == right.canStop else { return false }
-      guard left.storageProblem == right.storageProblem else { return false }
-      guard ExactText.equal(left.error, right.error) else { return false }
       guard left.editingQueued == right.editingQueued else { return false }
       guard left.handoff == right.handoff else { return false }
       guard left.model == right.model else { return false }
@@ -1053,7 +1028,7 @@ public struct ComposerAcceptSuggestionCommand: BridgeCommand, Codable, Hashable 
   }
 }
 
-public struct ComposerAddAttachmentsCommand: BridgeCommand, Codable, Hashable {
+public struct ComposerBeginAttachmentsCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var threadId: String
   public var files: [ComposerPickedFile]
@@ -1064,20 +1039,59 @@ public struct ComposerAddAttachmentsCommand: BridgeCommand, Codable, Hashable {
     self.files = files
   }
 
-  public static func == (left: ComposerAddAttachmentsCommand, right: ComposerAddAttachmentsCommand) -> Bool {
+  public static func == (left: ComposerBeginAttachmentsCommand, right: ComposerBeginAttachmentsCommand) -> Bool {
     guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
     guard ExactText.equal(left.threadId, right.threadId) else { return false }
     guard left.files == right.files else { return false }
     return true
   }
 
-  public static let name = "composer.addAttachments"
+  public static let name = "composer.beginAttachments"
 
   public struct Result: Codable, Hashable, Sendable {
-    public var added: Int
+    public var ids: [String]
 
-    public init(added: Int) {
-      self.added = added
+    public init(ids: [String]) {
+      self.ids = ids
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.ids, right.ids) else { return false }
+      return true
+    }
+  }
+
+  public typealias Failure = NoFailure
+}
+
+public struct ComposerFinishAttachmentCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var id: String
+  public var outcome: ComposerCopyOutcome
+
+  public init(environmentId: String, threadId: String, id: String, outcome: ComposerCopyOutcome) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.id = id
+    self.outcome = outcome
+  }
+
+  public static func == (left: ComposerFinishAttachmentCommand, right: ComposerFinishAttachmentCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard left.outcome == right.outcome else { return false }
+    return true
+  }
+
+  public static let name = "composer.finishAttachment"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var done: Bool
+
+    public init(done: Bool) {
+      self.done = done
     }
   }
 
@@ -1185,6 +1199,7 @@ public enum ComposerAttachmentKind: String, Codable, Hashable, Sendable, CaseIte
 }
 
 public enum ComposerAttachmentStatus: String, Codable, Hashable, Sendable, CaseIterable {
+  case copying
   case ready
   case waiting
   case uploading
@@ -1274,90 +1289,55 @@ public enum ComposerButton: String, Codable, Hashable, Sendable, CaseIterable {
   case stop
 }
 
-public enum ComposerBlockReason: String, Codable, Hashable, Sendable, CaseIterable {
-  case missing
-  case loading
-  case readOnly = "read-only"
-  case unavailable
-  case filesArriving = "files-arriving"
-  case reverting
-  case attachments
-  case noModel = "no-model"
-  case handoff
+public struct ComposerButtonState: Codable, Hashable, Sendable {
+  public var kind: ComposerButton
+  public var enabled: Bool
+
+  public init(kind: ComposerButton, enabled: Bool) {
+    self.kind = kind
+    self.enabled = enabled
+  }
 }
 
-public struct ComposerBlock: Codable, Hashable, Sendable {
-  public var reason: ComposerBlockReason
-  public var message: String
-  public var goalsPass: Bool
+public struct ComposerButtons: Codable, Hashable, Sendable {
+  public var empty: ComposerButtonState
+  public var message: ComposerButtonState
+  public var goal: ComposerButtonState
 
-  public init(reason: ComposerBlockReason, message: String, goalsPass: Bool) {
-    self.reason = reason
+  public init(empty: ComposerButtonState, message: ComposerButtonState, goal: ComposerButtonState) {
+    self.empty = empty
     self.message = message
-    self.goalsPass = goalsPass
+    self.goal = goal
+  }
+}
+
+public enum ComposerNoticeKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case storage
+  case note
+  case blocked
+  case error
+}
+
+public struct ComposerNotice: Codable, Hashable, Sendable {
+  public var kind: ComposerNoticeKind
+  public var text: String
+
+  public init(kind: ComposerNoticeKind, text: String) {
+    self.kind = kind
+    self.text = text
   }
 
-  public static func == (left: ComposerBlock, right: ComposerBlock) -> Bool {
-    guard left.reason == right.reason else { return false }
-    guard ExactText.equal(left.message, right.message) else { return false }
-    guard left.goalsPass == right.goalsPass else { return false }
+  public static func == (left: ComposerNotice, right: ComposerNotice) -> Bool {
+    guard left.kind == right.kind else { return false }
+    guard ExactText.equal(left.text, right.text) else { return false }
     return true
   }
 }
 
-public enum ComposerRoute: String, Codable, Hashable, Sendable, CaseIterable {
+public enum ComposerDelivery: String, Codable, Hashable, Sendable, CaseIterable {
   case now
   case queue
   case later
-}
-
-public struct ComposerDelivery: Codable, Hashable, Sendable {
-  public var route: ComposerRoute
-  public var note: String?
-
-  public init(route: ComposerRoute, note: String?) {
-    self.route = route
-    self.note = note
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case route
-    case note
-  }
-
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.route, forKey: .route)
-    try container.encode(self.note, forKey: .note)
-  }
-
-  public static func == (left: ComposerDelivery, right: ComposerDelivery) -> Bool {
-    guard left.route == right.route else { return false }
-    guard ExactText.equal(left.note, right.note) else { return false }
-    return true
-  }
-}
-
-public enum ComposerStorageProblemKind: String, Codable, Hashable, Sendable, CaseIterable {
-  case drafts
-  case messages
-  case both
-}
-
-public struct ComposerStorageProblem: Codable, Hashable, Sendable {
-  public var missing: ComposerStorageProblemKind
-  public var message: String
-
-  public init(missing: ComposerStorageProblemKind, message: String) {
-    self.missing = missing
-    self.message = message
-  }
-
-  public static func == (left: ComposerStorageProblem, right: ComposerStorageProblem) -> Bool {
-    guard left.missing == right.missing else { return false }
-    guard ExactText.equal(left.message, right.message) else { return false }
-    return true
-  }
 }
 
 public struct ComposerHandoffModel: Codable, Hashable, Sendable {
@@ -2222,6 +2202,22 @@ public struct ComposerChip: Codable, Hashable, Sendable {
 }
 
 public struct ComposerPickedFile: Codable, Hashable, Sendable {
+  public var kind: ComposerAttachmentKind
+  public var name: String
+
+  public init(kind: ComposerAttachmentKind, name: String) {
+    self.kind = kind
+    self.name = name
+  }
+
+  public static func == (left: ComposerPickedFile, right: ComposerPickedFile) -> Bool {
+    guard left.kind == right.kind else { return false }
+    guard ExactText.equal(left.name, right.name) else { return false }
+    return true
+  }
+}
+
+public struct ComposerCopiedFile: Codable, Hashable, Sendable {
   public var reference: String
   public var name: String
   public var mimeType: String
@@ -2234,7 +2230,7 @@ public struct ComposerPickedFile: Codable, Hashable, Sendable {
     self.sizeBytes = sizeBytes
   }
 
-  public static func == (left: ComposerPickedFile, right: ComposerPickedFile) -> Bool {
+  public static func == (left: ComposerCopiedFile, right: ComposerCopiedFile) -> Bool {
     guard ExactText.equal(left.reference, right.reference) else { return false }
     guard ExactText.equal(left.name, right.name) else { return false }
     guard ExactText.equal(left.mimeType, right.mimeType) else { return false }
@@ -2243,6 +2239,60 @@ public struct ComposerPickedFile: Codable, Hashable, Sendable {
   }
 }
 
+public struct ComposerCopyOutcomeCopied: Codable, Hashable, Sendable {
+  public var file: ComposerCopiedFile
+
+  public init(file: ComposerCopiedFile) {
+    self.file = file
+  }
+}
+
+public struct ComposerCopyOutcomeFailed: Codable, Hashable, Sendable {
+  public var problem: String
+
+  public init(problem: String) {
+    self.problem = problem
+  }
+
+  public static func == (left: ComposerCopyOutcomeFailed, right: ComposerCopyOutcomeFailed) -> Bool {
+    guard ExactText.equal(left.problem, right.problem) else { return false }
+    return true
+  }
+}
+
+public enum ComposerCopyOutcome: Codable, Hashable, Sendable {
+  case copied(ComposerCopyOutcomeCopied)
+  case failed(ComposerCopyOutcomeFailed)
+
+  private enum Tag: String, Codable {
+    case copied = "copied"
+    case failed = "failed"
+  }
+
+  private enum TagKey: String, CodingKey {
+    case tag = "kind"
+  }
+
+  public init(from decoder: any Decoder) throws {
+    switch try decoder.container(keyedBy: TagKey.self).decode(Tag.self, forKey: .tag) {
+    case .copied: self = .copied(try ComposerCopyOutcomeCopied(from: decoder))
+    case .failed: self = .failed(try ComposerCopyOutcomeFailed(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: TagKey.self)
+    switch self {
+    case .copied(let value):
+      try container.encode(Tag.copied, forKey: .tag)
+      try value.encode(to: encoder)
+    case .failed(let value):
+      try container.encode(Tag.failed, forKey: .tag)
+      try value.encode(to: encoder)
+    }
+  }
+}
+
 public enum ComposerContract {
-  public static let fingerprint = "64b4705a6f2e59e3"
+  public static let fingerprint = "bbc1f216f3614ffe"
 }

@@ -127,7 +127,7 @@ private struct ChatUndoToast: ViewModifier {
     content
       .rycoToast(toast, onAction: undo) { core.send(ChatsDismissUndoCommand(noticeId: $0.id)) }
       .onChange(of: ObjectIdentifier(core), initial: true) {
-        store = core.subscribe(to: ChatsUndoTopic())
+        store = store ?? core.subscribe(to: ChatsUndoTopic())
       }
       .rycoAlert(
         failure?.title ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } },
