@@ -18,7 +18,7 @@ const NOTHING = {
   loading: true,
   unavailable: null as string | null,
   machineLabel: "",
-  channel: { symbol: "lock", label: "", message: "" },
+  channel: { encrypted: false, symbol: "lock", label: "", message: "" },
   situation: null,
   unverifiedHub: null,
   actions: [],
@@ -91,6 +91,7 @@ export function machineSecuritySource(reference: HubMachineReference) {
           unavailable: view.available ? null : view.unavailableMessage,
           machineLabel: target.node.label,
           channel: {
+            encrypted: view.claim === "verified" || view.claim === "account-trusted",
             symbol: CLAIM_SYMBOLS[view.claim],
             label: view.channelLabel,
             message: view.channelMessage,

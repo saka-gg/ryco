@@ -632,7 +632,7 @@ describe("the Hub on the bridge", () => {
     await vi.waitFor(() => {
       expect(security()).toMatchObject({
         loading: false,
-        channel: { label: "Encrypted · Account trusted", symbol: "lock" },
+        channel: { encrypted: true, label: "Encrypted · Account trusted", symbol: "lock" },
         unverifiedHub: { title: "No verified node on this Hub" },
         actions: [{ id: "verify", confirm: null }],
       });
