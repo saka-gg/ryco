@@ -172,8 +172,11 @@ import XCTest
     let node = try ScratchNode()
     launchFresh(pairingLink: try await node.pairingLink())
     try require(chatRow(node), "The chats list never showed the chat.", within: 30)
-    // The settings route leads to the same page.
-    openLink("settings/machines")
+    // Settings leads to the same page.
+    app.tabBars.buttons["Settings"].tap()
+    try require(app.buttons["settings.machines"], "Settings has no row for machines.")
+    screenshotInBothAppearances("settings with machines")
+    app.buttons["settings.machines"].tap()
     let row = app.buttons["machines.row.\(node.environmentID)"]
     try require(row, "Settings does not list the machine.")
     try require(connected, "The machine never connected.")
