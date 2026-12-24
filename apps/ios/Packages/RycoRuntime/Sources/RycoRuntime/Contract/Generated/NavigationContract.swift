@@ -8,6 +8,11 @@ public struct NavigationResolveLinkCommand: BridgeCommand, Codable, Hashable {
     self.url = url
   }
 
+  public static func == (left: NavigationResolveLinkCommand, right: NavigationResolveLinkCommand) -> Bool {
+    guard ExactText.equal(left.url, right.url) else { return false }
+    return true
+  }
+
   public static let name = "navigation.resolveLink"
 
   public struct Result: Codable, Hashable, Sendable {
@@ -38,6 +43,12 @@ public struct NavigationTargetTab: Codable, Hashable, Sendable {
   public init(tab: NavigationTab, parameters: [String: String]) {
     self.tab = tab
     self.parameters = parameters
+  }
+
+  public static func == (left: NavigationTargetTab, right: NavigationTargetTab) -> Bool {
+    guard left.tab == right.tab else { return false }
+    guard ExactText.equal(left.parameters, right.parameters) else { return false }
+    return true
   }
 }
 
@@ -120,6 +131,12 @@ public struct NavigationTargetRoute: Codable, Hashable, Sendable {
     self.route = route
     self.parameters = parameters
   }
+
+  public static func == (left: NavigationTargetRoute, right: NavigationTargetRoute) -> Bool {
+    guard left.route == right.route else { return false }
+    guard ExactText.equal(left.parameters, right.parameters) else { return false }
+    return true
+  }
 }
 
 public struct NavigationTargetPairing: Codable, Hashable, Sendable {
@@ -127,6 +144,11 @@ public struct NavigationTargetPairing: Codable, Hashable, Sendable {
 
   public init(link: String) {
     self.link = link
+  }
+
+  public static func == (left: NavigationTargetPairing, right: NavigationTargetPairing) -> Bool {
+    guard ExactText.equal(left.link, right.link) else { return false }
+    return true
   }
 }
 
@@ -186,5 +208,5 @@ public enum NavigationLockedLinkPolicy: String, Codable, Hashable, Sendable, Cas
 }
 
 public enum NavigationContract {
-  public static let fingerprint = "024ed0c7e2ddd083"
+  public static let fingerprint = "cf92a914a94803f9"
 }

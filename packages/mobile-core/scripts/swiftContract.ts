@@ -304,6 +304,20 @@ class SwiftScope {
         "  }\n",
       );
     }
+    // Synthesized `==` takes two spellings of one text ("é" in one code point or two) for the
+    // same, and what is equal is not drawn again.
+    const isText = (field: Field) => /\bString\b/u.test(field.type);
+    if (fields.some(isText)) {
+      lines.push(
+        `\n  public static func == (left: ${name}, right: ${name}) -> Bool {\n`,
+        ...fields.map((field) => {
+          const [left, right] = [`left.${member(field.swift)}`, `right.${member(field.swift)}`];
+          const same = isText(field) ? `ExactText.equal(${left}, ${right})` : `${left} == ${right}`;
+          return `    guard ${same} else { return false }\n`;
+        }),
+        "    return true\n  }\n",
+      );
+    }
     if (options.members) lines.push("\n", options.members);
     lines.push("}\n");
     return lines.join("");

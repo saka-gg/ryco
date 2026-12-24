@@ -40,6 +40,24 @@ import XCTest
     app.descendants(matching: .any)["chats.row.\(node.threadID)"].firstMatch
   }
 
+  /// Waits for the list and scrolls it to the node's first chat: other tests start newer ones.
+  @discardableResult
+  func showChatRow(
+    _ node: ScratchNode, _ message: String = "The chats list never showed the chat."
+  ) throws -> XCUIElement {
+    let anyRow = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.'"))
+    try require(anyRow.firstMatch, message, within: 30)
+    let row = chatRow(node)
+    // Rows arrive one page after the other, and one under the tab bar cannot be tapped.
+    let end = Date.now.addingTimeInterval(60)
+    while Date.now < end {
+      if row.exists, row.frame.maxY < app.tabBars.firstMatch.frame.minY { return row }
+      app.swipeUp()
+    }
+    screenshot("failure")
+    throw Missing(errorDescription: message)
+  }
+
   /// Replies with this text. They are UIKit text views inside the row.
   func replies(containing text: String) -> XCUIElementQuery {
     app.textViews.matching(NSPredicate(format: "label CONTAINS %@", text))
@@ -84,6 +102,21 @@ import XCTest
     attachment.name = name
     attachment.lifetime = .keepAlways
     add(attachment)
+  }
+
+  /// Whether anything in the element is as blue as the system's tint, which Ryco never shows.
+  func showsBlue(_ element: XCUIElement) throws -> Bool {
+    let image = try XCTUnwrap(element.screenshot().image.cgImage)
+    var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+    let context = try XCTUnwrap(
+      CGContext(
+        data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8,
+        bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return stride(from: 0, to: pixels.count, by: 4).contains {
+      Int(pixels[$0 + 2]) - Int(pixels[$0]) > 120
+    }
   }
 
   /// The same screen in both appearances; leaves the simulator light.

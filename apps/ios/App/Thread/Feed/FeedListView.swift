@@ -2,12 +2,23 @@ import RycoRuntime
 import SwiftUI
 import UIKit
 
+/// Where the list is, for what changes with it.
+struct FeedScroll {
+  /// The top edge of what is visible.
+  var offset: CGFloat
+  /// What is left below.
+  var distanceFromEnd: CGFloat
+  /// The reader's drag or its momentum moved it, not an arriving message.
+  var byReader: Bool
+}
+
 /// The scrolling list under the conversation. It is UIKit's, because SwiftUI's lazy stack can
 /// neither hold the reader's place when older messages arrive above nor stay at an end that grows
 /// with every word.
 final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegate {
   var content: ((RowID) -> AnyView)?
   var onFollowChange: ((Bool) -> Void)?
+  var onScroll: ((FeedScroll) -> Void)?
   /// The start of what is loaded comes near. Answers whether it asked for older rows.
   var onReachStart: ((_ readerDragged: Bool) -> Bool)?
 
@@ -96,10 +107,13 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
     if insets == contentInset { return }
     // UIKit moves the content with its top inset, also under a reader's eyes.
     let offset = contentOffset
+    let wasUpdating = isUpdating
+    isUpdating = true
     contentInset = insets
     verticalScrollIndicatorInsets = insets
     // By its bounds, which lets a flick go on.
     if !follow.isFollowing, contentOffset != offset { bounds.origin = offset }
+    isUpdating = wasUpdating
     setNeedsLayout()
     layoutIfNeeded()
   }
@@ -240,6 +254,12 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    if !isUpdating {
+      onScroll?(
+        FeedScroll(
+          offset: contentOffset.y, distanceFromEnd: endOffset - contentOffset.y,
+          byReader: isTracking || isDecelerating))
+    }
     if !isPinning, !isJumping, !isUpdating, !follow.isFollowing { send(.scrolled(atEnd: isAtEnd)) }
     if !follow.isFollowing { askIfAtStart() }
   }

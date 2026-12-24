@@ -6,10 +6,16 @@ import { Pressable } from "react-native";
 import { AnchoredMenu } from "../../components/AnchoredMenu";
 import { type AppSymbolName, SymbolView } from "../../components/AppSymbol";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { composerControlsCaution } from "./composerFooterModel";
-import type { ModelOptionControl } from "./modelPickerModel";
-import { resolveSessionPolicySelection, type SessionPolicyModel } from "./sessionPolicyModel";
-import { tokenModeConfig, tokenModeOptions } from "./sessionPolicyPresentation";
+import { composerControlsCaution } from "@ryco/mobile-core/features/composer/model/composerFooterModel";
+import type { ModelOptionControl } from "@ryco/mobile-core/features/composer/model/modelPickerModel";
+import {
+  resolveSessionPolicySelection,
+  type SessionPolicyModel,
+} from "@ryco/mobile-core/features/composer/model/sessionPolicyModel";
+import {
+  tokenModeConfig,
+  tokenModeOptions,
+} from "@ryco/mobile-core/features/composer/model/sessionPolicyPresentation";
 
 // The desktop composer footer's mode controls (apps/web ComposerFooterModeControls and
 // CompactComposerControlsMenu): below the shared 620pt breakpoint mode, access and tokens fold

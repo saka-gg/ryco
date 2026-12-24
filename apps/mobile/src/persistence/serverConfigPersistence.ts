@@ -8,8 +8,8 @@ import { serverConfigForDevice } from "@ryco/client-runtime/rpc/serverConfigForD
 import type { EnvironmentId, ServerConfig } from "@ryco/contracts";
 import { ServerConfig as ServerConfigSchema } from "@ryco/contracts/server";
 
-import type { SavedQueryStore } from "../rpc/savedQueries";
-import { schemaSavedQueryCodec } from "../rpc/savedQueryCodec";
+import type { SavedQueryStore } from "@ryco/mobile-core/persistence/savedQueries";
+import { schemaSavedQueryCodec } from "@ryco/mobile-core/persistence/savedQueryCodec";
 
 /**
  * Each environment's server config (providers and their models and status,

@@ -100,6 +100,8 @@ public struct CoreConfiguration: Sendable {
   @ObservationIgnored private var startWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
   /// The last signal of each kind, for a core that starts later.
   @ObservationIgnored private var signals: [String: String] = [:]
+  /// The last standing command of each name, for a core that starts later.
+  @ObservationIgnored private var standing: [String: @MainActor () -> Void] = [:]
   @ObservationIgnored private var signalTasks: [Task<Void, Never>] = []
 
   /// One started core; a restart replaces it, and with it everything it still sends.
@@ -220,6 +222,7 @@ public struct CoreConfiguration: Sendable {
     }
     phase = .running
     for signal in signals.values { instance.host.receive(signal) }
+    for send in standing.values { send() }
     for (id, subscription) in subscriptions {
       if subscription.attach(instance.messages) {
         instance.host.receive(subscription.request)
@@ -260,7 +263,7 @@ public struct CoreConfiguration: Sendable {
   }
 
   private func send<Signal: HostSignal>(_ signal: Signal) {
-    guard let message = Wire.encodeOrLog(SignalMessage(name: Signal.name, payload: signal)) else {
+    guard let message = Wire.encodeOrLog(SignalMessage(signal)) else {
       return
     }
     signals[Signal.name] = message
@@ -309,6 +312,23 @@ public struct CoreConfiguration: Sendable {
   }
 
   // MARK: Commands
+
+  /// Tells the core something about the app that holds until told otherwise, such as which screen
+  /// is in front. Every core hears it: the running one now, and one that starts later or replaces
+  /// it before it shows anything. The last command of a type counts, and an answer is not given.
+  ///
+  /// A command that acts once goes through `run`, or a restart would do it again.
+  public func keep<Command: BridgeCommand>(_ command: Command)
+  where Command.Failure == NoFailure {
+    let send: @MainActor () -> Void = { [weak self] in
+      guard let self else { return }
+      let id = nextID
+      nextID += 1
+      post(CommandMessage(id: id, name: Command.name, payload: command))
+    }
+    standing[Command.name] = send
+    if phase == .running { send() }
+  }
 
   /// Runs a command and waits for its answer, while the core is still starting
   /// for that first. Cancelling the task cancels the command.
@@ -426,12 +446,6 @@ private struct UnsubscribeMessage: Encodable {
 private struct ResyncMessage: Encodable {
   let type = "resync"
   let id: Int
-}
-
-private struct SignalMessage<Payload: Encodable>: Encodable {
-  let type = "signal"
-  let name: String
-  let payload: Payload
 }
 
 /// `CoreConfig` in packages/mobile-core/src/core.ts.

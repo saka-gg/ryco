@@ -3,6 +3,8 @@ import * as Schema from "effect/Schema";
 import { createBridgeServer, type BridgeServer } from "./bridge/server.ts";
 import { createFeatures } from "./features.ts";
 import { createHubDevice } from "./host/hubDevice.ts";
+import { createHostClientCache } from "./host/clientCache.ts";
+import { createHostAttachmentFiles } from "./host/attachmentFiles.ts";
 import type { NativeHost } from "./host/native.ts";
 import { createHostServices } from "./host/services.ts";
 import { createHostAppLifecycle } from "./host/signals.ts";
@@ -56,6 +58,10 @@ export function startCore(
   const { host } = options;
   const { services, settle } = createHostServices(host);
   const { lifecycle, receive: receiveSignal } = createHostAppLifecycle();
+  const { files, reportProgress } = createHostAttachmentFiles(
+    services.attachments,
+    host.randomUUID,
+  );
   const scheduleFrame = (callback: () => void) => {
     setTimeout(callback, FRAME_MS);
   };
@@ -86,16 +92,20 @@ export function startCore(
       set: async (key, value) => (await services.secrets.set({ key, value })).stored,
       remove: async (key) => void (await services.secrets.remove({ key })),
     },
+    openClientCache: createHostClientCache(services["client-cache"]),
     frameScheduler: { scheduleFrame },
     now: host.now,
     hub,
+    randomUUID: () => host.randomUUID(),
+    attachmentFiles: files,
   });
 
   const server = createBridgeServer({
     features: createFeatures(core),
     send: host.send,
     scheduleFrame,
-    onSignal: receiveSignal,
+    onSignal: (name, payload) =>
+      name === "upload-progress" ? reportProgress(payload) : receiveSignal(name, payload),
     onServiceReply: settle,
     epoch: host.randomUUID(),
     contracts: options.contracts,

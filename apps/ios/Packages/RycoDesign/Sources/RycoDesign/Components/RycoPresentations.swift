@@ -3,12 +3,16 @@ import SwiftUI
 extension View {
   /// The system's popover in Ryco's grey, also on iPhone, up to 480 pt tall.
   ///
-  /// - Parameter width: the content's width; it narrows to the screen.
+  /// - Parameters:
+  ///   - width: the content's width; it narrows to the screen.
+  ///   - arrowEdge: the popover's side that points at the view: `.bottom` opens it above. Without
+  ///     one the system decides.
   public func rycoPopover(
-    isPresented: Binding<Bool>, width: CGFloat = 250, @ViewBuilder content: () -> some View
+    isPresented: Binding<Bool>, width: CGFloat = 250, arrowEdge: Edge? = nil,
+    @ViewBuilder content: () -> some View
   ) -> some View {
     let content = content()
-    return popover(isPresented: isPresented) {
+    return popover(isPresented: isPresented, arrowEdge: arrowEdge) {
       content
         .frame(idealWidth: width, maxWidth: width, maxHeight: 480)
         .presentationCompactAdaptation(.popover)
@@ -31,6 +35,54 @@ extension View {
     return sheet(isPresented: isPresented, onDismiss: onDismiss) {
       RycoSheet(label: label) { content }
     }
+  }
+}
+
+/// Leaves a sheet or a cover, in the corner the system puts it. Every one
+/// with a navigation bar uses this: a sheet does not inherit the app's tint, so a plain button
+/// there is the system's blue.
+///
+///     .toolbar { RycoDismissButton { dismiss() } }
+public struct RycoDismissButton: ToolbarContent {
+  public enum Label: Sendable {
+    /// A cross: nothing is lost.
+    case close
+    /// The word: what was entered is.
+    case cancel
+    /// The word, on the other side: the sheet did its work while it was open.
+    case done
+  }
+
+  private let label: Label
+  private let action: @MainActor () -> Void
+
+  public init(_ label: Label = .close, action: @escaping @MainActor () -> Void) {
+    self.label = label
+    self.action = action
+  }
+
+  public var body: some ToolbarContent {
+    ToolbarItem(placement: label == .done ? .confirmationAction : .cancellationAction) {
+      RycoDismissControl(label: label, action: action)
+    }
+  }
+}
+
+struct RycoDismissControl: View {
+  let label: RycoDismissButton.Label
+  let action: @MainActor () -> Void
+
+  var body: some View {
+    Group {
+      switch label {
+      case .close:
+        Button("Close", systemImage: "xmark", action: action)
+          .accessibilityIdentifier("shell.close")
+      case .cancel: Button("Cancel", action: action)
+      case .done: Button("Done", action: action).accessibilityIdentifier("shell.done")
+      }
+    }
+    .tint(.ryco.foreground)
   }
 }
 

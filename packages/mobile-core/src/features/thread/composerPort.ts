@@ -3,9 +3,10 @@ import type {
   ReturnableSentAttachment,
   ReturnedSentMessage,
 } from "@ryco/client-runtime/state/composer";
-import type { ModelSelection } from "@ryco/contracts";
+import type { MessageId, ModelSelection } from "@ryco/contracts";
 
 import type { PhoneCore } from "../../runtime.ts";
+import type { OptimisticUserMessage } from "../composer/model/optimisticUserMessagesModel.ts";
 
 /**
  * What the conversation needs from the composer, by scoped thread key. The composer feature
@@ -16,6 +17,8 @@ export interface ThreadComposerPort<Attachment = unknown> {
   readonly subscribe: (listener: () => void) => () => void;
   /** A send is on its way: the chat cannot be rewound under it. */
   readonly sendBusy: (threadKey: string) => boolean;
+  /** Messages sent from this phone the machine has not echoed yet; the same list until it changes. */
+  readonly pendingMessages: (threadKey: string) => ReadonlyArray<OptimisticUserMessage> | undefined;
   /** The message shows before the machine confirmed it. */
   readonly isSending: (threadKey: string, messageId: string) => boolean;
   /** A model picked for the next message and not sent yet. */
@@ -33,9 +36,16 @@ export interface ThreadComposerPort<Attachment = unknown> {
     /** What the composer holds now: the message's files have to fit beside them. */
     readonly heldAttachments: (threadKey: string) => ReadonlyArray<{ readonly sizeBytes: number }>;
     /** Why this app cannot attach some of them, or null. */
-    readonly refuse: (attachments: ReadonlyArray<ReturnableSentAttachment>) => string | null;
+    readonly refuse: (
+      threadKey: string,
+      attachments: ReadonlyArray<ReturnableSentAttachment>,
+    ) => string | null;
     /** Reads one sent file from the machine, which deletes its copy with the revert. */
-    readonly load: (threadKey: string, attachment: ReturnableSentAttachment) => Promise<Attachment>;
+    readonly load: (
+      threadKey: string,
+      messageId: MessageId,
+      attachment: ReturnableSentAttachment,
+    ) => Promise<Attachment>;
     readonly hold: (threadKey: string, returned: ReturnedSentMessage<Attachment>) => void;
   };
 }

@@ -13,6 +13,9 @@ struct LaunchOptions {
   var scannedCode: String?
   /// Starts as a new install would (`RYCO_ERASE_SAVED_STATE`).
   var erasesSavedState = false
+  /// What "Choose Files" takes instead of asking (`RYCO_PICKED_FILES`, paths apart by a line
+  /// break): a UI test cannot reach into the system's picker.
+  var pickedFiles: [URL] = []
 
   static var current: LaunchOptions {
     #if DEBUG
@@ -22,7 +25,9 @@ struct LaunchOptions {
         coreURL: environment["RYCO_CORE_URL"].flatMap(URL.init(string:)),
         pairingLink: environment["RYCO_PAIRING_URL"],
         scannedCode: environment["RYCO_SCANNED_CODE"],
-        erasesSavedState: environment["RYCO_ERASE_SAVED_STATE"] != nil)
+        erasesSavedState: environment["RYCO_ERASE_SAVED_STATE"] != nil,
+        pickedFiles: (environment["RYCO_PICKED_FILES"] ?? "").split(separator: "\n")
+          .map { URL(filePath: String($0)) })
     #else
       return LaunchOptions()
     #endif

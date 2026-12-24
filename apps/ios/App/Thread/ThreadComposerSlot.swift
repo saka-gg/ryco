@@ -2,7 +2,7 @@ import RycoDesign
 import RycoRuntime
 import SwiftUI
 
-/// The place of the composer: the composer's view replaces this one's body.
+/// The composer's place on the chat screen.
 ///
 /// What the screen does for it and needs from it:
 ///
@@ -19,12 +19,25 @@ import SwiftUI
 ///   the machine takes at once has the same effect without the call.
 /// - `ThreadActions` is in the environment and names the machine and the chat. The composer gets a
 ///   new identity when another chat opens on the same screen, so its state never moves along.
-/// - In a chat that is only a saved copy (`header.cached`) it still has its place; what it then
-///   allows is for its own topic to say.
+/// - In a chat that is only a saved copy it still has its place; its own topic says what it allows.
+/// - It shrinks while the reader scrolls back, for which the list tells `ThreadFeedModel.onScroll`.
 struct ThreadComposerSlot: View {
-  let header: ThreadHeaderTopic.State
+  let core: RycoCore
+
+  @Environment(ThreadActions.self) private var chat
+  @Environment(ThreadFeedModel.self) private var feed
+  @State private var shrink = ComposerShrink()
 
   var body: some View {
-    Color.clear.frame(height: .ryco.x2)
+    ComposerView(
+      core: core, environmentId: chat.environmentId, threadId: chat.threadId, shrink: shrink,
+      onJumpToLatest: feed.jumpToLatest
+    )
+    .onAppear {
+      feed.onScroll = { [shrink] scroll in
+        shrink.didScroll(
+          to: scroll.offset, distanceFromEnd: scroll.distanceFromEnd, byReader: scroll.byReader)
+      }
+    }
   }
 }

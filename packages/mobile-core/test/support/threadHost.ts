@@ -35,6 +35,7 @@ import {
 import type { threadContract } from "../../src/features/thread/contract.ts";
 import { threadFeature } from "../../src/features/thread/feature.ts";
 import { createPhoneCore } from "../../src/runtime.ts";
+import { createTestClientCache } from "./clientCache.ts";
 import { createBridgeClient } from "./fakeHost.ts";
 import { createFakeHubDevice } from "./fakeHubHost.ts";
 
@@ -188,10 +189,18 @@ export function startThreadHost() {
       subscribe: () => () => undefined,
     },
     kv,
+    openClientCache: async () => createTestClientCache(),
     secretKV: { get: async () => null, set: async () => true, remove: async () => undefined },
     frameScheduler: { scheduleFrame },
     now: () => performance.now(),
     hub: createFakeHubDevice(),
+    attachmentFiles: {
+      readDataUrl: async () => "",
+      save: async (name) => name,
+      upload: async () => ({ status: 200, body: "{}" }),
+      keepOnly: async () => undefined,
+    },
+    randomUUID: () => crypto.randomUUID(),
   });
   const { catalog, driver } = core.registry;
   const { supervisor } = driver;
@@ -369,6 +378,7 @@ export function startThreadHost() {
       threadComposerSeat(core).connect<unknown>({
         subscribe: () => () => undefined,
         sendBusy: () => false,
+        pendingMessages: () => undefined,
         isSending: () => false,
         stagedModelSelection: () => null,
         returned: {

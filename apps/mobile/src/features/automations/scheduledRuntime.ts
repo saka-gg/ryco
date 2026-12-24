@@ -24,9 +24,9 @@ import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 
 import { readEnvironmentApi } from "../../connection/environmentApi";
-import { registerEnvironmentDevicePurge } from "../../persistence/environmentDevicePurge";
-import { awaitSavedQueryStore } from "../../rpc/savedQueries";
-import { schemaSavedQueryCodec } from "../../rpc/savedQueryCodec";
+import { registerEnvironmentDevicePurge } from "@ryco/mobile-core/persistence/environmentDevicePurge";
+import { awaitSavedQueryStore } from "@ryco/mobile-core/persistence/savedQueries";
+import { schemaSavedQueryCodec } from "@ryco/mobile-core/persistence/savedQueryCodec";
 import { uuidv4 } from "../../lib/uuid";
 import { useAgentControlStore } from "../../state/agentControlRuntime";
 import { readEnvironmentMutationReady } from "@ryco/mobile-core/connection/environmentMutationReady";

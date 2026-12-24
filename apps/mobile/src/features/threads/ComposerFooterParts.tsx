@@ -10,7 +10,7 @@ import {
   reasoningToneColorVar,
   speedToneColorVar,
   type ComposerTriggerTraits,
-} from "./composerFooterModel";
+} from "@ryco/mobile-core/features/composer/model/composerFooterModel";
 
 // Small pieces of the desktop composer footer, ported one to one: the model pill
 // (ProviderModelPicker's trigger + ModelTriggerTraits) and the context-window ring

@@ -7,15 +7,15 @@ import type {
   RuntimeMode,
 } from "@ryco/contracts";
 import type { FastModeNotice } from "@ryco/client-runtime/state/session";
-import type { ModelPickerModel } from "./modelPickerModel";
-import type { SessionPolicyModel } from "./sessionPolicyModel";
+import type { ModelPickerModel } from "@ryco/mobile-core/features/composer/model/modelPickerModel";
+import type { SessionPolicyModel } from "@ryco/mobile-core/features/composer/model/sessionPolicyModel";
 import { composerShrinkHeld } from "./composerShrinkModel";
 import {
   composerCanSend,
   composerPlaceholder,
   composerPrimaryAction,
   isComposerFooterCompact,
-} from "./composerFooterModel";
+} from "@ryco/mobile-core/features/composer/model/composerFooterModel";
 import { ComposerModelControls } from "./ComposerModelControls";
 import {
   ComposerContextMeter,
@@ -51,7 +51,7 @@ import {
   ComposerDictationError,
 } from "../dictation/ComposerDictationControls";
 import { useComposerDictation } from "../dictation/useComposerDictation";
-import type { ComposerCommandAction } from "./composerCommandMenuModel";
+import type { ComposerCommandAction } from "@ryco/mobile-core/features/composer/model/composerCommandMenuModel";
 import { useComposerCommandMenu, type ComposerCommandMenuContext } from "./useComposerCommandMenu";
 
 // The chat composer, laid out as the desktop one (apps/web ChatComposer + ComposerPromptShell +

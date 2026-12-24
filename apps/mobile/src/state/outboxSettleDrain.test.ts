@@ -26,7 +26,7 @@ import {
   listThreadOutboxMessages,
   resetThreadOutboxForTests,
 } from "./threadOutbox";
-import type { QueuedThreadMessage } from "./threadOutboxModel";
+import type { QueuedThreadMessage } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
 import { subscribeOutboxSettleDrain } from "./use-thread-outbox-drain";
 import { useStore } from "./threadsRuntime";
 

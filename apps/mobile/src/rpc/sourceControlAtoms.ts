@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 
 import { ensureEnvironmentApi } from "../connection/environmentApi";
 import { createMobileQueryCache, runWithRetry } from "./mobileQueryCache";
-import { schemaSavedQueryCodec } from "./savedQueryCodec";
+import { schemaSavedQueryCodec } from "@ryco/mobile-core/persistence/savedQueryCodec";
 
 const sourceControlCache = createMobileQueryCache("source-control");
 

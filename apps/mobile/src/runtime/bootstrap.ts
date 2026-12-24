@@ -17,7 +17,7 @@ import { initializeWsConnectionState } from "../rpc/wsConnectionState";
 import { resetMobileHostedConnectionCoordinatorForTests } from "@ryco/mobile-core/connection/hostedConnectionCoordinator";
 import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import { isSavedEnvironmentSwitchedOff } from "@ryco/client-runtime/connection";
-import { registerEnvironmentDevicePurge } from "../persistence/environmentDevicePurge";
+import { registerEnvironmentDevicePurge } from "@ryco/mobile-core/persistence/environmentDevicePurge";
 import { runWhenIdle } from "../navigation/idlePrewarm";
 import { installHubPlane } from "@ryco/mobile-core/platform/hubHost";
 import { bindMobileClientVisibility } from "../connection/clientVisibility";

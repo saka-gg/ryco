@@ -14,6 +14,7 @@ import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import { subscribeMobileNativeE2eeEnrollment } from "../../hostedHub/e2eeEnrollment.ts";
 import { subscribeHubLaunchState } from "../../hostedHub/retainedSessionAccess.ts";
 import { isAwaitingHubMachines } from "../hub/hubMachines.ts";
+import type { Preferences } from "../../preferences/preferences.ts";
 import type { chatsContract } from "./contract.ts";
 import { countArchivedThreads } from "./model/archivedThreadsModel.ts";
 import { chatsHasScope, chatsListKey } from "./model/chatsState.ts";
@@ -49,11 +50,7 @@ type ListValue = TopicValue<ListTopic>;
 /** Snoozes end, threads auto-settle, limits lift and ages grow with time alone. */
 const CLOCK_MS = 30_000;
 
-/** No preference turns the grouping off in this app yet. */
-const PROJECT_GROUPING = resolveHomeGroupingMode(undefined);
-
 const LOADING_MACHINES = { label: "Loading machines...", busy: true };
-
 const EMPTY_ACTIONS = {
   "connect-node": "connect-node",
   "add-project": "show-projects",
@@ -69,6 +66,8 @@ interface ListInput extends Record<string, unknown> {
   readonly view: ChatsView;
   readonly pins: ReturnType<ChatsSession["pins"]["read"]>;
   readonly wokeSeen: ReturnType<ChatsSession["wokeSeen"]["read"]>;
+  readonly projectGroupingEnabled: Preferences["projectGroupingEnabled"];
+  readonly autoSettleAfterDays: Preferences["sidebarAutoSettleAfterDays"];
   readonly factsOf: MachineFactsOf;
   readonly configs: ReturnType<typeof getEnvironmentServerConfigsSnapshot>;
   readonly noticeLabel: string | null;
@@ -81,6 +80,7 @@ export function createChatsList(session: ChatsSession) {
   const { core, view, focused, pins, wokeSeen, prefetch } = session;
   const { catalog } = core.registry;
   const { appLifecycle } = core.platform;
+  const { preferences } = core;
   const workspace = workspaceSource(core);
   const facts = machineFactsSource(core);
   const notice = connectionNoticeSource(core);
@@ -89,7 +89,10 @@ export function createChatsList(session: ChatsSession) {
 
   const sectionsOf = derived(
     (
-      input: Pick<ListInput, "workspace" | "pins" | "wokeSeen" | "nowMs"> & {
+      input: Pick<
+        ListInput,
+        "workspace" | "pins" | "wokeSeen" | "nowMs" | "autoSettleAfterDays"
+      > & {
         readonly chats: ChatsView["chats"];
       },
     ) =>
@@ -103,6 +106,9 @@ export function createChatsList(session: ChatsSession) {
               nowMs: input.nowMs,
               wokeSeenAtByThreadKey: input.wokeSeen,
               pinnedThreadKeys: pinnedThreadKeyList(input.pins),
+              ...(input.autoSettleAfterDays === undefined
+                ? {}
+                : { autoSettleAfterDays: input.autoSettleAfterDays }),
             }),
           ),
   );
@@ -139,6 +145,7 @@ export function createChatsList(session: ChatsSession) {
         pins: input.pins,
         wokeSeen: input.wokeSeen,
         nowMs: input.nowMs,
+        autoSettleAfterDays: input.autoSettleAfterDays,
         chats,
       }),
       threads,
@@ -178,7 +185,7 @@ export function createChatsList(session: ChatsSession) {
           threads,
           environments,
           nodeScope: chats.nodeScope,
-          groupingMode: PROJECT_GROUPING,
+          groupingMode: resolveHomeGroupingMode(input.projectGroupingEnabled),
         }).map((row) => wireProject(row, context))
       : [];
 
@@ -273,13 +280,17 @@ export function createChatsList(session: ChatsSession) {
 
   const read = (): ListValue => {
     const connection = notice.read();
+    const { projectGroupingEnabled, sidebarAutoSettleAfterDays } =
+      preferences.getPreferencesSnapshot();
     return build({
       workspace: workspace.read(),
-      hydrated: catalog.hasHydrated(),
       awaitingHub: isAwaitingHubMachines(core.hub.trust.read()),
+      hydrated: catalog.hasHydrated() && preferences.isPreferencesHydrated(),
       view: view.read(),
       pins: pins.read(),
       wokeSeen: wokeSeen.read(),
+      projectGroupingEnabled,
+      autoSettleAfterDays: sidebarAutoSettleAfterDays,
       factsOf: facts.read(),
       configs: getEnvironmentServerConfigsSnapshot(),
       noticeLabel: connection?.label ?? null,
@@ -350,6 +361,7 @@ export function createChatsList(session: ChatsSession) {
           view.subscribe,
           pins.subscribe,
           wokeSeen.subscribe,
+          preferences.subscribePreferences,
           subscribeEnvironmentServerConfigs,
         ],
         onChange,

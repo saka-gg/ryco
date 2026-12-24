@@ -6,6 +6,8 @@ import type { TopicDefinition } from "../../src/bridge/define.ts";
 import type { TopicValue } from "../../src/bridge/implement.ts";
 import type { CoreMessageKind, CoreMessages, ListDelta } from "../../src/bridge/protocol.ts";
 import { startCore, type CoreConfig } from "../../src/core.ts";
+import type { SnapshotDbHandle } from "../../src/persistence/snapshotDb.ts";
+import { callClientCache, createTestClientCache } from "./clientCache.ts";
 
 type Row = { readonly id: string };
 
@@ -118,6 +120,14 @@ interface ServicePayload {
   readonly value: string;
   readonly message: string;
   readonly url: string;
+  readonly name: string;
+  readonly base64: string;
+  readonly reference: string;
+  readonly references: ReadonlyArray<string>;
+  readonly uploadId: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly sql: string;
+  readonly params: Array<string | number | null>;
 }
 
 /** What the person does on the sign-in page: the URL it ends with, or null when they close it. */
@@ -129,7 +139,22 @@ export interface FakeHostOptions {
   readonly secrets?: Map<string, string>;
   readonly deviceSecrets?: Map<string, string>;
   readonly deviceKey?: FakeDeviceKey;
+  readonly clientCache?: SnapshotDbHandle;
   readonly signInPage?: SignInPage;
+  /** The files earlier launches left, by reference. Later ones go into the host's `files`. */
+  readonly files?: Map<string, StoredFile>;
+}
+
+interface StoredFile {
+  readonly mimeType: string;
+  readonly base64: string;
+}
+
+interface UploadRequest {
+  readonly uploadId: string;
+  readonly reference: string;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
 }
 
 export type FakeDeviceKey = ReturnType<typeof createFakeDeviceKey>;
@@ -175,6 +200,11 @@ export function startFakeHost(options: FakeHostOptions = {}) {
   /** Ends each background stay the core holds, as iOS does when the time is up. */
   const stays = new Set<() => void>();
   const client = createBridgeClient();
+  const clientCache = options.clientCache ?? createTestClientCache();
+  const files = options.files ?? new Map<string, StoredFile>();
+  const earlierFiles = [...files.keys()];
+  /** How the machine's file endpoint answers; a test replaces it. */
+  const upload = vi.fn(async (_upload: UploadRequest) => ({ status: 200, body: "{}" }));
 
   const store = (values: Map<string, string>, written: Record<string, unknown>) => ({
     get: ({ key }: ServicePayload) => {
@@ -211,6 +241,32 @@ export function startFakeHost(options: FakeHostOptions = {}) {
           ),
           cancelled(signal, { outcome: "cancel", url: null }),
         ]),
+    },
+    "client-cache": Object.fromEntries(
+      ["execute", "run", "all"].map((method) => [
+        method,
+        (payload: ServicePayload) =>
+          callClientCache(clientCache, `client-cache.${method}`, payload),
+      ]),
+    ),
+    attachments: {
+      read: ({ reference }) => {
+        const file = files.get(reference);
+        if (file === undefined) throw new Error("The file is gone.");
+        return { ...file };
+      },
+      save: ({ name, base64 }) => {
+        const reference = `picked/${files.size}-${name}`;
+        files.set(reference, { mimeType: "application/octet-stream", base64 });
+        return { reference };
+      },
+      upload: (payload) => upload(payload),
+      keepOnly: ({ references }) => {
+        for (const reference of earlierFiles) {
+          if (!references.includes(reference)) files.delete(reference);
+        }
+        return {};
+      },
     },
     passkeys: { supported: () => ({ supported: false }) },
     "background-stay": {
@@ -265,6 +321,8 @@ export function startFakeHost(options: FakeHostOptions = {}) {
     deviceKey,
     unreadable,
     stays,
+    files,
+    upload,
     signal: (name: string, payload: unknown) => client.post({ type: "signal", name, payload }),
     dispose: core.dispose,
   };

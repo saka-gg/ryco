@@ -21,7 +21,7 @@ import type {
   ModelPickerEntry,
   ModelPickerGroup,
   ModelPickerModel,
-} from "./modelPickerModel";
+} from "@ryco/mobile-core/features/composer/model/modelPickerModel";
 
 // Grouped model picker, one section per provider instance, with the provider's
 // brand mark on the section header. Like the policy sheet it goes through

@@ -9,7 +9,7 @@ import {
   loadSavedProjectIcon,
   peekSavedProjectIcon,
   saveProjectIcon,
-} from "../rpc/savedProjectIcons";
+} from "@ryco/mobile-core/persistence/savedProjectIcons";
 import { useWsConnectionStatusForEnvironment } from "../rpc/wsConnectionState";
 import { SymbolView } from "./AppSymbol";
 import { Image } from "expo-image";

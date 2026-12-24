@@ -16,9 +16,12 @@ import type {
 import { WS_METHODS } from "@ryco/contracts/rpc";
 
 import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
-import { registerEnvironmentDevicePurge } from "./environmentDevicePurge";
+import { registerEnvironmentDevicePurge } from "@ryco/mobile-core/persistence/environmentDevicePurge";
 import type { ThreadContentCacheSetting } from "./environmentSnapshotPersistence";
-import { planSavedQueryEvictions, storedSavedQueryVersion } from "./savedQueryStore";
+import {
+  planSavedQueryEvictions,
+  storedSavedQueryVersion,
+} from "@ryco/mobile-core/persistence/savedQueryStore";
 import { payloadByteLength, type SavedQueryStat, type SnapshotDb } from "./snapshotDb";
 
 /**

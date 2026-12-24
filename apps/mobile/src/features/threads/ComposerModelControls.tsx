@@ -17,14 +17,14 @@ import {
   composerTriggerTraits,
   resolveComposerTuning,
   summarizeComposerTuning,
-} from "./composerFooterModel";
+} from "@ryco/mobile-core/features/composer/model/composerFooterModel";
 import {
   applyModelOption,
   listModelPickerEntries,
   resolveModelPillFastMode,
   type ModelPickerModel,
-} from "./modelPickerModel";
-import type { SessionPolicyModel } from "./sessionPolicyModel";
+} from "@ryco/mobile-core/features/composer/model/modelPickerModel";
+import type { SessionPolicyModel } from "@ryco/mobile-core/features/composer/model/sessionPolicyModel";
 
 // The composer footer's model and policy controls, as a thread shows them: the model pill that
 // opens the model picker (provider tabs, search, favorites, the tuning dial), then mode, access

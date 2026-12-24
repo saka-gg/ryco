@@ -55,6 +55,11 @@ public struct ConnectionPairingTopic: BridgeTopic, Codable, Hashable {
     try container.encode(self.repairEnvironmentId, forKey: .repairEnvironmentId)
   }
 
+  public static func == (left: ConnectionPairingTopic, right: ConnectionPairingTopic) -> Bool {
+    guard ExactText.equal(left.repairEnvironmentId, right.repairEnvironmentId) else { return false }
+    return true
+  }
+
   public static let name = "connection.pairing"
 
   public struct State: Codable, Hashable, Sendable {
@@ -104,6 +109,19 @@ public struct ConnectionPairingTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.initialMethod, forKey: .initialMethod)
       try container.encode(self.initialHost, forKey: .initialHost)
     }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard left.step == right.step else { return false }
+      guard left.prompt == right.prompt else { return false }
+      guard ExactText.equal(left.error, right.error) else { return false }
+      guard ExactText.equal(left.notice, right.notice) else { return false }
+      guard left.canCancel == right.canCancel else { return false }
+      guard ExactText.equal(left.intro, right.intro) else { return false }
+      guard left.methods == right.methods else { return false }
+      guard left.initialMethod == right.initialMethod else { return false }
+      guard ExactText.equal(left.initialHost, right.initialHost) else { return false }
+      return true
+    }
   }
 
   public struct Snapshot: Decodable, Sendable {
@@ -142,6 +160,15 @@ public struct ConnectionMachinesTopic: BridgeTopic, Codable, Hashable {
       self.emptyDetail = emptyDetail
       self.footer = footer
     }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard left.loading == right.loading else { return false }
+      guard ExactText.equal(left.title, right.title) else { return false }
+      guard ExactText.equal(left.emptyTitle, right.emptyTitle) else { return false }
+      guard ExactText.equal(left.emptyDetail, right.emptyDetail) else { return false }
+      guard ExactText.equal(left.footer, right.footer) else { return false }
+      return true
+    }
   }
 
   public struct Snapshot: Decodable, Sendable {
@@ -172,6 +199,11 @@ public struct ConnectionMachineTopic: BridgeTopic, Codable, Hashable {
 
   public init(environmentId: String) {
     self.environmentId = environmentId
+  }
+
+  public static func == (left: ConnectionMachineTopic, right: ConnectionMachineTopic) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
   }
 
   public static let name = "connection.machine"
@@ -223,6 +255,11 @@ public struct ConnectionAccessTopic: BridgeTopic, Codable, Hashable {
 
   public init(environmentId: String) {
     self.environmentId = environmentId
+  }
+
+  public static func == (left: ConnectionAccessTopic, right: ConnectionAccessTopic) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
   }
 
   public static let name = "connection.access"
@@ -286,6 +323,22 @@ public struct ConnectionAccessTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.endpointsStatus, forKey: .endpointsStatus)
       try container.encode(self.networkFootnote, forKey: .networkFootnote)
     }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard ExactText.equal(left.title, right.title) else { return false }
+      guard ExactText.equal(left.subtitle, right.subtitle) else { return false }
+      guard left.known == right.known else { return false }
+      guard left.unavailable == right.unavailable else { return false }
+      guard ExactText.equal(left.linksStatus, right.linksStatus) else { return false }
+      guard ExactText.equal(left.clientsStatus, right.clientsStatus) else { return false }
+      guard left.loading == right.loading else { return false }
+      guard left.removeOthers == right.removeOthers else { return false }
+      guard ExactText.equal(left.networkSummary, right.networkSummary) else { return false }
+      guard left.tailscaleHttps == right.tailscaleHttps else { return false }
+      guard ExactText.equal(left.endpointsStatus, right.endpointsStatus) else { return false }
+      guard ExactText.equal(left.networkFootnote, right.networkFootnote) else { return false }
+      return true
+    }
   }
 
   public struct Snapshot: Decodable, Sendable {
@@ -339,6 +392,12 @@ public struct ConnectionDeviceCodeTopic: BridgeTopic, Codable, Hashable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.environmentId, forKey: .environmentId)
     try container.encode(self.endpointId, forKey: .endpointId)
+  }
+
+  public static func == (left: ConnectionDeviceCodeTopic, right: ConnectionDeviceCodeTopic) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.endpointId, right.endpointId) else { return false }
+    return true
   }
 
   public static let name = "connection.deviceCode"
@@ -398,6 +457,21 @@ public struct ConnectionDeviceCodeTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.selectedEndpointId, forKey: .selectedEndpointId)
       try container.encode(self.choices, forKey: .choices)
     }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard ExactText.equal(left.title, right.title) else { return false }
+      guard ExactText.equal(left.detail, right.detail) else { return false }
+      guard left.reachable == right.reachable else { return false }
+      guard left.step == right.step else { return false }
+      guard ExactText.equal(left.codeId, right.codeId) else { return false }
+      guard ExactText.equal(left.countdown, right.countdown) else { return false }
+      guard ExactText.equal(left.deadTitle, right.deadTitle) else { return false }
+      guard ExactText.equal(left.deadHint, right.deadHint) else { return false }
+      guard ExactText.equal(left.error, right.error) else { return false }
+      guard ExactText.equal(left.selectedEndpointId, right.selectedEndpointId) else { return false }
+      guard left.choices == right.choices else { return false }
+      return true
+    }
   }
 
   public struct Snapshot: Decodable, Sendable {
@@ -426,6 +500,12 @@ public struct ConnectionPairCommand: BridgeCommand, Codable, Hashable {
     self.label = label
   }
 
+  public static func == (left: ConnectionPairCommand, right: ConnectionPairCommand) -> Bool {
+    guard ExactText.equal(left.link, right.link) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
+  }
+
   public static let name = "connection.pair"
 
   public struct Result: Codable, Hashable, Sendable {
@@ -435,6 +515,12 @@ public struct ConnectionPairCommand: BridgeCommand, Codable, Hashable {
     public init(environmentId: String, label: String) {
       self.environmentId = environmentId
       self.label = label
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+      guard ExactText.equal(left.label, right.label) else { return false }
+      return true
     }
   }
 
@@ -461,6 +547,12 @@ public struct ConnectionPairWithCodeCommand: BridgeCommand, Codable, Hashable {
     self.code = code
   }
 
+  public static func == (left: ConnectionPairWithCodeCommand, right: ConnectionPairWithCodeCommand) -> Bool {
+    guard ExactText.equal(left.host, right.host) else { return false }
+    guard ExactText.equal(left.code, right.code) else { return false }
+    return true
+  }
+
   public static let name = "connection.pairWithCode"
 
   public struct Result: Codable, Hashable, Sendable {
@@ -470,6 +562,12 @@ public struct ConnectionPairWithCodeCommand: BridgeCommand, Codable, Hashable {
     public init(environmentId: String, label: String) {
       self.environmentId = environmentId
       self.label = label
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+      guard ExactText.equal(left.label, right.label) else { return false }
+      return true
     }
   }
 
@@ -496,6 +594,12 @@ public struct ConnectionReviewPairingCommand: BridgeCommand, Codable, Hashable {
     self.source = source
   }
 
+  public static func == (left: ConnectionReviewPairingCommand, right: ConnectionReviewPairingCommand) -> Bool {
+    guard ExactText.equal(left.link, right.link) else { return false }
+    guard left.source == right.source else { return false }
+    return true
+  }
+
   public static let name = "connection.reviewPairing"
 
   public typealias Result = EmptyResult
@@ -510,6 +614,11 @@ public struct ConnectionConfirmPairingCommand: BridgeCommand, Codable, Hashable 
     self.promptId = promptId
   }
 
+  public static func == (left: ConnectionConfirmPairingCommand, right: ConnectionConfirmPairingCommand) -> Bool {
+    guard ExactText.equal(left.promptId, right.promptId) else { return false }
+    return true
+  }
+
   public static let name = "connection.confirmPairing"
 
   public struct Result: Codable, Hashable, Sendable {
@@ -519,6 +628,12 @@ public struct ConnectionConfirmPairingCommand: BridgeCommand, Codable, Hashable 
     public init(environmentId: String, label: String) {
       self.environmentId = environmentId
       self.label = label
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+      guard ExactText.equal(left.label, right.label) else { return false }
+      return true
     }
   }
 
@@ -552,6 +667,11 @@ public struct ConnectionCancelPairingCommand: BridgeCommand, Codable, Hashable {
     try container.encode(self.promptId, forKey: .promptId)
   }
 
+  public static func == (left: ConnectionCancelPairingCommand, right: ConnectionCancelPairingCommand) -> Bool {
+    guard ExactText.equal(left.promptId, right.promptId) else { return false }
+    return true
+  }
+
   public static let name = "connection.cancelPairing"
 
   public typealias Result = EmptyResult
@@ -564,6 +684,11 @@ public struct ConnectionReconnectCommand: BridgeCommand, Codable, Hashable {
 
   public init(environmentId: String) {
     self.environmentId = environmentId
+  }
+
+  public static func == (left: ConnectionReconnectCommand, right: ConnectionReconnectCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
   }
 
   public static let name = "connection.reconnect"
@@ -587,6 +712,12 @@ public struct ConnectionRunMachineActionCommand: BridgeCommand, Codable, Hashabl
     self.action = action
   }
 
+  public static func == (left: ConnectionRunMachineActionCommand, right: ConnectionRunMachineActionCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard left.action == right.action else { return false }
+    return true
+  }
+
   public static let name = "connection.runMachineAction"
 
   public typealias Result = EmptyResult
@@ -604,6 +735,12 @@ public struct ConnectionRenameCommand: BridgeCommand, Codable, Hashable {
   public init(environmentId: String, label: String) {
     self.environmentId = environmentId
     self.label = label
+  }
+
+  public static func == (left: ConnectionRenameCommand, right: ConnectionRenameCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
   }
 
   public static let name = "connection.rename"
@@ -635,6 +772,12 @@ public struct ConnectionSetMachineIconCommand: BridgeCommand, Codable, Hashable 
     try container.encode(self.kind, forKey: .kind)
   }
 
+  public static func == (left: ConnectionSetMachineIconCommand, right: ConnectionSetMachineIconCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard left.kind == right.kind else { return false }
+    return true
+  }
+
   public static let name = "connection.setMachineIcon"
 
   public typealias Result = EmptyResult
@@ -652,6 +795,11 @@ public struct ConnectionRemoveCommand: BridgeCommand, Codable, Hashable {
     self.environmentId = environmentId
   }
 
+  public static func == (left: ConnectionRemoveCommand, right: ConnectionRemoveCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
+  }
+
   public static let name = "connection.remove"
 
   public typealias Result = EmptyResult
@@ -666,6 +814,12 @@ public struct ConnectionCreateDeviceCodeCommand: BridgeCommand, Codable, Hashabl
   public init(environmentId: String, label: String) {
     self.environmentId = environmentId
     self.label = label
+  }
+
+  public static func == (left: ConnectionCreateDeviceCodeCommand, right: ConnectionCreateDeviceCodeCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
   }
 
   public static let name = "connection.createDeviceCode"
@@ -695,6 +849,12 @@ public struct ConnectionReadDeviceCodeCommand: BridgeCommand, Codable, Hashable 
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.environmentId, forKey: .environmentId)
     try container.encode(self.endpointId, forKey: .endpointId)
+  }
+
+  public static func == (left: ConnectionReadDeviceCodeCommand, right: ConnectionReadDeviceCodeCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.endpointId, right.endpointId) else { return false }
+    return true
   }
 
   public static let name = "connection.readDeviceCode"
@@ -730,6 +890,15 @@ public struct ConnectionReadDeviceCodeCommand: BridgeCommand, Codable, Hashable 
       try container.encode(self.qrLink, forKey: .qrLink)
       try container.encode(self.address, forKey: .address)
     }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.code, right.code) else { return false }
+      guard ExactText.equal(left.groups, right.groups) else { return false }
+      guard ExactText.equal(left.link, right.link) else { return false }
+      guard ExactText.equal(left.qrLink, right.qrLink) else { return false }
+      guard ExactText.equal(left.address, right.address) else { return false }
+      return true
+    }
   }
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
@@ -742,6 +911,11 @@ public struct ConnectionCloseDeviceCodeCommand: BridgeCommand, Codable, Hashable
 
   public init(environmentId: String) {
     self.environmentId = environmentId
+  }
+
+  public static func == (left: ConnectionCloseDeviceCodeCommand, right: ConnectionCloseDeviceCodeCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
   }
 
   public static let name = "connection.closeDeviceCode"
@@ -760,6 +934,12 @@ public struct ConnectionReadPairingLinkCommand: BridgeCommand, Codable, Hashable
     self.linkId = linkId
   }
 
+  public static func == (left: ConnectionReadPairingLinkCommand, right: ConnectionReadPairingLinkCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.linkId, right.linkId) else { return false }
+    return true
+  }
+
   public static let name = "connection.readPairingLink"
 
   public struct Result: Codable, Hashable, Sendable {
@@ -767,6 +947,11 @@ public struct ConnectionReadPairingLinkCommand: BridgeCommand, Codable, Hashable
 
     public init(link: String) {
       self.link = link
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.link, right.link) else { return false }
+      return true
     }
   }
 
@@ -782,6 +967,12 @@ public struct ConnectionRevokePairingLinkCommand: BridgeCommand, Codable, Hashab
   public init(environmentId: String, linkId: String) {
     self.environmentId = environmentId
     self.linkId = linkId
+  }
+
+  public static func == (left: ConnectionRevokePairingLinkCommand, right: ConnectionRevokePairingLinkCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.linkId, right.linkId) else { return false }
+    return true
   }
 
   public static let name = "connection.revokePairingLink"
@@ -802,6 +993,12 @@ public struct ConnectionRemoveClientCommand: BridgeCommand, Codable, Hashable {
     self.sessionId = sessionId
   }
 
+  public static func == (left: ConnectionRemoveClientCommand, right: ConnectionRemoveClientCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.sessionId, right.sessionId) else { return false }
+    return true
+  }
+
   public static let name = "connection.removeClient"
 
   public typealias Result = EmptyResult
@@ -818,6 +1015,11 @@ public struct ConnectionRemoveOtherClientsCommand: BridgeCommand, Codable, Hasha
     self.environmentId = environmentId
   }
 
+  public static func == (left: ConnectionRemoveOtherClientsCommand, right: ConnectionRemoveOtherClientsCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
+  }
+
   public static let name = "connection.removeOtherClients"
 
   public struct Result: Codable, Hashable, Sendable {
@@ -825,6 +1027,11 @@ public struct ConnectionRemoveOtherClientsCommand: BridgeCommand, Codable, Hasha
 
     public init(notice: String) {
       self.notice = notice
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.notice, right.notice) else { return false }
+      return true
     }
   }
 
@@ -895,6 +1102,19 @@ public struct ConnectionMachine: Codable, Hashable, Sendable {
     try container.encode(self.switchedOff, forKey: .switchedOff)
     try container.encode(self.role, forKey: .role)
   }
+
+  public static func == (left: ConnectionMachine, right: ConnectionMachine) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.address, right.address) else { return false }
+    guard left.status == right.status else { return false }
+    guard ExactText.equal(left.statusLabel, right.statusLabel) else { return false }
+    guard ExactText.equal(left.statusDetail, right.statusDetail) else { return false }
+    guard left.needsPairing == right.needsPairing else { return false }
+    guard left.switchedOff == right.switchedOff else { return false }
+    guard left.role == right.role else { return false }
+    return true
+  }
 }
 
 extension ConnectionMachine: BridgeRow {}
@@ -956,6 +1176,18 @@ public struct ConnectionPairingPrompt: Codable, Hashable, Sendable {
     try container.encode(self.confirmLabel, forKey: .confirmLabel)
     try container.encode(self.previousAddress, forKey: .previousAddress)
   }
+
+  public static func == (left: ConnectionPairingPrompt, right: ConnectionPairingPrompt) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.host, right.host) else { return false }
+    guard ExactText.equal(left.address, right.address) else { return false }
+    guard ExactText.equal(left.reach, right.reach) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard ExactText.equal(left.confirmLabel, right.confirmLabel) else { return false }
+    guard ExactText.equal(left.previousAddress, right.previousAddress) else { return false }
+    return true
+  }
 }
 
 public enum ConnectionPairingMethodId: String, Codable, Hashable, Sendable, CaseIterable {
@@ -973,6 +1205,13 @@ public struct ConnectionPairingMethod: Codable, Hashable, Sendable {
     self.id = id
     self.title = title
     self.detail = detail
+  }
+
+  public static func == (left: ConnectionPairingMethod, right: ConnectionPairingMethod) -> Bool {
+    guard left.id == right.id else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    return true
   }
 }
 
@@ -1052,6 +1291,22 @@ public struct ConnectionMachineRow: Codable, Hashable, Sendable {
     try container.encode(self.selected, forKey: .selected)
     try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
   }
+
+  public static func == (left: ConnectionMachineRow, right: ConnectionMachineRow) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.kind == right.kind else { return false }
+    guard left.tone == right.tone else { return false }
+    guard ExactText.equal(left.status, right.status) else { return false }
+    guard left.statusConnecting == right.statusConnecting else { return false }
+    guard ExactText.equal(left.detailRest, right.detailRest) else { return false }
+    guard ExactText.equal(left.notice, right.notice) else { return false }
+    guard ExactText.equal(left.hint, right.hint) else { return false }
+    guard left.dimmed == right.dimmed else { return false }
+    guard left.selected == right.selected else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    return true
+  }
 }
 
 extension ConnectionMachineRow: BridgeRow {}
@@ -1086,6 +1341,15 @@ public struct ConnectionMachineAction: Codable, Hashable, Sendable {
     self.enabled = enabled
     self.accessibilityLabel = accessibilityLabel
   }
+
+  public static func == (left: ConnectionMachineAction, right: ConnectionMachineAction) -> Bool {
+    guard left.id == right.id else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.symbol, right.symbol) else { return false }
+    guard left.enabled == right.enabled else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    return true
+  }
 }
 
 public struct ConnectionMachineFact: Codable, Hashable, Sendable {
@@ -1119,6 +1383,15 @@ public struct ConnectionMachineFact: Codable, Hashable, Sendable {
     try container.encode(self.enabled, forKey: .enabled)
     try container.encode(self.action, forKey: .action)
   }
+
+  public static func == (left: ConnectionMachineFact, right: ConnectionMachineFact) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.value, right.value) else { return false }
+    guard left.isOn == right.isOn else { return false }
+    guard left.enabled == right.enabled else { return false }
+    guard left.action == right.action else { return false }
+    return true
+  }
 }
 
 public struct ConnectionConfirmation: Codable, Hashable, Sendable {
@@ -1130,6 +1403,13 @@ public struct ConnectionConfirmation: Codable, Hashable, Sendable {
     self.title = title
     self.message = message
     self.confirmLabel = confirmLabel
+  }
+
+  public static func == (left: ConnectionConfirmation, right: ConnectionConfirmation) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    guard ExactText.equal(left.confirmLabel, right.confirmLabel) else { return false }
+    return true
   }
 }
 
@@ -1228,6 +1508,31 @@ public struct ConnectionMachinePage: Codable, Hashable, Sendable {
     try container.encode(self.forget, forKey: .forget)
     try container.encode(self.forgetFooter, forKey: .forgetFooter)
   }
+
+  public static func == (left: ConnectionMachinePage, right: ConnectionMachinePage) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.kind == right.kind else { return false }
+    guard left.tone == right.tone else { return false }
+    guard left.dimmed == right.dimmed else { return false }
+    guard ExactText.equal(left.statusLine, right.statusLine) else { return false }
+    guard ExactText.equal(left.hint, right.hint) else { return false }
+    guard ExactText.equal(left.notices, right.notices) else { return false }
+    guard left.actions == right.actions else { return false }
+    guard left.connection == right.connection else { return false }
+    guard ExactText.equal(left.connectionFooter, right.connectionFooter) else { return false }
+    guard ExactText.equal(left.providersSummary, right.providersSummary) else { return false }
+    guard ExactText.equal(left.agentsSummary, right.agentsSummary) else { return false }
+    guard ExactText.equal(left.settingsFooter, right.settingsFooter) else { return false }
+    guard ExactText.equal(left.accessFooter, right.accessFooter) else { return false }
+    guard left.renameEnabled == right.renameEnabled else { return false }
+    guard left.icon == right.icon else { return false }
+    guard ExactText.equal(left.iconLabel, right.iconLabel) else { return false }
+    guard left.iconEditable == right.iconEditable else { return false }
+    guard ExactText.equal(left.iconFooter, right.iconFooter) else { return false }
+    guard left.forget == right.forget else { return false }
+    guard ExactText.equal(left.forgetFooter, right.forgetFooter) else { return false }
+    return true
+  }
 }
 
 public struct ConnectionIconChoice: Codable, Hashable, Sendable {
@@ -1248,6 +1553,12 @@ public struct ConnectionIconChoice: Codable, Hashable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.kind, forKey: .kind)
     try container.encode(self.label, forKey: .label)
+  }
+
+  public static func == (left: ConnectionIconChoice, right: ConnectionIconChoice) -> Bool {
+    guard left.kind == right.kind else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
   }
 }
 
@@ -1294,6 +1605,18 @@ public struct ConnectionAccessRow: Codable, Hashable, Sendable {
     try container.encode(self.canShare, forKey: .canShare)
     try container.encode(self.revoke, forKey: .revoke)
   }
+
+  public static func == (left: ConnectionAccessRow, right: ConnectionAccessRow) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard ExactText.equal(left.note, right.note) else { return false }
+    guard ExactText.equal(left.status, right.status) else { return false }
+    guard left.live == right.live else { return false }
+    guard left.canShare == right.canShare else { return false }
+    guard left.revoke == right.revoke else { return false }
+    return true
+  }
 }
 
 public enum ConnectionEndpointTone: String, Codable, Hashable, Sendable, CaseIterable {
@@ -1318,6 +1641,16 @@ public struct ConnectionAccessEndpoint: Codable, Hashable, Sendable {
     self.status = status
     self.tone = tone
   }
+
+  public static func == (left: ConnectionAccessEndpoint, right: ConnectionAccessEndpoint) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.hint, right.hint) else { return false }
+    guard ExactText.equal(left.address, right.address) else { return false }
+    guard ExactText.equal(left.status, right.status) else { return false }
+    guard left.tone == right.tone else { return false }
+    return true
+  }
 }
 
 extension ConnectionAccessRow: BridgeRow {}
@@ -1331,6 +1664,12 @@ public struct ConnectionUnavailable: Codable, Hashable, Sendable {
   public init(title: String, detail: String) {
     self.title = title
     self.detail = detail
+  }
+
+  public static func == (left: ConnectionUnavailable, right: ConnectionUnavailable) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    return true
   }
 }
 
@@ -1352,6 +1691,13 @@ public struct ConnectionEndpointChoice: Codable, Hashable, Sendable {
     self.label = label
     self.hint = hint
   }
+
+  public static func == (left: ConnectionEndpointChoice, right: ConnectionEndpointChoice) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.hint, right.hint) else { return false }
+    return true
+  }
 }
 
 public enum ConnectionPairingSource: String, Codable, Hashable, Sendable, CaseIterable {
@@ -1360,5 +1706,5 @@ public enum ConnectionPairingSource: String, Codable, Hashable, Sendable, CaseIt
 }
 
 public enum ConnectionContract {
-  public static let fingerprint = "5e86b44f044230e2"
+  public static let fingerprint = "49e53034ec68b673"
 }

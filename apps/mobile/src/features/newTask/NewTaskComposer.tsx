@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { ComposerAccessMenu } from "../threads/ComposerAccessMenu";
-import { buildSessionPolicyModel } from "../threads/sessionPolicyModel";
+import { buildSessionPolicyModel } from "@ryco/mobile-core/features/composer/model/sessionPolicyModel";
 import type { Project } from "@ryco/client-runtime/state/threads";
 import type { ProjectEnvironment } from "@ryco/mobile-core/features/chats/model/projectsModel";
 import { NewTaskProjectMenu } from "./NewTaskProjectMenu";
@@ -45,10 +45,10 @@ import {
   type ComposerCommandMenuContext,
 } from "../threads/useComposerCommandMenu";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { runtimeModeConfig } from "../threads/sessionPolicyPresentation";
+import { runtimeModeConfig } from "@ryco/mobile-core/features/composer/model/sessionPolicyPresentation";
 import { ComposerModelMenu } from "../threads/ComposerModelMenu";
-import { buildModelPickerModelFromOptions } from "../threads/modelPickerModel";
-import type { ModelOption } from "../../lib/modelOptions";
+import { buildModelPickerModelFromOptions } from "@ryco/mobile-core/features/composer/model/modelPickerModel";
+import type { ModelOption } from "@ryco/mobile-core/features/composer/model/modelOptions";
 import { NewTaskDeviceMenu } from "./NewTaskDeviceMenu";
 
 export function NewTaskComposer(props: {

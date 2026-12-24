@@ -40,7 +40,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { useTranslation } from "../../i18n";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { runtimeModeConfig } from "../threads/sessionPolicyPresentation";
+import { runtimeModeConfig } from "@ryco/mobile-core/features/composer/model/sessionPolicyPresentation";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { openScheduleEditor } from "./scheduledNavigation";

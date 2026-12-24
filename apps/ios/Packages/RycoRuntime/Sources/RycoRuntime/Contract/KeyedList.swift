@@ -16,9 +16,8 @@ extension BridgeRow {
   }
 }
 
-/// A row's id, compared by its bytes as the core compares it. Two `String`s are
-/// equal when they only look the same: "é.txt" written in one code point or two,
-/// which are two files.
+/// A row's id, compared by its bytes as the core compares it (`ExactText`): "é.txt"
+/// written in one code point or two is two files.
 public struct RowID: Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
   public let string: String
 
@@ -33,8 +32,7 @@ public struct RowID: Hashable, Sendable, ExpressibleByStringLiteral, CustomStrin
   public var description: String { string }
 
   public static func == (left: RowID, right: RowID) -> Bool {
-    left.string.utf8.count == right.string.utf8.count
-      && left.string.utf8.elementsEqual(right.string.utf8)
+    ExactText.equal(left.string, right.string)
   }
 
   public func hash(into hasher: inout Hasher) {

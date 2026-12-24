@@ -30,7 +30,7 @@ struct RootView: View {
         case .locked:
           StageView(stage: model.router.stage(of: .chats)) { FirstRunScreen() }
             .topicFailureBanner(model.gate)
-        case .unlocked: RootTabs().topicFailureBanner(model.gate)
+        case .unlocked: RootTabs().composerQuestions().topicFailureBanner(model.gate)
         }
       }
     }

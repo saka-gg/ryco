@@ -11,7 +11,14 @@ import type { NativeHost } from "./native.ts";
  * base64.
  */
 const Key = Schema.Struct({ key: Schema.String });
+const Reference = Schema.Struct({ reference: Schema.String });
 const Value = Schema.Struct({ value: Schema.NullOr(Schema.String) });
+
+/** One SQL statement and a value for each `?` in it: text, a number or null. */
+const Statement = Schema.Struct({
+  sql: Schema.String,
+  params: Schema.Array(Schema.Unknown),
+});
 
 /** A key pair in the Secure Enclave (or the Keychain where there is none). */
 const DeviceKey = Schema.Struct({
@@ -74,6 +81,20 @@ export const HOST_SERVICES = {
     }),
     remove: command({ payload: Key, result: Empty }),
   },
+  /**
+   * The SQLite file behind `persistence/snapshotDb.ts`, which owns its tables. One connection;
+   * calls run in order. Text and numbers only.
+   */
+  "client-cache": {
+    execute: command({ payload: Schema.Struct({ sql: Schema.String }), result: Empty }),
+    run: command({ payload: Statement, result: Empty }),
+    all: command({
+      payload: Statement,
+      result: Schema.Struct({
+        rows: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
+      }),
+    }),
+  },
   /** `NativeAuthorizationService.openSystemBrowser`. Cancelling the call closes the sheet. */
   "authorization-browser": {
     open: command({
@@ -105,6 +126,35 @@ export const HOST_SERVICES = {
           identifier: "BackgroundStayEnd",
         }),
       }),
+    }),
+  },
+  /**
+   * `AttachmentFilesService`: files a person picked, kept in the app's container. A reference is
+   * a path relative to it. An upload's progress arrives as the signal `upload-progress`.
+   */
+  attachments: {
+    read: command({
+      payload: Reference,
+      result: Schema.Struct({ mimeType: Schema.String, base64: Schema.String }),
+    }),
+    save: command({
+      payload: Schema.Struct({ name: Schema.String, base64: Schema.String }),
+      result: Reference,
+    }),
+    /** Runs beside other calls; cancelling the call ends it. `uploadId` names it in its progress. */
+    upload: command({
+      payload: Schema.Struct({
+        uploadId: Schema.String,
+        reference: Schema.String,
+        url: Schema.String,
+        headers: Schema.Record(Schema.String, Schema.String),
+      }),
+      result: Schema.Struct({ status: Schema.Int, body: Schema.String }),
+    }),
+    /** Deletes the files of earlier launches but these. */
+    keepOnly: command({
+      payload: Schema.Struct({ references: Schema.Array(Schema.String) }),
+      result: Empty,
     }),
   },
 } as const satisfies Readonly<Record<string, Readonly<Record<string, CommandDefinition>>>>;

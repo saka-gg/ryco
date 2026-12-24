@@ -65,6 +65,22 @@ public struct HubSessionTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.signOut, forKey: .signOut)
       try container.encode(self.deliveryUnknown, forKey: .deliveryUnknown)
     }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard left.phase == right.phase else { return false }
+      guard left.unavailableReason == right.unavailableReason else { return false }
+      guard ExactText.equal(left.title, right.title) else { return false }
+      guard ExactText.equal(left.detail, right.detail) else { return false }
+      guard left.account == right.account else { return false }
+      guard left.status == right.status else { return false }
+      guard left.failure == right.failure else { return false }
+      guard left.signInMethods == right.signInMethods else { return false }
+      guard left.canCancel == right.canCancel else { return false }
+      guard left.canRetry == right.canRetry else { return false }
+      guard left.signOut == right.signOut else { return false }
+      guard left.deliveryUnknown == right.deliveryUnknown else { return false }
+      return true
+    }
   }
 
   public struct Snapshot: Decodable, Sendable {
@@ -128,6 +144,17 @@ public struct HubMachinesTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.canLeave, forKey: .canLeave)
       try container.encode(self.canRetry, forKey: .canRetry)
     }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard left.phase == right.phase else { return false }
+      guard ExactText.equal(left.title, right.title) else { return false }
+      guard left.status == right.status else { return false }
+      guard left.empty == right.empty else { return false }
+      guard left.canRefresh == right.canRefresh else { return false }
+      guard left.canLeave == right.canLeave else { return false }
+      guard left.canRetry == right.canRetry else { return false }
+      return true
+    }
   }
 
   public struct Snapshot: Decodable, Sendable {
@@ -160,6 +187,12 @@ public struct HubMachineTopic: BridgeTopic, Codable, Hashable {
   public init(nodeId: String, environmentId: String) {
     self.nodeId = nodeId
     self.environmentId = environmentId
+  }
+
+  public static func == (left: HubMachineTopic, right: HubMachineTopic) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
   }
 
   public static let name = "hub.machine"
@@ -215,6 +248,12 @@ public struct HubSecurityTopic: BridgeTopic, Codable, Hashable {
     self.environmentId = environmentId
   }
 
+  public static func == (left: HubSecurityTopic, right: HubSecurityTopic) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
+  }
+
   public static let name = "hub.security"
 
   public struct State: Codable, Hashable, Sendable {
@@ -260,6 +299,18 @@ public struct HubSecurityTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.actions, forKey: .actions)
       try container.encode(self.diagnosticsCaption, forKey: .diagnosticsCaption)
     }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard left.loading == right.loading else { return false }
+      guard ExactText.equal(left.unavailable, right.unavailable) else { return false }
+      guard ExactText.equal(left.machineLabel, right.machineLabel) else { return false }
+      guard left.channel == right.channel else { return false }
+      guard left.situation == right.situation else { return false }
+      guard left.unverifiedHub == right.unverifiedHub else { return false }
+      guard left.actions == right.actions else { return false }
+      guard ExactText.equal(left.diagnosticsCaption, right.diagnosticsCaption) else { return false }
+      return true
+    }
   }
 
   public struct Snapshot: Decodable, Sendable {
@@ -292,6 +343,12 @@ public struct HubVerificationTopic: BridgeTopic, Codable, Hashable {
   public init(nodeId: String, environmentId: String) {
     self.nodeId = nodeId
     self.environmentId = environmentId
+  }
+
+  public static func == (left: HubVerificationTopic, right: HubVerificationTopic) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
   }
 
   public static let name = "hub.verification"
@@ -379,6 +436,28 @@ public struct HubVerificationTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.confirmLabel, forKey: .confirmLabel)
       try container.encode(self.notes, forKey: .notes)
     }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard left.loading == right.loading else { return false }
+      guard ExactText.equal(left.unavailable, right.unavailable) else { return false }
+      guard left.path == right.path else { return false }
+      guard ExactText.equal(left.title, right.title) else { return false }
+      guard ExactText.equal(left.machineLabel, right.machineLabel) else { return false }
+      guard ExactText.equal(left.message, right.message) else { return false }
+      guard left.messageTone == right.messageTone else { return false }
+      guard left.busy == right.busy else { return false }
+      guard ExactText.equal(left.error, right.error) else { return false }
+      guard ExactText.equal(left.switchPathLabel, right.switchPathLabel) else { return false }
+      guard left.approval == right.approval else { return false }
+      guard ExactText.equal(left.cancelRequestLabel, right.cancelRequestLabel) else { return false }
+      guard left.safetyNumber == right.safetyNumber else { return false }
+      guard left.identities == right.identities else { return false }
+      guard left.fingerprint == right.fingerprint else { return false }
+      guard left.comparison == right.comparison else { return false }
+      guard ExactText.equal(left.confirmLabel, right.confirmLabel) else { return false }
+      guard ExactText.equal(left.notes, right.notes) else { return false }
+      return true
+    }
   }
 
   public struct Snapshot: Decodable, Sendable {
@@ -412,6 +491,11 @@ public struct HubSignInCommand: BridgeCommand, Codable, Hashable {
 
     public init(displayName: String) {
       self.displayName = displayName
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.displayName, right.displayName) else { return false }
+      return true
     }
   }
 
@@ -466,6 +550,11 @@ public struct HubAcknowledgeDeliveryCommand: BridgeCommand, Codable, Hashable {
     self.environmentId = environmentId
   }
 
+  public static func == (left: HubAcknowledgeDeliveryCommand, right: HubAcknowledgeDeliveryCommand) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
+  }
+
   public static let name = "hub.acknowledgeDelivery"
 
   public typealias Result = EmptyResult
@@ -492,6 +581,13 @@ public struct HubRunMachineActionCommand: BridgeCommand, Codable, Hashable {
     self.nodeId = nodeId
     self.environmentId = environmentId
     self.action = action
+  }
+
+  public static func == (left: HubRunMachineActionCommand, right: HubRunMachineActionCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard left.action == right.action else { return false }
+    return true
   }
 
   public static let name = "hub.runMachineAction"
@@ -535,6 +631,13 @@ public struct HubRenameMachineCommand: BridgeCommand, Codable, Hashable {
     self.label = label
   }
 
+  public static func == (left: HubRenameMachineCommand, right: HubRenameMachineCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
+  }
+
   public static let name = "hub.renameMachine"
 
   public typealias Result = EmptyResult
@@ -569,6 +672,13 @@ public struct HubSetMachineIconCommand: BridgeCommand, Codable, Hashable {
     try container.encode(self.kind, forKey: .kind)
   }
 
+  public static func == (left: HubSetMachineIconCommand, right: HubSetMachineIconCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard left.kind == right.kind else { return false }
+    return true
+  }
+
   public static let name = "hub.setMachineIcon"
 
   public typealias Result = EmptyResult
@@ -588,6 +698,13 @@ public struct HubRunSecurityActionCommand: BridgeCommand, Codable, Hashable {
     self.nodeId = nodeId
     self.environmentId = environmentId
     self.action = action
+  }
+
+  public static func == (left: HubRunSecurityActionCommand, right: HubRunSecurityActionCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard left.action == right.action else { return false }
+    return true
   }
 
   public static let name = "hub.runSecurityAction"
@@ -611,6 +728,13 @@ public struct HubChooseVerificationPathCommand: BridgeCommand, Codable, Hashable
     self.path = path
   }
 
+  public static func == (left: HubChooseVerificationPathCommand, right: HubChooseVerificationPathCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard left.path == right.path else { return false }
+    return true
+  }
+
   public static let name = "hub.chooseVerificationPath"
 
   public typealias Result = EmptyResult
@@ -631,6 +755,12 @@ public struct HubRequestApprovalCommand: BridgeCommand, Codable, Hashable {
     self.environmentId = environmentId
   }
 
+  public static func == (left: HubRequestApprovalCommand, right: HubRequestApprovalCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
+  }
+
   public static let name = "hub.requestApproval"
 
   public typealias Result = EmptyResult
@@ -649,6 +779,12 @@ public struct HubCancelApprovalRequestCommand: BridgeCommand, Codable, Hashable 
   public init(nodeId: String, environmentId: String) {
     self.nodeId = nodeId
     self.environmentId = environmentId
+  }
+
+  public static func == (left: HubCancelApprovalRequestCommand, right: HubCancelApprovalRequestCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
   }
 
   public static let name = "hub.cancelApprovalRequest"
@@ -673,6 +809,13 @@ public struct HubApproveWithCodeCommand: BridgeCommand, Codable, Hashable {
     self.code = code
   }
 
+  public static func == (left: HubApproveWithCodeCommand, right: HubApproveWithCodeCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.code, right.code) else { return false }
+    return true
+  }
+
   public static let name = "hub.approveWithCode"
 
   public typealias Result = EmptyResult
@@ -693,6 +836,13 @@ public struct HubEnterFingerprintCommand: BridgeCommand, Codable, Hashable {
     self.nodeId = nodeId
     self.environmentId = environmentId
     self.fingerprint = fingerprint
+  }
+
+  public static func == (left: HubEnterFingerprintCommand, right: HubEnterFingerprintCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.fingerprint, right.fingerprint) else { return false }
+    return true
   }
 
   public static let name = "hub.enterFingerprint"
@@ -717,6 +867,13 @@ public struct HubAcknowledgeComparisonCommand: BridgeCommand, Codable, Hashable 
     self.acknowledged = acknowledged
   }
 
+  public static func == (left: HubAcknowledgeComparisonCommand, right: HubAcknowledgeComparisonCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard left.acknowledged == right.acknowledged else { return false }
+    return true
+  }
+
   public static let name = "hub.acknowledgeComparison"
 
   public typealias Result = EmptyResult
@@ -737,6 +894,12 @@ public struct HubConfirmVerificationCommand: BridgeCommand, Codable, Hashable {
     self.environmentId = environmentId
   }
 
+  public static func == (left: HubConfirmVerificationCommand, right: HubConfirmVerificationCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
+  }
+
   public static let name = "hub.confirmVerification"
 
   public typealias Result = EmptyResult
@@ -755,6 +918,12 @@ public struct HubDismissVerificationCommand: BridgeCommand, Codable, Hashable {
   public init(nodeId: String, environmentId: String) {
     self.nodeId = nodeId
     self.environmentId = environmentId
+  }
+
+  public static func == (left: HubDismissVerificationCommand, right: HubDismissVerificationCommand) -> Bool {
+    guard ExactText.equal(left.nodeId, right.nodeId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    return true
   }
 
   public static let name = "hub.dismissVerification"
@@ -801,6 +970,12 @@ public struct HubAccount: Codable, Hashable, Sendable {
     try container.encode(self.displayName, forKey: .displayName)
     try container.encode(self.role, forKey: .role)
   }
+
+  public static func == (left: HubAccount, right: HubAccount) -> Bool {
+    guard ExactText.equal(left.displayName, right.displayName) else { return false }
+    guard ExactText.equal(left.role, right.role) else { return false }
+    return true
+  }
 }
 
 public enum HubTone: String, Codable, Hashable, Sendable, CaseIterable {
@@ -820,6 +995,13 @@ public struct HubStatus: Codable, Hashable, Sendable {
     self.label = label
     self.tone = tone
     self.text = text
+  }
+
+  public static func == (left: HubStatus, right: HubStatus) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.tone == right.tone else { return false }
+    guard ExactText.equal(left.text, right.text) else { return false }
+    return true
   }
 }
 
@@ -851,6 +1033,12 @@ public struct HubSessionFailure: Codable, Hashable, Sendable {
     try container.encode(self.message, forKey: .message)
     try container.encode(self.reason, forKey: .reason)
   }
+
+  public static func == (left: HubSessionFailure, right: HubSessionFailure) -> Bool {
+    guard ExactText.equal(left.message, right.message) else { return false }
+    guard left.reason == right.reason else { return false }
+    return true
+  }
 }
 
 public enum HubSignInMethodId: String, Codable, Hashable, Sendable, CaseIterable {
@@ -866,6 +1054,12 @@ public struct HubSignInMethod: Codable, Hashable, Sendable {
     self.id = id
     self.label = label
   }
+
+  public static func == (left: HubSignInMethod, right: HubSignInMethod) -> Bool {
+    guard left.id == right.id else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
+  }
 }
 
 public struct HubConfirmation: Codable, Hashable, Sendable {
@@ -877,6 +1071,13 @@ public struct HubConfirmation: Codable, Hashable, Sendable {
     self.title = title
     self.message = message
     self.confirmLabel = confirmLabel
+  }
+
+  public static func == (left: HubConfirmation, right: HubConfirmation) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    guard ExactText.equal(left.confirmLabel, right.confirmLabel) else { return false }
+    return true
   }
 }
 
@@ -891,6 +1092,14 @@ public struct HubDeliveryUnknown: Codable, Hashable, Sendable {
     self.message = message
     self.label = label
     self.enabled = enabled
+  }
+
+  public static func == (left: HubDeliveryUnknown, right: HubDeliveryUnknown) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.enabled == right.enabled else { return false }
+    return true
   }
 }
 
@@ -935,6 +1144,12 @@ public struct HubMachineBlocker: Codable, Hashable, Sendable {
   public init(code: HubMachineBlockerCode, message: String) {
     self.code = code
     self.message = message
+  }
+
+  public static func == (left: HubMachineBlocker, right: HubMachineBlocker) -> Bool {
+    guard left.code == right.code else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    return true
   }
 }
 
@@ -1013,6 +1228,26 @@ public struct HubMachineRow: Codable, Hashable, Sendable {
     try container.encode(self.trust, forKey: .trust)
     try container.encode(self.blocker, forKey: .blocker)
   }
+
+  public static func == (left: HubMachineRow, right: HubMachineRow) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.kind == right.kind else { return false }
+    guard left.tone == right.tone else { return false }
+    guard ExactText.equal(left.status, right.status) else { return false }
+    guard left.statusConnecting == right.statusConnecting else { return false }
+    guard ExactText.equal(left.detailRest, right.detailRest) else { return false }
+    guard ExactText.equal(left.notice, right.notice) else { return false }
+    guard ExactText.equal(left.hint, right.hint) else { return false }
+    guard left.dimmed == right.dimmed else { return false }
+    guard left.selected == right.selected else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard left.online == right.online else { return false }
+    guard left.trust == right.trust else { return false }
+    guard left.blocker == right.blocker else { return false }
+    return true
+  }
 }
 
 extension HubMachineRow: BridgeRow {}
@@ -1033,6 +1268,12 @@ public struct HubNotice: Codable, Hashable, Sendable {
   public init(title: String, message: String) {
     self.title = title
     self.message = message
+  }
+
+  public static func == (left: HubNotice, right: HubNotice) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    return true
   }
 }
 
@@ -1066,6 +1307,15 @@ public struct HubMachineAction: Codable, Hashable, Sendable {
     self.enabled = enabled
     self.accessibilityLabel = accessibilityLabel
   }
+
+  public static func == (left: HubMachineAction, right: HubMachineAction) -> Bool {
+    guard left.id == right.id else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.symbol, right.symbol) else { return false }
+    guard left.enabled == right.enabled else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    return true
+  }
 }
 
 public struct HubMachineFact: Codable, Hashable, Sendable {
@@ -1098,6 +1348,15 @@ public struct HubMachineFact: Codable, Hashable, Sendable {
     try container.encode(self.isOn, forKey: .isOn)
     try container.encode(self.enabled, forKey: .enabled)
     try container.encode(self.action, forKey: .action)
+  }
+
+  public static func == (left: HubMachineFact, right: HubMachineFact) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.value, right.value) else { return false }
+    guard left.isOn == right.isOn else { return false }
+    guard left.enabled == right.enabled else { return false }
+    guard left.action == right.action else { return false }
+    return true
   }
 }
 
@@ -1192,6 +1451,30 @@ public struct HubMachinePage: Codable, Hashable, Sendable {
     try container.encode(self.blocker, forKey: .blocker)
     try container.encode(self.securityEnabled, forKey: .securityEnabled)
   }
+
+  public static func == (left: HubMachinePage, right: HubMachinePage) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.kind == right.kind else { return false }
+    guard left.tone == right.tone else { return false }
+    guard left.dimmed == right.dimmed else { return false }
+    guard ExactText.equal(left.statusLine, right.statusLine) else { return false }
+    guard ExactText.equal(left.hint, right.hint) else { return false }
+    guard ExactText.equal(left.notices, right.notices) else { return false }
+    guard left.actions == right.actions else { return false }
+    guard left.connection == right.connection else { return false }
+    guard ExactText.equal(left.connectionFooter, right.connectionFooter) else { return false }
+    guard ExactText.equal(left.providersSummary, right.providersSummary) else { return false }
+    guard ExactText.equal(left.agentsSummary, right.agentsSummary) else { return false }
+    guard ExactText.equal(left.settingsFooter, right.settingsFooter) else { return false }
+    guard left.renameEnabled == right.renameEnabled else { return false }
+    guard left.icon == right.icon else { return false }
+    guard ExactText.equal(left.iconLabel, right.iconLabel) else { return false }
+    guard left.iconEditable == right.iconEditable else { return false }
+    guard ExactText.equal(left.iconFooter, right.iconFooter) else { return false }
+    guard left.blocker == right.blocker else { return false }
+    guard left.securityEnabled == right.securityEnabled else { return false }
+    return true
+  }
 }
 
 public struct HubIconChoice: Codable, Hashable, Sendable {
@@ -1213,6 +1496,12 @@ public struct HubIconChoice: Codable, Hashable, Sendable {
     try container.encode(self.kind, forKey: .kind)
     try container.encode(self.label, forKey: .label)
   }
+
+  public static func == (left: HubIconChoice, right: HubIconChoice) -> Bool {
+    guard left.kind == right.kind else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
+  }
 }
 
 public struct HubDiagnostic: Codable, Hashable, Sendable {
@@ -1224,6 +1513,13 @@ public struct HubDiagnostic: Codable, Hashable, Sendable {
     self.id = id
     self.label = label
     self.count = count
+  }
+
+  public static func == (left: HubDiagnostic, right: HubDiagnostic) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.count == right.count else { return false }
+    return true
   }
 }
 
@@ -1238,6 +1534,13 @@ public struct HubChannel: Codable, Hashable, Sendable {
     self.symbol = symbol
     self.label = label
     self.message = message
+  }
+
+  public static func == (left: HubChannel, right: HubChannel) -> Bool {
+    guard ExactText.equal(left.symbol, right.symbol) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    return true
   }
 }
 
@@ -1273,6 +1576,14 @@ public struct HubSecurityAction: Codable, Hashable, Sendable {
     try container.encode(self.label, forKey: .label)
     try container.encode(self.destructive, forKey: .destructive)
     try container.encode(self.confirm, forKey: .confirm)
+  }
+
+  public static func == (left: HubSecurityAction, right: HubSecurityAction) -> Bool {
+    guard left.id == right.id else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.destructive == right.destructive else { return false }
+    guard left.confirm == right.confirm else { return false }
+    return true
   }
 }
 
@@ -1318,6 +1629,15 @@ public struct HubApproval: Codable, Hashable, Sendable {
     try container.encode(self.scanLabel, forKey: .scanLabel)
     try container.encode(self.canScan, forKey: .canScan)
   }
+
+  public static func == (left: HubApproval, right: HubApproval) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard ExactText.equal(left.requestLabel, right.requestLabel) else { return false }
+    guard ExactText.equal(left.scanLabel, right.scanLabel) else { return false }
+    guard left.canScan == right.canScan else { return false }
+    return true
+  }
 }
 
 public struct HubSafetyNumber: Codable, Hashable, Sendable {
@@ -1330,6 +1650,13 @@ public struct HubSafetyNumber: Codable, Hashable, Sendable {
     self.value = value
     self.caption = caption
   }
+
+  public static func == (left: HubSafetyNumber, right: HubSafetyNumber) -> Bool {
+    guard ExactText.equal(left.groups, right.groups) else { return false }
+    guard ExactText.equal(left.value, right.value) else { return false }
+    guard ExactText.equal(left.caption, right.caption) else { return false }
+    return true
+  }
 }
 
 public struct HubIdentity: Codable, Hashable, Sendable {
@@ -1341,6 +1668,13 @@ public struct HubIdentity: Codable, Hashable, Sendable {
     self.title = title
     self.fingerprint = fingerprint
     self.safetyNumber = safetyNumber
+  }
+
+  public static func == (left: HubIdentity, right: HubIdentity) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.fingerprint, right.fingerprint) else { return false }
+    guard ExactText.equal(left.safetyNumber, right.safetyNumber) else { return false }
+    return true
   }
 }
 
@@ -1367,6 +1701,13 @@ public struct HubFingerprintEntry: Codable, Hashable, Sendable {
     try container.encode(self.value, forKey: .value)
     try container.encode(self.error, forKey: .error)
   }
+
+  public static func == (left: HubFingerprintEntry, right: HubFingerprintEntry) -> Bool {
+    guard ExactText.equal(left.placeholder, right.placeholder) else { return false }
+    guard ExactText.equal(left.value, right.value) else { return false }
+    guard ExactText.equal(left.error, right.error) else { return false }
+    return true
+  }
 }
 
 public struct HubComparison: Codable, Hashable, Sendable {
@@ -1377,6 +1718,12 @@ public struct HubComparison: Codable, Hashable, Sendable {
     self.affirmation = affirmation
     self.acknowledged = acknowledged
   }
+
+  public static func == (left: HubComparison, right: HubComparison) -> Bool {
+    guard ExactText.equal(left.affirmation, right.affirmation) else { return false }
+    guard left.acknowledged == right.acknowledged else { return false }
+    return true
+  }
 }
 
 public enum HubSecurityDecision: String, Codable, Hashable, Sendable, CaseIterable {
@@ -1385,5 +1732,5 @@ public enum HubSecurityDecision: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HubContract {
-  public static let fingerprint = "bf8d18c7f702b168"
+  public static let fingerprint = "ec05b18068e0ca7a"
 }

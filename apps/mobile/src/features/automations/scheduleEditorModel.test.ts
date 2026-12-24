@@ -6,7 +6,7 @@ import {
 import type { AgentControlAutomation, ProjectId, ServerProvider } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { listModelPickerEntries } from "../threads/modelPickerModel";
+import { listModelPickerEntries } from "@ryco/mobile-core/features/composer/model/modelPickerModel";
 import {
   scheduleEditorOpening,
   scheduleModelPicker,

@@ -14,10 +14,12 @@ extension PlatformServices {
       secrets: KeychainStorage(store: SecretStore()),
       deviceKey: EnclaveSigner(key: DeviceKey()),
       deviceSecrets: EncryptionKeychain(store: E2eeSecureStore(keyValueStore: keyValueStore)),
+      clientCache: ClientCache(database: AppDatabases().clientCache()),
       authorizationBrowser: SystemAuthorizationBrowser(),
       passkeys: SystemPasskeys(),
       backgroundTime: SystemBackgroundTime(),
       inflater: ZlibInflater(),
+      attachments: StoredAttachments(store: .shared),
       appPhase: LifecycleSource(lifecycle: lifecycle),
       networkPath: LifecycleSource(lifecycle: lifecycle))
   }
@@ -70,6 +72,43 @@ private struct EnclaveSigner: DeviceKeySigner {
   func signature(for message: Data) async throws -> Data {
     let der = try await key.sign(message)
     return try P256.Signing.ECDSASignature(derRepresentation: der).rawRepresentation
+  }
+}
+
+private struct ClientCache: ClientCacheDatabase {
+  private struct NotStorable: Error {}
+
+  let database: SQLiteDatabase
+
+  func execute(_ sql: String) async throws { try await database.execute(sql) }
+  func run(_ sql: String, _ parameters: [JSONValue]) async throws {
+    _ = try await database.run(sql, try parameters.map(Self.stored))
+  }
+  func all(_ sql: String, _ parameters: [JSONValue]) async throws -> [[String: JSONValue]] {
+    try await database.all(sql, try parameters.map(Self.stored)).map { row in
+      Dictionary(
+        try zip(row.columns, row.values).map { ($0, try Self.json($1)) },
+        uniquingKeysWith: { _, last in last })
+    }
+  }
+
+  private static func stored(_ value: JSONValue) throws -> SQLiteValue {
+    switch value {
+    case .null: .null
+    case .number(let number): SQLiteValue(number: number)
+    case .string(let text): .text(text)
+    case .bool, .array, .object: throw NotStorable()
+    }
+  }
+
+  private static func json(_ value: SQLiteValue) throws -> JSONValue {
+    switch value {
+    case .null: .null
+    case .integer(let integer): .number(Double(integer))
+    case .real(let real): .number(real)
+    case .text(let text): .string(text)
+    case .blob: throw NotStorable()
+    }
   }
 }
 
@@ -141,6 +180,37 @@ private struct ZlibInflater: RelayPayloadInflater {
   func inflateRaw(_ body: Data, maxOutputBytes: Int) async throws -> Data {
     try await inflater.inflateRaw(body, maxOutputBytes: maxOutputBytes)
   }
+}
+
+extension AttachmentStore {
+  /// One for the app: the composer puts files in, and the core reads and sends them.
+  static let shared = AttachmentStore()
+}
+
+private struct StoredAttachments: AttachmentFiles {
+  let store: AttachmentStore
+  private let uploader = AttachmentUploader()
+
+  init(store: AttachmentStore) { self.store = store }
+
+  func read(_ reference: String) async throws -> HostAttachmentsReadCall.Result {
+    let (data, mimeType) = try await store.read(reference)
+    return .init(mimeType: mimeType, base64: data.base64EncodedString())
+  }
+  func save(_ data: Data, name: String) async throws -> String {
+    try await store.add(data, name: name).reference
+  }
+  func upload(
+    _ upload: HostAttachmentsUploadCall, progress: @escaping @Sendable (Double) -> Void
+  ) async throws -> HostAttachmentsUploadCall.Result {
+    guard let file = store.url(for: upload.reference), let url = URL(string: upload.url) else {
+      throw AttachmentStoreError.unknownReference
+    }
+    let answer = try await uploader.upload(
+      file, to: url, headers: upload.headers, progress: progress)
+    return .init(status: answer.status, body: answer.body)
+  }
+  func keepOnly(_ references: [String]) async throws { try await store.keepOnly(references) }
 }
 
 /// Reports what happened; `createHostAppLifecycle` in the core decides what it means.

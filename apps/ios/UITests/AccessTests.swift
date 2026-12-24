@@ -149,7 +149,9 @@ import XCTest
     // The scratch node listens on this Mac only, so there is nothing to offer another device.
     try require(text(containing: "advertises no address"), "The sheet does not say why.")
     screenshotInBothAppearances("add device unreachable")
-    app.buttons["add-device.done"].tap()
+    let done = app.buttons["shell.done"]
+    XCTAssertFalse(try showsBlue(done), "Done has the system's color.")
+    done.tap()
     try require(app.buttons["machine-access.add-device"], "Done did not close the sheet.")
     XCTAssertFalse(app.buttons["Revoke"].exists, "A code nobody can use was made.")
     app.navigationBars.buttons.firstMatch.tap()

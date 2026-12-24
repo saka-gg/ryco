@@ -1,7 +1,8 @@
 import { collectComposerInlineTokens } from "@ryco/shared/composerInlineTokens";
 import { describe, expect, it } from "vite-plus/test";
 
-import { composerEditorTokenChips, skillLabelsByName } from "./composerEditorTokens";
+import { skillLabelsByName } from "@ryco/mobile-core/features/composer/model/composerChips";
+import { composerEditorTokenChips } from "./composerEditorTokens";
 
 describe("composerEditorTokenChips", () => {
   it("labels skills, threads and files", () => {

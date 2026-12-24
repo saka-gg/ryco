@@ -50,7 +50,7 @@ import {
   trackThreadOutboxLiveCauses,
   type ThreadOutboxDrainDeps,
 } from "./threadOutbox";
-import type { QueuedThreadMessage } from "./threadOutboxModel";
+import type { QueuedThreadMessage } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
 
 const ENV = "env-a" as EnvironmentId;
 const THREAD = "t1" as ThreadId;

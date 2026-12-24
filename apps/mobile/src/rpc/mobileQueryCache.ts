@@ -19,7 +19,10 @@ import {
   type KeyedQueryReadDefinition,
 } from "@ryco/client-runtime/rpc";
 
-import { awaitSavedQueryStore, type SavedQueryCodec } from "./savedQueries";
+import {
+  awaitSavedQueryStore,
+  type SavedQueryCodec,
+} from "@ryco/mobile-core/persistence/savedQueries";
 
 export interface MobileQueryState<T> {
   readonly data: T | null;

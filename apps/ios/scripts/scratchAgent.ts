@@ -6,13 +6,13 @@
  *   [steps]        a thought, commands and a changed file, then a reply
  *   [long 200]     a turn of 200 replies of different heights, with steps between them
  *   [stream 60]    a markdown reply in 60 pieces, about ten a second
+ *   [work]         works until it is stopped
  *   [approve]      asks before it runs a command
  *   [ask]          asks a question with options
  *   [plan]         proposes a plan
  *   [secret]       asks for a key through Ryco's own tools
  *   [signin]       hands a terminal over
  *   [propose]      asks to change Ryco
- *   [work]         works until it is stopped
  *   [fail]         the turn fails
  *
  * Anything else gets {@link AGENT_REPLY} and a stream of chunks.
@@ -34,14 +34,63 @@ interface McpServer {
 }
 
 const SESSION = "scratch-session";
-const MODEL_OPTION = {
-  id: "model",
-  name: "Model",
-  category: "model",
+
+const select = (id: string, name: string, category: string, value: string, labels: Json) => ({
+  id,
+  name,
+  category,
   type: "select",
-  currentValue: "default",
-  options: [{ value: "default", name: "Auto" }],
-};
+  currentValue: value,
+  options: Object.entries(labels).map(([option, label]) => ({ value: option, name: label })),
+});
+const FAST = select("fast", "Fast", "model_config", "false", { false: "Off", true: "Fast" });
+const EFFORTS = { low: "Low", medium: "Medium", high: "High" };
+/** One model without options, and others with everything a picker can offer. */
+const MODELS = [
+  { value: "default", name: "Auto", configOptions: [] },
+  { value: "composer-2", name: "Composer 2", configOptions: [FAST] },
+  {
+    value: "gpt-5.4",
+    name: "GPT-5.4",
+    configOptions: [
+      select("reasoning", "Reasoning", "thought_level", "medium", {
+        ...EFFORTS,
+        "extra-high": "Extra High",
+      }),
+      select("context", "Context", "model_config", "272k", { "272k": "272K", "1m": "1M" }),
+      FAST,
+    ],
+  },
+  {
+    value: "claude-opus-4-6",
+    name: "Opus 4.6",
+    configOptions: [
+      select("reasoning", "Reasoning", "thought_level", "medium", EFFORTS),
+      {
+        ...{ id: "thinking", name: "Thinking", category: "model_config" },
+        ...{ type: "boolean", currentValue: true },
+      },
+    ],
+  },
+];
+const COMMANDS = [
+  { name: "summarize", description: "Summarize the chat so far" },
+  { name: "review", description: "Review the changes" },
+];
+const chosen = new Map<string, unknown>([["model", "default"]]);
+
+function configOptions() {
+  const names = Object.fromEntries(MODELS.map(({ value, name }) => [value, name]));
+  const model = MODELS.find(({ value }) => value === chosen.get("model")) ?? MODELS[0]!;
+  return [
+    select("model", "Model", "model", model.value, names),
+    ...model.configOptions.map((option) => ({
+      ...option,
+      currentValue: chosen.get(option.id) ?? option.currentValue,
+    })),
+  ];
+}
+
 const MODES = {
   currentModeId: "code",
   availableModes: [
@@ -116,7 +165,7 @@ async function callRyco(tool: string, input: Json): Promise<string> {
     capabilities: {},
     clientInfo: { name: "scratch-agent", version: "1" },
   });
-  // oxlint-disable-next-line ryco/no-raw-mcp-dispatch -- this is the client that calls the tools.
+  // oxlint-disable-next-line ryco/no-raw-mcp-dispatch -- the agent calls a tool, it serves none
   return post(2, "tools/call", { name: tool, arguments: input });
 }
 
@@ -284,11 +333,17 @@ async function handle(method: string, params: Json): Promise<unknown> {
     case "session/new":
     case "session/load":
       mcpServers = (params.mcpServers ?? []) as ReadonlyArray<McpServer>;
-      return { sessionId: SESSION, modes: MODES, configOptions: [MODEL_OPTION] };
+      // After the answer: a session has to exist before it can have commands.
+      setTimeout(
+        () => update({ sessionUpdate: "available_commands_update", availableCommands: COMMANDS }),
+        10,
+      );
+      return { sessionId: SESSION, modes: MODES, configOptions: configOptions() };
     case "session/set_config_option":
-      return { configOptions: [MODEL_OPTION] };
+      chosen.set(String(params.configId), params.value);
+      return { configOptions: configOptions() };
     case "cursor/list_available_models":
-      return { models: [{ value: "default", name: "Auto", configOptions: [] }] };
+      return { models: MODELS };
     case "session/prompt": {
       cancelled = false;
       const prompt = params.prompt as ReadonlyArray<{ readonly text?: string }>;

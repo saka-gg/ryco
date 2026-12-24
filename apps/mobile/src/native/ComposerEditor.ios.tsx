@@ -25,7 +25,8 @@ import {
   type ComposerNativeEventSnapshot,
 } from "./composerEditorRevision";
 import type { ComposerEditorProps, ComposerEditorSelection } from "./ComposerEditor.types";
-import { composerEditorTokenChips, skillLabelsByName } from "./composerEditorTokens";
+import { skillLabelsByName } from "@ryco/mobile-core/features/composer/model/composerChips";
+import { composerEditorTokenChips } from "./composerEditorTokens";
 
 const NATIVE_MODULE_NAME = "RycoComposerEditor";
 const EMPTY_SKILLS: NonNullable<ComposerEditorProps["skills"]> = [];

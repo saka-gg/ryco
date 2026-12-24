@@ -4,11 +4,19 @@ import {
   type TimelineEntry,
 } from "@ryco/client-runtime/state/session";
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
-import { selectThreadAvailabilityByRef, useStore } from "@ryco/client-runtime/state/threads";
+import {
+  selectThreadAvailabilityByRef,
+  useStore,
+  type Thread,
+} from "@ryco/client-runtime/state/threads";
 import type { MessageId, ServerProvider } from "@ryco/contracts";
 
 import type { TopicSource } from "../../bridge/implement.ts";
 import { derived } from "../../bridge/source.ts";
+import {
+  mergeOptimisticMessages,
+  type OptimisticUserMessage,
+} from "../composer/model/optimisticUserMessagesModel.ts";
 import type { threadContract, ThreadParams, WireRow } from "./contract.ts";
 import { buildForkOriginRowModel } from "./model/forkOriginRowModel.ts";
 import {
@@ -75,6 +83,20 @@ export function timelineTopic(
         ),
       ),
   );
+  /** The chat with what this phone sent and the machine has not echoed yet. */
+  const withPending = derived(
+    ({
+      thread,
+      pending,
+    }: {
+      readonly thread: Thread | undefined;
+      readonly pending: ReadonlyArray<OptimisticUserMessage> | undefined;
+    }) => {
+      if (!thread) return undefined;
+      const messages = mergeOptimisticMessages(thread.messages, pending);
+      return messages === thread.messages ? thread : { ...thread, messages: [...messages] };
+    },
+  );
   const editable = derived((input: Parameters<typeof revertTargets>[0]) => revertTargets(input));
   const undoable = derived((input: Parameters<typeof undoTargets>[0]) => undoTargets(input));
 
@@ -94,13 +116,16 @@ export function timelineTopic(
     read: () => {
       const view = reader.read();
       const { thread, chrome } = view;
-      const built = buildTimeline(thread);
+      const composer = services.composer.read();
+      const built = buildTimeline(
+        withPending({ thread, pending: composer?.pendingMessages(reader.key) }),
+      );
       const entries = built?.timeline ?? NO_ENTRIES;
       const flags = {
         forkableMessageIds: NO_MESSAGES,
         highlightedMessageId: null,
         editableMessageIds: editable({
-          offered: view.revertOffered && services.composer.read() !== null,
+          offered: view.revertOffered && composer !== null,
           messages: chrome?.messages,
           turnDiffSummaries: chrome?.turnDiffSummaries,
         }),
@@ -114,7 +139,6 @@ export function timelineTopic(
         ),
       };
       const createdAt = workCreatedAt({ entries });
-      const composer = services.composer.read();
       const lists = wire(
         annotate(feedRows({ entries, runningTurnId: view.runningTurnId }), flags),
         {

@@ -15,10 +15,12 @@ extension PlatformServices {
       secrets: InMemorySecretStorage(),
       deviceKey: InMemoryDeviceKeySigner(),
       deviceSecrets: InMemoryDeviceSecretStorage(),
+      clientCache: UnavailableClientCache(),
       authorizationBrowser: UnavailableAuthorizationBrowser(),
       passkeys: UnavailablePasskeys(),
       backgroundTime: NoBackgroundTime(),
       inflater: UnavailableInflater(),
+      attachments: InMemoryAttachmentFiles(),
       appPhase: appPhase,
       networkPath: networkPath
     )
@@ -70,6 +72,40 @@ public struct InMemoryDeviceKeySigner: DeviceKeySigner {
   public func signature(for message: Data) throws -> Data {
     try key.signature(for: message).rawRepresentation
   }
+}
+
+/// A database that cannot be opened: the core then keeps nothing for the next start.
+public struct UnavailableClientCache: ClientCacheDatabase {
+  private struct Unavailable: Error {}
+
+  public init() {}
+
+  public func execute(_ sql: String) throws { throw Unavailable() }
+  public func run(_ sql: String, _ parameters: [JSONValue]) throws { throw Unavailable() }
+  public func all(_ sql: String, _ parameters: [JSONValue]) throws -> [[String: JSONValue]] {
+    throw Unavailable()
+  }
+}
+
+/// Holds files, but reaches no machine.
+public actor InMemoryAttachmentFiles: AttachmentFiles {
+  private var files: [String: Data] = [:]
+
+  public init() {}
+
+  public func read(_ reference: String) throws -> HostAttachmentsReadCall.Result {
+    guard let data = files[reference] else { throw HostServiceError.unreadable }
+    return .init(mimeType: "application/octet-stream", base64: data.base64EncodedString())
+  }
+  public func save(_ data: Data, name: String) -> String {
+    let reference = "\(UUID().uuidString)/\(name)"
+    files[reference] = data
+    return reference
+  }
+  public func upload(
+    _ upload: HostAttachmentsUploadCall, progress: @escaping @Sendable (Double) -> Void
+  ) throws -> HostAttachmentsUploadCall.Result { throw URLError(.notConnectedToInternet) }
+  public func keepOnly(_ references: [String]) {}
 }
 
 /// Answers every request as a person who closed the sheet would.

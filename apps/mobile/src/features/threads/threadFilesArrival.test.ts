@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { composerCanSend } from "./composerFooterModel";
+import { composerCanSend } from "@ryco/mobile-core/features/composer/model/composerFooterModel";
 import {
   beginLocalThreadArrival,
   threadFilesArrivalNotice,

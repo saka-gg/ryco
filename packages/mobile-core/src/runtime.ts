@@ -18,6 +18,7 @@ import {
   WsTransport,
 } from "@ryco/client-runtime/rpc";
 import { configureThreadsRuntime } from "@ryco/client-runtime/state/threads";
+import type { EnvironmentId } from "@ryco/contracts";
 
 import {
   createEnvironmentActions,
@@ -30,8 +31,13 @@ import { createSavedEnvironmentKV } from "./connection/savedEnvironmentKv.ts";
 import { createSavedSessionHints } from "./connection/savedSessionHints.ts";
 import type { HubDevice } from "./host/hubDevice.ts";
 import { createPhoneHub, type PhoneHub } from "./hostedHub/phoneHub.ts";
+import type { AttachmentFilesService } from "./features/composer/attachmentFiles.ts";
+import { createComposer, type Composer } from "./features/composer/composer.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
+import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
+import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
 import { createMobileEndpoint } from "./platform/endpoint.ts";
+import { createPreferencesStore, type PreferencesStore } from "./preferences/preferences.ts";
 
 /** The platform services the runtime is built on (`@ryco/client-runtime/platform`). */
 export interface CorePlatform {
@@ -41,10 +47,14 @@ export interface CorePlatform {
   readonly appLifecycle: AppLifecycleService;
   readonly kv: KVService;
   readonly secretKV: SecretKVService;
+  /** The database of what the machines answered (`persistence/snapshotDb.ts`). */
+  readonly openClientCache: () => Promise<SnapshotDbHandle>;
   readonly frameScheduler: FrameSchedulerService;
   readonly now: () => number;
   /** What the Hub plane needs of the device beyond the services above. */
   readonly hub: HubDevice;
+  readonly randomUUID: () => string;
+  readonly attachmentFiles: AttachmentFilesService;
 }
 
 /** What every feature builds on. A feature reads the shared stores beside it. */
@@ -53,6 +63,11 @@ export interface PhoneCore {
   readonly registry: PhoneConnectionRegistry;
   readonly environmentActions: EnvironmentActions;
   readonly hub: PhoneHub;
+  /** The one store of them: a second would write over the first's changes. */
+  readonly preferences: PreferencesStore;
+  readonly savedContent: SavedContent;
+  /** Drafts, sends and the offline outbox, for every chat. */
+  readonly composer: Composer;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
   readonly start: () => () => void;
 }
@@ -98,7 +113,12 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
         handlers,
       ),
     createRpcClient: (transport) => createWsRpcClient(transport),
-    createStateSink: createPhoneEnvironmentStateSink,
+    createStateSink: (hooks) =>
+      createPhoneEnvironmentStateSink({
+        ...hooks,
+        clearThreadDraft: (ref) => composer.forgetChat(ref),
+        onThreadRemoved: (ref) => composer.forgetChat(ref),
+      }),
     // The features below own these stores once they exist in this app.
     markPromotedDraftThread: () => undefined,
     workspaceCaches: {
@@ -106,14 +126,30 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       invalidateCheckpointDiffs: () => undefined,
     },
     applyTerminalEvent: () => undefined,
-    readUnsentThreadWork: () => ({ queuesByThreadKey: {}, draftsByThreadKey: {} }),
+    readUnsentThreadWork: () => composer.unsentWork(),
   });
   const registry: PhoneConnectionRegistry = { catalog, remoteApi, driver };
   const hub = createPhoneHub(platform, registry);
+  const preferences = createPreferencesStore(platform.kv);
+  preferences.hydratePreferences();
+  const savedContent = createSavedContent({
+    db: createSnapshotDb(platform.openClientCache),
+    preferences,
+    appLifecycle,
+  });
+  const composer = createComposer({ platform, registry, hub, preferences });
+  /** Everything this phone holds of a machine beside the live stores. */
+  const forgetEnvironment = (environmentId: EnvironmentId) => {
+    savedContent.forgetEnvironment(environmentId);
+    composer.forgetEnvironment(environmentId);
+  };
 
   return {
     platform,
     registry,
+    preferences,
+    savedContent,
+    composer,
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),
@@ -124,11 +160,14 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
             await import("./platform/e2eeTrustStore.ts")
           ).mobileE2eeTrustStore.forgetEnvironment(environmentId),
       },
+      purgeEnvironmentContent: forgetEnvironment,
     }),
     hub,
     start: () => {
       seedWsConnectionOnlineStatus(appLifecycle);
       const stops = [
+        savedContent.start(),
+        composer.start(),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),
         on("offline", () => seedWsConnectionOnlineStatus(appLifecycle)),
         hub.start(),
