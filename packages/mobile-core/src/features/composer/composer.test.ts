@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { createFakeChat } from "../../../test/support/fakeChat.ts";
 import { startFakeHost } from "../../../test/support/fakeHost.ts";
+import type { chatsContract } from "../chats/contract.ts";
 import type { threadContract } from "../thread/contract.ts";
 import type { composerContract } from "./contract.ts";
 import type { DraftComposerAttachment } from "./model/draftAttachments.ts";
@@ -525,6 +526,39 @@ describe("model and access", () => {
     expect(list().state.openTab).toBeNull();
     await run("toggleFavoriteModel", { rowId: list().lists.rows[0]!.id });
     await vi.waitFor(() => expect(list().lists.rows[0]!.favorite).toBe(true));
+  });
+
+  it("keeps a starred model and the chat list's filter side by side for the next launch", async () => {
+    await open();
+    const stars = async () => {
+      const list = await models("gpt-b");
+      await vi.waitFor(() => expect(list().lists.rows).toHaveLength(1));
+      return list;
+    };
+    const before = await stars();
+    // One right after the other: each writes the whole record.
+    await Promise.all([
+      run("toggleFavoriteModel", { rowId: before().lists.rows[0]!.id }),
+      host.run("chats.selectFilter", { filter: "done" }),
+    ]);
+    const { storage } = host;
+    await vi.waitFor(() =>
+      // The key the Expo app reads and writes too.
+      expect(JSON.parse(storage.get("ryco.preferences") ?? "{}")).toMatchObject({
+        favorites: [{ provider: "codex-1", model: "gpt-b" }],
+        chatsFilter: "done",
+      }),
+    );
+
+    host.dispose();
+    host = startFakeHost({ storage });
+    await open();
+    const after = await stars();
+    const chats = host.subscribe("chats.list", {});
+    await vi.waitFor(() => {
+      expect(after().lists.rows[0]!.favorite).toBe(true);
+      expect(host.value<(typeof chatsContract)["topics"]["list"]>(chats).state.filter).toBe("done");
+    });
   });
 
   it("turns the effort dial and back", async () => {
