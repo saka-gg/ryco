@@ -1,0 +1,988 @@
+import {
+  AgentControlProposalId,
+  AgentControlRequestId,
+  ProviderInstanceId,
+  THREAD_FILES_ARRIVING_ACTIVITY_KIND,
+  ThreadId,
+  type AgentControlProposalView,
+} from "@ryco/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import {
+  activity,
+  at,
+  HERE,
+  message,
+  session,
+  startThreadHost,
+  THREAD,
+  turn,
+} from "../../../test/support/threadHost.ts";
+
+type Host = ReturnType<typeof startThreadHost>;
+let host: Host;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(at(60)) });
+  host = startThreadHost();
+});
+afterEach(() => {
+  expect(host.logged).toEqual([]);
+  host.dispose();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const COMMAND = {
+  itemType: "command_execution",
+  title: "Ran command",
+  detail: "bun run test",
+  data: {
+    item: {
+      type: "commandExecution",
+      command: "bun run test",
+      aggregatedOutput: "2 failed",
+      exitCode: 1,
+    },
+  },
+};
+const PLAN = "# Speed up the build\n\n1. Cache it\n2. Measure it";
+const plan = (fields: object = {}) => ({
+  id: "plan-1",
+  turnId: "turn-1",
+  planMarkdown: PLAN,
+  createdAt: at(4),
+  updatedAt: at(4),
+  ...fields,
+});
+
+describe("the conversation", () => {
+  it("keeps the chat streaming for as long as it is on screen", async () => {
+    const timeline = host.open("timeline");
+    expect(host.supervised.retain).toHaveBeenCalledWith(HERE.environmentId, THREAD, { view: true });
+    expect(host.supervised.focus).toHaveBeenCalledOnce();
+    timeline.close();
+    expect(host.supervised.release).toHaveBeenCalledOnce();
+    expect(host.supervised.blur).toHaveBeenCalledOnce();
+  });
+
+  it("says that an empty chat is empty", () => {
+    expect(host.open("timeline").read()).toMatchObject({
+      state: {
+        phase: "ready",
+        emptyState: {
+          title: "Fix the build",
+          detail: "No messages yet. Send one to get started.",
+        },
+        live: { working: false, turnId: null, arriving: false, lastSentRowId: null },
+      },
+      lists: { rows: [], steps: [] },
+    });
+  });
+
+  it("shows a chat the machine no longer has as missing", () => {
+    expect(host.open("timeline", { threadId: "gone" }).read().state.phase).not.toBe("ready");
+  });
+
+  it("shows sent messages with their files and replies as markdown", () => {
+    host.sync({
+      latestTurn: turn("completed"),
+      messages: [
+        message("user-1", "user", "Look at this", {
+          attachments: [
+            { type: "image", id: "shot", name: "shot.png", mimeType: "image/png", sizeBytes: 2048 },
+            {
+              type: "file",
+              id: "log",
+              name: "build.log",
+              mimeType: "text/plain",
+              sizeBytes: 12_000,
+            },
+          ],
+        }),
+        message("user-2", "user", "And this", { dispatchMode: "steer", createdAt: at(2) }),
+        message("reply-1", "assistant", "**Done**", { createdAt: at(3) }),
+        message("system-1", "system", "Note", { createdAt: at(4) }),
+      ],
+    });
+    const { state, lists } = host.open("timeline").read();
+    expect(lists.rows.map(({ kind, text }) => [kind, text])).toEqual([
+      ["user", "Look at this"],
+      ["user", "And this"],
+      ["assistant", "**Done**"],
+      ["system", "Note"],
+    ]);
+    const [first, steered, reply] = lists.rows;
+    expect(first?.message?.attachments).toMatchObject([
+      { id: "shot", kind: "image", name: "shot.png", autoLoad: true, sizeBytes: 2048 },
+      { id: "log", kind: "file", name: "build.log", autoLoad: false },
+    ]);
+    expect(first?.message).toMatchObject({ messageId: "user-1", steered: false, canCopy: true });
+    expect(steered?.message?.steered).toBe(true);
+    expect(reply?.message?.attachments).toEqual([]);
+    expect(state.live.lastSentRowId).toBe(steered?.id);
+    expect(state.emptyState).toBeNull();
+  });
+
+  it("sends only the words a streaming reply gained", async () => {
+    const sent = message("user-1", "user", "Hello");
+    const reply = (text: string, streaming = true) =>
+      message("reply-1", "assistant", text, { createdAt: at(3), streaming });
+    const running = { latestTurn: turn("running"), session: session("running") };
+    host.sync({ ...running, messages: [sent, reply("I am ")] });
+    const timeline = host.open("timeline");
+    expect(timeline.read().state.live).toMatchObject({
+      working: true,
+      turnId: "turn-1",
+      arriving: true,
+    });
+
+    host.sync({ messages: [sent, reply("I am looking")] });
+    await host.settle();
+    const row = timeline.read().lists.rows[1];
+    expect(timeline.deltas().map(({ body }) => body)).toEqual([
+      { seq: 1, lists: { rows: { append: [{ id: row?.id, field: "text", text: "looking" }] } } },
+    ]);
+    expect(row).toMatchObject({ text: "I am looking", streaming: true });
+    expect(row?.message?.canCopy).toBe(false);
+
+    host.sync({
+      latestTurn: turn("completed"),
+      session: session("ready"),
+      messages: [sent, reply("I am looking.", false)],
+    });
+    await host.settle();
+    expect(timeline.read().lists.rows[1]).toMatchObject({
+      text: "I am looking.",
+      streaming: false,
+    });
+    expect(timeline.read().state.live).toMatchObject({ working: false, arriving: false });
+  });
+
+  it("folds the agent's steps into one row and lists them apart", () => {
+    host.sync({
+      latestTurn: turn("completed"),
+      messages: [message("user-1", "user", "Test it")],
+      activities: [
+        activity("step-1", "tool.completed", COMMAND, { tone: "tool", createdAt: at(2) }),
+        activity(
+          "step-2",
+          "tool.completed",
+          { ...COMMAND, detail: "bun run lint", data: { item: { command: "bun run lint" } } },
+          { tone: "tool", createdAt: at(3) },
+        ),
+      ],
+    });
+    const { rows, steps } = host.open("timeline").read().lists;
+    expect(rows.map(({ kind }) => kind)).toEqual(["user", "work"]);
+    expect(rows[1]).toMatchObject({ streaming: false, work: { running: false } });
+    expect(rows[1]?.work?.accessibilityLabel).toContain("2 steps");
+    expect(steps).toHaveLength(2);
+    expect(steps.every(({ rowId }) => rowId === rows[1]?.id)).toBe(true);
+    expect(steps[0]).toMatchObject({
+      subtitle: "bun run test",
+      subtitleIsCommand: true,
+      failed: true,
+      statusLabel: "exit 1",
+      expandable: true,
+    });
+    const step = host.open("step", { stepId: steps[0]?.id }).read();
+    expect(step.state).toMatchObject({ loading: false, canRetry: false, note: null });
+    expect(step.state.output).toContain("2 failed");
+  });
+
+  it("shows a compacted context, an answered question and a proposed plan", () => {
+    host.sync({
+      latestTurn: turn("completed"),
+      session: session("ready"),
+      messages: [message("user-1", "user", "Plan it")],
+      activities: [
+        activity("compacted", "context-compaction", {}, { createdAt: at(2) }),
+        activity("asked", "user-input.requested", QUESTION, { createdAt: at(2) }),
+        activity(
+          "answered",
+          "user-input.resolved",
+          { requestId: "ask-1", answers: { color: "Red" } },
+          { createdAt: at(3) },
+        ),
+      ],
+      proposedPlans: [plan()],
+    });
+    const { rows } = host.open("timeline").read().lists;
+    const find = (kind: string) => rows.find((row) => row.kind === kind);
+    expect(find("marker")).toMatchObject({
+      text: "Context compacted",
+      marker: { kind: "compaction", tone: "normal" },
+    });
+    expect(find("exchange")?.exchange).toMatchObject({
+      questions: [{ question: "Which color?", answer: "Red" }],
+      cancelledLabel: null,
+    });
+    expect(find("plan")?.plan).toMatchObject({
+      planId: "plan-1",
+      title: "Speed up the build",
+      canImplement: true,
+      implemented: false,
+    });
+  });
+
+  it("reads older messages as the list asks for them", async () => {
+    const messages = [message("user-1", "user", "Hello")];
+    host.sync({ messages }, { hasMoreBefore: true });
+    const timeline = host.open("timeline");
+    expect(timeline.read().state.older).toEqual({
+      available: true,
+      loading: false,
+      failed: false,
+      label: "Load earlier history",
+    });
+    const load = (trigger: string, readerDragged: boolean) =>
+      host.run("loadOlder", { trigger, readerDragged });
+    expect(await load("start-reached", false)).toEqual({ value: {} });
+    expect(host.supervised.loadOlder).toHaveBeenLastCalledWith(
+      expect.objectContaining({ priority: "speculative", limit: 30, collection: "messages" }),
+    );
+    await load("tap", false);
+    expect(host.supervised.loadOlder).toHaveBeenLastCalledWith(
+      expect.objectContaining({ priority: "foreground", limit: 100 }),
+    );
+    host.supervised.loadOlder.mockRejectedValueOnce(new Error("socket closed"));
+    expect((await load("tap", true)).error).toEqual({
+      code: "failed",
+      message: "Older messages could not be loaded.",
+    });
+
+    host.sync({
+      messages: [message("user-0", "user", "Before", { createdAt: at(0) }), ...messages],
+    });
+    await host.settle();
+    expect(timeline.read().lists.rows.map(({ text }) => text)).toEqual(["Before", "Hello"]);
+    expect(timeline.read().state.older.available).toBe(false);
+    host.supervised.loadOlder.mockClear();
+    await load("tap", true);
+    expect(host.supervised.loadOlder).not.toHaveBeenCalled();
+  });
+
+  it("finds a linked message, loading the history around it", async () => {
+    host.sync({ messages: [message("user-1", "user", "Hello")] });
+    const rowId = host.open("timeline").read().lists.rows[0]?.id;
+    expect(await host.run("showMessage", { messageId: "user-1" })).toEqual({ value: { rowId } });
+    expect(host.supervised.loadAround).not.toHaveBeenCalled();
+    expect(await host.run("showMessage", { messageId: "older" })).toEqual({
+      value: { rowId: null },
+    });
+    expect(host.supervised.loadAround).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: "older", limit: 101 }),
+    );
+  });
+
+  it("reads a very long message whole, to copy it or to show it", async () => {
+    host.sync({
+      messages: [
+        message("long", "assistant", "The start", { textPreview: { fullLength: 20_000 } }),
+      ],
+    });
+    const timeline = host.open("timeline");
+    expect(timeline.read().lists.rows[0]?.message?.wholeTextLabel).toBe(
+      "Show whole message (20,000 characters)",
+    );
+    const { getMessageText } = host.machine.orchestration;
+    getMessageText.mockRejectedValueOnce(new Error("gone"));
+    expect((await host.run("readMessageText", { messageId: "long" })).error).toEqual({
+      code: "failed",
+      message: "Couldn't load the whole message.",
+    });
+    getMessageText.mockResolvedValue({ text: "The start and the end", truncated: false });
+    expect(await host.run("showWholeMessage", { messageId: "long" })).toEqual({ value: {} });
+    await host.settle();
+    expect(timeline.read().lists.rows[0]).toMatchObject({
+      text: "The start and the end",
+      message: { wholeTextLabel: null },
+    });
+    expect(await host.run("readMessageText", { messageId: "long" })).toEqual({
+      value: { text: "The start and the end", truncated: false },
+    });
+  });
+
+  it("implements, exports and saves a plan", async () => {
+    host.sync({
+      latestTurn: turn("completed"),
+      session: session("ready"),
+      messages: [message("user-1", "user", "Plan it")],
+      proposedPlans: [plan()],
+      interactionMode: "plan",
+    });
+    const params = { planId: "plan-1" };
+    expect(await host.run("exportPlan", params)).toMatchObject({
+      value: { filename: expect.stringMatching(/\.md$/), contents: expect.stringContaining(PLAN) },
+    });
+    expect((await host.run("savePlan", { ...params, path: "../up.md" })).error?.message).toBe(
+      "Use a path inside the chat's folder.",
+    );
+    expect(await host.run("savePlan", { ...params, path: "plan.md" })).toEqual({ value: {} });
+    expect(host.machine.projects.writeFile).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: "/work/ryco", relativePath: "plan.md" }),
+    );
+    expect(await host.run("implementPlan", { ...params, inNewChat: false })).toEqual({
+      value: { threadId: null },
+    });
+    expect(host.commands().map(({ type }) => type)).toEqual([
+      "thread.interaction-mode.set",
+      "thread.turn.start",
+    ]);
+
+    host.sync({ proposedPlans: [plan({ implementedAt: at(8) })] });
+    expect((await host.run("implementPlan", { ...params, inNewChat: false })).error?.code).toBe(
+      "not-ready",
+    );
+  });
+
+  it("asks before it goes back, and refuses while the agent works", async () => {
+    const chat = {
+      latestTurn: turn("completed", { assistantMessageId: "reply-1" }),
+      session: session("ready"),
+      messages: [
+        message("user-1", "user", "Change it"),
+        message("reply-1", "assistant", "Changed", { createdAt: at(3) }),
+      ],
+      checkpoints: [
+        {
+          turnId: "turn-1",
+          checkpointTurnCount: 1,
+          checkpointRef: "refs/ryco/1",
+          status: "ready",
+          files: [{ path: "a.ts", kind: "modified", additions: 1, deletions: 0 }],
+          assistantMessageId: "reply-1",
+          completedAt: at(4),
+        },
+      ],
+    };
+    host.sync(chat);
+    const timeline = host.open("timeline");
+    const messages = () => timeline.read().lists.rows.map((row) => row.message);
+    // Nothing could take the message back before the composer is there.
+    expect(messages()).toMatchObject([{ canEdit: false }, { canUndoFiles: true }]);
+    const hold = vi.fn();
+    host.connectComposer({
+      returned: { heldAttachments: () => [], refuse: () => null, load: vi.fn(), hold },
+    });
+    await host.settle();
+    expect(messages()).toMatchObject([{ canEdit: true }, { canUndoFiles: true }]);
+
+    const edit = { messageId: "user-1", target: "edit" };
+    expect((await host.run("revertChoice", edit)).value).toMatchObject({
+      options: [{ mode: "keep-files" }, { mode: "restore-files", destructive: true }],
+    });
+    const undo = { messageId: "reply-1", target: "undo-files" };
+    expect((await host.run("revertChoice", undo)).value).toMatchObject({
+      options: [{ mode: "keep-chat" }, { mode: "restore-files" }],
+    });
+    expect((await host.run("revert", { ...undo, mode: "keep-files" })).error?.code).toBe(
+      "not-ready",
+    );
+    // The machine journals what came of each revert in the chat.
+    const verdict = (payload: object) =>
+      host.machine.orchestration.dispatchCommand.mockImplementationOnce(async (sent) => {
+        host.sync({
+          activities: [
+            activity(`checkpoint-revert:${String(sent.commandId)}`, "checkpoint.revert", payload, {
+              turnId: null,
+            }),
+          ],
+        });
+        return { sequence: 1 };
+      });
+    verdict({ status: "failed", detail: "The files are locked." });
+    expect((await host.run("revert", { ...undo, mode: "keep-chat" })).error).toEqual({
+      code: "failed",
+      message: "The files are locked.",
+    });
+    verdict({ status: "completed" });
+    expect(await host.run("revert", { ...edit, mode: "keep-files" })).toEqual({
+      value: { notice: null },
+    });
+    expect(hold).toHaveBeenCalledWith(expect.stringContaining(THREAD), {
+      prompt: "Change it",
+      attachments: [],
+    });
+
+    host.sync({ latestTurn: turn("running"), session: session("running") });
+    await host.settle();
+    expect(messages()).toMatchObject([{ canEdit: false }, { canUndoFiles: false }]);
+    expect((await host.run("revertChoice", edit)).error?.code).toBe("not-ready");
+  });
+});
+
+const QUESTION = {
+  requestId: "ask-1",
+  questions: [
+    {
+      id: "color",
+      header: "Color",
+      question: "Which color?",
+      options: [
+        { label: "Red", description: "Warm" },
+        { label: "Blue", description: "Cold" },
+      ],
+    },
+  ],
+};
+const waiting = (...activities: ReadonlyArray<ReturnType<typeof activity>>) => ({
+  latestTurn: turn("running"),
+  session: session("running"),
+  messages: [message("user-1", "user", "Go")],
+  activities,
+});
+const APPROVAL = activity("approval-event", "approval.requested", {
+  requestId: "approve-1",
+  requestKind: "command",
+  detail: "rm -rf dist",
+});
+
+describe("approvals", () => {
+  const answer = (allow: boolean) => host.run("answerApproval", { requestId: "approve-1", allow });
+
+  it("shows the decision at once and until the machine settles it", async () => {
+    host.sync(waiting(APPROVAL));
+    const requests = host.open("requests");
+    expect(requests.read()).toMatchObject({
+      state: { attention: "approval", attentionLabel: "Approval needed" },
+      lists: {
+        approvals: [
+          {
+            id: "approve-1",
+            title: "Approval needed",
+            kindLabel: "Run command",
+            detail: "rm -rf dist",
+            canAnswer: true,
+            chosenLabel: null,
+          },
+        ],
+      },
+    });
+    expect(await answer(true)).toEqual({ value: {} });
+    expect(host.commands()).toMatchObject([
+      { type: "thread.approval.respond", requestId: "approve-1", decision: "accept" },
+    ]);
+    await host.settle();
+    expect(requests.read().lists.approvals).toMatchObject([
+      { chosenLabel: "Allowed", canAnswer: false, error: null },
+    ]);
+    expect((await answer(false)).error?.code).toBe("not-ready");
+
+    host.sync({
+      activities: [
+        APPROVAL,
+        activity("done", "approval.resolved", { requestId: "approve-1", decision: "accept" }),
+      ],
+    });
+    await host.settle();
+    expect(requests.read()).toMatchObject({ state: { attention: null }, lists: { approvals: [] } });
+  });
+
+  it("offers the decision again when it could not be delivered", async () => {
+    host.sync(waiting(APPROVAL));
+    const requests = host.open("requests");
+    host.machine.orchestration.dispatchCommand.mockRejectedValueOnce(new Error("socket closed"));
+    const error = "The decision could not be delivered. Reconnect and try again.";
+    expect((await answer(false)).error).toEqual({ code: "failed", message: error });
+    await host.settle();
+    expect(requests.read().lists.approvals).toMatchObject([
+      { chosenLabel: null, canAnswer: true, error },
+    ]);
+  });
+
+  it("only shows what a saved copy still holds", async () => {
+    host.sync(waiting(APPROVAL));
+    host.goOffline();
+    expect(host.open("requests").read().lists.approvals).toMatchObject([{ canAnswer: false }]);
+    expect((await answer(true)).error?.code).toBe("not-ready");
+    expect(host.commands()).toEqual([]);
+  });
+
+  it("refuses one that is no longer waiting", async () => {
+    expect((await answer(true)).error).toEqual({
+      code: "not-ready",
+      message: "This request is no longer waiting.",
+    });
+  });
+});
+
+describe("questions", () => {
+  const params = { requestId: "ask-1" };
+
+  it("keeps a draft, submits it and forgets it", async () => {
+    host.sync(waiting(activity("ask", "user-input.requested", QUESTION)));
+    const requests = host.open("requests");
+    const question = () => requests.read().lists.questions[0];
+    expect(requests.read().state.attention).toBe("question");
+    expect(question()).toMatchObject({
+      id: "ask-1",
+      editable: true,
+      canSubmit: false,
+      canDismiss: false,
+      fields: [{ id: "color", customAnswer: null }],
+    });
+    expect((await host.run("submitAnswers", params)).error?.code).toBe("not-ready");
+    expect((await host.run("dismissQuestion", params)).error?.code).toBe("not-ready");
+    const choice = { ...params, questionId: "color" };
+    expect((await host.run("writeAnswer", { ...choice, text: "Green" })).error?.code).toBe(
+      "not-ready",
+    );
+    await host.run("chooseAnswer", { ...choice, option: "Blue" });
+    await host.settle();
+    expect(question()?.fields[0]?.options.map(({ selected }) => selected)).toEqual([false, true]);
+    expect(question()?.canSubmit).toBe(true);
+
+    host.machine.orchestration.dispatchCommand.mockRejectedValueOnce(new Error("socket closed"));
+    expect((await host.run("submitAnswers", params)).error?.code).toBe("failed");
+    await host.settle();
+    expect(question()).toMatchObject({
+      canSubmit: true,
+      error: "The answers could not be delivered. Reconnect and try again.",
+    });
+    expect(await host.run("submitAnswers", params)).toEqual({ value: {} });
+    expect(host.commands().at(-1)).toMatchObject({
+      type: "thread.user-input.respond",
+      requestId: "ask-1",
+      answers: { color: "Blue" },
+    });
+    await host.settle();
+    expect(question()?.fields[0]?.options.some(({ selected }) => selected)).toBe(false);
+  });
+
+  it("takes a written answer to an optional question, or none", async () => {
+    host.sync(
+      waiting(
+        activity("optional", "user-input.requested", {
+          ...QUESTION,
+          nonBlocking: true,
+          userInputIdentity: { requestEventId: "optional" },
+        }),
+      ),
+    );
+    const requests = host.open("requests");
+    expect(requests.read().state.attention).toBeNull();
+    const [optional] = requests.read().lists.questions;
+    expect(optional).toMatchObject({
+      id: "optional",
+      canDismiss: true,
+      fields: [{ customAnswer: "" }],
+    });
+    const own = { requestId: "optional" };
+    await host.run("writeAnswer", { ...own, questionId: "color", text: "Green" });
+    await host.settle();
+    expect(requests.read().lists.questions[0]).toMatchObject({
+      canSubmit: true,
+      fields: [{ customAnswer: "Green" }],
+    });
+    expect(await host.run("dismissQuestion", own)).toEqual({ value: {} });
+    expect(host.commands()).toMatchObject([{ type: "thread.user-input.respond", answers: {} }]);
+  });
+
+  it("cannot be answered from a saved copy", async () => {
+    host.sync(waiting(activity("ask", "user-input.requested", QUESTION)));
+    host.goOffline();
+    expect(host.open("requests").read().lists.questions[0]?.editable).toBe(false);
+    expect(
+      (await host.run("chooseAnswer", { ...params, questionId: "color", option: "Red" })).error
+        ?.code,
+    ).toBe("not-ready");
+  });
+});
+
+const EXPIRES = "2099-01-01T00:00:00.000Z";
+const SECRET_ID = `secret-request-${"d".repeat(32)}`;
+const SECRET = activity("secret", "secret.requested", {
+  requestId: SECRET_ID,
+  key: "SERVICE_KEY",
+  purpose: "Read the database",
+  file: ".env",
+  expiresAt: EXPIRES,
+  checkoutId: "c".repeat(32),
+});
+const TYPED = ["typed", "on", "the", "phone"].join("-");
+
+describe("secret requests", () => {
+  const params = { requestId: SECRET_ID };
+
+  it("saves the value on the machine and never sends it back", async () => {
+    host.sync(waiting(SECRET));
+    const requests = host.open("requests");
+    expect(requests.read()).toMatchObject({
+      state: { attention: "question", attentionLabel: "Input needed" },
+      lists: {
+        secrets: [
+          {
+            heading: "The agent asks for SERVICE_KEY",
+            purpose: "Read the database",
+            canAnswer: true,
+            disabledReason: null,
+          },
+        ],
+      },
+    });
+    const { answerSecretRequest } = host.machine.threads;
+    expect((await host.run("answerSecret", { ...params, value: " " })).error?.code).toBe(
+      "not-ready",
+    );
+    answerSecretRequest.mockRejectedValueOnce(new Error(`refused ${TYPED}`));
+    expect((await host.run("answerSecret", { ...params, value: TYPED })).error?.code).toBe(
+      "failed",
+    );
+    answerSecretRequest.mockResolvedValue({ status: "provided" });
+    expect(await host.run("answerSecret", { ...params, value: TYPED })).toEqual({ value: {} });
+    expect(answerSecretRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ threadId: THREAD, requestId: SECRET_ID }),
+    );
+    await host.settle();
+    const [card] = requests.read().lists.secrets;
+    expect(card).toMatchObject({ canAnswer: false, error: null });
+    expect(card?.outcome).toContain("SERVICE_KEY");
+    expect(JSON.stringify(host.received)).not.toContain(TYPED);
+    expect((await host.run("declineSecret", params)).error?.code).toBe("not-ready");
+  });
+
+  it("is for the machine's owner", async () => {
+    host.setConnected(true, "client");
+    host.sync(waiting(SECRET));
+    const [card] = host.open("requests").read().lists.secrets;
+    expect(card?.canAnswer).toBe(false);
+    expect(card?.disabledReason).toBeTruthy();
+    expect((await host.run("declineSecret", params)).error).toEqual({
+      code: "not-ready",
+      message: card?.disabledReason,
+    });
+    expect(host.machine.threads.answerSecretRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe("requests to finish something by hand", () => {
+  const ACTION_ID = `user-action-${"e".repeat(32)}`;
+  const params = { requestId: ACTION_ID, done: true };
+  const handOff = activity("action", "user-action.requested", {
+    requestId: ACTION_ID,
+    surface: "terminal",
+    need: "sign-in",
+    message: "Sign in to the registry.",
+    target: "term-1",
+    expiresAt: EXPIRES,
+  });
+
+  it("reports what the reader did", async () => {
+    host.sync(waiting(handOff));
+    const requests = host.open("requests");
+    expect(requests.read().lists.userActions).toMatchObject([
+      { surface: "terminal", message: "Sign in to the registry.", canAnswer: true, outcome: null },
+    ]);
+    host.machine.threads.answerUserActionRequest.mockResolvedValue({ outcome: "done" });
+    expect(await host.run("finishUserAction", params)).toEqual({ value: {} });
+    expect(host.machine.threads.answerUserActionRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: ACTION_ID }),
+    );
+    await host.settle();
+    expect(requests.read().lists.userActions[0]).toMatchObject({
+      canAnswer: false,
+      outcome: expect.any(String),
+    });
+  });
+
+  it("waits for the connection", async () => {
+    host.sync(waiting(handOff));
+    host.goOffline();
+    expect(host.open("requests").read().lists.userActions).toMatchObject([
+      { canAnswer: false, disabledReason: "Reconnect to answer." },
+    ]);
+    expect((await host.run("finishUserAction", params)).error?.message).toBe(
+      "Reconnect to answer.",
+    );
+  });
+});
+
+describe("Agent Control proposals", () => {
+  const proposal = (
+    planned: AgentControlProposalView["plan"] = {
+      kind: "interruptThread",
+      threadId: ThreadId.make("thread-2"),
+    },
+  ): AgentControlProposalView => ({
+    proposalId: AgentControlProposalId.make("proposal-1"),
+    requestId: AgentControlRequestId.make("request-1"),
+    principal: {
+      kind: "provider-session",
+      threadId: ThreadId.make(THREAD),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    },
+    planVersion: 1,
+    plan: planned,
+    planDigest: "a".repeat(64),
+    riskTags: [],
+    promptSummary: null,
+    status: "pending-user-approval",
+    createdAt: at(1),
+    updatedAt: at(1),
+    expiresAt: EXPIRES,
+    decidedAt: null,
+    result: null,
+  });
+  const decide = (approve: boolean) =>
+    host.run("decideProposal", { proposalId: "proposal-1", approve });
+
+  it("carries the decision to the machine", async () => {
+    host.showProposals([proposal()]);
+    const requests = host.open("requests");
+    expect(requests.read()).toMatchObject({
+      state: { attention: "approval" },
+      lists: { proposals: [{ id: "proposal-1", canApprove: true, canReject: true }] },
+    });
+    host.machine.agentControl.acceptProposal.mockRejectedValueOnce(new Error("Plan expired."));
+    expect((await decide(true)).error).toEqual({ code: "failed", message: "Plan expired." });
+    await host.settle();
+    expect(requests.read().lists.proposals[0]).toMatchObject({
+      error: "Plan expired.",
+      canApprove: true,
+    });
+    expect(await decide(false)).toEqual({ value: {} });
+    expect(host.machine.agentControl.rejectProposal).toHaveBeenCalledWith({
+      proposalId: "proposal-1",
+    });
+  });
+
+  it("cannot approve a plan this build cannot read", async () => {
+    host.showProposals([proposal({ kind: "unsupported", originalKind: "somethingNew" })]);
+    const [card] = host.open("requests").read().lists.proposals;
+    expect(card).toMatchObject({ canApprove: false, canReject: true });
+    expect((await decide(true)).error?.code).toBe("not-ready");
+    expect(host.machine.agentControl.acceptProposal).not.toHaveBeenCalled();
+  });
+
+  it("shows none while the machine has Agent Control switched off", async () => {
+    host.setConfig((config) => ({
+      ...config,
+      settings: {
+        ...config.settings,
+        agentControl: { ...config.settings.agentControl, enabled: false },
+      },
+    }));
+    host.showProposals([proposal()]);
+    expect(host.open("requests").read().lists.proposals).toEqual([]);
+    expect((await decide(true)).error?.code).toBe("not-ready");
+  });
+});
+
+describe("the header", () => {
+  const items = (header: ReturnType<typeof openHeader>) =>
+    header.read().state.menu.flatMap(({ items, more }) => [...items, ...more]);
+  const openHeader = () => host.open("header");
+
+  it("names the chat, its place and what it does", () => {
+    host.sync({ latestTurn: turn("running"), session: session("running") });
+    const header = openHeader();
+    expect(header.read().state).toMatchObject({
+      title: "Fix the build",
+      subtitle: "Studio · ryco",
+      machineLabel: "Studio",
+      projectLabel: "ryco",
+      branchLabel: "fix/build",
+      statusLabel: "Running",
+      statusTone: "working",
+      cached: false,
+      copyReference: THREAD,
+      taskId: THREAD,
+    });
+    expect(header.read().lists.banners).toEqual([]);
+    expect(items(header).find(({ id }) => id === "archive")).toMatchObject({
+      enabled: false,
+      subtitle: "Stop the current turn first.",
+    });
+  });
+
+  it("says why a saved copy cannot be changed", async () => {
+    host.goOffline();
+    const header = openHeader();
+    expect(header.read()).toMatchObject({
+      state: { cached: true, statusLabel: "Offline", statusTone: "muted" },
+      lists: { banners: [{ id: "cached", placement: "top", tone: "info" }] },
+    });
+    const copies = ["copy-reference", "copy-task-id"];
+    expect(items(header).every(({ id, enabled }) => enabled === copies.includes(id))).toBe(true);
+    for (const [command, payload] of [
+      ["rename", { title: "Other" }],
+      ["setArchived", { archived: true }],
+      ["deleteChat", {}],
+      ["compact", {}],
+    ] as const) {
+      expect((await host.run(command, payload)).error?.code, command).toBe("not-ready");
+    }
+    expect(host.commands()).toEqual([]);
+  });
+
+  it("shows a new title at once and takes it back when it is refused", async () => {
+    const header = openHeader();
+    let refuse!: (error: Error) => void;
+    host.machine.orchestration.dispatchCommand.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    const renaming = host.run("rename", { title: " Faster build " });
+    await host.settle();
+    expect(header.read().state.title).toBe("Faster build");
+    refuse(new Error("Title refused."));
+    expect((await renaming).error).toEqual({ code: "failed", message: "Title refused." });
+    await host.settle();
+    expect(header.read().state.title).toBe("Fix the build");
+    expect(await host.run("rename", { title: "  " })).toEqual({ value: {} });
+    expect(host.commands()).toHaveLength(1);
+  });
+
+  it("settles, archives, stops and deletes what the menu offers", async () => {
+    host.sync({ latestTurn: turn("completed"), session: session("ready") });
+    const header = openHeader();
+    expect(items(header).map(({ id }) => id)).toEqual(
+      expect.arrayContaining(["rename", "settle", "archive", "stop-session", "delete"]),
+    );
+    expect((await host.run("setSettled", { settled: false })).error?.code).toBe("not-ready");
+    await host.run("setSettled", { settled: true });
+    await host.run("setArchived", { archived: true });
+    await host.run("stopSession");
+    await host.run("deleteChat");
+    expect(host.commands().map(({ type }) => type)).toEqual([
+      "thread.settle",
+      "thread.archive",
+      "thread.session.stop",
+      "thread.trash",
+    ]);
+  });
+
+  it("keeps a failed turn in view until it is continued or dismissed", async () => {
+    host.sync({
+      latestTurn: turn("error"),
+      session: session("error", { lastError: "The model is overloaded." }),
+      messages: [message("user-1", "user", "Go")],
+    });
+    const header = openHeader();
+    const failure = () => header.read().lists.banners.find(({ id }) => id === "failed-turn");
+    expect(failure()?.actions).toMatchObject([
+      { id: "continue", enabled: true },
+      { id: "dismiss", enabled: true },
+    ]);
+    const act = (action: string) => host.run("runBannerAction", { banner: "failed-turn", action });
+    expect(await act("continue")).toEqual({ value: {} });
+    expect(host.commands().at(-1)).toMatchObject({ type: "thread.turn.start", threadId: THREAD });
+    // Until the new turn arrives, a second tap sends nothing.
+    expect((await act("continue")).error?.code).toBe("not-ready");
+    expect(host.commands()).toHaveLength(1);
+    // The next start failed as well: the same turn is offered again.
+    host.sync({ session: session("error", { lastError: "Still overloaded.", updatedAt: at(12) }) });
+    await host.settle();
+    expect(failure()?.actions[0]).toMatchObject({ id: "continue", enabled: true });
+    expect(await act("dismiss")).toEqual({ value: {} });
+    await host.settle();
+    expect(failure()).toBeUndefined();
+    expect((await act("continue")).error?.code).toBe("not-ready");
+  });
+
+  it("asks through the composer before it resumes a large Claude chat", async () => {
+    host.sync({
+      modelSelection: { instanceId: "claudeAgent", model: "sonnet" },
+      latestTurn: turn("error"),
+      session: session("stopped", {
+        providerName: "claudeAgent",
+        providerInstanceId: "claudeAgent",
+      }),
+      messages: [message("user-1", "user", "Go")],
+      activities: [
+        activity("usage-1", "context-window.updated", {
+          claudeCache: {
+            source: "assistant-usage",
+            observedAt: at(2),
+            runtimeSessionId: "runtime-1",
+            providerInstanceId: "claudeAgent",
+            model: "sonnet",
+            messageId: "request-1",
+            directInputTokens: 100,
+            cacheReadInputTokens: 50_000,
+            cacheWriteInputTokens: 2_000,
+            observedTtlSeconds: 300,
+          },
+        }),
+      ],
+    });
+    const act = () => host.run("runBannerAction", { banner: "failed-turn", action: "continue" });
+    expect((await act()).error?.message).toContain("needs review");
+    expect(host.commands()).toEqual([]);
+
+    const review = vi.fn(async () => "continue" as const);
+    host.connectComposer({ sendReview: { claudeCacheReview: { review } } });
+    expect(await act()).toEqual({ value: {} });
+    expect(review).toHaveBeenCalledOnce();
+    expect(host.commands()).toMatchObject([{ type: "thread.turn.start" }]);
+  });
+
+  it("starts no turn while the chat's files are still arriving", async () => {
+    host.sync({
+      latestTurn: turn("error"),
+      session: session("error", { lastError: "The model is overloaded." }),
+      messages: [message("user-1", "user", "Go")],
+      activities: [activity("a", THREAD_FILES_ARRIVING_ACTIVITY_KIND, { machineLabel: "Laptop" })],
+    });
+    const answer = await host.run("runBannerAction", { banner: "failed-turn", action: "continue" });
+    expect(answer.error?.code).toBe("not-ready");
+    expect(host.commands()).toEqual([]);
+  });
+
+  it("notices what time alone changes within the minute, once", async () => {
+    // A message waits two minutes for its turn before the chat can be settled.
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+      now: Date.parse(at(120)),
+    });
+    host.sync({ messages: [message("user-1", "user", "Go")] });
+    const header = openHeader();
+    const settle = () =>
+      header
+        .read()
+        .state.menu.flatMap(({ items }) => items)
+        .find(({ id }) => id === "settle");
+    expect(settle()?.enabled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_010);
+    expect(settle()?.enabled).toBe(true);
+    // Nothing else to wait for but the auto-settle days: it does not ask again and again.
+    await vi.advanceTimersToNextTimerAsync();
+    expect(Date.now()).toBeGreaterThan(Date.parse(at(120)) + 86_400_000);
+  });
+
+  it("offers what a usage limit leaves to do", async () => {
+    host.sync({
+      latestTurn: turn("error"),
+      session: session("ready"),
+      messages: [message("user-1", "user", "Go")],
+      usageLimit: {
+        limitId: "usage-limit:thread-1:turn-1",
+        provider: "codex",
+        providerInstanceId: "codex",
+        turnId: "turn-1",
+        message: "Limit reached",
+        limitedAt: at(5),
+        resetAt: EXPIRES,
+        autoResume: false,
+        updatedAt: at(5),
+      },
+    });
+    const header = openHeader();
+    const [banner] = header.read().lists.banners;
+    expect(banner).toMatchObject({ id: "usage-limit", placement: "composer", error: null });
+    expect(banner?.actions.map(({ id }) => id)).toContain("auto-resume");
+    const act = (action: string) => host.run("runBannerAction", { banner: "usage-limit", action });
+    host.machine.orchestration.dispatchCommand.mockRejectedValueOnce(new Error("Not now."));
+    expect((await act("auto-resume")).error).toEqual({ code: "failed", message: "Not now." });
+    await host.settle();
+    expect(header.read().lists.banners[0]?.error).toBe("Not now.");
+    expect(await act("auto-resume")).toEqual({ value: {} });
+    expect(host.commands().at(-1)).toMatchObject({
+      type: "thread.usage-limit.configure",
+      autoResume: true,
+    });
+  });
+});

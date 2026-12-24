@@ -1,0 +1,383 @@
+import type { EnvironmentConnection } from "@ryco/client-runtime/connection";
+import {
+  recordWsConnectionClosed,
+  recordWsConnectionOpened,
+  resetWsConnectionStateForTests,
+  writeEnvironmentServerConfig,
+  type WsRpcClient,
+} from "@ryco/client-runtime/rpc";
+import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
+import {
+  demoteEnvironmentStateToCachedSnapshot,
+  syncServerShellSnapshot,
+  syncServerThreadWindow,
+  useStore,
+} from "@ryco/client-runtime/state/threads";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  OrchestrationShellSnapshot,
+  OrchestrationThread,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type AgentControlProposalView,
+  type ServerConfig,
+} from "@ryco/contracts";
+import { EnvironmentId } from "@ryco/contracts/base-schemas";
+import * as Schema from "effect/Schema";
+import { vi } from "vite-plus/test";
+
+import type { TopicDefinition } from "../../src/bridge/define.ts";
+import { createBridgeServer } from "../../src/bridge/server.ts";
+import {
+  threadComposerSeat,
+  type ThreadComposerPort,
+} from "../../src/features/thread/composerPort.ts";
+import type { threadContract } from "../../src/features/thread/contract.ts";
+import { threadFeature } from "../../src/features/thread/feature.ts";
+import { createPhoneCore } from "../../src/runtime.ts";
+import { createBridgeClient } from "./fakeHost.ts";
+
+export const ENVIRONMENT = EnvironmentId.make("environment-1");
+export const THREAD = "thread-1";
+export const HERE = { environmentId: ENVIRONMENT, threadId: THREAD };
+export const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();
+
+type Topics = (typeof threadContract)["topics"];
+type Fields = Readonly<Record<string, unknown>>;
+
+const decodeThread = Schema.decodeUnknownSync(OrchestrationThread);
+const decodeShell = Schema.decodeUnknownSync(OrchestrationShellSnapshot);
+const MODEL = { instanceId: "codex", model: "gpt-5" };
+
+export const message = (id: string, role: string, text: string, fields: Fields = {}) => ({
+  id,
+  role,
+  text,
+  turnId: "turn-1",
+  streaming: false,
+  createdAt: at(1),
+  updatedAt: at(1),
+  ...fields,
+});
+export const activity = (id: string, kind: string, payload: unknown, fields: Fields = {}) => ({
+  id,
+  kind,
+  payload,
+  tone: "info",
+  summary: kind,
+  turnId: "turn-1",
+  createdAt: at(2),
+  ...fields,
+});
+export const turn = (state: string, fields: Fields = {}) => ({
+  turnId: "turn-1",
+  state,
+  requestedAt: at(1),
+  startedAt: at(1),
+  completedAt: state === "running" ? null : at(9),
+  assistantMessageId: null,
+  ...fields,
+});
+export const session = (status: string, fields: Fields = {}) => ({
+  threadId: THREAD,
+  status,
+  providerName: "codex",
+  providerInstanceId: "codex",
+  activeTurnId: status === "running" ? "turn-1" : null,
+  lastError: null,
+  updatedAt: at(1),
+  ...fields,
+});
+
+const CONFIG: ServerConfig = {
+  environment: {
+    environmentId: ENVIRONMENT,
+    label: "Studio",
+    platform: { os: "darwin", arch: "arm64" },
+    serverVersion: "0.0.0-test",
+    capabilities: {
+      repositoryIdentity: true,
+      threadSettlement: true,
+      threadSnooze: true,
+      usageLimitRecovery: true,
+      secretRequests: true,
+      userActionRequests: true,
+      conversationRevert: true,
+      filesRevert: true,
+    },
+  },
+  auth: {
+    policy: "loopback-browser",
+    bootstrapMethods: ["one-time-token"],
+    sessionMethods: ["bearer-session-token"],
+    sessionCookieName: "ryco_session",
+  },
+  cwd: "/work",
+  keybindingsConfigPath: "/work/keybindings.json",
+  keybindings: [],
+  issues: [],
+  providers: [
+    {
+      instanceId: ProviderInstanceId.make("codex"),
+      driver: ProviderDriverKind.make("codex"),
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: at(0),
+      models: [],
+      slashCommands: [],
+      skills: [],
+    },
+  ],
+  availableEditors: [],
+  observability: {
+    logsDirectoryPath: "/work/logs",
+    localTracingEnabled: false,
+    otlpTracesEnabled: false,
+    otlpMetricsEnabled: false,
+  },
+  settings: {
+    ...DEFAULT_SERVER_SETTINGS,
+    agentControl: { ...DEFAULT_SERVER_SETTINGS.agentControl, enabled: true },
+  },
+};
+
+/** What the machine answers; a test replaces the call it is about. */
+function createMachine() {
+  return {
+    orchestration: {
+      dispatchCommand: vi.fn(async (_command: Fields) => ({ sequence: 1 })),
+      getMessageText: vi.fn(),
+      getThreadWindow: vi.fn(),
+      getActivityPayload: vi.fn(),
+    },
+    threads: { answerSecretRequest: vi.fn(), answerUserActionRequest: vi.fn() },
+    projects: { writeFile: vi.fn(async () => ({})) },
+    agentControl: {
+      acceptProposal: vi.fn(async () => ({})),
+      rejectProposal: vi.fn(async () => ({})),
+      subscribeProposals: vi.fn(() => () => undefined),
+    },
+  };
+}
+
+/** The thread feature over the real bridge, stores and rules, with one machine in memory. */
+export function startThreadHost() {
+  resetWsConnectionStateForTests();
+  useStore.setState(useStore.getInitialState(), true);
+  useAgentControlStore.setState({ queueByEnvironmentId: {} });
+
+  const storage = new Map<string, string>();
+  const kv = {
+    getItem: async (key: string) => storage.get(key) ?? null,
+    setItem: async (key: string, value: string) => void storage.set(key, value),
+    removeItem: async (key: string) => void storage.delete(key),
+  };
+  const scheduleFrame = (callback: () => void) => queueMicrotask(callback);
+  const core = createPhoneCore({
+    config: { clientMode: "standard" },
+    httpClient: { fetch: () => Promise.reject(new Error("No network.")) },
+    socket: { webSocketConstructor: () => ({}) },
+    appLifecycle: {
+      isForeground: () => true,
+      isOnline: () => true,
+      subscribe: () => () => undefined,
+    },
+    kv,
+    secretKV: { get: async () => null, set: async () => true, remove: async () => undefined },
+    frameScheduler: { scheduleFrame },
+    now: () => performance.now(),
+  });
+  const { catalog, driver } = core.registry;
+  const { supervisor } = driver;
+
+  const machine = createMachine();
+  const client = new Proxy(machine, {
+    get: (groups, name) => Reflect.get(groups, name) ?? {},
+  }) as unknown as WsRpcClient;
+  const generation = {};
+  const connection = {
+    kind: "saved",
+    environmentId: ENVIRONMENT,
+    client,
+    shellSnapshotReadiness: { read: () => generation, subscribe: () => () => undefined },
+  } as unknown as EnvironmentConnection;
+  let online = false;
+  const supervised = {
+    release: vi.fn(),
+    blur: vi.fn(),
+    retain: vi.spyOn(supervisor, "retainThreadDetailSubscription"),
+    focus: vi.spyOn(supervisor, "focusThreadDetailView"),
+    loadOlder: vi.spyOn(supervisor, "loadOlderThreadHistory").mockResolvedValue(null),
+    loadAround: vi.spyOn(supervisor, "loadThreadHistoryAroundMessage").mockResolvedValue(null),
+  };
+  supervised.retain.mockReturnValue(supervised.release);
+  supervised.focus.mockReturnValue(supervised.blur);
+  vi.spyOn(supervisor, "read").mockImplementation(() => (online ? connection : null));
+  vi.spyOn(supervisor, "list").mockImplementation(() => (online ? [connection] : []));
+
+  catalog.registryStore.setState({
+    byId: {
+      [ENVIRONMENT]: {
+        environmentId: ENVIRONMENT,
+        label: "Studio",
+        httpBaseUrl: "http://127.0.0.1:9/",
+        wsBaseUrl: "ws://127.0.0.1:9/",
+        createdAt: at(0),
+        lastConnectedAt: null,
+      },
+    },
+  });
+  writeEnvironmentServerConfig(ENVIRONMENT, { ...CONFIG });
+
+  const bridge = createBridgeClient();
+  const logged: unknown[] = [];
+  const server = createBridgeServer({
+    features: [threadFeature(core)],
+    send: bridge.send,
+    scheduleFrame,
+    onSignal: () => undefined,
+    onServiceReply: () => undefined,
+    epoch: "test",
+    contracts: {},
+    logError: (text, error) => logged.push(text, error),
+    validateOutput: true,
+  });
+  bridge.connect(server.receive);
+
+  const setConnected = (connected: boolean, role: "owner" | "client" = "owner") => {
+    online = connected;
+    const metadata = { environmentId: ENVIRONMENT, recordGlobal: false };
+    if (connected) recordWsConnectionOpened(metadata);
+    else recordWsConnectionClosed({ code: 1006, reason: "" }, metadata);
+    catalog.runtimeStore.getState().patch(ENVIRONMENT, {
+      connectionState: connected ? "connected" : "disconnected",
+      role,
+    });
+  };
+
+  let thread: Fields = {
+    id: THREAD,
+    projectId: "project-1",
+    title: "Fix the build",
+    modelSelection: MODEL,
+    runtimeMode: "full-access",
+    branch: "fix/build",
+    worktreePath: null,
+    latestTurn: null,
+    createdAt: at(0),
+    updatedAt: at(0),
+    deletedAt: null,
+    messages: [],
+    activities: [],
+    checkpoints: [],
+    session: null,
+  };
+  /** The machine's thread list and the chat's window arrive, with these changes. */
+  const sync = (fields: Fields = {}, { hasMoreBefore = false } = {}) => {
+    thread = { ...thread, ...fields };
+    const shell = decodeShell({
+      snapshotSequence: 1,
+      updatedAt: at(0),
+      projects: [
+        {
+          id: "project-1",
+          title: "ryco",
+          workspaceRoot: "/work/ryco",
+          defaultModelSelection: MODEL,
+          scripts: [],
+          createdAt: at(0),
+          updatedAt: at(0),
+        },
+      ],
+      threads: [
+        {
+          ...thread,
+          latestUserMessageAt: at(1),
+          hasPendingApprovals: false,
+          hasPendingUserInput: false,
+          hasActionableProposedPlan: false,
+        },
+      ],
+    });
+    machine.orchestration.getThreadWindow.mockResolvedValue({ thread: decodeThread(thread) });
+    const page = { oldestCursor: null, newestCursor: null, hasMoreBefore: false };
+    useStore.setState((state) =>
+      syncServerThreadWindow(
+        syncServerShellSnapshot(state, { ...shell, archivedThreadStubs: [] }, ENVIRONMENT),
+        {
+          snapshotSequence: 1,
+          thread: decodeThread(thread),
+          history: {
+            messages: { ...page, hasMoreBefore },
+            activities: page,
+            checkpoints: page,
+            proposedPlans: page,
+          },
+        },
+        ENVIRONMENT,
+      ),
+    );
+  };
+
+  setConnected(true);
+  sync();
+
+  const open = <Key extends keyof Topics & string>(topic: Key, params: Fields = {}) => {
+    const id = bridge.subscribe(`thread.${topic}`, { ...HERE, ...params });
+    return {
+      read: () => bridge.value<Topics[Key] & TopicDefinition>(id),
+      /** The deltas sent since the snapshot. */
+      deltas: () => bridge.received.filter((sent) => sent.kind === "delta" && sent.id === id),
+      close: () => bridge.post({ type: "unsubscribe", id }),
+    };
+  };
+
+  return {
+    core,
+    machine,
+    supervised,
+    logged,
+    received: bridge.received,
+    setConnected,
+    sync,
+    open,
+    run: (command: string, payload: Fields = {}) =>
+      bridge.run(`thread.${command}`, { ...HERE, ...payload }),
+    /** The machine went away: its last state stays, as a saved copy. */
+    goOffline: () => {
+      setConnected(false);
+      useStore.setState((state) =>
+        demoteEnvironmentStateToCachedSnapshot(state, ENVIRONMENT, Date.now()),
+      );
+    },
+    setConfig: (change: (config: ServerConfig) => ServerConfig) =>
+      writeEnvironmentServerConfig(ENVIRONMENT, change(CONFIG)),
+    showProposals: (active: ReadonlyArray<AgentControlProposalView>) =>
+      useAgentControlStore.getState().applyStreamEvent(ENVIRONMENT, {
+        version: 1,
+        type: "snapshot",
+        queue: { revision: 1, active, recent: [] },
+      }),
+    connectComposer: (port: Partial<ThreadComposerPort>) =>
+      threadComposerSeat(core).connect<unknown>({
+        subscribe: () => () => undefined,
+        sendBusy: () => false,
+        isSending: () => false,
+        stagedModelSelection: () => null,
+        returned: {
+          heldAttachments: () => [],
+          refuse: () => null,
+          load: async () => null,
+          hold: () => undefined,
+        },
+        ...port,
+      }),
+    /** What the machine was asked to do. */
+    commands: () => machine.orchestration.dispatchCommand.mock.calls.map(([sent]) => sent),
+    settle: () => new Promise((resolve) => setTimeout(resolve, 0)),
+    dispose: () => server.dispose(),
+  };
+}

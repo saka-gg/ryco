@@ -14,73 +14,125 @@ public struct ThreadTimelineTopic: BridgeTopic, Codable, Hashable {
 
   public struct State: Codable, Hashable, Sendable {
     public var phase: ThreadPhase
-    public var title: String
-    public var subtitle: String
-    public var statusLabel: String
-    public var working: Bool
-    public var hasOlder: Bool
-    public var loadingOlder: Bool
-    public var olderError: String?
+    public var emptyState: ThreadEmptyState?
+    public var older: ThreadOlder
+    public var live: ThreadLive
 
-    public init(phase: ThreadPhase, title: String, subtitle: String, statusLabel: String, working: Bool, hasOlder: Bool, loadingOlder: Bool, olderError: String?) {
+    public init(phase: ThreadPhase, emptyState: ThreadEmptyState?, older: ThreadOlder, live: ThreadLive) {
       self.phase = phase
-      self.title = title
-      self.subtitle = subtitle
-      self.statusLabel = statusLabel
-      self.working = working
-      self.hasOlder = hasOlder
-      self.loadingOlder = loadingOlder
-      self.olderError = olderError
+      self.emptyState = emptyState
+      self.older = older
+      self.live = live
     }
 
     private enum CodingKeys: String, CodingKey {
       case phase
-      case title
-      case subtitle
-      case statusLabel
-      case working
-      case hasOlder
-      case loadingOlder
-      case olderError
+      case emptyState
+      case older
+      case live
     }
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(phase, forKey: .phase)
-      try container.encode(title, forKey: .title)
-      try container.encode(subtitle, forKey: .subtitle)
-      try container.encode(statusLabel, forKey: .statusLabel)
-      try container.encode(working, forKey: .working)
-      try container.encode(hasOlder, forKey: .hasOlder)
-      try container.encode(loadingOlder, forKey: .loadingOlder)
-      try container.encode(olderError, forKey: .olderError)
+      try container.encode(emptyState, forKey: .emptyState)
+      try container.encode(older, forKey: .older)
+      try container.encode(live, forKey: .live)
     }
   }
 
   public struct Snapshot: Decodable, Sendable {
     public let rows: [ThreadRow]
+    public let steps: [ThreadStep]
   }
 
   public struct Delta: Decodable, Sendable {
     public let rows: ListDelta<ThreadRow>?
+    public let steps: ListDelta<ThreadStep>?
   }
 
   @MainActor public final class Lists: TopicLists {
     public let rows = KeyedList<ThreadRow>()
+    public let steps = KeyedList<ThreadStep>()
 
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
       try rows.replace(with: snapshot.rows)
+      try steps.replace(with: snapshot.steps)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
       if let change = delta.rows { try rows.apply(change) }
+      if let change = delta.steps { try steps.apply(change) }
     }
   }
 }
 
-public struct ThreadLoadOlderCommand: BridgeCommand, Codable, Hashable {
+public struct ThreadStepTopic: BridgeTopic, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var stepId: String
+
+  public init(environmentId: String, threadId: String, stepId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.stepId = stepId
+  }
+
+  public static let name = "thread.step"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var output: String?
+    public var files: [String]
+    public var loading: Bool
+    public var note: String?
+    public var canRetry: Bool
+
+    public init(output: String?, files: [String], loading: Bool, note: String?, canRetry: Bool) {
+      self.output = output
+      self.files = files
+      self.loading = loading
+      self.note = note
+      self.canRetry = canRetry
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case output
+      case files
+      case loading
+      case note
+      case canRetry
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(output, forKey: .output)
+      try container.encode(files, forKey: .files)
+      try container.encode(loading, forKey: .loading)
+      try container.encode(note, forKey: .note)
+      try container.encode(canRetry, forKey: .canRetry)
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+  }
+
+  public struct Delta: Decodable, Sendable {
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+    }
+  }
+}
+
+public struct ThreadRequestsTopic: BridgeTopic, Codable, Hashable {
   public var environmentId: String
   public var threadId: String
 
@@ -89,12 +141,806 @@ public struct ThreadLoadOlderCommand: BridgeCommand, Codable, Hashable {
     self.threadId = threadId
   }
 
+  public static let name = "thread.requests"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var attention: ThreadAttention?
+    public var attentionLabel: String?
+
+    public init(attention: ThreadAttention?, attentionLabel: String?) {
+      self.attention = attention
+      self.attentionLabel = attentionLabel
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case attention
+      case attentionLabel
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(attention, forKey: .attention)
+      try container.encode(attentionLabel, forKey: .attentionLabel)
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+    public let approvals: [ThreadApproval]
+    public let questions: [ThreadQuestion]
+    public let secrets: [ThreadSecretRequest]
+    public let userActions: [ThreadUserAction]
+    public let proposals: [ThreadProposal]
+  }
+
+  public struct Delta: Decodable, Sendable {
+    public let approvals: ListDelta<ThreadApproval>?
+    public let questions: ListDelta<ThreadQuestion>?
+    public let secrets: ListDelta<ThreadSecretRequest>?
+    public let userActions: ListDelta<ThreadUserAction>?
+    public let proposals: ListDelta<ThreadProposal>?
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public let approvals = KeyedList<ThreadApproval>()
+    public let questions = KeyedList<ThreadQuestion>()
+    public let secrets = KeyedList<ThreadSecretRequest>()
+    public let userActions = KeyedList<ThreadUserAction>()
+    public let proposals = KeyedList<ThreadProposal>()
+
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+      try approvals.replace(with: snapshot.approvals)
+      try questions.replace(with: snapshot.questions)
+      try secrets.replace(with: snapshot.secrets)
+      try userActions.replace(with: snapshot.userActions)
+      try proposals.replace(with: snapshot.proposals)
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+      if let change = delta.approvals { try approvals.apply(change) }
+      if let change = delta.questions { try questions.apply(change) }
+      if let change = delta.secrets { try secrets.apply(change) }
+      if let change = delta.userActions { try userActions.apply(change) }
+      if let change = delta.proposals { try proposals.apply(change) }
+    }
+  }
+}
+
+public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+
+  public init(environmentId: String, threadId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+  }
+
+  public static let name = "thread.header"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var title: String
+    public var subtitle: String
+    public var machineLabel: String
+    public var projectLabel: String
+    public var worktreeLabel: String
+    public var branchLabel: String?
+    public var statusLabel: String
+    public var statusTone: ThreadStatusTone
+    public var accessibilityLabel: String
+    public var cached: Bool
+    public var badge: ThreadBadge?
+    public var menu: [ThreadMenuSection]
+    public var copyReference: String
+    public var taskId: String
+    public var deleteConfirmation: ThreadConfirmation
+
+    public init(title: String, subtitle: String, machineLabel: String, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, menu: [ThreadMenuSection], copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
+      self.title = title
+      self.subtitle = subtitle
+      self.machineLabel = machineLabel
+      self.projectLabel = projectLabel
+      self.worktreeLabel = worktreeLabel
+      self.branchLabel = branchLabel
+      self.statusLabel = statusLabel
+      self.statusTone = statusTone
+      self.accessibilityLabel = accessibilityLabel
+      self.cached = cached
+      self.badge = badge
+      self.menu = menu
+      self.copyReference = copyReference
+      self.taskId = taskId
+      self.deleteConfirmation = deleteConfirmation
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case title
+      case subtitle
+      case machineLabel
+      case projectLabel
+      case worktreeLabel
+      case branchLabel
+      case statusLabel
+      case statusTone
+      case accessibilityLabel
+      case cached
+      case badge
+      case menu
+      case copyReference
+      case taskId
+      case deleteConfirmation
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(title, forKey: .title)
+      try container.encode(subtitle, forKey: .subtitle)
+      try container.encode(machineLabel, forKey: .machineLabel)
+      try container.encode(projectLabel, forKey: .projectLabel)
+      try container.encode(worktreeLabel, forKey: .worktreeLabel)
+      try container.encode(branchLabel, forKey: .branchLabel)
+      try container.encode(statusLabel, forKey: .statusLabel)
+      try container.encode(statusTone, forKey: .statusTone)
+      try container.encode(accessibilityLabel, forKey: .accessibilityLabel)
+      try container.encode(cached, forKey: .cached)
+      try container.encode(badge, forKey: .badge)
+      try container.encode(menu, forKey: .menu)
+      try container.encode(copyReference, forKey: .copyReference)
+      try container.encode(taskId, forKey: .taskId)
+      try container.encode(deleteConfirmation, forKey: .deleteConfirmation)
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+    public let banners: [ThreadBanner]
+  }
+
+  public struct Delta: Decodable, Sendable {
+    public let banners: ListDelta<ThreadBanner>?
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public let banners = KeyedList<ThreadBanner>()
+
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+      try banners.replace(with: snapshot.banners)
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+      if let change = delta.banners { try banners.apply(change) }
+    }
+  }
+}
+
+public struct ThreadLoadOlderCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var trigger: ThreadOlderTrigger
+  public var readerDragged: Bool
+
+  public init(environmentId: String, threadId: String, trigger: ThreadOlderTrigger, readerDragged: Bool) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.trigger = trigger
+    self.readerDragged = readerDragged
+  }
+
   public static let name = "thread.loadOlder"
 
   public typealias Result = EmptyResult
 
   public enum Failure: String, CommandFailureCode, CaseIterable {
-    case notLoaded = "not-loaded"
+    case failed
+  }
+}
+
+public struct ThreadShowMessageCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var messageId: String
+
+  public init(environmentId: String, threadId: String, messageId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.messageId = messageId
+  }
+
+  public static let name = "thread.showMessage"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var rowId: String?
+
+    public init(rowId: String?) {
+      self.rowId = rowId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case rowId
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(rowId, forKey: .rowId)
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
+public struct ThreadReadMessageTextCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var messageId: String
+
+  public init(environmentId: String, threadId: String, messageId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.messageId = messageId
+  }
+
+  public static let name = "thread.readMessageText"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var text: String
+    public var truncated: Bool
+
+    public init(text: String, truncated: Bool) {
+      self.text = text
+      self.truncated = truncated
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
+public struct ThreadShowWholeMessageCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var messageId: String
+
+  public init(environmentId: String, threadId: String, messageId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.messageId = messageId
+  }
+
+  public static let name = "thread.showWholeMessage"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
+public struct ThreadRetryStepCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var stepId: String
+
+  public init(environmentId: String, threadId: String, stepId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.stepId = stepId
+  }
+
+  public static let name = "thread.retryStep"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ThreadAnswerApprovalCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var requestId: String
+  public var allow: Bool
+
+  public init(environmentId: String, threadId: String, requestId: String, allow: Bool) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.requestId = requestId
+    self.allow = allow
+  }
+
+  public static let name = "thread.answerApproval"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadChooseAnswerCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var requestId: String
+  public var questionId: String
+  public var option: String
+
+  public init(environmentId: String, threadId: String, requestId: String, questionId: String, option: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.requestId = requestId
+    self.questionId = questionId
+    self.option = option
+  }
+
+  public static let name = "thread.chooseAnswer"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+  }
+}
+
+public struct ThreadWriteAnswerCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var requestId: String
+  public var questionId: String
+  public var text: String
+
+  public init(environmentId: String, threadId: String, requestId: String, questionId: String, text: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.requestId = requestId
+    self.questionId = questionId
+    self.text = text
+  }
+
+  public static let name = "thread.writeAnswer"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+  }
+}
+
+public struct ThreadSubmitAnswersCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var requestId: String
+
+  public init(environmentId: String, threadId: String, requestId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.requestId = requestId
+  }
+
+  public static let name = "thread.submitAnswers"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadDismissQuestionCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var requestId: String
+
+  public init(environmentId: String, threadId: String, requestId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.requestId = requestId
+  }
+
+  public static let name = "thread.dismissQuestion"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadAnswerSecretCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var requestId: String
+  public var value: String
+
+  public init(environmentId: String, threadId: String, requestId: String, value: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.requestId = requestId
+    self.value = value
+  }
+
+  public static let name = "thread.answerSecret"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadDeclineSecretCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var requestId: String
+
+  public init(environmentId: String, threadId: String, requestId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.requestId = requestId
+  }
+
+  public static let name = "thread.declineSecret"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadFinishUserActionCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var requestId: String
+  public var done: Bool
+
+  public init(environmentId: String, threadId: String, requestId: String, done: Bool) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.requestId = requestId
+    self.done = done
+  }
+
+  public static let name = "thread.finishUserAction"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadDecideProposalCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var proposalId: String
+  public var approve: Bool
+
+  public init(environmentId: String, threadId: String, proposalId: String, approve: Bool) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.proposalId = proposalId
+    self.approve = approve
+  }
+
+  public static let name = "thread.decideProposal"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadRevertChoiceCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var messageId: String
+  public var target: ThreadRevertTarget
+
+  public init(environmentId: String, threadId: String, messageId: String, target: ThreadRevertTarget) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.messageId = messageId
+    self.target = target
+  }
+
+  public static let name = "thread.revertChoice"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var title: String
+    public var message: String
+    public var options: [ThreadRevertOption]
+
+    public init(title: String, message: String, options: [ThreadRevertOption]) {
+      self.title = title
+      self.message = message
+      self.options = options
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+  }
+}
+
+public struct ThreadRevertCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var messageId: String
+  public var target: ThreadRevertTarget
+  public var mode: ThreadRevertMode
+
+  public init(environmentId: String, threadId: String, messageId: String, target: ThreadRevertTarget, mode: ThreadRevertMode) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.messageId = messageId
+    self.target = target
+    self.mode = mode
+  }
+
+  public static let name = "thread.revert"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var notice: ThreadRevertNotice?
+
+    public init(notice: ThreadRevertNotice?) {
+      self.notice = notice
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case notice
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(notice, forKey: .notice)
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadImplementPlanCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var planId: String
+  public var inNewChat: Bool
+
+  public init(environmentId: String, threadId: String, planId: String, inNewChat: Bool) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.planId = planId
+    self.inNewChat = inNewChat
+  }
+
+  public static let name = "thread.implementPlan"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var threadId: String?
+
+    public init(threadId: String?) {
+      self.threadId = threadId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case threadId
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(threadId, forKey: .threadId)
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadExportPlanCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var planId: String
+
+  public init(environmentId: String, threadId: String, planId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.planId = planId
+  }
+
+  public static let name = "thread.exportPlan"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var filename: String
+    public var contents: String
+
+    public init(filename: String, contents: String) {
+      self.filename = filename
+      self.contents = contents
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+  }
+}
+
+public struct ThreadSavePlanCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var planId: String
+  public var path: String
+
+  public init(environmentId: String, threadId: String, planId: String, path: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.planId = planId
+    self.path = path
+  }
+
+  public static let name = "thread.savePlan"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadRenameCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var title: String
+
+  public init(environmentId: String, threadId: String, title: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.title = title
+  }
+
+  public static let name = "thread.rename"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadSetSettledCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var settled: Bool
+
+  public init(environmentId: String, threadId: String, settled: Bool) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.settled = settled
+  }
+
+  public static let name = "thread.setSettled"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadSetArchivedCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var archived: Bool
+
+  public init(environmentId: String, threadId: String, archived: Bool) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.archived = archived
+  }
+
+  public static let name = "thread.setArchived"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadDeleteChatCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+
+  public init(environmentId: String, threadId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+  }
+
+  public static let name = "thread.deleteChat"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadCompactCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+
+  public init(environmentId: String, threadId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+  }
+
+  public static let name = "thread.compact"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadStopSessionCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+
+  public init(environmentId: String, threadId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+  }
+
+  public static let name = "thread.stopSession"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
+  }
+}
+
+public struct ThreadRunBannerActionCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+  public var banner: ThreadBannerKind
+  public var action: ThreadBannerActionKind
+
+  public init(environmentId: String, threadId: String, banner: ThreadBannerKind, action: ThreadBannerActionKind) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.banner = banner
+    self.action = action
+  }
+
+  public static let name = "thread.runBannerAction"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case notReady = "not-ready"
+    case failed
   }
 }
 
@@ -103,9 +949,439 @@ public enum ThreadRowKind: String, Codable, Hashable, Sendable, CaseIterable {
   case assistant
   case system
   case work
-  case notice
   case plan
-  case question
+  case exchange
+  case marker
+}
+
+public struct ThreadMessageFold: Codable, Hashable, Sendable {
+  public var label: String
+  public var summary: String
+
+  public init(label: String, summary: String) {
+    self.label = label
+    self.summary = summary
+  }
+}
+
+public enum ThreadMessageContextKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case browser
+  case file
+  case terminal
+}
+
+public struct ThreadMessageContext: Codable, Hashable, Sendable {
+  public var id: String
+  public var kind: ThreadMessageContextKind
+  public var label: String
+  public var title: String
+  public var comment: String?
+
+  public init(id: String, kind: ThreadMessageContextKind, label: String, title: String, comment: String?) {
+    self.id = id
+    self.kind = kind
+    self.label = label
+    self.title = title
+    self.comment = comment
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case kind
+    case label
+    case title
+    case comment
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(kind, forKey: .kind)
+    try container.encode(label, forKey: .label)
+    try container.encode(title, forKey: .title)
+    try container.encode(comment, forKey: .comment)
+  }
+}
+
+public enum ThreadAttachmentKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case image
+  case video
+  case audio
+  case file
+  case page
+  case unknown
+}
+
+public struct ThreadAttachment: Codable, Hashable, Sendable {
+  public var id: String
+  public var kind: ThreadAttachmentKind
+  public var name: String
+  public var mimeType: String
+  public var detail: String
+  public var sizeBytes: Int
+  public var width: Double?
+  public var height: Double?
+  public var autoLoad: Bool
+
+  public init(id: String, kind: ThreadAttachmentKind, name: String, mimeType: String, detail: String, sizeBytes: Int, width: Double?, height: Double?, autoLoad: Bool) {
+    self.id = id
+    self.kind = kind
+    self.name = name
+    self.mimeType = mimeType
+    self.detail = detail
+    self.sizeBytes = sizeBytes
+    self.width = width
+    self.height = height
+    self.autoLoad = autoLoad
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case kind
+    case name
+    case mimeType
+    case detail
+    case sizeBytes
+    case width
+    case height
+    case autoLoad
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(kind, forKey: .kind)
+    try container.encode(name, forKey: .name)
+    try container.encode(mimeType, forKey: .mimeType)
+    try container.encode(detail, forKey: .detail)
+    try container.encode(sizeBytes, forKey: .sizeBytes)
+    try container.encode(width, forKey: .width)
+    try container.encode(height, forKey: .height)
+    try container.encode(autoLoad, forKey: .autoLoad)
+  }
+}
+
+public struct ThreadMessage: Codable, Hashable, Sendable {
+  public var messageId: String
+  public var steered: Bool
+  public var sending: Bool
+  public var fold: ThreadMessageFold?
+  public var contexts: [ThreadMessageContext]
+  public var attachments: [ThreadAttachment]
+  public var wholeTextLabel: String?
+  public var canCopy: Bool
+  public var canEdit: Bool
+  public var canUndoFiles: Bool
+
+  public init(messageId: String, steered: Bool, sending: Bool, fold: ThreadMessageFold?, contexts: [ThreadMessageContext], attachments: [ThreadAttachment], wholeTextLabel: String?, canCopy: Bool, canEdit: Bool, canUndoFiles: Bool) {
+    self.messageId = messageId
+    self.steered = steered
+    self.sending = sending
+    self.fold = fold
+    self.contexts = contexts
+    self.attachments = attachments
+    self.wholeTextLabel = wholeTextLabel
+    self.canCopy = canCopy
+    self.canEdit = canEdit
+    self.canUndoFiles = canUndoFiles
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case messageId
+    case steered
+    case sending
+    case fold
+    case contexts
+    case attachments
+    case wholeTextLabel
+    case canCopy
+    case canEdit
+    case canUndoFiles
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(messageId, forKey: .messageId)
+    try container.encode(steered, forKey: .steered)
+    try container.encode(sending, forKey: .sending)
+    try container.encode(fold, forKey: .fold)
+    try container.encode(contexts, forKey: .contexts)
+    try container.encode(attachments, forKey: .attachments)
+    try container.encode(wholeTextLabel, forKey: .wholeTextLabel)
+    try container.encode(canCopy, forKey: .canCopy)
+    try container.encode(canEdit, forKey: .canEdit)
+    try container.encode(canUndoFiles, forKey: .canUndoFiles)
+  }
+}
+
+public struct ThreadWorkThought: Codable, Hashable, Sendable {
+  public var text: String
+  public var beforeStepId: String?
+
+  public init(text: String, beforeStepId: String?) {
+    self.text = text
+    self.beforeStepId = beforeStepId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case text
+    case beforeStepId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(text, forKey: .text)
+    try container.encode(beforeStepId, forKey: .beforeStepId)
+  }
+}
+
+public struct ThreadWork: Codable, Hashable, Sendable {
+  public var running: Bool
+  public var trailingLabel: String
+  public var accessibilityLabel: String
+  public var thought: ThreadWorkThought?
+
+  public init(running: Bool, trailingLabel: String, accessibilityLabel: String, thought: ThreadWorkThought?) {
+    self.running = running
+    self.trailingLabel = trailingLabel
+    self.accessibilityLabel = accessibilityLabel
+    self.thought = thought
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case running
+    case trailingLabel
+    case accessibilityLabel
+    case thought
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(running, forKey: .running)
+    try container.encode(trailingLabel, forKey: .trailingLabel)
+    try container.encode(accessibilityLabel, forKey: .accessibilityLabel)
+    try container.encode(thought, forKey: .thought)
+  }
+}
+
+public struct ThreadPlan: Codable, Hashable, Sendable {
+  public var planId: String
+  public var title: String
+  public var preview: String?
+  public var implemented: Bool
+  public var canImplement: Bool
+
+  public init(planId: String, title: String, preview: String?, implemented: Bool, canImplement: Bool) {
+    self.planId = planId
+    self.title = title
+    self.preview = preview
+    self.implemented = implemented
+    self.canImplement = canImplement
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case planId
+    case title
+    case preview
+    case implemented
+    case canImplement
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(planId, forKey: .planId)
+    try container.encode(title, forKey: .title)
+    try container.encode(preview, forKey: .preview)
+    try container.encode(implemented, forKey: .implemented)
+    try container.encode(canImplement, forKey: .canImplement)
+  }
+}
+
+public struct ThreadExchangeQuestion: Codable, Hashable, Sendable {
+  public var id: String
+  public var header: String
+  public var question: String
+  public var optionsLabel: String?
+  public var answer: String?
+
+  public init(id: String, header: String, question: String, optionsLabel: String?, answer: String?) {
+    self.id = id
+    self.header = header
+    self.question = question
+    self.optionsLabel = optionsLabel
+    self.answer = answer
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case header
+    case question
+    case optionsLabel
+    case answer
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(header, forKey: .header)
+    try container.encode(question, forKey: .question)
+    try container.encode(optionsLabel, forKey: .optionsLabel)
+    try container.encode(answer, forKey: .answer)
+  }
+}
+
+public struct ThreadExchange: Codable, Hashable, Sendable {
+  public var questions: [ThreadExchangeQuestion]
+  public var cancelledLabel: String?
+
+  public init(questions: [ThreadExchangeQuestion], cancelledLabel: String?) {
+    self.questions = questions
+    self.cancelledLabel = cancelledLabel
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case questions
+    case cancelledLabel
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(questions, forKey: .questions)
+    try container.encode(cancelledLabel, forKey: .cancelledLabel)
+  }
+}
+
+public enum ThreadMarkerKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case compaction
+  case modelSwitch = "model-switch"
+  case handoff
+  case resumed
+  case relocated
+  case forkSession = "fork-session"
+  case forkOrigin = "fork-origin"
+}
+
+public enum ThreadMarkerTone: String, Codable, Hashable, Sendable, CaseIterable {
+  case normal
+  case warning
+  case failed
+}
+
+public struct ThreadModelEndpoint: Codable, Hashable, Sendable {
+  public var driver: String
+  public var label: String
+
+  public init(driver: String, label: String) {
+    self.driver = driver
+    self.label = label
+  }
+}
+
+public struct ThreadMarkerLink: Codable, Hashable, Sendable {
+  public var threadId: String
+  public var messageId: String?
+
+  public init(threadId: String, messageId: String?) {
+    self.threadId = threadId
+    self.messageId = messageId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case threadId
+    case messageId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(threadId, forKey: .threadId)
+    try container.encode(messageId, forKey: .messageId)
+  }
+}
+
+public struct ThreadMarkerTask: Codable, Hashable, Sendable {
+  public var taskId: String
+  public var text: String
+  public var environmentId: String?
+  public var offlineLabel: String?
+
+  public init(taskId: String, text: String, environmentId: String?, offlineLabel: String?) {
+    self.taskId = taskId
+    self.text = text
+    self.environmentId = environmentId
+    self.offlineLabel = offlineLabel
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case taskId
+    case text
+    case environmentId
+    case offlineLabel
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(taskId, forKey: .taskId)
+    try container.encode(text, forKey: .text)
+    try container.encode(environmentId, forKey: .environmentId)
+    try container.encode(offlineLabel, forKey: .offlineLabel)
+  }
+}
+
+public struct ThreadMarker: Codable, Hashable, Sendable {
+  public var kind: ThreadMarkerKind
+  public var tone: ThreadMarkerTone
+  public var statusLabel: String?
+  public var lines: [String]
+  public var from: ThreadModelEndpoint?
+  public var moreSourcesLabel: String?
+  public var to: ThreadModelEndpoint?
+  public var link: ThreadMarkerLink?
+  public var tasks: [ThreadMarkerTask]
+  public var accessibilityLabel: String
+  public var accessibilityHint: String?
+
+  public init(kind: ThreadMarkerKind, tone: ThreadMarkerTone, statusLabel: String?, lines: [String], from: ThreadModelEndpoint?, moreSourcesLabel: String?, to: ThreadModelEndpoint?, link: ThreadMarkerLink?, tasks: [ThreadMarkerTask], accessibilityLabel: String, accessibilityHint: String?) {
+    self.kind = kind
+    self.tone = tone
+    self.statusLabel = statusLabel
+    self.lines = lines
+    self.from = from
+    self.moreSourcesLabel = moreSourcesLabel
+    self.to = to
+    self.link = link
+    self.tasks = tasks
+    self.accessibilityLabel = accessibilityLabel
+    self.accessibilityHint = accessibilityHint
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case tone
+    case statusLabel
+    case lines
+    case from
+    case moreSourcesLabel
+    case to
+    case link
+    case tasks
+    case accessibilityLabel
+    case accessibilityHint
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(kind, forKey: .kind)
+    try container.encode(tone, forKey: .tone)
+    try container.encode(statusLabel, forKey: .statusLabel)
+    try container.encode(lines, forKey: .lines)
+    try container.encode(from, forKey: .from)
+    try container.encode(moreSourcesLabel, forKey: .moreSourcesLabel)
+    try container.encode(to, forKey: .to)
+    try container.encode(link, forKey: .link)
+    try container.encode(tasks, forKey: .tasks)
+    try container.encode(accessibilityLabel, forKey: .accessibilityLabel)
+    try container.encode(accessibilityHint, forKey: .accessibilityHint)
+  }
 }
 
 public struct ThreadRow: Codable, Hashable, Sendable {
@@ -113,20 +1389,24 @@ public struct ThreadRow: Codable, Hashable, Sendable {
   public var createdAt: String
   public var kind: ThreadRowKind
   public var text: String
-  public var detail: String?
   public var streaming: Bool
-  public var truncated: Bool
-  public var failed: Bool
+  public var message: ThreadMessage?
+  public var work: ThreadWork?
+  public var plan: ThreadPlan?
+  public var exchange: ThreadExchange?
+  public var marker: ThreadMarker?
 
-  public init(id: String, createdAt: String, kind: ThreadRowKind, text: String, detail: String?, streaming: Bool, truncated: Bool, failed: Bool) {
+  public init(id: String, createdAt: String, kind: ThreadRowKind, text: String, streaming: Bool, message: ThreadMessage?, work: ThreadWork?, plan: ThreadPlan?, exchange: ThreadExchange?, marker: ThreadMarker?) {
     self.id = id
     self.createdAt = createdAt
     self.kind = kind
     self.text = text
-    self.detail = detail
     self.streaming = streaming
-    self.truncated = truncated
-    self.failed = failed
+    self.message = message
+    self.work = work
+    self.plan = plan
+    self.exchange = exchange
+    self.marker = marker
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -134,10 +1414,12 @@ public struct ThreadRow: Codable, Hashable, Sendable {
     case createdAt
     case kind
     case text
-    case detail
     case streaming
-    case truncated
-    case failed
+    case message
+    case work
+    case plan
+    case exchange
+    case marker
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -146,10 +1428,72 @@ public struct ThreadRow: Codable, Hashable, Sendable {
     try container.encode(createdAt, forKey: .createdAt)
     try container.encode(kind, forKey: .kind)
     try container.encode(text, forKey: .text)
-    try container.encode(detail, forKey: .detail)
     try container.encode(streaming, forKey: .streaming)
-    try container.encode(truncated, forKey: .truncated)
+    try container.encode(message, forKey: .message)
+    try container.encode(work, forKey: .work)
+    try container.encode(plan, forKey: .plan)
+    try container.encode(exchange, forKey: .exchange)
+    try container.encode(marker, forKey: .marker)
+  }
+}
+
+public enum ThreadStepTone: String, Codable, Hashable, Sendable, CaseIterable {
+  case thinking
+  case tool
+  case info
+  case error
+}
+
+public struct ThreadStep: Codable, Hashable, Sendable {
+  public var id: String
+  public var rowId: String
+  public var heading: String
+  public var subtitle: String?
+  public var subtitleIsCommand: Bool
+  public var tone: ThreadStepTone
+  public var running: Bool
+  public var failed: Bool
+  public var statusLabel: String?
+  public var expandable: Bool
+
+  public init(id: String, rowId: String, heading: String, subtitle: String?, subtitleIsCommand: Bool, tone: ThreadStepTone, running: Bool, failed: Bool, statusLabel: String?, expandable: Bool) {
+    self.id = id
+    self.rowId = rowId
+    self.heading = heading
+    self.subtitle = subtitle
+    self.subtitleIsCommand = subtitleIsCommand
+    self.tone = tone
+    self.running = running
+    self.failed = failed
+    self.statusLabel = statusLabel
+    self.expandable = expandable
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case rowId
+    case heading
+    case subtitle
+    case subtitleIsCommand
+    case tone
+    case running
+    case failed
+    case statusLabel
+    case expandable
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(rowId, forKey: .rowId)
+    try container.encode(heading, forKey: .heading)
+    try container.encode(subtitle, forKey: .subtitle)
+    try container.encode(subtitleIsCommand, forKey: .subtitleIsCommand)
+    try container.encode(tone, forKey: .tone)
+    try container.encode(running, forKey: .running)
     try container.encode(failed, forKey: .failed)
+    try container.encode(statusLabel, forKey: .statusLabel)
+    try container.encode(expandable, forKey: .expandable)
   }
 }
 
@@ -162,12 +1506,762 @@ extension ThreadRow: BridgeRow {
   }
 }
 
+extension ThreadStep: BridgeRow {}
+
 public enum ThreadPhase: String, Codable, Hashable, Sendable, CaseIterable {
   case loading
   case ready
   case missing
 }
 
+public struct ThreadEmptyState: Codable, Hashable, Sendable {
+  public var title: String
+  public var detail: String
+
+  public init(title: String, detail: String) {
+    self.title = title
+    self.detail = detail
+  }
+}
+
+public struct ThreadOlder: Codable, Hashable, Sendable {
+  public var available: Bool
+  public var loading: Bool
+  public var failed: Bool
+  public var label: String
+
+  public init(available: Bool, loading: Bool, failed: Bool, label: String) {
+    self.available = available
+    self.loading = loading
+    self.failed = failed
+    self.label = label
+  }
+}
+
+public struct ThreadLive: Codable, Hashable, Sendable {
+  public var working: Bool
+  public var turnId: String?
+  public var arriving: Bool
+  public var lastSentRowId: String?
+
+  public init(working: Bool, turnId: String?, arriving: Bool, lastSentRowId: String?) {
+    self.working = working
+    self.turnId = turnId
+    self.arriving = arriving
+    self.lastSentRowId = lastSentRowId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case working
+    case turnId
+    case arriving
+    case lastSentRowId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(working, forKey: .working)
+    try container.encode(turnId, forKey: .turnId)
+    try container.encode(arriving, forKey: .arriving)
+    try container.encode(lastSentRowId, forKey: .lastSentRowId)
+  }
+}
+
+public struct ThreadApproval: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var kindLabel: String
+  public var originLabel: String?
+  public var detail: String?
+  public var reasonLabel: String
+  public var reason: String?
+  public var canAnswer: Bool
+  public var allowLabel: String
+  public var denyLabel: String
+  public var chosenLabel: String?
+  public var note: String?
+  public var error: String?
+
+  public init(id: String, title: String, kindLabel: String, originLabel: String?, detail: String?, reasonLabel: String, reason: String?, canAnswer: Bool, allowLabel: String, denyLabel: String, chosenLabel: String?, note: String?, error: String?) {
+    self.id = id
+    self.title = title
+    self.kindLabel = kindLabel
+    self.originLabel = originLabel
+    self.detail = detail
+    self.reasonLabel = reasonLabel
+    self.reason = reason
+    self.canAnswer = canAnswer
+    self.allowLabel = allowLabel
+    self.denyLabel = denyLabel
+    self.chosenLabel = chosenLabel
+    self.note = note
+    self.error = error
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case kindLabel
+    case originLabel
+    case detail
+    case reasonLabel
+    case reason
+    case canAnswer
+    case allowLabel
+    case denyLabel
+    case chosenLabel
+    case note
+    case error
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(title, forKey: .title)
+    try container.encode(kindLabel, forKey: .kindLabel)
+    try container.encode(originLabel, forKey: .originLabel)
+    try container.encode(detail, forKey: .detail)
+    try container.encode(reasonLabel, forKey: .reasonLabel)
+    try container.encode(reason, forKey: .reason)
+    try container.encode(canAnswer, forKey: .canAnswer)
+    try container.encode(allowLabel, forKey: .allowLabel)
+    try container.encode(denyLabel, forKey: .denyLabel)
+    try container.encode(chosenLabel, forKey: .chosenLabel)
+    try container.encode(note, forKey: .note)
+    try container.encode(error, forKey: .error)
+  }
+}
+
+public struct ThreadQuestionOption: Codable, Hashable, Sendable {
+  public var label: String
+  public var description: String
+  public var selected: Bool
+
+  public init(label: String, description: String, selected: Bool) {
+    self.label = label
+    self.description = description
+    self.selected = selected
+  }
+}
+
+public struct ThreadQuestionField: Codable, Hashable, Sendable {
+  public var id: String
+  public var header: String
+  public var question: String
+  public var multiSelect: Bool
+  public var options: [ThreadQuestionOption]
+  public var customAnswer: String?
+  public var customPlaceholder: String
+  public var link: String?
+
+  public init(id: String, header: String, question: String, multiSelect: Bool, options: [ThreadQuestionOption], customAnswer: String?, customPlaceholder: String, link: String?) {
+    self.id = id
+    self.header = header
+    self.question = question
+    self.multiSelect = multiSelect
+    self.options = options
+    self.customAnswer = customAnswer
+    self.customPlaceholder = customPlaceholder
+    self.link = link
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case header
+    case question
+    case multiSelect
+    case options
+    case customAnswer
+    case customPlaceholder
+    case link
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(header, forKey: .header)
+    try container.encode(question, forKey: .question)
+    try container.encode(multiSelect, forKey: .multiSelect)
+    try container.encode(options, forKey: .options)
+    try container.encode(customAnswer, forKey: .customAnswer)
+    try container.encode(customPlaceholder, forKey: .customPlaceholder)
+    try container.encode(link, forKey: .link)
+  }
+}
+
+public struct ThreadQuestion: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var hint: String?
+  public var fields: [ThreadQuestionField]
+  public var editable: Bool
+  public var canSubmit: Bool
+  public var submitting: Bool
+  public var canDismiss: Bool
+  public var note: String?
+  public var error: String?
+
+  public init(id: String, title: String, hint: String?, fields: [ThreadQuestionField], editable: Bool, canSubmit: Bool, submitting: Bool, canDismiss: Bool, note: String?, error: String?) {
+    self.id = id
+    self.title = title
+    self.hint = hint
+    self.fields = fields
+    self.editable = editable
+    self.canSubmit = canSubmit
+    self.submitting = submitting
+    self.canDismiss = canDismiss
+    self.note = note
+    self.error = error
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case hint
+    case fields
+    case editable
+    case canSubmit
+    case submitting
+    case canDismiss
+    case note
+    case error
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(title, forKey: .title)
+    try container.encode(hint, forKey: .hint)
+    try container.encode(fields, forKey: .fields)
+    try container.encode(editable, forKey: .editable)
+    try container.encode(canSubmit, forKey: .canSubmit)
+    try container.encode(submitting, forKey: .submitting)
+    try container.encode(canDismiss, forKey: .canDismiss)
+    try container.encode(note, forKey: .note)
+    try container.encode(error, forKey: .error)
+  }
+}
+
+public struct ThreadSecretRequest: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var heading: String
+  public var purpose: String
+  public var destination: String
+  public var placeholder: String
+  public var privacyNote: String
+  public var canAnswer: Bool
+  public var disabledReason: String?
+  public var sending: Bool
+  public var outcome: String?
+  public var error: String?
+
+  public init(id: String, title: String, heading: String, purpose: String, destination: String, placeholder: String, privacyNote: String, canAnswer: Bool, disabledReason: String?, sending: Bool, outcome: String?, error: String?) {
+    self.id = id
+    self.title = title
+    self.heading = heading
+    self.purpose = purpose
+    self.destination = destination
+    self.placeholder = placeholder
+    self.privacyNote = privacyNote
+    self.canAnswer = canAnswer
+    self.disabledReason = disabledReason
+    self.sending = sending
+    self.outcome = outcome
+    self.error = error
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case heading
+    case purpose
+    case destination
+    case placeholder
+    case privacyNote
+    case canAnswer
+    case disabledReason
+    case sending
+    case outcome
+    case error
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(title, forKey: .title)
+    try container.encode(heading, forKey: .heading)
+    try container.encode(purpose, forKey: .purpose)
+    try container.encode(destination, forKey: .destination)
+    try container.encode(placeholder, forKey: .placeholder)
+    try container.encode(privacyNote, forKey: .privacyNote)
+    try container.encode(canAnswer, forKey: .canAnswer)
+    try container.encode(disabledReason, forKey: .disabledReason)
+    try container.encode(sending, forKey: .sending)
+    try container.encode(outcome, forKey: .outcome)
+    try container.encode(error, forKey: .error)
+  }
+}
+
+public enum ThreadActionSurface: String, Codable, Hashable, Sendable, CaseIterable {
+  case browser
+  case terminal
+}
+
+public struct ThreadActionLink: Codable, Hashable, Sendable {
+  public var url: String
+  public var host: String
+  public var warning: String?
+
+  public init(url: String, host: String, warning: String?) {
+    self.url = url
+    self.host = host
+    self.warning = warning
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case url
+    case host
+    case warning
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(url, forKey: .url)
+    try container.encode(host, forKey: .host)
+    try container.encode(warning, forKey: .warning)
+  }
+}
+
+public struct ThreadUserAction: Codable, Hashable, Sendable {
+  public var id: String
+  public var surface: ThreadActionSurface
+  public var title: String
+  public var message: String
+  public var codes: [String]
+  public var links: [ThreadActionLink]
+  public var hints: [String]
+  public var doneLabel: String
+  public var declineLabel: String
+  public var canAnswer: Bool
+  public var disabledReason: String?
+  public var sendingLabel: String?
+  public var outcome: String?
+  public var error: String?
+
+  public init(id: String, surface: ThreadActionSurface, title: String, message: String, codes: [String], links: [ThreadActionLink], hints: [String], doneLabel: String, declineLabel: String, canAnswer: Bool, disabledReason: String?, sendingLabel: String?, outcome: String?, error: String?) {
+    self.id = id
+    self.surface = surface
+    self.title = title
+    self.message = message
+    self.codes = codes
+    self.links = links
+    self.hints = hints
+    self.doneLabel = doneLabel
+    self.declineLabel = declineLabel
+    self.canAnswer = canAnswer
+    self.disabledReason = disabledReason
+    self.sendingLabel = sendingLabel
+    self.outcome = outcome
+    self.error = error
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case surface
+    case title
+    case message
+    case codes
+    case links
+    case hints
+    case doneLabel
+    case declineLabel
+    case canAnswer
+    case disabledReason
+    case sendingLabel
+    case outcome
+    case error
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(surface, forKey: .surface)
+    try container.encode(title, forKey: .title)
+    try container.encode(message, forKey: .message)
+    try container.encode(codes, forKey: .codes)
+    try container.encode(links, forKey: .links)
+    try container.encode(hints, forKey: .hints)
+    try container.encode(doneLabel, forKey: .doneLabel)
+    try container.encode(declineLabel, forKey: .declineLabel)
+    try container.encode(canAnswer, forKey: .canAnswer)
+    try container.encode(disabledReason, forKey: .disabledReason)
+    try container.encode(sendingLabel, forKey: .sendingLabel)
+    try container.encode(outcome, forKey: .outcome)
+    try container.encode(error, forKey: .error)
+  }
+}
+
+public enum ThreadProposalTone: String, Codable, Hashable, Sendable, CaseIterable {
+  case pending
+  case info
+  case success
+  case danger
+  case muted
+}
+
+public enum ThreadFactFormat: String, Codable, Hashable, Sendable, CaseIterable {
+  case text
+  case code
+  case path
+}
+
+public struct ThreadProposalFact: Codable, Hashable, Sendable {
+  public var label: String
+  public var value: String
+  public var format: ThreadFactFormat
+
+  public init(label: String, value: String, format: ThreadFactFormat) {
+    self.label = label
+    self.value = value
+    self.format = format
+  }
+}
+
+public struct ThreadDetailSection: Codable, Hashable, Sendable {
+  public var heading: String
+  public var lines: [String]
+
+  public init(heading: String, lines: [String]) {
+    self.heading = heading
+    self.lines = lines
+  }
+}
+
+public struct ThreadProposal: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var tone: ThreadProposalTone
+  public var heading: String
+  public var destructive: Bool
+  public var warning: String?
+  public var origin: String
+  public var summary: String?
+  public var facts: [ThreadProposalFact]
+  public var details: [ThreadDetailSection]
+  public var canApprove: Bool
+  public var approveUnavailableLabel: String?
+  public var canReject: Bool
+  public var sending: Bool
+  public var error: String?
+
+  public init(id: String, title: String, tone: ThreadProposalTone, heading: String, destructive: Bool, warning: String?, origin: String, summary: String?, facts: [ThreadProposalFact], details: [ThreadDetailSection], canApprove: Bool, approveUnavailableLabel: String?, canReject: Bool, sending: Bool, error: String?) {
+    self.id = id
+    self.title = title
+    self.tone = tone
+    self.heading = heading
+    self.destructive = destructive
+    self.warning = warning
+    self.origin = origin
+    self.summary = summary
+    self.facts = facts
+    self.details = details
+    self.canApprove = canApprove
+    self.approveUnavailableLabel = approveUnavailableLabel
+    self.canReject = canReject
+    self.sending = sending
+    self.error = error
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case tone
+    case heading
+    case destructive
+    case warning
+    case origin
+    case summary
+    case facts
+    case details
+    case canApprove
+    case approveUnavailableLabel
+    case canReject
+    case sending
+    case error
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(title, forKey: .title)
+    try container.encode(tone, forKey: .tone)
+    try container.encode(heading, forKey: .heading)
+    try container.encode(destructive, forKey: .destructive)
+    try container.encode(warning, forKey: .warning)
+    try container.encode(origin, forKey: .origin)
+    try container.encode(summary, forKey: .summary)
+    try container.encode(facts, forKey: .facts)
+    try container.encode(details, forKey: .details)
+    try container.encode(canApprove, forKey: .canApprove)
+    try container.encode(approveUnavailableLabel, forKey: .approveUnavailableLabel)
+    try container.encode(canReject, forKey: .canReject)
+    try container.encode(sending, forKey: .sending)
+    try container.encode(error, forKey: .error)
+  }
+}
+
+extension ThreadApproval: BridgeRow {}
+
+extension ThreadQuestion: BridgeRow {}
+
+extension ThreadSecretRequest: BridgeRow {}
+
+extension ThreadUserAction: BridgeRow {}
+
+extension ThreadProposal: BridgeRow {}
+
+public enum ThreadAttention: String, Codable, Hashable, Sendable, CaseIterable {
+  case approval
+  case question
+}
+
+public enum ThreadBannerKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case cached
+  case error
+  case failedTurn = "failed-turn"
+  case restarted
+  case usageLimit = "usage-limit"
+}
+
+public enum ThreadBannerTone: String, Codable, Hashable, Sendable, CaseIterable {
+  case info
+  case warning
+  case danger
+}
+
+public enum ThreadBannerPlacement: String, Codable, Hashable, Sendable, CaseIterable {
+  case top
+  case composer
+}
+
+public enum ThreadBannerActionKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case `continue`
+  case dismiss
+  case handoff
+  case resume
+  case autoResume = "auto-resume"
+  case cancelAutoResume = "cancel-auto-resume"
+  case snooze
+}
+
+public struct ThreadBannerAction: Codable, Hashable, Sendable {
+  public var id: ThreadBannerActionKind
+  public var label: String
+  public var primary: Bool
+  public var enabled: Bool
+
+  public init(id: ThreadBannerActionKind, label: String, primary: Bool, enabled: Bool) {
+    self.id = id
+    self.label = label
+    self.primary = primary
+    self.enabled = enabled
+  }
+}
+
+public struct ThreadBanner: Codable, Hashable, Sendable {
+  public var id: String
+  public var kind: ThreadBannerKind
+  public var tone: ThreadBannerTone
+  public var placement: ThreadBannerPlacement
+  public var title: String?
+  public var text: String
+  public var hint: String?
+  public var error: String?
+  public var actions: [ThreadBannerAction]
+
+  public init(id: String, kind: ThreadBannerKind, tone: ThreadBannerTone, placement: ThreadBannerPlacement, title: String?, text: String, hint: String?, error: String?, actions: [ThreadBannerAction]) {
+    self.id = id
+    self.kind = kind
+    self.tone = tone
+    self.placement = placement
+    self.title = title
+    self.text = text
+    self.hint = hint
+    self.error = error
+    self.actions = actions
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case kind
+    case tone
+    case placement
+    case title
+    case text
+    case hint
+    case error
+    case actions
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(kind, forKey: .kind)
+    try container.encode(tone, forKey: .tone)
+    try container.encode(placement, forKey: .placement)
+    try container.encode(title, forKey: .title)
+    try container.encode(text, forKey: .text)
+    try container.encode(hint, forKey: .hint)
+    try container.encode(error, forKey: .error)
+    try container.encode(actions, forKey: .actions)
+  }
+}
+
+extension ThreadBanner: BridgeRow {}
+
+public enum ThreadStatusTone: String, Codable, Hashable, Sendable, CaseIterable {
+  case working
+  case attention
+  case ready
+  case muted
+}
+
+public enum ThreadBadgeState: String, Codable, Hashable, Sendable, CaseIterable {
+  case open
+  case draft
+  case merged
+  case closed
+  case neutral
+}
+
+public struct ThreadBadge: Codable, Hashable, Sendable {
+  public var label: String
+  public var state: ThreadBadgeState
+  public var accessibilityLabel: String
+
+  public init(label: String, state: ThreadBadgeState, accessibilityLabel: String) {
+    self.label = label
+    self.state = state
+    self.accessibilityLabel = accessibilityLabel
+  }
+}
+
+public enum ThreadMenuSectionKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case chat
+  case state
+}
+
+public enum ThreadMenuItemKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case rename
+  case copyReference = "copy-reference"
+  case copyTaskId = "copy-task-id"
+  case compact
+  case stopSession = "stop-session"
+  case settle
+  case unsettle
+  case archive
+  case unarchive
+  case delete
+}
+
+public struct ThreadMenuItem: Codable, Hashable, Sendable {
+  public var id: ThreadMenuItemKind
+  public var title: String
+  public var subtitle: String?
+  public var icon: String
+  public var destructive: Bool
+  public var enabled: Bool
+
+  public init(id: ThreadMenuItemKind, title: String, subtitle: String?, icon: String, destructive: Bool, enabled: Bool) {
+    self.id = id
+    self.title = title
+    self.subtitle = subtitle
+    self.icon = icon
+    self.destructive = destructive
+    self.enabled = enabled
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case subtitle
+    case icon
+    case destructive
+    case enabled
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(id, forKey: .id)
+    try container.encode(title, forKey: .title)
+    try container.encode(subtitle, forKey: .subtitle)
+    try container.encode(icon, forKey: .icon)
+    try container.encode(destructive, forKey: .destructive)
+    try container.encode(enabled, forKey: .enabled)
+  }
+}
+
+public struct ThreadMenuSection: Codable, Hashable, Sendable {
+  public var id: ThreadMenuSectionKind
+  public var items: [ThreadMenuItem]
+  public var more: [ThreadMenuItem]
+
+  public init(id: ThreadMenuSectionKind, items: [ThreadMenuItem], more: [ThreadMenuItem]) {
+    self.id = id
+    self.items = items
+    self.more = more
+  }
+}
+
+public struct ThreadConfirmation: Codable, Hashable, Sendable {
+  public var title: String
+  public var message: String
+
+  public init(title: String, message: String) {
+    self.title = title
+    self.message = message
+  }
+}
+
+public enum ThreadOlderTrigger: String, Codable, Hashable, Sendable, CaseIterable {
+  case tap
+  case startReached = "start-reached"
+}
+
+public enum ThreadRevertMode: String, Codable, Hashable, Sendable, CaseIterable {
+  case keepFiles = "keep-files"
+  case restoreFiles = "restore-files"
+  case keepChat = "keep-chat"
+}
+
+public struct ThreadRevertOption: Codable, Hashable, Sendable {
+  public var mode: ThreadRevertMode
+  public var label: String
+  public var destructive: Bool
+
+  public init(mode: ThreadRevertMode, label: String, destructive: Bool) {
+    self.mode = mode
+    self.label = label
+    self.destructive = destructive
+  }
+}
+
+public enum ThreadRevertTarget: String, Codable, Hashable, Sendable, CaseIterable {
+  case edit
+  case undoFiles = "undo-files"
+}
+
+public struct ThreadRevertNotice: Codable, Hashable, Sendable {
+  public var title: String
+  public var detail: String
+
+  public init(title: String, detail: String) {
+    self.title = title
+    self.detail = detail
+  }
+}
+
 public enum ThreadContract {
-  public static let fingerprint = "01f3eb71b5e314f8"
+  public static let fingerprint = "78263b966402842e"
 }
