@@ -70,6 +70,7 @@ enum RycoGallerySection: String, CaseIterable, Identifiable {
   case states = "States"
   case badges = "Badges"
   case machines = "Machines"
+  case lists = "Lists and dialogs"
 
   var id: Self { self }
 }
@@ -92,6 +93,7 @@ struct RycoGallerySectionView: View {
       case .states: GalleryStates()
       case .badges: GalleryBadges()
       case .machines: GalleryMachines()
+      case .lists: GalleryLists()
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -120,43 +122,7 @@ struct GalleryItem<Content: View>: View {
   }
 }
 
-/// A row that wraps to the next line when it is full.
-struct GalleryFlow: Layout {
-  var spacing: CGFloat = 8
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let frames = place(subviews, width: proposal.width ?? .infinity)
-    return CGSize(
-      width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
-  }
-
-  func placeSubviews(
-    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-  ) {
-    for (subview, frame) in zip(subviews, place(subviews, width: bounds.width)) {
-      subview.place(
-        at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-        proposal: ProposedViewSize(frame.size))
-    }
-  }
-
-  private func place(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
-    var origin = CGPoint.zero
-    var rowHeight: CGFloat = 0
-    return subviews.map { subview in
-      let size = subview.sizeThatFits(.unspecified)
-      if origin.x > 0, origin.x + size.width > width {
-        origin = CGPoint(x: 0, y: origin.y + rowHeight + spacing)
-        rowHeight = 0
-      }
-      defer {
-        origin.x += size.width + spacing
-        rowHeight = max(rowHeight, size.height)
-      }
-      return CGRect(origin: origin, size: size)
-    }
-  }
-}
+typealias GalleryFlow = RycoFlow
 
 #Preview {
   NavigationStack { RycoDesignGallery() }

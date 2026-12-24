@@ -34,8 +34,9 @@ The 2026-11 everyday-handling round ported further modules from the same
 upstream (at `e455200077`), adapted to Ryco's runtime and re-themed the same
 way: the thread row swipe actions and their dismissal animation
 (`src/features/threadList/ThreadSwipeable.tsx`, `threadSwipeModel.ts`,
-`threadDismissal.ts`; upstream `features/home/thread-swipe-actions.tsx`,
-`thread-dismissal.ts`), the swipe-to-dismiss Undo toast behavior
+`threadDismissal.ts`, and after them `RycoSwipeRow.swift` and
+`RycoSwipeGeometry.swift` in `apps/ios/Packages/RycoDesign`; upstream
+`features/home/thread-swipe-actions.tsx`, `thread-dismissal.ts`), the swipe-to-dismiss Undo toast behavior
 (`src/components/SidebarUndoNoticeHost.tsx`; upstream `components/ui/Toast.tsx`,
 `features/home/ThreadUndoNotice.tsx`), the home-screen quick actions
 (`src/features/shortcuts/*`; upstream `features/shortcuts/appShortcuts.ts`,
