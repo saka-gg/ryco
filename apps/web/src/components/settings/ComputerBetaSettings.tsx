@@ -137,9 +137,8 @@ function ManagedMacProfile({
       setSaved(await exportProfile(selected));
     } catch (cause) {
       setError(errorMessage(cause, t("beta.profile.error")));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
   return (
     <SettingsRow title={t("beta.profile.title")} description={t("beta.profile.description")}>
