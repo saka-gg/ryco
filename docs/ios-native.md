@@ -278,6 +278,8 @@ was suspended does not count.
 **Attachments.** The app copies a picked file into its Library (`AttachmentStore`) and gives the core a
 reference, never the bytes. The core decides whether it fits and asks the app to read, upload or delete it.
 A reference is a path below Library, because an update of the app moves the container.
+Copies have a queue of their own: one from iCloud or a server may take minutes, and the core's calls to
+`attachments` would run into their limit behind it.
 
 `device-secrets` is a Keychain service apart from `secrets`: it holds the relay encryption's keys and trust
 records, and refuses while the phone is locked. The storage keys and formats of both are the ones

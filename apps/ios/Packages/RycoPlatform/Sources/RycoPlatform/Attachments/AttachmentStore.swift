@@ -31,9 +31,18 @@ public struct AttachmentStore: Sendable {
   private let library: URL
   private let launch = UUID().uuidString
   private let worker = SerialWorker(label: "ryco.attachments")
+  /// Copying from iCloud, a server or a drive can take minutes. The core's calls run on `worker`
+  /// and give up after a minute, so they must not wait behind it.
+  private let copies = SerialWorker(label: "ryco.attachments.copies")
+  private let copy: @Sendable (_ source: URL, _ target: URL) throws -> Void
 
   public init(library: URL = .libraryDirectory) {
+    self.init(library: library) { try FileManager.default.copyItem(at: $0, to: $1) }
+  }
+
+  init(library: URL, copy: @escaping @Sendable (_ source: URL, _ target: URL) throws -> Void) {
     self.library = library
+    self.copy = copy
   }
 
   private var root: URL { library.appending(path: Self.folder, directoryHint: .isDirectory) }
@@ -51,10 +60,10 @@ public struct AttachmentStore: Sendable {
   /// Copies a file the system lent, which may be gone once its picker's callback returns.
   public func add(copying source: URL, name: String? = nil) async throws -> StoredAttachment {
     let name = name ?? source.lastPathComponent
-    return try await worker.run {
+    return try await copies.run {
       let scoped = source.startAccessingSecurityScopedResource()
       defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-      return try add(name: name) { try FileManager.default.copyItem(at: source, to: $0) }
+      return try add(name: name) { try copy(source, $0) }
     }
   }
 

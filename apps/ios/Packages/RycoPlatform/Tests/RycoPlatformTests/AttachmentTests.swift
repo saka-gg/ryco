@@ -27,6 +27,30 @@ private let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0])
     #expect(AttachmentStore(library: library).url(for: stored.reference) != nil)
   }
 
+  @Test func aSlowCopyDoesNotHoldUpWhatTheCoreAsksFor() async throws {
+    let isCopying = DispatchSemaphore(value: 0)
+    let mayEnd = DispatchSemaphore(value: 0)
+    let store = AttachmentStore(library: library) { _, target in
+      isCopying.signal()
+      // Fails when the calls below had to wait for it.
+      guard mayEnd.wait(timeout: .now() + 10) == .success else { throw CancellationError() }
+      try Data("late".utf8).write(to: target)
+    }
+    async let slow = store.add(copying: URL(filePath: "/elsewhere/film.mov"))
+    await withCheckedContinuation { started in
+      DispatchQueue.global().async {
+        isCopying.wait()
+        started.resume()
+      }
+    }
+    let other = try await store.add(png, name: "a.png")
+    #expect(try await store.read(other.reference).data == png)
+    try await store.keepOnly([])
+    mayEnd.signal()
+    // The sweep did not take the file that was still arriving.
+    #expect(try await store.read(slow.reference).data == Data("late".utf8))
+  }
+
   @Test func anImageIsWhatItsBytesSay() async throws {
     let store = AttachmentStore(library: library)
     let stored = try await store.add(png, name: "IMG_1.HEIC")
