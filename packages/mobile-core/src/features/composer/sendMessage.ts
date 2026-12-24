@@ -204,6 +204,7 @@ export function createMessageSender(
     };
     const onFailed = (entry: OptimisticUserMessage, error: string) => {
       removeOptimisticUserMessage(key, entry.message.id);
+      if (outbox.isForgotten(message)) return;
       const delivered = selectThreadByRef(useStore.getState(), ref)?.messages.some(
         (known) => known.id === message.messageId,
       );
@@ -217,7 +218,9 @@ export function createMessageSender(
           outbox.enqueueThreadOutboxMessage({ ...message, attachments: complete });
           drain.runOutboxDrain();
         },
-        () => restore(error),
+        () => {
+          if (!outbox.isForgotten(message)) restore(error);
+        },
       );
     };
 
@@ -358,6 +361,8 @@ export function createMessageSender(
     const { ref, key, connected, threadBusy } = chat;
     const { text, attachments } = chat.draft;
     let steered = false;
+    // Not after the images are read: a machine removed meanwhile takes this message along.
+    const createdAt = new Date().toISOString();
     return sessions.busy(ref, "sending", async () => {
       let complete: Attachments;
       try {
@@ -367,7 +372,9 @@ export function createMessageSender(
       }
       const taken = await sendThreadTurn(
         {
-          ...messageOf(chat, modelSelection, { text, attachments: complete }),
+          ...ref,
+          text,
+          attachments: complete,
           modelSelection,
           runtimeMode: chat.thread.runtimeMode,
           interactionMode: chat.thread.interactionMode,
@@ -380,7 +387,7 @@ export function createMessageSender(
         {
           newMessageId,
           newCommandId,
-          now: () => new Date().toISOString(),
+          now: () => createdAt,
           enqueue: outbox.enqueueThreadOutboxMessage,
           beforeEnqueue: redirectApprovals(chat),
           steer: (message) => {

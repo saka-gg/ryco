@@ -58,6 +58,30 @@ describe("the roster mirror", () => {
     expect(forgotten).toEqual([A.environmentId]);
   });
 
+  it("forgets the roster when the session expires during a sign-out", () => {
+    const { set, listed, forgotten } = mirror();
+    set({ accountStatus: "authenticated", ...listed([A]) });
+    set({ accountStatus: "signing-out" });
+    set({ accountStatus: "session-expired", directoryStatus: "idle", nodes: [] });
+    expect(forgotten).toEqual([]);
+    set({ accountStatus: "signed-out" });
+    expect(forgotten).toEqual([A.environmentId]);
+    expect(roster()).toEqual([]);
+  });
+
+  it("forgets nothing when a sign-in after an expired session is cancelled", () => {
+    const { set, listed, forgotten } = mirror();
+    set(listed([A]));
+    set({ accountStatus: "session-expired", directoryStatus: "idle", nodes: [] });
+    set({ accountStatus: "authenticating" });
+    set({ accountStatus: "signed-out" });
+    expect(roster()).toEqual(["Machine a"]);
+    expect(forgotten).toEqual([]);
+    // Signed in again, the directory decides.
+    set({ accountStatus: "authenticated", ...listed([B]) });
+    expect(forgotten).toEqual([A.environmentId]);
+  });
+
   it("keeps the roster when the session merely expired", () => {
     const { set, listed, forgotten } = mirror();
     set(listed([A]));

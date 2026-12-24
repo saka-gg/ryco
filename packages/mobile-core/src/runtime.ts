@@ -129,7 +129,9 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     readUnsentThreadWork: () => composer.unsentWork(),
   });
   const registry: PhoneConnectionRegistry = { catalog, remoteApi, driver };
-  const hub = createPhoneHub(platform, registry);
+  const hub = createPhoneHub(platform, registry, (environmentId) =>
+    forgetEnvironment(environmentId),
+  );
   const preferences = createPreferencesStore(platform.kv);
   preferences.hydratePreferences();
   const savedContent = createSavedContent({

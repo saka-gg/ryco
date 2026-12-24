@@ -233,6 +233,8 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
   const movingMessageIdByThreadKey = new Map<string, string>();
   /** Bumped by the test reset: a move from before it leaves everything alone. */
   let outboxEpoch = 0;
+  /** When each machine was last forgotten here. */
+  const forgottenAt = new Map<EnvironmentId, string>();
   /**
    * Messages with a live steer attempt, by message id. In memory only: an app kill ends every
    * attempt, and the message is then sent as a normal turn. The drain never sends one as a turn.
@@ -548,6 +550,7 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
   }
 
   function enqueueThreadOutboxMessage(message: QueuedThreadMessage): void {
+    if (isForgotten(message)) return;
     const key = threadKeyOf(message);
     const wasEmpty = !messages.some((entry) => threadKeyOf(entry) === key);
     if (wasEmpty && acknowledged[key] === undefined) {
@@ -580,6 +583,27 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
     const next = messages.filter((m) => m.messageId !== messageId);
     if (next.length === messages.length) return;
     commitMessages(next);
+  }
+
+  /**
+   * The message was written before its machine was forgotten. A send that was on its way then may
+   * still fail and must not store it again.
+   */
+  function isForgotten(message: Pick<QueuedThreadMessage, "environmentId" | "createdAt">): boolean {
+    const at = forgottenAt.get(message.environmentId);
+    return at !== undefined && message.createdAt <= at;
+  }
+
+  /** Drops every message written to the machine, also those still loading or being sent. */
+  function forgetEnvironment(environmentId: EnvironmentId): void {
+    forgottenAt.set(environmentId, new Date().toISOString());
+    const drop = () => {
+      for (const message of messages) {
+        if (isForgotten(message)) removeThreadOutboxMessage(message.messageId);
+      }
+    };
+    drop();
+    if (!hydrated) void hydrateThreadOutbox().then(drop);
   }
 
   /** Rewrites one message in place, keeping its queue position. */
@@ -733,6 +757,7 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
     movingMessageIdByThreadKey.clear();
     steeringOutboxAttempts.clear();
     outboxEpoch += 1;
+    forgottenAt.clear();
     notifyListeners();
   }
 
@@ -1044,6 +1069,8 @@ export function createThreadOutbox({ kv, queueStore }: ThreadOutboxServices) {
     hydrateThreadOutbox,
     enqueueThreadOutboxMessage,
     removeThreadOutboxMessage,
+    isForgotten,
+    forgetEnvironment,
     retryThreadOutboxMessage,
     listThreadOutboxMessages,
     getThreadOutboxHold,

@@ -159,6 +159,31 @@ describe("sending", () => {
     expect(chat.commands("thread.turn.start")).toHaveLength(1);
   });
 
+  it.each(["The provider is not signed in.", "SocketCloseError: 1006"])(
+    "stores nothing of a turn that fails with %j once its machine was removed",
+    async (error) => {
+      const view = await open();
+      let fail = () => {};
+      chat.dispatchCommand.mockImplementation((command) =>
+        command.type === "thread.turn.start"
+          ? new Promise((_resolve, reject) => (fail = () => reject(new Error(error))))
+          : Promise.resolve({ sequence: 1 }),
+      );
+      await send(view, "Cut off");
+      await vi.waitFor(() => expect(chat.commands("thread.turn.start")).toHaveLength(1));
+      const { environmentId } = chat.params;
+      expect((await host.run("connection.remove", { environmentId })).error).toBeUndefined();
+      fail();
+      // Written after the failure, so whatever the failure put back is stored by then as well.
+      const elsewhere = { environmentId: "another-machine", threadId: "another-chat" };
+      const typed = { ...elsewhere, text: "Typed later", revision: 0 };
+      expect((await host.run("composer.setDraft", typed)).error).toBeUndefined();
+      const stored = () => [...host.storage.values()].join("\n");
+      await vi.waitFor(() => expect(stored()).toContain("Typed later"));
+      expect(stored()).not.toContain("Cut off");
+    },
+  );
+
   it("keeps a message while the machine is away and sends it from the service, not a screen", async () => {
     const view = await open();
     chat.disconnect();
@@ -832,6 +857,31 @@ describe("attachments", () => {
     expect(view.draft().state.text).toBe("Look");
     expect(view.draft().lists.attachments).toHaveLength(1);
     expect(chat.commands("thread.turn.start")).toEqual([]);
+  });
+
+  it("stores no message whose machine was removed while its image was read", async () => {
+    const view = await open();
+    host.files.set(image.reference, { mimeType: "image/jpeg", base64: "AAAA" });
+    await run("addAttachments", { files: [image] });
+    chat.disconnect();
+    await vi.waitFor(() => expect(view.chat().delivery.route).toBe("later"));
+    let read = () => {};
+    host.beforeRead.mockImplementationOnce(() => new Promise((resolve) => (read = resolve)));
+    const sent = send(view, "Look");
+    await vi.waitFor(() => expect(host.beforeRead).toHaveBeenCalled());
+    const { environmentId } = chat.params;
+    expect((await host.run("connection.remove", { environmentId })).error).toBeUndefined();
+    read();
+    await sent;
+    await host.run("composer.setDraft", {
+      environmentId: "another-machine",
+      threadId: "another-chat",
+      text: "Typed later",
+      revision: 0,
+    });
+    const stored = () => [...host.storage.values()].join("\n");
+    await vi.waitFor(() => expect(stored()).toContain("Typed later"));
+    expect(stored()).not.toContain("Look");
   });
 
   it("removes one, and keeps the files drafts still name at the next launch", async () => {

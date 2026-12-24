@@ -32,19 +32,27 @@ export interface HubRosterMirrorDeps {
  */
 export function installHubRosterMirror(deps: HubRosterMirrorDeps): () => void {
   let previousAccountStatus = deps.store.getState().accountStatus;
+  // A sign-in that failed or was cancelled ends signed out too, and is no sign-out: after an expired
+  // session the machines are still the account's. A sign-out counts from its start, because the
+  // session may read as expired while it is under way.
+  let signingOut = false;
   const forget = (environmentId: EnvironmentId) => {
     if (!deps.hasDirectEnvironment(environmentId)) deps.forgetEnvironment(environmentId);
   };
   const reconcile = () => {
     const { accountStatus, directoryStatus, nodes } = deps.store.getState();
-    if (accountStatus === "signed-out" && previousAccountStatus !== "signed-out") {
-      previousAccountStatus = accountStatus;
+    if (accountStatus === "signing-out") signingOut = true;
+    if (accountStatus === "authenticated") signingOut = false;
+    const signedOut =
+      accountStatus === "signed-out" && (signingOut || previousAccountStatus === "authenticated");
+    previousAccountStatus = accountStatus;
+    if (signedOut) {
+      signingOut = false;
       for (const record of getCachedHubNodeRoster()) forget(record.environmentId);
       setCachedHubNodeRoster([]);
       deps.onChanged?.([]);
       return;
     }
-    previousAccountStatus = accountStatus;
     // Only a ready directory is authoritative; reconciling against the
     // transient empty list of bootstrap or sign-out teardown would read as
     // every node having been removed.

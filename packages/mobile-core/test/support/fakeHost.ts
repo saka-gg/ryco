@@ -203,6 +203,8 @@ export function startFakeHost(options: FakeHostOptions = {}) {
   const clientCache = options.clientCache ?? createTestClientCache();
   const files = options.files ?? new Map<string, StoredFile>();
   const earlierFiles = [...files.keys()];
+  /** Runs before a picked file is read; a test can make it wait. */
+  const beforeRead = vi.fn(async () => {});
   /** How the machine's file endpoint answers; a test replaces it. */
   const upload = vi.fn(async (_upload: UploadRequest) => ({ status: 200, body: "{}" }));
 
@@ -250,7 +252,8 @@ export function startFakeHost(options: FakeHostOptions = {}) {
       ]),
     ),
     attachments: {
-      read: ({ reference }) => {
+      read: async ({ reference }) => {
+        await beforeRead();
         const file = files.get(reference);
         if (file === undefined) throw new Error("The file is gone.");
         return { ...file };
@@ -322,6 +325,7 @@ export function startFakeHost(options: FakeHostOptions = {}) {
     unreadable,
     stays,
     files,
+    beforeRead,
     upload,
     signal: (name: string, payload: unknown) => client.post({ type: "signal", name, payload }),
     dispose: core.dispose,

@@ -266,6 +266,10 @@ a person or the system, and an upload takes long, so they are not queued and the
 reference, never the bytes. The core decides whether it fits and asks the app to read, upload or delete it.
 A reference is a path below Library, because an update of the app moves the container.
 
+`device-secrets` is a Keychain service apart from `secrets`: it holds the relay encryption's keys and trust
+records, and refuses while the phone is locked. The storage keys and formats of both are the ones
+`apps/mobile` writes.
+
 ### The composer
 
 `App/Composer/` draws the `composer` feature. The text field is a `UITextView`, and typing never waits for
@@ -273,9 +277,11 @@ the core: `ComposerDraftSync` hands the text over when typing pauses, and takes 
 draft's `revision` rose. `ComposerView` goes at the bottom of a conversation; `ComposerShrink` hears how
 the conversation scrolls and decides when the composer becomes the "Message" bubble.
 
-`device-secrets` is a Keychain service apart from `secrets`: it holds the relay encryption's keys and trust
-records, and refuses while the phone is locked. The storage keys and formats of both are the ones
-`apps/mobile` writes.
+A message goes out, joins the machine's queue or waits in the outbox on this phone; `composer.chat` says
+which, and why nothing can be sent. The composer and the outbox ask the same question before each send: is
+the machine's shell live, and, through the Hub, does its session allow the command
+(`readNodeMethodCapability`)? A session that is not ready keeps the message until it is. A viewer's message
+is refused, never kept.
 
 ### The Hub
 
@@ -288,6 +294,9 @@ What such a machine takes from this phone is decided in one place, for both apps
 `readNodeMethodCapability` (`connection/nodeMethodCapability.ts`) asks the machine's own session through
 the shared hosted policy. A feature that sends a change asks it, and never reads "connected" as "may
 change".
+
+Signing out, and a machine the Hub no longer lists, remove what this phone stored of it: saved answers,
+drafts and waiting messages. A session that only expired removes nothing.
 
 A build names its Hub in `Config/Local.xcconfig` (`RYCO_HUB_URL`, and `RYCO_HUB_RELYING_PARTY` for
 passkeys). Without one, `hub.session` says `unavailable` with `not-configured`.
@@ -466,6 +475,9 @@ CI does not build the app yet.
 - **Hub sign-in and machines have no screens yet.** The `hub` feature has everything they show;
   `App/Access/` shows where sign-in goes. Passkeys also need the `webcredentials:` entitlement. Email and
   password sign-in, recovery codes, account management and who may use a machine are only in `apps/mobile`.
+- **A Hub machine taken away while the app was closed** keeps its drafts, waiting messages and saved answers
+  on the phone, and so does every machine when signing out before the Hub listed any: the list of known Hub
+  machines is not stored yet, so nothing says which ones are gone.
 - **Chats list**: "Waiting to start" (tasks queued on this phone) and Hub machines that need verification
   are not wired in. The rows last seen are not kept for the next start. Settings has no switch for
   `projectGroupingEnabled` and `sidebarAutoSettleAfterDays` yet; the list follows both. The undo notice

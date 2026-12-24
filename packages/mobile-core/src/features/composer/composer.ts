@@ -207,8 +207,14 @@ export function createComposer(deps: ComposerDeps) {
     forgetChat,
     /** The machine was removed from this phone: so is everything written to it. */
     forgetEnvironment: (environmentId: EnvironmentId): void => {
-      const refs = [...drafts.keys().map(parseScopedThreadKey), ...sessions.refs()];
-      for (const ref of refs) if (ref?.environmentId === environmentId) forgetChat(ref);
+      outbox.forgetEnvironment(environmentId);
+      const forget = () => {
+        const refs = [...drafts.keys().map(parseScopedThreadKey), ...sessions.refs()];
+        for (const ref of refs) if (ref?.environmentId === environmentId) forgetChat(ref);
+      };
+      forget();
+      // What an earlier run stored may still be loading.
+      if (!drafts.isLoaded()) void drafts.whenLoaded().then(forget);
     },
     /** The chats whose body has to stay in memory for a message or draft of this phone. */
     unsentWork: () => ({

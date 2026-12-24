@@ -448,9 +448,11 @@ describe("writing to a chat on a Hub machine", () => {
       expect(turns(hub)).toEqual(["Deploy"]);
       expect(composer.queued()).toEqual([]);
     }, WAIT);
-    // Nothing brings it out a second time.
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(turns(hub)).toEqual(["Deploy"]);
+    // Nothing brings it out a second time: not even the next message does.
+    await vi.waitFor(() => expect(composer.read().delivery.route).toBe("now"), WAIT);
+    await composer.send("And then");
+    await vi.waitFor(() => expect(turns(hub)).toContain("And then"), WAIT);
+    expect(turns(hub)).toEqual(["Deploy", "And then"]);
   });
 
   it.each([
@@ -475,6 +477,60 @@ describe("writing to a chat on a Hub machine", () => {
     }, WAIT);
     expect(composer.queued()).toEqual([]);
     expect(turns(hub)).toEqual([]);
+  });
+});
+
+describe("what an ended account leaves on the phone", () => {
+  /** A draft in one chat and a message that waits for the machine in the other. */
+  const written = async (
+    { hub, machine }: Awaited<ReturnType<typeof world>>,
+    phone: Awaited<ReturnType<typeof launchPhone>>,
+  ) => {
+    const chat = (threadId: string) => ({ environmentId: machine, threadId });
+    const draft = phone.subscribe("composer.draft", chat("thread-0-0"));
+    await vi.waitFor(
+      () => expect(phone.value<ComposerTopics["draft"]>(draft).state.loaded).toBe(true),
+      WAIT,
+    );
+    phone.signal("network-path", { online: false, path: null });
+    hub.setReachable(false);
+    await vi.waitFor(() => expect(openChannels(hub)).toBe(0), WAIT);
+    const revision = 0;
+    await phone.run("composer.send", { ...chat("thread-0-0"), text: "Waiting text", revision });
+    await phone.run("composer.setDraft", { ...chat("thread-0-1"), text: "Unsent text", revision });
+    const stored = () => [...phone.storage.values()].join("\n");
+    await vi.waitFor(() => {
+      expect(stored()).toContain("Waiting text");
+      expect(stored()).toContain("Unsent text");
+    }, WAIT);
+    return stored;
+  };
+
+  it("removes drafts and waiting messages on sign-out", async () => {
+    const hosted = await world(1, "owner");
+    const phone = await hosted.signedIn();
+    const stored = await written(hosted, phone);
+    await phone.run("hub.signOut", {});
+    await vi.waitFor(() => {
+      expect(stored()).not.toContain("Waiting text");
+      expect(stored()).not.toContain("Unsent text");
+    }, WAIT);
+  });
+
+  it("keeps both when the session only expired", async () => {
+    const hosted = await world(1, "owner");
+    const phone = await hosted.signedIn();
+    const stored = await written(hosted, phone);
+    hosted.hub.endSession();
+    hosted.hub.setReachable(true);
+    phone.signal("network-path", { online: true, path: "wifi" });
+    await vi.waitFor(() => expect(phone.account()).toBe("session-expired"), WAIT);
+    // Written after it, so whatever the expiry changed is stored by then as well.
+    const elsewhere = { environmentId: hosted.machine, threadId: "thread-0-0" };
+    await phone.run("composer.setDraft", { ...elsewhere, text: "Typed later", revision: 1 });
+    await vi.waitFor(() => expect(stored()).toContain("Typed later"), WAIT);
+    expect(stored()).toContain("Waiting text");
+    expect(stored()).toContain("Unsent text");
   });
 });
 

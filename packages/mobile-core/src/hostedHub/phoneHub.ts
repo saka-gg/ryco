@@ -1,6 +1,7 @@
 import { hostedHubStore } from "@ryco/client-runtime/authorization";
 import { bindClientVisibility, forgetEnvironmentServerConfig } from "@ryco/client-runtime/rpc";
 import { useStore } from "@ryco/client-runtime/state/threads";
+import type { EnvironmentId } from "@ryco/contracts";
 
 import type { PhoneConnectionRegistry } from "../connection/environmentActions.ts";
 import type { HubDevice } from "../host/hubDevice.ts";
@@ -35,6 +36,8 @@ export interface PhoneHub {
 export function createPhoneHub(
   platform: Omit<CorePlatform, "hub"> & { readonly hub: HubDevice },
   registry: PhoneConnectionRegistry,
+  /** Removes what this phone stored of a machine: a sign-out leaves nothing of it behind. */
+  forgetStored: (environmentId: EnvironmentId) => void,
 ): PhoneHub {
   const { appLifecycle, kv, secretKV } = platform;
   const { catalog } = registry;
@@ -82,6 +85,7 @@ export function createPhoneHub(
           forgetEnvironment: (environmentId) => {
             useStore.getState().removeEnvironmentState(environmentId);
             forgetEnvironmentServerConfig(environmentId);
+            forgetStored(environmentId);
           },
         }),
         installHubSelectionPersistence({ kv, store: hostedHubStore }),
