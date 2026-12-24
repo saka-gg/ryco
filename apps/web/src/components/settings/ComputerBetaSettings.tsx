@@ -76,6 +76,49 @@ export function ComputerBetaSettings() {
   return api ? <ComputerBetaSettingsPanel api={api} /> : null;
 }
 
+function PersonalMacPermissions({
+  open,
+}: {
+  open: NonNullable<ComputerBetaApi["openPrivacyPane"]>;
+}) {
+  const t = useTranslation(settingsComputerUseMessages);
+  const [failed, setFailed] = useState(false);
+  return (
+    <SettingsRow title={t("beta.personal")} description={t("beta.personalDescription")}>
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            "AppleEvents",
+            "AddressBook",
+            "Calendar",
+            "Reminders",
+            "SystemPolicyDesktopFolder",
+          ] as const
+        ).map((service) => (
+          <Button
+            key={service}
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              setFailed(false);
+              void open(service).catch(() => setFailed(true));
+            }}
+          >
+            {service === "SystemPolicyDesktopFolder"
+              ? t("beta.folders")
+              : t(`beta.profile.${service}`)}
+          </Button>
+        ))}
+      </div>
+      {failed ? (
+        <p role="alert" className="text-destructive">
+          {t("beta.privacyError")}
+        </p>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
 function ManagedMacProfile({
   exportProfile,
 }: {
@@ -380,6 +423,19 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
           </SettingsNotice>
         </SettingsBlock>
       ) : null}
+      <SettingsRow
+        title={t("beta.original")}
+        description={t("beta.originalDescription")}
+        control={
+          <Switch
+            aria-label={t("beta.original")}
+            disabled={!state || busy || state.preferences.backgroundOnly === true}
+            checked={!!state?.preferences.originalCua && !state?.preferences.backgroundOnly}
+            onCheckedChange={(value) => change({ originalCua: !!value })}
+          />
+        }
+      />
+      {api.openPrivacyPane ? <PersonalMacPermissions open={api.openPrivacyPane} /> : null}
       {api.exportPrivacyProfile ? (
         <ManagedMacProfile exportProfile={api.exportPrivacyProfile} />
       ) : null}
@@ -413,7 +469,9 @@ function ComputerBetaSettingsPanel({ api }: { api: ComputerBetaApi }) {
             aria-label={t("beta.backgroundOnly")}
             disabled={!state || busy}
             checked={state?.preferences.backgroundOnly ?? false}
-            onCheckedChange={(value) => change({ backgroundOnly: !!value })}
+            onCheckedChange={(value) =>
+              change({ backgroundOnly: !!value, ...(value ? { originalCua: false } : {}) })
+            }
           />
         }
       />

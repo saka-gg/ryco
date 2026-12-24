@@ -10,7 +10,11 @@ import { AgentControlSessionRegistry } from "../../agentControl/Services/AgentCo
 import { agentControlRestartDue } from "../agentControlRestart.ts";
 import { computerToolInstructions } from "../../computer/tools/computerGuidance.ts";
 import type { ComputerTurnIntent } from "@ryco/contracts";
-import { stageComputerTurn, computerTurnPlan } from "../../computer/computerTurnLifecycle.ts";
+import {
+  stageComputerTurn,
+  computerTurnPlan,
+  usesOriginalCua,
+} from "../../computer/computerTurnLifecycle.ts";
 import { parseComputerInvocation } from "@ryco/shared/computerInvocation";
 import { threadGoalTurnPrompt } from "@ryco/shared/threadGoal";
 import { sameModelSelection } from "@ryco/shared/model";
@@ -1460,8 +1464,14 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
             ),
           )
         : undefined;
+    const originalCua = usesOriginalCua(
+      input.computerUse
+        ? { intent: input.computerUse, runtimeMode: thread.runtimeMode }
+        : undefined,
+    );
     const computerCatalogChanged =
-      Boolean(computerTurnPlan(input.threadId)) !== Boolean(input.computerUse);
+      Boolean(previousComputerPlan) !== Boolean(input.computerUse) ||
+      usesOriginalCua(previousComputerPlan) !== originalCua;
     stageComputerTurn(
       input.threadId,
       input.computerUse
@@ -1546,7 +1556,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       ...(!nativeCompaction && normalizedInput
         ? {
             input: input.computerUse
-              ? `${computerToolInstructions()}\n\n${normalizedInput}`
+              ? `${computerToolInstructions(originalCua)}\n\n${normalizedInput}`
               : normalizedInput,
           }
         : {}),

@@ -114,6 +114,14 @@ export const settingsComputerUseMessages = defineMessages("settingsComputerUse",
   "beta.stale.restart": "Quit & Reopen",
   "beta.stale.body":
     "In System Settings, select {app} under each missing permission, remove it with −, add it again, then quit and reopen Ryco.",
+  "beta.original": "Original Cua Driver 0.85.0",
+  "beta.originalDescription":
+    "Use Cua’s complete MCP tool list for explicit /computer-use tasks in Full Access. Confirm once per task. Cua handles app and clipboard access, browser sessions and recording. Ryco’s per-app checks, previews and input cleanup guarantees apply only in guarded mode. Background only keeps guarded mode active.",
+  "beta.personal": "Personal Mac permissions",
+  "beta.personalDescription":
+    "Review access in System Settings. Apps appear after they request permission. You decide each macOS prompt.",
+  "beta.folders": "Files and Folders",
+  "beta.privacyError": "Could not open System Settings.",
   "beta.profile.title": "Managed Mac permissions",
   "beta.profile.description":
     "Create a privacy profile for one signed app. Your administrator must deploy it through device management (MDM). Exporting a profile changes no permissions on this Mac.",

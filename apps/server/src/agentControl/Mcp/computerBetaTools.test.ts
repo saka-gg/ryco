@@ -514,3 +514,62 @@ it("asks nothing to launch the isolated browser, then names the real browser", a
     await runtime.dispose();
   }
 });
+
+it("routes original Cua tools only for explicit full-access tasks and drops retired turns", async () => {
+  const f = fixture();
+  const native = { name: "click", description: "Cua click", inputSchema: { type: "object" } };
+  const calls: Record<string, unknown>[] = [];
+  f.fetcher.mockImplementation(async (_url, options) => {
+    const call = JSON.parse(String(options.body));
+    calls.push(call);
+    return Response.json(
+      call.operation === "originalCatalog"
+        ? { tools: [native] }
+        : call.operation === "originalCall"
+          ? { content: [{ type: "text", text: "sent" }] }
+          : { ready: true },
+    );
+  });
+  const enable = (mode: "chat" | "request", runtimeMode: "approval-required" | "full-access") => {
+    stageComputerTurn(session.threadId, {
+      intent: { mode, generation: "active", originalCua: true },
+      runtimeMode,
+      label: "Test",
+      text: "Click",
+    });
+    bindComputerTurn(session.threadId, authority.turnId);
+  };
+  try {
+    enable("request", "full-access");
+    expect(
+      await Effect.runPromise(f.tools.descriptorsFor({ ...session, grantedCapabilities: [] })),
+    ).toEqual([]);
+    expect(await Effect.runPromise(f.tools.descriptorsFor(session))).toEqual([native]);
+    expect(f.tools.hasTool("click")).toBe(true);
+    expect(f.tools.isWriteTool("click")).toBe(true);
+    const args = { pid: 123, window_id: 12, x: 24, y: 16 };
+    expect(
+      (await Effect.runPromise(f.tools.callTool(session, "computer_click", args))).isError,
+    ).toBe(true);
+    expect(
+      (await Effect.runPromise(f.tools.callTool(session, "click", args))).content[0]?.text,
+    ).toBe("sent");
+    expect(calls).toContainEqual(expect.objectContaining({ operation: "begin", original: true }));
+    expect(calls).toContainEqual({
+      operation: "originalCall",
+      threadId: session.threadId,
+      turnId: authority.turnId,
+      name: "click",
+      args,
+    });
+    f.retire();
+    expect((await Effect.runPromise(f.tools.callTool(session, "click", args))).isError).toBe(true);
+    enable("chat", "full-access");
+    expect((await Effect.runPromise(f.tools.callTool(session, "click", args))).isError).toBe(true);
+    enable("request", "approval-required");
+    expect((await Effect.runPromise(f.tools.callTool(session, "click", args))).isError).toBe(true);
+    expect(calls.filter((item) => item.operation === "originalCall")).toHaveLength(1);
+  } finally {
+    await f.dispose();
+  }
+});

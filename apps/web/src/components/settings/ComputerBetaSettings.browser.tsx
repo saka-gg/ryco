@@ -89,6 +89,7 @@ function fixture(options: {
     truncated: false,
     status: "available" as const,
   }));
+  const openPrivacyPane = vi.fn(async () => {});
   const exportPrivacyProfile = vi.fn(async () => "com.example.Editor");
   const restartApp = vi.fn(async () => {});
   const setup = vi.fn(async () => state);
@@ -96,6 +97,7 @@ function fixture(options: {
   window.desktopBridge = {
     restartApp,
     computerBeta: {
+      openPrivacyPane,
       exportPrivacyProfile,
       getState: async () => state,
       checkPermissions,
@@ -128,6 +130,7 @@ function fixture(options: {
     },
   } as unknown as EnvironmentApi);
   return {
+    openPrivacyPane,
     exportPrivacyProfile,
     turnOn,
     checkPermissions,
@@ -270,4 +273,19 @@ it("only exports explicitly selected managed permissions and never changes local
   await expect.element(view.getByText(/Exported the profile for com.example.Editor/)).toBeVisible();
   expect(f.setPreferences).not.toHaveBeenCalled();
   expect(f.setupPermission).not.toHaveBeenCalled();
+});
+
+it("opens personal Mac privacy panes and keeps the original driver opt-in", async () => {
+  const f = fixture({ defaultEnabled: true });
+  const view = await render(<ComputerBetaSettings />);
+  const toggle = view.getByRole("switch", { name: "Original Cua Driver 0.85.0" });
+  await expect.element(toggle).not.toBeChecked();
+  await toggle.click();
+  expect(f.setPreferences).toHaveBeenLastCalledWith(expect.objectContaining({ originalCua: true }));
+  await view.getByRole("button", { name: "Automation", exact: true }).click();
+  expect(f.openPrivacyPane).toHaveBeenCalledWith("AppleEvents");
+  expect(f.exportPrivacyProfile).not.toHaveBeenCalled();
+  await view.getByRole("switch", { name: "Background only" }).click();
+  await expect.element(toggle).toBeDisabled();
+  await expect.element(toggle).not.toBeChecked();
 });

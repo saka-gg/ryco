@@ -119,6 +119,14 @@ export default {
   "beta.stale.restart": "Beenden & neu öffnen",
   "beta.stale.body":
     "Wähle in den Systemeinstellungen bei jeder fehlenden Berechtigung {app} aus, entferne es mit −, füge es erneut hinzu und beende und öffne Ryco dann neu.",
+  "beta.original": "Originaler Cua Driver 0.85.0",
+  "beta.originalDescription":
+    "Bei expliziten /computer-use-Aufgaben mit Vollzugriff steht nach deiner Bestätigung die gesamte MCP-Werkzeugliste von Cua bereit. Cua steuert Apps, Zwischenablage, Browsersitzungen und Aufnahmen. Rycos App-Prüfungen, Vorschau und Eingabebereinigung gelten nur im geschützten Modus. „Nur im Hintergrund“ behält diesen Modus bei.",
+  "beta.personal": "Berechtigungen auf dem persönlichen Mac",
+  "beta.personalDescription":
+    "Prüfe Zugriffe in den Systemeinstellungen. Apps erscheinen nach ihrer ersten Anfrage. Du bestätigst jede macOS-Anfrage selbst.",
+  "beta.folders": "Dateien und Ordner",
+  "beta.privacyError": "Die Systemeinstellungen konnten nicht geöffnet werden.",
   "beta.profile.title": "Berechtigungen für verwaltete Macs",
   "beta.profile.description":
     "Erstelle ein Datenschutzprofil für eine signierte App. Die IT muss es über die Geräteverwaltung (MDM) verteilen. Der Export ändert keine Berechtigungen auf diesem Mac.",

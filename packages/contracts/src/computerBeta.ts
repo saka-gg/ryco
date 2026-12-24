@@ -5,6 +5,7 @@ import type { DesktopAppSnapState } from "./computerPermissions.ts";
 /** Public queue fence, never a native-host credential. */
 export const ComputerTurnIntent = Schema.Struct({
   mode: Schema.Literals(["request", "chat"]),
+  originalCua: Schema.optionalKey(Schema.Literal(true)),
   generation: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 });
 export type ComputerTurnIntent = typeof ComputerTurnIntent.Type;
@@ -73,6 +74,7 @@ export interface ComputerBetaPreferences {
   defaultEnabled: boolean;
   autoPreview: boolean;
   backgroundOnly?: boolean;
+  originalCua?: boolean;
   previewSize: "compact" | "large";
   cursorColor: string | null;
 }

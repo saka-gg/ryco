@@ -678,3 +678,31 @@ it("reads the bundle identifier from an XML Info.plist without spawning PlistBud
     }),
   ).toBeNull();
 });
+
+it("requires a fresh explicit request and a native decision before opening the original driver", async () => {
+  const saved = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...saved, value: "darwin" });
+  try {
+    const runtime = await fixture();
+    runtime.update({ ...runtime.state().preferences, originalCua: true, defaultEnabled: true });
+    const identity = { threadId: "original", turnId: "turn-1" };
+    const request = { operation: "begin", original: true, ...identity };
+    const chat = await runtime.prepare("original", false);
+    expect(chat?.originalCua).toBeUndefined();
+    await expect(runtime.request({ ...request, intent: chat })).rejects.toThrow("explicit");
+    const intent = await runtime.prepare("original", true);
+    expect(intent?.originalCua).toBe(true);
+    await runtime.request({ ...request, intent });
+    mocks.showMessageBox.mockResolvedValueOnce({ response: 0 });
+    const call = { operation: "originalCall", ...identity, name: "click", args: {} };
+    await expect(runtime.request(call)).rejects.toThrow("declined");
+    await expect(runtime.request(call)).rejects.toThrow("declined");
+    expect(mocks.showMessageBox).toHaveBeenCalledOnce();
+    runtime.update({ ...runtime.state().preferences, backgroundOnly: true });
+    await expect(runtime.request(call)).rejects.toThrow("no longer active");
+    await expect(runtime.request({ ...request, intent })).rejects.toThrow("expired");
+    expect((await runtime.prepare("original", true))?.originalCua).toBeUndefined();
+  } finally {
+    Object.defineProperty(process, "platform", saved);
+  }
+});

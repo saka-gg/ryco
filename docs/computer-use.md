@@ -1,10 +1,10 @@
 # Desktop Computer Use beta
 
-Ryco's macOS Computer Use beta ports Synara 0.9.1's Cua runtime, native input mechanics, isolated browser tools, and view-only chat preview. The input driver is pinned to Cua 0.40.1 with Ryco’s native revision 42, which adds per-key focus checks for window-targeted background scrolling. Its base is Synara 1.0.4's revision 40 patch (Synara PR #1915), ported by Ryco onto 0.40.1 (see `apps/desktop/patches/cua-driver/README.md`). Attribution and MIT licenses are in `docs/licenses/`.
+Ryco's macOS Computer Use beta ports Synara 0.9.1's Cua runtime, native input mechanics, isolated browser tools, and view-only chat preview. The default guarded input driver is pinned to Cua 0.40.1 with Ryco’s native revision 42, which adds per-key focus checks for window-targeted background scrolling. Its base is Synara 1.0.4's revision 40 patch (Synara PR #1915), ported by Ryco onto 0.40.1 (see `apps/desktop/patches/cua-driver/README.md`). Attribution and MIT licenses are in `docs/licenses/`.
 
 [Window capture](window-capture.md) into the composer runs the same native helper with its own pending store. It shares the macOS grants but does not need this beta turned on.
 
-The macOS build also bundles the official Cua Driver 0.85.0 for app and window lists, display size, cursor position and desktop overviews. It runs with a separate private socket, no overlay and a five-tool read-only manifest. Keyboard-focus queries, window element references, browser sessions and all input stay with the guarded driver. If the observer fails its identity check the guarded driver handles reads. A transport failure ends the affected read without replaying it. No standalone CuaDriver.app installation is required.
+The macOS build also bundles the official Cua Driver 0.85.0. In guarded mode Ryco uses this binary for app and window lists, display size, cursor position and desktop overviews. It runs with a separate private socket, no overlay and a five-tool read-only manifest. Keyboard-focus queries, window element references, browser sessions and all input stay with the guarded driver. If the observer fails its identity check the guarded driver handles reads. A transport failure ends the affected read without replaying it. No standalone CuaDriver.app installation is required.
 
 ## Turn it on
 
@@ -30,6 +30,18 @@ Codex, Claude, Cursor and Copilot use their private session MCP integration. Man
 
 A queued task carries a frozen generation. Stop, changing **Use in every chat**, desktop/backend restart, and revoked turn authority invalidate older work. Turning a preference back on does not revive stopped tasks. Provider sessions rediscover the catalog when Computer availability changes.
 
+## Original Cua Driver on a personal Mac
+
+In **Settings → Computer Use**, enable **Original Cua Driver 0.85.0**. Send an explicit `/computer-use` request from this Mac in Full Access and confirm the native sheet for that task. No separate installation, MCP configuration or device management is required. Automatic chat turns and approval-required turns continue using guarded mode. **Background only** disables the original mode. Changing modes stops running work.
+
+The original mode uses the bundled binary’s `mcp --direct --legacy-mcp` registry under its standard authorization policy. Ryco discovers the platform’s tools and passes their schemas and arguments through its private MCP connection. Start with `list_windows` and `get_window_state`, then use `click`, `scroll`, `drag`, `type_text` or the other advertised tools. Cua can refuse operations under its own policy. Platform support and the tool inventory vary.
+
+Only one original task can use the desktop at a time. A private driver process owns its references and browser state. Stop, turn retirement and desktop lifecycle changes terminate the task. Escape applies when Input Monitoring is available. Termination cannot retract dispatched input or guarantee release of held keys and buttons. Verify the last action before retrying.
+
+**Access scope.** Full Cua tools include clipboard, recording, browser and app control. Ryco’s per-app and clipboard prompts, protected-target filtering, input interruption protocol, activity history and previews belong to guarded mode. Use guarded mode when you need those protections. The original process starts without the foreground flag. An app may still activate itself.
+
+**Personal Mac permissions** opens individual Privacy & Security panes for Automation, Contacts, Calendars, Reminders and Files and Folders. macOS lists apps after they request access. Decide each system prompt yourself. Ryco does not automatically grant system permissions.
+
 ## Managed Mac permissions
 
 For a Mac enrolled in user-approved mobile device management (MDM), open **Settings → Computer Use → Managed Mac permissions → Choose permissions to preapprove**. Start with the narrowest set the app needs. The toggles select grants for one export and start off. **Choose app and export…** opens the macOS picker for the requesting signed app. For Automation, choose the receiving app in the second picker. Ryco checks each signature and includes the bundle identifier and designated code requirement.
@@ -38,7 +50,7 @@ Review the resulting `.mobileconfig` with the device administrator. Deployment t
 
 Apple's [Privacy Preferences Policy Control schema](https://github.com/apple/device-management/blob/release/mdm/profiles/com.apple.TCC.configuration-profile-policy.yaml) requires MDM for this payload and disallows manual installation. On a personal Mac use **System Settings → Privacy & Security**. Ryco never presses Allow in a system dialog. The profile does not grant camera, microphone, Screen Recording, Input Monitoring or Full Disk Access.
 
-## Interaction and preview
+## Guarded interaction and preview
 
 On an enabled Computer Use turn, the private MCP tool list includes all of Ryco’s guarded desktop and browser actions. Use `computer_click` with `count: 2` for a double click or `button: "right"` for a secondary click. `computer_scroll` takes pixel deltas and an observed target. `computer_drag` takes a start and end target. `computer_press_key` also handles chords. Use `computer_help` with the tool name for exact argument schemas.
 
