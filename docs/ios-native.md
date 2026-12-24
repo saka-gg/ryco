@@ -32,7 +32,7 @@ SwiftUI view ── reads ──> TopicStore ◄── snapshot, deltas ── b
      │                                                                             ▲          ▲
      └── await core.run(Command) ─────────────────────────────> feature handler ───┘          │
                                                                                   packages/client-runtime
-     Keychain, storage, URLSession, CryptoKit, timers ◄────────── host functions and services ┘
+     Keychain, storage, URLSession, network path, timers ◄──────── host functions and services ┘
 ```
 
 ## Where things are
@@ -42,14 +42,20 @@ apps/ios/
   project.yml              the Xcode project (XcodeGen); Ryco.xcodeproj is generated and ignored
   Config/                  one xcconfig per variant, and Local.xcconfig for this machine
   App/                     the app target: AppModel, RootView, one directory per feature area
-  App/Support/             views every feature uses (TopicReader)
+    <Area>/                  <Area>Routes.swift and the area's screens
+    Navigation/              Router, the tab bar, stacks and sheets, RouteRegistry
+    Platform/                RycoPlatform behind the protocols the core asks for
+    Support/                 views every feature uses (TopicReader)
+  Tests/                   unit tests inside the app: routes and navigation
   UITests/                 XCUITest, run by scripts/e2e.ts
-  scripts/                 generate, run, test
+  scripts/                 generate, run, test, lend out simulators
+  Packages/RycoDesign/     colors, type, components, the gallery; see its README
+  Packages/RycoPlatform/   Keychain, SQLite, Secure Enclave, lifecycle, sign-in, in plain Swift
   Packages/RycoRuntime/    the JavaScript host and the Swift side of the bridge
     Contract/Generated/      Swift types of every topic and command; never edited by hand
     Contract/                the protocols those types conform to, KeyedList
     Core/                    RycoCore (commands, subscriptions, restart), TopicStore
-    Host/                    JavaScriptCore, its thread, fetch, WebSocket, timers, crypto, log
+    Host/                    JavaScriptCore, its thread, fetch, WebSocket, timers, log
     Services/                protocols for platform services, in-memory implementations
 
 packages/mobile-core/
@@ -176,11 +182,25 @@ do {
 
 ### Platform services
 
-`PlatformServices` holds one protocol per service. The app starts with `.inMemory()`; replace single
-members with real ones in `AppModel`. Until storage and secrets are real, **a pairing is lost when the
-app ends**. The network path is a constant too ("online"), so nothing reconnects on a network change yet;
-the app phase is real. A new service call goes into `HOST_SERVICES` in `host/services.ts`, then into
-`HostServiceDispatcher`. Calls to one service are answered in the order they were made.
+`PlatformServices` holds one protocol per service, and `App/Platform/PlatformAdapters.swift` puts
+RycoPlatform behind them: SQLite for storage, the Keychain for secrets, the Secure Enclave for the device
+key, the system's sign-in browser, the app phase and the network path. Tests use `.inMemory()`. A new
+service call goes into `HOST_SERVICES` in `host/services.ts`, then into `HostServiceDispatcher`. Calls to
+one service are answered in the order they were made.
+
+The core does not ask for a background stay or for relay inflation yet, so RycoPlatform's
+`BackgroundStay` and `RelayInflater` wait unused for the relay.
+
+**Relay encryption runs in JavaScript.** `docs/relay-e2ee-protocol.md`, 14.7, lets only the server and the
+desktop app install native primitives, so the core does not call `installE2eeNativePrimitives` and the host
+offers it no cryptography. RycoPlatform's `RelayCrypto` is unused until the specification says otherwise.
+
+**The Keychain** works in the simulator without a team: Xcode gives a build signed ad hoc the identifier
+the Keychain asks for. It does not when signing is off, so never build with `CODE_SIGNING_ALLOWED=NO`:
+pairing then fails, because its credential cannot be saved. `App/Ryco.entitlements` names the app's own
+access group. It stays first when others join it, because the Keychain writes new items to the first one.
+Keychain items outlive the app; `RYCO_ERASE_SAVED_STATE=1` starts a
+Development build as a new install. The simulator has no Secure Enclave, so the device key fails there.
 
 ### In the JavaScript context
 
@@ -198,6 +218,63 @@ xcrun simctl spawn <udid> log stream --level debug --predicate 'category == "ryc
 
 In a Development build Safari's Web Inspector (Develop menu) attaches to the context "Ryco core".
 
+## The shell
+
+`RootView` shows what the core's `access.gate` topic says: the launch surface while saved pairings are
+read, the first run (`App/Access/`) while the phone is locked, then the tabs. Each tab has its own
+navigation stack, and each sheet has one too. `Router` is the only way to go somewhere.
+
+The routes, their links, detents and presentation are one table,
+`packages/mobile-core/src/features/navigation/model/routeTable.ts`, which the Expo app uses too. The
+generator writes its names and presentations to Swift. All of its routes open already; most show a
+placeholder.
+
+### Build a screen
+
+1. Find the route in `App/<Area>/<Area>Routes.swift`. Its properties are the link's parameters.
+2. Write the screen in a file of its own in that directory and name it in the route:
+
+   ```swift
+   struct ProjectIssueRoute: AppRoute {
+     static let name = NavigationRouteName.projectIssue
+     static let title = "Issue"
+
+     var environmentId: String
+     var projectId: String
+     var number: String
+
+     var screen: some View { IssueScreen(environmentId: environmentId, projectId: projectId, number: number) }
+   }
+   ```
+
+3. Run `scripts/generate.sh`, because there is a new file.
+
+The shell gives a screen its navigation stack, background, title (`navigationTitle` in the screen wins),
+and in a sheet the detents and a Close button. A tab's first screen is `App/<Area>/<Area>Screen.swift`.
+
+Go to a screen with `RouteLink(ProjectIssueRoute(...)) { ... }` in a list, or `router.open(...)` with
+`@Environment(Router.self)`. `router.close()` goes back or closes the sheet. A push from inside a sheet
+stays in the sheet. A route with `isPlace` (a chat, a project) closes the sheets and replaces an open one
+of its kind. `@Environment(Stage.self)` has the stack's `scrollsToTop`, which counts taps on the open
+tab, and the `parameters` a link gave the tab.
+
+### Add a route
+
+1. Add it to the route table, then `bun run --cwd packages/mobile-core generate:swift`.
+2. Add its struct to the area's routes file.
+3. Add its line to `App/Navigation/RouteRegistry.swift`; the compiler asks for it.
+
+`Tests/NavigationTests.swift` opens every route from a link.
+
+### Links
+
+`ryco-native://threads/<environment>/<thread>` and every other path of the table. The core reads them
+(`navigation.resolveLink`) and says what happens while the phone is locked: a workspace link waits for the
+first machine. A pairing link fills in the field and never pairs by itself. Try one with
+`xcrun simctl openurl <udid> '<link>'`.
+
+`ryco-native://debug/design`, or the palette in Settings, opens RycoDesign's gallery in a Development build.
+
 ## Working on it
 
 Once: `bun install --frozen-lockfile`, `brew install xcodegen`, Xcode 26 or newer. For a phone, copy
@@ -209,21 +286,32 @@ build and run:
 
 ```sh
 node apps/ios/scripts/scratchNode.ts                               # a node with one chat; prints a link
-apps/ios/scripts/run.sh --simulator <udid> --pair '<link>'         # build, install, start, pair
+apps/ios/scripts/run.sh --pair '<link>'                            # build, install, start, pair
 apps/ios/scripts/run.sh --device <name> --pair '<link>'            # the same on a phone
 apps/ios/scripts/generate.sh && open apps/ios/Ryco.xcodeproj       # or work in Xcode
 ```
+
+**Simulators are shared.** All checkouts on the Mac use two, and `run.sh` and `e2e.ts` take whichever is
+free, wait if none is, and give it back when they end. To keep one for longer, as for looking around after
+`run.sh`, run a shell inside the helper; what you start there uses the simulator it holds:
+
+```sh
+node apps/ios/scripts/simulator.ts zsh
+```
+
+A lock is a directory in `~/Library/Caches/ryco-native/locks/` that names the holder's process; one left by
+a process that died is taken over. `--simulator <udid>` picks one; any other than the shared two has no lock.
 
 A phone reaches a node on your Mac only when the node listens on the network; use your own node's link
 there, not the scratch node's, which listens on 127.0.0.1.
 
 Run `generate.sh` again after adding, moving or removing a Swift file in the app target. Build output
-goes to `~/Library/Caches/ryco-native/dd/<checkout>` (`RYCO_IOS_DERIVED_DATA` changes that).
+goes to `~/Library/Caches/ryco-native/dd/<checkout>-<hash of its path>` (`RYCO_IOS_DERIVED_DATA` changes that).
 
 **A core from elsewhere.** A Development build started with `RYCO_CORE_URL` (`run.sh --core-url`)
 downloads the core from there instead of using the one inside the app. Any static file server over
 `packages/mobile-core/dist` will do. It loads once per start; a server that watches and reloads is not
-written yet. `RYCO_PAIRING_URL` pairs at the start. Preview and Production ignore both.
+written yet. `RYCO_PAIRING_URL` pairs at the start. Preview and Production ignore all of these.
 
 **Variants** are build configurations with a scheme each: Development, Preview, Production.
 
@@ -233,11 +321,13 @@ written yet. `RYCO_PAIRING_URL` pairs at the start. Preview and Production ignor
 | ------------------------------------------ | -------------------------------------------------------- |
 | Models, features, bridge, polyfills        | `bun run --cwd packages/mobile-core test`                |
 | The JavaScript host, stores, the real core | `apps/ios/scripts/test-runtime.sh` (on the Mac, seconds) |
-| Screens against a real node                | `node apps/ios/scripts/e2e.ts --simulator <udid>`        |
+| Screens against a real node                | `node apps/ios/scripts/e2e.ts`                           |
 | The whole TypeScript side, before you push | `bun run check:changed`                                  |
 
 Prefer the first that can fail for the bug you have in mind. `e2e.ts` starts a scratch node with its own
-data and an agent that answers without a model, creates chats, runs the UI tests and stops the node.
+data and an agent that answers without a model, creates chats, runs the app's unit and UI tests and stops
+the node; `--only RycoUITests/ShellTests` runs a part. Checkouts can run it at the same time. A UI test
+starts with `launchFresh()`.
 A test asks `ScratchNode` for a pairing link or for a message "from another device". Screenshots are
 attachments; the script exports them and prints where. Look at them there, not by tapping through a
 simulator. Give views an `accessibilityIdentifier` of the form `<feature>.<thing>`.
@@ -247,10 +337,8 @@ CI does not build the app yet.
 ## Open
 
 - **Hub sign-in and relay.** The core only pairs directly. Still needed: passkeys, the DPoP signer over
-  the `device-key` service, trust records, and passing the host's upgrade headers to the relay socket
+  the `device-key` service, trust records, background stay, inflation, and passing the host's upgrade headers to the relay socket
   (the host supports them).
-- **SHA-256 and HKDF** of the relay's encryption run in JavaScript; the runtime has no native hook for
-  them. X25519, Ed25519, P-256 and ChaCha20-Poly1305 use CryptoKit.
 - **Chats list**: pins, the message queue, the "woke" marks and hosted machines are not wired in.
 - **Thread**: rows are plain text; context hand-offs show a fixed sentence. No composer, no approvals.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
