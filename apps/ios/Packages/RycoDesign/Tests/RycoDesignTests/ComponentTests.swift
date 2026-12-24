@@ -1,3 +1,4 @@
+import CoreImage
 import AppKit
 import SwiftUI
 import Testing
@@ -144,5 +145,18 @@ import Testing
     for name in names {
       #expect(RycoFonts.bundle.image(forResource: name) != nil, "\(name)")
     }
+  }
+}
+
+/// The code is read back as another phone would.
+@MainActor @Suite struct QRCodeTests {
+  @Test func scansAsItsText() throws {
+    let text = "https://ryco.example/pair?host=http%3A%2F%2F192.168.1.20%3A44342#token=ABCDEFGHJKLM"
+    let renderer = ImageRenderer(content: RycoQRCode(text))
+    renderer.scale = 3
+    let image = CIImage(cgImage: try #require(renderer.cgImage))
+    let detector = try #require(CIDetector(ofType: CIDetectorTypeQRCode, context: nil))
+    let found = detector.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+    #expect(found == [text])
   }
 }

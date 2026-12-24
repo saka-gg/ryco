@@ -56,8 +56,8 @@ VStack(alignment: .leading, spacing: .ryco.x2) {
 A color keeps its CSS name in camel case: `--color-foreground-muted` is `.ryco.foregroundMuted`. A
 test compares every value with `apps/mobile/global.css` while that file exists. These colors were
 written in component files before and have no CSS name: `merged`, `machineConnected`,
-`machineConnecting`, `machineOffline`, `machineAvatar`, `machineIcon`, `machineMuted`,
-`machineManage`, `spinner`.
+`machineConnecting`, `machineNotice`, `machineOffline`, `machineAvatar`, `machineIcon`,
+`machineMuted`, `machineManage`, `spinner`.
 
 | Old                                   | New                                                       |
 | ------------------------------------- | --------------------------------------------------------- |
@@ -79,6 +79,7 @@ written in component files before and have no CSS name: `merged`, `machineConnec
 | `GlassSurface`                           | `.rycoGlass()`                                                  |
 | `MotionReveal`                           | `.rycoReveal()`                                                 |
 | `RycoWordmark`, `HighlightedText`        | `RycoWordmark`, `RycoHighlightedText`                           |
+| `PairingQrCode`, `logo_letter_only.svg`  | `RycoQRCode`, `RycoLogo`                                        |
 | `AnchoredMenu`                           | `RycoMenu`; searchable: `RycoMenuPanel` in `.rycoPopover`       |
 | `AnchoredPopover`                        | `.rycoPopover`                                                  |
 | `BottomSheet`                            | `.rycoSheet`                                                    |

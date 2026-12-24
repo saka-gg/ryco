@@ -123,6 +123,17 @@ struct GallerySurfaces: View {
         RycoWordmark(stage: "Dev")
         RycoWordmark.compact
       }
+      GalleryItem("RycoLogo") { RycoLogo(size: 64) }
+      GalleryItem("RycoQRCode") { RycoQRCode("https://ryco.example/pair", size: 120) }
+      GalleryItem("Buttons: rycoPrimary(.large), rycoQuiet, rycoRowAction") {
+        Button("Continue") {}.buttonStyle(.rycoPrimary(.large))
+        Button("Add a machine") {}.buttonStyle(.rycoQuiet)
+        HStack {
+          Button("Share") {}
+          Button("Revoke", role: .destructive) {}
+        }
+        .buttonStyle(.rycoRowAction)
+      }
       GalleryItem("RycoHighlightedText") {
         RycoHighlightedText("Fix the login screen's logic", query: "log fix")
         RycoHighlightedText("Fix the login screen's logic", query: "screen", style: .body)
