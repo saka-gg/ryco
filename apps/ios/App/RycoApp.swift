@@ -17,7 +17,7 @@ struct RycoApp: App {
   var body: some Scene {
     WindowGroup {
       RootView()
-        .rycoRoot()
+        .appLook(model.look)
         .environment(model)
         .environment(model.core)
         .environment(model.router)

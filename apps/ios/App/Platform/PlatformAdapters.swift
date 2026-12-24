@@ -17,6 +17,7 @@ extension PlatformServices {
       deviceKey: EnclaveSigner(key: deviceKey, secrets: secrets),
       deviceSecrets: EncryptionKeychain(store: E2eeSecureStore(keyValueStore: keyValueStore)),
       clientCache: ClientCache(database: AppDatabases().clientCache()),
+      crashLog: StoredCrashLog(),
       authorizationBrowser: SystemAuthorizationBrowser(),
       passkeys: SystemPasskeys(),
       backgroundTime: SystemBackgroundTime(),
@@ -118,6 +119,13 @@ private struct ClientCache: ClientCacheDatabase {
     case .blob: throw NotStorable()
     }
   }
+}
+
+private struct StoredCrashLog: CrashLogStorage {
+  private let file = CrashLogFile()
+
+  func read() async throws -> String? { try await file.read() }
+  func write(_ text: String?) async throws { try await file.write(text) }
 }
 
 private struct SystemAuthorizationBrowser: AuthorizationBrowser {

@@ -14,9 +14,26 @@ struct ThreadScreen: View {
   @Environment(RycoCore.self) private var core
 
   var body: some View {
-    ThreadConversation(core: core, topic: topic, messageId: messageId)
-      // Another chat in the same place starts afresh.
-      .id(topic)
+    // Around the conversation, which must not show up for a moment before it is hidden.
+    TopicReader(
+      SettingsChatPrivacyTopic(environmentId: topic.environmentId, threadId: topic.threadId)
+    ) { _, privacy in
+      if let hidden = privacy.hidden {
+        RycoEmptyState(
+          hidden.title, detail: hidden.detail, variant: .plain, actionTitle: hidden.showLabel
+        ) {
+          core.send(
+            SettingsShowHiddenChatCommand(
+              environmentId: topic.environmentId, threadId: topic.threadId))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("thread.hidden")
+      } else {
+        ThreadConversation(core: core, topic: topic, messageId: messageId)
+          // Another chat in the same place starts afresh.
+          .id(topic)
+      }
+    }
   }
 }
 
