@@ -1,8 +1,11 @@
 import { EnvironmentId } from "@ryco/contracts";
+import type { PushRegisterDeviceInput } from "@ryco/contracts/push";
+import type { NativePushRegistrationInput } from "@ryco/contracts/push-hub";
 import { vi } from "vite-plus/test";
 
 import { eventually } from "./eventually.ts";
 import type { chatsContract } from "../../src/features/chats/contract.ts";
+import type { PushBuild } from "../../src/host/notificationDevice.ts";
 import type { FakeHostOptions } from "./fakeHost.ts";
 
 /** The parts of `phoneHubHarness.ts` in the server package that these tests use. */
@@ -24,6 +27,10 @@ interface PhoneHub {
     readonly type: string;
     readonly message?: { readonly text: string };
   }>;
+  readonly push: {
+    readonly registration: NativePushRegistrationInput | null;
+    readonly devices: ReadonlyMap<number, PushRegisterDeviceInput>;
+  };
   readonly nodeErrors: () => ReadonlyArray<string>;
   readonly endSession: () => void;
   readonly holdShells: () => () => void;
@@ -39,6 +46,7 @@ export async function createPhoneHub(options: {
   readonly nodes: number;
   readonly threadsPerNode?: number;
   readonly role?: "viewer" | "operator" | "owner";
+  readonly pushTopics?: ReadonlyArray<string>;
 }): Promise<PhoneHub> {
   const url = new URL(
     "../../../../apps/server/src/hubConnector/testUtils/phoneHubHarness.ts",
@@ -52,7 +60,13 @@ export async function createPhoneHub(options: {
  * A phone app signed out of `hub`, as a fresh process: its modules are
  * evaluated anew, so nothing a previous launch held in memory is left.
  */
-export async function launchPhone(hub: PhoneHub, options: Omit<FakeHostOptions, "config"> = {}) {
+export async function launchPhone(
+  hub: PhoneHub,
+  {
+    push = null,
+    ...options
+  }: Omit<FakeHostOptions, "config"> & { readonly push?: PushBuild | null } = {},
+) {
   vi.resetModules();
   vi.stubGlobal("fetch", hub.fetch);
   vi.stubGlobal("WebSocket", hub.WebSocket);
@@ -60,7 +74,11 @@ export async function launchPhone(hub: PhoneHub, options: Omit<FakeHostOptions, 
   const host = startFakeHost({
     signInPage: hub.approveSignIn,
     ...options,
-    config: { ...DIRECT_ONLY, hub: { baseUrl: hub.origin, relyingParty: "hub.example.test" } },
+    config: {
+      ...DIRECT_ONLY,
+      push,
+      hub: { baseUrl: hub.origin, relyingParty: "hub.example.test" },
+    },
   });
   const chats = host.subscribe("chats.list", {});
   await eventually(() => host.value(chats));

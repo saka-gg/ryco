@@ -33,6 +33,9 @@ import { USER_ACTION_HINT_INTERNATIONAL_NOTE } from "@ryco/shared/userActionHint
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { every, subscribeAll } from "../../bridge/source.ts";
+import { createAlertExcerpt } from "../notifications/alertExcerpt.ts";
+import { NO_ALERT_EXCERPT_PROMPTS } from "../notifications/model/alertExcerpts.ts";
+import { APPROVAL_KIND_LABEL, isDetailCut } from "../notifications/model/approvalAlert.ts";
 import type {
   threadContract,
   ThreadParams,
@@ -59,14 +62,7 @@ import { requestKey, type PendingAnswer, type ThreadServices } from "./services.
 
 type RequestsTopic = (typeof threadContract)["topics"]["requests"];
 
-const APPROVAL_KIND_LABEL: Record<PendingApproval["requestKind"], string> = {
-  command: "Run command",
-  "file-read": "Read file",
-  "file-change": "Change file",
-};
 const APPROVAL_WAITING = "Decision submitted. Waiting for provider settlement.";
-/** Where a machine cuts what it asks about (`truncateDetail` in `apps/server`). */
-const DETAIL_LIMIT = 180;
 const DETAIL_CUT =
   "Your machine sent only the start of this. Read all of it there before you allow it.";
 const QUESTION_UNCERTAIN =
@@ -76,8 +72,9 @@ const DESTRUCTIVE_WARNING = "Destructive Ryco record removal · workspace files 
 const IDLE: PendingAnswer = { sending: null, error: null };
 
 /** A provider may use a request id again: the event that asked tells the requests apart. */
-export const approvalIdOf = (approval: PendingApproval) =>
-  approval.approvalIdentity?.requestEventId ?? approval.requestId;
+export const approvalIdOf = (
+  approval: Pick<PendingApproval, "requestId" | "approvalIdentity">,
+): string => approval.approvalIdentity?.requestEventId ?? approval.requestId;
 export const questionIdOf = (userInput: PendingUserInput) =>
   userInput.userInputIdentity?.requestEventId ?? userInput.requestId;
 
@@ -117,13 +114,14 @@ function wireApproval(
     denyLabel: "Deny",
     chosenLabel: sending,
     note:
-      sending === null && waiting ? APPROVAL_WAITING : isCut(approval.detail) ? DETAIL_CUT : null,
+      sending === null && waiting
+        ? APPROVAL_WAITING
+        : isDetailCut(approval.detail)
+          ? DETAIL_CUT
+          : null,
     error,
   };
 }
-
-const isCut = (detail: string | undefined) =>
-  detail !== undefined && detail.length === DETAIL_LIMIT && detail.endsWith("...");
 
 /** One question with the reader's draft, and how its answer would reach the agent. */
 export function questionCard(
@@ -315,6 +313,27 @@ function wireProposal(
   };
 }
 
+/** Cards from an alert are shown, not answered: only the machine says what still waits. */
+const FROM_ALERT = "From the notification. You can answer once Ryco reaches this machine.";
+
+const alertApproval = (approval: PendingApproval, view: ThreadView): WireApproval => ({
+  ...wireApproval(approval, view, undefined),
+  canAnswer: false,
+  note: FROM_ALERT,
+});
+
+const alertQuestion = (
+  reader: ThreadReader,
+  view: ThreadView,
+  userInput: PendingUserInput,
+): WireQuestion => ({
+  ...wireQuestion(reader, view, userInput),
+  editable: false,
+  canSubmit: false,
+  canDismiss: false,
+  note: FROM_ALERT,
+});
+
 export function requestsTopic(
   services: ThreadServices,
   params: ThreadParams,
@@ -322,6 +341,22 @@ export function requestsTopic(
   const reader = createThreadReader(services, params);
   const { environmentId, threadId } = reader;
   const buildTimeline = createThreadTimelineBuilder();
+  let excerpt: ReturnType<typeof createAlertExcerpt> | null = null;
+  /** What the alert asked and a saved copy of the chat does not show. */
+  const fromAlert = (known: {
+    readonly approvals: ReadonlyArray<PendingApproval>;
+    readonly questions: ReadonlyArray<PendingUserInput>;
+  }) => {
+    const prompts = excerpt?.read() ?? NO_ALERT_EXCERPT_PROMPTS;
+    const isNew =
+      (requests: ReadonlyArray<{ readonly requestId: string }>) =>
+      ({ requestId }: { readonly requestId: string }) =>
+        !requests.some((request) => request.requestId === requestId);
+    return {
+      approvals: prompts.approvals.filter(isNew(known.approvals)),
+      questions: prompts.userInputs.filter(isNew(known.questions)),
+    };
+  };
   const answerOf = (kind: Parameters<typeof requestKey>[2], id: string) =>
     services.overlays.answers.get(requestKey(environmentId, threadId, kind, id));
 
@@ -331,13 +366,14 @@ export function requestsTopic(
       const model = buildTimeline(view.chrome)?.viewModel;
       const approvals = model?.pendingApprovals ?? [];
       const questions = [...(model?.pendingUserInputs ?? []), ...(model?.optionalUserInputs ?? [])];
+      const alerted = fromAlert({ approvals, questions });
       const secrets = secretCards(view);
       const userActions = userActionCards(view);
       const proposals = pendingProposals(reader, view);
       const attention = floatingThreadAttention({
-        approvals: approvals.length,
+        approvals: approvals.length + alerted.approvals.length,
         agentControlProposals: proposals.length,
-        userInputs: model?.pendingUserInputs.length ?? 0,
+        userInputs: (model?.pendingUserInputs.length ?? 0) + alerted.questions.length,
         secretRequests: secrets.requests.length,
         userActionRequests: userActions.requests.length,
       });
@@ -352,12 +388,18 @@ export function requestsTopic(
                 : "Input needed",
         },
         lists: {
-          approvals: approvals.map((approval) =>
-            wireApproval(approval, view, answerOf("approval", approvalIdOf(approval))),
-          ),
-          questions: questions.map((question) =>
-            wireQuestion(reader, view, question, answerOf("question", questionIdOf(question))),
-          ),
+          approvals: [
+            ...approvals.map((approval) =>
+              wireApproval(approval, view, answerOf("approval", approvalIdOf(approval))),
+            ),
+            ...alerted.approvals.map((approval) => alertApproval(approval, view)),
+          ],
+          questions: [
+            ...questions.map((question) =>
+              wireQuestion(reader, view, question, answerOf("question", questionIdOf(question))),
+            ),
+            ...alerted.questions.map((question) => alertQuestion(reader, view, question)),
+          ],
           secrets: secrets.requests.map((request) =>
             wireSecret(request, secrets.access, answerOf("secret", request.requestId)),
           ),
@@ -372,6 +414,12 @@ export function requestsTopic(
     },
     subscribe: (onChange) => {
       const release = reader.retain(false);
+      const alert = createAlertExcerpt(services.core.platform.notifications, reader.ref, onChange);
+      excerpt = alert;
+      const followLiveDetail = () => {
+        if (reader.read().detailIsCurrent) alert.replacedByLive();
+      };
+      followLiveDetail();
       let stopProposals: (() => void) | null = null;
       // The machine's proposal stream runs only while its owner has Agent Control switched on.
       const followProposals = () => {
@@ -389,6 +437,7 @@ export function requestsTopic(
           (listener) =>
             reader.subscribe(() => {
               followProposals();
+              followLiveDetail();
               listener();
             }),
           subscribeQuestionDrafts,
@@ -402,6 +451,8 @@ export function requestsTopic(
       return () => {
         stop();
         stopProposals?.();
+        alert.stop();
+        excerpt = null;
         release();
       };
     },

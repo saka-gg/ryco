@@ -34,6 +34,7 @@ import { createPhoneCore } from "../../src/runtime.ts";
 import { createTestClientCache } from "./clientCache.ts";
 import { createBridgeClient } from "./fakeHost.ts";
 import { createFakeHubDevice } from "./fakeHubHost.ts";
+import { createFakeNotifications } from "./fakeNotifications.ts";
 
 type Topics = (typeof chatsContract)["topics"];
 type Fields = Readonly<Record<string, unknown>>;
@@ -168,6 +169,7 @@ export async function startChatsHost(
     frameScheduler: { scheduleFrame },
     now: () => performance.now(),
     hub: createFakeHubDevice(),
+    notifications: createFakeNotifications(),
     randomUUID: () => crypto.randomUUID(),
     attachmentFiles: {
       readDataUrl: () => Promise.reject(new Error("No files.")),

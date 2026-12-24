@@ -10,6 +10,7 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import {
   EnvironmentId,
   ORCHESTRATION_WS_METHODS,
+  WS_METHODS,
   WsRpcGroup,
   type ClientOrchestrationCommand,
 } from "@ryco/contracts";
@@ -658,6 +659,8 @@ interface FakeNodeOptions {
   readonly idleMethods?: boolean;
   /** Takes every orchestration command the node is asked to run, and answers it as done. */
   readonly onCommand?: (nodeIndex: number, command: ClientOrchestrationCommand) => void;
+  /** Answers the push calls of the devices connected to the node (`docs/push-alerts.md`). */
+  readonly onPush?: (nodeIndex: number, method: string, input: unknown) => unknown;
 }
 
 const CONNECTOR_GENERATION = 1;
@@ -824,6 +827,18 @@ export function createFakeNode(options: FakeNodeOptions): FakeNode {
                         return { sequence: 1 };
                       }),
                   }),
+              ...(options.onPush === undefined
+                ? {}
+                : Object.fromEntries(
+                    [
+                      WS_METHODS.pushRegisterDevice,
+                      WS_METHODS.pushUnregisterDevice,
+                      WS_METHODS.pushSetPresence,
+                    ].map((method) => [
+                      method,
+                      (input: unknown) => Effect.sync(() => options.onPush?.(index, method, input)),
+                    ]),
+                  )),
               [ORCHESTRATION_WS_METHODS.subscribeShell]: (input: {
                 readonly snapshotDelivery?: "paged";
               }) =>

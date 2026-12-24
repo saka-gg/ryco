@@ -3,6 +3,7 @@ import type { PushAlertKind } from "@ryco/contracts/push";
 import type { PendingApproval, PendingUserInput } from "@ryco/client-runtime/state/session";
 import type { ProviderApprovalDecision } from "@ryco/contracts";
 
+import { alertShowsWholeApproval, type ShownAlert } from "./approvalAlert.ts";
 import { threadAlertRefOf } from "./threadAlerts.ts";
 
 /**
@@ -24,6 +25,11 @@ export const NOTIFICATION_CATEGORY_IDS = {
   answer: "ryco.answer",
   /** Completed, failed, stopped: a result to follow up. */
   result: "ryco.result",
+  /**
+   * An approval whose alert does not show all of it: it can be denied there, and approved only in
+   * the app. The SwiftUI app's alerts alone carry it (`approvalAlert.ts`).
+   */
+  approvalReview: "ryco.approval.review",
 } as const;
 export type NotificationCategoryId =
   (typeof NOTIFICATION_CATEGORY_IDS)[keyof typeof NOTIFICATION_CATEGORY_IDS];
@@ -84,11 +90,19 @@ const OPEN: NotificationActionDefinition = {
   options: { opensAppToForeground: true },
 };
 
-/** Every category with its actions, registered once the app may post alerts. */
-export const NOTIFICATION_CATEGORIES: ReadonlyArray<{
+const DENY: NotificationActionDefinition = {
+  identifier: NOTIFICATION_ACTION_IDS.deny,
+  buttonTitle: "Deny",
+  options: { opensAppToForeground: true, isAuthenticationRequired: true, isDestructive: true },
+};
+
+export interface NotificationCategoryDefinition {
   readonly identifier: NotificationCategoryId;
   readonly actions: ReadonlyArray<NotificationActionDefinition>;
-}> = [
+}
+
+/** Every category with its actions, registered once the app may post alerts. */
+export const NOTIFICATION_CATEGORIES: ReadonlyArray<NotificationCategoryDefinition> = [
   {
     identifier: NOTIFICATION_CATEGORY_IDS.approval,
     actions: [
@@ -98,20 +112,17 @@ export const NOTIFICATION_CATEGORIES: ReadonlyArray<{
         // Approving runs a command or changes files: the phone must be unlocked.
         options: { opensAppToForeground: true, isAuthenticationRequired: true },
       },
-      {
-        identifier: NOTIFICATION_ACTION_IDS.deny,
-        buttonTitle: "Deny",
-        options: {
-          opensAppToForeground: true,
-          isAuthenticationRequired: true,
-          isDestructive: true,
-        },
-      },
+      DENY,
     ],
   },
   { identifier: NOTIFICATION_CATEGORY_IDS.answer, actions: [REPLY, OPEN] },
   { identifier: NOTIFICATION_CATEGORY_IDS.result, actions: [REPLY, OPEN] },
 ];
+
+export const APPROVAL_REVIEW_CATEGORY: NotificationCategoryDefinition = {
+  identifier: NOTIFICATION_CATEGORY_IDS.approvalReview,
+  actions: [OPEN, DENY],
+};
 
 /** What a response asks the thread to do. */
 export type NotificationThreadAction =
@@ -123,6 +134,11 @@ export type NotificationThreadAction =
        * node that does not name it: then nothing is answered from the alert.
        */
       readonly requestId: string | null;
+      /**
+       * The alert the person answered: then Approve needs all of the request to have stood there.
+       * Absent in the Expo app, which approves by id alone.
+       */
+      readonly shown?: ShownAlert;
     }
   | { readonly kind: "reply"; readonly text: string };
 
@@ -340,6 +356,16 @@ export function decideNotificationThreadAction(input: {
         open.length === 0
           ? "That approval was already answered."
           : "That approval was already answered. Another one waits here.",
+    };
+  }
+  if (
+    action.kind === "approve" &&
+    action.shown !== undefined &&
+    !alertShowsWholeApproval(action.shown, approval)
+  ) {
+    return {
+      kind: "refuse",
+      message: "Not approved: the notification did not show all of this request. Decide here.",
     };
   }
   return {

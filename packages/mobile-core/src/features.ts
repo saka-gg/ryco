@@ -5,6 +5,7 @@ import { composerFeature } from "./features/composer/feature.ts";
 import { connectionFeature } from "./features/connection/feature.ts";
 import { hubFeature } from "./features/hub/feature.ts";
 import { navigationFeature } from "./features/navigation/feature.ts";
+import { notificationsFeature } from "./features/notifications/feature.ts";
 import { threadFeature } from "./features/thread/feature.ts";
 import type { PhoneCore } from "./runtime.ts";
 
@@ -16,5 +17,6 @@ export const createFeatures = (core: PhoneCore): ReadonlyArray<Feature> => [
   connectionFeature(core),
   hubFeature(core),
   navigationFeature(),
+  notificationsFeature(core),
   threadFeature(core),
 ];

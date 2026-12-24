@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 
 import { vi } from "vite-plus/test";
 
@@ -141,11 +141,18 @@ export const DIRECT_ONLY = {
   variant: "production",
   appVersion: "1.0.0",
   deviceLabel: "Test phone",
+  push: null,
 } as const satisfies typeof CoreConfig.Type;
 
 type ServiceAnswer = Promise<Record<string, unknown>> | Record<string, unknown>;
 
 interface ServicePayload {
+  readonly count: number;
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly enrollmentId: string;
+  readonly live: Readonly<Record<string, number>>;
+  readonly categories: ReadonlyArray<{ readonly id: string }>;
   readonly key: string;
   readonly value: string;
   readonly message: string;
@@ -170,6 +177,7 @@ export interface FakeHostOptions {
   readonly deviceSecrets?: Map<string, string>;
   readonly deviceKey?: FakeDeviceKey;
   readonly clientCache?: SnapshotDbHandle;
+  readonly alerts?: ReturnType<typeof createFakePhoneAlerts>;
   readonly signInPage?: SignInPage;
   /** The files earlier launches left, by reference. Later ones go into the host's `files`. */
   readonly files?: Map<string, StoredFile>;
@@ -213,6 +221,23 @@ const cancelled = <Value>(signal: AbortSignal, value: Value) =>
     signal.addEventListener("abort", () => resolve(value), { once: true });
   });
 
+/** What the phone keeps for notifications. It outlives a launch; a test may change it. */
+export function createFakePhoneAlerts() {
+  return {
+    granted: true,
+    token: "a1".repeat(32),
+    /** The badge on the icon; null until something set it. */
+    badge: null as number | null,
+    key: null as { readonly publicKey: string; enrollmentId: string | null } | null,
+    /** Text the extension left, by thread id. */
+    excerpts: new Map<string, string>(),
+    presented: [] as Array<Readonly<Record<string, unknown>>>,
+    categories: [] as ReadonlyArray<{ readonly id: string }>,
+    /** Answers the system's question; a test replaces it. */
+    ask: async (): Promise<boolean> => true,
+  };
+}
+
 /**
  * The real core in Node, on Node's own fetch, WebSocket and timers, with the
  * host's services in memory. Every value it sends is checked against its
@@ -231,6 +256,7 @@ export function startFakeHost(options: FakeHostOptions = {}) {
   const stays = new Set<() => void>();
   const client = createBridgeClient();
   const clientCache = options.clientCache ?? createTestClientCache();
+  const alerts = options.alerts ?? createFakePhoneAlerts();
   const files = options.files ?? new Map<string, StoredFile>();
   const earlierFiles = [...files.keys()];
   /** Runs before a picked file is read; a test can make it wait. */
@@ -301,6 +327,59 @@ export function startFakeHost(options: FakeHostOptions = {}) {
         return {};
       },
     },
+    notifications: {
+      readPermission: () => ({ granted: alerts.granted }),
+      requestPermission: async () => {
+        alerts.granted = await alerts.ask();
+        return { granted: alerts.granted };
+      },
+      setCategories: ({ categories }) => {
+        alerts.categories = categories;
+        return {};
+      },
+      present: (payload) => {
+        alerts.presented.push({ ...payload });
+        return {};
+      },
+      deviceToken: () => ({ token: alerts.token }),
+      setBadge: ({ count }) => {
+        alerts.badge = count;
+        return {};
+      },
+    },
+    "push-key": {
+      ensure: () => {
+        alerts.key ??= {
+          publicKey: randomBytes(32).toString("base64url"),
+          enrollmentId: null,
+        };
+        return { ...alerts.key };
+      },
+      read: () => ({ key: alerts.key }),
+      setRegistration: ({ enrollmentId }) => {
+        if (alerts.key === null) throw new Error("There is no key.");
+        alerts.key.enrollmentId = enrollmentId;
+        return {};
+      },
+      delete: () => {
+        alerts.key = null;
+        alerts.excerpts.clear();
+        return {};
+      },
+      readExcerpt: ({ threadId }) => ({ value: alerts.excerpts.get(threadId) ?? null }),
+      removeExcerpt: ({ threadId }) => {
+        alerts.excerpts.delete(threadId);
+        return {};
+      },
+      setBadgeCounts: ({ live }) => {
+        alerts.badge = Object.values(live).reduce((sum, count) => sum + count, 0);
+        return { total: alerts.badge };
+      },
+      clearBadge: () => {
+        alerts.badge = 0;
+        return {};
+      },
+    },
     passkeys: { supported: () => ({ supported: false }) },
     "background-stay": {
       hold: async (_payload, signal) => {
@@ -355,6 +434,7 @@ export function startFakeHost(options: FakeHostOptions = {}) {
     clientCache,
     unreadable,
     stays,
+    alerts,
     files,
     beforeRead,
     upload,

@@ -1,0 +1,190 @@
+[
+  {
+    "name": "a command",
+    "approval": {
+      "kind": "command",
+      "detail": "git push origin main"
+    },
+    "text": "Run command: git push origin main"
+  },
+  {
+    "name": "a file to read",
+    "approval": {
+      "kind": "file-read",
+      "detail": "/work/.env"
+    },
+    "text": "Read file: /work/.env"
+  },
+  {
+    "name": "a file to change",
+    "approval": {
+      "kind": "file-change",
+      "detail": "/work/a.ts"
+    },
+    "text": "Change file: /work/a.ts"
+  },
+  {
+    "name": "a command and its reason",
+    "approval": {
+      "kind": "command",
+      "detail": "git push",
+      "reason": " Needs the network "
+    },
+    "text": "Run command: git push\nReason: Needs the network"
+  },
+  {
+    "name": "a reason that repeats the command",
+    "approval": {
+      "kind": "command",
+      "detail": "git push",
+      "reason": "git push"
+    },
+    "text": "Run command: git push"
+  },
+  {
+    "name": "space around the command",
+    "approval": {
+      "kind": "command",
+      "detail": "  ls -la\n"
+    },
+    "text": "Run command: ls -la"
+  },
+  {
+    "name": "a command of four lines",
+    "approval": {
+      "kind": "command",
+      "detail": "a\nb\nc\nd"
+    },
+    "text": "Run command: a\nb\nc\nd"
+  },
+  {
+    "name": "a command of five lines",
+    "approval": {
+      "kind": "command",
+      "detail": "a\nb\nc\nd\ne"
+    },
+    "text": null
+  },
+  {
+    "name": "accents and other scripts",
+    "approval": {
+      "kind": "command",
+      "detail": "cat Gr\u00f6\u00dfe \u65e5\u672c\u8a9e.txt"
+    },
+    "text": "Run command: cat Gr\u00f6\u00dfe \u65e5\u672c\u8a9e.txt"
+  },
+  {
+    "name": "the longest text",
+    "approval": {
+      "kind": "command",
+      "detail": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "reason": ""
+    },
+    "text": "Run command: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+    "name": "text over the limit",
+    "approval": {
+      "kind": "command",
+      "detail": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "text": null
+  },
+  {
+    "name": "a detail the machine cut",
+    "approval": {
+      "kind": "command",
+      "detail": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."
+    },
+    "text": null
+  },
+  {
+    "name": "three dots that cut nothing",
+    "approval": {
+      "kind": "command",
+      "detail": "ls ..."
+    },
+    "text": "Run command: ls ..."
+  },
+  {
+    "name": "a detail cut for the alert",
+    "approval": {
+      "kind": "command",
+      "detail": "rm -rf /wo\u2026"
+    },
+    "text": null
+  },
+  {
+    "name": "a reason cut for the alert",
+    "approval": {
+      "kind": "command",
+      "detail": "ls",
+      "reason": "Because of\u2026"
+    },
+    "text": null
+  },
+  {
+    "name": "no detail",
+    "approval": {
+      "kind": "command"
+    },
+    "text": null
+  },
+  {
+    "name": "a blank detail",
+    "approval": {
+      "kind": "command",
+      "detail": "   "
+    },
+    "text": null
+  },
+  {
+    "name": "a tab",
+    "approval": {
+      "kind": "command",
+      "detail": "ls\trm"
+    },
+    "text": null
+  },
+  {
+    "name": "a carriage return",
+    "approval": {
+      "kind": "command",
+      "detail": "ls\rrm"
+    },
+    "text": null
+  },
+  {
+    "name": "a change of direction",
+    "approval": {
+      "kind": "command",
+      "detail": "ls \u202e mr"
+    },
+    "text": null
+  },
+  {
+    "name": "an invisible character",
+    "approval": {
+      "kind": "command",
+      "detail": "ls\u200b -la"
+    },
+    "text": null
+  },
+  {
+    "name": "a line separator",
+    "approval": {
+      "kind": "command",
+      "detail": "ls\u2028rm"
+    },
+    "text": null
+  },
+  {
+    "name": "a deceptive reason",
+    "approval": {
+      "kind": "command",
+      "detail": "ls",
+      "reason": "ok\u2066x"
+    },
+    "text": null
+  }
+]
