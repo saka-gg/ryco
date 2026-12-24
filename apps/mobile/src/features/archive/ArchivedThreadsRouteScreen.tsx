@@ -11,7 +11,6 @@ import { DeviceIcon } from "../../components/DeviceIcon";
 import { EmptyState } from "../../components/EmptyState";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { newCommandId } from "../../lib/ids";
-import { relativeTime } from "@ryco/mobile-core/model/relativeTime";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { openThread } from "../../navigation/openThread";
 import { useInboxSource } from "../home/useInboxSource";
@@ -25,19 +24,13 @@ import {
 import {
   archivedEmptyCopy,
   archivedEnvironmentsOf,
+  archivedRowText,
   buildArchivedThreadSections,
+  flattenArchivedSections,
   restoreArchivedRequest,
+  type ArchivedListItem,
   type ArchivedThreadRow,
 } from "@ryco/mobile-core/features/chats/model/archivedThreadsModel";
-
-type ArchivedListItem =
-  | {
-      readonly kind: "section";
-      readonly key: string;
-      readonly title: string;
-      readonly detail: string;
-    }
-  | { readonly kind: "thread"; readonly key: string; readonly row: ArchivedThreadRow };
 
 /** Brings an archived thread back to the Inbox; the row animates out first. */
 export function restoreArchivedThread(row: ArchivedThreadRow): void {
@@ -56,6 +49,7 @@ const ArchivedRow = memo(function ArchivedRow(props: {
   readonly onOpen: (row: ArchivedThreadRow) => void;
 }) {
   const { row } = props;
+  const { archived, accessibilityLabel, accessibilityHint } = archivedRowText(row);
   const { width } = useWindowDimensions();
   const background = useThemeColor("--color-screen");
   const restore: ThreadSwipeAction | null = row.canRestore
@@ -92,8 +86,8 @@ const ArchivedRow = memo(function ArchivedRow(props: {
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${row.title}, archived ${relativeTime(row.archivedAt)}, ${row.nodeLabel}`}
-          accessibilityHint={row.canRestore ? "Swipe left to restore it to the Inbox." : undefined}
+          accessibilityLabel={accessibilityLabel}
+          accessibilityHint={accessibilityHint ?? undefined}
           onPress={() => props.onOpen(row)}
           className="flex-row items-center gap-3 rounded-2xl bg-card px-3.5 py-3 active:bg-card-alt"
         >
@@ -102,7 +96,7 @@ const ArchivedRow = memo(function ArchivedRow(props: {
               {row.title}
             </Text>
             <Text className="text-2xs text-foreground-tertiary" numberOfLines={1}>
-              Archived {relativeTime(row.archivedAt)}
+              {archived}
             </Text>
           </View>
           {row.canRestore ? (
@@ -149,16 +143,7 @@ export function ArchivedThreadsRouteScreen() {
   );
   const showMachines = archivedEnvironments.length > 1;
   const data = useMemo(
-    () =>
-      sections.flatMap((section): ArchivedListItem[] => [
-        {
-          kind: "section",
-          key: `section:${section.key}`,
-          title: section.title,
-          detail: showMachines ? section.nodeLabel : `${section.rows.length}`,
-        },
-        ...section.rows.map((row) => ({ kind: "thread" as const, key: row.key, row })),
-      ]),
+    () => flattenArchivedSections(sections, showMachines),
     [sections, showMachines],
   );
   const openArchived = (row: ArchivedThreadRow) =>

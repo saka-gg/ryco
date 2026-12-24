@@ -1,9 +1,18 @@
 import {
+  isSavedEnvironmentSwitchedOff,
+  type SavedEnvironmentConnectionState,
+  type SavedEnvironmentRecord,
+  type SavedEnvironmentRuntimeState,
+} from "@ryco/client-runtime/connection";
+import {
   isSavedEnvironmentOutOfReach,
   savedEnvironmentFailureMessageFor,
   type SavedEnvironmentFailureKind,
 } from "@ryco/client-runtime/connection/connectFailure";
+import type { WsConnectionUiState } from "@ryco/client-runtime/rpc";
 import type { EnvironmentId } from "@ryco/contracts";
+
+import { connectionRowStatusDetail } from "../../connection/model/connectionRows.ts";
 
 // Mobile-local workspace model (§3-1). Upstream sourced these from the atom
 // the atom `state/workspace` + upstream shell state; runtime A has no
@@ -29,6 +38,42 @@ export interface WorkspaceEnvironment {
   readonly connectionError: string | null;
   /** The sorted kind behind `connectionError`, when the driver sorted it. */
   readonly connectionErrorKind?: SavedEnvironmentFailureKind | null;
+}
+
+function connectionPhase(state: SavedEnvironmentConnectionState): EnvironmentConnectionPhase {
+  switch (state) {
+    case "connected":
+      return "connected";
+    case "connecting":
+      return "connecting";
+    case "error":
+      return "error";
+    case "disconnected":
+      return "offline";
+  }
+}
+
+/** A directly paired machine in the workspace's terms, by its own socket's state. */
+export function directWorkspaceEnvironment(
+  record: SavedEnvironmentRecord,
+  runtime: SavedEnvironmentRuntimeState | undefined,
+  uiState: WsConnectionUiState,
+): WorkspaceEnvironment {
+  const basePhase = runtime ? connectionPhase(runtime.connectionState) : "available";
+  return {
+    environmentId: record.environmentId,
+    environmentLabel: record.label,
+    // Each environment's own socket drives its reconnecting overlay — one
+    // flapping node must not mark every other node as reconnecting.
+    connectionState:
+      uiState === "reconnecting" && basePhase !== "connected" ? "reconnecting" : basePhase,
+    // A switched-off machine is not trying to connect, so it has nothing to report.
+    connectionError:
+      runtime === undefined || isSavedEnvironmentSwitchedOff(record)
+        ? null
+        : connectionRowStatusDetail(runtime),
+    connectionErrorKind: runtime?.lastErrorKind ?? null,
+  };
 }
 
 export interface WorkspaceShellSummary {

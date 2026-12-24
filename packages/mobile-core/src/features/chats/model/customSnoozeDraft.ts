@@ -76,6 +76,31 @@ export function stepCustomSnoozeTime(
   };
 }
 
+/** What the steppers do to a draft. */
+export const CUSTOM_SNOOZE_EDITS = [
+  "earlier-day",
+  "later-day",
+  "earlier-time",
+  "later-time",
+] as const;
+
+export function editCustomSnoozeDraft(
+  draft: CustomSnoozeDraft,
+  edit: (typeof CUSTOM_SNOOZE_EDITS)[number],
+  now: Date,
+): CustomSnoozeDraft {
+  switch (edit) {
+    case "earlier-day":
+      return stepCustomSnoozeDay(draft, -1, now);
+    case "later-day":
+      return stepCustomSnoozeDay(draft, 1, now);
+    case "earlier-time":
+      return stepCustomSnoozeTime(draft, -1);
+    case "later-time":
+      return stepCustomSnoozeTime(draft, 1);
+  }
+}
+
 /** Whether the day stepper can still go back. */
 export function canStepCustomSnoozeDayBack(draft: CustomSnoozeDraft, now: Date): boolean {
   return draft.date > localSnoozeDate(now);

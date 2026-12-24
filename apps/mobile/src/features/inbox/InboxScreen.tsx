@@ -26,6 +26,7 @@ import {
   flattenInboxSections,
   inboxThreadAtPosition,
   MOBILE_SETTLED_PAGE_SIZE,
+  showMoreLabel,
   type InboxListItem,
 } from "@ryco/mobile-core/features/chats/model/inboxListModel";
 import { InboxThreadRow as ThreadRow } from "./InboxThreadRow";
@@ -341,7 +342,7 @@ export const InboxScreen = memo(function InboxScreen(props: {
             onPress={() => setSettledVisibleCount((count) => count + MOBILE_SETTLED_PAGE_SIZE)}
           >
             <Text className="text-sm font-ryco-medium text-foreground-muted">
-              Show {Math.min(MOBILE_SETTLED_PAGE_SIZE, item.remaining)} more
+              {showMoreLabel(item.remaining)}
             </Text>
           </Pressable>
         );

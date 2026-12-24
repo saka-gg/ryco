@@ -3,6 +3,7 @@ import type { Project, SidebarThreadOrStub } from "@ryco/client-runtime/state/th
 import { CHAT_PROJECT_LABEL } from "@ryco/client-runtime/state/composer";
 import type { CommandId, EnvironmentId, ThreadId } from "@ryco/contracts";
 
+import { relativeTime } from "../../../model/relativeTime.ts";
 import type { InboxEnvironment } from "./inboxModel.ts";
 import type { InboxRowCommand } from "./inboxRowCommand.ts";
 
@@ -83,6 +84,45 @@ export function buildArchivedThreadSections(input: {
     sections.push({ key: group.key, title, nodeLabel: environment.label, rows });
   }
   return sections;
+}
+
+export type ArchivedListItem =
+  | {
+      readonly kind: "section";
+      readonly key: string;
+      readonly title: string;
+      readonly detail: string;
+    }
+  | { readonly kind: "thread"; readonly key: string; readonly row: ArchivedThreadRow };
+
+/** The archive as one list. A section names its machine when there are several, else its count. */
+export function flattenArchivedSections(
+  sections: ReadonlyArray<ArchivedThreadSection>,
+  namesMachines: boolean,
+): ReadonlyArray<ArchivedListItem> {
+  return sections.flatMap((section): ReadonlyArray<ArchivedListItem> => [
+    {
+      kind: "section",
+      key: `section:${section.key}`,
+      title: section.title,
+      detail: namesMachines ? section.nodeLabel : `${section.rows.length}`,
+    },
+    ...section.rows.map((row) => ({ kind: "thread" as const, key: row.key, row })),
+  ]);
+}
+
+/** What an archived row says beyond its title. */
+export function archivedRowText(row: ArchivedThreadRow): {
+  readonly archived: string;
+  readonly accessibilityLabel: string;
+  readonly accessibilityHint: string | null;
+} {
+  const age = relativeTime(row.archivedAt);
+  return {
+    archived: `Archived ${age}`,
+    accessibilityLabel: `${row.title}, archived ${age}, ${row.nodeLabel}`,
+    accessibilityHint: row.canRestore ? "Swipe left to restore it to the Inbox." : null,
+  };
 }
 
 /** How many archived threads the listed machines hold. */

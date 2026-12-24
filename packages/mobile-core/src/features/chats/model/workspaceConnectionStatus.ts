@@ -4,8 +4,7 @@ export function shouldShowWorkspaceConnectionStatus(state: WorkspaceState): bool
   return (
     state.networkStatus === "offline" ||
     state.connectionError !== null ||
-    (!state.hasLoadedShellSnapshot &&
-      (state.hasConnectingEnvironment || state.hasPendingShellSnapshot)) ||
+    isWorkspaceConnectionBusy(state) ||
     (state.hasLoadedShellSnapshot && !state.hasReadyEnvironment)
   );
 }
@@ -20,4 +19,12 @@ export function workspaceConnectionStatusLabel(state: WorkspaceState): string {
     return state.hasLoadedShellSnapshot ? "Syncing threads..." : "Loading threads...";
   }
   return "Not connected";
+}
+
+/** Whether the first list is still on its way: the line shows a spinner. */
+export function isWorkspaceConnectionBusy(state: WorkspaceState): boolean {
+  return (
+    !state.hasLoadedShellSnapshot &&
+    (state.hasConnectingEnvironment || state.hasPendingShellSnapshot)
+  );
 }

@@ -31,6 +31,11 @@ export type InboxListItem =
 
 export const MOBILE_SETTLED_PAGE_SIZE = 20;
 
+/** "Show 20 more", over the settled rows not listed yet. */
+export function showMoreLabel(remaining: number): string {
+  return `Show ${Math.min(MOBILE_SETTLED_PAGE_SIZE, remaining)} more`;
+}
+
 export function flattenInboxSections(input: {
   readonly sections: ReadonlyArray<InboxSection>;
   readonly settledOpen: boolean;

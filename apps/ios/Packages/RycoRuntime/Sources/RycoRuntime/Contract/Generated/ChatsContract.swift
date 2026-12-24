@@ -2,70 +2,156 @@
 // change the contract and run `bun run --cwd packages/mobile-core generate:swift`.
 
 public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
-  public var filter: ChatsFilter
-  public var environmentId: String?
-  public var projectKey: String?
-
-  public init(filter: ChatsFilter, environmentId: String?, projectKey: String?) {
-    self.filter = filter
-    self.environmentId = environmentId
-    self.projectKey = projectKey
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case filter
-    case environmentId
-    case projectKey
-  }
-
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.filter, forKey: .filter)
-    try container.encode(self.environmentId, forKey: .environmentId)
-    try container.encode(self.projectKey, forKey: .projectKey)
-  }
+  public init() {}
 
   public static let name = "chats.list"
 
   public struct State: Codable, Hashable, Sendable {
     public var loading: Bool
+    public var listKey: String
+    public var filter: ChatsFilter
     public var chips: [ChatsChip]
-    public var sections: [ChatsSection]
+    public var machines: [ChatsMachine]
+    public var selectedMachineId: String?
+    public var projectChoices: [ChatsProjectChoice]
+    public var selectedProjectId: String?
+    public var connection: ChatsConnectionNotice?
+    public var actionSets: [ChatsRowActions]
+    public var pinnedCount: Int
+    public var archivedCount: Int
     public var emptyState: ChatsEmptyState?
 
-    public init(loading: Bool, chips: [ChatsChip], sections: [ChatsSection], emptyState: ChatsEmptyState?) {
+    public init(loading: Bool, listKey: String, filter: ChatsFilter, chips: [ChatsChip], machines: [ChatsMachine], selectedMachineId: String?, projectChoices: [ChatsProjectChoice], selectedProjectId: String?, connection: ChatsConnectionNotice?, actionSets: [ChatsRowActions], pinnedCount: Int, archivedCount: Int, emptyState: ChatsEmptyState?) {
       self.loading = loading
+      self.listKey = listKey
+      self.filter = filter
       self.chips = chips
-      self.sections = sections
+      self.machines = machines
+      self.selectedMachineId = selectedMachineId
+      self.projectChoices = projectChoices
+      self.selectedProjectId = selectedProjectId
+      self.connection = connection
+      self.actionSets = actionSets
+      self.pinnedCount = pinnedCount
+      self.archivedCount = archivedCount
       self.emptyState = emptyState
     }
 
     private enum CodingKeys: String, CodingKey {
       case loading
+      case listKey
+      case filter
       case chips
-      case sections
+      case machines
+      case selectedMachineId
+      case projectChoices
+      case selectedProjectId
+      case connection
+      case actionSets
+      case pinnedCount
+      case archivedCount
       case emptyState
     }
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.loading, forKey: .loading)
+      try container.encode(self.listKey, forKey: .listKey)
+      try container.encode(self.filter, forKey: .filter)
       try container.encode(self.chips, forKey: .chips)
-      try container.encode(self.sections, forKey: .sections)
+      try container.encode(self.machines, forKey: .machines)
+      try container.encode(self.selectedMachineId, forKey: .selectedMachineId)
+      try container.encode(self.projectChoices, forKey: .projectChoices)
+      try container.encode(self.selectedProjectId, forKey: .selectedProjectId)
+      try container.encode(self.connection, forKey: .connection)
+      try container.encode(self.actionSets, forKey: .actionSets)
+      try container.encode(self.pinnedCount, forKey: .pinnedCount)
+      try container.encode(self.archivedCount, forKey: .archivedCount)
       try container.encode(self.emptyState, forKey: .emptyState)
     }
   }
 
   public struct Snapshot: Decodable, Sendable {
     public let rows: [ChatsRow]
+    public let projects: [ChatsProjectRow]
   }
 
   public struct Delta: Decodable, Sendable {
     public let rows: ListDelta<ChatsRow>?
+    public let projects: ListDelta<ChatsProjectRow>?
   }
 
   @MainActor public final class Lists: TopicLists {
     public let rows = KeyedList<ChatsRow>()
+    public let projects = KeyedList<ChatsProjectRow>()
+
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+      try self.rows.replace(with: snapshot.rows)
+      try self.projects.replace(with: snapshot.projects)
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+      if let change = delta.rows { try self.rows.apply(change) }
+      if let change = delta.projects { try self.projects.apply(change) }
+    }
+  }
+}
+
+public struct ChatsArchivedTopic: BridgeTopic, Codable, Hashable {
+  public var query: String
+  public var machineId: String?
+
+  public init(query: String, machineId: String?) {
+    self.query = query
+    self.machineId = machineId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case query
+    case machineId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.query, forKey: .query)
+    try container.encode(self.machineId, forKey: .machineId)
+  }
+
+  public static let name = "chats.archived"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var machines: [ChatsArchivedMachine]
+    public var emptyState: ChatsArchivedEmptyState?
+
+    public init(machines: [ChatsArchivedMachine], emptyState: ChatsArchivedEmptyState?) {
+      self.machines = machines
+      self.emptyState = emptyState
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case machines
+      case emptyState
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.machines, forKey: .machines)
+      try container.encode(self.emptyState, forKey: .emptyState)
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+    public let rows: [ChatsArchivedRow]
+  }
+
+  public struct Delta: Decodable, Sendable {
+    public let rows: ListDelta<ChatsArchivedRow>?
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public let rows = KeyedList<ChatsArchivedRow>()
 
     public init() {}
 
@@ -76,6 +162,470 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
     public func apply(_ delta: Delta) throws(ListDeltaError) {
       if let change = delta.rows { try self.rows.apply(change) }
     }
+  }
+}
+
+public struct ChatsUndoTopic: BridgeTopic, Codable, Hashable {
+  public init() {}
+
+  public static let name = "chats.undo"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var notice: ChatsUndoNotice?
+
+    public init(notice: ChatsUndoNotice?) {
+      self.notice = notice
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case notice
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.notice, forKey: .notice)
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+  }
+
+  public struct Delta: Decodable, Sendable {
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+    }
+  }
+}
+
+public struct ChatsSelectFilterCommand: BridgeCommand, Codable, Hashable {
+  public var filter: ChatsFilter
+
+  public init(filter: ChatsFilter) {
+    self.filter = filter
+  }
+
+  public static let name = "chats.selectFilter"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsSelectMachineCommand: BridgeCommand, Codable, Hashable {
+  public var machineId: String?
+
+  public init(machineId: String?) {
+    self.machineId = machineId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case machineId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.machineId, forKey: .machineId)
+  }
+
+  public static let name = "chats.selectMachine"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsSelectProjectCommand: BridgeCommand, Codable, Hashable {
+  public var projectId: String?
+
+  public init(projectId: String?) {
+    self.projectId = projectId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case projectId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.projectId, forKey: .projectId)
+  }
+
+  public static let name = "chats.selectProject"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsClearFiltersCommand: BridgeCommand, Codable, Hashable {
+  public init() {}
+
+  public static let name = "chats.clearFilters"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsToggleShelfCommand: BridgeCommand, Codable, Hashable {
+  public var shelf: ChatsShelf
+
+  public init(shelf: ChatsShelf) {
+    self.shelf = shelf
+  }
+
+  public static let name = "chats.toggleShelf"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsToggleGroupCommand: BridgeCommand, Codable, Hashable {
+  public var hostId: String
+
+  public init(hostId: String) {
+    self.hostId = hostId
+  }
+
+  public static let name = "chats.toggleGroup"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsShowMoreCommand: BridgeCommand, Codable, Hashable {
+  public init() {}
+
+  public static let name = "chats.showMore"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsSetFocusedCommand: BridgeCommand, Codable, Hashable {
+  public var focused: Bool
+
+  public init(focused: Bool) {
+    self.focused = focused
+  }
+
+  public static let name = "chats.setFocused"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsPressInCommand: BridgeCommand, Codable, Hashable {
+  public var rowId: String
+
+  public init(rowId: String) {
+    self.rowId = rowId
+  }
+
+  public static let name = "chats.pressIn"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsOpenedCommand: BridgeCommand, Codable, Hashable {
+  public var rowId: String
+
+  public init(rowId: String) {
+    self.rowId = rowId
+  }
+
+  public static let name = "chats.opened"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsRunActionCommand: BridgeCommand, Codable, Hashable {
+  public var rowId: String
+  public var actionId: String
+
+  public init(rowId: String, actionId: String) {
+    self.rowId = rowId
+    self.actionId = actionId
+  }
+
+  public static let name = "chats.runAction"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var outcome: ChatsActionOutcome
+
+    public init(outcome: ChatsActionOutcome) {
+      self.outcome = outcome
+    }
+  }
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsSnoozeUntilCommand: BridgeCommand, Codable, Hashable {
+  public var rowId: String
+  public var until: String
+
+  public init(rowId: String, until: String) {
+    self.rowId = rowId
+    self.until = until
+  }
+
+  public static let name = "chats.snoozeUntil"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var failure: ChatsFailure?
+
+    public init(failure: ChatsFailure?) {
+      self.failure = failure
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case failure
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.failure, forKey: .failure)
+    }
+  }
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsEditSnoozeCommand: BridgeCommand, Codable, Hashable {
+  public var draft: ChatsSnoozeDraft?
+  public var edit: ChatsSnoozeEdit?
+
+  public init(draft: ChatsSnoozeDraft?, edit: ChatsSnoozeEdit?) {
+    self.draft = draft
+    self.edit = edit
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case draft
+    case edit
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.draft, forKey: .draft)
+    try container.encode(self.edit, forKey: .edit)
+  }
+
+  public static let name = "chats.editSnooze"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var draft: ChatsSnoozeDraft
+    public var dayLabel: String
+    public var canStepDayBack: Bool
+
+    public init(draft: ChatsSnoozeDraft, dayLabel: String, canStepDayBack: Bool) {
+      self.draft = draft
+      self.dayLabel = dayLabel
+      self.canStepDayBack = canStepDayBack
+    }
+  }
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsResolveSnoozeCommand: BridgeCommand, Codable, Hashable {
+  public var draft: ChatsSnoozeDraft
+
+  public init(draft: ChatsSnoozeDraft) {
+    self.draft = draft
+  }
+
+  public static let name = "chats.resolveSnooze"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var until: String?
+    public var error: String?
+
+    public init(until: String?, error: String?) {
+      self.until = until
+      self.error = error
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case until
+      case error
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.until, forKey: .until)
+      try container.encode(self.error, forKey: .error)
+    }
+  }
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsRestoreCommand: BridgeCommand, Codable, Hashable {
+  public var rowId: String
+
+  public init(rowId: String) {
+    self.rowId = rowId
+  }
+
+  public static let name = "chats.restore"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var failure: ChatsFailure?
+
+    public init(failure: ChatsFailure?) {
+      self.failure = failure
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case failure
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.failure, forKey: .failure)
+    }
+  }
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsUndoCommand: BridgeCommand, Codable, Hashable {
+  public var noticeId: Int
+
+  public init(noticeId: Int) {
+    self.noticeId = noticeId
+  }
+
+  public static let name = "chats.undo"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var failure: ChatsFailure?
+
+    public init(failure: ChatsFailure?) {
+      self.failure = failure
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case failure
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.failure, forKey: .failure)
+    }
+  }
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsDismissUndoCommand: BridgeCommand, Codable, Hashable {
+  public var noticeId: Int
+
+  public init(noticeId: Int) {
+    self.noticeId = noticeId
+  }
+
+  public static let name = "chats.dismissUndo"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsProjectIconCommand: BridgeCommand, Codable, Hashable {
+  public var environmentId: String
+  public var projectId: String
+  public var revision: String?
+
+  public init(environmentId: String, projectId: String, revision: String?) {
+    self.environmentId = environmentId
+    self.projectId = projectId
+    self.revision = revision
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case projectId
+    case revision
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.projectId, forKey: .projectId)
+    try container.encode(self.revision, forKey: .revision)
+  }
+
+  public static let name = "chats.projectIcon"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var source: String?
+
+    public init(source: String?) {
+      self.source = source
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case source
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.source, forKey: .source)
+    }
+  }
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case unavailable
+  }
+}
+
+public struct ChatsRowContentSection: Codable, Hashable, Sendable {
+  public var title: String
+  public var count: Int
+  public var pinned: Bool
+
+  public init(title: String, count: Int, pinned: Bool) {
+    self.title = title
+    self.count = count
+    self.pinned = pinned
+  }
+}
+
+public enum ChatsShelf: String, Codable, Hashable, Sendable, CaseIterable {
+  case snoozed
+  case settled
+  case hidden
+}
+
+public struct ChatsRowContentShelf: Codable, Hashable, Sendable {
+  public var shelf: ChatsShelf
+  public var title: String
+  public var count: Int
+  public var expanded: Bool
+
+  public init(shelf: ChatsShelf, title: String, count: Int, expanded: Bool) {
+    self.shelf = shelf
+    self.title = title
+    self.count = count
+    self.expanded = expanded
   }
 }
 
@@ -92,88 +642,317 @@ public enum ChatsRowState: String, Codable, Hashable, Sendable, CaseIterable {
   case settled
 }
 
-public struct ChatsRow: Codable, Hashable, Sendable {
-  public var id: String
-  public var environmentId: String
-  public var threadId: String
-  public var parentId: String?
-  public var title: String
-  public var context: String
-  public var machineLabel: String
-  public var projectLabel: String
-  public var state: ChatsRowState
-  public var statusLabel: String
-  public var updatedAt: String
-  public var pinned: Bool
-  public var woke: Bool
-  public var delegatedSummary: String?
-  public var queueLabel: String?
-  public var providerDriver: String?
-  public var providerLabel: String?
+public struct ChatsQueueMark: Codable, Hashable, Sendable {
+  public var label: String
+  public var held: Bool
 
-  public init(id: String, environmentId: String, threadId: String, parentId: String?, title: String, context: String, machineLabel: String, projectLabel: String, state: ChatsRowState, statusLabel: String, updatedAt: String, pinned: Bool, woke: Bool, delegatedSummary: String?, queueLabel: String?, providerDriver: String?, providerLabel: String?) {
-    self.id = id
+  public init(label: String, held: Bool) {
+    self.label = label
+    self.held = held
+  }
+}
+
+public struct ChatsProjectIcon: Codable, Hashable, Sendable {
+  public var environmentId: String
+  public var projectId: String
+  public var revision: String?
+  public var readable: Bool
+
+  public init(environmentId: String, projectId: String, revision: String?, readable: Bool) {
     self.environmentId = environmentId
-    self.threadId = threadId
-    self.parentId = parentId
-    self.title = title
-    self.context = context
-    self.machineLabel = machineLabel
-    self.projectLabel = projectLabel
-    self.state = state
-    self.statusLabel = statusLabel
-    self.updatedAt = updatedAt
-    self.pinned = pinned
-    self.woke = woke
-    self.delegatedSummary = delegatedSummary
-    self.queueLabel = queueLabel
-    self.providerDriver = providerDriver
-    self.providerLabel = providerLabel
+    self.projectId = projectId
+    self.revision = revision
+    self.readable = readable
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id
     case environmentId
-    case threadId
-    case parentId
-    case title
-    case context
-    case machineLabel
-    case projectLabel
-    case state
-    case statusLabel
-    case updatedAt
-    case pinned
-    case woke
-    case delegatedSummary
-    case queueLabel
-    case providerDriver
-    case providerLabel
+    case projectId
+    case revision
+    case readable
   }
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.id, forKey: .id)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.projectId, forKey: .projectId)
+    try container.encode(self.revision, forKey: .revision)
+    try container.encode(self.readable, forKey: .readable)
+  }
+}
+
+public enum ChatsChangeRequestKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case pullRequest = "pull-request"
+  case issue
+  case workItem = "work-item"
+}
+
+public enum ChatsChangeRequestTone: String, Codable, Hashable, Sendable, CaseIterable {
+  case open
+  case draft
+  case merged
+  case closed
+  case neutral
+}
+
+public struct ChatsChangeRequest: Codable, Hashable, Sendable {
+  public var kind: ChatsChangeRequestKind
+  public var label: String
+  public var tone: ChatsChangeRequestTone
+  public var accessibilityLabel: String
+
+  public init(kind: ChatsChangeRequestKind, label: String, tone: ChatsChangeRequestTone, accessibilityLabel: String) {
+    self.kind = kind
+    self.label = label
+    self.tone = tone
+    self.accessibilityLabel = accessibilityLabel
+  }
+}
+
+public enum ChatsWorkspaceKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case folder
+  case worktree
+  case original
+}
+
+public enum ChatsMachineKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case laptop
+  case desktop
+  case miniPc = "mini-pc"
+  case workstation
+  case server
+  case cloud
+  case linux
+  case windows
+}
+
+public struct ChatsRowContentChat: Codable, Hashable, Sendable {
+  public var environmentId: String
+  public var threadId: String
+  public var nested: Bool
+  public var actionsId: String
+  public var resetKey: String
+  public var title: String
+  public var timeLabel: String
+  public var state: ChatsRowState
+  public var status: String?
+  public var woke: Bool
+  public var parentTitle: String?
+  public var roleLabel: String?
+  public var queue: ChatsQueueMark?
+  public var snoozed: String?
+  public var projectLabel: String
+  public var projectIcon: ChatsProjectIcon?
+  public var changeRequest: ChatsChangeRequest?
+  public var providerDriver: String?
+  public var workspace: ChatsWorkspaceKind
+  public var workspaceLabel: String
+  public var machineKind: ChatsMachineKind
+  public var machineLabel: String
+  public var accessibilityLabel: String
+
+  public init(environmentId: String, threadId: String, nested: Bool, actionsId: String, resetKey: String, title: String, timeLabel: String, state: ChatsRowState, status: String?, woke: Bool, parentTitle: String?, roleLabel: String?, queue: ChatsQueueMark?, snoozed: String?, projectLabel: String, projectIcon: ChatsProjectIcon?, changeRequest: ChatsChangeRequest?, providerDriver: String?, workspace: ChatsWorkspaceKind, workspaceLabel: String, machineKind: ChatsMachineKind, machineLabel: String, accessibilityLabel: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.nested = nested
+    self.actionsId = actionsId
+    self.resetKey = resetKey
+    self.title = title
+    self.timeLabel = timeLabel
+    self.state = state
+    self.status = status
+    self.woke = woke
+    self.parentTitle = parentTitle
+    self.roleLabel = roleLabel
+    self.queue = queue
+    self.snoozed = snoozed
+    self.projectLabel = projectLabel
+    self.projectIcon = projectIcon
+    self.changeRequest = changeRequest
+    self.providerDriver = providerDriver
+    self.workspace = workspace
+    self.workspaceLabel = workspaceLabel
+    self.machineKind = machineKind
+    self.machineLabel = machineLabel
+    self.accessibilityLabel = accessibilityLabel
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case threadId
+    case nested
+    case actionsId
+    case resetKey
+    case title
+    case timeLabel
+    case state
+    case status
+    case woke
+    case parentTitle
+    case roleLabel
+    case queue
+    case snoozed
+    case projectLabel
+    case projectIcon
+    case changeRequest
+    case providerDriver
+    case workspace
+    case workspaceLabel
+    case machineKind
+    case machineLabel
+    case accessibilityLabel
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.environmentId, forKey: .environmentId)
     try container.encode(self.threadId, forKey: .threadId)
-    try container.encode(self.parentId, forKey: .parentId)
+    try container.encode(self.nested, forKey: .nested)
+    try container.encode(self.actionsId, forKey: .actionsId)
+    try container.encode(self.resetKey, forKey: .resetKey)
     try container.encode(self.title, forKey: .title)
-    try container.encode(self.context, forKey: .context)
-    try container.encode(self.machineLabel, forKey: .machineLabel)
-    try container.encode(self.projectLabel, forKey: .projectLabel)
+    try container.encode(self.timeLabel, forKey: .timeLabel)
     try container.encode(self.state, forKey: .state)
-    try container.encode(self.statusLabel, forKey: .statusLabel)
-    try container.encode(self.updatedAt, forKey: .updatedAt)
-    try container.encode(self.pinned, forKey: .pinned)
+    try container.encode(self.status, forKey: .status)
     try container.encode(self.woke, forKey: .woke)
-    try container.encode(self.delegatedSummary, forKey: .delegatedSummary)
-    try container.encode(self.queueLabel, forKey: .queueLabel)
+    try container.encode(self.parentTitle, forKey: .parentTitle)
+    try container.encode(self.roleLabel, forKey: .roleLabel)
+    try container.encode(self.queue, forKey: .queue)
+    try container.encode(self.snoozed, forKey: .snoozed)
+    try container.encode(self.projectLabel, forKey: .projectLabel)
+    try container.encode(self.projectIcon, forKey: .projectIcon)
+    try container.encode(self.changeRequest, forKey: .changeRequest)
     try container.encode(self.providerDriver, forKey: .providerDriver)
-    try container.encode(self.providerLabel, forKey: .providerLabel)
+    try container.encode(self.workspace, forKey: .workspace)
+    try container.encode(self.workspaceLabel, forKey: .workspaceLabel)
+    try container.encode(self.machineKind, forKey: .machineKind)
+    try container.encode(self.machineLabel, forKey: .machineLabel)
+    try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
+  }
+}
+
+public struct ChatsRowContentDelegated: Codable, Hashable, Sendable {
+  public var hostId: String
+  public var summary: String
+  public var accessibilityLabel: String
+  public var expanded: Bool
+
+  public init(hostId: String, summary: String, accessibilityLabel: String, expanded: Bool) {
+    self.hostId = hostId
+    self.summary = summary
+    self.accessibilityLabel = accessibilityLabel
+    self.expanded = expanded
+  }
+}
+
+public struct ChatsRowContentShowMore: Codable, Hashable, Sendable {
+  public var label: String
+
+  public init(label: String) {
+    self.label = label
+  }
+}
+
+public enum ChatsRowContent: Codable, Hashable, Sendable {
+  case section(ChatsRowContentSection)
+  case shelf(ChatsRowContentShelf)
+  case chat(ChatsRowContentChat)
+  case delegated(ChatsRowContentDelegated)
+  case showMore(ChatsRowContentShowMore)
+
+  private enum Tag: String, Codable {
+    case section = "section"
+    case shelf = "shelf"
+    case chat = "chat"
+    case delegated = "delegated"
+    case showMore = "show-more"
+  }
+
+  private enum TagKey: String, CodingKey {
+    case tag = "kind"
+  }
+
+  public init(from decoder: any Decoder) throws {
+    switch try decoder.container(keyedBy: TagKey.self).decode(Tag.self, forKey: .tag) {
+    case .section: self = .section(try ChatsRowContentSection(from: decoder))
+    case .shelf: self = .shelf(try ChatsRowContentShelf(from: decoder))
+    case .chat: self = .chat(try ChatsRowContentChat(from: decoder))
+    case .delegated: self = .delegated(try ChatsRowContentDelegated(from: decoder))
+    case .showMore: self = .showMore(try ChatsRowContentShowMore(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: TagKey.self)
+    switch self {
+    case .section(let value):
+      try container.encode(Tag.section, forKey: .tag)
+      try value.encode(to: encoder)
+    case .shelf(let value):
+      try container.encode(Tag.shelf, forKey: .tag)
+      try value.encode(to: encoder)
+    case .chat(let value):
+      try container.encode(Tag.chat, forKey: .tag)
+      try value.encode(to: encoder)
+    case .delegated(let value):
+      try container.encode(Tag.delegated, forKey: .tag)
+      try value.encode(to: encoder)
+    case .showMore(let value):
+      try container.encode(Tag.showMore, forKey: .tag)
+      try value.encode(to: encoder)
+    }
+  }
+}
+
+public struct ChatsRow: Codable, Hashable, Sendable {
+  public var id: String
+  public var content: ChatsRowContent
+
+  public init(id: String, content: ChatsRowContent) {
+    self.id = id
+    self.content = content
+  }
+}
+
+public struct ChatsProjectMachine: Codable, Hashable, Sendable {
+  public var id: String
+  public var label: String
+  public var kind: ChatsMachineKind
+  public var notes: [String]
+
+  public init(id: String, label: String, kind: ChatsMachineKind, notes: [String]) {
+    self.id = id
+    self.label = label
+    self.kind = kind
+    self.notes = notes
+  }
+}
+
+public struct ChatsProjectRow: Codable, Hashable, Sendable {
+  public var id: String
+  public var icon: ChatsProjectIcon
+  public var title: String
+  public var path: String
+  public var worktrees: String
+  public var tasks: String
+  public var machines: [ChatsProjectMachine]
+  public var accessibilityLabel: String
+
+  public init(id: String, icon: ChatsProjectIcon, title: String, path: String, worktrees: String, tasks: String, machines: [ChatsProjectMachine], accessibilityLabel: String) {
+    self.id = id
+    self.icon = icon
+    self.title = title
+    self.path = path
+    self.worktrees = worktrees
+    self.tasks = tasks
+    self.machines = machines
+    self.accessibilityLabel = accessibilityLabel
   }
 }
 
 extension ChatsRow: BridgeRow {}
+
+extension ChatsProjectRow: BridgeRow {}
 
 public enum ChatsFilter: String, Codable, Hashable, Sendable, CaseIterable {
   case all
@@ -187,14 +966,12 @@ public struct ChatsChip: Codable, Hashable, Sendable {
   public var filter: ChatsFilter
   public var label: String
   public var count: Int?
-  public var selected: Bool
   public var accessibilityLabel: String
 
-  public init(filter: ChatsFilter, label: String, count: Int?, selected: Bool, accessibilityLabel: String) {
+  public init(filter: ChatsFilter, label: String, count: Int?, accessibilityLabel: String) {
     self.filter = filter
     self.label = label
     self.count = count
-    self.selected = selected
     self.accessibilityLabel = accessibilityLabel
   }
 
@@ -202,7 +979,6 @@ public struct ChatsChip: Codable, Hashable, Sendable {
     case filter
     case label
     case count
-    case selected
     case accessibilityLabel
   }
 
@@ -211,40 +987,109 @@ public struct ChatsChip: Codable, Hashable, Sendable {
     try container.encode(self.filter, forKey: .filter)
     try container.encode(self.label, forKey: .label)
     try container.encode(self.count, forKey: .count)
-    try container.encode(self.selected, forKey: .selected)
     try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
   }
 }
 
-public enum ChatsSectionKind: String, Codable, Hashable, Sendable, CaseIterable {
-  case pinned
-  case active
-  case needsYou = "needs-you"
-  case working
-  case recent
-  case settled
-  case snoozed
-  case hidden
+public enum ChatsMachineTone: String, Codable, Hashable, Sendable, CaseIterable {
+  case connected
+  case connecting
+  case offline
 }
 
-public struct ChatsSection: Codable, Hashable, Sendable {
-  public var id: ChatsSectionKind
-  public var title: String
-  public var count: Int
-  public var rowCount: Int
+public struct ChatsMachine: Codable, Hashable, Sendable {
+  public var id: String
+  public var label: String
+  public var kind: ChatsMachineKind
+  public var tone: ChatsMachineTone
+  public var status: String
+  public var detail: String
 
-  public init(id: ChatsSectionKind, title: String, count: Int, rowCount: Int) {
+  public init(id: String, label: String, kind: ChatsMachineKind, tone: ChatsMachineTone, status: String, detail: String) {
+    self.id = id
+    self.label = label
+    self.kind = kind
+    self.tone = tone
+    self.status = status
+    self.detail = detail
+  }
+}
+
+public struct ChatsProjectChoice: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+
+  public init(id: String, title: String) {
     self.id = id
     self.title = title
-    self.count = count
-    self.rowCount = rowCount
+  }
+}
+
+public struct ChatsConnectionNotice: Codable, Hashable, Sendable {
+  public var label: String
+  public var busy: Bool
+
+  public init(label: String, busy: Bool) {
+    self.label = label
+    self.busy = busy
+  }
+}
+
+public struct ChatsRowAction: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var enabled: Bool
+  public var dismisses: Bool
+
+  public init(id: String, title: String, enabled: Bool, dismisses: Bool) {
+    self.id = id
+    self.title = title
+    self.enabled = enabled
+    self.dismisses = dismisses
+  }
+}
+
+public struct ChatsRowActions: Codable, Hashable, Sendable {
+  public var id: String
+  public var menu: [ChatsRowAction]
+  public var snooze: [ChatsRowAction]
+  public var archive: ChatsRowAction?
+  public var pin: ChatsRowAction
+  public var pinned: Bool
+
+  public init(id: String, menu: [ChatsRowAction], snooze: [ChatsRowAction], archive: ChatsRowAction?, pin: ChatsRowAction, pinned: Bool) {
+    self.id = id
+    self.menu = menu
+    self.snooze = snooze
+    self.archive = archive
+    self.pin = pin
+    self.pinned = pinned
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case menu
+    case snooze
+    case archive
+    case pin
+    case pinned
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.menu, forKey: .menu)
+    try container.encode(self.snooze, forKey: .snooze)
+    try container.encode(self.archive, forKey: .archive)
+    try container.encode(self.pin, forKey: .pin)
+    try container.encode(self.pinned, forKey: .pinned)
   }
 }
 
 public enum ChatsEmptyAction: String, Codable, Hashable, Sendable, CaseIterable {
   case connectNode = "connect-node"
   case addProject = "add-project"
-  case newTask = "new-task"
+  case showProjects = "show-projects"
   case clearFilter = "clear-filter"
 }
 
@@ -262,6 +1107,280 @@ public struct ChatsEmptyState: Codable, Hashable, Sendable {
   }
 }
 
+public struct ChatsArchivedContentSection: Codable, Hashable, Sendable {
+  public var title: String
+  public var detail: String
+
+  public init(title: String, detail: String) {
+    self.title = title
+    self.detail = detail
+  }
+}
+
+public struct ChatsArchivedContentChat: Codable, Hashable, Sendable {
+  public var environmentId: String
+  public var threadId: String
+  public var title: String
+  public var archived: String
+  public var canRestore: Bool
+  public var accessibilityLabel: String
+  public var accessibilityHint: String?
+
+  public init(environmentId: String, threadId: String, title: String, archived: String, canRestore: Bool, accessibilityLabel: String, accessibilityHint: String?) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.title = title
+    self.archived = archived
+    self.canRestore = canRestore
+    self.accessibilityLabel = accessibilityLabel
+    self.accessibilityHint = accessibilityHint
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case environmentId
+    case threadId
+    case title
+    case archived
+    case canRestore
+    case accessibilityLabel
+    case accessibilityHint
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.threadId, forKey: .threadId)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.archived, forKey: .archived)
+    try container.encode(self.canRestore, forKey: .canRestore)
+    try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
+    try container.encode(self.accessibilityHint, forKey: .accessibilityHint)
+  }
+}
+
+public enum ChatsArchivedContent: Codable, Hashable, Sendable {
+  case section(ChatsArchivedContentSection)
+  case chat(ChatsArchivedContentChat)
+
+  private enum Tag: String, Codable {
+    case section = "section"
+    case chat = "chat"
+  }
+
+  private enum TagKey: String, CodingKey {
+    case tag = "kind"
+  }
+
+  public init(from decoder: any Decoder) throws {
+    switch try decoder.container(keyedBy: TagKey.self).decode(Tag.self, forKey: .tag) {
+    case .section: self = .section(try ChatsArchivedContentSection(from: decoder))
+    case .chat: self = .chat(try ChatsArchivedContentChat(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: TagKey.self)
+    switch self {
+    case .section(let value):
+      try container.encode(Tag.section, forKey: .tag)
+      try value.encode(to: encoder)
+    case .chat(let value):
+      try container.encode(Tag.chat, forKey: .tag)
+      try value.encode(to: encoder)
+    }
+  }
+}
+
+public struct ChatsArchivedRow: Codable, Hashable, Sendable {
+  public var id: String
+  public var content: ChatsArchivedContent
+
+  public init(id: String, content: ChatsArchivedContent) {
+    self.id = id
+    self.content = content
+  }
+}
+
+extension ChatsArchivedRow: BridgeRow {}
+
+public struct ChatsArchivedMachine: Codable, Hashable, Sendable {
+  public var id: String
+  public var label: String
+  public var kind: ChatsMachineKind
+
+  public init(id: String, label: String, kind: ChatsMachineKind) {
+    self.id = id
+    self.label = label
+    self.kind = kind
+  }
+}
+
+public struct ChatsArchivedEmptyState: Codable, Hashable, Sendable {
+  public var title: String
+  public var detail: String
+
+  public init(title: String, detail: String) {
+    self.title = title
+    self.detail = detail
+  }
+}
+
+public struct ChatsUndoNotice: Codable, Hashable, Sendable {
+  public var id: Int
+  public var message: String
+  public var detail: String?
+  public var undoLabel: String
+  public var undoDisabled: Bool
+
+  public init(id: Int, message: String, detail: String?, undoLabel: String, undoDisabled: Bool) {
+    self.id = id
+    self.message = message
+    self.detail = detail
+    self.undoLabel = undoLabel
+    self.undoDisabled = undoDisabled
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case message
+    case detail
+    case undoLabel
+    case undoDisabled
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.message, forKey: .message)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.undoLabel, forKey: .undoLabel)
+    try container.encode(self.undoDisabled, forKey: .undoDisabled)
+  }
+}
+
+public struct ChatsActionOutcomeDone: Codable, Hashable, Sendable {
+  public init() {}
+}
+
+public struct ChatsActionOutcomePinChanged: Codable, Hashable, Sendable {
+  public init() {}
+}
+
+public struct ChatsActionOutcomeCopy: Codable, Hashable, Sendable {
+  public var text: String
+
+  public init(text: String) {
+    self.text = text
+  }
+}
+
+public struct ChatsActionOutcomeAskSnoozeTime: Codable, Hashable, Sendable {
+  public init() {}
+}
+
+public struct ChatsFailure: Codable, Hashable, Sendable {
+  public var title: String
+  public var message: String
+
+  public init(title: String, message: String) {
+    self.title = title
+    self.message = message
+  }
+}
+
+public struct ChatsActionOutcomeFailed: Codable, Hashable, Sendable {
+  public var failure: ChatsFailure
+
+  public init(failure: ChatsFailure) {
+    self.failure = failure
+  }
+}
+
+public enum ChatsActionOutcome: Codable, Hashable, Sendable {
+  case done(ChatsActionOutcomeDone)
+  case pinChanged(ChatsActionOutcomePinChanged)
+  case `copy`(ChatsActionOutcomeCopy)
+  case askSnoozeTime(ChatsActionOutcomeAskSnoozeTime)
+  case failed(ChatsActionOutcomeFailed)
+
+  private enum Tag: String, Codable {
+    case done = "done"
+    case pinChanged = "pin-changed"
+    case `copy` = "copy"
+    case askSnoozeTime = "ask-snooze-time"
+    case failed = "failed"
+  }
+
+  private enum TagKey: String, CodingKey {
+    case tag = "kind"
+  }
+
+  public init(from decoder: any Decoder) throws {
+    switch try decoder.container(keyedBy: TagKey.self).decode(Tag.self, forKey: .tag) {
+    case .done: self = .done(try ChatsActionOutcomeDone(from: decoder))
+    case .pinChanged: self = .pinChanged(try ChatsActionOutcomePinChanged(from: decoder))
+    case .`copy`: self = .`copy`(try ChatsActionOutcomeCopy(from: decoder))
+    case .askSnoozeTime: self = .askSnoozeTime(try ChatsActionOutcomeAskSnoozeTime(from: decoder))
+    case .failed: self = .failed(try ChatsActionOutcomeFailed(from: decoder))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: TagKey.self)
+    switch self {
+    case .done(let value):
+      try container.encode(Tag.done, forKey: .tag)
+      try value.encode(to: encoder)
+    case .pinChanged(let value):
+      try container.encode(Tag.pinChanged, forKey: .tag)
+      try value.encode(to: encoder)
+    case .`copy`(let value):
+      try container.encode(Tag.`copy`, forKey: .tag)
+      try value.encode(to: encoder)
+    case .askSnoozeTime(let value):
+      try container.encode(Tag.askSnoozeTime, forKey: .tag)
+      try value.encode(to: encoder)
+    case .failed(let value):
+      try container.encode(Tag.failed, forKey: .tag)
+      try value.encode(to: encoder)
+    }
+  }
+}
+
+public enum ChatsSnoozeMode: String, Codable, Hashable, Sendable, CaseIterable {
+  case date
+  case duration
+}
+
+public enum ChatsSnoozeUnit: String, Codable, Hashable, Sendable, CaseIterable {
+  case minutes
+  case hours
+  case days
+}
+
+public struct ChatsSnoozeDraft: Codable, Hashable, Sendable {
+  public var mode: ChatsSnoozeMode
+  public var date: String
+  public var time: String
+  public var amount: String
+  public var unit: ChatsSnoozeUnit
+
+  public init(mode: ChatsSnoozeMode, date: String, time: String, amount: String, unit: ChatsSnoozeUnit) {
+    self.mode = mode
+    self.date = date
+    self.time = time
+    self.amount = amount
+    self.unit = unit
+  }
+}
+
+public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
+  case earlierDay = "earlier-day"
+  case laterDay = "later-day"
+  case earlierTime = "earlier-time"
+  case laterTime = "later-time"
+}
+
 public enum ChatsContract {
-  public static let fingerprint = "ef3cafe087ee2635"
+  public static let fingerprint = "55f3b3f2738700c0"
 }

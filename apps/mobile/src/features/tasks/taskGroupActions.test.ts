@@ -46,7 +46,7 @@ vi.mock("./taskUndo", () => ({ offerTaskUndo: vi.fn() }));
 vi.mock("./tasksRuntime", () => ({
   mobileLocalTaskWriter: runtime.writer,
 }));
-vi.mock("../../state/environmentMutationReady", () => ({
+vi.mock("@ryco/mobile-core/connection/environmentMutationReady", () => ({
   readEnvironmentMutationReady: () => runtime.ready,
 }));
 vi.mock("../../state/environmentServerConfigs", () => ({

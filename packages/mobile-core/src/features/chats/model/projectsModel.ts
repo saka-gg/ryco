@@ -404,19 +404,52 @@ export function projectMachineStatusLabel(machine: ProjectRowMachine): string {
   );
 }
 
+/** What an empty project list says and offers. */
+export function projectsEmptyCopy(hasMachines: boolean): {
+  readonly title: string;
+  readonly detail: string;
+  readonly actionLabel: string;
+} {
+  return hasMachines
+    ? {
+        title: "No projects yet",
+        detail: "Add a remote workspace on one of your connected machines to begin.",
+        actionLabel: "Add project",
+      }
+    : {
+        title: "Add a machine",
+        detail: "Use your Hub or pair a machine directly before choosing a project.",
+        actionLabel: "Add a machine",
+      };
+}
+
+/** "3 worktrees", "1 task": the counts a project row shows. */
+export function projectRowCounts(row: ProjectListRow): {
+  readonly worktrees: string;
+  readonly tasks: string;
+} {
+  return {
+    worktrees: `${row.worktreeCount} worktree${row.worktreeCount === 1 ? "" : "s"}`,
+    tasks: `${row.threadCount} task${row.threadCount === 1 ? "" : "s"}`,
+  };
+}
+
+/** Whether a machine's status is worth showing beside its name. */
+export function projectMachineShowsStatus(machine: ProjectRowMachine): boolean {
+  return machine.connectionState !== "connected" || machine.stale === true;
+}
+
 /** Machines and access restrictions remain part of the spoken row summary. */
 export function projectRowAccessibilityLabel(row: ProjectListRow): string {
-  const parts = [
-    `${row.title}, ${row.worktreeCount} worktree${row.worktreeCount === 1 ? "" : "s"}, ${row.threadCount} task${row.threadCount === 1 ? "" : "s"}`,
-  ];
+  const counts = projectRowCounts(row);
+  const parts = [`${row.title}, ${counts.worktrees}, ${counts.tasks}`];
   if (row.machines.length > 0) {
     parts.push(
       `on ${row.machines
         .map((machine) => {
-          const status =
-            machine.connectionState !== "connected" || machine.stale
-              ? `, ${projectMachineStatusLabel(machine)}`
-              : "";
+          const status = projectMachineShowsStatus(machine)
+            ? `, ${projectMachineStatusLabel(machine)}`
+            : "";
           return `${machine.label}${status}`;
         })
         .join(", ")}`,

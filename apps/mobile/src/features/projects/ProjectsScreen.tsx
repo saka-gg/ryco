@@ -11,7 +11,10 @@ import { EmptyState } from "../../components/EmptyState";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { listBottomPadding } from "../home/homeChromeModel";
 import {
+  projectMachineShowsStatus,
   projectMachineStatusLabel,
+  projectRowCounts,
+  projectsEmptyCopy,
   projectRowAccessibilityLabel,
   type ProjectListRow,
   type ProjectRowMachine,
@@ -19,7 +22,7 @@ import {
 
 function MachineMetadata(props: { readonly machine: ProjectRowMachine }) {
   const { machine } = props;
-  const showStatus = machine.connectionState !== "connected" || machine.stale;
+  const showStatus = projectMachineShowsStatus(machine);
   return (
     <View className="min-w-0 max-w-full flex-row flex-wrap items-center gap-1">
       <DeviceIcon environmentId={machine.environmentId} label={machine.label} size={12} />
@@ -41,6 +44,7 @@ function MachineMetadata(props: { readonly machine: ProjectRowMachine }) {
 function ProjectRow(props: { readonly row: ProjectListRow; readonly onPress?: () => void }) {
   const iconColor = useThemeColor("--color-icon-subtle");
   const { row } = props;
+  const counts = projectRowCounts(row);
   const content = (
     <>
       <View className="flex-row items-center gap-2.5">
@@ -76,15 +80,11 @@ function ProjectRow(props: { readonly row: ProjectListRow; readonly onPress?: ()
       <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1.5">
         <View className="flex-row items-center gap-1">
           <IconGitFork size={13} strokeWidth={1.75} color={iconColor as string} />
-          <Text className="text-2xs text-foreground-muted">
-            {row.worktreeCount} worktree{row.worktreeCount === 1 ? "" : "s"}
-          </Text>
+          <Text className="text-2xs text-foreground-muted">{counts.worktrees}</Text>
         </View>
         <View className="flex-row items-center gap-1">
           <IconMessages size={13} strokeWidth={1.75} color={iconColor as string} />
-          <Text className="text-2xs text-foreground-muted">
-            {row.threadCount} task{row.threadCount === 1 ? "" : "s"}
-          </Text>
+          <Text className="text-2xs text-foreground-muted">{counts.tasks}</Text>
         </View>
         {row.machines.map((machine) => (
           <MachineMetadata
@@ -189,13 +189,7 @@ export function ProjectsScreen(props: {
         <View className="px-2 py-14">
           <EmptyState
             variant="plain"
-            title={props.hasMachines ? "No projects yet" : "Add a machine"}
-            detail={
-              props.hasMachines
-                ? "Add a remote workspace on one of your connected machines to begin."
-                : "Use your Hub or pair a machine directly before choosing a project."
-            }
-            actionLabel={props.hasMachines ? "Add project" : "Add a machine"}
+            {...projectsEmptyCopy(props.hasMachines)}
             onAction={props.hasMachines ? props.onAddProject : props.onAddMachine}
           />
         </View>

@@ -27,6 +27,24 @@ export type InboxRowRequest =
   | { readonly kind: "pin"; readonly pinned: boolean }
   | { readonly kind: "custom-snooze" };
 
+const STAYING = new Set([
+  COPY_TASK_ID_ACTION_ID,
+  CUSTOM_SNOOZE_ACTION_ID,
+  PIN_TASK_ACTION_ID,
+  UNPIN_TASK_ACTION_ID,
+  "unsettle",
+  "unhide",
+  "unsnooze",
+]);
+
+/**
+ * Whether the action takes the row out of where it is listed: archive, settle, hide and every
+ * snooze preset do.
+ */
+export function inboxRowDismisses(action: string): boolean {
+  return !STAYING.has(action);
+}
+
 interface CommandInput {
   readonly now: Date;
   readonly newCommandId: () => CommandId;
@@ -71,7 +89,7 @@ export function inboxRowRequest(
       return {
         kind: "send",
         command: { type: "thread.archive", threadId: row.threadId, commandId: newCommandId() },
-        dismiss: true,
+        dismiss: inboxRowDismisses(action),
         failureTitle: "Could not archive task",
       };
     case "settle":
@@ -84,7 +102,7 @@ export function inboxRowRequest(
           action === "settle"
             ? { type: "thread.settle", ...target }
             : { type: "thread.unsettle", ...target, reason: "user" },
-        dismiss: action === "settle",
+        dismiss: inboxRowDismisses(action),
         failureTitle: "Could not update task",
       };
     }
@@ -98,7 +116,7 @@ export function inboxRowRequest(
           threadId: row.threadId,
           commandId: newCommandId(),
         },
-        dismiss: action === "hide",
+        dismiss: inboxRowDismisses(action),
         failureTitle: "Could not update task",
       };
     case CUSTOM_SNOOZE_ACTION_ID:
