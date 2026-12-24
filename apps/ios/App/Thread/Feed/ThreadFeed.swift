@@ -87,7 +87,10 @@ struct ThreadFeed: UIViewRepresentable {
       actions.loadOlder(.startReached, readerDragged: readerDragged)
       return true
     }
+    let before = coordinator.rows
     coordinator.rows = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+    // A row that went and came back since the last time is another object under the same id.
+    let replaced = rows.filter { row in before[row.id].map { $0 !== row } ?? false }.map(\.id)
     list.content = { [weak coordinator] id in
       AnyView(
         Group {
@@ -115,6 +118,7 @@ struct ThreadFeed: UIViewRepresentable {
     list.show(leading + rows.map(\.id), leadingRows: leading.count) { index in
       index < leading.count ? 44 : Self.estimatedHeight(of: rows[index - leading.count].value)
     }
+    list.redraw(replaced)
     model.showPendingRow()
 
     // A message of the reader's own, still on its way: they are at the composer, not reading back.
