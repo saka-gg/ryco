@@ -39,6 +39,21 @@ struct ScratchNode {
     _ = try await post("send", ["threadId": threadID, "text": text])
   }
 
+  /// How a chat's agent takes its prompt.
+  enum Agent: String {
+    case replies, asks, works, fails
+  }
+
+  /// Starts a chat, and waits for the reply of an agent that replies. Returns the thread's id.
+  func start(_ title: String, agent: Agent = .replies) async throws -> String {
+    try await post("start", ["title": title, "agent": agent.rawValue])
+  }
+
+  /// Stops the node, and starts it again as it was. Every test shares it, so bring it back.
+  func setOnline(_ isOnline: Bool) async throws {
+    _ = try await post(isOnline ? "online" : "offline", [:])
+  }
+
   private func post(_ path: String, _ body: [String: String]) async throws -> String {
     var request = URLRequest(url: control.appending(path: path))
     request.httpMethod = "POST"
