@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Network
 import Synchronization
@@ -95,54 +94,6 @@ struct JSEngineTests {
 
   @Test func anUncaughtExceptionIsReported() async throws {
     #expect(try await run(#"throw new TypeError("oops");"#) == "uncaught TypeError: oops")
-  }
-
-  /// RFC 8032 (7.1, test 2), RFC 8439 (2.8.2), and an X25519 exchange computed with OpenSSL.
-  @Test func cryptoMatchesKnownVectors() async throws {
-    let result = try await run(
-      """
-      const c = host.crypto;
-      const alice = bytes("77076d0a7318a57d3c16c17251b26645\
-      df4c2f92ebc0992ac177fba51db92c2a".replace(/\\s/g, ""));
-      const bob = bytes("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f");
-      const edKey = bytes("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c");
-      const edSig = bytes("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da\
-      085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00".replace(/\\s/g, ""));
-      const key = bytes("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f");
-      const nonce = bytes("070000004041424344454647");
-      const aad = bytes("50515253c0c1c2c3c4c5c6c7");
-      const plain = new Uint8Array(host.utf8Encode("Ladies and Gentlemen of the class of '99: \
-      If I could offer you only one tip for the future, sunscreen would be it.".replace(/ +/g, " ")));
-      const sealed = new Uint8Array(c.chachaSeal(key, nonce, plain, aad));
-      const broken = sealed.slice(); broken[0] ^= 1;
-      report([
-        hex(c.x25519PublicKey(alice)),
-        hex(c.x25519SharedSecret(alice, bob)),
-        c.x25519PublicKey(new Uint8Array(3)),
-        c.ed25519Verify(edSig, new Uint8Array([0x72]), edKey),
-        c.ed25519Verify(edSig, new Uint8Array([0x73]), edKey),
-        hex(sealed.slice(-16)),
-        hex(c.chachaOpen(key, nonce, sealed, aad)) === hex(plain),
-        c.chachaOpen(key, nonce, broken, aad),
-      ]);
-      """)
-    let expected: [String] = [
-      #""f8a9535a2d2ff605e8e144d54f4ef5c62313a2055dbb21fddd3fd9c299eb015d""#,
-      #""ec555394277877e3ef665c2af39d396d8572f112cc8ce2af0972cb6a3989406d""#,
-      "null", "true", "false", #""1ae10b594f09e26a7e902ecbd0600691""#, "true", "null",
-    ]
-    #expect(result == "[\(expected.joined(separator: ","))]")
-  }
-
-  @Test func p256SignaturesOfTheDeviceKeyVerify() async throws {
-    let signer = InMemoryDeviceKeySigner()
-    let message = Data("proof".utf8)
-    let signature = try signer.signature(for: message)
-    func verify(_ message: Data) -> Bool {
-      HostCrypto.p256Verify(signature: signature, message: message, publicKey: signer.publicKey())
-    }
-    #expect(verify(message))
-    #expect(!verify(Data("other".utf8)))
   }
 }
 

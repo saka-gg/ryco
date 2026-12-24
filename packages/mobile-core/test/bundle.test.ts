@@ -40,7 +40,6 @@ it("starts in an engine without web globals", { timeout: 60_000 }, () => {
         socketOpen: () => {},
         socketSend: () => {},
         socketClose: () => {},
-        crypto: {},
         callService: () => {},
         send: (kind: string, _id: number, body: string) =>
           sent.push({ kind, body: JSON.parse(body) }),

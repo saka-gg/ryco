@@ -108,9 +108,6 @@ final class JSEngine {
     installTimers(define, onTimer: onTimer)
     installText(define)
     installNetwork(define)
-    let crypto = JSValue(newObjectIn: context)!
-    installCrypto { crypto.setObject($1, forKeyedSubscript: $0 as NSString) }
-    host.setObject(crypto, forKeyedSubscript: "crypto" as NSString)
     context.setObject(host, forKeyedSubscript: "__rycoHost" as NSString)
   }
 
@@ -221,50 +218,6 @@ final class JSEngine {
       "socketClose",
       { id, code, reason in network.closeSocket(id: id, code: code, reason: reason) }
         as @convention(block) (Int, Int, String) -> Void)
-  }
-
-  private func installCrypto(_ define: Define) {
-    let context = Unretained(context)
-    func answer(_ data: Data?) -> Any { orNull(data.map { context.value.arrayBuffer($0) }) }
-    define(
-      "x25519PublicKey",
-      { answer(HostCrypto.x25519PublicKey(secretKey: $0.typedArrayData)) }
-        as @convention(block) (JSValue) -> Any)
-    define(
-      "x25519SharedSecret",
-      {
-        answer(
-          HostCrypto.x25519SharedSecret(
-            secretKey: $0.typedArrayData, publicKey: $1.typedArrayData))
-      } as @convention(block) (JSValue, JSValue) -> Any)
-    define(
-      "ed25519Verify",
-      {
-        HostCrypto.ed25519Verify(
-          signature: $0.typedArrayData, message: $1.typedArrayData, publicKey: $2.typedArrayData)
-      } as @convention(block) (JSValue, JSValue, JSValue) -> Bool)
-    define(
-      "p256Verify",
-      {
-        HostCrypto.p256Verify(
-          signature: $0.typedArrayData, message: $1.typedArrayData, publicKey: $2.typedArrayData)
-      } as @convention(block) (JSValue, JSValue, JSValue) -> Bool)
-    define(
-      "chachaSeal",
-      {
-        answer(
-          HostCrypto.chachaSeal(
-            key: $0.typedArrayData, nonce: $1.typedArrayData, plaintext: $2.typedArrayData,
-            aad: $3.typedArrayData))
-      } as @convention(block) (JSValue, JSValue, JSValue, JSValue) -> Any)
-    define(
-      "chachaOpen",
-      {
-        answer(
-          HostCrypto.chachaOpen(
-            key: $0.typedArrayData, nonce: $1.typedArrayData, ciphertext: $2.typedArrayData,
-            aad: $3.typedArrayData))
-      } as @convention(block) (JSValue, JSValue, JSValue, JSValue) -> Any)
   }
 }
 
