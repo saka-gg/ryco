@@ -57,17 +57,12 @@ private struct QueuedMessage: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: .ryco.x1) {
-      // The controls go under a long message, as they would wrap.
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: .ryco.x2) {
-          text.lineLimit(1).fixedSize()
-          Spacer(minLength: 0)
-          controls
-        }
-        VStack(alignment: .leading, spacing: 0) {
-          text.lineLimit(4)
-          controls.frame(maxWidth: .infinity, alignment: .trailing)
-        }
+      HStack(spacing: .ryco.x2) {
+        Text(row.text)
+          .rycoFont(.footnote)
+          .foregroundStyle(.ryco.foreground)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        controls
       }
       if let problem = row.problem {
         Text(problem).rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
@@ -83,10 +78,6 @@ private struct QueuedMessage: View {
     .padding(.vertical, .ryco.x1)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("composer.queue.row")
-  }
-
-  private var text: some View {
-    Text(row.text).rycoFont(.footnote).foregroundStyle(.ryco.foreground)
   }
 
   @ViewBuilder private var controls: some View {

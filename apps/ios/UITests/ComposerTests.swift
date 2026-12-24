@@ -3,18 +3,18 @@ import XCTest
 /// Writing in a chat, against a real node.
 @MainActor final class ComposerTests: UITestCase {
   func testSendsAndFollowsTheReply() async throws {
-    let node = try await openChat("Compose")
+    _ = try await openChat("Compose")
     XCTAssertFalse(app.buttons["composer.send"].isEnabled, "An empty message can be sent.")
     screenshotInBothAppearances("composer empty")
 
-    let question = unique("What is this")
+    let question = unique("What is this") + askForStream
     type(question)
     try waitUntil(app.buttons["composer.send"], "is not enabled") { $0.isEnabled }
     screenshotInBothAppearances("composer typed")
     app.buttons["composer.send"].tap()
     try require(sent(containing: question).firstMatch, "The message is not in the chat.")
     try waitUntil(field, "still holds the message") { self.text(of: $0).isEmpty }
-    try require(anything(containing: node.replyEnd, after: 1), "The reply never ended.")
+    try require(streamEnd, "The reply never ended.")
     screenshot("composer after a reply")
   }
 
@@ -145,7 +145,7 @@ import XCTest
     }
     try XCTUnwrap(image.pngData()).write(to: picture)
     app.launchEnvironment["RYCO_PICKED_FILES"] = "\(notes.path)\n\(picture.path)"
-    let node = try await openChat("Attach")
+    _ = try await openChat("Attach")
 
     app.buttons["composer.attach"].tap()
     let files = app.buttons["Choose Files"]
@@ -161,11 +161,11 @@ import XCTest
     app.buttons["Remove picture.png"].tap()
     try waitUntil(remove.element(boundBy: 1), "was not removed") { !$0.exists }
 
-    let message = unique("Read this")
+    let message = unique("Read this") + askForStream
     try send(message)
     try waitUntil(remove.firstMatch, "stayed after the send") { !$0.exists }
     try require(sent(containing: message).firstMatch, "The message is not in the chat.")
-    try require(anything(containing: node.replyEnd, after: 1), "The machine did not take the file.")
+    try require(streamEnd, "The machine did not take the file.")
   }
 
   func testShrinksWhileTheReaderScrollsBack() async throws {
@@ -183,7 +183,7 @@ import XCTest
     let node = try await openChat("Offline")
     try await node.setOnline(false)
     addTeardownBlock { try? await node.setOnline(true) }
-    let message = unique("Later")
+    let message = unique("Later") + askForStream
     type(message)
     try waitUntil(
       app.staticTexts.matching(
@@ -199,8 +199,21 @@ import XCTest
       button.tap()
     }
     try require(
-      anything(containing: node.replyEnd, after: 1), "The message never got a reply.", within: 60)
+      streamEnd, "The message never got a reply.", within: 60)
     XCTAssertEqual(sent(containing: message).count, 1, "The message was sent twice.")
+  }
+
+  /// The scratch node's agent cannot forget turns, so this only gets as far as being told that.
+  func testOffersToEditFromAnEarlierMessage() async throws {
+    _ = try await openChat("Rewind")
+    let edit = app.buttons["Edit from here"]
+    try require(edit, "The message cannot be edited.")
+    edit.tap()
+    try require(app.alerts["Edit from here?"], "It did not ask how far to go back.")
+    app.alerts.buttons.firstMatch.tap()
+    try require(app.alerts["Could not go back"], "The refusal went unnoticed.")
+    app.alerts.buttons.firstMatch.tap()
+    XCTAssertEqual(text(of: field), "")
   }
 
   func testTypingKeepsUp() async throws {
@@ -269,11 +282,9 @@ import XCTest
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
   }
 
-  private func anything(containing text: String, after count: Int) -> XCUIElement {
-    app.descendants(matching: .any)
-      .matching(NSPredicate(format: "elementType IN {48, 52} AND label CONTAINS %@", text))
-      .element(boundBy: count)
-  }
+  /// Asks the agent for a reply that no chat starts with.
+  private let askForStream = " [stream 3]"
+  private var streamEnd: XCUIElement { replies(containing: "End of the stream").firstMatch }
 
   private func waitUntil(
     _ element: XCUIElement, _ problem: String, within limit: TimeInterval = 20,

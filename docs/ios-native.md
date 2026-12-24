@@ -388,7 +388,11 @@ Prefer the first that can fail for the bug you have in mind. `e2e.ts` starts a s
 data and an agent that answers without a model, creates chats, runs the app's unit and UI tests and stops
 the node; `--only RycoUITests/ShellTests` runs a part. Checkouts can run it at the same time. A UI test
 starts with `launchFresh()`.
-A test asks `ScratchNode` for a pairing link or for a message "from another device". Screenshots are
+A test asks `ScratchNode` for a pairing link, a chat of its own or a message "from another device". The
+words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …) are listed at the top of
+`scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
+
+Screenshots are
 attachments; the script exports them and prints where. Look at them there, not by tapping through a
 simulator. Give views an `accessibilityIdentifier` of the form `<feature>.<thing>`.
 
@@ -399,9 +403,8 @@ CI does not build the app yet.
 - **Hub sign-in and relay.** The core only pairs directly; `App/Access/` shows where sign-in goes. Still needed: passkeys, the DPoP signer over
   the `device-key` service, trust records, background stay, inflation, and passing the host's upgrade headers to the relay socket
   (the host supports them).
-- **Thread**: the `thread` contract carries the whole conversation, the cards that wait on the reader
-  and the header, but the screen still draws plain text rows. The core does not cover forks, side chats, goals, subagents, artifacts, find in chat,
-  read aloud and pull request watches yet.
+- **Thread**: forks, side chats, goals, subagents, artifacts, find in chat, read aloud and pull request
+  watches are not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
 - **Composer** (`App/Composer`): side chats, dictation, a goal's screen, the context window's details and
   the prompt cache note of the model picker are missing, and so is the share extension.
 - **Chats list**: hosted machines, "Waiting to start" (tasks queued on this phone) and machines that need

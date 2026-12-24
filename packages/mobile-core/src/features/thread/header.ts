@@ -49,6 +49,7 @@ const STATUS_TONES: Record<ThreadHeaderModel["statusLabel"], HeaderState["status
 
 const EMPTY_HEADER = {
   title: "",
+  projectId: null,
   projectLabel: "",
   worktreeLabel: "",
   branchLabel: null,
@@ -56,6 +57,8 @@ const EMPTY_HEADER = {
   statusTone: "muted",
   accessibilityLabel: "",
   badge: null,
+  filesAvailable: false,
+  reviewAvailable: false,
   menu: [],
   copyReference: "",
   deleteConfirmation: { title: "", message: "" },
@@ -412,6 +415,7 @@ export function headerTopic(
                 ...common,
                 title,
                 subtitle: [model.nodeLabel, model.projectLabel].join(" · "),
+                projectId: view.chrome?.projectId ?? null,
                 projectLabel: model.projectLabel,
                 worktreeLabel: model.worktreeLabel,
                 branchLabel: model.branchLabel,
@@ -423,6 +427,8 @@ export function headerTopic(
                   state: model.changeRequest.tone,
                   accessibilityLabel: model.changeRequest.accessibilityLabel,
                 },
+                filesAvailable: model.filesVisible,
+                reviewAvailable: model.reviewVisible,
                 menu,
                 copyReference: model.copyReference.value,
                 deleteConfirmation: deleteConfirmationOf(view, reader, title),

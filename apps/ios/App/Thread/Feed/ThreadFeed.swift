@@ -1,0 +1,190 @@
+import Observation
+import RycoDesign
+import RycoMarkdown
+import RycoRuntime
+import SwiftUI
+
+/// What is open, highlighted and followed in one chat's feed, and the way to scroll it from
+/// elsewhere on the screen. It outlives the rows, which come and go as they scroll.
+@MainActor @Observable final class ThreadFeedModel {
+  fileprivate(set) var isFollowing = true
+  /// The row a link led to, marked for a moment.
+  private(set) var highlightedRow: String?
+  /// Rows and steps the reader opened, by id.
+  private var opened: Set<String> = []
+  /// The list moved.
+  @ObservationIgnored var onScroll: ((FeedScroll) -> Void)?
+  @ObservationIgnored fileprivate weak var list: FeedListView?
+  @ObservationIgnored private var pendingRow: String?
+
+  func isOpen(_ id: String) -> Bool { opened.contains(id) }
+  func toggle(_ id: String) { if opened.remove(id) == nil { opened.insert(id) } }
+
+  /// Goes to the end and follows it again. The composer calls it when the reader sends.
+  func jumpToLatest() { list?.jumpToLatest() }
+
+  func show(row: String) {
+    pendingRow = row
+    showPendingRow()
+    highlightedRow = row
+    Task {
+      try? await Task.sleep(for: .seconds(2.5))
+      if highlightedRow == row { highlightedRow = nil }
+    }
+  }
+
+  /// The answer that names a row can come before the row itself.
+  fileprivate func showPendingRow() {
+    guard let row = pendingRow, let list, list.window != nil, list.has(RowID(row)) else { return }
+    pendingRow = nil
+    list.scroll(to: RowID(row))
+  }
+}
+
+/// One chat's conversation as a list that follows its end. `insets` are what lies over it at the
+/// top and the bottom of the screen.
+struct ThreadFeed: UIViewRepresentable {
+  /// The button for older messages, before the rows.
+  static let olderRow = RowID("feed.older")
+
+  let store: TopicStore<ThreadTimelineTopic>
+  let state: ThreadTimelineTopic.State
+  let model: ThreadFeedModel
+  let actions: ThreadActions
+  let insets: EdgeInsets
+
+  @Environment(\.rycoTypography) private var typography
+  @Environment(Router.self) private var router
+  @Environment(RycoCore.self) private var core
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeUIView(context: Context) -> FeedListView {
+    let list = FeedListView()
+    let model = model
+    model.list = list
+    // A new list follows, whatever the last one did.
+    Task { @MainActor in if !model.isFollowing { model.isFollowing = list.follow.isFollowing } }
+    list.onFollowChange = { isFollowing in
+      // Not inside the layout pass or the update the change came from.
+      Task { @MainActor in model.isFollowing = isFollowing }
+    }
+    list.onScroll = { scroll in
+      Task { @MainActor in model.onScroll?(scroll) }
+    }
+    return list
+  }
+
+  func updateUIView(_ list: FeedListView, context: Context) {
+    let rows = store.lists.rows.rows
+    let coordinator = context.coordinator
+    let (actions, model, router, core, store) = (actions, model, router, core, store)
+    let typography = typography
+    list.onReachStart = { readerDragged in
+      guard let older = store.state?.older, older.available, !older.loading else {
+        return false
+      }
+      actions.loadOlder(.startReached, readerDragged: readerDragged)
+      return true
+    }
+    coordinator.rows = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+    list.content = { [weak coordinator] id in
+      AnyView(
+        Group {
+          if id == Self.olderRow {
+            OlderMessagesButton(store: store)
+          } else if let row = coordinator?.rows[id] {
+            ThreadRowView(row: row, steps: store.lists.steps)
+          }
+        }
+        .environment(actions)
+        .environment(model)
+        .environment(router)
+        .environment(core)
+        .rycoRoot(typography: typography))
+    }
+    if coordinator.typography != typography {
+      coordinator.typography = typography
+      if !list.indexPathsForVisibleItems.isEmpty { list.reloadData() }
+    }
+    if state.older.failed, !coordinator.olderFailed { list.askAgain() }
+    coordinator.olderFailed = state.older.failed
+    context.animate { list.setInsets(top: insets.top, bottom: insets.bottom) }
+
+    let leading = state.older.available ? [Self.olderRow] : []
+    list.show(leading + rows.map(\.id), leadingRows: leading.count) { index in
+      index < leading.count ? 44 : Self.estimatedHeight(of: rows[index - leading.count].value)
+    }
+    model.showPendingRow()
+
+    // A message of the reader's own, still on its way: they are at the composer, not reading back.
+    if let sent = state.live.lastSentRowId, sent != coordinator.lastSentRow {
+      if coordinator.lastSentRow != nil, store.lists.rows[sent]?.message?.sending == true {
+        list.jumpToLatest()
+      }
+      coordinator.lastSentRow = sent
+    }
+    coordinator.prepare(rows, width: list.bounds.width, typography: typography)
+  }
+
+  static func dismantleUIView(_ list: FeedListView, coordinator: Coordinator) {
+    coordinator.preparation?.cancel()
+  }
+
+  /// Close enough for the scroll bar; the row's real height replaces it on screen.
+  private static func estimatedHeight(of row: ThreadRow) -> CGFloat {
+    let lines = CGFloat(row.text.utf8.count / 42 + 1)
+    return switch row.kind {
+    case .work: 36
+    case .marker: 44
+    case .user: lines * 24 + 60
+    case .assistant, .system: lines * 24 + 24
+    case .plan, .exchange: min(lines, 12) * 24 + 120
+    }
+  }
+
+  @MainActor final class Coordinator {
+    var rows: [RowID: KeyedRow<ThreadRow>] = [:]
+    var typography: RycoTypography?
+    var olderFailed = false
+    var lastSentRow: String?
+    var preparation: Task<Void, Never>?
+    private var preparedUpTo: (first: RowID, count: Int, width: CGFloat)?
+
+    /// Lays out the replies the reader will scroll to next, newest first, off the main thread.
+    func prepare(_ rows: [KeyedRow<ThreadRow>], width: CGFloat, typography: RycoTypography) {
+      guard let first = rows.first?.id, width > 0 else { return }
+      if let done = preparedUpTo, done.first == first, done.width == width { return }
+      // What a page of older messages added is what comes next; at first it is the end.
+      let new =
+        preparedUpTo.flatMap { done in
+          done.width == width ? rows.firstIndex { $0.id == done.first } : nil
+        }.map { rows[..<$0] } ?? rows[...]
+      preparedUpTo = (first, rows.count, width)
+      let texts = new.suffix(60).reversed()
+        .filter { $0.value.kind == .assistant && !$0.value.streaming }
+        .prefix(30).map(\.value.text)
+      preparation?.cancel()
+      preparation = Task {
+        await ThreadText.prepare(texts, width: width, typography: typography)
+      }
+    }
+  }
+}
+
+private struct OlderMessagesButton: View {
+  let store: TopicStore<ThreadTimelineTopic>
+  @Environment(ThreadActions.self) private var actions
+
+  var body: some View {
+    let older = store.state?.older
+    Button(older?.label ?? "") { actions.loadOlder(.tap, readerDragged: true) }
+      .rycoFont(.label)
+      .foregroundStyle(.ryco.foregroundMuted)
+      .buttonStyle(.rycoPress)
+      .padding(.horizontal, .ryco.x4)
+      .frame(maxWidth: .infinity, minHeight: 44)
+      .disabled(older?.loading ?? true)
+      .accessibilityIdentifier("thread.older")
+  }
+}

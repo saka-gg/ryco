@@ -1,3 +1,4 @@
+import { readAttachmentBytesFromTransport } from "@ryco/client-runtime/rpc";
 import {
   buildUsageLimitResumeDispatch,
   captureReviewedSendReadiness,
@@ -38,6 +39,7 @@ import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import type { MessageId } from "@ryco/contracts";
 import { ThreadId } from "@ryco/contracts/base-schemas";
 import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
+import { bytesToBase64 } from "@ryco/shared/voicePcm";
 
 import { CommandFailure, type FeatureHandlers } from "../../bridge/implement.ts";
 import type { threadContract, ThreadParams, WireBanner } from "./contract.ts";
@@ -434,6 +436,27 @@ export function createThreadCommands(services: ThreadServices): Commands {
       if (message.textPreview === undefined) return { text: message.text, truncated: false };
       const { text, truncated } = await wholeText(reader, message.id);
       return { text, truncated };
+    },
+    readAttachment: async (payload) => {
+      const { reader, view } = open(payload);
+      const message = messageOf(view, payload.messageId);
+      const attachment = message.attachments?.find(({ id }) => id === payload.attachmentId);
+      const { sizeBytes } = attachment ?? {};
+      if (sizeBytes === undefined) throw failed("This file is no longer in the chat.");
+      try {
+        const bytes = await readAttachmentBytesFromTransport({
+          reference: {
+            threadId: reader.threadId,
+            messageId: message.id,
+            attachmentId: payload.attachmentId,
+          },
+          sizeBytes,
+          currentTransport: () => services.readApi(reader.environmentId)?.attachments,
+        });
+        return { base64: bytesToBase64(bytes) };
+      } catch (error) {
+        throw failed("This file could not be loaded.", error);
+      }
     },
     showWholeMessage: async (payload) => {
       const { reader, view } = open(payload);

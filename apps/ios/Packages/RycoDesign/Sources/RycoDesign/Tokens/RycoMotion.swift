@@ -16,6 +16,8 @@ public enum RycoMotion: String, CaseIterable, Sendable {
   case levelIn
   /// One face fades to another, such as the chosen machine: 300 ms.
   case fade
+  /// One floating control slides out from behind another: 240 ms.
+  case separate
 
   public var animation: Animation {
     switch self {
@@ -26,6 +28,7 @@ public enum RycoMotion: String, CaseIterable, Sendable {
     case .exit, .levelOut: .timingCurve(0.4, 0, 1, 1, duration: duration)
     case .resize, .levelIn: .timingCurve(0.22, 0.85, 0.25, 1, duration: duration)
     case .fade: .timingCurve(0.25, 0.1, 0.25, 1, duration: duration)
+    case .separate: .timingCurve(0.215, 0.61, 0.355, 1, duration: duration)
     }
   }
 
@@ -39,6 +42,7 @@ public enum RycoMotion: String, CaseIterable, Sendable {
     case .levelOut: 0.04
     case .levelIn: 0.24
     case .fade: 0.3
+    case .separate: 0.24
     }
   }
 

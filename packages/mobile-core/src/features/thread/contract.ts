@@ -458,6 +458,8 @@ export const threadContract = defineFeature("thread", {
           /** The agent works on a turn. */
           working: Schema.Boolean,
           turnId: Text,
+          /** When the turn started, for a clock beside "Working"; null while its start is unknown. */
+          runningSince: Text,
           /** Text is arriving right now. */
           arriving: Schema.Boolean,
           /** The newest message the reader sent: a new one scrolls to the end again. */
@@ -505,6 +507,8 @@ export const threadContract = defineFeature("thread", {
         /** Machine and project. */
         subtitle: Schema.String,
         machineLabel: Schema.String,
+        /** Which project it is, for its badge's color; null while the chat is not loaded. */
+        projectId: Text,
         projectLabel: Schema.String,
         worktreeLabel: Schema.String,
         branchLabel: Text,
@@ -525,6 +529,10 @@ export const threadContract = defineFeature("thread", {
             accessibilityLabel: Schema.String,
           }).annotate({ identifier: "Badge" }),
         ),
+        /** Its files can be browsed. */
+        filesAvailable: Schema.Boolean,
+        /** It has file changes to review. */
+        reviewAvailable: Schema.Boolean,
         menu: Schema.Array(MenuSection),
         /** What the menu's copy items put on the clipboard. */
         copyReference: Schema.String,
@@ -568,6 +576,12 @@ export const threadContract = defineFeature("thread", {
         /** Longer than the machine sends: only its start. */
         truncated: Schema.Boolean,
       }),
+      errors: ["failed"],
+    }),
+    /** An attachment's bytes, read over the machine's connection. */
+    readAttachment: command({
+      payload: inThread({ messageId: Schema.String, attachmentId: Schema.String }),
+      result: Schema.Struct({ base64: Schema.String }),
       errors: ["failed"],
     }),
     /** Puts the whole of a very long message into its row. */
