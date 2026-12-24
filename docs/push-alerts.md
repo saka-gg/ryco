@@ -270,6 +270,18 @@ public key is forgotten. With no node registration left, no node signals the Hub
 enrollment, so the Hub's leftover registration for it gets nothing to deliver. The app cannot remove
 that Hub registration itself: it is keyed by the earlier installation's enrollment and session.
 
+### The SwiftUI app
+
+`apps/ios` runs the same registration, alert and action code from `packages/mobile-core`, with an extension and
+shared groups of its own ([ios-native.md](ios-native.md#notifications)). It differs in what an alert may do:
+
+- **Approve needs the whole request.** The alert's text is the kind and the whole command, and the reason if there
+  is one. Approve is offered and carried out only when all of that stood there and iOS shows previews always;
+  otherwise the alert has the category `ryco.approval.review` with Open and Deny. The app's own alerts name the
+  chat and not the command, so they always have it.
+- **A card from an excerpt cannot be answered.** It shows what was asked, and gets its buttons once the machine's
+  own detail is there.
+
 ## Kinds and actions
 
 Settings → Notifications lists the six kinds; a kind turned off is left out of the app's own alerts
