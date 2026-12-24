@@ -172,24 +172,18 @@ interface UploadedContent {
   readonly revision: number;
   /** The digest of the whole content, as a `threadPatch` carries it. */
   readonly digest: string;
-  /** Each message's id and a digest of its JSON, oldest first. */
+  /** Each message's id and a digest of its JSON, oldest first; empty without patch support. */
   readonly messages: ReadonlyArray<{ readonly id: string; readonly digest: string }>;
 }
 
-function uploadedContent(
-  revision: number,
-  content: ThreadReadCacheContent,
-  digest: string = payloadDigest(content),
-): UploadedContent {
-  return {
-    revision,
-    digest,
-    messages: content.messages.map((message) => ({
-      id: message.id,
-      digest: payloadDigest(message).slice(0, 22),
-    })),
-  };
+/** A read's overlap comparison and its accepted receipt use the same message digests. */
+function memoizedMessageDigests(content: ThreadReadCacheContent): (index: number) => string {
+  const digests: string[] = [];
+  return (index) => (digests[index] ??= messageDigest(content.messages[index]!));
 }
+
+const messageDigest = (message: ThreadReadCacheContent["messages"][number]) =>
+  payloadDigest(message).slice(0, 22);
 
 /**
  * The messages a thread changed since `held`, as a `threadPatch`, or `undefined` when a whole
@@ -202,6 +196,7 @@ export function threadReadCachePatch(
   held: UploadedContent | undefined,
   content: ThreadReadCacheContent,
   digest: string = payloadDigest(content),
+  digestAt: (index: number) => string = (index) => messageDigest(content.messages[index]!),
 ): ThreadReadCacheThreadPatch | undefined {
   if (held === undefined || content.messages.length === 0) return undefined;
   const first = content.messages[0]!.id;
@@ -215,7 +210,7 @@ export function threadReadCachePatch(
     if (index < overlap) {
       const previous = held.messages[start + index]!;
       if (previous.id !== message.id) return undefined;
-      if (previous.digest === payloadDigest(message).slice(0, 22)) continue;
+      if (previous.digest === digestAt(index)) continue;
     }
     messages.push(message);
   }
@@ -499,8 +494,12 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
           dirtySince.delete(thread.id);
           continue;
         }
-        const patch = patching
-          ? threadReadCachePatch(thread.id, detail.revision, held, content, digest)
+        // Whole-upload-only Hubs need the body digest for the unchanged-read fast path, but
+        // never the per-message patch base. For patching Hubs, hash each message at most once;
+        // compute the rest only if the item fits and will need a receipt.
+        const digestAt = patching ? memoizedMessageDigests(content) : undefined;
+        const patch = digestAt
+          ? threadReadCachePatch(thread.id, detail.revision, held, content, digest, digestAt)
           : undefined;
         const item: ThreadReadCacheUpload = patch ?? {
           kind: "thread",
@@ -513,7 +512,16 @@ export function createThreadReadCachePublisher(deps: ThreadReadCachePublisherDep
           contentLeftOut = true;
           break;
         }
-        nextHeldContent.set(thread.id, uploadedContent(detail.revision, content, digest));
+        nextHeldContent.set(thread.id, {
+          revision: detail.revision,
+          digest,
+          messages: digestAt
+            ? content.messages.map((message, index) => ({
+                id: message.id,
+                digest: digestAt(index),
+              }))
+            : [],
+        });
         size += itemSize;
         items.push(item);
         versions.set(thread.id, version);

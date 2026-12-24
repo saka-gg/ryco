@@ -1,3 +1,5 @@
+import * as crypto from "node:crypto";
+
 import { MessageId, OrchestrationShellSnapshot, type OrchestrationMessage } from "@ryco/contracts";
 import { Schema } from "effect";
 import { ThreadReadCacheShell } from "@ryco/contracts/thread-read-cache";
@@ -9,6 +11,11 @@ import {
   threadReadCacheContent,
   type ThreadReadCacheUpload,
 } from "./ThreadReadCachePublisher.ts";
+
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return { ...actual, createHash: vi.fn(actual.createHash) };
+});
 
 const time = "2026-10-04T00:00:00.000Z";
 function shell(count = 1, sequence = 1, updatedAt: (index: number) => string = () => time) {
@@ -46,13 +53,13 @@ function message(id: number, text = `Message ${id}`): OrchestrationMessage {
     updatedAt: time,
   };
 }
-function harness(count = 1) {
+function harness(count = 1, features?: ReadonlyArray<string>, now = Date.now) {
   let snapshot = shell(count);
   let node: string | null = "node-1";
   const upload = vi.fn(
     async (_generation: number, _items: ReadonlyArray<ThreadReadCacheUpload>) => undefined,
   );
-  const begin = vi.fn(async () => 1);
+  const begin = vi.fn(async () => (features === undefined ? 1 : { generation: 1, features }));
   const readThread = vi.fn(async () => ({
     revision: snapshot.snapshotSequence,
     messages: [message(1)],
@@ -60,7 +67,7 @@ function harness(count = 1) {
   const readShell = vi.fn(async () => snapshot);
   const publisher = createThreadReadCachePublisher({
     nodeId: () => node,
-    now: Date.now,
+    now,
     readSequence: async () => snapshot.snapshotSequence,
     readShell,
     readThread,
@@ -93,6 +100,88 @@ describe("cloud thread history publisher", () => {
     expect(h.upload).toHaveBeenCalledTimes(2);
     expect(h.begin).toHaveBeenCalledTimes(1);
     expect(h.readThread).toHaveBeenCalledTimes(20);
+  });
+
+  it.each([
+    { features: ["patch-v1"], hashes: 151 },
+    { features: [], hashes: 1 },
+  ])("hashes only the needed content for Hub features $features", async ({ features, hashes }) => {
+    const h = harness(1, features);
+    const messages = Array.from({ length: 150 }, (_, index) => message(index, "🙂".repeat(100)));
+    h.readThread.mockResolvedValueOnce({ revision: 1, messages });
+    vi.mocked(crypto.createHash).mockClear();
+    await h.publisher.synchronize();
+    expect(crypto.createHash).toHaveBeenCalledTimes(hashes);
+
+    // Every message is returned as a fresh object, but only the tail has grown.
+    const changed = structuredClone(messages);
+    const tail = changed[149]!;
+    changed[149] = { ...tail, text: tail.text + "!" };
+    const changedShell = shell(1, 2, () => "2026-10-04T00:00:01.000Z");
+    h.setShell(changedShell);
+    h.readThread.mockResolvedValueOnce({ revision: 2, messages: changed });
+    vi.mocked(crypto.createHash).mockClear();
+    await h.publisher.synchronize();
+    expect(crypto.createHash).toHaveBeenCalledTimes(hashes);
+    const content = threadReadCacheContent(changed);
+    const digest = crypto.createHash("sha256").update(JSON.stringify(content)).digest("base64url");
+    const upload = h.upload.mock.calls[1]![1].filter(
+      (item) => item.kind === "thread" || item.kind === "threadPatch",
+    );
+    expect(upload).toEqual(
+      features.length > 0
+        ? [
+            {
+              kind: "threadPatch",
+              threadId: "thread-0",
+              baseRevision: 1,
+              revision: 2,
+              firstMessageId: "message-0",
+              messages: [content.messages[149]],
+              digest,
+            },
+          ]
+        : [{ kind: "thread", threadId: "thread-0", revision: 2, snapshot: content }],
+    );
+
+    // A changed row whose body is unchanged needs one whole-body digest, not a patch base.
+    h.setShell(shell(1, 3, () => "2026-10-04T00:00:02.000Z"));
+    h.readThread.mockResolvedValueOnce({ revision: 3, messages: changed });
+    vi.mocked(crypto.createHash).mockClear();
+    await h.publisher.synchronize();
+    expect(crypto.createHash).toHaveBeenCalledTimes(1);
+    expect(
+      h.upload.mock.calls[2]![1].every(
+        (item) => item.kind !== "thread" && item.kind !== "threadPatch",
+      ),
+    ).toBe(true);
+  });
+
+  it("does not compute unused message digests when the batch has no room", async () => {
+    const h = harness(3, ["patch-v1"]);
+    h.readThread.mockResolvedValue({ revision: 1, messages: [message(1, "x".repeat(750_000))] });
+
+    vi.mocked(crypto.createHash).mockClear();
+    await h.publisher.synchronize();
+    // Two accepted whole bodies need body + message digests. The third, deferred
+    // body only needs its body digest; no receipt has been created for it.
+    expect(crypto.createHash).toHaveBeenCalledTimes(5);
+    expect(h.upload.mock.calls[0]![1].filter((item) => item.kind === "thread")).toHaveLength(2);
+
+    vi.mocked(crypto.createHash).mockClear();
+    await h.publisher.synchronize();
+    expect(crypto.createHash).toHaveBeenCalledTimes(2);
+    expect(h.upload.mock.calls[1]![1]).toHaveLength(1);
+    expect(h.upload.mock.calls[1]![1][0]).toMatchObject({ kind: "thread" });
+  });
+
+  it("refreshes with whole content at the daily rollover even when unchanged", async () => {
+    let now = Date.parse(time);
+    const h = harness(1, ["patch-v1"], () => now);
+    await h.publisher.synchronize();
+    now += 24 * 60 * 60 * 1_000;
+    await h.publisher.synchronize();
+    expect(h.upload.mock.calls[1]![1]).toEqual(h.upload.mock.calls[0]![1]);
   });
 
   it("retries ambiguous delivery byte-for-byte before publishing newer revisions", async () => {
