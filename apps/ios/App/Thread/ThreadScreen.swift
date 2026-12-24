@@ -1,29 +1,86 @@
+import QuickLook
 import RycoDesign
+import RycoMarkdown
 import RycoRuntime
 import SwiftUI
 
+/// One chat: its conversation, what waits on the reader over the composer, and a header that floats
+/// over both.
 struct ThreadScreen: View {
   let topic: ThreadTimelineTopic
+  /// A link's message, shown once its history is there.
+  var messageId: String?
+
+  @Environment(RycoCore.self) private var core
 
   var body: some View {
+    ThreadConversation(core: core, topic: topic, messageId: messageId)
+      // Another chat in the same place starts afresh.
+      .id(topic)
+  }
+}
+
+private struct ThreadConversation: View {
+  let core: RycoCore
+  let topic: ThreadTimelineTopic
+  let messageId: String?
+
+  @State private var actions: ThreadActions
+  @State private var feed = ThreadFeedModel()
+  @State private var requests: TopicStore<ThreadRequestsTopic>?
+  @State private var screenHeight: CGFloat = 0
+  @State private var bannersHeight: CGFloat = 0
+  @State private var shownMessageId: String?
+
+  init(core: RycoCore, topic: ThreadTimelineTopic, messageId: String?) {
+    self.core = core
+    self.topic = topic
+    self.messageId = messageId
+    _actions = State(
+      initialValue: ThreadActions(
+        core: core, environmentId: topic.environmentId, threadId: topic.threadId))
+  }
+
+  var body: some View {
+    // Read here and not in the closures below: only a body's own reads bring it up to date.
+    let (requests, screenHeight, bannersHeight) = (requests, screenHeight, bannersHeight)
     TopicReader(
       ThreadHeaderTopic(environmentId: topic.environmentId, threadId: topic.threadId)
-    ) { _, header in
-      conversation
-        .navigationTitle(header.title)
-        .safeAreaInset(edge: .bottom) {
-          Text(header.statusLabel)
-            .rycoFont(.footnote)
-            .foregroundStyle(.ryco.foregroundMuted)
-            .accessibilityIdentifier("thread.status")
+    ) { headerStore, header in
+      conversation(headerStore, requests: requests, bannersHeight: bannersHeight)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          VStack(spacing: 0) {
+            ThreadBanners(store: headerStore, placement: .composer)
+            if let requests { RequestCards(store: requests, screenHeight: screenHeight) }
+            ThreadComposerSlot(header: header)
+          }
         }
+        .threadHeader(header)
+    }
+    .background {
+      Color.clear.ignoresSafeArea()
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { self.screenHeight = $0 }
+    }
+    .threadDialogs(actions)
+    .environment(actions)
+    .environment(feed)
+    .task {
+      self.requests = core.subscribe(
+        to: ThreadRequestsTopic(environmentId: topic.environmentId, threadId: topic.threadId))
     }
   }
 
-  private var conversation: some View {
-    TopicReader(topic) { thread, state in
+  private func conversation(
+    _ headerStore: TopicStore<ThreadHeaderTopic>, requests: TopicStore<ThreadRequestsTopic>?,
+    bannersHeight: CGFloat
+  ) -> some View {
+    TopicReader(topic) { store, state in
       switch state.phase {
-      case .ready: ThreadTimeline(thread: thread, state: state)
+      case .ready:
+        timeline(
+          store, state, headerStore, status: status(state.live, requests),
+          bannersHeight: bannersHeight)
       case .missing:
         RycoEmptyState(
           "This chat no longer exists", detail: "It was deleted on its machine.", variant: .plain)
@@ -31,49 +88,61 @@ struct ThreadScreen: View {
       }
     }
   }
-}
 
-private struct ThreadTimeline: View {
-  let thread: TopicStore<ThreadTimelineTopic>
-  let state: ThreadTimelineTopic.State
-
-  @Environment(RycoCore.self) private var core
-
-  var body: some View {
-    ScrollView {
-      LazyVStack(alignment: .leading, spacing: .ryco.x3) {
-        if state.older.available { olderMessages }
-        ForEach(thread.lists.rows.rows) { ThreadRowView(row: $0) }
+  private func timeline(
+    _ store: TopicStore<ThreadTimelineTopic>, _ state: ThreadTimelineTopic.State,
+    _ headerStore: TopicStore<ThreadHeaderTopic>, status: RycoFloatingStatus.Status?,
+    bannersHeight: CGFloat
+  ) -> some View {
+    GeometryReader { proxy in
+      let safeArea = proxy.safeAreaInsets
+      ZStack {
+        ThreadFeed(
+          store: store, state: state, model: feed, actions: actions,
+          insets: EdgeInsets(
+            top: safeArea.top + 6 + (bannersHeight > 0 ? bannersHeight + .ryco.x1 : 0),
+            leading: 0,
+            bottom: safeArea.bottom + 10 + (status == nil ? 0 : RycoFloatingStatus.clearance),
+            trailing: 0)
+        )
+        .ignoresSafeArea()
+        if let empty = state.emptyState, store.lists.rows.rows.isEmpty {
+          RycoEmptyState(empty.title, detail: empty.detail, variant: .plain)
+            .padding(.horizontal, .ryco.x4)
+        }
       }
-      .padding()
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .overlay(alignment: .top) {
+        RycoHeaderFade().frame(height: safeArea.top + 20).ignoresSafeArea(edges: .top)
+          .frame(height: 0, alignment: .top)
+          .offset(y: -safeArea.top)
+      }
+      .overlay(alignment: .top) {
+        ThreadBanners(store: headerStore, placement: .top)
+          .onGeometryChange(for: CGFloat.self, of: \.size.height) { self.bannersHeight = $0 }
+          .padding(.top, .ryco.x1)
+      }
+      .overlay(alignment: .bottom) {
+        RycoFloatingStatus(status, showsJump: !feed.isFollowing) { feed.jumpToLatest() }
+          .padding(.bottom, .ryco.x2)
+      }
     }
-    .defaultScrollAnchor(.bottom)
-    .accessibilityIdentifier("thread.timeline")
+    .task(id: messageId) {
+      // Coming back to this screen is no new request for it.
+      guard let messageId, messageId != shownMessageId else { return }
+      let row = await actions.row(showing: messageId)
+      if Task.isCancelled { return }
+      shownMessageId = messageId
+      guard let row else { return }
+      feed.show(row: row)
+    }
   }
 
-  private var olderMessages: some View {
-    Button(state.older.label) {
-      Task {
-        // The topic says that it failed, wherever it was asked for.
-        try? await core.run(
-          ThreadLoadOlderCommand(
-            environmentId: thread.topic.environmentId, threadId: thread.topic.threadId,
-            trigger: .tap, readerDragged: true))
-      }
-    }
-    .disabled(state.older.loading)
-  }
-}
-
-private struct ThreadRowView: View {
-  let row: KeyedRow<ThreadRow>
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(row.value.kind.rawValue).rycoFont(.caption).foregroundStyle(.ryco.foregroundMuted)
-      Text(row.value.text)
-        .rycoFont(.body)
-        .accessibilityIdentifier("thread.\(row.value.kind.rawValue)")
-    }
+  /// What waits on the reader comes before what the agent does.
+  private func status(
+    _ live: ThreadLive, _ requests: TopicStore<ThreadRequestsTopic>?
+  ) -> RycoFloatingStatus.Status? {
+    if let label = requests?.state?.attentionLabel { return .attention(label) }
+    return live.working ? .working(since: live.runningSince.flatMap(ThreadDate.parse)) : nil
   }
 }

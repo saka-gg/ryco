@@ -11,7 +11,8 @@ struct ThreadRoute: AppRoute {
 
   var screen: some View {
     ThreadScreen(
-      topic: ThreadTimelineTopic(environmentId: environmentId, threadId: threadId))
+      topic: ThreadTimelineTopic(environmentId: environmentId, threadId: threadId),
+      messageId: messageId)
   }
 }
 

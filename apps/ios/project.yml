@@ -24,6 +24,8 @@ configFiles:
 packages:
   RycoDesign:
     path: Packages/RycoDesign
+  RycoMarkdown:
+    path: Packages/RycoMarkdown
   RycoPlatform:
     path: Packages/RycoPlatform
   RycoRuntime:
@@ -37,6 +39,7 @@ targets:
       - App
     dependencies:
       - package: RycoDesign
+      - package: RycoMarkdown
       - package: RycoPlatform
       - package: RycoRuntime
     settings:
