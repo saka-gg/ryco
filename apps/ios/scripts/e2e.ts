@@ -15,7 +15,8 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
-import { AGENT_REPLY, AGENT_REPLY_END, startScratchNode, type ScratchNode } from "./scratchNode.ts";
+import { AGENT_REPLY, AGENT_REPLY_END } from "./scratchAgent.ts";
+import { startScratchNode, type ScratchNode } from "./scratchNode.ts";
 import { takeSimulator } from "./simulator.ts";
 
 const ios = path.resolve(import.meta.dirname, "..");
@@ -34,8 +35,9 @@ const derivedData = execFileSync(
 const results = path.join(derivedData, "e2e");
 
 /**
- * What a running test asks of the node: `POST /pairing-link` for a link, and
- * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere.
+ * What a running test asks of the node: `POST /pairing-link` for a link,
+ * `POST /start` with `{title, text, asksFirst?, detached?}` for a chat of its own,
+ * and `POST /send` with `{threadId, text}` to have a message arrive from elsewhere.
  * `GET /ryco-core.js` is the core of the build under test, as a script server
  * would serve it.
  */
@@ -48,6 +50,10 @@ async function startControl(node: ScratchNode) {
       const { threadId, text } = JSON.parse(body) as { threadId: string; text: string };
       await node.sendMessage(threadId, text);
       return "";
+    }
+    if (request.url === "/start") {
+      const { title, text, ...options } = JSON.parse(body) as { title: string; text: string };
+      return node.startThread(title, text, options);
     }
     if (request.url === "/ryco-core.js") {
       return fs.promises.readFile(

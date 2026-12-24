@@ -1,0 +1,318 @@
+/**
+ * The agent on a scratch node: it speaks Cursor's side of the Agent Client Protocol over stdio and
+ * does what words in the prompt ask for, so a test can put anything a chat can show on screen
+ * without a model.
+ *
+ *   [steps]        a thought, commands and a changed file, then a reply
+ *   [long 200]     a turn of 200 replies of different heights, with steps between them
+ *   [stream 60]    a markdown reply in 60 pieces, about ten a second
+ *   [approve]      asks before it runs a command
+ *   [ask]          asks a question with options
+ *   [plan]         proposes a plan
+ *   [secret]       asks for a key through Ryco's own tools
+ *   [signin]       hands a terminal over
+ *   [propose]      asks to change Ryco
+ *   [fail]         the turn fails
+ *
+ * Anything else gets {@link AGENT_REPLY} and a stream of chunks.
+ */
+import * as readline from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
+
+/** How the reply to a plain prompt starts, and the last of what it streams. */
+export const AGENT_REPLY = "Hello from the test agent.";
+const STREAMED_CHUNKS = 40;
+export const AGENT_REPLY_END = `chunk ${STREAMED_CHUNKS - 1}`;
+
+type Json = Record<string, unknown>;
+
+interface McpServer {
+  readonly name: string;
+  readonly url: string;
+  readonly headers?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+}
+
+const SESSION = "scratch-session";
+const MODEL_OPTION = {
+  id: "model",
+  name: "Model",
+  category: "model",
+  type: "select",
+  currentValue: "default",
+  options: [{ value: "default", name: "Auto" }],
+};
+const MODES = {
+  currentModeId: "code",
+  availableModes: [
+    { id: "ask", name: "Ask" },
+    { id: "architect", name: "Architect" },
+    { id: "code", name: "Code" },
+  ],
+};
+
+let mcpServers: ReadonlyArray<McpServer> = [];
+let nextId = 1;
+let toolCalls = 0;
+let cancelled = false;
+const answers = new Map<
+  number,
+  { resolve: (value: unknown) => void; reject: (e: Error) => void }
+>();
+
+const write = (message: Json) =>
+  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+const update = (value: Json) =>
+  write({ method: "session/update", params: { sessionId: SESSION, update: value } });
+const say = (text: string) =>
+  update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+
+/** Asks the node something and waits for its answer. */
+const ask = (method: string, params: Json) =>
+  new Promise<unknown>((resolve, reject) => {
+    const id = nextId++;
+    answers.set(id, { resolve, reject });
+    write({ id, method, params });
+  });
+
+/**
+ * One finished command, as a step of the turn. The node orders steps by their time, so two of them
+ * must not share a millisecond.
+ */
+async function command(line: string, stdout: string, exitCode = 0) {
+  const toolCallId = `call-${++toolCalls}`;
+  const call = { toolCallId, title: "Terminal", kind: "execute" };
+  update({
+    ...call,
+    sessionUpdate: "tool_call",
+    status: "in_progress",
+    rawInput: { command: ["sh", "-c", line] },
+  });
+  update({
+    ...call,
+    sessionUpdate: "tool_call_update",
+    status: exitCode === 0 ? "completed" : "failed",
+    rawOutput: { exitCode, stdout, stderr: "" },
+  });
+  await sleep(3);
+}
+
+async function callRyco(tool: string, input: Json): Promise<string> {
+  const server = mcpServers.find(({ name }) => name === "ryco");
+  if (server === undefined) return "The node gave me no tools.";
+  const headers = Object.fromEntries(
+    (server.headers ?? []).map(({ name, value }) => [name, value]),
+  );
+  const post = async (id: number, method: string, params: Json) => {
+    const response = await fetch(server.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json", ...headers },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+    });
+    return response.text();
+  };
+  await post(1, "initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "scratch-agent", version: "1" },
+  });
+  return post(2, "tools/call", { name: tool, arguments: input });
+}
+
+const PARTS = [
+  (index: number) => `Part ${index}. A short line.`,
+  (index: number) =>
+    `Part ${index}. A longer paragraph that takes several lines on a phone, because the height of a row is only known once it was laid out, and a list that guessed wrong has to correct itself without moving what the reader looks at.`,
+  (index: number) =>
+    `Part ${index}. A list:\n\n- first **bold** entry\n- second entry with \`inline code\`\n- third entry\n`,
+  (index: number) =>
+    `Part ${index}. Some code:\n\n\`\`\`ts\nexport function part${index}(value: number): string {\n  const doubled = value * 2;\n  return \`\${doubled}\`;\n}\n\`\`\`\n`,
+  (index: number) =>
+    `Part ${index}. A table:\n\n| Name | Value |\n| --- | --- |\n| one | ${index} |\n`,
+];
+
+const STREAMED = [
+  "## A streamed reply\n\nIt comes **word by word**, ",
+  "with a list:\n\n- one\n- two with `code`\n\n",
+  '```swift\nlet greeting = "hello"\nprint(greeting)\n```\n\n',
+  "And a paragraph that goes on for long enough to wrap on a phone a couple of times. ",
+];
+
+async function answerPrompt(prompt: string): Promise<string> {
+  const word = /\[(\w+)(?: (\d+))?\]/.exec(prompt);
+  const count = Number(word?.[2] ?? 0);
+  switch (word?.[1]) {
+    case "steps":
+      update({
+        sessionUpdate: "agent_thought_chunk",
+        content: { type: "text", text: "The tests should say whether this still works." },
+      });
+      await sleep(3);
+      await command("ls", "README.md\nsrc\ntests");
+      await command("npm test", "12 passing\n1 failing\n\nExpected 3 but got 4", 1);
+      await command("npm test", "13 passing");
+      say("The tests pass now. I changed **one** line in [README.md](README.md).");
+      break;
+    case "long":
+      for (let index = 1; index <= count && !cancelled; index += 1) {
+        say(PARTS[index % PARTS.length]!(index));
+        if (index < count) await command(`echo ${index}`, String(index));
+      }
+      break;
+    case "stream":
+      for (let index = 0; index < count && !cancelled; index += 1) {
+        // The node passes text on a paragraph at a time.
+        const end = index % 5 === 4 ? "\n\n" : "";
+        say(STREAMED[index] ?? `More words, piece ${index}. ${end}`);
+        await sleep(100);
+      }
+      say("\n\nEnd of the stream.");
+      break;
+    case "approve": {
+      const toolCallId = `call-${++toolCalls}`;
+      const line = "rm -rf build && npm run build";
+      const call = { toolCallId, title: `\`${line}\``, kind: "execute" };
+      update({
+        ...call,
+        sessionUpdate: "tool_call",
+        status: "pending",
+        rawInput: { command: line },
+      });
+      const answer = (await ask("session/request_permission", {
+        sessionId: SESSION,
+        toolCall: {
+          ...call,
+          status: "pending",
+          content: [
+            { type: "content", content: { type: "text", text: `Not allowed yet: ${line}` } },
+          ],
+        },
+        options: [
+          { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
+          { optionId: "reject-once", name: "Reject", kind: "reject_once" },
+        ],
+      })) as { outcome: { optionId?: string } };
+      const allowed = answer.outcome.optionId === "allow-once";
+      update({
+        ...call,
+        sessionUpdate: "tool_call_update",
+        status: allowed ? "completed" : "failed",
+        rawOutput: { exitCode: allowed ? 0 : 1, stdout: allowed ? "built" : "", stderr: "" },
+      });
+      say(allowed ? "You allowed it." : "You declined it.");
+      break;
+    }
+    case "ask": {
+      const answer = await ask("cursor/ask_question", {
+        toolCallId: `call-${++toolCalls}`,
+        title: "Question",
+        questions: [
+          {
+            id: "scope",
+            prompt: "Where should the setting live?",
+            options: [
+              { id: "workspace", label: "Workspace" },
+              { id: "session", label: "Session" },
+            ],
+          },
+        ],
+      });
+      say(`Your answer: \`${JSON.stringify(answer)}\``);
+      break;
+    }
+    case "plan":
+      await ask("cursor/create_plan", {
+        toolCallId: `call-${++toolCalls}`,
+        plan: `# Move the setting\n\n${Array.from({ length: 24 }, (_, index) => `${index + 1}. Step ${index + 1} of the plan, with \`file-${index}.ts\`.`).join("\n")}\n`,
+        todos: [],
+      });
+      break;
+    case "secret":
+      say("I need a key.");
+      await callRyco("ryco_request_secret", {
+        requestId: "key",
+        key: "DEMO_API_KEY",
+        purpose: "To call the demo service.",
+        waitMs: 0,
+      });
+      break;
+    case "signin":
+      say("Please sign in.");
+      await callRyco("ryco_terminal", {
+        action: "handoff",
+        requestId: "signin",
+        command:
+          "printf 'Open https://example.com/device and enter the code WDJB-MJHT\\n'; read -r answer",
+        message: "Sign in to the demo service, then come back.",
+        need: "sign-in",
+        timeout_seconds: 5,
+      });
+      break;
+    case "propose":
+      say("I would like to change a setting.");
+      await callRyco("ryco_propose_settings_change", {
+        requestId: "server",
+        change: {
+          kind: "mcpServer",
+          name: "demo",
+          server: { transport: { type: "http", url: "https://example.com/mcp" } },
+        },
+      });
+      break;
+    case "fail":
+      // Late enough for whoever sent this to see the turn start.
+      await sleep(1000);
+      throw new Error("The scripted turn failed.");
+    default:
+      say(AGENT_REPLY);
+      for (let index = 0; index < STREAMED_CHUNKS; index += 1) say(` chunk ${index}`);
+  }
+  return cancelled ? "cancelled" : "end_turn";
+}
+
+async function handle(method: string, params: Json): Promise<unknown> {
+  switch (method) {
+    case "initialize":
+      return {
+        protocolVersion: 1,
+        agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } },
+      };
+    case "session/new":
+    case "session/load":
+      mcpServers = (params.mcpServers ?? []) as ReadonlyArray<McpServer>;
+      return { sessionId: SESSION, modes: MODES, configOptions: [MODEL_OPTION] };
+    case "session/set_config_option":
+      return { configOptions: [MODEL_OPTION] };
+    case "cursor/list_available_models":
+      return { models: [{ value: "default", name: "Auto", configOptions: [] }] };
+    case "session/prompt": {
+      cancelled = false;
+      const prompt = params.prompt as ReadonlyArray<{ readonly text?: string }>;
+      return { stopReason: await answerPrompt(prompt.map(({ text }) => text ?? "").join("\n")) };
+    }
+    case "session/cancel":
+      cancelled = true;
+      return {};
+    default:
+      return {};
+  }
+}
+
+if (import.meta.main) {
+  readline.createInterface({ input: process.stdin }).on("line", (line) => {
+    if (line.trim() === "") return;
+    const message = JSON.parse(line) as Json & { readonly id?: number };
+    if (typeof message.method !== "string") {
+      const waiting = answers.get(message.id ?? -1);
+      answers.delete(message.id ?? -1);
+      if (message.error !== undefined) waiting?.reject(new Error(JSON.stringify(message.error)));
+      else waiting?.resolve(message.result);
+      return;
+    }
+    const { id } = message;
+    handle(message.method, (message.params ?? {}) as Json).then(
+      (result) => id !== undefined && write({ id, result }),
+      (error: unknown) =>
+        id !== undefined && write({ id, error: { code: -32000, message: String(error) } }),
+    );
+  });
+}
