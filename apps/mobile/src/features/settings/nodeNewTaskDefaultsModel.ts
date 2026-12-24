@@ -55,7 +55,7 @@ import {
   listModelPickerEntries,
   resolveModelPickerSelection,
   type ModelPickerModel,
-} from "../threads/modelPickerModel";
+} from "@ryco/mobile-core/features/composer/model/modelPickerModel";
 
 // ---------------------------------------------------------------------------
 // Scopes

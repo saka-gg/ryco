@@ -9,7 +9,7 @@ import {
   applyModelOption,
   buildModelPickerModel,
   resolveModelPickerSelection,
-} from "./modelPickerModel";
+} from "@ryco/mobile-core/features/composer/model/modelPickerModel";
 
 /** Presentation only: the shared side-chat store owns requests and cancellation. */
 export function SideChatCard(props: {

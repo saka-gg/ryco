@@ -4,7 +4,7 @@ import { latestClaudeCacheObservation } from "@ryco/shared/claudeCacheReview";
 import { mobileClaudeCacheReview } from "./claudeCacheReview";
 import { mobileConfirmStopBackgroundWork } from "./stopBackgroundWork";
 import { prewarmThreadProviderSession, releaseThreadProviderSession } from "./threadSessionPrewarm";
-import { liveThreadModelSelectionSupported } from "./liveThreadModelSelection";
+import { liveThreadModelSelectionSupported } from "@ryco/mobile-core/features/composer/model/liveThreadModelSelection";
 import { useLiveThreadModelSelection } from "./useLiveThreadModelSelection";
 import {
   readServerFollowUpQueueWaiting,
@@ -133,7 +133,11 @@ import { ThreadUsageLimitBanner } from "./ThreadUsageLimitBanner";
 import { ThreadBannerStack } from "./ThreadNoticeBanners";
 import { ThreadFeedEmptyState, ThreadFeedListHeader, ThreadHeaderFade } from "./ThreadFeedParts";
 import { ThreadArtifactsSheet } from "./ThreadArtifactsSheet";
-import { summarizeContextWindow } from "./contextWindowSummary";
+import {
+  contextWindowModelLimitOf,
+  contextWindowOptionOf,
+  summarizeContextWindow,
+} from "@ryco/mobile-core/features/composer/model/contextWindowSummary";
 import { deriveContextWindowUsage } from "@ryco/client-runtime/state/session/contextWindow";
 import type { ThreadFindMessage } from "./threadFindModel";
 import { threadSnoozeWokeAt } from "@ryco/shared/threadSnooze";
@@ -229,8 +233,8 @@ import {
   useFollowUpQueuePendingStore,
 } from "../../state/followUpQueue";
 import { buildQueuedThreadMessageAttachments } from "../../state/queuedThreadMessageAttachments";
-import type { QueuedThreadMessage } from "../../state/threadOutboxModel";
-import { modelSelectionsEqual } from "../../state/threadOutboxModel";
+import type { QueuedThreadMessage } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
+import { modelSelectionsEqual } from "@ryco/mobile-core/features/composer/model/threadOutboxModel";
 import { useThreadTimelineOf } from "../../state/threadTimeline";
 import {
   createThreadChromeSelector,
@@ -275,7 +279,10 @@ import { useAlertExcerptPrompts } from "../../notifications/push/useAlertExcerpt
 import { sendOptionalAnswerAsMessage } from "@ryco/client-runtime/state/user-input";
 import { mobileSecretRequestCards } from "@ryco/mobile-core/features/thread/model/secretRequestCardModel";
 import { useUserActionRequestCards } from "./useUserActionRequestCards";
-import { resolveThreadSendAction, sendThreadTurn } from "./sendThreadTurn";
+import {
+  resolveThreadSendAction,
+  sendThreadTurn,
+} from "@ryco/mobile-core/features/composer/model/sendThreadTurn";
 import { startOptimisticDispatch } from "./optimisticSend";
 import { useFailedSendRestore } from "./useFailedSendRestore";
 import {
@@ -311,8 +318,8 @@ import {
   useComposerFileUploadMaxBytes,
   useComposerFileUploadRecords,
 } from "../../state/composerFileUpload";
-import { buildModelPickerModel } from "./modelPickerModel";
-import { resolveSessionPolicySelection } from "./sessionPolicyModel";
+import { buildModelPickerModel } from "@ryco/mobile-core/features/composer/model/modelPickerModel";
+import { resolveSessionPolicySelection } from "@ryco/mobile-core/features/composer/model/sessionPolicyModel";
 import { useThreadAgents } from "./ThreadAgentsSheet";
 import { ThreadContextSheet } from "./ThreadContextSheet";
 import { buildThreadParentLink, threadTitlePillGoal } from "./threadContextSheetModel";
@@ -335,7 +342,7 @@ import { useTerminalHeaderActivity } from "../terminal/useTerminalHeaderActivity
 import { ThreadTitlePill } from "./ThreadTitlePill";
 import { ThreadContextCard } from "./ThreadContextCard";
 import { machineStatusTone, threadContextCardRows } from "./threadContextCardModel";
-import { composerCaptionLabel } from "./composerFooterModel";
+import { composerCaptionLabel } from "@ryco/mobile-core/features/composer/model/composerFooterModel";
 import {
   COMPOSER_BUBBLE_HEIGHT,
   ComposerShrinkFade,
@@ -399,8 +406,6 @@ import {
   ANCHOR_ROWS_CLOCK,
   claudeCacheSummary,
   composerAttachmentsTotalBytes,
-  contextWindowModelLimitOf,
-  contextWindowOptionOf,
   delegatedChildAttention,
   localFollowUpQueueRows,
   MESSAGE_ANCHOR_HIGHLIGHT_MS,

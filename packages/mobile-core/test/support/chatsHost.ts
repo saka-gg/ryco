@@ -168,6 +168,13 @@ export async function startChatsHost(
     frameScheduler: { scheduleFrame },
     now: () => performance.now(),
     hub: createFakeHubDevice(),
+    randomUUID: () => crypto.randomUUID(),
+    attachmentFiles: {
+      readDataUrl: () => Promise.reject(new Error("No files.")),
+      save: () => Promise.reject(new Error("No files.")),
+      upload: () => Promise.reject(new Error("No files.")),
+      keepOnly: async () => undefined,
+    },
   });
   const { catalog, driver } = core.registry;
   const { supervisor } = driver;

@@ -1,4 +1,3 @@
-import { createEnvironmentApiLookup } from "@ryco/client-runtime/connection";
 import { getEnvironmentServerConfigsSnapshot } from "@ryco/client-runtime/rpc";
 import { createAgentControlSyncRegistry } from "@ryco/client-runtime/state/agentControl";
 import { createActivityPayloadQuery } from "@ryco/client-runtime/state/session";
@@ -9,6 +8,7 @@ import {
   type ThreadId,
 } from "@ryco/contracts/base-schemas";
 
+import { createEnvironmentApis } from "../../connection/environmentApis.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { threadComposerSeat } from "./composerPort.ts";
 import type { PendingRename } from "./model/optimisticThreadActionsModel.ts";
@@ -42,11 +42,7 @@ export function createThreadServices(core: PhoneCore) {
   const newId = () => crypto.randomUUID();
   const newCommandId = () => CommandId.make(newId());
   const newMessageId = () => MessageId.make(newId());
-  const apis = createEnvironmentApiLookup({
-    canReadConnections: () => true,
-    readClient: (environmentId) => supervisor.read(environmentId)?.client ?? null,
-  });
-  const readApi = (environmentId: EnvironmentId) => apis.read(environmentId);
+  const { ensure: requireApi, read: readApi } = createEnvironmentApis(supervisor);
 
   return {
     core,
@@ -56,12 +52,7 @@ export function createThreadServices(core: PhoneCore) {
     newCommandId,
     newMessageId,
     readApi,
-    /** Throws when the machine is not connected. */
-    requireApi: (environmentId: EnvironmentId) => {
-      const api = readApi(environmentId);
-      if (api === undefined) throw new Error("The owning machine is not connected.");
-      return api;
-    },
+    requireApi,
     /** This machine's own config, never the selected machine's. */
     readConfig: (environmentId: EnvironmentId) =>
       getEnvironmentServerConfigsSnapshot().get(environmentId) ?? null,

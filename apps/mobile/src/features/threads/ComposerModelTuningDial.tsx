@@ -28,7 +28,7 @@ import {
   reasoningToneColorVar,
   speedToneColorVar,
   type ComposerTuningChange,
-} from "./composerFooterModel";
+} from "@ryco/mobile-core/features/composer/model/composerFooterModel";
 
 // The model picker's footer, ported from the desktop's ModelTuningDial (apps/web
 // ModelTuningDial.tsx + the .model-dial-* rules in index.css): speed bolt, the effort in its tone,

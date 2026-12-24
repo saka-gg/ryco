@@ -27,12 +27,18 @@ import {
   providerDisplayName,
 } from "@ryco/shared/automationSchedule";
 
-import { buildModelOptionsFromProviders, type ModelOption } from "../../lib/modelOptions";
+import {
+  buildModelOptionsFromProviders,
+  type ModelOption,
+} from "@ryco/mobile-core/features/composer/model/modelOptions";
 import {
   buildModelPickerModelFromOptions,
   type ModelPickerModel,
-} from "../threads/modelPickerModel";
-import { buildSessionPolicyModel, type SessionPolicyModel } from "../threads/sessionPolicyModel";
+} from "@ryco/mobile-core/features/composer/model/modelPickerModel";
+import {
+  buildSessionPolicyModel,
+  type SessionPolicyModel,
+} from "@ryco/mobile-core/features/composer/model/sessionPolicyModel";
 
 export type ScheduleEditorMode = "new" | "edit" | "repropose";
 

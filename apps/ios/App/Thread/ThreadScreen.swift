@@ -53,7 +53,7 @@ private struct ThreadConversation: View {
           VStack(spacing: 0) {
             ThreadBanners(store: headerStore, placement: .composer)
             if let requests { RequestCards(store: requests, screenHeight: screenHeight) }
-            ThreadComposerSlot(header: header)
+            ThreadComposerSlot(core: core)
           }
         }
         .threadHeader(header)

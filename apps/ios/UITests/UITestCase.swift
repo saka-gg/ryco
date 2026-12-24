@@ -40,6 +40,24 @@ import XCTest
     app.descendants(matching: .any)["chats.row.\(node.threadID)"].firstMatch
   }
 
+  /// Waits for the list and scrolls it to the node's first chat: other tests start newer ones.
+  @discardableResult
+  func showChatRow(
+    _ node: ScratchNode, _ message: String = "The chats list never showed the chat."
+  ) throws -> XCUIElement {
+    let anyRow = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.'"))
+    try require(anyRow.firstMatch, message, within: 30)
+    let row = chatRow(node)
+    // Rows arrive one page after the other, and one under the tab bar cannot be tapped.
+    let end = Date.now.addingTimeInterval(60)
+    while Date.now < end {
+      if row.exists, row.frame.maxY < app.tabBars.firstMatch.frame.minY { return row }
+      app.swipeUp()
+    }
+    screenshot("failure")
+    throw Missing(errorDescription: message)
+  }
+
   /// Replies with this text. They are UIKit text views inside the row.
   func replies(containing text: String) -> XCUIElementQuery {
     app.textViews.matching(NSPredicate(format: "label CONTAINS %@", text))

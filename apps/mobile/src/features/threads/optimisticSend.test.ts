@@ -15,7 +15,7 @@ vi.mock("expo-sqlite/kv-store", () => ({
 
 import {
   resetOptimisticUserMessagesForTests,
-  useOptimisticUserMessagesStore,
+  optimisticUserMessagesStore,
 } from "../../state/optimisticUserMessages";
 import { startOptimisticDispatch, type OptimisticDispatchInput } from "./optimisticSend";
 
@@ -47,7 +47,7 @@ function input(overrides: Partial<OptimisticDispatchInput> = {}): OptimisticDisp
   };
 }
 
-const entries = () => useOptimisticUserMessagesStore.getState().byThreadKey[KEY] ?? [];
+const entries = () => optimisticUserMessagesStore.getState().byThreadKey[KEY] ?? [];
 
 beforeEach(() => resetOptimisticUserMessagesForTests());
 

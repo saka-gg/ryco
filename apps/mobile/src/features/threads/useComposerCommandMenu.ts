@@ -36,7 +36,7 @@ import {
   type ComposerCommandAction,
   type ComposerCommandItem,
   type ComposerCommandOffers,
-} from "./composerCommandMenuModel";
+} from "@ryco/mobile-core/features/composer/model/composerCommandMenuModel";
 
 /** Top-level workspace rows a bare `@` lists before the user types a name. */
 const BARE_MENTION_MAX_ENTRIES = 30;

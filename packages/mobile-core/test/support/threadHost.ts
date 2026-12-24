@@ -194,6 +194,13 @@ export function startThreadHost() {
     frameScheduler: { scheduleFrame },
     now: () => performance.now(),
     hub: createFakeHubDevice(),
+    attachmentFiles: {
+      readDataUrl: async () => "",
+      save: async (name) => name,
+      upload: async () => ({ status: 200, body: "{}" }),
+      keepOnly: async () => undefined,
+    },
+    randomUUID: () => crypto.randomUUID(),
   });
   const { catalog, driver } = core.registry;
   const { supervisor } = driver;
@@ -371,6 +378,7 @@ export function startThreadHost() {
       threadComposerSeat(core).connect<unknown>({
         subscribe: () => () => undefined,
         sendBusy: () => false,
+        pendingMessages: () => undefined,
         isSending: () => false,
         stagedModelSelection: () => null,
         returned: {

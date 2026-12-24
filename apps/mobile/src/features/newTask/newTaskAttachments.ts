@@ -11,7 +11,7 @@ import {
 
 import type { DraftComposerAttachment, DraftComposerFileAttachment } from "../../lib/composerFiles";
 import type { DraftComposerImageAttachment } from "../../lib/composerImages";
-import { composerAttachmentBudgetError } from "../../lib/composerAttachmentBudget";
+import { composerAttachmentBudgetError } from "@ryco/mobile-core/features/composer/model/composerAttachmentBudget";
 
 export const NEW_TASK_QUEUED_FILES_BLOCK =
   "Files can only go with a task its machine takes now. Remove them, or start the task once the machine is back.";

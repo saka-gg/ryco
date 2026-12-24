@@ -12,6 +12,8 @@ import SwiftUI
   private(set) var highlightedRow: String?
   /// Rows and steps the reader opened, by id.
   private var opened: Set<String> = []
+  /// The list moved.
+  @ObservationIgnored var onScroll: ((FeedScroll) -> Void)?
   @ObservationIgnored fileprivate weak var list: FeedListView?
   @ObservationIgnored private var pendingRow: String?
 
@@ -66,6 +68,9 @@ struct ThreadFeed: UIViewRepresentable {
     list.onFollowChange = { isFollowing in
       // Not inside the layout pass or the update the change came from.
       Task { @MainActor in model.isFollowing = isFollowing }
+    }
+    list.onScroll = { scroll in
+      Task { @MainActor in model.onScroll?(scroll) }
     }
     return list
   }

@@ -20,7 +20,7 @@ import {
   type TestNode,
 } from "./newTaskDefaults.testSupport";
 
-import { listModelPickerEntries } from "../threads/modelPickerModel";
+import { listModelPickerEntries } from "@ryco/mobile-core/features/composer/model/modelPickerModel";
 import {
   buildNewTaskDefaultRows,
   buildNewTaskDefaultsView,

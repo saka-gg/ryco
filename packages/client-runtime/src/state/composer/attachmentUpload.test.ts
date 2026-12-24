@@ -8,6 +8,7 @@ import { describe, expect, it, vi, type Mock } from "vite-plus/test";
 
 import {
   createChatFileUploadEngine,
+  type ChatFileUploadEngine,
   deriveChatFileUploadSendBlock,
   isChatFileUploadBlocking,
   isFileUploadTokenUsable,
@@ -42,9 +43,7 @@ function makeTransport(overrides?: Partial<TransportMocks>): TransportMocks {
   };
 }
 
-function makeRequest(
-  overrides?: Partial<Parameters<ReturnType<typeof createChatFileUploadEngine>["enqueue"]>[0]>,
-) {
+function makeRequest(overrides?: Partial<Parameters<ChatFileUploadEngine["enqueue"]>[0]>) {
   return {
     attachmentId: "att-1",
     threadId: THREAD_ID,

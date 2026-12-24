@@ -65,8 +65,8 @@ async function freePort(): Promise<number> {
 function agentScript(): string {
   return `#!/bin/sh
 if [ "$1" = about ]; then
-  echo "CLI Version 2026.04.08"
-  echo "User Email test@example.com"
+  echo "CLI Version  2026.04.08"
+  echo "User Email   test@example.com"
   exit 0
 fi
 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(import.meta.dirname, "scratchAgent.ts"))}
@@ -139,7 +139,8 @@ async function startOnFreePort(): Promise<ScratchNode> {
   fs.writeFileSync(agent, agentScript(), { mode: 0o755 });
   fs.writeFileSync(path.join(home, "userdata/settings.json"), JSON.stringify(settings(agent)));
 
-  const env = cleanEnvironment();
+  // The server also reads what the person at this Mac set up for the agents' own CLIs.
+  const env = { ...cleanEnvironment(), HOME: root };
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   const serve = () => {
@@ -166,6 +167,9 @@ async function startOnFreePort(): Promise<ScratchNode> {
     clearTimeout(force);
   };
   const resume = async () => {
+    // A test brings it back and so does its teardown: a second server would outlive this one.
+    const { exitCode, signalCode } = running.server;
+    if (exitCode === null && signalCode === null) return;
     running = serve();
     await waitUntilReady(origin, running.server, home, log);
   };

@@ -156,9 +156,9 @@ can be shown. Everything else arrives as `.unexpected`, also a payload with a nu
 (`Double.nan`), which is never sent. Cancelling the Swift task aborts the handler's
 `signal`.
 
-**Signals** are what the app reports unasked: `app-phase` and `network-path`. **Services** are what the
-core asks of the app: storage, secrets, the device key, the client cache, the sign-in browser, passkeys,
-background time (`host/services.ts`).
+**Signals** are what the app reports unasked: `app-phase`, `network-path` and `upload-progress`.
+**Services** are what the core asks of the app: storage, secrets, the device key, the client cache, the
+sign-in browser, passkeys, background time, attachments (`host/services.ts`).
 
 **Versions.** `BRIDGE_PROTOCOL_VERSION` is the envelope's. What features carry is covered by a
 fingerprint per feature: a core whose fingerprints differ from the app's does not start, and the app
@@ -260,7 +260,18 @@ RycoPlatform behind them: SQLite for storage and the client cache, the Keychain 
 key, the system's sign-in browser, the app phase and the network path. Tests use `.inMemory()`. A new
 service call goes into `HOST_SERVICES` in `host/services.ts`, then into `HostServiceDispatcher`. Calls to
 one service are answered in the order they were made. The browser, passkeys and background time wait for
-a person or the system, so they are not queued and the core can cancel them.
+a person or the system, and an upload takes long, so they are not queued and the core can cancel them.
+
+**Attachments.** The app copies a picked file into its Library (`AttachmentStore`) and gives the core a
+reference, never the bytes. The core decides whether it fits and asks the app to read, upload or delete it.
+A reference is a path below Library, because an update of the app moves the container.
+
+### The composer
+
+`App/Composer/` draws the `composer` feature. The text field is a `UITextView`, and typing never waits for
+the core: `ComposerDraftSync` hands the text over when typing pauses, and takes the core's text only when the
+draft's `revision` rose. `ComposerView` goes at the bottom of a conversation; `ComposerShrink` hears how
+the conversation scrolls and decides when the composer becomes the "Message" bubble.
 
 `device-secrets` is a Keychain service apart from `secrets`: it holds the relay encryption's keys and trust
 records, and refuses while the phone is locked. The storage keys and formats of both are the ones
@@ -459,11 +470,12 @@ CI does not build the app yet.
   are not wired in. The rows last seen are not kept for the next start. Settings has no switch for
   `projectGroupingEnabled` and `sidebarAutoSettleAfterDays` yet; the list follows both. The undo notice
   belongs to the Chats tab and the archive; other screens that archive or pin should share it.
-- **Thread**: no composer yet: `App/Thread/ThreadComposerSlot.swift` is where it goes and says what the
-  conversation needs from it, and "Edit from here" is not offered until it is connected. Forks, side
-  chats, goals, subagents, artifacts, find in chat, read aloud and pull request watches are not in the
-  core yet. Images open in the system's preview instead of the Expo app's gallery. A saved chat on a Hub
-  machine that cannot be connected says "cached", not why (`threadConnectionRetarget.ts` in `apps/mobile`).
+- **Thread**: forks, side chats, goals, subagents, artifacts, find in chat, read aloud and pull request
+  watches are not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
+  A saved chat on a Hub machine that cannot be connected says "cached", not why
+  (`threadConnectionRetarget.ts` in `apps/mobile`).
+- **Composer** (`App/Composer`): side chats, dictation, a goal's screen, the context window's details and
+  the prompt cache note of the model picker are missing, and so is the share extension.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
   pairings live in Expo's storage and would have to be migrated.

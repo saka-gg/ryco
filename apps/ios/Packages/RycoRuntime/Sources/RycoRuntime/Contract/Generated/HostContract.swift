@@ -504,6 +504,125 @@ public struct HostBackgroundStayHoldCall: HostServiceCall, Codable, Hashable {
   }
 }
 
+public struct HostAttachmentsReadCall: HostServiceCall, Codable, Hashable {
+  public var reference: String
+
+  public init(reference: String) {
+    self.reference = reference
+  }
+
+  public static func == (left: HostAttachmentsReadCall, right: HostAttachmentsReadCall) -> Bool {
+    guard ExactText.equal(left.reference, right.reference) else { return false }
+    return true
+  }
+
+  public static let name = "attachments.read"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var mimeType: String
+    public var base64: String
+
+    public init(mimeType: String, base64: String) {
+      self.mimeType = mimeType
+      self.base64 = base64
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.mimeType, right.mimeType) else { return false }
+      guard ExactText.equal(left.base64, right.base64) else { return false }
+      return true
+    }
+  }
+}
+
+public struct HostAttachmentsSaveCall: HostServiceCall, Codable, Hashable {
+  public var name: String
+  public var base64: String
+
+  public init(name: String, base64: String) {
+    self.name = name
+    self.base64 = base64
+  }
+
+  public static func == (left: HostAttachmentsSaveCall, right: HostAttachmentsSaveCall) -> Bool {
+    guard ExactText.equal(left.name, right.name) else { return false }
+    guard ExactText.equal(left.base64, right.base64) else { return false }
+    return true
+  }
+
+  public static let name = "attachments.save"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var reference: String
+
+    public init(reference: String) {
+      self.reference = reference
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.reference, right.reference) else { return false }
+      return true
+    }
+  }
+}
+
+public struct HostAttachmentsUploadCall: HostServiceCall, Codable, Hashable {
+  public var uploadId: String
+  public var reference: String
+  public var url: String
+  public var headers: [String: String]
+
+  public init(uploadId: String, reference: String, url: String, headers: [String: String]) {
+    self.uploadId = uploadId
+    self.reference = reference
+    self.url = url
+    self.headers = headers
+  }
+
+  public static func == (left: HostAttachmentsUploadCall, right: HostAttachmentsUploadCall) -> Bool {
+    guard ExactText.equal(left.uploadId, right.uploadId) else { return false }
+    guard ExactText.equal(left.reference, right.reference) else { return false }
+    guard ExactText.equal(left.url, right.url) else { return false }
+    guard ExactText.equal(left.headers, right.headers) else { return false }
+    return true
+  }
+
+  public static let name = "attachments.upload"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var status: Int
+    public var body: String
+
+    public init(status: Int, body: String) {
+      self.status = status
+      self.body = body
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard left.status == right.status else { return false }
+      guard ExactText.equal(left.body, right.body) else { return false }
+      return true
+    }
+  }
+}
+
+public struct HostAttachmentsKeepOnlyCall: HostServiceCall, Codable, Hashable {
+  public var references: [String]
+
+  public init(references: [String]) {
+    self.references = references
+  }
+
+  public static func == (left: HostAttachmentsKeepOnlyCall, right: HostAttachmentsKeepOnlyCall) -> Bool {
+    guard ExactText.equal(left.references, right.references) else { return false }
+    return true
+  }
+
+  public static let name = "attachments.keepOnly"
+
+  public typealias Result = EmptyResult
+}
+
 public struct HostAppPhaseSignal: HostSignal, Codable, Hashable {
   public var phase: HostAppPhase
 
@@ -537,6 +656,24 @@ public struct HostNetworkPathSignal: HostSignal, Codable, Hashable {
   public static let name = "network-path"
 }
 
+public struct HostUploadProgressSignal: HostSignal, Codable, Hashable {
+  public var uploadId: String
+  public var progress: Double
+
+  public init(uploadId: String, progress: Double) {
+    self.uploadId = uploadId
+    self.progress = progress
+  }
+
+  public static func == (left: HostUploadProgressSignal, right: HostUploadProgressSignal) -> Bool {
+    guard ExactText.equal(left.uploadId, right.uploadId) else { return false }
+    guard left.progress == right.progress else { return false }
+    return true
+  }
+
+  public static let name = "upload-progress"
+}
+
 public enum HostAuthorizationBrowserOutcome: String, Codable, Hashable, Sendable, CaseIterable {
   case success
   case cancel
@@ -564,5 +701,5 @@ public enum HostNetworkPathKind: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HostContract {
-  public static let fingerprint = "a8f446c4bd842b6d"
+  public static let fingerprint = "0b58d51f95e67f1e"
 }
