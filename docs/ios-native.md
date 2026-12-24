@@ -489,7 +489,9 @@ words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …)
 `e2e-hub.ts` does the same against a Hub you started for it: it enrolls the scratch node there, signs in on
 the Hub's page, verifies the machine both ways and chats over the encrypted relay. It wants the Hub's
 address, an account with a password and a command that approves the node, as arguments or from the
-environment; the top of the file lists them. Without it those tests are skipped.
+environment; the top of the file lists them. Without it those tests are skipped. For a Hub on your Mac it
+makes the certificate too (`--create-certificate`): the simulator trusts that one, and only during the run;
+the script takes no other.
 
 Screenshots are attachments; the script exports them and prints where. Look at them there, not by
 tapping through a simulator. Give views an `accessibilityIdentifier` of the form `<feature>.<thing>`.

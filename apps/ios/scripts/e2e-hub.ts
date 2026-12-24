@@ -7,12 +7,18 @@
  *     --credentials account.json --approve-command './approve-node.sh' \
  *     [--relying-party localhost] [--simulator <udid>] [--only <Target/Class/test>]
  *
+ * For a Hub without a certificate the system trusts, make one first:
+ *
+ *   node apps/ios/scripts/e2e-hub.ts --hub https://localhost:8443 --create-certificate <directory>
+ *
+ * writes `server.pem` and `server.key` for the Hub to serve with, and `ca.pem` for --certificate.
+ * They are good for a week.
+ *
  *   --hub               the Hub's origin; https, as the app accepts nothing else (RYCO_HUB_URL)
  *   --relying-party     its passkey relying party, by default the origin's host
  *                       (RYCO_HUB_RELYING_PARTY)
- *   --certificate       the authority that signed the Hub's certificate, as a PEM file, when the
- *                       system does not trust it. The simulator keeps trusting it until it is
- *                       erased, so use one whose key you throw away (RYCO_HUB_CERTIFICATE)
+ *   --certificate       the `ca.pem` made as above; any other is refused. The simulator trusts it
+ *                       until the run ends (RYCO_HUB_CERTIFICATE)
  *   --credentials       a JSON file with the `username`, `password` and, if the account has a
  *                       second factor, the `code` to sign in with on the Hub's page
  *                       (RYCO_HUB_CREDENTIALS)
@@ -28,6 +34,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
+import {
+  createHubCertificate,
+  distrustHubCertificate,
+  isHubCertificateOfOurs,
+  trustHubCertificate,
+} from "./hubCertificate.ts";
 import { startScratchNode, type ScratchNode } from "./scratchNode.ts";
 import { runUITests, type ControlRequests } from "./uiTests.ts";
 
@@ -39,6 +51,7 @@ const { values } = parseArgs({
     hub: { type: "string", default: process.env.RYCO_HUB_URL },
     "relying-party": { type: "string", default: process.env.RYCO_HUB_RELYING_PARTY },
     certificate: { type: "string", default: process.env.RYCO_HUB_CERTIFICATE },
+    "create-certificate": { type: "string" },
     credentials: { type: "string", default: process.env.RYCO_HUB_CREDENTIALS },
     "approve-command": { type: "string", default: process.env.RYCO_HUB_APPROVE_COMMAND },
     simulator: { type: "string" },
@@ -54,9 +67,22 @@ function required(name: "hub" | "credentials" | "approve-command"): string {
 }
 
 const hub = new URL(required("hub"));
+if (values["create-certificate"] !== undefined) {
+  const directory = path.resolve(values["create-certificate"]);
+  createHubCertificate(directory, hub.hostname);
+  console.log(`Made server.pem, server.key and ca.pem in ${directory}`);
+  process.exit();
+}
 const credentials = required("credentials");
 const approveCommand = required("approve-command");
 const certificate = values.certificate && path.resolve(values.certificate);
+if (certificate && !isHubCertificateOfOurs(certificate)) {
+  console.error(
+    `${certificate} was not made by this script, so no shared simulator should trust it. ` +
+      "Make one with --create-certificate.",
+  );
+  process.exit(2);
+}
 
 interface ClientRecord {
   readonly hubOrigin: string;
@@ -117,8 +143,7 @@ async function enroll(node: ScratchNode): Promise<string> {
   }
 }
 
-const keychain = (simulator: string, ...args: ReadonlyArray<string>) =>
-  execFileSync("xcrun", ["simctl", "keychain", simulator, ...args], { stdio: "inherit" });
+let addedCertificate = false;
 
 await runUITests({
   simulator: values.simulator,
@@ -130,7 +155,8 @@ await runUITests({
     const fingerprint = await enroll(node);
     if (certificate) {
       execFileSync("xcrun", ["simctl", "bootstatus", simulator, "-b"], { stdio: "ignore" });
-      keychain(simulator, "add-root-cert", certificate);
+      addedCertificate = true;
+      trustHubCertificate(simulator, certificate);
     }
     return {
       environment: {
@@ -145,7 +171,12 @@ await runUITests({
     };
   },
   cleanUp: (simulator) => {
-    // Forgets the phone's sign-in and keys. The certificate stays trusted.
-    if (certificate) keychain(simulator, "reset");
+    if (!certificate || !addedCertificate) return;
+    try {
+      distrustHubCertificate(simulator, certificate);
+    } finally {
+      // Forgets the phone's sign-in and keys.
+      execFileSync("xcrun", ["simctl", "keychain", simulator, "reset"], { stdio: "inherit" });
+    }
   },
 });

@@ -150,7 +150,11 @@ export async function runUITests(run: UITestRun): Promise<void> {
     // A node that is still starting can only be stopped once it has.
     const stopped = starting?.then((node) => node.stop());
     void Promise.allSettled([ended, stopped]).then(() => {
-      if (held !== undefined) run.cleanUp?.(held);
+      try {
+        if (held !== undefined) run.cleanUp?.(held);
+      } catch (error) {
+        console.error(error);
+      }
       process.exit(130);
     });
   };
@@ -176,8 +180,14 @@ export async function runUITests(run: UITestRun): Promise<void> {
       control.close();
     }
   } finally {
-    await node.stop();
-    run.cleanUp?.(simulator.udid);
-    simulator.release();
+    try {
+      await node.stop();
+    } finally {
+      try {
+        run.cleanUp?.(simulator.udid);
+      } finally {
+        simulator.release();
+      }
+    }
   }
 }
