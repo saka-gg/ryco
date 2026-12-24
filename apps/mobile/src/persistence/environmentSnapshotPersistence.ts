@@ -1,4 +1,8 @@
-import { hostedHubStore, type HostedHubState } from "@ryco/client-runtime/authorization";
+import {
+  hostedHubStore,
+  subscribeHostedAccountEnded,
+  type HostedHubState,
+} from "@ryco/client-runtime/authorization";
 import { planEvictionsToCapacity } from "@ryco/client-runtime/connection";
 import type { KVService } from "@ryco/client-runtime/platform";
 import type { AppState, CachedEnvironmentShellSnapshot } from "@ryco/client-runtime/state/threads";
@@ -10,14 +14,12 @@ import {
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 
 import {
-  encodeStoredHubNodeRoster,
   getCachedHubNodeRoster,
   setCachedHubNodeRoster,
   subscribeCachedHubNodeRoster,
-  HUB_NODE_ROSTER_SCHEMA_VERSION,
-  decodeStoredHubNodeRoster,
 } from "@ryco/mobile-core/hostedHub/nodeRoster";
 import { installHubRosterMirror } from "@ryco/mobile-core/hostedHub/rosterMirror";
+import { createHubRosterStorage } from "@ryco/mobile-core/hostedHub/rosterStorage";
 import { installHubSelectionPersistence } from "@ryco/mobile-core/hostedHub/selectionPersistence";
 import {
   isPreferencesHydrated,
@@ -102,7 +104,6 @@ export const SNAPSHOT_WRITE_MAX_WAIT_MS = 10_000;
 export const SNAPSHOT_BUSY_WINDOW_MS = 60_000;
 export const SNAPSHOT_BUSY_DEBOUNCE_MS = 5_000;
 export const SNAPSHOT_BUSY_MAX_WAIT_MS = 30_000;
-const ROSTER_WRITE_DEBOUNCE_MS = 1_000;
 /**
  * Environments whose row fragments are kept between captures. Fragments hold
  * each thread's serialized JSON (up to the per-environment byte cap), and only
@@ -332,7 +333,11 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
   );
   /** When each environment's last capture started (`Date.now()`), for the busy window. */
   const lastCapturedAt = new Map<EnvironmentId, number>();
-  const rosterDebounceMs = deps.rosterDebounceMs ?? ROSTER_WRITE_DEBOUNCE_MS;
+  const rosterStorage = createHubRosterStorage({
+    db: deps.db,
+    now: deps.now,
+    writeDelayMs: deps.rosterDebounceMs,
+  });
   const yieldToEventLoop = deps.yieldToEventLoop ?? yieldWithTimeout;
   const dirtyTimers = new Map<EnvironmentId, ReturnType<typeof setTimeout>>();
   /** When each environment first became dirty since its last capture. */
@@ -398,7 +403,6 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
       whileRemoving(environmentId, () => deps.db.removeEnvironment(environmentId)),
     ]);
   };
-  let rosterTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
   const uninstallers: Array<() => void> = [];
 
@@ -718,39 +722,15 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
   noticeBodyChanges();
   uninstallers.push(deps.store.subscribe(noticeBodyChanges));
 
-  const persistRosterDebounced = (): void => {
-    if (rosterTimer) clearTimeout(rosterTimer);
-    rosterTimer = setTimeout(() => {
-      rosterTimer = null;
-      void deps.db
-        .saveHubNodeRoster({
-          schemaVersion: HUB_NODE_ROSTER_SCHEMA_VERSION,
-          payload: encodeStoredHubNodeRoster(getCachedHubNodeRoster()),
-          updatedAt: deps.now(),
-        })
-        .catch(warn("could not persist hub node roster"));
-    }, rosterDebounceMs);
-  };
-
-  const persistClearedRoster = (): void => {
-    if (rosterTimer) {
-      clearTimeout(rosterTimer);
-      rosterTimer = null;
-    }
-    void deps.db
-      .saveHubNodeRoster({
-        schemaVersion: HUB_NODE_ROSTER_SCHEMA_VERSION,
-        payload: encodeStoredHubNodeRoster([]),
-        updatedAt: deps.now(),
-      })
-      .catch(warn("could not persist cleared hub node roster"));
-  };
-
-  const installHostedRosterMirror = (hostedStore: HostedStoreLike): void => {
+  const installHostedRosterMirror = (
+    hostedStore: HostedStoreLike,
+    subscribeAccountEnded: (listener: () => void) => () => void,
+  ): void => {
     let restricted = new Set<EnvironmentId>();
     uninstallers.push(
       installHubRosterMirror({
         store: hostedStore,
+        subscribeAccountEnded,
         now: deps.now,
         hasDirectEnvironment: deps.hasDirectEnvironment,
         onReconciled: (roster) => {
@@ -771,11 +751,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
           }
           restricted = next;
         },
-        onChanged: (roster) => {
-          // A cleared roster is written at once: the account that could read it is gone.
-          if (roster.length === 0) persistClearedRoster();
-          else persistRosterDebounced();
-        },
+        onChanged: rosterStorage.save,
         forgetEnvironment: (environmentId) => {
           void purgeEnvironment(environmentId).catch(warn("could not purge hub environment"));
           deps.store.getState().removeEnvironmentState(environmentId);
@@ -982,11 +958,8 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
 
   const hydrateNow = async (): Promise<void> => {
     try {
-      const storedRoster = await deps.db.loadHubNodeRoster();
-      if (storedRoster) {
-        const nodes = decodeStoredHubNodeRoster(storedRoster.payload);
-        if (nodes) setCachedHubNodeRoster(nodes);
-      }
+      const nodes = await rosterStorage.load();
+      if (nodes.length > 0) setCachedHubNodeRoster(nodes);
     } catch (error) {
       warn("could not hydrate hub node roster")(error);
     }
@@ -1171,8 +1144,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     lastCapturedAt.clear();
     serializers.clear();
     observedBodies.clear();
-    if (rosterTimer) clearTimeout(rosterTimer);
-    rosterTimer = null;
+    rosterStorage.dispose();
     for (const uninstall of uninstallers.splice(0)) uninstall();
   };
 
@@ -1357,7 +1329,7 @@ export async function initializeMobileSnapshotPersistence(deps: {
     Object.keys(useStore.getState().environmentStateById) as EnvironmentId[],
   ).catch(warn("could not hydrate saved server configs"));
   uninstallServerConfigSaving = installServerConfigSaving(savedQueryStore);
-  runtime.installHostedRosterMirror(hostedHubStore);
+  runtime.installHostedRosterMirror(hostedHubStore, subscribeHostedAccountEnded);
 }
 
 export function resetMobileSnapshotPersistenceForTests(): void {

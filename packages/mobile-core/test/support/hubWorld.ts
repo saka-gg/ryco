@@ -27,6 +27,8 @@ interface PhoneHub {
   readonly endSession: () => void;
   readonly holdShells: () => () => void;
   readonly setOnline: (nodeIndex: number, online: boolean) => void;
+  readonly setListed: (nodeIndex: number, listed: boolean) => void;
+  readonly holdDirectory: () => () => void;
   readonly setReachable: (reachable: boolean) => void;
   readonly dispose: () => Promise<void>;
 }

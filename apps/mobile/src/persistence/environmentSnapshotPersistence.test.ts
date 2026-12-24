@@ -333,15 +333,23 @@ function rosterRecord(node: HostedHubNode, observedAt: number): CachedHubNodeRec
 function createFakeHostedStore(initial: Partial<HostedHubState>) {
   let state = { directoryStatus: "idle", nodes: [] as ReadonlyArray<HostedHubNode>, ...initial };
   const listeners = new Set<() => void>();
+  const accountEnded = new Set<() => void>();
   return {
     getState: () => state as HostedHubState,
+    /** As the controller says it: once, after the store reads `signed-out`. */
+    subscribeAccountEnded: (listener: () => void) => {
+      accountEnded.add(listener);
+      return () => accountEnded.delete(listener);
+    },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
     patch: (next: Partial<HostedHubState>) => {
+      const ended = next.accountStatus === "signed-out" && state.accountStatus !== "signed-out";
       state = { ...state, ...next };
       listeners.forEach((listener) => listener());
+      if (ended) accountEnded.forEach((listener) => listener());
     },
   };
 }
@@ -690,7 +698,7 @@ describe("environment snapshot persistence", () => {
       hasDirectEnvironment: (id) => id === direct.environmentId,
       purgeOfflineReviews: purge,
     });
-    runtime.installHostedRosterMirror(hosted);
+    runtime.installHostedRosterMirror(hosted, hosted.subscribeAccountEnded);
     expect(purge).not.toHaveBeenCalled();
     const nodes: HostedHubNode[] = [
       { ...node, effectiveRole: "viewer" },
@@ -723,7 +731,7 @@ describe("environment snapshot persistence", () => {
       now: () => 200,
       hasDirectEnvironment: () => false,
     });
-    runtime.installHostedRosterMirror(hostedStore);
+    runtime.installHostedRosterMirror(hostedStore, hostedStore.subscribeAccountEnded);
 
     hostedStore.patch({
       nodes: [hubNode({ nodeId: "node-1", environmentId, revokedAt: 150 })],
@@ -765,7 +773,7 @@ describe("environment snapshot persistence", () => {
     registerEnvironmentDevicePurge((id) => {
       purgedDeviceData.push(id);
     });
-    runtime.installHostedRosterMirror(hostedStore);
+    runtime.installHostedRosterMirror(hostedStore, hostedStore.subscribeAccountEnded);
 
     // Sign-out teardown patches back to the initial state: signed out, idle
     // directory, empty node list. The purge must fire on the account edge, not
@@ -802,7 +810,7 @@ describe("environment snapshot persistence", () => {
       now: () => 200,
       hasDirectEnvironment: () => false,
     });
-    runtime.installHostedRosterMirror(hostedStore);
+    runtime.installHostedRosterMirror(hostedStore, hostedStore.subscribeAccountEnded);
     hostedStore.patch({
       accountStatus: "session-expired",
       directoryStatus: "idle",
@@ -1891,7 +1899,7 @@ describe("environment snapshot persistence", () => {
         const runtime = contentRuntime(db, createFakeContentSetting(true).setting, {
           hubOnly: true,
         });
-        runtime.installHostedRosterMirror(hostedStore);
+        runtime.installHostedRosterMirror(hostedStore, hostedStore.subscribeAccountEnded);
         hostedStore.patch(
           scenario === "revocation"
             ? { nodes: [hubNode({ nodeId: `node-${scenario}`, environmentId, revokedAt: 150 })] }

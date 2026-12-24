@@ -531,8 +531,11 @@ function subscribeE2eeInputs(evaluate: () => void): () => void {
  * rejects: a store that cannot be read leaves the classifier at `unobtainable`,
  * which fails closed, and taking the whole hosted session down for it would put
  * a keychain hiccup between the owner and their nodes.
+ *
+ * `isWanted` turning false ends a setup that has not asked the Hub yet, and changes
+ * nothing about the account.
  */
-export function ensureMobileHostedSession(): Promise<void> {
+export function ensureMobileHostedSession(isWanted: () => boolean = () => true): Promise<void> {
   if (session) return session;
   const attempt = (async () => {
     await hydrateMobileHubProfile(mobileKV);
@@ -564,6 +567,7 @@ export function ensureMobileHostedSession(): Promise<void> {
       () => undefined,
     );
     const [token, trust] = await Promise.allSettled([tokenRead, mobileE2eeTrustStore.hydrate()]);
+    if (!isWanted()) return false;
     // The access gate may open the saved workspace on a retained sign-in. It
     // hears of the stored session only here: the Hub profile is authoritative,
     // and the trust store the saved machines are listed against has loaded.
@@ -583,6 +587,7 @@ export function ensureMobileHostedSession(): Promise<void> {
     // adopts its credential and checks access itself.
     if (!hasStoredSession()) return await configureMobileHostedRuntime("deferred");
     if (!(await configureMobileHostedRuntime((await signerLoad)?.attempt))) return false;
+    if (!isWanted()) return false;
     await hostedHubController.bootstrap();
     return true;
   })().then(

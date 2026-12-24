@@ -5,6 +5,7 @@ import type { accessContract } from "../src/features/access/contract.ts";
 import type { composerContract } from "../src/features/composer/contract.ts";
 import type { hubContract } from "../src/features/hub/contract.ts";
 import type { threadContract } from "../src/features/thread/contract.ts";
+import { createTestClientCache } from "./support/clientCache.ts";
 import { createPhoneHub, launchPhone } from "./support/hubWorld.ts";
 
 const WAIT = { timeout: 15_000, interval: 20 };
@@ -505,6 +506,79 @@ describe("what an ended account leaves on the phone", () => {
     }, WAIT);
     return stored;
   };
+  /** The app is closed with both on the phone; the next launch finds what this one stored. */
+  const closedWithBoth = async (hosted: Awaited<ReturnType<typeof world>>) => {
+    const phone = await hosted.signedIn({ clientCache: createTestClientCache() });
+    const stored = await written(hosted, phone);
+    phone.dispose();
+    hosted.hub.setReachable(true);
+    const { storage, secrets, deviceSecrets, deviceKey, clientCache } = phone;
+    return {
+      stored,
+      relaunch: () => hosted.launch({ storage, secrets, deviceSecrets, deviceKey, clientCache }),
+    };
+  };
+  const nothingLeft = async (stored: () => string) =>
+    await vi.waitFor(() => {
+      expect(stored()).not.toContain("Waiting text");
+      expect(stored()).not.toContain("Unsent text");
+    }, WAIT);
+
+  it("removes what it kept of a machine taken away while the app was closed", async () => {
+    const hosted = await world(2, "owner");
+    const { stored, relaunch } = await closedWithBoth(hosted);
+    hosted.hub.setListed(0, false);
+    const phone = await relaunch();
+    await vi.waitFor(() => expect(phone.account()).toBe("authenticated"), WAIT);
+    await nothingLeft(stored);
+  });
+
+  it("removes it when another account signs in after the session expired and a relaunch", async () => {
+    const hosted = await world(2, "owner");
+    const { stored, relaunch } = await closedWithBoth(hosted);
+    hosted.hub.endSession();
+    const phone = await relaunch();
+    await vi.waitFor(() => expect([...phone.secrets.keys()]).toEqual([]), WAIT);
+    // The same account may come back: until somebody signs in, both stay.
+    expect(stored()).toContain("Waiting text");
+    expect(stored()).toContain("Unsent text");
+    hosted.hub.setListed(0, false);
+    await phone.signIn();
+    await vi.waitFor(() => expect(phone.account()).toBe("authenticated"), WAIT);
+    await nothingLeft(stored);
+  });
+
+  it("removes it on a sign-out before the Hub listed any machine", async () => {
+    const hosted = await world(1, "owner");
+    const { stored, relaunch } = await closedWithBoth(hosted);
+    const release = hosted.hub.holdDirectory();
+    const phone = await relaunch();
+    await vi.waitFor(() => expect(phone.account()).toBe("authenticated"), WAIT);
+    expect(phone.hosted.hostedHubStore.getState().directoryStatus).not.toBe("ready");
+    await phone.run("hub.signOut", {});
+    await nothingLeft(stored);
+    release();
+  });
+
+  it("starts no session once the core has stopped", async () => {
+    const { hub, signedIn } = await world();
+    const { dispose, storage, secrets, deviceSecrets, deviceKey } = await signedIn();
+    dispose();
+    const before = hub.requests.length;
+    vi.resetModules();
+    const { DIRECT_ONLY, startFakeHost } = await import("./support/fakeHost.ts");
+    startFakeHost({
+      storage,
+      secrets,
+      deviceSecrets,
+      deviceKey,
+      config: { ...DIRECT_ONLY, hub: { baseUrl: hub.origin, relyingParty: "hub.example.test" } },
+    }).dispose();
+    await vi.dynamicImportSettled();
+    // Long enough for a session that did start to have asked the Hub.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(hub.requests.slice(before)).toEqual([]);
+  });
 
   it("removes drafts and waiting messages on sign-out", async () => {
     const hosted = await world(1, "owner");

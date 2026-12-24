@@ -130,6 +130,7 @@ vi.mock("@ryco/client-runtime/authorization/e2ee", async (importOriginal) => {
 });
 
 import { installFakeHubHost } from "../../test/support/fakeHubHost.ts";
+import { hubNode } from "../../test/support/hubFixtures.ts";
 import {
   configureHostedEnvironmentSessions,
   configureHostedRuntime,
@@ -138,6 +139,7 @@ import {
   hostedHubController,
   hostedHubStore,
   resetHostedEnvironmentSessionsForTests,
+  subscribeHostedAccountEnded,
   type HostedHubNode,
 } from "@ryco/client-runtime/authorization";
 import { createNativeE2eeEnrollmentCoordinator } from "@ryco/client-runtime/authorization/e2ee";
@@ -156,6 +158,8 @@ import {
   resetMobileHubProfileCacheForTests,
   serializeHubProfile,
 } from "./hubProfile.ts";
+import { getCachedHubNodeRoster } from "./nodeRoster.ts";
+import { installHubRosterMirror } from "./rosterMirror.ts";
 import { resetMobileHostedRuntimeConfigForTests } from "./runtimeConfig.ts";
 import { getMobileHostedUnavailableReason } from "./runtimeAvailability.ts";
 import {
@@ -359,6 +363,37 @@ describe("hosted runtime configuration", () => {
     expect(clearAccount).toHaveBeenCalledWith("signed-out");
     expect(hostedHubStore.getState().accountStatus).toBe("signed-out");
   });
+
+  // The steps of Settings > Hub address for an account it cannot sign out at the old Hub.
+  it.each(["unavailable", "session-expired"] as const)(
+    "leaves nothing of the old Hub's machines when its address changes while %s",
+    async (accountStatus) => {
+      await configureMobileHostedRuntime();
+      const forgotten: string[] = [];
+      const machine = hubNode("old");
+      hostedHubStore.setState({
+        accountStatus: "authenticated",
+        directoryStatus: "ready",
+        nodes: [machine],
+      });
+      const stop = installHubRosterMirror({
+        store: hostedHubStore,
+        subscribeAccountEnded: subscribeHostedAccountEnded,
+        now: () => 1,
+        hasDirectEnvironment: () => false,
+        forgetEnvironment: (environmentId) => forgotten.push(environmentId),
+      });
+      hostedHubStore.setState({ accountStatus, directoryStatus: "idle", nodes: [] });
+
+      await hostedHubController.expireSession();
+      expect(forgotten).toEqual([]);
+      invalidateMobileHostedRuntime();
+
+      expect(forgotten).toEqual([machine.environmentId]);
+      expect(getCachedHubNodeRoster()).toEqual([]);
+      stop();
+    },
+  );
 
   it("leaves an authenticated account to the profile-change flow", async () => {
     await configureMobileHostedRuntime();
@@ -773,6 +808,17 @@ describe("session bootstrap ordering", () => {
     expect(orderedCalls()).toEqual(["hydrate", "trust-hydrate", "configure"]);
     expect(hostedHubStore.getState().accountStatus).toBe("signed-out");
   });
+  it("asks the Hub nothing once the session is not wanted any more", async () => {
+    let wanted = true;
+    hoisted.hydrate.mockImplementation(async () => {
+      wanted = false;
+    });
+    await ensureMobileHostedSession(() => wanted);
+    expect(hoisted.calls).toContain("trust-hydrate");
+    expect(hoisted.calls).not.toContain("configure");
+    expect(hoisted.calls).not.toContain("bootstrap");
+  });
+
   it("runs the session bootstrap once across repeated calls", async () => {
     await Promise.all([ensureMobileHostedSession(), ensureMobileHostedSession()]);
     await ensureMobileHostedSession();

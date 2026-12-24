@@ -322,6 +322,7 @@ export function startFakeHost(options: FakeHostOptions = {}) {
     secrets,
     deviceSecrets,
     deviceKey,
+    clientCache,
     unreadable,
     stays,
     files,

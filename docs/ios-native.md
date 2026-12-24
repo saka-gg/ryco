@@ -295,8 +295,13 @@ What such a machine takes from this phone is decided in one place, for both apps
 the shared hosted policy. A feature that sends a change asks it, and never reads "connected" as "may
 change".
 
-Signing out, and a machine the Hub no longer lists, remove what this phone stored of it: saved answers,
-drafts and waiting messages. A session that only expired removes nothing.
+The end of an account, and a machine the Hub no longer lists, remove what this phone stored of it: saved
+answers, drafts and waiting messages. The controller says when an account ended
+(`subscribeHostedAccountEnded`): a sign-out, a deleted account, another Hub, a sign-in that was cancelled or
+refused. Never derive it from the account status. A session that only expired removes nothing, and neither
+does a launch that finds it ended: the same person may sign in again, and another account's first listing
+removes what it does not have. Which machines those are is in the stored roster (`rosterStorage.ts`, the row the
+Expo app uses), so it also holds for a machine taken away while the app was closed.
 
 A build names its Hub in `Config/Local.xcconfig` (`RYCO_HUB_URL`, and `RYCO_HUB_RELYING_PARTY` for
 passkeys). Without one, `hub.session` says `unavailable` with `not-configured`.
@@ -475,9 +480,6 @@ CI does not build the app yet.
 - **Hub sign-in and machines have no screens yet.** The `hub` feature has everything they show;
   `App/Access/` shows where sign-in goes. Passkeys also need the `webcredentials:` entitlement. Email and
   password sign-in, recovery codes, account management and who may use a machine are only in `apps/mobile`.
-- **A Hub machine taken away while the app was closed** keeps its drafts, waiting messages and saved answers
-  on the phone, and so does every machine when signing out before the Hub listed any: the list of known Hub
-  machines is not stored yet, so nothing says which ones are gone.
 - **Chats list**: "Waiting to start" (tasks queued on this phone) and Hub machines that need verification
   are not wired in. The rows last seen are not kept for the next start. Settings has no switch for
   `projectGroupingEnabled` and `sidebarAutoSettleAfterDays` yet; the list follows both. The undo notice
