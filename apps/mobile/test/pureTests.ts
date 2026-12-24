@@ -47,8 +47,6 @@ export const MOBILE_PURE_TEST_FILES = [
   "src/features/newTask/newTaskExecutionTarget.test.ts",
   "src/features/newTask/newTaskModel.test.ts",
   "src/features/newTask/repositoryStatus.test.ts",
-  "src/features/nodes/directConnectionMethodsModel.test.ts",
-  "src/features/nodes/nodesModel.test.ts",
   "src/features/projects/projectActions.test.ts",
   "src/features/projects/projectsModel.test.ts",
   "src/features/review/reviewHighlighterEngine.test.ts",

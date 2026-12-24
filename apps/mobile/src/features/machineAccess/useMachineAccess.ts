@@ -14,7 +14,7 @@ import { useConnectionRegistry } from "../../providers/ConnectionRegistryProvide
 import {
   createDirectAccessOperations,
   type DirectAccessOperations,
-} from "./machineAccessOperations";
+} from "@ryco/mobile-core/features/connection/model/machineAccessOperations";
 
 export type AuthAccessStatus = "idle" | "loading" | "ready" | "failed";
 

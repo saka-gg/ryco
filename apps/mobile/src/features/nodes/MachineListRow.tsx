@@ -5,7 +5,10 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { DeviceAvatar } from "../../components/DeviceIcon";
 import { MACHINE_DIMMED_OPACITY, useMachinesLook } from "./machinesSheetLook";
-import { machineListRow, type MachineFacts } from "./machinesSheetModel";
+import {
+  machineListRow,
+  type MachineFacts,
+} from "@ryco/mobile-core/features/connection/model/machinesSheetModel";
 
 /**
  * One machine in the Machines sheet (`.cr`): the picker's avatar with its ring and dot, the

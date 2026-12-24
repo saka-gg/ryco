@@ -10,7 +10,7 @@ import {
   machineListRow,
   machineSettingsFooter,
   SWITCHED_OFF_SETTINGS_FOOTER,
-} from "./machinesSheetModel";
+} from "./machinesSheetModel.ts";
 
 function direct(overrides: Partial<DirectMachineFacts> = {}): DirectMachineFacts {
   return {

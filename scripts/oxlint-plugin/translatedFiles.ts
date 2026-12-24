@@ -31,7 +31,6 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/mobile/src/features/settings/machine/agents/mcpServerEditorModel.ts",
   "apps/mobile/src/features/settings/machine/import/ImportConversationRow.tsx",
   "apps/mobile/src/features/settings/machine/import/machineImportModel.ts",
-  "apps/mobile/src/features/settings/machine/machineSettingsModel.ts",
   "apps/mobile/src/features/settings/machine/providerInstancesModel.ts",
   "apps/mobile/src/features/settings/machine/useMachineSettings.ts",
   "apps/mobile/src/features/settings/settingsListModel.ts",
@@ -294,4 +293,5 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/tasks/TaskStartButton.tsx",
   "apps/web/src/components/tasks/TasksPage.tsx",
   "apps/web/src/components/tasks/TasksView.tsx",
+  "packages/mobile-core/src/features/connection/model/machineSettingsModel.ts",
 ];

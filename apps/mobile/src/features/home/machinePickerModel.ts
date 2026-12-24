@@ -9,7 +9,7 @@ import {
   MACHINE_KIND_SYMBOL,
   type MachineSymbol,
   resolveMachineKind,
-} from "../nodes/machineKindModel";
+} from "@ryco/mobile-core/features/chats/model/machineKindModel";
 
 // The machine picker at the top left of a tab: which machine the list is
 // narrowed to, drawn as the machine's kind with a ring for how it is

@@ -9,8 +9,8 @@ import { Modal, Pressable, ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../components/AppText";
 import { ErrorBanner } from "../../components/ErrorBanner";
-import { hubNodePlatformLabel } from "./machineAccessModel";
-import { attemptHostedNodeRevoke } from "./machineAccessOperations";
+import { hubNodePlatformLabel } from "@ryco/mobile-core/features/connection/model/machineAccessModel";
+import { attemptHostedNodeRevoke } from "@ryco/mobile-core/features/connection/model/machineAccessOperations";
 
 /**
  * The confirmation in front of revoking a node from the Hub, with the web

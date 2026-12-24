@@ -22,7 +22,7 @@ import {
   pairingLinkRows,
   pairingLinkShareUrl,
   revokedOthersNotice,
-} from "./machineAccessModel";
+} from "./machineAccessModel.ts";
 
 const NOW = Date.parse("2036-04-07T10:00:00.000Z");
 

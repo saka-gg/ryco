@@ -36,7 +36,7 @@ import {
   deadCodeHint,
   deadCodeTitle,
   derivePairingShare,
-} from "./machineAccessModel";
+} from "@ryco/mobile-core/features/connection/model/machineAccessModel";
 import { useNowMs } from "./useMachineAccess";
 
 type DeviceTab = "phone" | "computer";

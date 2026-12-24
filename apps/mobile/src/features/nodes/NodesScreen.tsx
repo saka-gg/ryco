@@ -39,13 +39,12 @@ import { MachineListRow } from "./MachineListRow";
 import { useMachinesLook } from "./machinesSheetLook";
 import { MACHINE_PAGE_SLIDE } from "./machinePageMotion";
 import {
-  type DirectMachineFacts,
-  directMachineConnectionState,
+  directMachineFacts,
   forgetMachineConfirm,
   MACHINES_SHEET_FOOTER,
   type MachineActionId,
-} from "./machinesSheetModel";
-import { directTransportLabel } from "./nodesModel";
+} from "@ryco/mobile-core/features/connection/model/machinesSheetModel";
+import { directTransportLabel } from "@ryco/mobile-core/features/connection/model/nodesModel";
 
 interface RenameTarget {
   readonly environmentId: EnvironmentId;
@@ -55,45 +54,6 @@ interface RenameTarget {
 export interface MachinePageKey {
   readonly plane: "direct" | "hub" | "any";
   readonly environmentId: string;
-}
-
-function endpointLabel(httpBaseUrl: string): string {
-  try {
-    return new URL(httpBaseUrl).host;
-  } catch {
-    return "Saved endpoint";
-  }
-}
-
-function transportWord(httpBaseUrl: string): DirectMachineFacts["transport"] {
-  const label = directTransportLabel(httpBaseUrl);
-  return label === "Direct" ? "Direct" : label === "LAN · Direct" ? "LAN" : "Tailscale";
-}
-
-/** What the Machines sheet knows about a machine paired directly. */
-export function directMachineFacts(input: {
-  readonly row: ConnectionRow;
-  readonly selected: boolean;
-  readonly freezeNotice: string | null;
-}): DirectMachineFacts {
-  const { row } = input;
-  return {
-    plane: "direct",
-    label: row.record.label,
-    host: endpointLabel(row.record.httpBaseUrl),
-    transport: transportWord(row.record.httpBaseUrl),
-    role: row.runtime.role,
-    connectionState: directMachineConnectionState(
-      row.runtime.connectionState,
-      row.runtime.lastErrorKind,
-    ),
-    statusLabel: row.statusLabel,
-    statusDetail: row.statusDetail,
-    needsRepair: row.runtime.authState === "requires-auth",
-    switchedOff: row.switchedOff,
-    selected: input.selected,
-    freezeNotice: input.freezeNotice,
-  };
 }
 
 function RenameNodeSheet(props: {

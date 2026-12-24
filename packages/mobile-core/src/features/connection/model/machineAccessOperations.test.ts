@@ -12,7 +12,7 @@ import {
   directAccessErrorMessage,
   MachinePairingUnavailableError,
   runDirectAccessAction,
-} from "./machineAccessOperations";
+} from "./machineAccessOperations.ts";
 
 const ENVIRONMENT = EnvironmentId.make("environment-1");
 
