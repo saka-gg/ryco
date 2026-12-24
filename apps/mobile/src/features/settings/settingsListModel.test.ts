@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { MVP_SETTINGS_ROUTES } from "../../navigation/mvpRouteConfig";
+import { MVP_SETTINGS_ROUTES } from "@ryco/mobile-core/features/navigation/model/routeTable";
 import {
   buildSettingsSections,
   buildSettingsSummary,

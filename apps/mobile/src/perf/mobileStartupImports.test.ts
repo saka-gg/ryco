@@ -237,7 +237,7 @@ describe("mobile launch graph boundaries", () => {
       "./features/workspace/ThreadWorkspaceLayout",
     ]);
     const tabImports = staticValueImports(read("navigation/tabs/MainTabs.tsx")).filter(
-      (specifier) => specifier.includes("/features/"),
+      (specifier) => specifier.startsWith("../../features/"),
     );
     expect(tabImports).toEqual(["../../features/home/HomeRouteScreen"]);
   });

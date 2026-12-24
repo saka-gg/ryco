@@ -1,0 +1,56 @@
+import XCTest
+
+/// What every UI test needs: the app as a new install, waiting, and screenshots.
+@MainActor class UITestCase: XCTestCase {
+  let app = XCUIApplication()
+
+  /// Starts the app without anything an earlier test saved, paired if a link is given.
+  func launchFresh(pairingLink: String? = nil) {
+    app.launchEnvironment["RYCO_ERASE_SAVED_STATE"] = "1"
+    app.launchEnvironment["RYCO_PAIRING_URL"] = pairingLink
+    app.launch()
+    // The next start, which a link can cause too, keeps what was saved.
+    app.launchEnvironment = [:]
+  }
+
+  /// Ends the app and starts it as a person would, with what it saved.
+  func relaunch() {
+    app.terminate()
+    app.launch()
+  }
+
+  func chatRow(_ node: ScratchNode) -> XCUIElement {
+    app.descendants(matching: .any)["chats.row.\(node.threadID)"].firstMatch
+  }
+
+  struct Missing: LocalizedError {
+    let errorDescription: String?
+  }
+
+  /// Ends the test when the element does not appear. `continueAfterFailure`
+  /// would do that with an exception, which crashes the runner in an async test.
+  func require(
+    _ element: XCUIElement, _ message: String, within limit: TimeInterval = 20
+  ) throws {
+    if element.waitForExistence(timeout: limit) { return }
+    screenshot("failure")
+    throw Missing(errorDescription: message)
+  }
+
+  func screenshot(_ name: String) {
+    let attachment = XCTAttachment(screenshot: app.screenshot())
+    attachment.name = name
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
+
+  /// The same screen in both appearances; leaves the simulator light.
+  func screenshotInBothAppearances(_ name: String) {
+    for (appearance, suffix) in [(XCUIDevice.Appearance.dark, "dark"), (.light, "light")] {
+      XCUIDevice.shared.appearance = appearance
+      // The change fades in.
+      Thread.sleep(forTimeInterval: 1)
+      screenshot("\(name) \(suffix)")
+    }
+  }
+}

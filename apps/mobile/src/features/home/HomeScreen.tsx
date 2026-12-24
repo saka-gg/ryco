@@ -14,7 +14,7 @@ import { HeaderIconButton } from "../../components/HeaderIconButton";
 import { MachinePickerButton } from "../../components/MachinePickerButton";
 import { useDirectoryPresenceDemand } from "../../hostedHub/directoryDemand";
 import { openThread as openThreadOverSheets } from "../../navigation/openThread";
-import { MAIN_TABS } from "../../navigation/tabs/mainTabsModel";
+import { MAIN_TABS } from "@ryco/mobile-core/features/navigation/model/mainTabs";
 import {
   TabLargeTitle,
   useLargeTitleCollapse,

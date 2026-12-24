@@ -7,7 +7,10 @@ import Testing
 @testable import RycoRuntime
 
 /// Runs a script against the host functions; `report(value)` ends the test.
-private func run(_ script: String) async throws -> String {
+/// `beforeStop` runs while the engine still lives.
+private func run(
+  _ script: String, reportStack: Bool = false, beforeStop: () async -> Void = {}
+) async throws -> String {
   let host = CoreHost()
   defer { host.stop() }
   let (reports, continuation) = AsyncStream<String>.makeStream()
@@ -16,7 +19,6 @@ private func run(_ script: String) async throws -> String {
     const report = (value) => host.send("report", 0, JSON.stringify(value));
     const hex = (buffer) => buffer === null ? null
       : [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    const bytes = (text) => new Uint8Array(text.match(/../g).map((byte) => parseInt(byte, 16)));
     const callbacks = {};
     globalThis.__rycoCore = { callbacks, start() { \(script) }, receive() {} };
     """
@@ -25,14 +27,19 @@ private func run(_ script: String) async throws -> String {
     output: EngineOutput(
       message: { _, _, body in continuation.yield(body) },
       serviceCall: { _ in },
-      uncaughtException: { message, _ in continuation.yield("uncaught \(message)") }),
+      uncaughtException: { message, stack in
+        continuation.yield(reportStack ? stack : "uncaught \(message)")
+      }),
     onFault: { _ in })
   let timeout = Task {
     try await Task.sleep(for: .seconds(10))
     continuation.yield("timed out")
   }
   defer { timeout.cancel() }
-  for await report in reports { return report }
+  for await report in reports {
+    await beforeStop()
+    return report
+  }
   return "cancelled"
 }
 
@@ -97,52 +104,16 @@ struct JSEngineTests {
     #expect(try await run(#"throw new TypeError("oops");"#) == "uncaught TypeError: oops")
   }
 
-  /// RFC 8032 (7.1, test 2), RFC 8439 (2.8.2), and an X25519 exchange computed with OpenSSL.
-  @Test func cryptoMatchesKnownVectors() async throws {
-    let result = try await run(
+  @Test func anUnhandledRejectionIsReportedWithItsStack() async throws {
+    let reported = try await run(
       """
-      const c = host.crypto;
-      const alice = bytes("77076d0a7318a57d3c16c17251b26645\
-      df4c2f92ebc0992ac177fba51db92c2a".replace(/\\s/g, ""));
-      const bob = bytes("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f");
-      const edKey = bytes("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c");
-      const edSig = bytes("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da\
-      085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00".replace(/\\s/g, ""));
-      const key = bytes("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f");
-      const nonce = bytes("070000004041424344454647");
-      const aad = bytes("50515253c0c1c2c3c4c5c6c7");
-      const plain = new Uint8Array(host.utf8Encode("Ladies and Gentlemen of the class of '99: \
-      If I could offer you only one tip for the future, sunscreen would be it.".replace(/ +/g, " ")));
-      const sealed = new Uint8Array(c.chachaSeal(key, nonce, plain, aad));
-      const broken = sealed.slice(); broken[0] ^= 1;
-      report([
-        hex(c.x25519PublicKey(alice)),
-        hex(c.x25519SharedSecret(alice, bob)),
-        c.x25519PublicKey(new Uint8Array(3)),
-        c.ed25519Verify(edSig, new Uint8Array([0x72]), edKey),
-        c.ed25519Verify(edSig, new Uint8Array([0x73]), edKey),
-        hex(sealed.slice(-16)),
-        hex(c.chachaOpen(key, nonce, sealed, aad)) === hex(plain),
-        c.chachaOpen(key, nonce, broken, aad),
-      ]);
+      Promise.reject(new Error("handled")).catch(() => {});
+      (async function lose() { throw new TypeError("lost"); })();
       """)
-    let expected: [String] = [
-      #""f8a9535a2d2ff605e8e144d54f4ef5c62313a2055dbb21fddd3fd9c299eb015d""#,
-      #""ec555394277877e3ef665c2af39d396d8572f112cc8ce2af0972cb6a3989406d""#,
-      "null", "true", "false", #""1ae10b594f09e26a7e902ecbd0600691""#, "true", "null",
-    ]
-    #expect(result == "[\(expected.joined(separator: ","))]")
-  }
-
-  @Test func p256SignaturesOfTheDeviceKeyVerify() async throws {
-    let signer = InMemoryDeviceKeySigner()
-    let message = Data("proof".utf8)
-    let signature = try signer.signature(for: message)
-    func verify(_ message: Data) -> Bool {
-      HostCrypto.p256Verify(signature: signature, message: message, publicKey: signer.publicKey())
-    }
-    #expect(verify(message))
-    #expect(!verify(Data("other".utf8)))
+    #expect(reported == "uncaught Unhandled rejection: TypeError: lost")
+    let stack = try await run(
+      #"(async function lose() { throw new TypeError("lost"); })();"#, reportStack: true)
+    #expect(stack.contains("lose@"))
   }
 }
 
@@ -172,6 +143,83 @@ struct HostNetworkTests {
     #expect(server.proof == "yes")
   }
 
+  /// What the system had not sent yet when it got a close used to be lost now and then.
+  @Test func aCloseWaitsForWhatIsQueued() async throws {
+    // One large message is cut off even when its sending was reported as done.
+    for (count, size) in Array(repeating: (50, 20_000), count: 10)
+      + Array(repeating: (1, 4 << 20), count: 10)
+    {
+      let server = try await SinkServer()
+      defer { server.stop() }
+      let result = try await run(
+        """
+        callbacks.socketSent = () => {};
+        callbacks.socketOpened = () => {
+          for (let i = 0; i < \(count); i++) host.socketSend(1, "m".repeat(\(size)));
+          host.socketClose(1, 4002, "done");
+          host.socketSend(1, "too late");
+        };
+        callbacks.socketClosed = (id, code, reason, clean) => report([code, reason, clean]);
+        host.socketOpen(1, "ws://127.0.0.1:\(server.port)", [], {});
+        """, beforeStop: { await server.closed() })
+      #expect(result == #"[4002,"done",true]"#)
+      #expect(server.received == count)
+      #expect(server.closeCode == 4002)
+    }
+  }
+
+  /// The system sends no close frame at all for a reason of one byte.
+  @Test func aCloseReachesThePeerWhateverItsReason() async throws {
+    for reason in ["", "x", "ok"] {
+      let server = try await SinkServer()
+      defer { server.stop() }
+      let result = try await run(
+        """
+        callbacks.socketOpened = () => host.socketClose(1, 4002, "\(reason)");
+        callbacks.socketClosed = (id, code, reason, clean) => report([code, reason, clean]);
+        host.socketOpen(1, "ws://127.0.0.1:\(server.port)", [], {});
+        """, beforeStop: { await server.closed() })
+      #expect(result == #"[4002,"\#(reason)",true]"#)
+      #expect(server.closeCode == 4002)
+    }
+  }
+
+  /// The peer never reads, so the queue cannot drain; the close must not claim that it did.
+  @Test func aCloseThatLosesMessagesIsNotClean() async throws {
+    let server = try await SinkServer(reads: false)
+    defer { server.stop() }
+    let result = try await run(
+      """
+      callbacks.socketSent = () => {};
+      callbacks.socketOpened = () => {
+        for (let i = 0; i < 10; i++) host.socketSend(1, "m".repeat(4 << 20));
+        host.socketClose(1, 4002, "done");
+      };
+      callbacks.socketClosed = (id, code, reason, clean) => report([code, reason, clean]);
+      host.socketOpen(1, "ws://127.0.0.1:\(server.port)", [], {});
+      """)
+    #expect(result == #"[1006,"",false]"#)
+  }
+
+  @Test func urlsArriveAsJavaScriptWroteThem() async throws {
+    let server = try await RequestLineServer()
+    defer { server.stop() }
+    for path in ["/p?q=a%20b|c", "/a%20b/[id].tsx?x[]=1^2`{}", "/%zz%7c?x='", "/plain"] {
+      _ = try await run(
+        """
+        callbacks.fetchCompleted = callbacks.fetchFailed = () => report("done");
+        host.fetchStart(1, "http://127.0.0.1:\(server.port)\(path)", "GET", {}, null);
+        """)
+      #expect(server.lastTarget == path)
+      _ = try await run(
+        """
+        callbacks.socketClosed = () => report("done");
+        host.socketOpen(1, "ws://127.0.0.1:\(server.port)/ws\(path)", [], {});
+        """)
+      #expect(server.lastTarget == "/ws\(path)")
+    }
+  }
+
   @Test func aSocketNobodyAnswersClosesOnceAsAbnormal() async throws {
     let result = try await run(
       """
@@ -188,6 +236,151 @@ struct HostNetworkTests {
       host.fetchStart(5, "http://127.0.0.1:9/", "GET", {}, null);
       """)
     #expect(result == "[5,true]")
+  }
+}
+
+/// Starts a listener on a free local port.
+private func start(_ listener: NWListener, on queue: DispatchQueue) async throws {
+  let (states, continuation) = AsyncStream<NWListener.State>.makeStream()
+  listener.stateUpdateHandler = { continuation.yield($0) }
+  listener.start(queue: queue)
+  for await state in states {
+    if case .ready = state { return }
+    if case .failed(let error) = state { throw error }
+  }
+}
+
+private func loopback() -> NWParameters {
+  let parameters = NWParameters.tcp
+  parameters.requiredInterfaceType = .loopback
+  return parameters
+}
+
+/// An HTTP server that keeps the target of the last request line as it arrived.
+private final class RequestLineServer: Sendable {
+  private let listener: NWListener
+  private let target: Target
+
+  private final class Target: Sendable {
+    let last = Mutex<String?>(nil)
+  }
+
+  var port: UInt16 { listener.port?.rawValue ?? 0 }
+  var lastTarget: String? { target.last.withLock { $0 } }
+
+  init() async throws {
+    let queue = DispatchQueue(label: "request-line")
+    let target = Target()
+    self.target = target
+    listener = try NWListener(using: loopback())
+    listener.newConnectionHandler = { connection in
+      connection.start(queue: queue)
+      connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { data, _, _, _ in
+        let line = String(decoding: data ?? Data(), as: UTF8.self).prefix { $0 != "\r\n" }
+        target.last.withLock { $0 = line.split(separator: " ").dropFirst().first.map(String.init) }
+        connection.send(
+          content: Data("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".utf8),
+          isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
+      }
+    }
+    try await start(listener, on: queue)
+  }
+
+  func stop() { listener.cancel() }
+}
+
+/// A WebSocket server down to the bytes: it counts the messages that arrive and
+/// keeps the close code. Network.framework's own drops unread messages at a close.
+private final class SinkServer: Sendable {
+  private let listener: NWListener
+  private let state: State
+
+  private final class State: Sendable {
+    let received = Mutex(0)
+    /// 0 when the connection ended without a close frame.
+    let closeCode = Mutex<Int?>(nil)
+  }
+
+  var port: UInt16 { listener.port?.rawValue ?? 0 }
+  var received: Int { state.received.withLock { $0 } }
+  var closeCode: Int? { state.closeCode.withLock { $0 } }
+
+  /// `reads: false` accepts the connection and never reads from it again.
+  init(reads: Bool = true) async throws {
+    let queue = DispatchQueue(label: "sink")
+    let state = State()
+    self.state = state
+    listener = try NWListener(using: loopback())
+    listener.newConnectionHandler = { connection in
+      connection.start(queue: queue)
+      connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { data, _, _, _ in
+        let request = String(decoding: data ?? Data(), as: UTF8.self)
+        let key = request.components(separatedBy: "\r\n")
+          .first { $0.lowercased().hasPrefix("sec-websocket-key: ") }?.dropFirst(19) ?? ""
+        let accept = Data(
+          Insecure.SHA1.hash(data: Data("\(key)258EAFA5-E914-47DA-95CA-C5AB0DC85B11".utf8)))
+        let answer = """
+          HTTP/1.1 101 Switching Protocols\r
+          Upgrade: websocket\r
+          Connection: Upgrade\r
+          Sec-WebSocket-Accept: \(accept.base64EncodedString())\r
+          \r
+
+          """
+        connection.send(content: Data(answer.utf8), completion: .idempotent)
+        if reads { Self.read(connection, state, Data()) }
+      }
+    }
+    try await start(listener, on: queue)
+  }
+
+  func stop() { listener.cancel() }
+
+  func closed() async {
+    for _ in 0..<1000 where closeCode == nil { try? await Task.sleep(for: .milliseconds(5)) }
+  }
+
+  private static func read(_ connection: NWConnection, _ state: State, _ unparsed: Data) {
+    connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { data, _, ended, error in
+      var rest = [UInt8](unparsed + (data ?? Data()))[...]
+      while let frame = takeFrame(&rest) {
+        if frame.opcode == 9 {
+          connection.send(content: Data([0x8a, UInt8(frame.payload.count)] + frame.payload), completion: .idempotent)
+        } else if frame.opcode == 8 {
+          let code = frame.payload.prefix(2).reduce(0) { $0 << 8 | Int($1) }
+          state.closeCode.withLock { $0 = code }
+        } else {
+          state.received.withLock { $0 += 1 }
+        }
+      }
+      if ended || error != nil {
+        state.closeCode.withLock { $0 = $0 ?? 0 }
+        connection.cancel()
+      } else {
+        read(connection, state, Data(rest))
+      }
+    }
+  }
+
+  /// The next whole frame of a client, which are all masked.
+  private static func takeFrame(
+    _ bytes: inout ArraySlice<UInt8>
+  ) -> (opcode: UInt8, payload: [UInt8])? {
+    let start = bytes.startIndex
+    guard bytes.count >= 2 else { return nil }
+    let short = Int(bytes[start + 1] & 0x7f)
+    let extended = short == 126 ? 2 : short == 127 ? 8 : 0
+    guard bytes.count >= 6 + extended else { return nil }
+    let mask = start + 2 + extended
+    let length =
+      extended == 0 ? short : bytes[(start + 2)..<mask].reduce(0) { $0 << 8 | Int($1) }
+    guard bytes.count >= 6 + extended + length else { return nil }
+    let payload = bytes[(mask + 4)..<(mask + 4 + length)]
+    let opcode = bytes[start] & 0x0f
+    defer { bytes = bytes[(mask + 4 + length)...] }
+    // Only the payload of a close or a ping is looked at.
+    guard opcode >= 8 else { return (opcode, []) }
+    return (opcode, payload.enumerated().map { $1 ^ bytes[mask + $0 % 4] })
   }
 }
 
@@ -215,21 +408,14 @@ private final class EchoServer: Sendable {
       upgrade.proof.withLock { $0 = proof }
       return .init(status: .accept, subprotocol: protocols.first)
     }
-    let parameters = NWParameters.tcp
-    parameters.requiredInterfaceType = .loopback
+    let parameters = loopback()
     parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
     listener = try NWListener(using: parameters)
     listener.newConnectionHandler = { connection in
       connection.start(queue: queue)
       Self.echo(connection)
     }
-    let (states, continuation) = AsyncStream<NWListener.State>.makeStream()
-    listener.stateUpdateHandler = { continuation.yield($0) }
-    listener.start(queue: queue)
-    for await state in states {
-      if case .ready = state { return }
-      if case .failed(let error) = state { throw error }
-    }
+    try await start(listener, on: queue)
   }
 
   func stop() { listener.cancel() }

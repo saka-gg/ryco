@@ -1,19 +1,27 @@
+import RycoDesign
 import RycoRuntime
 import SwiftUI
 
 @main
 struct RycoApp: App {
   @State private var model = AppModel(launch: .current)
-  @Environment(\.scenePhase) private var scenePhase
+
+  init() {
+    RycoFonts.register()
+    // The Expo app's bar title. Only the font: a background would replace the system's glass.
+    UINavigationBar.appearance().titleTextAttributes = [
+      .font: UIFont.systemFont(ofSize: 18, weight: .heavy)
+    ]
+  }
 
   var body: some Scene {
     WindowGroup {
       RootView()
+        .rycoRoot()
         .environment(model)
         .environment(model.core)
-        .task { await model.start() }
-        .onOpenURL { url in Task { await model.pair(link: url.absoluteString) } }
+        .environment(model.router)
+        .onOpenURL { url in Task { await model.open(url) } }
     }
-    .onChange(of: scenePhase, initial: true) { _, phase in model.sceneDidChange(to: phase) }
   }
 }

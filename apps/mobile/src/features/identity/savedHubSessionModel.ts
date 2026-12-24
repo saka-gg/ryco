@@ -10,7 +10,7 @@ import {
  *
  * Free of React and react-native so it is asserted by a real test (the mobile
  * app has no component tests). It decides presentation only: the stored
- * session's presence is never authority here, exactly as in `appAccessModel` —
+ * session's presence is never authority here, exactly as in `appAccess` —
  * the app stays locked until the shared runtime has revalidated the session.
  */
 export interface SavedHubSessionFacts {

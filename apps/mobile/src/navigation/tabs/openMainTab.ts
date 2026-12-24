@@ -1,6 +1,6 @@
 import { StackActions, type NavigationProp, type ParamListBase } from "@react-navigation/native";
 
-import type { MainTabName } from "./mainTabsModel";
+import type { MainTabName } from "@ryco/mobile-core/features/navigation/model/mainTabs";
 
 /**
  * Bring one of the main tabs to the front from anywhere: screens above the

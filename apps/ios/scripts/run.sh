@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds the app, installs it and starts it.
 #
+#   run.sh [options]                             the free one of the shared simulators
 #   run.sh --simulator <name or udid> [options]
 #   run.sh --device <name or udid> [options]
 #
@@ -14,7 +15,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
 usage() {
-  sed -n '2,14s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
+  sed -n '2,15s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2
   exit 2
 }
 
@@ -31,7 +32,14 @@ while (($#)); do
   esac
   shift 2
 done
-[[ -n "$target" ]] || usage
+# Lent for the build and the start only: `simulator.ts zsh` keeps one for longer.
+if [[ "$kind" != device ]]; then
+  if [[ -z "${RYCO_IOS_SIMULATOR:-}" || ( -n "$target" && "$target" != "$RYCO_IOS_SIMULATOR" ) ]]; then
+    exec node "$ios_dir/scripts/simulator.ts" ${target:+--simulator "$target"} \
+      "$ios_dir/scripts/run.sh" --variant "$variant" --pair "$pair" --core-url "$core_url"
+  fi
+  kind=simulator target="$RYCO_IOS_SIMULATOR"
+fi
 
 "$ios_dir/scripts/generate.sh"
 

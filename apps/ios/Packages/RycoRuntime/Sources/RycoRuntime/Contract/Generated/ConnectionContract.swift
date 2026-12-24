@@ -30,11 +30,11 @@ public struct ConnectionStatusTopic: BridgeTopic, Codable, Hashable {
     public init() {}
 
     public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
-      try machines.replace(with: snapshot.machines)
+      try self.machines.replace(with: snapshot.machines)
     }
 
     public func apply(_ delta: Delta) throws(ListDeltaError) {
-      if let change = delta.machines { try machines.apply(change) }
+      if let change = delta.machines { try self.machines.apply(change) }
     }
   }
 }
@@ -155,15 +155,15 @@ public struct ConnectionMachine: Codable, Hashable, Sendable {
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(label, forKey: .label)
-    try container.encode(address, forKey: .address)
-    try container.encode(status, forKey: .status)
-    try container.encode(statusLabel, forKey: .statusLabel)
-    try container.encode(statusDetail, forKey: .statusDetail)
-    try container.encode(needsPairing, forKey: .needsPairing)
-    try container.encode(switchedOff, forKey: .switchedOff)
-    try container.encode(role, forKey: .role)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.address, forKey: .address)
+    try container.encode(self.status, forKey: .status)
+    try container.encode(self.statusLabel, forKey: .statusLabel)
+    try container.encode(self.statusDetail, forKey: .statusDetail)
+    try container.encode(self.needsPairing, forKey: .needsPairing)
+    try container.encode(self.switchedOff, forKey: .switchedOff)
+    try container.encode(self.role, forKey: .role)
   }
 }
 
@@ -176,5 +176,5 @@ public enum ConnectionPhase: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ConnectionContract {
-  public static let fingerprint = "8d476fe81268551f"
+  public static let fingerprint = "fcdef0c547ec1883"
 }

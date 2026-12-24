@@ -13,7 +13,7 @@ import type { ThreadNotificationCandidate } from "@ryco/client-runtime/state/thr
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { MVP_ROOT_ROUTES } from "../navigation/mvpRouteConfig";
+import { MVP_ROOT_ROUTES } from "@ryco/mobile-core/features/navigation/model/routeTable";
 import type { Preferences } from "../state/preferencesStore";
 
 /** The sound plays with the notification, so it only counts while alerts are on. */

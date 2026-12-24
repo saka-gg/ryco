@@ -1,0 +1,121 @@
+import Observation
+import RycoRuntime
+import SwiftUI
+
+/// A navigation stack: a tab's, or that of a sheet above it.
+@MainActor @Observable final class Stage: Identifiable {
+  /// The screen a sheet opened with; nil for a tab.
+  let root: AnyRoute?
+  var path: [AnyRoute] = []
+  /// The sheet or full screen cover above this stack.
+  var modal: Stage?
+  /// What the link that opened this tab asked for, by name.
+  fileprivate(set) var parameters: [String: String] = [:]
+  /// Counts taps on the tab that is already open at its first screen.
+  fileprivate(set) var scrollsToTop = 0
+
+  init(root: AnyRoute? = nil) { self.root = root }
+}
+
+/// Where the app is, and the only way to go elsewhere. Screens read it from the
+/// environment: `router.open(ProjectIssueRoute(...))`, or a `RouteLink`.
+@MainActor @Observable final class Router {
+  private(set) var tab = NavigationTab.chats
+  /// A link led nowhere; the stack on top says so.
+  var showsUnknownLink = false
+  private let stages = Dictionary(
+    uniqueKeysWithValues: NavigationTab.allCases.map { ($0, Stage()) })
+
+  func stage(of tab: NavigationTab) -> Stage { stages[tab]! }
+
+  var top: Stage {
+    var stage = stage(of: tab)
+    while let modal = stage.modal { stage = modal }
+    return stage
+  }
+
+  /// Shows a screen above the one on screen: pushed, or as a sheet, by the route table.
+  func open(_ route: any AppRoute) {
+    let isPlace = type(of: route).isPlace
+    let route = AnyRoute(route)
+    if isPlace { stage(of: tab).modal = nil }
+    switch route.name.presentation {
+    case .push:
+      if isPlace, let last = top.path.last, last.name == route.name {
+        if last != route { top.path[top.path.count - 1] = route }
+      } else {
+        top.path.append(route)
+      }
+    case .sheet, .fullScreen: top.modal = Stage(root: route)
+    }
+  }
+
+  /// The same from anywhere, such as a link or a notification: closes the sheets first.
+  func openOverSheets(_ route: any AppRoute) {
+    stage(of: tab).modal = nil
+    open(route)
+  }
+
+  /// Goes back one screen, or closes the sheet from its first one.
+  func close() {
+    let top = top
+    if !top.path.isEmpty {
+      top.path.removeLast()
+    } else {
+      dismissModal(top)
+    }
+  }
+
+  private func dismissModal(_ modal: Stage) {
+    var stage = stage(of: tab)
+    while let next = stage.modal {
+      if next === modal { stage.modal = nil }
+      stage = next
+    }
+  }
+
+  /// A tap on the open tab goes back to its first screen, then to the top of that.
+  func select(_ tapped: NavigationTab) {
+    guard tapped == tab else {
+      tab = tapped
+      return
+    }
+    let stage = stage(of: tapped)
+    if stage.path.isEmpty { stage.scrollsToTop += 1 } else { stage.path = [] }
+  }
+
+  func openTab(_ tab: NavigationTab, parameters: [String: String]) {
+    stage(of: self.tab).modal = nil
+    self.tab = tab
+    let stage = stage(of: tab)
+    stage.path = []
+    stage.parameters = parameters
+  }
+
+  /// Everything closed, as after the last machine was removed.
+  func reset() {
+    for stage in stages.values {
+      stage.modal = nil
+      stage.path = []
+      stage.parameters = [:]
+    }
+    tab = .chats
+  }
+}
+
+/// Opens a route from a row or a button.
+struct RouteLink<Label: View>: View {
+  private let route: any AppRoute
+  private let label: Label
+
+  @Environment(Router.self) private var router
+
+  init(_ route: any AppRoute, @ViewBuilder label: () -> Label) {
+    self.route = route
+    self.label = label()
+  }
+
+  var body: some View {
+    Button { router.open(route) } label: { label }
+  }
+}

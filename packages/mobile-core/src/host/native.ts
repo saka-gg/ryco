@@ -44,40 +44,10 @@ export interface NativeHost {
   readonly socketSend: (id: number, data: string | Uint8Array) => void;
   readonly socketClose: (id: number, code: number, reason: string) => void;
 
-  readonly crypto: NativeHostCrypto;
-
   /** Bridge messages to the app (`bridge/protocol.ts`). */
   readonly send: (kind: string, id: number, body: string) => void;
   /** Platform service calls (`host/services.ts`), answered over the bridge. */
   readonly callService: (id: number, name: string, payload: string) => void;
-}
-
-/** CryptoKit. Every function answers null (or false) for an input it rejects. */
-export interface NativeHostCrypto {
-  readonly x25519PublicKey: (secretKey: Uint8Array) => ArrayBuffer | null;
-  readonly x25519SharedSecret: (secretKey: Uint8Array, publicKey: Uint8Array) => ArrayBuffer | null;
-  readonly ed25519Verify: (
-    signature: Uint8Array,
-    message: Uint8Array,
-    publicKey: Uint8Array,
-  ) => boolean;
-  readonly p256Verify: (
-    signature: Uint8Array,
-    message: Uint8Array,
-    publicKey: Uint8Array,
-  ) => boolean;
-  readonly chachaSeal: (
-    key: Uint8Array,
-    nonce: Uint8Array,
-    plaintext: Uint8Array,
-    aad: Uint8Array,
-  ) => ArrayBuffer | null;
-  readonly chachaOpen: (
-    key: Uint8Array,
-    nonce: Uint8Array,
-    ciphertext: Uint8Array,
-    aad: Uint8Array,
-  ) => ArrayBuffer | null;
 }
 
 /** What the polyfills give the host to call when something it was asked for happens. */
