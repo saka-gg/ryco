@@ -10,6 +10,7 @@ import {
 import { READ_ALOUD_MAX_RATE, READ_ALOUD_MIN_RATE } from "@ryco/contracts/voice";
 import * as Schema from "effect/Schema";
 
+import { createStoredLoad, parseStored } from "../persistence/storedLoad.ts";
 import { CHATS_FILTERS, type ChatsFilter } from "../features/chats/model/chatsListModel.ts";
 
 // What this device remembers of a person's choices, for both phone apps: one JSON object
@@ -61,6 +62,14 @@ const schema =
   };
 
 /**
+ * Marks a preference that decides what others may see or what this device keeps. While the stored
+ * preferences cannot be read nobody knows what the person chose, so it counts as `value`, the more
+ * private choice, and never as its default. `value` is not stored.
+ */
+const privateWhileUnreadable = <Value>(value: Value, read: Read<Value>) =>
+  Object.assign((stored: unknown) => read(stored), { whileUnreadable: value });
+
+/**
  * Every preference, by its key in the stored object. To add one, add a line; renaming a key
  * forgets what is stored under it. Unset always means the default the comment names.
  */
@@ -93,7 +102,7 @@ const PREFERENCES = {
    * Keep bounded recent conversation text on this device so a thread opens with
    * its last messages before any connection is ready. Unset means on.
    */
-  rememberThreadContent: flag,
+  rememberThreadContent: privateWhileUnreadable(false, flag),
   /** Local notifications when a thread finishes, fails or needs you. Unset means off. */
   threadAlerts: flag,
   /** Thread alerts play the system sound. Unset means off. */
@@ -121,8 +130,11 @@ const PREFERENCES = {
    */
   usageLimitWarnings: flag,
   /** Sharing mode turned on by hand (docs/sharing-mode.md). Unset means off. */
-  sharingMode: flag,
-  /** Thread tags hidden while sharing mode is on. Unset means none. */
+  sharingMode: privateWhileUnreadable(true, flag),
+  /**
+   * Thread tags hidden while sharing mode is on. Unset means none. Privacy-relevant too, but no
+   * list says "every tag": while `arePreferencesUnreadable`, treat each tagged thread as private.
+   */
   privateThreadTags: listOf(text),
   /** A light haptic tick as an open thread's reply streams in. Unset means on. */
   streamHaptics: flag,
@@ -153,6 +165,13 @@ export type Preferences = {
   >;
 };
 
+/** What the privacy-relevant preferences count as while the stored ones cannot be read. */
+const PRIVATE_PREFERENCES: Preferences = Object.fromEntries(
+  Object.entries(PREFERENCES).flatMap(([key, read]) =>
+    "whileUnreadable" in read ? [[key, read.whileUnreadable]] : [],
+  ),
+);
+
 /** The preferences that can be read, and nothing else. Never throws. */
 export function sanitizePreferences(parsed: Preferences): Preferences {
   return Object.fromEntries(
@@ -164,21 +183,37 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
 }
 
 function parsePayload(raw: string | null): Preferences | null {
-  if (raw === null || !raw.trim()) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
+  const parsed = parseStored(raw, "The preferences");
   return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
     ? (parsed as Preferences)
     : null;
 }
 
+/**
+ * A list changed before the stored one was read started from an empty one: what the person added
+ * joins the stored items instead of replacing them.
+ */
+function withStoredItems(
+  changes: Partial<Preferences> | null,
+  stored: Preferences | null,
+): Partial<Preferences> {
+  return Object.fromEntries(
+    Object.entries(changes ?? {}).map(([key, value]) => {
+      const items: unknown = stored?.[key as keyof Preferences];
+      return [
+        key,
+        Array.isArray(value) && Array.isArray(items) ? [...new Set([...items, ...value])] : value,
+      ];
+    }),
+  );
+}
+
 type Listener = () => void;
 
 interface PreferencesStoreState {
+  /** What the person chose, as far as it is known; what is stored once it was read. */
+  readonly chosen: Preferences;
+  /** What applies: `chosen`, over the private values while the stored ones cannot be read. */
   readonly preferences: Preferences;
   readonly hydrated: boolean;
 }
@@ -189,13 +224,32 @@ export type PreferencesStore = ReturnType<typeof createPreferencesStore>;
 
 /** This device's preferences, kept under one storage key. */
 export function createPreferencesStore(kv: KVService) {
-  let state: PreferencesStoreState = { preferences: EMPTY_PREFERENCES, hydrated: false };
+  const initial: PreferencesStoreState = {
+    chosen: EMPTY_PREFERENCES,
+    preferences: EMPTY_PREFERENCES,
+    hydrated: false,
+  };
+  let state = initial;
   const listeners = new Set<Listener>();
-  let hydrationStarted = false;
-  /** Changes made before the stored preferences loaded, merged over them once they do. */
-  let pendingBeforeHydration: Partial<Preferences> | null = null;
-  /** Bumped by the test reset, so a load still in flight cannot land in a fresh store. */
-  let hydrationGeneration = 0;
+  /** Changes made before the stored preferences were read, merged over them once they are. */
+  let pending: Partial<Preferences> | null = null;
+  const stored = createStoredLoad({
+    read: () => kv.getItem(PREFERENCES_KEY),
+    onRead: (raw) => {
+      const parsed = parsePayload(raw);
+      const changes = pending;
+      pending = null;
+      const chosen = sanitizePreferences({ ...parsed, ...withStoredItems(changes, parsed) });
+      setState({ chosen, preferences: chosen, hydrated: true });
+      if (changes !== null) persistPreferences(chosen);
+    },
+    // Nothing waits for storage that does not answer; the stored choices apply once they are read.
+    onUnreadable: () => showUnreadable(state.chosen),
+  });
+
+  function showUnreadable(chosen: Preferences): void {
+    setState({ chosen, preferences: { ...PRIVATE_PREFERENCES, ...chosen }, hydrated: true });
+  }
 
   function emit(): void {
     for (const listener of listeners) listener();
@@ -213,49 +267,32 @@ export function createPreferencesStore(kv: KVService) {
     });
   }
 
-  /** Idempotently async-load the persisted blob once, then mark hydrated. */
+  /**
+   * Loads the stored preferences once, then marks the store hydrated: also after a failed read,
+   * with the private values of `PREFERENCES`. That read is repeated for a while, and with every
+   * change (`createStoredLoad`).
+   */
   function hydratePreferences(): void {
-    if (hydrationStarted) return;
-    hydrationStarted = true;
-    const generation = hydrationGeneration;
-    void (async () => {
-      let stored: Preferences = EMPTY_PREFERENCES;
-      let read = true;
-      try {
-        const parsed = parsePayload(await kv.getItem(PREFERENCES_KEY));
-        if (parsed) stored = sanitizePreferences(parsed);
-      } catch {
-        // Degrade to defaults on any read failure (MVP last-write-wins).
-        read = false;
-      }
-      if (generation !== hydrationGeneration) return;
-      const pending = pendingBeforeHydration;
-      pendingBeforeHydration = null;
-      const preferences =
-        pending === null ? stored : sanitizePreferences({ ...stored, ...pending });
-      setState({ preferences, hydrated: true });
-      // A change made while loading is saved over what was stored; after a failed read nothing
-      // is written, so preferences that could not be read are not replaced by the change alone.
-      if (pending !== null && read) persistPreferences(preferences);
-    })();
+    void stored.load();
   }
 
   /**
-   * Shallow-merge a patch and persist it; before hydration the patch is merged over the stored
-   * preferences once they load.
+   * Shallow-merge a patch and persist it; before the stored preferences were read the patch is
+   * merged over them once they are.
    */
   function updatePreferences(patch: Partial<Preferences>): void {
-    const next = sanitizePreferences({ ...state.preferences, ...patch });
-    if (!state.hydrated) {
-      // Shown at once, saved once the stored preferences are loaded: writing now would
-      // replace all of them with this change.
-      pendingBeforeHydration = { ...pendingBeforeHydration, ...patch };
-      setState({ preferences: next, hydrated: false });
-      hydratePreferences();
+    const chosen = sanitizePreferences({ ...state.chosen, ...patch });
+    if (stored.isRead()) {
+      setState({ chosen, preferences: chosen, hydrated: true });
+      persistPreferences(chosen);
       return;
     }
-    setState({ preferences: next, hydrated: true });
-    persistPreferences(next);
+    // Shown at once, saved once the stored preferences are read: writing now would
+    // replace all of them with this change.
+    pending = { ...pending, ...patch };
+    if (state.hydrated) showUnreadable(chosen);
+    else setState({ chosen, preferences: chosen, hydrated: false });
+    stored.retry();
   }
 
   function getPreferencesSnapshot(): Preferences {
@@ -266,13 +303,27 @@ export function createPreferencesStore(kv: KVService) {
     return state.hydrated;
   }
 
+  /** Hydrated, but without the stored preferences: nobody knows yet what the person chose. */
+  function arePreferencesUnreadable(): boolean {
+    return state.hydrated && !stored.isRead();
+  }
+
   /**
    * Whether recent conversation text may be kept on this device. Conversations
    * are kept unless the user turned the setting off; `preferences` defaults to
-   * the current ones and is read as the default before they hydrate.
+   * the current ones and is read as the default before they hydrate. False does not mean that
+   * what is kept has to go: ask `isThreadContentTurnedOff`.
    */
   function isThreadContentCacheEnabled(preferences: Preferences = state.preferences): boolean {
     return preferences.rememberThreadContent !== false;
+  }
+
+  /**
+   * The person turned the setting off, so what is kept has to go. Not merely unknown: preferences
+   * that cannot be read keep nothing new and remove nothing.
+   */
+  function isThreadContentTurnedOff(): boolean {
+    return state.chosen.rememberThreadContent === false;
   }
 
   /**
@@ -309,7 +360,7 @@ export function createPreferencesStore(kv: KVService) {
     };
   }
 
-  /** Starts hydration if needed and resolves once the persisted preferences are loaded. */
+  /** Starts hydration if needed and resolves once the persisted preferences are loaded or unreadable. */
   function whenPreferencesHydrated(): Promise<void> {
     hydratePreferences();
     if (state.hydrated) return Promise.resolve();
@@ -324,10 +375,9 @@ export function createPreferencesStore(kv: KVService) {
 
   /** Test seam: reset the singleton store and hydration latch. */
   function resetPreferencesStoreForTests(): void {
-    state = { preferences: EMPTY_PREFERENCES, hydrated: false };
-    hydrationStarted = false;
-    pendingBeforeHydration = null;
-    hydrationGeneration += 1;
+    state = initial;
+    pending = null;
+    stored.resetForTests();
     listeners.clear();
   }
 
@@ -336,7 +386,11 @@ export function createPreferencesStore(kv: KVService) {
     updatePreferences,
     getPreferencesSnapshot,
     isPreferencesHydrated,
+    /** Reads the stored preferences again if that failed so far. */
+    retryStoredRead: stored.retry,
+    arePreferencesUnreadable,
     isThreadContentCacheEnabled,
+    isThreadContentTurnedOff,
     isClaudeResumeReviewEnabled,
     isUsageLimitWarningsEnabled,
     isStreamHapticsEnabled,

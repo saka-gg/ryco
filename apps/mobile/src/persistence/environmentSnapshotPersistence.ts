@@ -20,10 +20,12 @@ import {
 } from "@ryco/mobile-core/hostedHub/nodeRoster";
 import { installHubRosterMirror } from "@ryco/mobile-core/hostedHub/rosterMirror";
 import { createHubRosterStorage } from "@ryco/mobile-core/hostedHub/rosterStorage";
+import { isContentTurnedOff, type ThreadContentCacheSetting } from "./threadContentSetting";
 import { installHubSelectionPersistence } from "@ryco/mobile-core/hostedHub/selectionPersistence";
 import {
   isPreferencesHydrated,
   isThreadContentCacheEnabled,
+  isThreadContentTurnedOff,
   subscribePreferences,
   whenPreferencesHydrated,
 } from "../state/preferencesStore";
@@ -149,15 +151,7 @@ interface HostedStoreLike {
   readonly subscribe: (listener: () => void) => () => void;
 }
 
-/** The device setting that lets recent conversation text be kept on this device. */
-export interface ThreadContentCacheSetting {
-  /** Whether message text may be stored and shown from storage right now. */
-  readonly isEnabled: () => boolean;
-  /** Resolves once `isEnabled` reflects the saved choice rather than a default. */
-  readonly ready?: Promise<void>;
-  /** Calls `listener` whenever `isEnabled` may have changed. */
-  readonly subscribe?: (listener: () => void) => () => void;
-}
+export type { ThreadContentCacheSetting } from "./threadContentSetting";
 
 export interface SnapshotPersistenceDeps {
   readonly db: SnapshotDb;
@@ -265,7 +259,7 @@ interface StoredRows {
   /** The envelope payload last written in this process; null when not known. */
   readonly envelope: string | null;
   readonly threads: ReadonlyMap<string, { readonly hash: number; readonly position: number }>;
-  readonly bodies: ReadonlyMap<string, { readonly hash: number; readonly sequence: number | null }>;
+  bodies: ReadonlyMap<string, { readonly hash: number; readonly sequence: number | null }>;
 }
 
 /** The rows to write to turn `stored` into `rows`. */
@@ -509,6 +503,14 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
         ? previous.rows
         : await readStoredRows(environmentId);
     const plan = planRowWrites(rows, stored);
+    const next = storedRowsOf(rows);
+    // While the choice cannot be read no text is written, and what an earlier one let in stays:
+    // only a thread that is gone takes its body along.
+    if (contentCache !== undefined && !includeContent && !contentTurnedOff()) {
+      const kept = [...stored.bodies].filter(([threadId]) => next.threads.has(threadId));
+      next.bodies = new Map(kept);
+      plan.deleteBodies = plan.deleteBodies.filter((threadId) => !next.bodies.has(threadId));
+    }
     await deps.db.writeEnvironmentRows({
       environmentId,
       schemaVersion: ENVIRONMENT_SNAPSHOT_SCHEMA_VERSION,
@@ -526,10 +528,11 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
       bodySequences: plan.bodySequences,
       deleteBodies: plan.deleteBodies,
     });
-    written.set(environmentId, { slices, epoch, rows: storedRowsOf(rows) });
+    written.set(environmentId, { slices, epoch, rows: next });
     bodyKeysTouched.add(environmentId);
     setEnvironmentSavedThreadBodyKeys(
       environmentId,
+      // Kept but not to be shown: a thread that opened would wait for a text that never comes.
       rows.bodies.map((row) => row.threadId as ThreadId),
     );
     return true;
@@ -618,6 +621,8 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
       }
     });
 
+  const contentTurnedOff = (): boolean => isContentTurnedOff(contentCache);
+
   /** Turning the setting off removes every machine's saved bodies at once. */
   const purgeAllStoredBodies = async (): Promise<void> => {
     replaceSavedThreadBodyKeys([]);
@@ -645,18 +650,22 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
 
   // The setting turned on captures what is already live; turned off, it purges.
   let contentWasEnabled = contentEnabled();
+  let contentWasTurnedOff = contentTurnedOff();
   if (contentCache?.subscribe) {
     uninstallers.push(
       contentCache.subscribe(() => {
         const enabled = contentEnabled();
-        if (enabled === contentWasEnabled) return;
+        const turnedOff = contentTurnedOff();
+        const wasEnabled = contentWasEnabled;
+        const wasTurnedOff = contentWasTurnedOff;
         contentWasEnabled = enabled;
-        if (!enabled) {
+        contentWasTurnedOff = turnedOff;
+        if (turnedOff && !wasTurnedOff) {
           void purgeAllStoredBodies().catch(warn("could not remove stored conversation text"));
           // Saved screen answers follow the same setting.
           void deps.db.clearSavedQueries().catch(warn("could not remove saved answers"));
-          return;
         }
+        if (!enabled || wasEnabled) return;
         for (const [environmentId, state] of Object.entries(
           deps.store.getState().environmentStateById,
         )) {
@@ -1003,7 +1012,7 @@ export function createSnapshotPersistenceRuntime(deps: SnapshotPersistenceDeps) 
     const bodyKeys = contentReady
       .then(async () => {
         if (!contentEnabled()) {
-          await purgeAllStoredBodies();
+          if (contentTurnedOff()) await purgeAllStoredBodies();
           return;
         }
         const listed = new Map<EnvironmentId, ThreadId[]>();
@@ -1217,6 +1226,7 @@ export function purgeSavedReviewCopies(environmentId: EnvironmentId): void {
 function createPreferencesContentCache(): ThreadContentCacheSetting {
   return {
     isEnabled: () => isPreferencesHydrated() && isThreadContentCacheEnabled(),
+    isTurnedOff: () => isPreferencesHydrated() && isThreadContentTurnedOff(),
     ready: whenPreferencesHydrated(),
     subscribe: subscribePreferences,
   };

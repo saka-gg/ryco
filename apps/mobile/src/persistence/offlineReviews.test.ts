@@ -40,6 +40,7 @@ async function setup(
   initial = true,
   now = () => time,
   initialAuthority: string | null = "paired",
+  isTurnedOff?: () => boolean,
 ) {
   let enabled = initial;
   let authority = initialAuthority;
@@ -55,6 +56,7 @@ async function setup(
     },
     setting: {
       isEnabled: () => enabled,
+      ...(isTurnedOff ? { isTurnedOff } : {}),
       subscribe: (onChange) => {
         listener = onChange;
         return () => {};
@@ -331,6 +333,17 @@ describe("offline PR copies in the device cache", () => {
       expect(await db.listSavedQueryStats()).toHaveLength(0);
     },
   );
+  it("keeps copies out of sight while the choice cannot be read, and shows them after", async () => {
+    const { db } = await createTestSnapshotDb();
+    const original = await setup(db);
+    await original.store.save(review(), fresh);
+    original.store.dispose();
+    const { entries, toggle } = await setup(db, false, undefined, undefined, () => false);
+    expect(entries()).toEqual([]);
+    expect(await db.listSavedQueryStats()).toHaveLength(1);
+    toggle(true);
+    await vi.waitFor(() => expect(entries()).toHaveLength(1));
+  });
   it("never revives a prior launch's records when retention is disabled at boot", async () => {
     const { db } = await createTestSnapshotDb();
     const original = await setup(db);

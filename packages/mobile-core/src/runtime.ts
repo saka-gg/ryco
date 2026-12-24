@@ -171,6 +171,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       const stops = [
         savedContent.start(),
         composer.start(),
+        on("foreground", preferences.retryStoredRead),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),
         on("offline", () => seedWsConnectionOnlineStatus(appLifecycle)),
         hub.start(),

@@ -1,11 +1,13 @@
 import type { AppLifecycleEvent } from "@ryco/client-runtime/platform";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it } from "vite-plus/test";
 
+import { eventually, settle } from "../../test/support/eventually.ts";
 import { createTestClientCache } from "../../test/support/clientCache.ts";
 import { createPreferencesStore } from "../preferences/preferences.ts";
 import { createSavedContent } from "./savedContent.ts";
 import { saveProjectIcon } from "./savedProjectIcons.ts";
+import { storedSavedQueryVersion } from "./savedQueryStore.ts";
 import { createSnapshotDb } from "./snapshotDb.ts";
 
 const STUDIO = EnvironmentId.make("studio");
@@ -13,11 +15,11 @@ const LAPTOP = EnvironmentId.make("laptop");
 let stop = () => {};
 afterEach(() => stop());
 
-function start() {
+function start(getItem: () => Promise<string | null> = async () => null) {
   const cache = createTestClientCache();
   let background = () => {};
   const preferences = createPreferencesStore({
-    getItem: async () => null,
+    getItem,
     setItem: async () => undefined,
     removeItem: async () => undefined,
   });
@@ -37,6 +39,7 @@ function start() {
   return {
     content,
     preferences,
+    cache,
     background: () => background(),
     machines: async () =>
       (
@@ -57,9 +60,9 @@ it("keeps what is waiting when the app leaves the front, and forgets a machine w
   save(LAPTOP, "data:image/png;base64,AA==");
   await Promise.resolve();
   background();
-  await vi.waitFor(async () => expect(await machines()).toEqual([LAPTOP, STUDIO]), 500);
+  await eventually(async () => expect(await machines()).toEqual([LAPTOP, STUDIO]));
   content.forgetEnvironment(LAPTOP);
-  await vi.waitFor(async () => expect(await machines()).toEqual([STUDIO]));
+  await eventually(async () => expect(await machines()).toEqual([STUDIO]));
 });
 
 it("drops everything once conversations are not to be kept", async () => {
@@ -67,7 +70,35 @@ it("drops everything once conversations are not to be kept", async () => {
   save(STUDIO, "data:image/png;base64,CC==");
   await Promise.resolve();
   background();
-  await vi.waitFor(async () => expect(await machines()).toEqual([STUDIO]), 500);
+  await eventually(async () => expect(await machines()).toEqual([STUDIO]));
   preferences.updatePreferences({ rememberThreadContent: false });
-  await vi.waitFor(async () => expect(await machines()).toEqual([]));
+  await eventually(async () => expect(await machines()).toEqual([]));
+});
+
+it("keeps nothing new and removes nothing while the choice cannot be read", async () => {
+  let answer: (() => string) | null = null;
+  const { background, cache, machines, preferences } = start(async () => {
+    if (answer === null) throw new Error("It could not be read.");
+    return answer();
+  });
+  const db = createSnapshotDb(async () => cache);
+  await db.saveSavedQuery({
+    environmentId: LAPTOP,
+    key: "kept",
+    schemaVersion: storedSavedQueryVersion(1),
+    payload: "{}",
+    payloadBytes: 2,
+    updatedAt: 1,
+  });
+  await preferences.whenPreferencesHydrated();
+  save(STUDIO, "data:image/png;base64,DD==");
+  await Promise.resolve();
+  background();
+  // A removal, or the write of the answer waiting, would have run by then.
+  await settle();
+  expect(await machines()).toEqual([LAPTOP]);
+
+  answer = () => JSON.stringify({ rememberThreadContent: false });
+  preferences.retryStoredRead();
+  await eventually(async () => expect(await machines()).toEqual([]));
 });

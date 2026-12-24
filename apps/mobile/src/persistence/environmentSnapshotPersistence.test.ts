@@ -21,9 +21,14 @@ vi.mock("expo-secure-store", () => ({
   deleteItemAsync: async () => {},
 }));
 const kvEntries = vi.hoisted(() => new Map<string, string>());
+/** Reading one of these fails, until it is taken out again. */
+const kvUnreadable = vi.hoisted(() => new Set<string>());
 vi.mock("expo-sqlite/kv-store", () => ({
   default: {
-    getItem: async (key: string) => kvEntries.get(key) ?? null,
+    getItem: async (key: string) => {
+      if (kvUnreadable.has(key)) throw new Error("read failed");
+      return kvEntries.get(key) ?? null;
+    },
     getAllKeys: async () => [...kvEntries.keys()],
     multiRemove: async (keys: string[]) => {
       for (const key of keys) kvEntries.delete(key);
@@ -2181,6 +2186,66 @@ describe("the app singleton", () => {
       expect(kvEntries.get("ryco.tasks.unrelated")).toBe("keep");
     },
   );
+
+  it("writes a live machine's rows without touching its saved text while the choice cannot be read", async () => {
+    const environmentId = env("persist-choice-unreadable");
+    const test = await storeConversation(environmentId);
+    let choice: "unreadable" | "on" = "unreadable";
+    const runtime = createSnapshotPersistenceRuntime({
+      db: test.db,
+      store: useStore,
+      now: () => 2_000,
+      hasDirectEnvironment: () => true,
+      contentCache: { isEnabled: () => choice === "on", isTurnedOff: () => false },
+    });
+    goLive(environmentId, { "thread-1": ["from last session", "new"], "thread-2": ["new"] });
+    await runtime.capture(environmentId);
+    expect(await storedThreadIds(test.db, environmentId)).toEqual(["thread-1", "thread-2"]);
+    expect(await storedBodies(test.db, environmentId)).toEqual({
+      "thread-1": ["from last session"],
+    });
+    expect(hasSavedThreadBody(environmentId, "thread-1" as ThreadId)).toBe(false);
+
+    choice = "on";
+    await runtime.capture(environmentId);
+    expect(hasSavedThreadBody(environmentId, "thread-1" as ThreadId)).toBe(true);
+    expect(await storedBodies(test.db, environmentId)).toEqual({
+      "thread-1": ["from last session", "new"],
+      "thread-2": ["new"],
+    });
+
+    // A thread that is gone takes its text along, whatever the choice.
+    choice = "unreadable";
+    useStore
+      .getState()
+      .syncServerShellSnapshot(wireSnapshotWithThreads(["thread-2"]), environmentId);
+    await runtime.capture(environmentId);
+    expect(Object.keys(await storedBodies(test.db, environmentId))).toEqual(["thread-2"]);
+    runtime.dispose();
+  });
+
+  it("keeps what is saved, unshown, while the choice cannot be read, and follows it once it can", async () => {
+    const environmentId = env("persist-singleton-unreadable");
+    const test = await storeConversation(environmentId);
+    kvEntries.set("ryco.tasks.cache.v1:" + environmentId, "saved");
+    kvEntries.set("ryco.preferences", JSON.stringify({ rememberThreadContent: false }));
+    kvUnreadable.add("ryco.preferences");
+    try {
+      await start();
+      requestSavedThreadBody(environmentId, "thread-1" as ThreadId);
+      // Whatever would show or remove it is ready to run by now.
+      for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setTimeout(resolve));
+      expect(messageTexts(environmentId, "thread-1")).toEqual([]);
+      expect(await test.db.listThreadBodyKeys()).toHaveLength(1);
+      expect(kvEntries.has("ryco.tasks.cache.v1:" + environmentId)).toBe(true);
+    } finally {
+      kvUnreadable.clear();
+    }
+    // Any change reads first; the person had turned it off.
+    updatePreferences({ baseFontSize: 18 });
+    await vi.waitFor(async () => expect(await test.db.listThreadBodyKeys()).toEqual([]));
+    expect(kvEntries.has("ryco.tasks.cache.v1:" + environmentId)).toBe(false);
+  });
 
   it("clearing a live machine's cache drops the saved bodies it shows", async () => {
     const environmentId = env("persist-singleton-clear-live");
