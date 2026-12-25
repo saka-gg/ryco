@@ -646,7 +646,8 @@ there, not the scratch node's, which listens on 127.0.0.1.
 
 Run `generate.sh` again after adding, moving or removing a Swift file in the app target. Build output
 goes to `~/Library/Caches/ryco-native/dd/<checkout>-<hash of its path>` (`RYCO_IOS_DERIVED_DATA` changes that), for a
-phone to `~/Library/Caches/ryco-native/dd/device`.
+phone to `~/Library/Caches/ryco-native/dd/device`. To read the path yourself, source `scripts/env.sh`
+from bash: in zsh it gives the wrong one, the same for several checkouts.
 
 **A core from elsewhere.** A Development build started with `RYCO_CORE_URL` (`run.sh --core-url`)
 downloads the core from there instead of using the one inside the app. Any static file server over

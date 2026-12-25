@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createWidgetDevice } from "./widgetDevice.ts";
 
-type Services = Parameters<typeof createWidgetDevice>[0];
-
 function setup() {
   const widgets = {
     installed: vi.fn(async () => ({ kinds: ["agent-activity"] })),
@@ -20,7 +18,7 @@ function setup() {
   return {
     widgets,
     activity,
-    ...createWidgetDevice({ widgets, "live-activity": activity } as unknown as Services),
+    ...createWidgetDevice({ widgets, "live-activity": activity }),
   };
 }
 
