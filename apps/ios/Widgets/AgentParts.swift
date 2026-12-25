@@ -115,9 +115,11 @@ struct AgentMark: View {
   private var isOutdated: Bool { stale && !phase.isFinished }
 
   var body: some View {
-    RycoSymbol(isOutdated ? "clock.badge.questionmark" : phase.symbol, size: size, weight: .semibold)
-      .foregroundStyle(isOutdated ? Color.ryco.foregroundMuted : phase.tint)
-      .widgetAccentable()
+    RycoSymbol(
+      isOutdated ? "clock.badge.questionmark" : phase.symbol, size: size, weight: .semibold
+    )
+    .foregroundStyle(isOutdated ? Color.ryco.foregroundMuted : phase.tint)
+    .widgetAccentable()
   }
 }
 
@@ -215,7 +217,8 @@ struct AgentHeadline: View {
       Text(stale ? String(localized: "Out of date") : state.headline)
         .rycoFont(size: 13, lineHeight: 16, .bold)
         .foregroundStyle(
-          state.counts.needsYou > 0 && !stale ? state.leadPhase.tint : .ryco.foreground)
+          state.counts.needsYou > 0 && !stale ? state.leadPhase.tint : .ryco.foreground
+        )
         .lineLimit(1)
         .minimumScaleFactor(0.8)
     }

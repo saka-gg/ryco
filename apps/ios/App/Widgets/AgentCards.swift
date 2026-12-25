@@ -69,11 +69,12 @@ struct AgentCards: LiveActivities {
   /// From launch on, also for a card that an earlier launch or a push started.
   func events() -> AsyncStream<LiveActivityEvent> {
     let (events, continuation) = AsyncStream<LiveActivityEvent>.makeStream()
-    let info = ActivityAuthorizationInfo()
-    continuation.yield(.permission(.init(allowed: info.areActivitiesEnabled)))
+    continuation.yield(
+      .permission(.init(allowed: ActivityAuthorizationInfo().areActivitiesEnabled)))
     let task = Task {
       await withTaskGroup(of: Void.self) { group in
         group.addTask {
+          let info = ActivityAuthorizationInfo()
           for await allowed in info.activityEnablementUpdates {
             continuation.yield(.permission(.init(allowed: allowed)))
           }
@@ -86,14 +87,14 @@ struct AgentCards: LiveActivities {
         group.addTask {
           await withTaskGroup(of: Void.self) { cards in
             var followed: Set<String> = []
-            func follow(_ activity: Card, in cards: inout TaskGroup<Void>) {
-              guard followed.insert(activity.id).inserted else { return }
-              cards.addTask { await Self.followToken(of: activity.id, into: continuation) }
+            func follow(_ id: String, in cards: inout TaskGroup<Void>) {
+              guard followed.insert(id).inserted else { return }
+              cards.addTask { await Self.followToken(of: id, into: continuation) }
             }
             for activity in Card.activities where Self.showsWork(activity) {
-              follow(activity, in: &cards)
+              follow(activity.id, in: &cards)
             }
-            for await activity in Card.activityUpdates { follow(activity, in: &cards) }
+            for await activity in Card.activityUpdates { follow(activity.id, in: &cards) }
           }
         }
       }
@@ -115,8 +116,8 @@ struct AgentCards: LiveActivities {
       }
       group.addTask {
         guard let activity = activity(id) else { return }
-        for await state in activity.activityStateUpdates where state == .ended || state == .dismissed
-        { return }
+        for await state in activity.activityStateUpdates
+        where state == .ended || state == .dismissed { return }
       }
       // A card without push has no token stream to wait for, so its end is what counts.
       await group.next()

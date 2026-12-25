@@ -91,7 +91,8 @@ public struct UsageGlance: Codable, Hashable, Sendable {
 /// A widget's tap: always this app, at a path the core wrote.
 public enum GlanceLink {
   public static func url(_ path: String?) -> URL? {
-    guard let path, let scheme = Bundle.main.object(forInfoDictionaryKey: "RycoURLScheme") as? String,
+    guard let path,
+      let scheme = Bundle.main.object(forInfoDictionaryKey: "RycoURLScheme") as? String,
       !scheme.isEmpty
     else { return nil }
     return url(path, scheme: scheme)

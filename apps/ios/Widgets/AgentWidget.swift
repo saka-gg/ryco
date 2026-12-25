@@ -38,7 +38,8 @@ struct AgentTimeline: TimelineProvider {
     let entries = Self.entries()
     // The app asks for a new timeline when it writes one.
     completion(
-      Timeline(entries: entries.isEmpty ? [AgentEntry(date: .now, glance: nil)] : entries, policy: .never))
+      Timeline(
+        entries: entries.isEmpty ? [AgentEntry(date: .now, glance: nil)] : entries, policy: .never))
   }
 
   private static func entries() -> [AgentEntry] {
@@ -81,7 +82,8 @@ struct AgentWidgetView: View {
       if let glance {
         content(glance.state, stale: glance.stale)
       } else {
-        WidgetEmpty(symbol: AgentPhase.running.symbol, title: "Tasks", detail: "Open Ryco to see the tasks.")
+        WidgetEmpty(
+          symbol: AgentPhase.running.symbol, title: "Tasks", detail: "Open Ryco to see the tasks.")
       }
     }
     .widgetURL(glance?.state.leadURL)

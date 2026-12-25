@@ -145,7 +145,9 @@ struct UsageWidgetView: View {
   private func list(providers: Int, rows: Int) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       ForEach(entry.providers.prefix(providers), id: \.provider) { provider in
-        UsageColumn(provider: provider, rows: rows == 1 ? tightest(provider) : entry.rows(provider).first(rows))
+        UsageColumn(
+          provider: provider,
+          rows: rows == 1 ? tightest(provider) : entry.rows(provider).first(rows))
       }
       Spacer(minLength: 0)
       if family != .systemSmall { footer }
