@@ -163,6 +163,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
 
   /* ------------------------------- typed text ------------------------------- */
 
+  /** Kept until the field is left: a save that failed goes out again then, or with a chat. */
   const typed: Record<Field, string | null> = { title: null, notes: null };
   let notesTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -171,10 +172,9 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     notesTimer = null;
   };
 
-  /** Saves what was typed into the field, if anything. */
+  /** Saves what was typed into the field, if the task does not have it. */
   const save = (field: Field): void => {
     const text = typed[field];
-    typed[field] = null;
     if (field === "notes") stopNotesTimer();
     const task = readTask();
     if (text === null || !task) return;
@@ -532,6 +532,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     write,
     endEditing: (field: Field): string => {
       save(field);
+      typed[field] = null;
       return readTask()?.[field] ?? "";
     },
     flush,

@@ -9,6 +9,8 @@ import SwiftUI
   var path: [AnyRoute] = []
   /// The sheet or full screen cover above this stack.
   var modal: Stage?
+  /// A card of the screen itself covers it, which shows the core's questions while it does.
+  var hasCard = false
   /// What the link that opened this tab asked for, by name.
   fileprivate(set) var parameters: [String: String] = [:]
   /// Counts taps on the tab that is already open at its first screen.

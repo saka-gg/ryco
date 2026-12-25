@@ -447,6 +447,17 @@ describe("a task's sheet", () => {
     expect(await sheet.run("endEditing", { field: "title" })).toEqual({ text: "Fix the form" });
   });
 
+  it("saves typed notes again when their first save failed", async () => {
+    await begin([localTask("a", { notes: "Old" })]);
+    const sheet = await openTask("a");
+    node.server.updateLocalTask.mockRejectedValueOnce(new Error("Away."));
+    await sheet.run("write", { field: "notes", text: "New" });
+    await eventually(() => expect(node.server.updateLocalTask).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(sheet.task()).toMatchObject({ notes: "Old", saving: false }));
+    expect(await sheet.run("endEditing", { field: "notes" })).toEqual({ text: "New" });
+    await eventually(() => expect(node.read("a").notes).toBe("New"));
+  });
+
   it("saves what is being typed when it closes", async () => {
     await begin([localTask("a", { title: "Fix the login" })]);
     const sheet = await openTask("a");
@@ -717,11 +728,14 @@ describe("the capture", () => {
         { title: "Fix the login", projectId: "site", dueAt: dueIn(1), priority: "high" },
       ]),
     );
+    // Typed before the last add arrived.
+    await capture.run("captureText", { text: "T" });
     expect(await capture.run("captureAdd", { text: "- One\n- Two", openDetails: false })).toEqual({
       added: true,
       opens: null,
     });
     await eventually(() => expect(capture.state().added).toBe("3 tasks added"));
+    expect(capture.state().canAdd).toBe(true);
     await eventually(() => expect(list.outline()).toContain("  Two"));
     // The project of the last one is where the next capture starts.
     capture.topic.close();

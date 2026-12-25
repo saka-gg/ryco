@@ -374,7 +374,9 @@ services under them (`model/`, `service.ts`), so a rule has one home.
   going away sends it at once.
 - **Starting a chat** opens the New Task screen with `localTaskId`. The core fills the form in from the task
   and starts it through the machine's own task start, which links the chat and copies the task's files.
-- **Questions** (delete a task or a file) are the core's, and show over the sheet that asked.
+- **Questions** (delete a task or a file) and what went wrong are the core's. `composerQuestionAlert` shows
+  them on the stack that is on top: an alert from below a sheet closes the sheet. A screen with a card over
+  itself sets `Stage.hasCard` and gives the card the modifier.
 
 ### Notifications
 

@@ -8,8 +8,9 @@ extension View {
 
   /// Shows the question while this stack is the one on top: an alert from below a sheet would close
   /// the sheet.
-  func composerQuestionAlert(on stage: Stage) -> some View {
-    modifier(ComposerQuestionAlert(stage: stage))
+  /// The same goes for a card a screen shows over itself, which has this modifier too.
+  func composerQuestionAlert(on stage: Stage, isInCard: Bool = false) -> some View {
+    modifier(ComposerQuestionAlert(stage: stage, isInCard: isInCard))
   }
 }
 
@@ -29,6 +30,7 @@ private struct ComposerQuestions: ViewModifier {
 
 private struct ComposerQuestionAlert: ViewModifier {
   let stage: Stage
+  let isInCard: Bool
 
   @Environment(AskedQuestion.self) private var asked: AskedQuestion?
   @Environment(Router.self) private var router
@@ -45,12 +47,14 @@ private struct ComposerQuestionAlert: ViewModifier {
     }
   }
 
+  private var isOnTop: Bool { router.top === stage && stage.hasCard == isInCard }
+
   private var isPresented: Binding<Bool> {
     Binding {
-      asked?.isAsking == true && router.top === stage
+      asked?.isAsking == true && isOnTop
     } set: {
       // Not when the sheet it was shown on went away: the stack below asks again.
-      if !$0, router.top === stage { asked?.close() }
+      if !$0, isOnTop { asked?.close() }
     }
   }
 }

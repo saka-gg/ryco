@@ -195,7 +195,12 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
         closing = true;
         return { added: true, opens: { environmentId: target, taskId: first } };
       }
-      change({ text: "", added: draft.read().added + inputs.length });
+      const typed = draft.read();
+      // What was typed since is the next task.
+      change({
+        text: typed.text === text ? "" : typed.text,
+        added: typed.added + inputs.length,
+      });
       return { added: true, opens: null };
     },
   };

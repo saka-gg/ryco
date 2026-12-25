@@ -40,6 +40,7 @@ struct TasksScreen: View {
         opensNext = $0
         self.capture = nil
       }
+      .composerQuestionAlert(on: stage, isInCard: true)
     }
     .onChange(of: query) { core.send(TasksSearchCommand(query: query)) }
     .onChange(of: isInFront, initial: true) { _, isInFront in
@@ -47,9 +48,13 @@ struct TasksScreen: View {
     }
   }
 
-  private func startCapture() { capture = TaskCapture() }
+  private func startCapture() {
+    stage.hasCard = true
+    capture = TaskCapture()
+  }
 
   private func openNext() {
+    stage.hasCard = false
     guard let task = opensNext else { return }
     opensNext = nil
     router.open(TaskDetailRoute(environmentId: task.environmentId, taskId: task.taskId))
@@ -138,7 +143,7 @@ private struct TasksToolbar: ToolbarContent {
   private var projectFilter: some View {
     let isActive = state.selectedProjectId != nil
     return Menu {
-      Section("Show tasks from") {
+      Section("Show tasks of") {
         choice("All projects", detail: nil, id: nil)
         ForEach(state.projects, id: \.id) { choice($0.title, detail: $0.machine, id: $0.id) }
       }

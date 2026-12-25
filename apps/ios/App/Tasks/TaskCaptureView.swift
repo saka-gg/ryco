@@ -88,7 +88,7 @@ struct TaskCaptureView: View {
     }
     .onAppear { isFocused = true }
     .onChange(of: text) {
-      if text.count > state.maxLength { text = String(text.prefix(state.maxLength)) }
+      text = text.cut(to: state.maxLength)
       core.send(TasksCaptureTextCommand(captureId: topic.captureId, text: text))
     }
     .accessibilityLabel("Task title")
@@ -125,17 +125,17 @@ struct TaskCaptureView: View {
 
   private func add(openDetails: Bool) {
     let typed = text
+    // At once: what is typed from here on is the next task.
+    if !openDetails { text = "" }
     Task {
       let command = TasksCaptureAddCommand(
         captureId: topic.captureId, text: typed, openDetails: openDetails)
-      guard let answer = await core.attempt(command), answer.added else { return }
-      adds += 1
-      if let task = answer.opens {
-        onClose(task)
-      } else if text == typed {
-        // What was typed since is the next task.
-        text = ""
+      guard let answer = await core.attempt(command), answer.added else {
+        if text.isEmpty { text = typed }
+        return
       }
+      adds += 1
+      if let task = answer.opens { onClose(task) }
     }
   }
 }

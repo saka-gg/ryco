@@ -80,8 +80,9 @@ import XCTest
     // Return adds it, and the field is ready for the next.
     title.typeText("\n")
     try require(app.staticTexts["tasks.capture.added"], "Nothing says that it was added.")
-    try waitUntil(title, "still holds the text") { self.text(of: $0).isEmpty }
+    // At once, so that the next one can be typed right after it.
     title.typeText(second)
+    XCTAssertEqual(title.value as? String, second)
     app.buttons["tasks.capture.priority"].tap()
     let urgent = app.buttons["Urgent"]
     try require(urgent, "The priorities did not open.")
@@ -100,6 +101,50 @@ import XCTest
     XCTAssertTrue(row(first).label.contains("due tomorrow"), row(first).label)
     try show(row(second))
     XCTAssertTrue(row(second).label.contains("urgent"), row(second).label)
+  }
+
+  /// What went wrong shows over the open card and the open sheet, which stay.
+  func testSaysWhatDidNotWorkWhereItWasAsked() async throws {
+    let node = try ScratchNode()
+    let task = unique("Water the plants")
+    try await node.addTask(.init(title: task, dueAt: day(0)))
+    try await openTasks(of: node)
+    try show(row(task))
+    row(task).tap()
+    let list = app.scrollViews["task.detail"]
+    let addLink = app.buttons["task.add-link"]
+    try require(list, "The task did not open.")
+    try show(addLink, in: list)
+    addLink.tap()
+    let paste = app.buttons["Paste a URL or key"]
+    try require(paste, "The kinds of links did not open.")
+    paste.tap()
+    let link = app.alerts.textFields.firstMatch
+    try require(link, "Nothing asks for the link.")
+    link.typeText("no link at all")
+    app.alerts.buttons["Add"].tap()
+    let alert = app.alerts.firstMatch
+    XCTAssertTrue(link.waitForNonExistence(timeout: 10), "The question stayed open.")
+    try require(alert, "Nothing says that it is no link.")
+    screenshotInBothAppearances("task link refused")
+    alert.buttons.firstMatch.tap()
+    XCTAssertTrue(alert.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(list.exists, "The message closed the sheet.")
+    app.buttons["shell.close"].tap()
+    XCTAssertTrue(list.waitForNonExistence(timeout: 10))
+
+    app.buttons["tasks.new"].tap()
+    let title = app.textFields["tasks.capture.title"]
+    try require(title, "The capture did not open.")
+    try await node.setOnline(false)
+    addTeardownBlock { try? await node.setOnline(true) }
+    try await Task.sleep(for: .seconds(3))
+    title.typeText("Buy soil\n")
+    try require(alert, "Nothing says that it was not added.", within: 60)
+    screenshotInBothAppearances("tasks capture refused")
+    alert.buttons.firstMatch.tap()
+    XCTAssertTrue(alert.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(title.exists, "The message closed the capture.")
   }
 
   func testEditsATaskAndCompletesIt() async throws {

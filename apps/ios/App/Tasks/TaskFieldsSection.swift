@@ -264,7 +264,7 @@ private struct AssigneeEditor: View {
       .focused($isFocused)
       .onAppear { isFocused = true }
       .onChange(of: text) {
-        if text.count > edit.maxLength { text = String(text.prefix(edit.maxLength)) }
+        text = text.cut(to: edit.maxLength)
       }
       .onSubmit { if edit.canSave { save(text) } }
       .disabled(!edit.canSave)

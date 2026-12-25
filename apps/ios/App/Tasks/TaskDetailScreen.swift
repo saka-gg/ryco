@@ -334,9 +334,7 @@ private struct TaskText<Field: View>: View {
       typed = typed.replacingOccurrences(of: "\n", with: isReturn ? "" : " ")
       if isReturn { isFocused.wrappedValue = false }
     }
-    if let maxLength, typed.utf16.count > maxLength {
-      typed = String(decoding: Array(typed.utf16.prefix(maxLength)), as: UTF16.self)
-    }
+    if let maxLength { typed = typed.cut(to: maxLength) }
     text = typed
     core.send(
       TasksWriteCommand(
@@ -396,12 +394,7 @@ private struct TaskLinksSection: View {
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
       Button("Cancel", role: .cancel) {}
-      Button("Add") {
-        core.send(
-          TasksAddLinkCommand(
-            environmentId: target.environmentId, taskId: target.taskId, kind: prompt.kind,
-            text: text))
-      }
+      Button("Add") { addLink(prompt.kind, text) }
     } message: {
       Text($0.message)
     }
@@ -422,6 +415,16 @@ private struct TaskLinksSection: View {
           }))
     }
     return actions
+  }
+
+  private func addLink(_ kind: TasksLinkPromptKind, _ text: String) {
+    Task {
+      // What is wrong with it shows as an alert, which cannot open while this one closes.
+      try? await Task.sleep(for: .milliseconds(400))
+      core.send(
+        TasksAddLinkCommand(
+          environmentId: target.environmentId, taskId: target.taskId, kind: kind, text: text))
+    }
   }
 
   private static let chatPrefix = "chat:"
@@ -598,6 +601,16 @@ extension TasksFileState {
     case .uploading: "arrow.up.circle"
     case .failed: "exclamationmark.triangle"
     }
+  }
+}
+
+extension String {
+  /// At most this long as the core counts, in UTF-16 units, without half a character at the end.
+  func cut(to maxLength: Int) -> String {
+    guard utf16.count > maxLength else { return self }
+    var cut = self
+    while cut.utf16.count > maxLength { cut.removeLast() }
+    return cut
   }
 }
 
