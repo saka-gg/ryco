@@ -30,9 +30,11 @@ import { createPhoneEnvironmentStateSink } from "./connection/environmentStateSi
 import { createSavedEnvironmentKV } from "./connection/savedEnvironmentKv.ts";
 import { createSavedSessionHints } from "./connection/savedSessionHints.ts";
 import type { HubDevice } from "./host/hubDevice.ts";
+import type { NotificationDevice } from "./host/notificationDevice.ts";
 import { createPhoneHub, type PhoneHub } from "./hostedHub/phoneHub.ts";
 import type { AttachmentFilesService } from "./features/composer/attachmentFiles.ts";
 import { createComposer, type Composer } from "./features/composer/composer.ts";
+import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
@@ -61,6 +63,7 @@ export interface CorePlatform {
   readonly hub: HubDevice;
   readonly randomUUID: () => string;
   readonly attachmentFiles: AttachmentFilesService;
+  readonly notifications: NotificationDevice;
 }
 
 /** What every feature builds on. A feature reads the shared stores beside it. */
@@ -74,6 +77,8 @@ export interface PhoneCore {
   readonly savedContent: SavedContent;
   /** What the settings screens change beside the preferences, and what runs because of it. */
   readonly settings: PhoneSettings;
+  /** When this phone last saw each chat that woke from snooze. */
+  readonly wokeSeen: ReturnType<typeof createSnoozeWokeSeenStore>;
   /** Drafts, sends and the offline outbox, for every chat. */
   readonly composer: Composer;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
@@ -162,6 +167,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     preferences,
     savedContent,
     settings,
+    wokeSeen: createSnoozeWokeSeenStore(platform.kv),
     composer,
     environmentActions: createEnvironmentActions({
       registry,

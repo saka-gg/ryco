@@ -8,6 +8,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -44,6 +45,8 @@ export interface ScratchNode {
   ) => Promise<string>;
   /** Sends to a chat without waiting for the reply. */
   readonly sendMessage: (threadId: string, prompt: string) => Promise<void>;
+  /** The id of the approval a chat waits for. */
+  readonly pendingApproval: (threadId: string) => Promise<string>;
   /** Runs the node's own command line and answers with what it prints. */
   readonly cli: (...args: ReadonlyArray<string>) => Promise<string>;
   /** Stops the server and keeps its data. */
@@ -265,6 +268,22 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
     },
     sendMessage: async (threadId, prompt) => {
       await command("thread", "send", threadId, prompt);
+    },
+    pendingApproval: async (threadId) => {
+      const database = new DatabaseSync(path.join(home, "userdata/state.sqlite"), {
+        readOnly: true,
+      });
+      try {
+        const row = database
+          .prepare(
+            "SELECT request_id FROM projection_pending_approvals WHERE thread_id = ? AND status = 'pending'",
+          )
+          .get(threadId);
+        if (row === undefined) throw new Error("The chat waits for no approval.");
+        return String(row["request_id"]);
+      } finally {
+        database.close();
+      }
     },
     cli: command,
     pause,

@@ -3,7 +3,7 @@ import WidgetKit
 
 /// What the agent Live Activity and the agent widget share: the words, glyphs and tints of a
 /// phase, which thread leads, and the elapsed time. Rows come from the app
-/// (`src/liveActivity/agentActivityModel.ts`); a state with counts alone (a push update, origin
+/// (`packages/mobile-core/src/features/notifications/model/agentActivityModel.ts`); a state with counts alone (a push update, origin
 /// `remote`) has none and still reads right.
 enum AgentGlance {
   static let needsYouPhases: Set<String> = ["approval", "input", "plan"]

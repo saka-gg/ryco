@@ -80,8 +80,8 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
     const mayCall = (method: string) => readNodeMethodCapability(connection, environmentId, method);
     const dispatching = mayCall(ORCHESTRATION_WS_METHODS.dispatchCommand);
     const proposals = mayCall(AGENT_CONTROL_WS_METHODS.acceptProposal);
-    const connected =
-      isConnected(getWsConnectionStatusForEnvironment(environmentId)) && dispatching.allowed;
+    const online = isConnected(getWsConnectionStatusForEnvironment(environmentId));
+    const connected = online && dispatching.allowed;
     const composer = services.composer.read();
     const session = thread?.session ?? null;
     const running = session?.status === "running";
@@ -107,6 +107,10 @@ export function createThreadReader(services: ThreadServices, params: ThreadParam
       config,
       availability: selectThreadAvailabilityByRef(state, ref),
       detailLoaded: selectThreadDetailLoaded(state, ref),
+      /** What is here of the chat came from its machine since it connected, not from a saved copy. */
+      liveDetailLoaded,
+      /** The machine's own window says what waits here, also to a phone that may only read. */
+      detailIsCurrent: online && liveDetailLoaded && !cached.promptsDisabled,
       cached,
       cachedInput,
       /** The machine takes a change now: its socket is up and, through the Hub, its session allows it. */

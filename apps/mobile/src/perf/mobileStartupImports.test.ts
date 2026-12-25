@@ -433,7 +433,8 @@ describe("mobile launch graph boundaries", () => {
         /^pkg:@noble\//u,
         /^packages\/shared\/src\/pushSeal\.ts$/u,
         /^packages\/client-runtime\/src\/notifications\//u,
-        /^apps\/mobile\/src\/notifications\/push\/(?:pushKeyStore|backgroundAlerts\w*)\.ts$/u,
+        /^apps\/mobile\/src\/notifications\/push\/backgroundAlerts\w*\.ts$/u,
+        /^packages\/mobile-core\/src\/features\/notifications\/(?!model\/pushKeyCustody\.ts$)/u,
       ]),
     ).toEqual([]);
     expect(chainsTo(LAUNCH_ENTRY, [/^apps\/mobile\/src\/notifications\/push\//u])).toEqual([]);

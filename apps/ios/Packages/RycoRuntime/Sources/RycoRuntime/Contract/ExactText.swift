@@ -22,13 +22,17 @@ public enum ExactText {
   }
 }
 
-/// Text, or something the contract builds from it.
+/// Text, or something the contract puts in one collection with it.
 protocol ExactlyComparable {
   static func isExactly(_ left: Self, _ right: Self) -> Bool
 }
 
 extension String: ExactlyComparable {
   static func isExactly(_ left: String, _ right: String) -> Bool { ExactText.equal(left, right) }
+}
+
+extension Int: ExactlyComparable {
+  static func isExactly(_ left: Int, _ right: Int) -> Bool { left == right }
 }
 
 extension Optional: ExactlyComparable where Wrapped: ExactlyComparable {

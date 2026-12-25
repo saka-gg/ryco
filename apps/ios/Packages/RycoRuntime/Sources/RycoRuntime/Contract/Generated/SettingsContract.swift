@@ -670,6 +670,7 @@ public enum SettingsPageId: String, Codable, Hashable, Sendable, CaseIterable {
   case root
   case appearance
   case voices
+  case notifications
   case workspace
   case newTaskModel = "new-task-model"
   case inbox
@@ -727,15 +728,21 @@ public struct SettingsTargetSignIn: Codable, Hashable, Sendable {
   }
 }
 
+public struct SettingsTargetSystemNotifications: Codable, Hashable, Sendable {
+  public init() {}
+}
+
 public enum SettingsTarget: Codable, Hashable, Sendable {
   case route(SettingsTargetRoute)
   case sheet(SettingsTargetSheet)
   case signIn(SettingsTargetSignIn)
+  case systemNotifications(SettingsTargetSystemNotifications)
 
   private enum Tag: String, Codable {
     case route = "route"
     case sheet = "sheet"
     case signIn = "sign-in"
+    case systemNotifications = "system-notifications"
   }
 
   private enum TagKey: String, CodingKey {
@@ -747,6 +754,7 @@ public enum SettingsTarget: Codable, Hashable, Sendable {
     case .route: self = .route(try SettingsTargetRoute(from: decoder))
     case .sheet: self = .sheet(try SettingsTargetSheet(from: decoder))
     case .signIn: self = .signIn(try SettingsTargetSignIn(from: decoder))
+    case .systemNotifications: self = .systemNotifications(try SettingsTargetSystemNotifications(from: decoder))
     }
   }
 
@@ -761,6 +769,9 @@ public enum SettingsTarget: Codable, Hashable, Sendable {
       try value.encode(to: encoder)
     case .signIn(let value):
       try container.encode(Tag.signIn, forKey: .tag)
+      try value.encode(to: encoder)
+    case .systemNotifications(let value):
+      try container.encode(Tag.systemNotifications, forKey: .tag)
       try value.encode(to: encoder)
     }
   }
@@ -1423,5 +1434,5 @@ public struct SettingsVoice: Codable, Hashable, Sendable {
 }
 
 public enum SettingsContract {
-  public static let fingerprint = "131ff49888af82e0"
+  public static let fingerprint = "915d21a45892dadb"
 }

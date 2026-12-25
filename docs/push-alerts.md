@@ -270,13 +270,25 @@ public key is forgotten. With no node registration left, no node signals the Hub
 enrollment, so the Hub's leftover registration for it gets nothing to deliver. The app cannot remove
 that Hub registration itself: it is keyed by the earlier installation's enrollment and session.
 
+### The SwiftUI app
+
+`apps/ios` runs the same registration, alert and action code from `packages/mobile-core`, with an extension and
+shared groups of its own ([ios-native.md](ios-native.md#notifications)). It differs in what an alert may do:
+
+- **Approve needs the whole request.** The alert's text is the kind and the whole command, and the reason if there
+  is one. Approve is offered and carried out only when all of that stood there and iOS shows previews always;
+  otherwise the alert has the category `ryco.approval.review` with Open and Deny. The app's own alerts name the
+  chat and not the command, so they always have it.
+- **A card from an excerpt cannot be answered.** It shows what was asked, and gets its buttons once the machine's
+  own detail is there.
+
 ## Kinds and actions
 
 Settings → Notifications lists the six kinds; a kind turned off is left out of the app's own alerts
 and of the `kinds` the device registers, so the node never seals it. With every kind off,
 background alerts count as off.
 
-Every alert has a category (`src/notifications/notificationActionsModel.ts`, and the extension's
+Every alert has a category (`packages/mobile-core/src/features/notifications/model/notificationActions.ts`, and the extension's
 `kindCategories`): **Approve / Deny** on an approval, **Reply / Open** on a question, a plan, or a
 result. Each action needs an unlocked phone and opens Ryco: answering needs a live, authorized
 connection with a current shell, which a suspended app does not have, so nothing is answered from

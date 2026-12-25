@@ -1,6 +1,7 @@
 #if DEBUG
   import Foundation
   import RycoPlatform
+  import RycoPush
   import Security
 
   /// What the app keeps on this phone.
@@ -14,6 +15,7 @@
         at: .applicationSupportDirectory.appending(path: "Attachments"))
       try? FileManager.default.removeItem(at: CrashLogFile.location)
       AppLook.forget()
+      AlertExcerptStore.fromMainBundle()?.removeAll()
     }
   }
 #endif

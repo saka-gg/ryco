@@ -108,6 +108,47 @@ import XCTest
     throw Missing(errorDescription: message)
   }
 
+  /// Ends the test when the element has not become so in time.
+  func waitUntil(
+    _ element: XCUIElement, _ problem: String, within limit: TimeInterval = 20,
+    _ condition: @escaping (XCUIElement) -> Bool
+  ) throws {
+    let deadline = Date.now.addingTimeInterval(limit)
+    while !condition(element) {
+      if Date.now > deadline {
+        screenshot("failure")
+        throw Missing(errorDescription: "\(element) \(problem).")
+      }
+      RunLoop.current.run(until: .now.addingTimeInterval(0.2))
+    }
+  }
+
+  /// Sends what the composer holds, and waits until it is empty.
+  func tapSend() throws {
+    let field = app.textViews["composer.text"]
+    let button = app.buttons["composer.send"]
+    try waitUntil(button, "is not enabled") { $0.exists && $0.isEnabled }
+    let frame = button.frame
+    button.tap()
+    // Typed text hides the simulator's keyboard, and the next touch brings it back: the button may
+    // move out from under that touch.
+    var mayHaveMissed = true
+    try waitUntil(field, "still holds the message") {
+      if self.text(of: $0).isEmpty { return true }
+      if mayHaveMissed, button.exists, button.isEnabled, button.frame != frame {
+        mayHaveMissed = false
+        button.tap()
+      }
+      return false
+    }
+  }
+
+  /// An empty field answers with its placeholder.
+  func text(of field: XCUIElement) -> String {
+    let value = field.value as? String ?? ""
+    return value == field.placeholderValue ? "" : value
+  }
+
   func screenshot(_ name: String) {
     let attachment = XCTAttachment(screenshot: app.screenshot())
     attachment.name = name

@@ -9,6 +9,7 @@ export const SETTINGS_PAGES = [
   "appearance",
   /** A sheet: the voice replies are read in. */
   "voices",
+  "notifications",
   "workspace",
   /** A sheet: the model new tasks of `environmentId` (and `projectId`) start with. */
   "new-task-model",
@@ -54,6 +55,8 @@ const Target = Schema.Union([
     environmentId: Schema.String,
     instanceId: Schema.String,
   }),
+  /** Opens what the system lets this app notify about, in its own settings. */
+  Schema.Struct({ kind: Schema.Literal("system-notifications") }),
 ]).annotate({ identifier: "Target" });
 
 const Choice = Schema.Struct({

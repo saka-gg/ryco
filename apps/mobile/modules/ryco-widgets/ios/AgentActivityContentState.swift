@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the agent Live Activity shows (`src/liveActivity/agentActivityModel.ts`):
+/// What the agent Live Activity shows (`packages/mobile-core/src/features/notifications/model/agentActivityModel.ts`):
 /// `AgentActivityAttributes.ContentState`. Foundation only, so the Mac test
 /// harness can check its encoded size.
 struct AgentActivityContentState: Codable, Hashable {

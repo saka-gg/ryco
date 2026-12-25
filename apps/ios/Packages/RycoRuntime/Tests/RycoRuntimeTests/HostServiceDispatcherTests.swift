@@ -24,6 +24,43 @@ private struct FakePasskeys: PasskeyAuthenticator {
   }
 }
 
+/// Its token never comes.
+private struct SlowNotifications: UserNotifications {
+  let changes = AsyncStream<Void>.makeStream()
+
+  func isPermitted() -> Bool { true }
+  func requestPermission() -> Bool { true }
+  func setCategories(_ categories: [HostNotificationCategory]) {}
+  func present(_ alert: HostNotificationsPresentCall) {}
+  func deviceToken() async throws -> String {
+    for await _ in AsyncStream<Never>.makeStream().stream {}
+    throw CancellationError()
+  }
+  func deviceTokenChanges() -> AsyncStream<Void> { changes.stream }
+  func setBadge(_ count: Int) {}
+}
+
+private actor FakePushKeys: PushKeys {
+  private var key: HostPushKeyDescription?
+
+  func ensure() -> HostPushKeyDescription {
+    let made = key ?? HostPushKeyDescription(publicKey: "pub", enrollmentId: nil)
+    key = made
+    return made
+  }
+  func read() -> HostPushKeyDescription? { key }
+  func setRegistration(enrollmentId: String, sound: Bool) { key?.enrollmentId = enrollmentId }
+  func delete() { key = nil }
+  func excerpt(environmentId: String, threadId: String) -> String? {
+    "\(environmentId) \(threadId)"
+  }
+  func removeExcerpt(environmentId: String, threadId: String) {}
+  func setBadgeCounts(live: [String: Int], listed: [String]) -> Int {
+    live.values.reduce(0, +) + listed.count
+  }
+  func clearBadge() {}
+}
+
 @MainActor struct HostServiceDispatcherTests {
   /// Reports every service reply as one line in `globalThis.replies`, which any command returns.
   private static let replies = """
@@ -74,6 +111,47 @@ private struct FakePasskeys: PasskeyAuthenticator {
       try await Task.sleep(for: .milliseconds(5))
     }
     #expect(seen.map(Self.sortedKeys) == expected)
+  }
+
+  @Test func pushAnswersAndAWaitForATokenHoldsNothingUp() async throws {
+    var services = PlatformServices.inMemory()
+    let notifications = SlowNotifications()
+    services.notifications = notifications
+    services.pushKeys = FakePushKeys()
+    let core = try scriptedCore(
+      start: """
+        const call = (id, name, payload) => host.callService(id, name, JSON.stringify(payload));
+        call(1, "notifications.deviceToken", {});
+        call(2, "notifications.readPermission", {});
+        call(3, "push-key.read", {});
+        call(4, "push-key.ensure", {});
+        call(5, "push-key.setRegistration", { enrollmentId: "e", sound: true });
+        call(6, "push-key.read", {});
+        call(7, "push-key.readExcerpt", { environmentId: "m", threadId: "t" });
+        call(8, "push-key.setBadgeCounts", { live: { m: 2 }, listed: ["m"] });
+        globalThis.replies = [JSON.stringify(JSON.parse(config).push)];
+        """,
+      receive: """
+        if (message.type === "signal" && message.name === "device-token-changed")
+          replies.push("9 changed");
+        \(Self.replies)
+        """, services: services,
+      push: .init(topic: "app", environment: .sandbox))
+    await running(core)
+    notifications.changes.continuation.yield()
+    let expected = [
+      #"2 {"granted":true}"#, #"3 {"key":null}"#, #"4 {"enrollmentId":null,"publicKey":"pub"}"#,
+      "5 {}", #"6 {"key":{"enrollmentId":"e","publicKey":"pub"}}"#, #"7 {"value":"m t"}"#,
+      #"8 {"total":3}"#, "9 changed",
+    ]
+    var seen: [String] = []
+    for _ in 0..<1000 where seen.count < expected.count + 1 {
+      seen = await replies(core).components(separatedBy: "; ").filter { !$0.isEmpty }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(seen.dropLast().map(Self.sortedKeys) == expected)
+    let push = try JSONDecoder().decode([String: String].self, from: Data(seen.last!.utf8))
+    #expect(push == ["topic": "app", "environment": "sandbox"])
   }
 
   /// JSONEncoder promises no order of keys.

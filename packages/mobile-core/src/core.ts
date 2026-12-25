@@ -3,10 +3,12 @@ import * as Schema from "effect/Schema";
 import { createBridgeServer, type BridgeServer } from "./bridge/server.ts";
 import { wireDecoder } from "./bridge/unreadable.ts";
 import { createFeatures } from "./features.ts";
+import { notificationService } from "./features/notifications/service.ts";
 import { createHubDevice } from "./host/hubDevice.ts";
 import { createHostClientCache } from "./host/clientCache.ts";
 import { createHostAttachmentFiles } from "./host/attachmentFiles.ts";
 import type { NativeHost } from "./host/native.ts";
+import { createNotificationDevice } from "./host/notificationDevice.ts";
 import { createHostServices } from "./host/services.ts";
 import { createHostAppLifecycle } from "./host/signals.ts";
 import { createMobileHttpClient } from "./platform/httpClient.ts";
@@ -31,6 +33,14 @@ export const CoreConfig = Schema.Struct({
   appVersion: Schema.String,
   /** The name the Hub's consent page shows for this device. */
   deviceLabel: Schema.String,
+  /** The push this build is signed for; null for a build that can receive none. */
+  push: Schema.NullOr(
+    Schema.Struct({
+      /** The bundle id. */
+      topic: Schema.String,
+      environment: Schema.Literals(["sandbox", "production"]),
+    }),
+  ),
 });
 
 const decodeConfig = wireDecoder(Schema.fromJsonString(CoreConfig), "The configuration");
@@ -67,6 +77,10 @@ export function startCore(
     setTimeout(callback, FRAME_MS);
   };
 
+  const { device: notifications, deviceTokenChanged } = createNotificationDevice(
+    services,
+    config.push,
+  );
   const hub = createHubDevice(services, config, options.inflateRaw ?? null);
   const core = createPhoneCore({
     config: {
@@ -103,14 +117,18 @@ export function startCore(
     hub,
     randomUUID: () => host.randomUUID(),
     attachmentFiles: files,
+    notifications,
   });
 
   const server = createBridgeServer({
     features: createFeatures(core),
     send: host.send,
     scheduleFrame,
-    onSignal: (name, payload) =>
-      name === "upload-progress" ? reportProgress(payload) : receiveSignal(name, payload),
+    onSignal: (name, payload) => {
+      if (name === "upload-progress") reportProgress(payload);
+      else if (name === "device-token-changed") deviceTokenChanged();
+      else receiveSignal(name, payload);
+    },
     onServiceReply: settle,
     epoch: host.randomUUID(),
     contracts: options.contracts,
@@ -118,12 +136,12 @@ export function startCore(
     ...(options.validateOutput === undefined ? {} : { validateOutput: options.validateOutput }),
   });
   server.start();
-  const stop = core.start();
+  const stops = [core.start(), notificationService(core).start()];
   return {
     receive: server.receive,
     dispose: () => {
       server.dispose();
-      stop();
+      for (const stop of stops) stop();
     },
   };
 }

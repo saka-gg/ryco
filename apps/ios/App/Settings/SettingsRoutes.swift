@@ -39,6 +39,8 @@ struct SettingsArchivedRoute: AppRoute {
 struct SettingsNotificationsRoute: AppRoute {
   static let name = NavigationRouteName.settingsNotifications
   static let title = "Notifications"
+
+  var screen: some View { SettingsPageView(.notifications) }
 }
 
 struct SettingsAccountRoute: AppRoute {

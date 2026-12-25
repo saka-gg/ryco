@@ -10,7 +10,7 @@ import {
 } from "@ryco/client-runtime/state/session";
 
 import { AppText as Text } from "../../components/AppText";
-import { setPendingNotificationAction } from "../../notifications/pendingNotificationAction";
+import { setPendingNotificationAction } from "@ryco/mobile-core/features/notifications/model/pendingNotificationActions";
 import { answerThreadApproval } from "./threadRequestAnswers";
 
 /** The answer as the card shows it the moment it is chosen. */

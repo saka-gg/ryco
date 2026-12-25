@@ -4,8 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useInboxSource } from "../../features/home/useInboxSource";
 import { usePreferences } from "../../state/preferencesStore";
 import { readMobileRycoPush } from "../push/pushKeyCustody";
-import { createAppBadge, type AppBadge } from "./appBadge";
-import { appBadgeCounts } from "./appBadgeModel";
+import {
+  createAppBadge,
+  type AppBadge,
+} from "@ryco/mobile-core/features/notifications/model/appBadge";
+import { appBadgeCounts } from "@ryco/mobile-core/features/notifications/model/appBadgeModel";
 
 /** How often a result's 15 minutes and a snooze's end are looked at again. */
 const BADGE_CLOCK_MS = 60_000;

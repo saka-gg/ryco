@@ -29,7 +29,6 @@ import { createHomeThreadPrefetch } from "./model/homeThreadPrefetchModel.ts";
 import { MOBILE_SETTLED_PAGE_SIZE } from "./model/inboxListModel.ts";
 import type { InboxThreadRow } from "./model/inboxModel.ts";
 import type { InboxRowCommand } from "./model/inboxRowCommand.ts";
-import { createSnoozeWokeSeenStore } from "./model/snoozeWokeSeen.ts";
 import { createDeviceThreadPinStore } from "./model/threadPinStore.ts";
 import {
   mayDispatchThreadCommands,
@@ -82,7 +81,7 @@ export function createChatsSession(core: PhoneCore) {
   // In front until the host says otherwise.
   const focused = createCell(true);
   const pins = createDeviceThreadPinStore(core.platform.kv);
-  const wokeSeen = createSnoozeWokeSeenStore(core.platform.kv);
+  const { wokeSeen } = core;
   const notices = createCell<readonly SidebarUndoNotice[]>([]);
   const apis = createEnvironmentApiLookup({
     canReadConnections: () => true,

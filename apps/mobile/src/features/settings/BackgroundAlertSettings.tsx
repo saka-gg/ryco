@@ -1,8 +1,9 @@
 import type { BackgroundAlertsSnapshot } from "@ryco/client-runtime/notifications/push";
+import { BACKGROUND_ALERTS_LABEL } from "@ryco/mobile-core/features/notifications/model/alertSettings";
 import { useEffect, useRef, useState } from "react";
 
 import { useHostedHubStore } from "../../hostedHub/state";
-import { describeBackgroundAlerts } from "../../notifications/push/backgroundAlertsModel";
+import { describeBackgroundAlerts } from "@ryco/mobile-core/features/notifications/model/backgroundAlertsModel";
 import { updatePreferences, usePreferences } from "../../state/preferencesStore";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 
@@ -68,7 +69,7 @@ export function BackgroundAlertSettings() {
 
   return (
     <SettingsSwitchRow
-      label="When Ryco is closed"
+      label={BACKGROUND_ALERTS_LABEL}
       detail={row.detail}
       value={on}
       disabled={!on && !row.canEnable}

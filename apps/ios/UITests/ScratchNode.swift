@@ -82,6 +82,16 @@ struct ScratchNode {
   /// Where the control server answers with the approval code the node shows at that moment.
   var approvalCodeURL: URL { control.appending(path: "approval-code") }
 
+  /// Has the simulator get this notification, as APNs would send it.
+  func push(_ payload: Data) async throws {
+    _ = try await post("push", body: payload)
+  }
+
+  /// The id of the approval a chat waits for.
+  func pendingApproval(in thread: String) async throws -> String {
+    try await post("pending-approval", ["threadId": thread])
+  }
+
   /// Something only a run against a Hub can ask of the node, `scripts/e2e-hub.ts` says what.
   @discardableResult
   func ask(_ request: String) async throws -> String {
@@ -89,11 +99,15 @@ struct ScratchNode {
   }
 
   private func post(_ path: String, _ body: some Encodable) async throws -> String {
+    try await post(path, body: JSONEncoder().encode(body))
+  }
+
+  private func post(_ path: String, body: Data) async throws -> String {
     var request = URLRequest(url: control.appending(path: path))
     request.httpMethod = "POST"
     // Starting a second node takes a while.
     request.timeoutInterval = 180
-    request.httpBody = try JSONEncoder().encode(body)
+    request.httpBody = body
     let (data, response) = try await URLSession.shared.data(for: request)
     let text = String(decoding: data, as: UTF8.self)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else {

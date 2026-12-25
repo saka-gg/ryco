@@ -2,13 +2,13 @@ import { i18n } from "@ryco/client-runtime/i18n";
 
 import type { TopicSource } from "../../bridge/implement.ts";
 import { subscribeAll } from "../../bridge/source.ts";
+import type { PhoneCore } from "../../runtime.ts";
 import type { settingsContract } from "./contract.ts";
 import {
   wirePage,
   type PageReference,
   type RowAnswer,
   type RowChange,
-  type SettingsCore,
   type SettingsPage,
 } from "./page.ts";
 import { aboutPage } from "./pages/about.ts";
@@ -16,6 +16,7 @@ import { accountsPage } from "./pages/accounts.ts";
 import { appearancePage } from "./pages/appearance.ts";
 import { diagnosticsPage } from "./pages/diagnostics.ts";
 import { inboxPage } from "./pages/inbox.ts";
+import { notificationsPage } from "./pages/notifications.ts";
 import { voicesPage } from "./pages/readAloud.ts";
 import { rootPage } from "./pages/root.ts";
 import { storagePage } from "./pages/storage.ts";
@@ -27,12 +28,15 @@ const keyOf = ({ page, environmentId, projectId }: PageReference) =>
   JSON.stringify([page, environmentId, projectId]);
 
 /** The settings pages that are open now. A page and what it remembers end with its last screen. */
-export function createSettingsPages(core: SettingsCore) {
+export function createSettingsPages(core: PhoneCore) {
   const { workspace, newTaskModel } = workspacePages(core);
+  let notifications: SettingsPage | null = null;
   const pages: Record<PageReference["page"], (reference: PageReference) => SettingsPage> = {
     root: () => rootPage(core),
     appearance: () => appearancePage(core),
     voices: () => voicesPage(core),
+    // One for good: iOS may answer for the permission after the screen has closed.
+    notifications: () => (notifications ??= notificationsPage(core)),
     workspace,
     "new-task-model": newTaskModel,
     inbox: () => inboxPage(core),

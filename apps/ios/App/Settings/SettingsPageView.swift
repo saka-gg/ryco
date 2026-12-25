@@ -135,6 +135,10 @@ struct SettingsPageView: View {
     case .signIn(let account):
       sheet = .signIn(
         SettingsSignInTopic(environmentId: account.environmentId, instanceId: account.instanceId))
+    case .systemNotifications:
+      if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+        UIApplication.shared.open(url)
+      }
     }
   }
 }

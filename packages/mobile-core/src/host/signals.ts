@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import type { AppLifecycleService } from "@ryco/client-runtime/platform";
 
-import type { WireSchema } from "../bridge/define.ts";
+import { Empty, type WireSchema } from "../bridge/define.ts";
 import { wireDecoder } from "../bridge/unreadable.ts";
 import { createPhoneLifecycle } from "../platform/phoneLifecycle.ts";
 
@@ -26,6 +26,8 @@ export const HOST_SIGNALS = {
     /** 0 to 1. */
     progress: Schema.Number,
   }),
+  /** APNs gave the app another device token than the one it last answered with. */
+  "device-token-changed": Empty,
 } as const satisfies Readonly<Record<string, WireSchema>>;
 
 const readAppPhase = wireDecoder(HOST_SIGNALS["app-phase"], "The signal app-phase");

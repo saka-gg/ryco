@@ -360,31 +360,6 @@ import XCTest
     try tapSend()
   }
 
-  /// Sends what the field holds, and waits until it is empty.
-  private func tapSend() throws {
-    let button = app.buttons["composer.send"]
-    try waitUntil(button, "is not enabled") { $0.exists && $0.isEnabled }
-    let frame = button.frame
-    button.tap()
-    // Typed text hides the simulator's keyboard, and the next touch brings it back: the button may
-    // move out from under that touch.
-    var mayHaveMissed = true
-    try waitUntil(field, "still holds the message") {
-      if self.text(of: $0).isEmpty { return true }
-      if mayHaveMissed, button.exists, button.isEnabled, button.frame != frame {
-        mayHaveMissed = false
-        button.tap()
-      }
-      return false
-    }
-  }
-
-  /// An empty field answers with its placeholder.
-  private func text(of field: XCUIElement) -> String {
-    let value = field.value as? String ?? ""
-    return value == field.placeholderValue ? "" : value
-  }
-
   private func closePopover() {
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
   }
@@ -392,18 +367,4 @@ import XCTest
   /// Asks the agent for a reply that no chat starts with.
   private let askForStream = " [stream 3]"
   private var streamEnd: XCUIElement { replies(containing: "End of the stream").firstMatch }
-
-  private func waitUntil(
-    _ element: XCUIElement, _ problem: String, within limit: TimeInterval = 20,
-    _ condition: @escaping (XCUIElement) -> Bool
-  ) throws {
-    let deadline = Date.now.addingTimeInterval(limit)
-    while !condition(element) {
-      if Date.now > deadline {
-        screenshot("failure")
-        throw Missing(errorDescription: "\(element) \(problem).")
-      }
-      RunLoop.current.run(until: .now.addingTimeInterval(0.2))
-    }
-  }
 }

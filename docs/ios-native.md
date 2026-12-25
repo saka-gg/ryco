@@ -44,13 +44,16 @@ apps/ios/
   App/                     the app target: AppModel, RootView, one directory per feature area
     <Area>/                  <Area>Routes.swift and the area's screens
     Navigation/              Router, the tab bar, stacks and sheets, RouteRegistry
+    Notifications/           alerts and taps on them
     Platform/                RycoPlatform behind the protocols the core asks for
     Support/                 views every feature uses (TopicReader)
+  NotificationService/     the extension that opens the alerts the Hub sends
   Tests/                   unit tests inside the app: routes and navigation
   UITests/                 XCUITest, run by scripts/e2e.ts
   scripts/                 generate, run, test, lend out simulators
   Packages/RycoDesign/     colors, type, components, the gallery; see its README
-  Packages/RycoPlatform/   Keychain, SQLite, Secure Enclave, lifecycle, sign-in, in plain Swift
+  Packages/RycoPlatform/   Keychain, SQLite, Secure Enclave, lifecycle, sign-in, in plain Swift;
+                           its product RycoPush is what the app shares with the extension
   Packages/RycoRuntime/    the JavaScript host and the Swift side of the bridge
     Contract/Generated/      Swift types of every topic and command; never edited by hand
     Contract/                the protocols those types conform to, KeyedList
@@ -270,7 +273,7 @@ Every page of the app's own settings is one topic, `settings.page`: titles, sect
 row does (a switch, a choice, a step, a menu, a target to open). `SettingsPageView` draws any of them and
 sends back what the person did with `settings.change` and the row's id. To add a row, build it in
 `features/settings/pages/<page>.ts` with a function of `page.ts`, which takes the row and its action together;
-no Swift is needed. A new page is a line in `SETTINGS_PAGES`, a file there, an entry in `pages.ts` and a route.
+no Swift is needed. The Notifications page is one of them (`pages/notifications.ts`). A new page is a line in `SETTINGS_PAGES`, a file there, an entry in `pages.ts` and a route.
 A page's own state (a search, an open choice) lives as long as somebody looks at it.
 
 - **The look.** `settings.look` has the theme, the text sizes and the language. `App/Support/AppLook.swift`
@@ -339,6 +342,44 @@ which, and why nothing can be sent. The composer and the outbox ask the same que
 the machine's shell live, and, through the Hub, does its session allow the command
 (`readNodeMethodCapability`)? A session that is not ready keeps the message until it is. A viewer's message
 is refused, never kept.
+
+### Notifications
+
+[push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
+`features/notifications` in the core decides when an alert is due, registers with the Hub and the
+machines, says what a tap does and counts the badge. The Expo app imports the same models.
+
+- **The app's own alerts** (`NotificationDevice.present`) and the ones push brings carry the same
+  `userInfo` (`AlertThread`). The core is asked whether one shows while the app is in front
+  (`notifications.presentation`); the router tells it which chat that is (`notifications.showChat`).
+- **Push.** The Hub sends a generic text and a sealed payload. `NotificationService/` opens it with the
+  push key and writes the alert (`AlertContent` in RycoPush). When it does not open, the generic text stays
+  and everything the Hub put beside it goes, so a tap only opens the app.
+- **What the two share** is a keychain group with the push key and the badge counts, and an App Group with
+  the excerpts of alerts. Both are named after the variant's bundle id in `Config/Base.xcconfig`, so no
+  other app of ours is in them, the Expo app included. The extension is not in the app's own group and
+  never sees another secret.
+- **A tap** goes to the core with what stood on the alert (`notifications.respond`), waits there or in
+  `AppModel` for whatever is not ready, and comes back as a link. What a button does is carried out by
+  `actionRunner.ts` once the chat is live and this phone may write there.
+- **Approve only takes what was read.** The core writes the whole request itself (`approvalAlert.ts`) and
+  compares it with the alert's title and body, byte for byte. A request too long for an alert, cut, or with
+  characters that hide or reorder text has no whole form. iOS must also be set to show previews **always**:
+  otherwise the text may have been hidden when the button was tapped. If either fails, nothing is approved,
+  the chat opens and says why. The extension offers Approve under the same conditions; else Open and Deny.
+  `approvalAlert.vectors.json` keeps the Swift and TypeScript text the same.
+- **The environment** of the token follows the provisioning profile: `development` is APNs' sandbox. A build
+  without the extension or the entitlement has no push, and the core is told so (`CoreConfig.push`).
+
+`simctl push` shows a notification without running the extension, so the tests send it opened, and
+RycoPlatform's tests open the sealed ones of `packages/shared/src/pushSeal.vectors.json`. A simulator gets
+nothing from the Hub. For a phone:
+
+1. The team needs a paid membership, also only to build for a phone: a free one cannot sign for push. For the variant's id (`RYCO_BUNDLE_ID`), enable **Push Notifications**,
+   **App Groups** (`group.<id>`) and **Keychain Sharing** (`<id>.push`); for `<id>.notifications`, App Groups
+   and Keychain Sharing. Xcode does it when it signs by itself.
+2. The Hub has to send to the id as an APNs topic, with a key of that team. Until then the settings say that
+   it cannot send to this app. The machines need no setting.
 
 ### The Hub
 
@@ -582,6 +623,33 @@ CI does not build the app yet.
 - **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
   account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
+- **Live Activity and widgets** are only in `apps/mobile` (`src/liveActivity`, `src/widgets`,
+  `modules/ryco-widgets`, `plugins/withIosWidgetExtension.cjs`; the protocol is
+  [live-activity-push.md](live-activity-push.md)). The plan:
+  1. _Target._ `RycoWidgets`, a WidgetKit extension in `project.yml` (`<id>.widgets`), with the agent card,
+     the agent widget and the subscription usage widget. Move the views of `modules/ryco-widgets/extension` over;
+     they are SwiftUI already. `NSSupportsLiveActivities` goes into the app's Info.plist.
+  2. _Shared data._ A package product next to RycoPush with `AgentActivityAttributes`, its content state and the
+     timeline store, and nothing of RycoPush: the widgets never need the push key. The type has to keep the name
+     `AgentActivityAttributes`, which the Hub's start push names. They use the App Group `group.<id>`, in a
+     directory of their own beside `alert-excerpts`.
+  3. _Core._ `agentActivityModel.ts` is there already. Move `liveActivityRuntime.ts`, `liveActivityPush.ts`,
+     `liveActivityTokenStore.ts`, `agentWidgetTimeline.ts`, `subscriptionUsageSnapshot.ts`, `widgetTimeline.ts` and
+     `widgetsRuntime.ts` behind a `WidgetDevice` in `src/host/`, as `NotificationDevice` is. Start both from
+     `notificationService`, and end the cards and clear the timelines when the gate locks.
+  4. _Host services._ `live-activity`: `list`, `start` (with or without push), `update`, `end`, `dismissAll`; `widgets`:
+     `writeTimeline`, `clear`. Signals: a card's update token (`activityId`, `token` or null) and the push-to-start
+     token.
+  5. _Tokens._ Swift follows `Activity.pushTokenUpdates`, `Activity.activityUpdates` and
+     `Activity.pushToStartTokenUpdates` from launch, also of cards an earlier launch or a push started, and passes
+     every token on. The core puts them into the registration it sends the Hub anyway (`liveActivityToken`,
+     `liveActivityStartToken`), only when the Hub offers it and the person switched it on.
+  6. _Settings._ Two rows more in `features/settings/pages/notifications.ts`, for the preferences `liveActivitiesEnabled` and
+     `liveActivityStartByPush`, which the core already keeps.
+  7. _Links._ A tap opens the app with a link; only paths of the route table.
+- **Notifications**: whether an alert that arrives in front shows is asked of the running core; while it still
+  starts, every one shows. Approve needs previews to be shown always, and iPhones with Face ID come set to
+  "When Unlocked"; most people therefore get Open and Deny.
 - **Chats list**: "Waiting to start" (tasks queued on this phone) is not wired in. The rows last seen are
   not kept for the next start. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it.
@@ -589,7 +657,7 @@ CI does not build the app yet.
   not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
-- **Settings**: notifications, statistics and a machine's own settings are placeholders. The appearance page
+- **Settings**: statistics and a machine's own settings are placeholders. The appearance page
   offers choices nothing in this app follows yet: wrapped code, haptics while a reply streams, and the
   voice and speed of read aloud. The workspace page misses Expo's "Update everything".
 - **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and

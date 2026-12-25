@@ -5,6 +5,7 @@ import { composerContract } from "./features/composer/contract.ts";
 import { connectionContract } from "./features/connection/contract.ts";
 import { hubContract } from "./features/hub/contract.ts";
 import { navigationContract } from "./features/navigation/contract.ts";
+import { notificationsContract } from "./features/notifications/contract.ts";
 import { settingsContract } from "./features/settings/contract.ts";
 import { threadContract } from "./features/thread/contract.ts";
 
@@ -16,6 +17,7 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   connectionContract,
   hubContract,
   navigationContract,
+  notificationsContract,
   settingsContract,
   threadContract,
 ];

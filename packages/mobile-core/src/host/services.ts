@@ -28,6 +28,14 @@ const DeviceKey = Schema.Struct({
   hardwareBacked: Schema.Boolean,
 }).annotate({ identifier: "DeviceKeyDescription" });
 
+/** The public half of the push key, base64url, and the Hub enrollment alerts are opened with. */
+const PushKey = Schema.Struct({
+  publicKey: Schema.String,
+  enrollmentId: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "PushKeyDescription" });
+
+const Thread = Schema.Struct({ environmentId: Schema.String, threadId: Schema.String });
+
 const PasskeyRequest = Schema.Struct({
   /** A WebAuthn options document (`platform/passkeyTranscript.ts`), as JSON. */
   request: Schema.String,
@@ -144,6 +152,92 @@ export const HOST_SERVICES = {
       }),
     }),
   },
+  /** The system's notifications, and what stands on the app's icon. */
+  notifications: {
+    readPermission: command({
+      payload: Empty,
+      result: Schema.Struct({ granted: Schema.Boolean }),
+    }),
+    /** Shows the system's question the first time; later it answers what was decided. */
+    requestPermission: command({
+      payload: Empty,
+      result: Schema.Struct({ granted: Schema.Boolean }),
+    }),
+    /** Replaces the kinds of alerts and their buttons. Every button opens the app. */
+    setCategories: command({
+      payload: Schema.Struct({
+        categories: Schema.Array(
+          Schema.Struct({
+            id: Schema.String,
+            actions: Schema.Array(
+              Schema.Struct({
+                id: Schema.String,
+                title: Schema.String,
+                /** A field to write in, for a button that takes text. */
+                input: Schema.NullOr(
+                  Schema.Struct({
+                    buttonTitle: Schema.String,
+                    placeholder: Schema.String,
+                  }).annotate({ identifier: "NotificationInput" }),
+                ),
+                /** Asks for Face ID or the passcode on a locked phone. */
+                authenticationRequired: Schema.Boolean,
+                destructive: Schema.Boolean,
+              }).annotate({ identifier: "NotificationAction" }),
+            ),
+          }).annotate({ identifier: "NotificationCategory" }),
+        ),
+      }),
+      result: Empty,
+    }),
+    /** Posts one of the app's own alerts now; one with the same id is replaced. */
+    present: command({
+      payload: Schema.Struct({
+        id: Schema.String,
+        title: Schema.String,
+        subtitle: Schema.NullOr(Schema.String),
+        body: Schema.String,
+        sound: Schema.Boolean,
+        categoryId: Schema.String,
+        ...Thread.fields,
+        kind: Schema.String,
+        turnId: Schema.NullOr(Schema.String),
+        requestId: Schema.NullOr(Schema.String),
+      }),
+      result: Empty,
+    }),
+    /** Registers with APNs. The answer is the device token, in hex. */
+    deviceToken: command({ payload: Empty, result: Schema.Struct({ token: Schema.String }) }),
+    setBadge: command({ payload: Schema.Struct({ count: Schema.Int }), result: Empty }),
+  },
+  /**
+   * What the app shares with its notification service extension: the push key, whose private half
+   * never leaves the Keychain, each machine's badge count and the text of the last alerts.
+   */
+  "push-key": {
+    /** Creates the key when there is none. */
+    ensure: command({ payload: Empty, result: PushKey }),
+    read: command({ payload: Empty, result: Schema.Struct({ key: Schema.NullOr(PushKey) }) }),
+    setRegistration: command({
+      payload: Schema.Struct({ enrollmentId: Schema.String, sound: Schema.Boolean }),
+      result: Empty,
+    }),
+    /** Also deletes the text of the alerts it opened. */
+    delete: command({ payload: Empty, result: Empty }),
+    /** What the thread's last approval or question alert asked, as `alertExcerpts.ts` reads it. */
+    readExcerpt: command({ payload: Thread, result: Value }),
+    removeExcerpt: command({ payload: Thread, result: Empty }),
+    /** Writes the live counts over the ones alerts brought; the badge becomes the sum. */
+    setBadgeCounts: command({
+      payload: Schema.Struct({
+        live: Schema.Record(Schema.String, Schema.Int),
+        /** Every other machine's count is dropped. */
+        listed: Schema.Array(Schema.String),
+      }),
+      result: Schema.Struct({ total: Schema.Int }),
+    }),
+    clearBadge: command({ payload: Empty, result: Empty }),
+  },
   /**
    * `AttachmentFilesService`: files a person picked, kept in the app's container. A reference is
    * a path relative to it. An upload's progress arrives as the signal `upload-progress`.
@@ -201,6 +295,26 @@ export const HOST_CALL_LIMITS_S: {
   passkeys: { supported: 15, get: null, create: null },
   // Answers when the time is over: that is the call.
   "background-stay": { hold: null },
+  notifications: {
+    readPermission: 15,
+    // A person answers the system's question.
+    requestPermission: null,
+    setCategories: 15,
+    present: 15,
+    // APNs answers a registration within seconds; past this the token counts as unavailable.
+    deviceToken: 30,
+    setBadge: 15,
+  },
+  "push-key": {
+    ensure: 15,
+    read: 15,
+    setRegistration: 15,
+    delete: 15,
+    readExcerpt: 15,
+    removeExcerpt: 15,
+    setBadgeCounts: 15,
+    clearBadge: 15,
+  },
   // An upload takes as long as the network does; URLSession ends one that stands still.
   attachments: { read: 60, save: 60, upload: null, keepOnly: 60 },
 };

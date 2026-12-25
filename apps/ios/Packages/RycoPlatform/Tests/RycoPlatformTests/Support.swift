@@ -2,6 +2,7 @@ import Foundation
 import Security
 
 @testable import RycoPlatform
+@testable import RycoPush
 
 extension Data {
   init(hex: String) {

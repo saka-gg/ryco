@@ -13,9 +13,7 @@ import { createProviderSignIns } from "./signIn.ts";
 
 const changeFailure = failureOf(settingsContract.commands.change);
 
-export function settingsFeature(
-  core: Pick<PhoneCore, "platform" | "preferences" | "savedContent" | "settings">,
-): Feature {
+export function settingsFeature(core: PhoneCore): Feature {
   const { preferences, settings } = core;
   const { sharingMode } = settings;
   const pages = createSettingsPages(core);

@@ -1,5 +1,5 @@
 # The Xcode project is generated: `scripts/generate.sh`, after every change here
-# and after adding, moving or removing a file under App/, Tests/ or UITests/.
+# and after adding, moving or removing a file under App/, NotificationService/, Tests/ or UITests/.
 name: Ryco
 options:
   bundleIdPrefix: dev.ryco.app
@@ -46,7 +46,10 @@ targets:
       - package: RycoDesign
       - package: RycoMarkdown
       - package: RycoPlatform
+      - package: RycoPlatform
+        product: RycoPush
       - package: RycoRuntime
+      - target: RycoNotificationService
     settings:
       INFOPLIST_FILE: App/Info.plist
       CODE_SIGN_ENTITLEMENTS: App/Ryco.entitlements
@@ -60,6 +63,21 @@ targets:
         path: scripts/embed-core.sh
         # The bundler takes less time than Xcode would need to know every input.
         basedOnDependencyAnalysis: false
+
+  # Opens the alerts the Hub sends. It runs without the app, so it links only what it needs.
+  RycoNotificationService:
+    type: app-extension
+    platform: iOS
+    sources:
+      - NotificationService
+    dependencies:
+      - package: RycoPlatform
+        product: RycoPush
+    settings:
+      INFOPLIST_FILE: NotificationService/Info.plist
+      CODE_SIGN_ENTITLEMENTS: NotificationService/NotificationService.entitlements
+      PRODUCT_NAME: RycoNotificationService
+      PRODUCT_BUNDLE_IDENTIFIER: $(RYCO_BUNDLE_ID).notifications
 
   RycoTests:
     type: bundle.unit-test
