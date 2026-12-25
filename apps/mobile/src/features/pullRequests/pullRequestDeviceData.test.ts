@@ -21,7 +21,8 @@ vi.mock("../../platform/kv", () => ({
 
 const { clearPullRequestDeviceData } = await import("./pullRequestDeviceData");
 const { usePullRequestReviewDrafts } = await import("./pullRequestReviewDrafts");
-const { PULL_REQUEST_TAB_STATE_KEY } = await import("./pullRequestTabStateModel");
+const { PULL_REQUEST_TAB_STATE_KEY } =
+  await import("@ryco/mobile-core/features/pullRequests/model/pullRequestTabStateModel");
 const { updatePullRequestTabState } = await import("./usePullRequestTabState");
 
 const MAC = "env-mac" as EnvironmentId;

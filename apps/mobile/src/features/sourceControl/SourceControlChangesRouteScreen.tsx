@@ -16,7 +16,7 @@ import { ensureEnvironmentApi } from "../../connection/environmentApi";
 import { uuidv4 } from "../../lib/uuid";
 import { localChangesMirror } from "../../rpc/sourceControlAtoms";
 import { useSavedMirror } from "../../rpc/useMobileQuery";
-import { formatPullRequestDiffStat } from "../pullRequests/pullRequestDiffModel";
+import { formatPullRequestDiffStat } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
 import {
   buildChangeFiles,
   CHANGE_HUNK_PREVIEW_ROWS,

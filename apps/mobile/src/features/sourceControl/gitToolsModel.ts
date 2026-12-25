@@ -15,7 +15,7 @@ import {
   readPatchFilesInOrder,
   type PullRequestDiffRow,
   type PullRequestPatchFile,
-} from "../pullRequests/pullRequestDiffModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
 
 /**
  * The phone's Git tools, without React: which branches a checkout can switch

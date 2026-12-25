@@ -25,7 +25,7 @@ import {
 } from "@ryco/client-runtime/state/pull-request-review";
 import { epochMillis } from "@ryco/shared/changeRequestChecks";
 
-import { formatPullRequestDiffStat, type PullRequestPatchFile } from "./pullRequestDiffModel";
+import { formatPullRequestDiffStat, type PullRequestPatchFile } from "./pullRequestDiffModel.ts";
 
 /**
  * What the phone's pull request screen shows: the header, the checks grouped

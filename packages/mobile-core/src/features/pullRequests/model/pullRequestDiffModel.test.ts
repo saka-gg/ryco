@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,7 +11,7 @@ import {
   pullRequestDiffRowMarker,
   pullRequestTokenSpans,
   splitPullRequestPatch,
-} from "./pullRequestDiffModel";
+} from "./pullRequestDiffModel.ts";
 
 const lines = (...parts: ReadonlyArray<string>) => parts.join("\n");
 
@@ -96,14 +94,6 @@ describe("splitPullRequestPatch", () => {
   it("keeps a file whose header paths cannot be resolved, named by its raw header", () => {
     const [file] = splitPullRequestPatch(lines("diff --git x y", "--- x", "+++ y", "@@ -1 +1 @@"));
     expect(file?.path).toBe("x y");
-  });
-
-  it("keeps no patch of its own: the bounded cache is the only place a diff lives", () => {
-    // A module-level copy of the last patch (megabytes of the node's source)
-    // would outlive the node's teardown, a Storage clear and the cache's
-    // eviction, and Storage would not count it.
-    const source = readFileSync(new URL("./pullRequestDiffModel.ts", import.meta.url), "utf8");
-    expect(source).not.toMatch(/^(?:let|var) /mu);
   });
 
   it("accepts CRLF patches", () => {

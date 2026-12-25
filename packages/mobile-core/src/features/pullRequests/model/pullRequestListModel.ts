@@ -31,7 +31,7 @@ import {
 import { epochMillis } from "@ryco/shared/changeRequestChecks";
 import type { SourceControlLabel } from "@ryco/contracts";
 
-import { formatPullRequestDiffStat } from "./pullRequestDiffModel";
+import { formatPullRequestDiffStat } from "./pullRequestDiffModel.ts";
 
 /**
  * The phone's pull request list for one repository: the same three reads as

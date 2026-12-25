@@ -16,16 +16,16 @@ import { GlassSurface } from "../../components/GlassSurface";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { MergeSheet, ReviewSheet } from "./PullRequestActionsPanel";
-import { pullRequestActionBarModel } from "./pullRequestActionBarModel";
+import { pullRequestActionBarModel } from "@ryco/mobile-core/features/pullRequests/model/pullRequestActionBarModel";
 import {
   describeOutdatedDraftComments,
   splitDraftCommentsByHead,
-} from "./pullRequestFileReviewModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestFileReviewModel";
 import { usePullRequestReviewDrafts } from "./pullRequestReviewDrafts";
 import {
   shownPullRequestActionSheet,
   type PullRequestActionSheet,
-} from "./pullRequestActionsModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestActionsModel";
 import type { PullRequestActionsControl } from "./usePullRequestActions";
 
 /** The bar's height above the safe area, so the list can leave room for it. */

@@ -10,16 +10,14 @@ import { NavigationContext } from "@react-navigation/native";
 import { use, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { useConnectionRegistry } from "../providers/ConnectionRegistryProvider";
-import { isCurrentMobileAnswer, type MobileQuery, type MobileQueryState } from "./mobileQueryCache";
-import { createReconnectRefetchGate } from "./reconnectRefetchGate";
+import {
+  isCurrentMobileAnswer,
+  type MobileQuery,
+  type MobileQueryResult,
+} from "@ryco/mobile-core/persistence/mobileQueryCache";
+import { createReconnectRefetchGate } from "@ryco/mobile-core/persistence/reconnectRefetchGate";
 
-export interface MobileQueryResult<T> extends MobileQueryState<T> {
-  /** True only for a settled read from this connection, in a client-bound cache. */
-  readonly isCurrent: boolean;
-  /** Display data from this attempt may outlive a failed refresh. This is not write authority. */
-  readonly fromCurrentSession: boolean;
-  readonly refetch: () => Promise<{ readonly data: T | null }>;
-}
+export type { MobileQueryResult };
 
 /**
  * The live connection for an environment, as an identity. A reconnect registers

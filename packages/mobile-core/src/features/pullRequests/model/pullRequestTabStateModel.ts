@@ -3,7 +3,7 @@ import type {
   PullRequestsStateFilter,
 } from "@ryco/client-runtime/state/pull-request-review";
 
-import type { PullRequestsSegment, PullRequestTabFilters } from "./pullRequestListModel";
+import type { PullRequestsSegment, PullRequestTabFilters } from "./pullRequestListModel.ts";
 
 /**
  * What the PRs tab remembers on this device: the repository last picked and

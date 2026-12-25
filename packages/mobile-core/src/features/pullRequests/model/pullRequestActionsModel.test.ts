@@ -17,7 +17,7 @@ import {
   PULL_REQUEST_NOT_READY,
   pullRequestReviewEvent,
   shownPullRequestActionSheet,
-} from "./pullRequestActionsModel";
+} from "./pullRequestActionsModel.ts";
 
 const GITHUB = getChangeRequestHostCapabilities("github");
 const UNKNOWN = getChangeRequestHostCapabilities("unknown");

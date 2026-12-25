@@ -8,7 +8,7 @@ import type {
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vitest";
 import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
-import type { PullRequestRepositoryProject } from "./pullRequestRepositoriesModel";
+import type { PullRequestRepositoryProject } from "@ryco/mobile-core/features/pullRequests/model/pullRequestRepositoriesModel";
 import {
   indexCrossRepositorySearch,
   searchCrossRepositoryIndex,

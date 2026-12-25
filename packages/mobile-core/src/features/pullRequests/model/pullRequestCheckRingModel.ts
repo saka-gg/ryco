@@ -1,6 +1,6 @@
 import type { ChangeRequestChecksOverall } from "@ryco/client-runtime/state/pull-request-review";
 
-import type { PullRequestCheckCounts } from "./pullRequestListModel";
+import type { PullRequestCheckCounts } from "./pullRequestListModel.ts";
 
 export type CheckRingSegmentKind = "passed" | "failed" | "running";
 

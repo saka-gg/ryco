@@ -25,7 +25,7 @@ import {
   readPatchFilesInOrder,
   type PullRequestDiffRow,
   type PullRequestPatchFile,
-} from "../pullRequests/pullRequestDiffModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
 import { blameSummary, blameTargetForRow } from "./gitToolsModel";
 import { DiffRowsView, LoadingRow, SectionTitle, ToolTextField } from "./gitToolsParts";
 import { useSourceControlTarget, type SourceControlRouteParams } from "./useSourceControlTarget";

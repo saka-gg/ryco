@@ -6,7 +6,7 @@ import {
   pullRequestFreshness,
   reviewedRevision,
   reviewedRevisionChange,
-} from "./pullRequestFreshness";
+} from "./pullRequestFreshness.ts";
 
 const detail: SourceControlChangeRequestDetail = {
   provider: "github",

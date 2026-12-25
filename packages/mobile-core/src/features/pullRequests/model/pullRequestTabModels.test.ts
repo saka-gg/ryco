@@ -4,15 +4,15 @@ import {
   checkRingSegments,
   describeCheckCounts,
   shortCheckCounts,
-} from "./pullRequestCheckRingModel";
-import { pullRequestLabelColor, pullRequestStateGlyph } from "./pullRequestGlyphModel";
-import { countPullRequestTabFilters, pullRequestTabListFilters } from "./pullRequestListModel";
+} from "./pullRequestCheckRingModel.ts";
+import { pullRequestLabelColor, pullRequestStateGlyph } from "./pullRequestGlyphModel.ts";
+import { countPullRequestTabFilters, pullRequestTabListFilters } from "./pullRequestListModel.ts";
 import {
   DEFAULT_PULL_REQUEST_TAB_STATE,
   sanitizePullRequestTabState,
   selectPullRequestMachine,
   selectPullRequestRepository,
-} from "./pullRequestTabStateModel";
+} from "./pullRequestTabStateModel.ts";
 
 describe("check ring", () => {
   it("draws passed, failed and running arcs in order with gaps between them", () => {

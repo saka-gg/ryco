@@ -2,7 +2,7 @@ import type { ChangeRequestChecksOverall } from "@ryco/client-runtime/state/pull
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { useOnScreen } from "../../platform/useAppActive";
-import { pullRequestLiveChecksIntervalMs } from "./pullRequestCheckRingModel";
+import { pullRequestLiveChecksIntervalMs } from "@ryco/mobile-core/features/pullRequests/model/pullRequestCheckRingModel";
 
 /**
  * Keeps an open pull request's checks current while its screen is on screen (focused, app in

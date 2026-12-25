@@ -2,8 +2,11 @@ import { View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
 import { useThemeColor } from "../../lib/useThemeColor";
-import { checkRingSegments, describeCheckCounts } from "./pullRequestCheckRingModel";
-import type { PullRequestCheckCounts } from "./pullRequestListModel";
+import {
+  checkRingSegments,
+  describeCheckCounts,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestCheckRingModel";
+import type { PullRequestCheckCounts } from "@ryco/mobile-core/features/pullRequests/model/pullRequestListModel";
 
 /**
  * A pull request's checks as one ring: passed, failed and running checks as

@@ -10,7 +10,7 @@ import { useThemeColor } from "../../lib/useThemeColor";
 import {
   shownPullRequestActionSheet,
   type PullRequestActionSheet,
-} from "./pullRequestActionsModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestActionsModel";
 import { FilterChip } from "./PullRequestParts";
 import { ReviewDraftTransferPanel } from "./ReviewDraftTransferPanel";
 import { usePullRequestReviewDraft, type PullRequestActionsControl } from "./usePullRequestActions";

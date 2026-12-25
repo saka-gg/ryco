@@ -13,7 +13,7 @@ import {
   SelectableMarkdownText,
 } from "../../native/SelectableMarkdownText";
 import { useNativeMarkdownTextStyle } from "../../native/useNativeMarkdownTextStyle";
-import type { PullRequestStateTone } from "./pullRequestDetailModel";
+import type { PullRequestStateTone } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDetailModel";
 
 // Small pieces the pull request screens share. Layout only; every decision
 // they show comes from the models beside them.

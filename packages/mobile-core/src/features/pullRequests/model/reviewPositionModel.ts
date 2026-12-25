@@ -1,10 +1,13 @@
 import { reviewRevisionStatus } from "@ryco/client-runtime/state/pull-request-review";
 import type { SourceControlChangeRequestDetail } from "@ryco/contracts";
 
-import type { MobileQueryResult } from "../../rpc/useMobileQuery";
-import type { PullRequestDetailTab, PullRequestDiffReadStatus } from "./pullRequestDetailModel";
-import type { PullRequestDiffRow } from "./pullRequestDiffModel";
-import type { PullRequestDiffAnchor, PullRequestFileDiffItem } from "./pullRequestFileReviewModel";
+import type { MobileQueryResult } from "../../../persistence/mobileQueryCache.ts";
+import type { PullRequestDetailTab, PullRequestDiffReadStatus } from "./pullRequestDetailModel.ts";
+import type { PullRequestDiffRow } from "./pullRequestDiffModel.ts";
+import type {
+  PullRequestDiffAnchor,
+  PullRequestFileDiffItem,
+} from "./pullRequestFileReviewModel.ts";
 
 /** Query strings and wildcards come from the navigation linker, never from a privileged caller. */
 export type ReviewRouteParams = {
