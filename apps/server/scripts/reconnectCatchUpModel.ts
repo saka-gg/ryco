@@ -1,8 +1,8 @@
 /**
  * Pure accounting for `measure-reconnect-catch-up.ts`: what one reconnect of a phone-shaped
- * thread client cost on the wire, split into the part before the thread was current again
- * (first view) and the part after (the follow window: history backfill and anything else),
- * and the Markdown table the docs and the PR carry.
+ * thread client cost on the wire up to each milestone (first missed content, caught up, a fixed
+ * 30 s, settled), medians over repetitions, where a payload sweep crosses over between replay
+ * and window, and the Markdown tables of both.
  *
  * @module reconnectCatchUpModel
  */
@@ -11,7 +11,7 @@
 export interface WireFrame {
   readonly atMs: number;
   readonly direction: "down" | "up";
-  /** Bytes of the decoded message (after permessage-deflate, if negotiated). */
+  /** Bytes of the RPC message itself, after decryption and inflation. */
   readonly payloadBytes: number;
   /** RPC envelopes in the message: `Chunk`, `Exit`, `Ack`, `Request`, `Ping`, … */
   readonly envelopes: ReadonlyArray<RpcEnvelope>;
@@ -58,76 +58,106 @@ export function rpcEnvelopes(text: string): ReadonlyArray<RpcEnvelope> {
   return envelopes;
 }
 
-/** Wire totals of one interval of a reconnect. */
-export interface IntervalCost {
-  /** TCP bytes the client read (WebSocket framing and compression included). */
+/** The client socket's cumulative TCP byte counters at one moment. */
+export interface WireSample {
+  readonly atMs: number;
+  readonly read: number;
+  readonly written: number;
+}
+
+/** What one reconnect cost from its start (the first subscribe call) up to one moment. */
+export interface CatchUpCost {
+  /** TCP payload bytes the client read (WebSocket framing, encryption, compression included). */
   readonly downWireBytes: number;
-  /** TCP bytes the client wrote. */
+  /** TCP payload bytes the client wrote. */
   readonly upWireBytes: number;
-  /** Decoded bytes of the messages received. */
+  /** RPC JSON bytes received, after decryption and inflation. */
   readonly downPayloadBytes: number;
-  /** Stream chunks received for the measured subscription. */
+  /** Stream chunks received for the measured thread subscription. */
   readonly chunks: number;
   /**
-   * Acknowledged round trips the subscription waited on: the server sends a stream's next
-   * chunk only after the client acknowledged the previous one.
+   * Acknowledged round trips the thread subscription waited on: the server sends a stream's
+   * next chunk only after the client acknowledged the previous one.
    */
   readonly ackRoundTrips: number;
-  /** Time between an acknowledgement and the next chunk, summed: the server's waits. */
+  /** Acknowledgement sent to the next chunk complete, summed. Includes that chunk's transfer. */
   readonly ackWaitMs: number;
-  /** History page requests and their summed latency. */
+  /**
+   * Acknowledgement sent to the first byte of the next chunk, summed: the part of `ackWaitMs`
+   * that is the round trip rather than the chunk's own transfer.
+   */
+  readonly ackFirstByteMs: number;
+  /** Older-history page requests sent, answered, and the answered ones' summed latency. */
   readonly historyRequests: number;
+  readonly historyPages: number;
   readonly historyMs: number;
 }
 
+export const HISTORY_PAGE_METHOD = "orchestration.getThreadHistoryPage";
+
 /**
- * The cost of `frames` within `[fromMs, toMs)`. Wire bytes come from socket counters sampled at
- * the interval's ends; everything else from the frames. `subscriptionId` names the measured
- * stream's request.
+ * The cost of a reconnect that started at `startedAt`, up to and including `untilMs` (same
+ * clock). `subscriptionId` names the measured thread stream's request. Samples and frames are
+ * in time order; the first sample at or before the start is the zero point.
  */
-export function intervalCost(input: {
+export function costUntil(input: {
   readonly frames: ReadonlyArray<WireFrame>;
-  readonly fromMs: number;
-  readonly toMs: number;
+  readonly samples: ReadonlyArray<WireSample>;
+  readonly startedAt: number;
+  readonly untilMs: number;
   readonly subscriptionId: string | null;
-  readonly downWireBytes: number;
-  readonly upWireBytes: number;
-}): IntervalCost {
+}): CatchUpCost {
+  const { startedAt, untilMs, subscriptionId } = input;
+  let base: WireSample = { atMs: startedAt, read: 0, written: 0 };
+  let last: WireSample | null = null;
+  for (const sample of input.samples) {
+    if (sample.atMs <= startedAt) base = sample;
+    else if (sample.atMs <= untilMs) last = sample;
+    else break;
+  }
   let downPayloadBytes = 0;
   let chunks = 0;
   let ackRoundTrips = 0;
   let ackWaitMs = 0;
-  let lastAckAtMs: number | null = null;
+  let pendingAckAt: number | null = null;
+  /** Since the pending ack, when the last message that was not the awaited chunk completed. */
+  let otherAt = 0;
+  const waits: AckWait[] = [];
   const historyRequestAt = new Map<string, number>();
   let historyRequests = 0;
+  let historyPages = 0;
   let historyMs = 0;
   for (const frame of input.frames) {
-    if (frame.atMs < input.fromMs || frame.atMs >= input.toMs) continue;
+    if (frame.atMs < startedAt) continue;
+    if (frame.atMs > untilMs) break;
     if (frame.direction === "down") downPayloadBytes += frame.payloadBytes;
     for (const envelope of frame.envelopes) {
       if (frame.direction === "up") {
-        if (envelope.tag === "Ack" && envelope.requestId === input.subscriptionId) {
-          lastAckAtMs = frame.atMs;
-        } else if (
-          envelope.tag === "Request" &&
-          envelope.method === "orchestration.getThreadHistoryPage" &&
-          envelope.requestId !== null
-        ) {
+        if (envelope.tag === "Ack" && envelope.requestId === subscriptionId) {
+          pendingAckAt = frame.atMs;
+          otherAt = frame.atMs;
+        } else if (envelope.method === HISTORY_PAGE_METHOD && envelope.requestId !== null) {
           historyRequests += 1;
           historyRequestAt.set(envelope.requestId, frame.atMs);
         }
         continue;
       }
-      if (envelope.tag === "Chunk" && envelope.requestId === input.subscriptionId) {
+      if (envelope.tag === "Chunk" && envelope.requestId === subscriptionId) {
         chunks += 1;
-        if (lastAckAtMs !== null) {
+        // The last chunk's acknowledgement is not a wait: nothing was left to send.
+        if (pendingAckAt !== null) {
           ackRoundTrips += 1;
-          ackWaitMs += frame.atMs - lastAckAtMs;
-          lastAckAtMs = null;
+          ackWaitMs += frame.atMs - pendingAckAt;
+          waits.push({ ackAt: pendingAckAt, otherAt, chunkAt: frame.atMs });
+          pendingAckAt = null;
         }
-      } else if (envelope.tag === "Exit" && envelope.requestId !== null) {
+        continue;
+      }
+      otherAt = frame.atMs;
+      if (envelope.tag === "Exit" && envelope.requestId !== null) {
         const requestedAt = historyRequestAt.get(envelope.requestId);
         if (requestedAt !== undefined) {
+          historyPages += 1;
           historyMs += frame.atMs - requestedAt;
           historyRequestAt.delete(envelope.requestId);
         }
@@ -135,134 +165,374 @@ export function intervalCost(input: {
     }
   }
   return {
-    downWireBytes: input.downWireBytes,
-    upWireBytes: input.upWireBytes,
+    downWireBytes: (last ?? base).read - base.read,
+    upWireBytes: (last ?? base).written - base.written,
     downPayloadBytes,
     chunks,
     ackRoundTrips,
     ackWaitMs: Math.round(ackWaitMs),
+    ackFirstByteMs: Math.round(firstByteWaits(waits, input.samples)),
     historyRequests,
+    historyPages,
     historyMs: Math.round(historyMs),
   };
+}
+
+interface AckWait {
+  readonly ackAt: number;
+  /** The last message before the awaited chunk completed, or the ack. */
+  readonly otherAt: number;
+  /** The awaited chunk completed. */
+  readonly chunkAt: number;
+}
+
+/**
+ * Per wait, the time from the ack to the first bytes that arrived after `otherAt`, summed. A read
+ * is sampled before its messages are handled, so when the other message and the whole chunk came
+ * in one read, no read follows `otherAt` before the chunk: that last read was its first byte.
+ */
+function firstByteWaits(waits: ReadonlyArray<AckWait>, samples: ReadonlyArray<WireSample>): number {
+  let total = 0;
+  let index = 0;
+  let read = 0;
+  for (const { ackAt, otherAt, chunkAt } of waits) {
+    let firstByteAt: number | null = null;
+    for (; index < samples.length && samples[index]!.atMs <= chunkAt; index += 1) {
+      const sample = samples[index]!;
+      // Only a write moved the other counter.
+      if (sample.read <= read) continue;
+      read = sample.read;
+      if (sample.atMs <= ackAt) continue;
+      if (firstByteAt === null || firstByteAt <= otherAt) firstByteAt = sample.atMs;
+    }
+    total += (firstByteAt ?? chunkAt) - ackAt;
+  }
+  return total;
 }
 
 /** How the client caught up: from the event log, or from a fresh bounded window. */
 export type CatchUpArm = "replay" | "window";
 
-/** One reconnect of one arm. */
+/**
+ * How RPC messages travelled over the shaped link. `direct`: the phone's plain WebSocket.
+ * `direct-deflate`: the same with permessage-deflate, as desktop and browser sockets have it.
+ * `relay`: compressed, padded, encrypted and framed by the relay's production modules, with no
+ * Hub in between (`reconnectRelayCarrier.ts`).
+ */
+export type CatchUpTransport = "direct" | "direct-deflate" | "relay";
+
+/** One reconnect of one arm. Times are from the first subscribe call, null when never reached. */
 export interface ReconnectMeasurement {
   readonly scenario: string;
+  readonly transport: CatchUpTransport;
   readonly arm: CatchUpArm;
+  readonly repetition: number;
+  /** 1 for the first disconnect of a run, 2 for the second. */
   readonly cycle: number;
-  /** Thread events appended while the client was away (this cycle). */
+  /** Thread events appended while the client was away, this cycle. */
   readonly appendedEvents: number;
-  /** Bytes of their stored payloads (`payload_json`), as a sanity check on size classes. */
+  /** Bytes of their stored payloads (`payload_json`). */
   readonly appendedPayloadBytes: number;
-  /** What the server answered: `resumed` or `snapshot`. */
-  readonly head: "resumed" | "snapshot";
+  /** What the server answered; null when the connection ended first. */
+  readonly head: "resumed" | "snapshot" | null;
   /** Thread events the server replayed. */
   readonly replayedEvents: number;
-  /** Subscribe call to the head item. */
-  readonly headMs: number;
-  /** Subscribe call to the thread being current (first live content). */
-  readonly currentMs: number;
-  readonly firstView: IntervalCost;
-  /** From current to the end of the follow window. */
-  readonly follow: IntervalCost;
-  readonly followWindowMs: number;
-  /** Why the follow window's history backfill failed, or null. */
-  readonly followError: string | null;
+  /**
+   * First usable content: the first missed content was applied, be it the first replayed events
+   * (the oldest missed ones) or the window. When nothing was missed, the server's answer.
+   */
+  readonly firstContentMs: number | null;
+  /** Everything missed was applied, the newest content included. */
+  readonly currentMs: number | null;
+  /** The history backfill finished too (the same as current when there was none). */
+  readonly settledMs: number | null;
+  readonly firstContent: CatchUpCost | null;
+  readonly current: CatchUpCost | null;
+  /** The fixed window from the first subscribe call (30 s), whatever had arrived by then. */
+  readonly throughWindow: CatchUpCost;
+  readonly settled: CatchUpCost | null;
+  /** Decoded bytes of the thread list's own subscription, which runs alongside in both arms. */
+  readonly shellPayloadBytes: number;
+  /** The harness cut this connection on purpose after this long, or null. */
+  readonly cutAfterMs: number | null;
+  /** Why the stream or the backfill failed, or null. A deliberate cut is not a failure. */
+  readonly error: string | null;
 }
 
-const kib = (bytes: number) => (bytes / 1024).toFixed(1);
+/** The middle of the sorted values (the mean of the two middle ones), or null without any. */
+export function median(values: ReadonlyArray<number>): number | null {
+  if (values.length === 0) return null;
+  const sorted = values.toSorted((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
 
-/** One Markdown table row per measurement, arms of a scenario side by side. */
-export function formatMeasurementsTable(rows: ReadonlyArray<ReconnectMeasurement>): string {
-  const header = [
-    "Scenario",
-    "Cycle",
-    "Arm",
-    "Head",
-    "Events",
-    "Stored KiB",
-    "Current ms",
-    "First view down KiB",
-    "Chunks",
-    "Ack waits (ms)",
-    "Follow down KiB",
-    "History pages (ms)",
-    "Total down KiB",
-  ];
-  const lines = [`| ${header.join(" | ")} |`, `| ${header.map(() => "---").join(" | ")} |`];
+export interface Spread {
+  readonly median: number;
+  readonly min: number;
+  readonly max: number;
+}
+
+function spread(values: ReadonlyArray<number | null | undefined>): Spread | null {
+  const present = values.filter((value) => value !== null && value !== undefined);
+  const middle = median(present);
+  return middle === null
+    ? null
+    : { median: middle, min: Math.min(...present), max: Math.max(...present) };
+}
+
+/** One scenario, transport, cycle and arm over its repetitions. */
+export interface ArmSummary {
+  readonly scenario: string;
+  readonly transport: CatchUpTransport;
+  readonly cycle: number;
+  readonly arm: CatchUpArm;
+  readonly runs: number;
+  /** Runs that ended with an error; their unreached milestones are not in the medians. */
+  readonly failedRuns: number;
+  readonly error: string | null;
+  readonly cutAfterMs: number | null;
+  readonly appendedEvents: number;
+  readonly appendedPayloadBytes: number;
+  readonly replayedEvents: number;
+  readonly firstContentMs: Spread | null;
+  readonly firstContentWireBytes: Spread | null;
+  readonly currentMs: Spread | null;
+  readonly currentWireBytes: Spread | null;
+  readonly windowWireBytes: Spread;
+  /** Runs that were current by the end of the fixed window. */
+  readonly currentWithinWindow: number;
+  readonly settledMs: Spread | null;
+  readonly settledWireBytes: Spread | null;
+  /** Up to current; through the window for runs that never got there. */
+  readonly ackRoundTrips: Spread;
+  readonly ackWaitMs: Spread;
+  readonly ackFirstByteMs: Spread;
+  /** Older-history reads through the fixed window. */
+  readonly historyRequests: Spread;
+  readonly historyPages: Spread;
+  readonly historyMs: Spread;
+}
+
+export function summarize(
+  rows: ReadonlyArray<ReconnectMeasurement>,
+  windowMs: number,
+): ReadonlyArray<ArmSummary> {
+  const groups = new Map<string, ReconnectMeasurement[]>();
   for (const row of rows) {
-    lines.push(
-      `| ${[
-        row.scenario,
-        String(row.cycle),
-        row.arm,
-        row.head,
-        String(row.appendedEvents),
-        kib(row.appendedPayloadBytes),
-        String(Math.round(row.currentMs)),
-        kib(row.firstView.downWireBytes),
-        String(row.firstView.chunks),
-        `${row.firstView.ackRoundTrips} (${row.firstView.ackWaitMs})`,
-        kib(row.follow.downWireBytes),
-        `${row.follow.historyRequests} (${row.follow.historyMs})${row.followError === null ? "" : ` failed: ${row.followError}`}`,
-        kib(row.firstView.downWireBytes + row.follow.downWireBytes),
-      ].join(" | ")} |`,
-    );
+    const key = [row.scenario, row.transport, row.cycle, row.arm].join("|");
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [row]);
+    else group.push(row);
   }
-  return lines.join("\n");
+  return [...groups.values()].map((group) => {
+    const first = group[0]!;
+    const of = (pick: (row: ReconnectMeasurement) => number | null | undefined) =>
+      spread(group.map(pick));
+    const untilCurrent = (key: keyof CatchUpCost) =>
+      of((row) => (row.current ?? row.throughWindow)[key])!;
+    const inWindow = (key: keyof CatchUpCost) => of((row) => row.throughWindow[key])!;
+    return {
+      scenario: first.scenario,
+      transport: first.transport,
+      cycle: first.cycle,
+      arm: first.arm,
+      runs: group.length,
+      failedRuns: group.filter((row) => row.error !== null).length,
+      error: group.find((row) => row.error !== null)?.error ?? null,
+      cutAfterMs: first.cutAfterMs,
+      appendedEvents: first.appendedEvents,
+      appendedPayloadBytes: first.appendedPayloadBytes,
+      replayedEvents: of((row) => row.replayedEvents)!.median,
+      firstContentMs: of((row) => row.firstContentMs),
+      firstContentWireBytes: of((row) => row.firstContent?.downWireBytes),
+      currentMs: of((row) => row.currentMs),
+      currentWireBytes: of((row) => row.current?.downWireBytes),
+      windowWireBytes: inWindow("downWireBytes"),
+      currentWithinWindow: group.filter(
+        (row) => row.currentMs !== null && row.currentMs <= windowMs,
+      ).length,
+      settledMs: of((row) => row.settledMs),
+      settledWireBytes: of((row) => row.settled?.downWireBytes),
+      ackRoundTrips: untilCurrent("ackRoundTrips"),
+      ackWaitMs: untilCurrent("ackWaitMs"),
+      ackFirstByteMs: untilCurrent("ackFirstByteMs"),
+      historyRequests: inWindow("historyRequests"),
+      historyPages: inWindow("historyPages"),
+      historyMs: inWindow("historyMs"),
+    };
+  });
+}
+
+/** What a crossover is looked for in. Lower is better for each. */
+export const CROSSOVER_METRICS = {
+  firstContentMs: "time to first usable content",
+  firstContentWireBytes: "wire bytes to first usable content",
+  currentMs: "time to caught up",
+  currentWireBytes: "wire bytes to caught up",
+  windowWireBytes: "wire bytes through 30 s",
+  settledWireBytes: "wire bytes until settled",
+} as const satisfies { readonly [Key in keyof ArmSummary]?: string };
+export type CrossoverMetric = keyof typeof CROSSOVER_METRICS;
+
+export interface SweepPoint {
+  /** The swept quantity: characters per event, or events. */
+  readonly x: number;
+  readonly replay: number;
+  readonly window: number;
+}
+
+/** Replay stops (or starts) being the cheaper arm between two neighbouring measured points. */
+export interface Crossover {
+  readonly cheaperAbove: CatchUpArm;
+  /** The last point one arm clearly won and the first point the other clearly won. */
+  readonly lower: number;
+  readonly upper: number;
+  /** Where straight lines through those two points meet: an interpolation, not a measurement. */
+  readonly estimate: number;
 }
 
 /**
- * Per scenario and cycle: replay against window, as the ratio of first-view bytes and of
- * first-view plus follow bytes (above 1: the replay sent more), and the time to current.
+ * Where the cheaper arm changes along a sweep. Two arms within `tolerance` of each other
+ * (relative to the larger) are a tie, and a tie never makes a crossover: it needs a clear win
+ * on both sides. No crossover in the measured range is an empty list.
  */
-export interface ArmComparison {
-  readonly scenario: string;
-  readonly cycle: number;
-  readonly firstViewBytesRatio: number;
-  readonly totalBytesRatio: number;
-  readonly replayCurrentMs: number;
-  readonly windowCurrentMs: number;
+export function findCrossovers(
+  points: ReadonlyArray<SweepPoint>,
+  tolerance = 0.05,
+): ReadonlyArray<Crossover> {
+  const crossovers: Crossover[] = [];
+  let previous: SweepPoint | null = null;
+  for (const point of points.toSorted((left, right) => left.x - right.x)) {
+    const difference = point.replay - point.window;
+    if (Math.abs(difference) <= tolerance * Math.max(point.replay, point.window)) continue;
+    const before = previous === null ? 0 : previous.replay - previous.window;
+    if (previous !== null && Math.sign(before) !== Math.sign(difference)) {
+      crossovers.push({
+        cheaperAbove: difference > 0 ? "window" : "replay",
+        lower: previous.x,
+        upper: point.x,
+        estimate: Math.round(
+          previous.x + ((point.x - previous.x) * before) / (before - difference),
+        ),
+      });
+    }
+    previous = point;
+  }
+  return crossovers;
 }
 
-export function compareArms(rows: ReadonlyArray<ReconnectMeasurement>): ArmComparison[] {
-  const comparisons: ArmComparison[] = [];
-  for (const replay of rows) {
-    if (replay.arm !== "replay") continue;
-    const window = rows.find(
-      (row) =>
-        row.arm === "window" && row.scenario === replay.scenario && row.cycle === replay.cycle,
-    );
-    if (window === undefined) continue;
-    const ratio = (left: number, right: number) => (right === 0 ? Infinity : left / right);
-    comparisons.push({
-      scenario: replay.scenario,
-      cycle: replay.cycle,
-      firstViewBytesRatio: ratio(replay.firstView.downWireBytes, window.firstView.downWireBytes),
-      totalBytesRatio: ratio(
-        replay.firstView.downWireBytes + replay.follow.downWireBytes,
-        window.firstView.downWireBytes + window.follow.downWireBytes,
-      ),
-      replayCurrentMs: replay.currentMs,
-      windowCurrentMs: window.currentMs,
-    });
-  }
-  return comparisons;
+/** One swept quantity at a fixed value of the other: which scenarios, at which x. */
+export interface Sweep {
+  readonly name: string;
+  readonly unit: string;
+  readonly points: ReadonlyArray<{ readonly scenario: string; readonly x: number }>;
 }
 
-export function formatComparisonTable(comparisons: ReadonlyArray<ArmComparison>): string {
-  const lines = [
-    "| Scenario | Cycle | Replay/window first-view bytes | Replay/window 30 s bytes | Current ms (replay / window) |",
-    "| --- | --- | --- | --- | --- |",
-  ];
-  for (const comparison of comparisons) {
-    lines.push(
-      `| ${comparison.scenario} | ${comparison.cycle} | ${comparison.firstViewBytesRatio.toFixed(2)} | ${comparison.totalBytesRatio.toFixed(2)} | ${Math.round(comparison.replayCurrentMs)} / ${Math.round(comparison.windowCurrentMs)} |`,
-    );
-  }
-  return lines.join("\n");
+export interface SweepCrossovers {
+  readonly sweep: string;
+  readonly unit: string;
+  readonly transport: CatchUpTransport;
+  readonly metric: CrossoverMetric;
+  /** Points where both arms reached the metric. */
+  readonly points: ReadonlyArray<SweepPoint>;
+  readonly crossovers: ReadonlyArray<Crossover>;
+}
+
+/** Every metric's crossovers of a sweep, on medians. Points an arm never reached are left out. */
+export function sweepCrossovers(
+  sweep: Sweep,
+  summaries: ReadonlyArray<ArmSummary>,
+): ReadonlyArray<SweepCrossovers> {
+  const transports = [...new Set(summaries.map((summary) => summary.transport))];
+  return transports.flatMap((transport) =>
+    (Object.keys(CROSSOVER_METRICS) as CrossoverMetric[]).flatMap((metric) => {
+      const value = (scenario: string, arm: CatchUpArm) =>
+        summaries.find(
+          (summary) =>
+            summary.scenario === scenario &&
+            summary.transport === transport &&
+            summary.arm === arm &&
+            summary.cycle === 1,
+        )?.[metric]?.median;
+      const points = sweep.points.flatMap(({ scenario, x }) => {
+        const replay = value(scenario, "replay");
+        const window = value(scenario, "window");
+        return replay === undefined || window === undefined ? [] : [{ x, replay, window }];
+      });
+      return points.length < 2
+        ? []
+        : [
+            {
+              sweep: sweep.name,
+              unit: sweep.unit,
+              transport,
+              metric,
+              points,
+              crossovers: findCrossovers(points),
+            },
+          ];
+    }),
+  );
+}
+
+const kib = (bytes: Spread | null) => (bytes === null ? "–" : (bytes.median / 1024).toFixed(1));
+const seconds = (ms: Spread | null) => (ms === null ? "–" : (ms.median / 1000).toFixed(2));
+
+const table = (header: ReadonlyArray<string>, rows: ReadonlyArray<ReadonlyArray<string>>) =>
+  [header, header.map(() => "---"), ...rows].map((cells) => `| ${cells.join(" | ")} |`).join("\n");
+
+/** One Markdown row per scenario, cycle and arm; medians. */
+export function formatSummaryTable(summaries: ReadonlyArray<ArmSummary>): string {
+  return table(
+    [
+      "Scenario",
+      "Disconnect",
+      "Arm",
+      "First usable content s",
+      "KiB to it",
+      "Caught up s",
+      "KiB to it",
+      "KiB through 30 s",
+      "ACK waits: to first byte / to whole chunk, ms",
+      "Older-history pages (ms)",
+      "Failed runs",
+    ],
+    summaries.map((row) => [
+      row.scenario,
+      row.cutAfterMs === null ? String(row.cycle) : `${row.cycle}, cut at ${row.cutAfterMs} ms`,
+      row.arm,
+      seconds(row.firstContentMs),
+      kib(row.firstContentWireBytes),
+      seconds(row.currentMs),
+      kib(row.currentWireBytes),
+      kib(row.windowWireBytes),
+      `${row.ackRoundTrips.median}: ${row.ackFirstByteMs.median} / ${row.ackWaitMs.median}`,
+      `${row.historyPages.median} (${row.historyMs.median})`,
+      row.failedRuns === 0 ? `0 / ${row.runs}` : `${row.failedRuns} / ${row.runs}: ${row.error}`,
+    ]),
+  );
+}
+
+/** One Markdown row per transport and metric of the sweeps. */
+export function formatCrossoverTable(results: ReadonlyArray<SweepCrossovers>): string {
+  return table(
+    ["Sweep", "Transport", "Metric", "Crossover"],
+    results.map((result) => {
+      const last = result.points.at(-1)!;
+      return [
+        result.sweep,
+        result.transport,
+        CROSSOVER_METRICS[result.metric],
+        result.crossovers.length === 0
+          ? `none measured; ${last.replay < last.window ? "replay" : "window"} lower at ${last.x}`
+          : result.crossovers
+              .map(
+                (crossover) =>
+                  `${crossover.cheaperAbove} cheaper above ~${crossover.estimate} ${result.unit} (measured at ${crossover.lower} and ${crossover.upper})`,
+              )
+              .join("; "),
+      ];
+    }),
+  );
 }

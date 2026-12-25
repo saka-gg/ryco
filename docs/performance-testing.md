@@ -386,93 +386,152 @@ Vary one dimension at a time and keep everything else fixed:
 When a phone reconnects, its open thread asks the node to resume after the last event it applied
 (`resumeFromSequence`). The node replays the missed events if there are at most 1,000 of them in
 the thread (`canResumeAfter` in `apps/server/src/ws/context/orchestrationStreams.ts` counts events,
-not bytes) and otherwise sends a fresh bounded window. `apps/server/scripts/measure-reconnect-catch-up.ts`
-measures both answers on the real WebSocket path:
+not bytes) and otherwise sends a fresh bounded window, the snapshot below.
+`apps/server/scripts/measure-reconnect-catch-up.ts` measures both answers:
 
 ```sh
-# Shaped link: 200 ms RTT, 500 kb/s down, 200 kb/s up (the mobile lab's proxy)
-bun scripts/perf/cli.ts delay-proxy --listen-port 39140 --target-port 39240 \
-  --delay-ms 100 --down-kbps 500 --up-kbps 200
+# Node 24. The work directory must not exist yet. The full matrix took 14 minutes with 20 jobs.
 node apps/server/scripts/measure-reconnect-catch-up.ts --work-dir /tmp/ryco-catch-up \
-  --connect-port 39140 --direct-port 39240 [--scenarios small-40,large-messages-40] \
-  [--deflate on] [--large-bytes 20000] [--json result.json]
+  --jobs 20 --json /tmp/reconnect-catch-up.json
+# About 80 seconds: the small control, the large replay and both second disconnects
+node apps/server/scripts/measure-reconnect-catch-up.ts --work-dir /tmp/ryco-catch-up-quick \
+  --scenarios messages-40x120,messages-40x40000,twice-40x120,cut-40x40000 --repetitions 1 --jobs 16
 ```
 
-The results below depend on the bandwidth cap that `--down-kbps` and `--up-kbps` set (see
-[Mobile lab](#mobile-lab-seeded-nodes-on-a-slow-link)); without them `delay-proxy` only adds delay. Without
-`--connect-port` the client connects straight to the node: bytes stay exact, times are loopback
-times.
+The default link has a 200 ms round trip, 500 kb/s down and 200 kb/s up (`--delay-ms`, `--down-kbps`,
+`--up-kbps`). `--transports` takes `direct` (the phone's socket, which negotiates no deflate), `relay`
+and `direct-deflate` (the desktop and browser socket). The script's header lists the scenarios.
 
 ### Method
 
-- Each scenario runs once per arm from an identical home. The home has one project and a
-  150-turn thread (about 2,400 thread events: prompts, tools, usage reports, replies of 1.5–6 KB,
-  diffs), written through the real engine (`apps/server/scripts/fixtureEngine.ts`). The node is a
-  real `ryco serve` process.
-- The client is the CLI's RPC client (`connectCliRemote`: Effect RPC over a WebSocket, JSON, the
-  same protocol and stream acknowledgements as the app) with the phone's request:
-  `subscribeThreadWindow` with limits 30/30/60/30, preview activity payloads and message texts, preview
-  live activities and slim live events. Like the phone's socket, it does not negotiate
-  permessage-deflate unless `--deflate on` (the desktop and browser socket).
-- The client subscribes, keeps the last sequence it applied and disconnects. The node stops,
-  the scenario's events are appended through the engine (no provider runs, so the node cannot
-  produce them), and the node starts again. `quick-reconnect` drops only the socket.
-- `replay` arm: the client resumes, as the app does. `window` arm: it subscribes without a resume
-  point, as after a fallback or against an older node. Then, 750 ms later, it reads the rest of the
-  usual window (120 messages, 90 activities) as two history pages, as the app's backfill does.
-- Per reconnect, split at the moment the thread is current again: TCP bytes the client read and
-  wrote, decoded payload bytes, stream chunks, acknowledged round trips (the node sends a stream's
-  next chunk only after the previous one was acknowledged) and the time from each
-  acknowledgement to the next chunk, history pages and their latency, and the time from the
-  subscribe call to the head item and to current. The follow window ends after 30 s, or once the
-  backfill finished and the socket was quiet for 3 s. The ws-token request and the socket upgrade
-  come before the subscribe call, are the same for both arms and are not counted.
-- These are harness results from a Node client, not native measurements. The phone also
-  resubscribes its shell, the same in both arms; `children-50` runs it alongside the thread.
+- Every run is a process of its own with its own copy of one home: a 150-turn thread (about 2,400
+  events) written through the real engine, a real `ryco serve` node and a shaped loopback link.
+- The client uses the app's requests: the phone's first-window limits (30 messages, 30 plans, 60
+  activities, 30 checkpoints), preview payloads, the thread list's own resume and the app's history
+  pagination controller. After a snapshot it reads the older history the app reads.
+- The arms differ in one field. `replay` sends `resumeFromSequence`, `window` leaves it out.
+- The client disconnects, the node stops, events are appended, the node starts, the client
+  reconnects. `messages-40x120` and `messages-40x40000` miss the same number of events.
+- `twice-*` disconnects again after the first catch-up and misses as much again. `cut-*` loses the
+  connection 4 s into the first catch-up and reconnects at once.
+- `relay` puts the production compressor, encryption records, message chunks and frames
+  (`reconnectRelayCarrier.ts`) between client and node. It has no Hub, handshake, flow control or relay
+  keepalive.
+- Times and bytes count from the first subscribe call. Bytes are TCP payload the client read,
+  the thread list's included. **First usable content** is the first missed content applied: the oldest
+  missed events of a replay, or the whole snapshot. When nothing was missed it is the node's
+  answer. **Caught up** is everything missed applied.
+- **ACK waits** run from a stream acknowledgement to the next chunk: to its first byte (the round trip),
+  and to the whole chunk (with its transfer). The node sends a chunk only after the last was
+  acknowledged.
+- A crossover is a change of the lower median between neighbouring sizes, interpolated. Differences
+  under 5 % count as a tie.
 
-### Results (2026-12-19, 500/200 kb/s, 200 ms RTT, no deflate)
+### Harness results (2026-12-25)
 
-Equal event counts, different sizes: `small` are 120-byte tool results, `large-messages` 40,000-character
-assistant replies, `large-activities` tool results with 40,000-character output. Down KiB are TCP bytes.
+These are harness-only numbers from a Node client on loopback, not from a phone. Medians of three
+runs, replay / snapshot, at commit `47caf4949`. All 456 measured reconnects succeeded. The compact data
+with ranges is in [measurements/reconnect-catch-up.json](measurements/reconnect-catch-up.json).
+"40 × 120" is 40 finished assistant replies of 120 characters, one event each.
 
-| Scenario                         | Replay: current | Replay: down KiB (chunks)   | Window: current | Window: first view KiB | Window: + backfill KiB      | Replay / window, 30 s bytes |
-| -------------------------------- | --------------- | --------------------------- | --------------- | ---------------------- | --------------------------- | --------------------------- |
-| quick-reconnect (nothing missed) | 0.22 s          | 0.1 (1)                     | 1.7 s           | 89.4                   | 298.3                       | 0.00                        |
-| small-5 (positive control)       | 0.48 s          | 2.7 (2)                     | 1.7 s           | 89.3                   | 298.1                       | 0.01                        |
-| small-40                         | 0.78 s          | 20.5 (2)                    | 1.7 s           | 89.3                   | 298.5                       | 0.05                        |
-| large-activities-40              | 2.0 s           | 97.4 (2)                    | 3.0 s           | 166.2                  | 298.5                       | 0.21                        |
-| large-messages-40                | 27.5 s          | 1,576.5 (8)                 | 6.5 s           | 381.4                  | 398.1                       | 2.02                        |
-| large-messages-120 (expensive)   | 81.9 s          | 4,729.3 (21)                | 6.5 s           | 381.4                  | 991.0, failed: ping timeout | 3.45                        |
-| repeated-disconnect, 3 × 2 turns | 0.74–0.81 s     | 18.1 / 21.9 / 22.3 (2 each) | 1.7 s each      | 86–88                  | 300–303 each                | 0.05–0.06                   |
-| children-50 (foreground switch)  | 0.64 s          | 12.3 (2) + 72.1 shell       | 1.8 s           | 91.5                   | 297.1 + 72.1 shell          | 0.18                        |
+Direct route:
 
-- With deflate (`--deflate on`): quick reconnect 0.23 s / 0.1 KiB against 0.58 s / 21.2 + 71.0 KiB;
-  small-40 0.50 s / 2.9 KiB against 0.61 s / 21.3 + 71.1 KiB; large-messages-40 8.2 s / 396.4 KiB
-  against 1.8 s / 92.5 + 95.5 KiB.
-- With 20,000-character replies (`--large-bytes 20000`, below the window's preview threshold),
-  large-messages-40 replays 795.0 KiB in 14.1 s; the window sends 535.9 KiB in 9.1 s and then
-  544.3 KiB of backfill. Over 30 s the replay sends fewer bytes (0.74).
-- `children-50`: every child and the parent ran a turn while the app was away. Only the parent's
-  17 events are in its replay. The shell resumes from its change index alongside the thread (72.1 KiB,
-  last chunk after 1.8 s with a replay and 2.9 s with a window); its bytes are in the totals above.
-- Two earlier runs of the full matrix agreed within a few percent in bytes.
+| Missed                         | First usable content, s | KiB to it   | Caught up, s | KiB to it   | KiB through 30 s | Replay ACK waits, s | Snapshot history pages |
+| ------------------------------ | ----------------------- | ----------- | ------------ | ----------- | ---------------- | ------------------- | ---------------------- |
+| nothing (quick reconnect)      | 0.24 / 1.67             | 0.2 / 86.9  | 0.24 / 1.67  | 0.2 / 86.9  | 0.2 / 392        | 0                   | 6 (6.4 s)              |
+| **40 × 120 (small control)**   | 0.75 / 0.79             | 18.5 / 31.9 | 0.75 / 0.79  | 18.5 / 31.9 | 19.9 / 317       | 1: 0.27 / 0.51      | 6 (6.0 s)              |
+| 40 × 4,000                     | 3.27 / 2.72             | 172 / 148   | 3.27 / 2.72  | 172 / 148   | 173 / 470        | 1: 0.27 / 3.02      | 6 (6.7 s)              |
+| 40 × 8,000                     | 4.66 / 4.66             | 257 / 267   | 6.09 / 4.66  | 332 / 267   | 332 / 628        | 2: 0.54 / 5.84      | 6 (7.3 s)              |
+| 40 × 16,000                    | 4.45 / 8.55             | 244 / 504   | 11.49 / 8.55 | 648 / 504   | 648 / 945        | 3: 0.82 / 11.24     | 6 (8.6 s)              |
+| 40 × 31,000                    | 4.55 / 8.76             | 250 / 518   | 21.65 / 8.76 | 1,242 / 518 | 1,242 / 1,509    | 5: 1.37 / 21.40     | 6 (17.6 s)             |
+| 40 × 33,000                    | 4.25 / 6.60             | 232 / 387   | 23.13 / 6.60 | 1,322 / 387 | 1,322 / 788      | 6: 1.63 / 22.88     | 6 (7.9 s)              |
+| **40 × 40,000 (large)**        | 4.40 / 6.60             | 240 / 387   | 27.89 / 6.60 | 1,599 / 387 | 1,599 / 788      | 7: 1.90 / 27.62     | 6 (7.9 s)              |
+| 120 × 40,000                   | 4.39 / 6.61             | 240 / 387   | 82.99 / 6.61 | 4,794 / 387 | 1,715 / 1,572    | 20: 5.47 / 82.70    | 6 (20.8 s)             |
+| 40 tool results × 40,000       | 2.08 / 3.00             | 98.4 / 167  | 2.08 / 3.00  | 98.4 / 167  | 99.8 / 472       | 1: 0.28 / 1.82      | 6 (6.4 s)              |
+| 2 ordinary turns               | 0.81 / 1.72             | 22.1 / 87.1 | 0.81 / 1.72  | 22.1 / 87.1 | 23.6 / 393       | 1: 0.27 / 0.57      | 6 (6.4 s)              |
+| 1 turn, plus 50 child threads  | 0.65 / 1.71             | 12.2 / 88.0 | 0.65 / 1.71  | 12.2 / 88.0 | 84.3 / 466       | 1: 0.27 / 0.41      | 6 (6.6 s)              |
+| second disconnect, 40 × 120    | 0.75 / 0.84             | 18.5 / 31.9 | 0.75 / 0.84  | 18.5 / 31.9 | 19.9 / 238       | 1: 0.27 / 0.51      | 6 (4.7 s)              |
+| second disconnect, 40 × 40,000 | 4.40 / 6.62             | 240 / 387   | 27.93 / 6.62 | 1,599 / 387 | 1,599 / 1,181    | 7: 1.92 / 27.64     | 6 (14.4 s)             |
 
-### What it shows
+Relay route:
 
-- Replay is the cheaper catch-up whenever the missed events are small or bounded: 4–30× fewer
-  first-view bytes (1.7× with large tool output) and a quarter to a half of the time to current (two
-  thirds with large tool output) for ordinary turns, repeated disconnects and the 50-child
-  foreground switch. The window also costs about 300 KiB of backfill on every reconnect. Large tool
-  output is bounded in both paths (`liveActivityPayloads: "preview"`).
-- The crossover is material only for long finished assistant replies. A window previews messages over
-  32,000 characters to their first 12,000 (`toSentMessageRows`), but replayed and live message events
-  carry whole texts. Forty 40,000-character replies take 27.5 s to replay against 6.5 s for a window.
-  Below the preview threshold the window carries the same texts and the advantage mostly disappears.
-- Every resumed replay costs one extra acknowledged round trip: the `resumed` head is a chunk of its
-  own before the first events (`small-5`: 2 chunks for 2.7 KiB).
-- The RPC client's keepalive (8 s pings, 16 s timeout since the last frame received) closes the socket
-  when one frame takes longer than the timeout to arrive. The 120-reply backfill page (about 1 MB in one
-  message) failed this way at 500 kb/s; the app's direct socket uses the same defaults.
+| Missed                         | First usable content, s | KiB to it   | Caught up, s | KiB to it   | KiB through 30 s | Replay ACK waits, s | Snapshot history pages |
+| ------------------------------ | ----------------------- | ----------- | ------------ | ----------- | ---------------- | ------------------- | ---------------------- |
+| nothing (quick reconnect)      | 0.47 / 1.01             | 0.4 / 32.4  | 0.47 / 1.01  | 0.4 / 32.4  | 0.9 / 176        | 0                   | 6 (3.8 s)              |
+| **40 × 120 (small control)**   | 1.01 / 0.84             | 20.4 / 17.9 | 1.01 / 0.84  | 20.4 / 17.9 | 20.9 / 152       | 1: 0.28 / 0.52      | 6 (3.6 s)              |
+| 40 × 4,000                     | 3.54 / 1.59             | 174 / 65.9  | 3.54 / 1.59  | 174 / 65.9  | 174 / 215        | 1: 0.29 / 3.05      | 6 (3.9 s)              |
+| 40 × 8,000                     | 4.91 / 2.13             | 258 / 97.9  | 6.35 / 2.13  | 332 / 97.9  | 333 / 263        | 2: 0.57 / 5.86      | 6 (4.1 s)              |
+| 40 × 16,000                    | 4.71 / 3.69             | 245 / 194   | 11.78 / 3.69 | 649 / 194   | 650 / 393        | 3: 0.86 / 11.28     | 6 (4.7 s)              |
+| 40 × 31,000                    | 4.79 / 4.22             | 250 / 226   | 21.94 / 4.22 | 1,244 / 226 | 1,244 / 649      | 5: 1.42 / 21.45     | 6 (8.4 s)              |
+| 40 × 33,000                    | 4.49 / 3.14             | 233 / 162   | 23.44 / 3.14 | 1,323 / 162 | 1,323 / 345      | 6: 1.69 / 22.96     | 6 (4.5 s)              |
+| **40 × 40,000 (large)**        | 4.64 / 3.15             | 242 / 162   | 28.23 / 3.15 | 1,601 / 162 | 1,601 / 345      | 7: 1.98 / 27.74     | 6 (4.4 s)              |
+| 120 × 40,000                   | 4.67 / 3.15             | 242 / 162   | 83.51 / 3.15 | 4,799 / 162 | 1,693 / 631      | 20: 5.65 / 82.97    | 6 (9.2 s)              |
+| 40 tool results × 40,000       | 2.33 / 1.57             | 100 / 65.9  | 2.33 / 1.57  | 100 / 65.9  | 101 / 209        | 1: 0.29 / 1.84      | 6 (3.8 s)              |
+| 2 ordinary turns               | 1.08 / 1.07             | 24.1 / 33.9 | 1.08 / 1.07  | 24.1 / 33.9 | 24.5 / 177       | 1: 0.28 / 0.58      | 6 (3.8 s)              |
+| 1 turn, plus 50 child threads  | 2.02 / 2.23             | 84.8 / 105  | 2.02 / 2.23  | 84.8 / 105  | 85.3 / 246       | 1: 1.28 / 1.41      | 6 (3.7 s)              |
+| second disconnect, 40 × 120    | 1.01 / 0.75             | 20.4 / 17.9 | 1.01 / 0.75  | 20.4 / 17.9 | 20.9 / 129       | 1: 0.28 / 0.52      | 6 (3.2 s)              |
+| second disconnect, 40 × 40,000 | 4.64 / 2.59             | 242 / 130   | 28.23 / 2.59 | 1,601 / 130 | 1,601 / 469      | 7: 1.99 / 27.73     | 6 (7.0 s)              |
+
+Connection lost 4 s into the first catch-up of 40 × 40,000:
+
+| Route  | Arm      | Applied before the cut     | KiB before the cut | Caught up after reconnecting, s | KiB to it |
+| ------ | -------- | -------------------------- | ------------------ | ------------------------------- | --------- |
+| direct | replay   | nothing                    | 212                | 27.90                           | 1,599     |
+| direct | snapshot | nothing                    | 224                | 6.59                            | 387       |
+| relay  | replay   | nothing                    | 202                | 28.20                           | 1,599     |
+| relay  | snapshot | the snapshot, after 3.12 s | 162                | 0.47                            | 0.4       |
+
+Direct route with permessage-deflate:
+
+| Missed           | First usable content, s | KiB to it   | Caught up, s | KiB to it   | KiB through 30 s | Replay ACK waits, s | Snapshot history pages |
+| ---------------- | ----------------------- | ----------- | ------------ | ----------- | ---------------- | ------------------- | ---------------------- |
+| 40 × 120         | 0.57 / 0.40             | 4.0 / 8.1   | 0.57 / 0.40  | 4.0 / 8.1   | 4.7 / 114        | 1: 0.28 / 0.28      | 6 (3.1 s)              |
+| 40 × 4,000       | 1.47 / 1.12             | 61.6 / 49.8 | 1.48 / 1.12  | 61.6 / 49.8 | 61.6 / 172       | 1: 0.28 / 1.21      | 6 (3.4 s)              |
+| 40 × 16,000      | 1.99 / 3.41             | 92.0 / 189  | 4.91 / 3.41  | 246 / 189   | 246 / 357        | 3: 0.84 / 4.66      | 6 (4.2 s)              |
+| 40 × 40,000      | 1.99 / 2.72             | 89.5 / 144  | 12.34 / 2.72 | 646 / 144   | 646 / 295        | 7: 1.96 / 12.08     | 6 (3.9 s)              |
+| 2 ordinary turns | 0.56 / 0.78             | 6.1 / 30.6  | 0.56 / 0.78  | 6.1 / 30.6  | 6.8 / 146        | 1: 0.28 / 0.31      | 6 (3.3 s)              |
+
+### Crossover (harness)
+
+The measured interval is in parentheses.
+
+| Swept                             | Metric                       | Direct                                                       | Relay                                                |
+| --------------------------------- | ---------------------------- | ------------------------------------------------------------ | ---------------------------------------------------- |
+| Size of 40 replies                | Bytes through 30 s           | snapshot lower above ~31,700 characters (31,000–33,000)      | snapshot lower above ~5,500 characters (4,000–6,000) |
+| Size of 40 replies                | Bytes to caught up           | snapshot lower above ~1,500 characters (1,000–2,000)         | none, snapshot lower from 120                        |
+| Size of 40 replies                | Time to caught up            | tie at 120 and 500, snapshot lower from 1,000                | none, snapshot lower from 120                        |
+| Size of 40 replies                | Time to first usable content | as above, but replay lower again above ~7,900 (6,000–12,000) | none, snapshot lower from 120                        |
+| Number of 120-character replies   | Bytes through 30 s           | none, replay lower up to 80                                  | none, replay lower up to 80                          |
+| Number of 120-character replies   | Time to caught up            | ~61 (20–80)                                                  | ~31 (20–40)                                          |
+| Number of 4,000-character replies | Bytes through 30 s           | none, replay lower up to 80                                  | ~51 (40–80)                                          |
+| Number of 4,000-character replies | Time to caught up            | ~30 (20–40)                                                  | ~9 (5–10)                                            |
+
+- Equal event counts do not cost the same. On the direct route, 40 small replies take 0.75 s and 20 KiB
+  to replay, and 40 large ones 27.9 s and 1.6 MiB.
+- Small gaps favour the replay over 30 s on both routes, because a snapshot is followed by six older-history
+  pages. After a small gap these cost 110–145 KiB on the relay and 205–310 KiB on the direct route, and
+  up to 990 KiB when the thread holds replies just under the preview threshold.
+- The direct 30 s crossover is a step, not a gradual one: a window previews messages over 32,000
+  characters to their first 12,000 (`toSentMessageRows`), and replayed events carry whole texts.
+- The relay crosses over much earlier because the node compresses thread windows and history pages
+  there but not events (`relayResponseCompression.ts`). It moves with how well the text compresses;
+  the fixture's deflates 2.35:1.
+- ACK round trips are the smaller part of a slow replay: 1.9 of 27.6 s for the large one. The rest is
+  transfer. Every replay with events pays one, because the `resumed` head is a chunk of its own.
+- A second disconnect costs the same again. When the connection dropped 4 s in, the replay had applied
+  nothing and started over. So had the direct snapshot; the relay one had arrived at 3.1 s and resumed.
+- Tool output is bounded in both arms (`liveActivityPayloads: "preview"`).
+
+Limits: the link has no loss or jitter, and the sizes between the measured points are interpolated.
+Load on the machine reached 47 during this run. An earlier full run at a load of 3 to 9 gave the same
+medians within 2 % for bytes and 8 % for times. On the relay,
+`children-50` (1 turn, plus 50 child threads) is unsteady in both arms: the thread list and the thread
+share the link in either order, so its times and ACK waits jump by about a second between runs.
+
+### Native-device results
+
+Not measured. No phone or simulator was available, so nothing here covers rendering, the JavaScript
+engine's decoding time, a real radio, or a real Hub.
 
 ### Why the admission still counts events
 
@@ -484,8 +543,9 @@ longer ago is in the replayed client's state but not in a window's. Open optiona
 safe: every window attaches them, however old. The node already sends a window in that
 situation for a backlog of more than 1,000 events. Moving the threshold by bytes would make it more
 frequent. A byte estimate would also read up to 1,000 stored payloads per resume, while the current
-probe reads none. The measured case that loses is long finished replies. Bounding them in replayed
-events, as windows and activity payloads already are, would fix it without a snapshot.
+probe reads none. The crossover also depends on the route, which a single byte threshold would miss. The
+most expensive measured case is long finished replies. Bounding them in replayed events, as windows
+and activity payloads already are, would address it without a snapshot; that is not measured here.
 
 ## Mobile lab: seeded nodes on a slow link
 
