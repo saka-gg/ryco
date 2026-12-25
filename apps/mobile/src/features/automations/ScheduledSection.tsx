@@ -6,7 +6,7 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { scheduledPreview } from "./scheduledModel";
+import { scheduledPreview } from "@ryco/mobile-core/features/automations/model/scheduledModel";
 import { openSchedule, openScheduledList } from "./scheduledNavigation";
 import { MissedRunsNotice, ScheduleListRow, WaitingRunRow } from "./ScheduledRows";
 import { useScheduleAccess } from "./scheduleAccess";

@@ -13,7 +13,7 @@ import {
   changedAutomationProjects,
   scheduledPreview,
   type ScheduledCheckoutRef,
-} from "./scheduledModel";
+} from "./scheduledModel.ts";
 
 const NOW_MS = Date.parse("2026-11-09T12:00:00.000Z");
 const at = (minutes: number) => new Date(NOW_MS + minutes * 60_000).toISOString();

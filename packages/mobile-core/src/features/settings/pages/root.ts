@@ -1,4 +1,5 @@
 import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileAutomationsMessages } from "@ryco/client-runtime/i18n/messages/mobileAutomations";
 import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 
 import { subscribeAll } from "../../../bridge/source.ts";
@@ -51,6 +52,12 @@ export function rootPage({ platform, settings }: SettingsCore): SettingsPage {
         },
         t,
       );
+      const automations = openRow({
+        id: "automations",
+        target: { kind: "route", route: "automations" },
+        symbol: "calendar.badge.clock",
+        label: i18n.translator(i18n.getSnapshot(), mobileAutomationsMessages)("title.list"),
+      });
       return {
         title: "",
         sections: [
@@ -75,9 +82,13 @@ export function rootPage({ platform, settings }: SettingsCore): SettingsPage {
           ...buildSettingsSections({ version: appVersion }, t).map((section) => ({
             id: section.key,
             title: section.title,
-            rows: section.rows.map((row) =>
-              openRow({ ...to(row.id), symbol: row.icon, label: row.label, value: row.value }),
-            ),
+            rows: [
+              // This app's own way to them; Expo lists them on its Tasks tab.
+              ...(section.key === "agents" ? [automations] : []),
+              ...section.rows.map((row) =>
+                openRow({ ...to(row.id), symbol: row.icon, label: row.label, value: row.value }),
+              ),
+            ],
           })),
         ],
       };

@@ -4,6 +4,7 @@
  * chunk carries only its own English.
  */
 import { automationsMessages } from "./automations.ts";
+import { mobileAutomationsMessages } from "./mobileAutomations.ts";
 import { mobileMachineMessages } from "./mobileMachine.ts";
 import { mobileSettingsMessages } from "./mobileSettings.ts";
 import { projectSettingsDialogMessages } from "./projectSettingsDialog.ts";
@@ -40,6 +41,7 @@ import { tasksMessages } from "./tasks.ts";
 
 export const SOURCE_NAMESPACES = [
   automationsMessages,
+  mobileAutomationsMessages,
   mobileMachineMessages,
   mobileSettingsMessages,
   projectSettingsDialogMessages,

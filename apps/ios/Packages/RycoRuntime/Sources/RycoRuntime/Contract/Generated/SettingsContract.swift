@@ -656,6 +656,7 @@ public enum SettingsRouteId: String, Codable, Hashable, Sendable, CaseIterable {
   case diagnostics
   case about
   case licenses
+  case automations
 }
 
 public struct SettingsTargetRoute: Codable, Hashable, Sendable {
@@ -1434,5 +1435,5 @@ public struct SettingsVoice: Codable, Hashable, Sendable {
 }
 
 public enum SettingsContract {
-  public static let fingerprint = "915d21a45892dadb"
+  public static let fingerprint = "9f5ed0eee4af2d0a"
 }

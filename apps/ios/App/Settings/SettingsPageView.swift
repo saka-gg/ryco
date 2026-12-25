@@ -167,6 +167,7 @@ extension SettingsRouteId {
     case .diagnostics: SettingsDiagnosticsRoute()
     case .about: SettingsAboutRoute()
     case .licenses: SettingsOpenSourceLicensesRoute()
+    case .automations: ScheduledRoute()
     }
   }
 }

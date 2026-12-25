@@ -1,5 +1,6 @@
 import type { Feature } from "./bridge/implement.ts";
 import { accessFeature } from "./features/access/feature.ts";
+import { automationsFeature } from "./features/automations/feature.ts";
 import { chatsFeature } from "./features/chats/feature.ts";
 import { composerFeature } from "./features/composer/feature.ts";
 import { connectionFeature } from "./features/connection/feature.ts";
@@ -18,6 +19,7 @@ import type { PhoneCore } from "./runtime.ts";
 /** Every feature with its handlers, one line each, in `contract.ts`'s order. */
 export const createFeatures = (core: PhoneCore): ReadonlyArray<Feature> => [
   accessFeature(core),
+  automationsFeature(core),
   chatsFeature(core),
   composerFeature(core),
   connectionFeature(core),

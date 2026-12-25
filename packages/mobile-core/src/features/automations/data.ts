@@ -1,0 +1,351 @@
+// What every Automations screen reads: the owner's machines, their projects and what each
+// project's schedules were at last. Kept up to date only while a screen is open.
+import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
+import type { AutomationCommandDraft } from "@ryco/client-runtime/state/automations/commands";
+import {
+  automationCheckoutKey,
+  type AutomationCheckoutRef,
+} from "@ryco/client-runtime/state/automations/projectCounts";
+import {
+  selectProjectsAcrossEnvironments,
+  selectSidebarThreadsAcrossEnvironments,
+  useStore,
+} from "@ryco/client-runtime/state/threads";
+import type { AgentControlProposalId, AgentControlProposalView } from "@ryco/contracts";
+import { AgentControlAutomationId } from "@ryco/contracts/agent-control";
+import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
+import { AGENT_CONTROL_CHATS_AUTOMATION_PROJECT_ID } from "@ryco/contracts/automation-scope";
+import { excludeChatProjects } from "@ryco/shared/projectKind";
+
+import { i18n } from "@ryco/client-runtime/i18n";
+
+import { createCell, createShared, derived, every, subscribeAll } from "../../bridge/source.ts";
+import { readEnvironmentMutationReady } from "../../connection/environmentMutationReady.ts";
+import type { PhoneCore } from "../../runtime.ts";
+import { nodeConnected, nodeSettingsRoleAllows } from "../settings/model/nodeSettingsTargets.ts";
+import { threadServices } from "../thread/services.ts";
+import { scheduleAccessOf } from "./model/scheduleAccess.ts";
+import {
+  buildScheduledList,
+  type ScheduledCheckoutRef,
+  type ScheduledFilter,
+} from "./model/scheduledModel.ts";
+import { createScheduledRuntime, type ScheduleActionResult } from "./runtime.ts";
+import { readAutomationWords } from "./words.ts";
+
+/** One automation, as the bridge names it. */
+export interface AutomationReference {
+  readonly environmentId: string;
+  readonly projectId: string;
+  readonly automationId: string;
+}
+
+const CLOCK_MS = 30_000;
+/** What moves without a proposal, such as a run that starts without asking, is caught by this. */
+const SWEEP_MS = 5 * 60_000;
+/** How long an answer waits for what the machine says after it. */
+const SETTLE_MS = 8_000;
+
+const CHATS_SCOPE = ProjectId.make(AGENT_CONTROL_CHATS_AUTOMATION_PROJECT_ID);
+
+type Nodes = ReturnType<PhoneCore["settings"]["machines"]["read"]>["nodes"];
+type Configs = ReturnType<PhoneCore["settings"]["machines"]["read"]>["configs"];
+
+export function createAutomationsData(core: PhoneCore) {
+  const { machines, apiOf } = core.settings;
+  const { agentControl } = threadServices(core);
+  const runtime = createScheduledRuntime({
+    readEnvironmentApi: apiOf,
+    readEnvironmentMutationReady,
+    newId: () => core.platform.randomUUID(),
+  });
+
+  const clock = createCell(Date.now());
+  /** Where a switch was put, until the machine says so itself; by row. */
+  const wanted = createCell<ReadonlyMap<string, boolean>>(new Map());
+  /** Proposals whose answer is on its way. */
+  const deciding = createCell<ReadonlySet<string>>(new Set());
+
+  const checkoutsOf = derived(
+    (input: {
+      readonly nodes: Nodes;
+      readonly configs: Configs;
+      readonly projects: ReturnType<typeof selectProjectsAcrossEnvironments>;
+      readonly language: ReturnType<typeof i18n.getSnapshot>;
+    }) => {
+      const { own } = readAutomationWords();
+      const owned = input.nodes.filter(
+        (node) =>
+          nodeSettingsRoleAllows(node.role) &&
+          input.configs.get(node.environmentId)?.settings.agentControl.enabled !== false,
+      );
+      return {
+        nodes: owned,
+        checkouts: owned.flatMap((node): ScheduledCheckoutRef[] => {
+          const place = { environmentId: node.environmentId, machineLabel: node.label };
+          const projects = excludeChatProjects(
+            input.projects.filter((project) => project.environmentId === node.environmentId),
+          ).map((project) => ({ ...place, projectId: project.id, projectName: project.name }));
+          return input.configs.get(node.environmentId)?.chatAutomations === true
+            ? [...projects, { ...place, projectId: CHATS_SCOPE, projectName: own("projects.none") }]
+            : projects;
+        }),
+      };
+    },
+  );
+
+  const readCheckouts = () => {
+    const { nodes, configs } = machines.read();
+    return checkoutsOf({
+      nodes,
+      configs,
+      projects: selectProjectsAcrossEnvironments(useStore.getState()),
+      language: i18n.getSnapshot(),
+    });
+  };
+  const connectedCheckouts = () => {
+    const { nodes, checkouts } = readCheckouts();
+    const connected = new Set(nodes.filter(nodeConnected).map((node) => node.environmentId));
+    return checkouts.filter((checkout) => connected.has(checkout.environmentId));
+  };
+
+  const queuesOf = derived(
+    (queues: ReturnType<typeof useAgentControlStore.getState>["queueByEnvironmentId"]) =>
+      new Map<EnvironmentId, ReadonlyArray<AgentControlProposalView>>(
+        Object.entries(queues).map(([id, queue]) => [
+          EnvironmentId.make(id),
+          Object.values(queue.proposalsById),
+        ]),
+      ),
+  );
+
+  const read = () => ({
+    ...readCheckouts(),
+    ...runtime.entries.read(),
+    queues: queuesOf(useAgentControlStore.getState().queueByEnvironmentId),
+    dismissed: runtime.dismissed.read(),
+    wanted: wanted.read(),
+    deciding: deciding.read(),
+    nowMs: clock.read(),
+    words: readAutomationWords(),
+  });
+  type Data = ReturnType<typeof read>;
+
+  /** What the open screens need from the machines. */
+  function sync() {
+    let lookedUp = "";
+    let asked = "";
+    let askedAt = 0;
+    const retained = new Map<EnvironmentId, () => void>();
+    const run = () => {
+      const { nodes, checkouts } = readCheckouts();
+      const keyOf = (refs: ReadonlyArray<AutomationCheckoutRef>) =>
+        refs.map((ref) => automationCheckoutKey(ref.environmentId, ref.projectId)).join("|");
+      const all = keyOf(checkouts);
+      if (all !== lookedUp) {
+        lookedUp = all;
+        runtime.loadSavedScheduled(checkouts);
+      }
+      const reachable = new Set(nodes.filter(nodeConnected).map((node) => node.environmentId));
+      for (const [id, release] of retained) {
+        if (reachable.has(id)) continue;
+        retained.delete(id);
+        release();
+      }
+      for (const id of reachable) {
+        if (!retained.has(id)) retained.set(id, agentControl.retain(id));
+      }
+      const connected = checkouts.filter((checkout) => reachable.has(checkout.environmentId));
+      const key = keyOf(connected);
+      if (key !== asked || Date.now() - askedAt >= SWEEP_MS) {
+        asked = key;
+        askedAt = Date.now();
+        runtime.requestScheduled(connected);
+      }
+    };
+    return {
+      run,
+      stop: () => {
+        for (const release of retained.values()) release();
+        retained.clear();
+      },
+    };
+  }
+
+  const subscribe = createShared((listener) => {
+    const syncing = sync();
+    clock.write(Date.now());
+    syncing.run();
+    const stop = subscribeAll(
+      [
+        (changed) =>
+          subscribeAll(
+            [
+              machines.subscribe,
+              (moved) =>
+                useStore.subscribe((state, before) => {
+                  // Only the projects count here, never a chat's stream.
+                  const projects = selectProjectsAcrossEnvironments(state);
+                  const known = selectProjectsAcrossEnvironments(before);
+                  if (
+                    projects.length !== known.length ||
+                    projects.some((project, index) => project !== known[index])
+                  )
+                    moved();
+                }),
+            ],
+            () => {
+              syncing.run();
+              changed();
+            },
+          ),
+        (changed) =>
+          every(CLOCK_MS)(() => {
+            clock.write(Date.now());
+            syncing.run();
+            changed();
+          }),
+        runtime.entries.subscribe,
+        (changed) => useAgentControlStore.subscribe(changed),
+        runtime.dismissed.subscribe,
+        wanted.subscribe,
+        deciding.subscribe,
+        i18n.subscribe,
+      ],
+      listener,
+    );
+    return () => {
+      stop();
+      syncing.stop();
+    };
+  });
+
+  const list = (data: Data, filter: ScheduledFilter) =>
+    buildScheduledList({
+      checkouts: data.checkouts,
+      entries: data.entries,
+      queues: data.queues,
+      dismissed: data.dismissed,
+      filter,
+      nowMs: data.nowMs,
+    });
+
+  const refOf = (reference: AutomationReference) => ({
+    environmentId: EnvironmentId.make(reference.environmentId),
+    projectId: ProjectId.make(reference.projectId),
+    automationId: AgentControlAutomationId.make(reference.automationId),
+  });
+
+  /** One automation with its project's others, or null where there is none (yet). */
+  function find(data: Data, reference: AutomationReference) {
+    const { environmentId, projectId, automationId } = refOf(reference);
+    const { rows } = list(data, { environmentId, projectId });
+    const shown = rows.find((row) => row.item.row.id === automationId);
+    if (shown === undefined) return null;
+    const entry = data.entries.get(automationCheckoutKey(environmentId, projectId));
+    return {
+      key: shown.key,
+      row: shown.item.row,
+      rows: rows.map((row) => row.item.row),
+      snapshot: entry?.status === "ready" ? entry.snapshot : null,
+    };
+  }
+
+  /** Whether the person may change this machine's automations, and why not. */
+  function access(data: Pick<Data, "nodes" | "words">, environmentId: string) {
+    const node = data.nodes.find((each) => each.environmentId === environmentId);
+    const { editable } = scheduleAccessOf(node);
+    const { own } = data.words;
+    return {
+      editable,
+      reason: editable
+        ? null
+        : node === undefined
+          ? own("reason.unknown")
+          : nodeSettingsRoleAllows(node.role)
+            ? own("reason.connect")
+            : own("reason.owner"),
+    };
+  }
+
+  /** Resolves once `isDone`, or after a while: nobody waits for a machine that went away. */
+  function settled(isDone: () => boolean): Promise<void> {
+    if (isDone()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        stop();
+        resolve();
+      };
+      const timer = setTimeout(finish, SETTLE_MS);
+      const stop = subscribe(() => {
+        if (isDone()) finish();
+      });
+    });
+  }
+
+  return {
+    read,
+    subscribe,
+    list,
+    find,
+    access,
+    settled,
+    dismiss: (id: string) => {
+      const known = [...read().queues.values()].flat().find((each) => each.proposalId === id);
+      if (known !== undefined) runtime.dismissScheduleProposals([known.proposalId]);
+    },
+    async refresh() {
+      runtime.requestScheduled(connectedCheckouts(), { fresh: true });
+      await settled(() => !runtime.entries.read().loading);
+    },
+    send: (environmentId: string, draft: AutomationCommandDraft): Promise<ScheduleActionResult> =>
+      runtime.sendScheduleCommand(EnvironmentId.make(environmentId), draft),
+    async decide(
+      reference: AutomationReference,
+      proposalId: AgentControlProposalId,
+      isApproved: boolean,
+    ): Promise<ScheduleActionResult> {
+      const { environmentId, projectId } = refOf(reference);
+      if (deciding.read().has(proposalId)) return { ok: true };
+      deciding.write(new Set([...deciding.read(), proposalId]));
+      try {
+        const result = await runtime.decideScheduleProposal({
+          environmentId,
+          projectId,
+          proposalId,
+          decision: isApproved ? "accept" : "reject",
+        });
+        // The buttons stay off until the card is gone, so that nobody answers twice.
+        if (result.ok) {
+          await settled(() => {
+            const queue = read().queues.get(environmentId) ?? [];
+            const known = queue.find((each) => each.proposalId === proposalId);
+            return known === undefined || known.status !== "pending-user-approval";
+          });
+        }
+        return result;
+      } finally {
+        deciding.write(new Set([...deciding.read()].filter((id) => id !== proposalId)));
+      }
+    },
+    /** Shows a switch where the person put it while `work` runs. */
+    async whileWanted<Result>(key: string, isOn: boolean, work: () => Promise<Result>) {
+      wanted.write(new Map([...wanted.read(), [key, isOn]]));
+      try {
+        return await work();
+      } finally {
+        wanted.write(new Map([...wanted.read()].filter(([known]) => known !== key)));
+      }
+    },
+    /** The chats of a project that is open, the latest first. */
+    threads: () => selectSidebarThreadsAcrossEnvironments(useStore.getState()),
+    subscribeThreads: (listener: () => void) => useStore.subscribe(listener),
+    providersOf: (environmentId: string) =>
+      machines.read().configs.get(EnvironmentId.make(environmentId))?.providers ?? [],
+  };
+}
+
+export type AutomationsData = ReturnType<typeof createAutomationsData>;
+export type AutomationsSnapshot = ReturnType<AutomationsData["read"]>;
+export type FoundAutomation = NonNullable<ReturnType<AutomationsData["find"]>>;

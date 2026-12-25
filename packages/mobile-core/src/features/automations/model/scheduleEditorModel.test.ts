@@ -6,7 +6,7 @@ import {
 import type { AgentControlAutomation, ProjectId, ServerProvider } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { listModelPickerEntries } from "@ryco/mobile-core/features/composer/model/modelPickerModel";
+import { listModelPickerEntries } from "../../composer/model/modelPickerModel.ts";
 import {
   scheduleEditorOpening,
   scheduleModelPicker,
@@ -17,7 +17,7 @@ import {
   withCalendarChoice,
   withRepeat,
   withScheduleModel,
-} from "./scheduleEditorModel";
+} from "./scheduleEditorModel.ts";
 
 const NOW_MS = new Date(2026, 10, 9, 10, 40).getTime();
 const PROJECT = "p-ryco" as ProjectId;

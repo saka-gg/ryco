@@ -7,6 +7,7 @@ public enum BridgeContracts {
 
   public static let fingerprints: [String: String] = [
     "access": AccessContract.fingerprint,
+    "automations": AutomationsContract.fingerprint,
     "chats": ChatsContract.fingerprint,
     "composer": ComposerContract.fingerprint,
     "connection": ConnectionContract.fingerprint,

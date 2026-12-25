@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { SCHEDULE_MACHINE_UNKNOWN, scheduleAccessOf } from "./scheduleAccessModel";
+import { SCHEDULE_MACHINE_UNKNOWN, scheduleAccessOf } from "./scheduleAccess.ts";
 
 describe("schedule access", () => {
   it("lets the owner change schedules only once the machine takes changes", () => {
