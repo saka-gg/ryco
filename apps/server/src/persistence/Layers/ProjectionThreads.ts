@@ -312,7 +312,7 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
     execute: ({ threadId, workGroup }) =>
       sql`
         UPDATE projection_threads
-        SET work_group_json = ${JSON.stringify(workGroup)}
+        SET work_group_json = ${workGroup === null ? null : JSON.stringify(workGroup)}
         WHERE thread_id = ${threadId}
       `,
   });
