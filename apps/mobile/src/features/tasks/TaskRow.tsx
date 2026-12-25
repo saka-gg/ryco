@@ -21,7 +21,7 @@ import {
   type TaskChipKind,
   type TaskDueTone,
   type TaskRowModel,
-} from "./tasksListModel";
+} from "@ryco/mobile-core/features/tasks/model/tasksListModel";
 
 /** The check pops a little past full size and settles, like the system's own checkmarks. */
 const CHECK_SPRING = {

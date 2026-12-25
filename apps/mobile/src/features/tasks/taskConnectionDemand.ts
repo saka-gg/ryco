@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import type { HostedDemandCandidates } from "../home/useHostedDemandCandidates";
 import { mobileAppLifecycle } from "../../platform/appLifecycle";
-import { createTaskConnectionDemand } from "./taskConnectionDemandModel";
+import { createTaskConnectionDemand } from "@ryco/mobile-core/features/tasks/model/taskConnectionDemandModel";
 
 // The app's one owner of the Tasks surfaces' Hub connection leases
 // (`taskConnectionDemandModel.ts` decides which). Surfaces register the

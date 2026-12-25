@@ -26,9 +26,9 @@ import { readEnvironmentSession } from "../../connection/environmentApi";
 import { mobileNodeMethodCapability } from "../../connection/nodeMethodCapability";
 import { uuidv4 } from "../../lib/uuid";
 import type { TaskCaptureInput } from "./TaskCaptureSheet";
-import { isCurrentGroupTask } from "./taskGroupsModel";
+import { isCurrentGroupTask } from "@ryco/mobile-core/features/tasks/model/taskGroupsModel";
 import { mobileLocalTaskWriter } from "./tasksRuntime";
-import { offerTaskUndo } from "./taskUndo";
+import { offerTaskUndo } from "@ryco/mobile-core/features/tasks/model/taskUndo";
 
 // What the Tasks list and the task sheet do to a task, through the machine's
 // one writer: each change shows at once and is rolled back if the node refuses.

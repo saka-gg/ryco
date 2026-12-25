@@ -50,14 +50,25 @@ import {
   startTaskChat,
   updateTask,
 } from "./taskActions";
-import { linkableTaskChats, taskChatRows, taskLinkRows, titleToSave } from "./taskDetailModel";
+import {
+  linkableTaskChats,
+  taskChatRows,
+  taskLinkRows,
+  titleToSave,
+} from "@ryco/mobile-core/features/tasks/model/taskDetailModel";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
-import { canEditTaskGroup, isCurrentGroupTask } from "./taskGroupsModel";
+import {
+  canEditTaskGroup,
+  isCurrentGroupTask,
+} from "@ryco/mobile-core/features/tasks/model/taskGroupsModel";
 import { TaskAssigneeField } from "./TaskAssigneeField";
 import { TaskGroupEditor } from "./TaskGroupEditor";
 import { TaskDuePicker } from "./TaskDuePicker";
 import { TaskCheckbox } from "./TaskRow";
-import { TASK_PRIORITY_LABELS, type TaskPriority } from "./tasksListModel";
+import {
+  TASK_PRIORITY_LABELS,
+  type TaskPriority,
+} from "@ryco/mobile-core/features/tasks/model/tasksListModel";
 import { mobileLocalTaskWriter } from "./tasksRuntime";
 import { useMachineTasks, useTaskMachines } from "./useMachineTasks";
 

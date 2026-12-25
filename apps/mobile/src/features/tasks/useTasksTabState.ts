@@ -6,7 +6,7 @@ import {
   sanitizeTasksTabState,
   TASKS_TAB_STATE_KEY,
   type TasksTabState,
-} from "./tasksMachinesModel";
+} from "@ryco/mobile-core/features/tasks/model/tasksMachinesModel";
 
 // One copy for the app, outliving the tab: the machine and project picked, and
 // whether Done is expanded. Display preferences only.

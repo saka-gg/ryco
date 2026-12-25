@@ -11,7 +11,7 @@ import {
 import type { SharingPrivacy } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, LocalTaskLink, ProjectId, ThreadId } from "@ryco/contracts";
 
-import { TASK_CHAT_WORDS, type TaskChatWord, type TaskChipKind } from "./tasksListModel";
+import { TASK_CHAT_WORDS, type TaskChatWord, type TaskChipKind } from "./tasksListModel.ts";
 
 // The task sheet's rows, pure so they are testable: the task's chats with
 // their live state, its links with what tapping one opens, and the chats of

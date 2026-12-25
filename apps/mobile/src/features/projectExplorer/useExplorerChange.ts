@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 
 import { readRpcClient } from "../../connection/environmentApi";
 import { useConnectionRegistry } from "../../providers/ConnectionRegistryProvider";
-import { isLiveTaskOwner } from "../tasks/tasksMachinesModel";
+import { isLiveTaskOwner } from "@ryco/mobile-core/features/tasks/model/tasksMachinesModel";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import {
   describeExplorerChangeError,

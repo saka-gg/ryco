@@ -42,7 +42,7 @@ vi.mock("../../connection/nodeMethodCapability", () => ({
 vi.mock("../../state/sharingMode", () => ({
   readSharingPrivacy: () => ({ active: runtime.sharing, privateTagKeys: new Set(["private"]) }),
 }));
-vi.mock("./taskUndo", () => ({ offerTaskUndo: vi.fn() }));
+vi.mock("@ryco/mobile-core/features/tasks/model/taskUndo", () => ({ offerTaskUndo: vi.fn() }));
 vi.mock("./tasksRuntime", () => ({
   mobileLocalTaskWriter: runtime.writer,
 }));

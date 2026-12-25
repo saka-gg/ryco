@@ -5,8 +5,8 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { TaskGroupRow } from "./taskGroupsModel";
-import { TASK_CHAT_WORDS } from "./tasksListModel";
+import type { TaskGroupRow } from "@ryco/mobile-core/features/tasks/model/taskGroupsModel";
+import { TASK_CHAT_WORDS } from "@ryco/mobile-core/features/tasks/model/tasksListModel";
 
 export function TaskGroupHeader({
   group,

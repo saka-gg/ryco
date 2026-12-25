@@ -12,7 +12,7 @@ import {
   rememberCapture,
   resolveCaptureMachine,
   resolveCaptureProject,
-} from "./tasksMachinesModel";
+} from "@ryco/mobile-core/features/tasks/model/tasksMachinesModel";
 import { useRetainLocalTasks, useTaskMachines } from "./useMachineTasks";
 import { updateTasksTabState, useTasksTabState } from "./useTasksTabState";
 

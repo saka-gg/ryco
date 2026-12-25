@@ -21,7 +21,7 @@ import {
   useStore,
 } from "../../state/threadsRuntime";
 import { editTaskGroup, type TaskGroupEdit } from "./taskActions";
-import type { TaskMachine } from "./tasksMachinesModel";
+import type { TaskMachine } from "@ryco/mobile-core/features/tasks/model/tasksMachinesModel";
 
 interface Props {
   readonly task: LocalTaskView;

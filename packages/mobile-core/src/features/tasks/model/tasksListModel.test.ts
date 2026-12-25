@@ -10,15 +10,15 @@ import {
   taskChips,
   taskMatchesQuery,
   type TaskRowContext,
-} from "./tasksListModel";
+} from "./tasksListModel.ts";
 import type { SidebarThreadSummary } from "@ryco/client-runtime/state/threads";
 import {
   buildTaskGroups,
   taskGroupItems,
   canEditTaskGroup,
   type TaskGroupSlice,
-} from "./taskGroupsModel";
-import { taskSearchResults } from "./taskSearchModel";
+} from "./taskGroupsModel.ts";
+import { taskSearchResults } from "./taskSearchModel.ts";
 
 // Sunday, Oct 18 2026, 10:00 local time.
 const NOW = new Date(2026, 9, 18, 10).getTime();

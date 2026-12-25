@@ -54,7 +54,7 @@ vi.mock("@react-navigation/native", () => ({
 vi.mock("react-native", () => ({ View: "View", Alert: {} }));
 vi.mock("./ProjectExplorerParts", () => ({ CardButton: "CardButton" }));
 vi.mock("../../lib/uuid", () => ({ uuidv4: () => "request-id" }));
-vi.mock("../tasks/taskUndo", () => ({ offerTaskUndo: vi.fn() }));
+vi.mock("@ryco/mobile-core/features/tasks/model/taskUndo", () => ({ offerTaskUndo: vi.fn() }));
 vi.mock("../../state/sharingMode", () => ({ readSharingPrivacy: vi.fn() }));
 vi.mock("../../connection/environmentApi", () => ({
   readEnvironmentSession: () => runtime.session,

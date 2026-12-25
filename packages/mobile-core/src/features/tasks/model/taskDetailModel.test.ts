@@ -2,8 +2,8 @@ import { TASK_ELSEWHERE_COPY, type LocalTaskView } from "@ryco/client-runtime/st
 import { CommandId, EnvironmentId, MessageId, ProjectId, ThreadId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { calendarMonth, shiftCalendarMonth } from "./taskDueCalendarModel";
-import { taskChatSeed } from "./taskChatSeedModel";
+import { calendarMonth, shiftCalendarMonth } from "./taskDueCalendarModel.ts";
+import { taskChatSeed } from "./taskChatSeedModel.ts";
 import {
   LINKABLE_CHAT_LIMIT,
   linkableTaskChats,
@@ -11,7 +11,7 @@ import {
   taskLinkRows,
   titleToSave,
   type TaskThreadInfo,
-} from "./taskDetailModel";
+} from "./taskDetailModel.ts";
 
 const RYCO = ProjectId.make("p-ryco");
 const OTHER = ProjectId.make("p-other");

@@ -1,7 +1,7 @@
 import { dueLabel, type LocalTaskView } from "@ryco/client-runtime/state/tasks";
 import type { EnvironmentId } from "@ryco/contracts";
 
-import { taskMatchesQuery } from "./tasksListModel";
+import { taskMatchesQuery } from "./tasksListModel.ts";
 
 // The Tasks scope of the app's global search, pure so ranking is testable:
 // every task of the user's machines that matches the query, open ones first

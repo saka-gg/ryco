@@ -16,8 +16,11 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { TASK_PRIORITY_LABELS, type TaskPriority } from "./tasksListModel";
-import type { TaskMachine } from "./tasksMachinesModel";
+import {
+  TASK_PRIORITY_LABELS,
+  type TaskPriority,
+} from "@ryco/mobile-core/features/tasks/model/tasksListModel";
+import type { TaskMachine } from "@ryco/mobile-core/features/tasks/model/tasksMachinesModel";
 
 export interface TaskCaptureInput {
   readonly title: string;

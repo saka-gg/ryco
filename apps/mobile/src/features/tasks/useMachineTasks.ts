@@ -31,7 +31,10 @@ import {
   setTaskDemandHub,
   useReachableTaskMachines,
 } from "./taskConnectionDemand";
-import { deriveTaskMachines, type TaskMachine } from "./tasksMachinesModel";
+import {
+  deriveTaskMachines,
+  type TaskMachine,
+} from "@ryco/mobile-core/features/tasks/model/tasksMachinesModel";
 import { retainMobileLocalTasks } from "./tasksRuntime";
 
 /** The machines whose tasks this phone may show (`deriveTaskMachines`). */

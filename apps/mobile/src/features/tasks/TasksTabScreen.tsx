@@ -51,7 +51,11 @@ import {
 import { openTaskCapture } from "./taskCaptureStore";
 import { TaskRow } from "./TaskRow";
 import { TaskGroupHeader, TaskGroupMember } from "./TaskGroupRows";
-import { buildTaskGroups, taskGroupItems, type TaskGroupItem } from "./taskGroupsModel";
+import {
+  buildTaskGroups,
+  taskGroupItems,
+  type TaskGroupItem,
+} from "@ryco/mobile-core/features/tasks/model/taskGroupsModel";
 import {
   buildTaskSections,
   DONE_PREVIEW_COUNT,
@@ -60,13 +64,13 @@ import {
   type TaskRowContext,
   type TaskRowModel,
   type TaskSectionKey,
-} from "./tasksListModel";
+} from "@ryco/mobile-core/features/tasks/model/tasksListModel";
 import {
   resolveTaskMachineFilter,
   resolveTaskProjectFilter,
   selectTaskMachine,
   selectTaskProject,
-} from "./tasksMachinesModel";
+} from "@ryco/mobile-core/features/tasks/model/tasksMachinesModel";
 import { TaskUndoToast } from "./TaskUndoToast";
 import { rereadTaskMachines } from "./taskConnectionDemand";
 import {
