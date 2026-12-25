@@ -22,9 +22,7 @@ export function startLiveActivityPush(input: {
   >;
   readonly preferences: Pick<PreferencesStore, "getPreferencesSnapshot" | "subscribePreferences">;
   /** Asked once background alerts are on. */
-  readonly loadBackgroundAlerts: () => Promise<
-    Pick<BackgroundAlerts, "getSnapshot" | "subscribe">
-  >;
+  readonly loadBackgroundAlerts: () => Promise<Pick<BackgroundAlerts, "getSnapshot" | "subscribe">>;
   readonly setAvailable: (available: boolean) => void;
 }): () => void {
   const { native, preferences } = input;

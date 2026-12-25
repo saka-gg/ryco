@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 
 import { clearWidgets } from "./clearWidgets";
-import { SUBSCRIPTION_USAGE_WIDGET_KIND, WIDGET_KINDS } from "@ryco/mobile-core/features/widgets/model/widgetKinds";
+import {
+  SUBSCRIPTION_USAGE_WIDGET_KIND,
+  WIDGET_KINDS,
+} from "@ryco/mobile-core/features/widgets/model/widgetKinds";
 
 describe("clearing the widgets on the sign-in screen", () => {
   it("empties every widget the app writes", async () => {

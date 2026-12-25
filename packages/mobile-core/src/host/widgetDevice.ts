@@ -120,8 +120,7 @@ export function createWidgetDevice(services: Services): {
         void (await activity.update({ activityId, state, staleAt, updatedAt })),
       endAgentActivity: async (activityId, state, dismissAt) =>
         void (await activity.end({ activityId, state, dismissAt })),
-      dismissAgentActivities: async (endedOnly) =>
-        void (await activity.dismissAll({ endedOnly })),
+      dismissAgentActivities: async (endedOnly) => void (await activity.dismissAll({ endedOnly })),
       listAgentActivities: async () =>
         (await activity.list({})).cards.map(({ activityId, updatedAt, staleAt }) => ({
           id: activityId,

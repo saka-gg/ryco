@@ -195,10 +195,12 @@ export const mobileSettingsMessages = defineMessages("mobileSettings", {
   "notifications.background.on": "On for {machines}.",
   "notifications.lockScreen": "Lock Screen",
   "notifications.liveActivity": "Live Activity",
-  "notifications.liveActivityDetail": "Running tasks and those that need you, on the Lock Screen and in the Dynamic Island. Task titles show on a locked iPhone.",
+  "notifications.liveActivityDetail":
+    "Running tasks and those that need you, on the Lock Screen and in the Dynamic Island. Task titles show on a locked iPhone.",
   "notifications.liveActivityBlocked": "Allow Live Activities for Ryco in iOS Settings.",
   "notifications.liveActivityStart": "Start when a task begins",
-  "notifications.liveActivityStartDetail": "While Ryco is closed, a task that begins on one of your machines puts the number of running tasks on the Lock Screen, without titles.",
+  "notifications.liveActivityStartDetail":
+    "While Ryco is closed, a task that begins on one of your machines puts the number of running tasks on the Lock Screen, without titles.",
   "machines.unnamed": "a machine",
   "machines.two": "{first} and {second}",
   "machines.more": "{first}, {second} and {count} more",

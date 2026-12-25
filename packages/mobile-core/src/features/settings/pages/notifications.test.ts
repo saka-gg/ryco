@@ -31,7 +31,10 @@ describe("the notifications page", () => {
     const alerts = asked(true);
     const phone = launch({ alerts });
     await phone.until(() => expect(phone.sections()).toHaveLength(2));
-    expect(phone.sections()[1]).toMatchObject({ id: "lock-screen", rows: [{ id: "live-activity" }] });
+    expect(phone.sections()[1]).toMatchObject({
+      id: "lock-screen",
+      rows: [{ id: "live-activity" }],
+    });
     expect(phone.sections()[0]?.rows).toMatchObject([
       { id: "thread-alerts", label: "Thread alerts", isEnabled: true, control: { isOn: false } },
     ]);
