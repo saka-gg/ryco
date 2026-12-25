@@ -75,22 +75,24 @@ public struct RycoHighlightedText: View {
   private let text: String
   private let query: String
   private let style: RycoTextStyle
+  private let weight: RycoFontWeight
   private let color: Color
   private let highlightColor: Color
 
   public init(
     _ text: String, query: String, style: RycoTextStyle = .label,
-    color: Color = .ryco.foregroundMuted, highlightColor: Color = .ryco.foreground
+    weight: RycoFontWeight = .regular, color: Color = .ryco.foregroundMuted, highlightColor: Color = .ryco.foreground
   ) {
     self.text = text
     self.query = query
     self.style = style
+    self.weight = weight
     self.color = color
     self.highlightColor = highlightColor
   }
 
   public var body: some View {
-    Text(attributedText).rycoFont(style)
+    Text(attributedText).rycoFont(style, weight)
   }
 
   private var attributedText: AttributedString {
