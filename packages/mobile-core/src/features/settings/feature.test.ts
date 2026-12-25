@@ -229,9 +229,10 @@ describe("storage", () => {
     const chats = host.openTopic<ChatsList>("chats.list", {});
     const page = host.openPage(STORAGE);
     expect(page.row("group-projects").control).toEqual({ kind: "switch", isOn: true });
-    await host.until(() => expect(chats.read().lists.projects).toHaveLength(1));
+    const projects = () => chats.read().lists.rows.filter((row) => row.content.kind === "section");
+    await host.until(() => expect(projects()).toHaveLength(1));
     await host.change(STORAGE, "group-projects", { kind: "switch", isOn: false });
-    await host.until(() => expect(chats.read().lists.projects).toHaveLength(2));
+    await host.until(() => expect(projects()).toHaveLength(2));
     expect(page.row("group-projects").control).toEqual({ kind: "switch", isOn: false });
     chats.close();
   });

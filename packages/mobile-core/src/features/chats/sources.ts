@@ -176,7 +176,7 @@ export function reconnectingMachines(
   );
 }
 
-/** How the workspace is connected: which machines come back, and the line over the list. */
+/** How the workspace is connected: which machines come back, and what to say of it. */
 export function connectionSource(core: Pick<PhoneCore, "hub" | "registry">) {
   const { catalog } = core.registry;
   const rows = connectionRowsSource(core);
@@ -217,7 +217,13 @@ export function connectionSource(core: Pick<PhoneCore, "hub" | "registry">) {
         failing: recovery.failing,
         stopped: recovery.stopped,
       });
-      return { reconnecting, notice };
+      return {
+        reconnecting,
+        notice,
+        phoneOffline: workspace.networkStatus === "offline",
+        /** Only once nothing is on its way: a machine that answers needs no advice. */
+        stopped: workspace.hasReadyEnvironment || reconnecting.size > 0 ? null : recovery.stopped,
+      };
     },
     subscribe: (listener: () => void) =>
       subscribeAll(

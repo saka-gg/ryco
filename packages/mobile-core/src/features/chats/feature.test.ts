@@ -26,14 +26,20 @@ const lines = (list: List) =>
   list.read().lists.rows.map(({ content }) => {
     switch (content.kind) {
       case "section":
-        return `${content.title} · ${content.count}`;
+        return content.count === null ? content.title : `${content.title} · ${content.count}`;
+      case "working":
       case "shelf":
-        return `${content.expanded ? "v" : ">"} ${content.title} · ${content.count}`;
+        return `${content.expanded ? "v" : ">"} ${content.accessibilityLabel}`;
       case "chat":
         return `${content.nested ? "  " : ""}${content.threadId}`;
       case "delegated":
         return content.summary;
+      case "note":
+        return content.text;
+      case "outside":
       case "show-more":
+      case "archived":
+      case "add-project":
         return content.label;
     }
   });
@@ -42,6 +48,10 @@ const chat = (list: List, id: string) => {
   if (content?.kind !== "chat") throw new Error(`${id} is not listed.`);
   return content;
 };
+/** What a chat's second line says, as it is read. */
+const partsOf = (list: List, id: string) => chat(list, id).parts.map((part) => part.text);
+const chips = (list: List) =>
+  Object.fromEntries(list.read().state.chips.map(({ filter, count }) => [filter, count]));
 const actionsOf = (list: List, id: string) =>
   list.read().state.actionSets.find((set) => set.id === chat(list, id).actionsId)!;
 const act = async (id: string, actionId: string) =>
@@ -72,18 +82,19 @@ describe("the list", () => {
     ]);
     const list = openList();
     expect(lines(list)).toEqual([
-      "Needs you · 1",
+      "Needs you",
       "asks",
-      "Working · 1",
+      "v Working, 1 chat",
       "works",
-      "Recent · 1",
+      "Recent",
       "idle",
-      "> Snoozed · 1",
-      "> Done · 1",
-      "> Hidden · 1",
+      "> Snoozed, 1 chat",
+      "> Settled, 1 chat",
+      "> Hidden, 1 chat",
+      "Archived 1",
     ]);
     const { state } = list.read();
-    expect(state).toMatchObject({ archivedCount: 1, emptyState: null, connection: null });
+    expect(state).toMatchObject({ emptyState: null, line: null });
     expect(state.chips.map(({ label, count }) => [label, count])).toEqual([
       ["All", null],
       ["Needs you", 1],
@@ -91,53 +102,189 @@ describe("the list", () => {
       ["Done", null],
       ["By project", null],
     ]);
-    expect(state.machines).toMatchObject([{ id: STUDIO, label: "Studio", tone: "connected" }]);
+    expect(state.machineControl).toMatchObject({ title: "Studio", detail: "Online", warns: false });
+    expect(state.machinePicker).toMatchObject({
+      all: null,
+      machines: [{ id: STUDIO, label: "Studio", state: "online" }],
+      retryLabel: null,
+    });
   });
 
-  it("says what a row shows", () => {
+  it("says what a row shows, and everything in one sentence", () => {
     host.sync([
-      thread("asks", { hasPendingApprovals: true, title: "Fix login" }),
-      thread("idle", { branch: "feature/login" }),
+      thread("asks", { hasPendingApprovals: true, title: "Fix login", branch: "feature/login" }),
+      thread("works", running("works")),
+      thread("idle"),
     ]);
     const list = openList();
     expect(chat(list, "asks")).toMatchObject({
       title: "Fix login",
-      state: "needs-input",
-      timeLabel: "5m",
-      projectLabel: "ryco",
-      projectIcon: { environmentId: STUDIO, projectId: "ryco", revision: null, readable: true },
-      workspace: "original",
-      machineLabel: "Studio",
-      roleLabel: null,
+      now: { icon: "approval", label: "Approval", tone: "warning", waited: "5 min" },
     });
-    expect(chat(list, "asks").status).not.toBeNull();
-    expect(chat(list, "asks").accessibilityLabel).toContain("Fix login, ");
-    // Its section says it already.
-    expect(chat(list, "idle").status).toBeNull();
+    // The branch and the machine are left to the sentence and the long press.
+    expect(partsOf(list, "asks")[0]).toBe("ryco");
+    expect(chat(list, "asks").accessibilityLabel).toBe(
+      "Fix login. Approval, waiting 5 minutes. Request loading. Project: ryco. Branch: feature/login. Machine: Studio. Agent: Codex",
+    );
+    expect(chat(list, "works").now).toMatchObject({ label: "", startedAt: minutesAgo(1) });
+    expect(chat(list, "idle").now).toBeNull();
+    expect(partsOf(list, "idle")).toEqual(["ryco", "5 min ago"]);
+  });
+
+  it("counts the chats each section lists, also with delegated ones", async () => {
+    host.sync([
+      thread("host", running("host")),
+      thread("child-1", { ...lineage, ...running("child-1") }),
+      thread("child-2", { ...lineage, ...running("child-2") }),
+      thread("child-done", lineage),
+      thread("child-asks", { ...lineage, hasPendingApprovals: true }),
+      thread("alone", running("alone")),
+      thread("rests"),
+      thread("child-works", {
+        lineage: { parentThreadId: "rests", rootThreadId: "rests", relationship: "delegated" },
+        ...running("child-works"),
+      }),
+    ]);
+    const list = openList();
+    const shown = (filter: string) =>
+      host
+        .run("selectFilter", { filter })
+        .then(() =>
+          list
+            .read()
+            .lists.rows.flatMap(({ content }) =>
+              content.kind === "chat" && !content.nested ? [content.threadId] : [],
+            ),
+        );
+    expect(lines(list)).toEqual([
+      "Needs you",
+      "child-asks",
+      "v Working, 3 chats",
+      "alone",
+      // Its parent rests: folded there nobody would see that it works.
+      "child-works",
+      "host",
+      "3 delegated · 2 working · 1 done",
+      "Recent",
+      "rests",
+    ]);
+    expect(chips(list)).toMatchObject({ "needs-you": 1, working: 3 });
+    expect(await shown("needs-you")).toEqual(["child-asks"]);
+    expect(await shown("working")).toEqual(["alone", "child-works", "host"]);
+    expect(list.read().state.projectMenu.choices).toMatchObject([
+      { title: "All projects", count: null },
+      { title: "ryco", count: 5 },
+    ]);
+    await host.run("toggleGroup", { hostId: rowId("host") });
+    expect(lines(list).filter((line) => line.startsWith("  "))).toHaveLength(3);
+    expect(chips(list)).toMatchObject({ "needs-you": 1, working: 3 });
   });
 
   it("filters, and unfolds shelves and a delegated group", async () => {
-    host.sync([
-      thread("host"),
-      thread("child", { ...lineage, ...running("child") }),
-      thread("over", settled),
-    ]);
+    host.sync([thread("host"), thread("child", lineage), thread("over", settled)]);
     const list = openList();
     const folded = lines(list);
-    expect(folded).toEqual(["Recent · 1", "host", expect.stringContaining("1"), "> Done · 1"]);
+    expect(folded).toEqual(["Recent", "host", "1 delegated · 1 done", "> Settled, 1 chat"]);
     await host.run("toggleGroup", { hostId: rowId("host") });
     await host.run("toggleShelf", { shelf: "settled" });
-    expect(lines(list)).toEqual(["Recent · 1", "host", folded[2], "  child", "v Done · 1", "over"]);
+    expect(lines(list)).toEqual([
+      "Recent",
+      "host",
+      folded[2],
+      "  child",
+      "v Settled, 1 chat",
+      "over",
+    ]);
 
     const { listKey } = list.read().state;
     await host.run("selectFilter", { filter: "done" });
-    expect(lines(list)).toEqual(["v Done · 1", "over"]);
+    expect(lines(list)).toEqual(["host", folded[2], "over"]);
     expect(list.read().state.listKey).not.toBe(listKey);
     await host.run("selectFilter", { filter: "needs-you" });
-    expect(list.read().state.emptyState).toMatchObject({ action: "clear-filter" });
-    await host.run("clearFilters");
+    expect(lines(list)).toEqual(["Nothing waits for you."]);
+    await host.run("selectFilter", { filter: "all" });
     // A list opened again starts folded.
     expect(lines(list)).toEqual(folded);
+  });
+
+  it("folds Working to one line that says the longest", async () => {
+    host.sync([thread("a", running("a")), thread("b", running("b")), thread("c")]);
+    const list = openList();
+    await host.run("toggleWorking");
+    await eventually(() => expect(lines(list)).toEqual(["> Working, 2 chats", "Recent", "c"]));
+    expect(list.read().lists.rows[0]!.content).toMatchObject({
+      count: 2,
+      longestStartedAt: minutesAgo(1),
+    });
+    // The chip shows its chats whatever is folded.
+    await host.run("selectFilter", { filter: "working" });
+    expect(lines(list)).toEqual(["a", "b"]);
+  });
+
+  it("finds a chat by title, project and branch", async () => {
+    host.sync([
+      thread("a", { title: "Fix the login", branch: "fix/oauth" }),
+      thread("b", { title: "Tidy up", ...settled }),
+      thread("c", { title: "Old", archivedAt: minutesAgo(1) }),
+    ]);
+    const search = (query: string) => host.open("search", { query }).read();
+    const found = (query: string) => search(query).lists.rows.map((row) => row.id);
+    expect(search("").state.heading).toBe("Titles, projects and branches");
+    expect(found("")).toEqual([rowId("a"), rowId("b")]);
+    expect(found("LOGIN")).toEqual([rowId("a")]);
+    expect(found("ryco")).toHaveLength(2);
+    expect(search("oauth").state.heading).toBe("1 chat");
+    expect(search("oauth").lists.rows[0]!.content).toMatchObject({
+      titleHit: null,
+      parts: [
+        { text: "ryco", hit: null },
+        { text: "5 min ago" },
+        { text: "fix/oauth", hit: "oauth" },
+      ],
+    });
+    expect(search("login").lists.rows[0]!.content).toMatchObject({ titleHit: "login" });
+    // Its actions work from there too.
+    expect(await act("b", "copy-id")).toMatchObject({ outcome: { kind: "copy", text: "b" } });
+  });
+
+  it("says under a long press what the row leaves out", async () => {
+    host.sync([thread("a", { title: "Fix login", branch: "fix/login" })]);
+    const { value } = await host.run("details", { rowId: rowId("a") });
+    expect(value).toMatchObject({
+      details: {
+        title: "Fix login",
+        facts: [
+          { label: "State", value: "Done" },
+          { label: "Project", value: "ryco" },
+          { label: "Branch", value: "fix/login" },
+          { label: "Machine", value: "Studio" },
+          { label: "Agent", value: "Codex" },
+        ],
+        actions: [{ id: "pin" }, { id: "tomorrow" }, { id: "settle" }, { id: "hide" }, {}, {}],
+      },
+    });
+    expect((await host.run("details", { rowId: "gone" })).value).toEqual({ details: null });
+  });
+
+  it("tells the tab how many wait, whatever the list is narrowed to", async () => {
+    host.addMachine(LAPTOP, "Laptop");
+    host.sync([thread("a", { hasPendingApprovals: true })]);
+    host.sync([thread("b", { hasPendingUserInput: true })], { environmentId: LAPTOP });
+    const list = openList();
+    const waiting = host.open("waiting", {});
+    await host.run("selectMachine", { machineId: LAPTOP });
+    expect(waiting.read().state).toEqual({ count: 2, accessibilityLabel: "2 chats need you" });
+    expect(chips(list)["needs-you"]).toBe(1);
+    expect(lines(list)).toEqual([
+      "Needs you",
+      "b",
+      "1 more waits outside this filter",
+      "Recent",
+      "Nothing finished here this week.",
+    ]);
+    await host.run("clearScope");
+    expect(chips(list)["needs-you"]).toBe(2);
+    expect(list.read().state.selectedMachineId).toBeNull();
   });
 
   it("shows settled chats a page at a time", async () => {
@@ -159,33 +306,39 @@ describe("the list", () => {
     const list = openList();
     await host.run("selectMachine", { machineId: STUDIO });
     expect(lines(list)).toHaveLength(3);
-    const { projectChoices } = list.read().state;
-    expect(projectChoices.map((choice) => choice.title).toSorted()).toEqual(["ryco", "site"]);
+    const { choices } = list.read().state.projectMenu;
+    expect(choices.map((choice) => choice.title).toSorted()).toEqual([
+      "All projects",
+      "ryco",
+      "site",
+    ]);
     await host.run("selectProject", {
-      projectId: projectChoices.find((choice) => choice.title === "site")!.id,
+      projectId: choices.find((choice) => choice.title === "site")!.id,
     });
-    expect(lines(list)).toEqual(["Recent · 1", "b"]);
-    // Another machine has other projects.
+    expect(lines(list)).toEqual(["Recent", "b"]);
+    // The project stays while the machine changes: its chip says so, and drops it.
     await host.run("selectMachine", { machineId: LAPTOP });
-    expect(list.read().state.selectedProjectId).toBeNull();
-    expect(lines(list)).toEqual(["Recent · 1", "c"]);
+    expect(lines(list)).toEqual(["Recent", "Nothing finished here this week."]);
+    expect(list.read().state).toMatchObject({
+      projectChip: { label: "site" },
+      projectMenu: { choices: [{ id: null }, { title: "site", count: 0 }, { title: "ryco" }] },
+    });
+    await host.run("selectProject", { projectId: null });
+    expect(lines(list)).toEqual(["Recent", "c"]);
   });
 
-  it("lists projects with their work and machines", async () => {
-    host.sync([thread("a"), thread("b")]);
+  it("lists the chats by project", async () => {
+    host.sync([thread("a"), thread("b"), thread("c", { projectId: "site" })], {
+      projects: [project("ryco", "ryco"), project("site", "site")],
+    });
     const list = openList();
-    expect(list.read().lists.projects).toEqual([]);
     await host.run("selectFilter", { filter: "by-project" });
-    expect(list.read().lists.rows).toEqual([]);
-    expect(list.read().lists.projects).toMatchObject([
-      {
-        title: "ryco",
-        path: "/work/ryco",
-        tasks: "2 tasks",
-        machines: [{ label: "Studio", notes: [] }],
-        icon: { environmentId: STUDIO, projectId: "ryco" },
-      },
-    ]);
+    expect(lines(list)).toEqual(["ryco · 2", "a", "b", "site · 1", "c", "Add project"]);
+    expect(list.read().lists.rows[0]!.content).toMatchObject({
+      project: { environmentId: STUDIO, projectId: "ryco", revision: null, readable: true },
+    });
+    // The heading says the project.
+    expect(partsOf(list, "a")).toEqual(["5 min ago"]);
   });
 
   it("tells a list on its way from an empty one", () => {
@@ -197,19 +350,39 @@ describe("the list", () => {
     host.sync([], { projects: [] });
     expect(openList().read().state).toMatchObject({
       loading: false,
-      emptyState: { action: "show-projects" },
+      chips: [],
+      emptyState: { action: "add-project" },
     });
   });
 
-  it("keeps the last list of a machine that went away, read only", async () => {
-    host.sync([thread("a")]);
+  it("offers a chat where there is none", () => {
+    host.sync([thread("gone", { archivedAt: minutesAgo(1) })]);
     const list = openList();
+    expect(list.read().state).toMatchObject({ chips: [], emptyState: { action: "new-chat" } });
+    expect(lines(list)).toEqual(["Archived 1"]);
+  });
+
+  it("keeps the last list of a machine that went away, read only", async () => {
+    host.sync([thread("a", running("a"))]);
+    const list = openList();
+    expect(chat(list, "a").now).toMatchObject({ startedAt: minutesAgo(1) });
     host.goOffline(STUDIO);
-    await eventually(() => expect(list.read().state.connection).not.toBeNull());
-    expect(chat(list, "a")).toMatchObject({ projectIcon: { readable: false } });
+    await eventually(() =>
+      expect(list.read().state.line).toEqual({
+        icon: "disconnected",
+        strong: "Studio",
+        text: "offline",
+        action: "retry",
+        actionLabel: "Try again",
+      }),
+    );
+    expect(list.read().state.machineControl).toMatchObject({ detail: "Offline", warns: true });
+    // Nobody knows whether it still works, so its time does not run on.
+    expect(chat(list, "a").now).toMatchObject({ label: "Working", tone: "plain", startedAt: null });
     expect(actionsOf(list, "a")).toMatchObject({
       archive: null,
-      snooze: [],
+      snooze: null,
+      snoozeTimes: [],
       pin: { id: "pin", enabled: true },
     });
     expect(await act("a", "archive")).toMatchObject({ outcome: { kind: "failed" } });
@@ -239,7 +412,7 @@ describe("the list", () => {
   it("tells the time as of when it is opened", () => {
     host.sync([thread("a")]);
     vi.setSystemTime(NOW + 3 * 3_600_000);
-    expect(chat(openList(), "a").timeLabel).toBe("3h");
+    expect(partsOf(openList(), "a")).toEqual(["ryco", "3 h ago"]);
   });
 
   it("fetches the top chats once, and lets go when the list closes", async () => {
@@ -250,6 +423,28 @@ describe("the list", () => {
     list.close();
     expect(host.release).toHaveBeenCalled();
   });
+
+  it("fetches the chats that wait first, and shows what they ask once it is there", async () => {
+    host.sync([
+      ...Array.from({ length: 6 }, (_, index) => thread(`done-${index}`)),
+      thread("asks", { hasPendingUserInput: true, updatedAt: minutesAgo(50) }),
+    ]);
+    const list = openList();
+    expect(chat(list, "asks").parts).toMatchObject([{ text: "ryco" }, { loading: true }]);
+    await eventually(() => expect(host.retain).toHaveBeenCalledTimes(5));
+    expect(host.retain.mock.calls[0]![1]).toBe("asks");
+  });
+
+  it("asks the machines again when the list is pulled down", async () => {
+    host.sync([thread("a")]);
+    const list = openList();
+    const pulled = host.run("checkMachines");
+    await eventually(() =>
+      expect(list.read().state.line).toMatchObject({ text: "Checking 1 machine", action: null }),
+    );
+    await pulled;
+    await eventually(() => expect(list.read().state.line).toBeNull());
+  });
 });
 
 describe("a row's actions", () => {
@@ -259,13 +454,15 @@ describe("a row's actions", () => {
   });
 
   it("says which leave the list", () => {
-    const { archive, snooze, menu } = actionsOf(openList(), "a");
+    const { archive, pin, snooze, snoozeTimes, menu } = actionsOf(openList(), "a");
     expect(archive).toMatchObject({ id: "archive", enabled: true, dismisses: true });
-    expect(snooze.at(-1)).toMatchObject({ id: "snooze-custom", dismisses: false });
+    expect(pin).toMatchObject({ id: "pin", dismisses: false });
+    expect(snooze).toMatchObject({ id: "tomorrow", shortTitle: "Snooze", dismisses: true });
+    expect(snoozeTimes.at(-1)).toMatchObject({ id: "snooze-custom", dismisses: false });
     expect(menu.map((action) => action.id)).toEqual([
       "pin",
+      "tomorrow",
       "settle",
-      ...snooze.map((action) => action.id),
       "hide",
       "archive",
       "copy-id",
@@ -279,7 +476,12 @@ describe("a row's actions", () => {
     expect(await act("a", "archive")).toEqual({ outcome: { kind: "done" } });
     expect(host.commands()).toMatchObject([{ type: "thread.archive", threadId: "a" }]);
     const { notice } = undo.read().state;
-    expect(notice).toMatchObject({ undoDisabled: false });
+    expect(notice).toMatchObject({
+      message: "Archived",
+      detail: null,
+      undoLabel: "Undo archive Chat a",
+      undoDisabled: false,
+    });
     expect(await host.run("undo", { noticeId: notice!.id })).toMatchObject({
       value: { failure: null },
     });
@@ -312,9 +514,9 @@ describe("a row's actions", () => {
 
   it("keeps pins on this device", async () => {
     const list = openList();
-    expect(await act("b", "pin")).toEqual({ outcome: { kind: "pin-changed" } });
-    expect(lines(list)).toEqual(["Pinned · 1", "b", "Recent · 1", "a"]);
-    expect(list.read().state.pinnedCount).toBe(1);
+    expect(await act("b", "pin")).toEqual({ outcome: { kind: "done" } });
+    expect(lines(list)).toEqual(["Recent", "b", "a"]);
+    expect(partsOf(list, "b")).toEqual(["ryco", "Pinned", "5 min ago"]);
     expect(await act("b", "pin")).toEqual({ outcome: { kind: "done" } });
     expect(host.commands()).toEqual([]);
     await eventually(() => expect(host.storage.size).toBeGreaterThan(0));
@@ -326,16 +528,21 @@ describe("a row's actions", () => {
     host.addMachine(STUDIO, "Studio");
     host.sync([thread("a"), thread("b")]);
     const again = openList();
-    await eventually(() => expect(lines(again)[0]).toBe("Pinned · 1"));
+    await eventually(() => expect(lines(again)[1]).toBe("b"));
   });
 
   it("copies an id and asks for a snooze time", async () => {
     openList();
-    expect(await act("a", "copy-id")).toEqual({ outcome: { kind: "copy", text: "a" } });
+    expect(await act("a", "copy-id")).toEqual({
+      outcome: { kind: "copy", text: "a", message: "Task ID copied" },
+    });
     expect(await act("a", "snooze-custom")).toEqual({ outcome: { kind: "ask-snooze-time" } });
     const until = minutesAgo(-120);
     await host.run("snoozeUntil", { rowId: rowId("a"), until });
     expect(host.commands()).toMatchObject([{ type: "thread.snooze", snoozedUntil: until }]);
+    expect(host.open("undo", {}).read().state.notice).toMatchObject({
+      message: expect.stringMatching(/^Snoozed until \d/u),
+    });
   });
 
   it("refuses a row that left the list meanwhile", async () => {
@@ -349,8 +556,9 @@ describe("a row's actions", () => {
   it("offers a device that may only read no change", () => {
     host.setConnected(STUDIO, true, "client");
     const list = openList();
-    expect(actionsOf(list, "a")).toMatchObject({ archive: null, snooze: [] });
-    expect(chat(list, "a").roleLabel).not.toBeNull();
+    expect(actionsOf(list, "a")).toMatchObject({ archive: null, snooze: null, snoozeTimes: [] });
+    expect(chat(list, "a").accessibilityLabel).toContain("View only");
+    expect(list.read().state.machinePicker.machines[0]!.kindLabel).toContain("view only");
   });
 });
 
@@ -359,10 +567,9 @@ describe("waking from a snooze", () => {
     host.addMachine(STUDIO, "Studio");
     host.sync([thread("a", { snoozedUntil: minutesAgo(2), snoozedAt: minutesAgo(50) })]);
     const list = openList();
-    expect(chat(list, "a").woke).toBe(true);
-    expect(lines(list)[0]).toBe("Needs you · 1");
+    expect(partsOf(list, "a")).toEqual(["ryco", "Woke", "2 min ago"]);
     await host.run("opened", { rowId: rowId("a") });
-    await eventually(() => expect(chat(list, "a").woke).toBe(false));
+    await eventually(() => expect(partsOf(list, "a")).toEqual(["ryco", "5 min ago"]));
   });
 });
 
@@ -442,17 +649,20 @@ async function relaunch() {
 }
 
 describe("what the tab remembers", () => {
-  it("shows the chip chosen before the relaunch, and all again once cleared", async () => {
+  it("shows the chip and the fold chosen before the relaunch", async () => {
     const list = openList();
     await host.run("selectFilter", { filter: "done" });
     expect(list.read().state.filter).toBe("done");
     expect(JSON.parse(host.storage.get("ryco.preferences")!)).toEqual({ chatsFilter: "done" });
+    await host.run("toggleWorking");
 
     await relaunch();
+    host.addMachine(STUDIO, "Studio");
+    host.sync([thread("a", running("a"))]);
     const again = openList();
     await eventually(() => expect(again.read().state.filter).toBe("done"));
-    await host.run("clearFilters");
-    await eventually(() => expect(again.read().state.filter).toBe("all"));
+    await host.run("selectFilter", { filter: "all" });
+    await eventually(() => expect(lines(again)[0]).toBe("> Working, 1 chat"));
 
     await relaunch();
     expect(openList().read().state.filter).toBe("all");
@@ -496,22 +706,23 @@ describe("what the tab remembers", () => {
     fill();
     await host.run("selectFilter", { filter: "by-project" });
     const list = openList();
-    await eventually(() => expect(list.read().lists.projects).toHaveLength(1));
+    const headings = (of: List) =>
+      of.read().lists.rows.filter((row) => row.content.kind === "section");
+    await eventually(() => expect(list.read().state.projectMenu.choices).toHaveLength(1));
+    host.preferences.updatePreferences({ sidebarAutoSettleAfterDays: null });
+    await eventually(() => expect(headings(list)).toHaveLength(1));
 
-    host.preferences.updatePreferences({
-      projectGroupingEnabled: false,
-      sidebarAutoSettleAfterDays: null,
-    });
-    await eventually(() => expect(list.read().lists.projects).toHaveLength(2));
+    host.preferences.updatePreferences({ projectGroupingEnabled: false });
+    await eventually(() => expect(headings(list)).toHaveLength(2));
 
     await relaunch();
     fill();
     const again = openList();
-    await eventually(() => expect(again.read().lists.projects).toHaveLength(2));
+    await eventually(() => expect(headings(again)).toHaveLength(2));
     await host.run("selectFilter", { filter: "all" });
-    await eventually(() => expect(lines(again)[0]).toBe("Recent · 2"));
+    await eventually(() => expect(lines(again)).toHaveLength(3));
     host.preferences.updatePreferences({ sidebarAutoSettleAfterDays: 7 });
-    await eventually(() => expect(lines(again)[0]).not.toBe("Recent · 2"));
+    await eventually(() => expect(lines(again).at(-1)).toBe("> Settled, 2 chats"));
   });
 });
 

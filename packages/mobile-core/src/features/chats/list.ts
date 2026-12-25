@@ -3,297 +3,330 @@ import {
   getEnvironmentServerConfigsSnapshot,
   subscribeEnvironmentServerConfigs,
 } from "@ryco/client-runtime/rpc";
-import { scopedProjectKey, scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
-import { selectEnvironmentShellLive, useStore } from "@ryco/client-runtime/state/threads";
-import { pinnedThreadKeyList } from "@ryco/client-runtime/state/threads/threadPins";
+import { scopeThreadRef } from "@ryco/client-runtime/scoped";
+import {
+  selectEnvironmentShellLive,
+  selectThreadLiveDetailLoaded,
+  useStore,
+} from "@ryco/client-runtime/state/threads";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, every, subscribeAll } from "../../bridge/source.ts";
+import { readEnvironmentMutationReady } from "../../connection/environmentMutationReady.ts";
 import { subscribeMobileNativeE2eeEnrollment } from "../../hostedHub/e2eeEnrollment.ts";
 import { subscribeHubLaunchState } from "../../hostedHub/retainedSessionAccess.ts";
 import { isAwaitingHubMachines, settledHubNodes } from "../hub/hubMachines.ts";
-import type { Preferences } from "../../preferences/preferences.ts";
 import type { chatsContract } from "./contract.ts";
+import { createHomeChats, type HomeChats } from "./homeChats.ts";
+import { homeMachinesSource, type HomeMachines } from "./homeMachines.ts";
 import { countArchivedThreads } from "./model/archivedThreadsModel.ts";
-import { chatsHasScope, chatsListKey } from "./model/chatsState.ts";
-import { resolveHomeGroupingMode } from "./model/homeGrouping.ts";
-import { HOME_PREFETCH_TOP_ROWS } from "./model/homeThreadPrefetchModel.ts";
-import { buildChatsListing } from "./model/inboxDelegationModel.ts";
-import { flattenInboxSections } from "./model/inboxListModel.ts";
+import { CHATS_FILTERS, type ChatsFilter } from "./model/chatsListModel.ts";
+import { chatsListKey } from "./model/chatsState.ts";
 import {
-  buildInboxSections,
-  createInboxSectionStabilizer,
-  INBOX_EMPTY_COPY,
-  resolveInboxEmptyState,
-  type InboxEmptyState,
-  type InboxSection,
-  type InboxThreadRow,
-} from "./model/inboxModel.ts";
+  buildHomeSections,
+  homeItems,
+  isWaiting,
+  listedChats,
+  nestHomeChats,
+  searchHomeChats,
+  type HomeChat,
+  type HomeItem,
+  type HomeSections,
+} from "./model/homeListModel.ts";
+import { chatFacts, type HomeRowFacts, type RowRequest } from "./model/homeRowModel.ts";
+import {
+  homeLine,
+  homeMachineControl,
+  homeMachinePicker,
+  type HomeLine,
+  type ReportedProviders,
+} from "./model/homeStatusModel.ts";
+import { HOME_PREFETCH_TOP_ROWS } from "./model/homeThreadPrefetchModel.ts";
+import { INBOX_EMPTY_COPY, type InboxThreadRow } from "./model/inboxModel.ts";
 import { resolveSnoozeMenuPresets } from "./model/inboxRowActions.ts";
-import { buildMachinePickerModel } from "./model/machinePickerModel.ts";
 import {
   buildNeedsVerificationRows,
   LOCKED_HISTORY_WARNING,
   NEEDS_VERIFICATION_TITLE,
 } from "./model/needsVerificationModel.ts";
-import { buildProjectRows, projectsEmptyCopy } from "./model/projectsModel.ts";
-import { createRowWriter, wireProject, type RowContext } from "./rows.ts";
+import { createRequestTexts } from "./requestText.ts";
+import { createRowWriter, rowActions, type RowContext } from "./rows.ts";
 import type { ChatsSession, ChatsView } from "./session.ts";
-import {
-  connectionSource,
-  machineFactsSource,
-  workspaceSource,
-  type MachineFactsOf,
-  type Workspace,
-} from "./sources.ts";
 
-type ListTopic = (typeof chatsContract)["topics"]["list"];
-type ListValue = TopicValue<ListTopic>;
+type Topics = (typeof chatsContract)["topics"];
+type ListValue = TopicValue<Topics["list"]>;
+type ListState = ListValue["state"];
+type Configs = ReturnType<typeof getEnvironmentServerConfigsSnapshot>;
 
 /** Snoozes end, threads auto-settle, limits lift and ages grow with time alone. */
 const CLOCK_MS = 30_000;
 
-const LOADING_MACHINES = { label: "Loading machines...", busy: true, canRetry: false };
-const EMPTY_ACTIONS = {
-  "connect-node": "connect-node",
-  "add-project": "show-projects",
-  "new-task": "show-projects",
-  "clear-filter": "clear-filter",
-} as const satisfies Record<Exclude<InboxEmptyState, null>, string>;
+const CHIP_LABEL: Readonly<Record<ChatsFilter, string>> = {
+  all: "All",
+  "needs-you": "Needs you",
+  working: "Working",
+  done: "Done",
+  "by-project": "By project",
+};
 
-interface ListInput extends Record<string, unknown> {
-  readonly workspace: Workspace;
-  readonly hydrated: boolean;
-  /** The Hub may still list a machine. */
-  readonly awaitingHub: boolean;
-  readonly needsVerification: ListValue["state"]["needsVerification"];
-  readonly view: ChatsView;
-  readonly pins: ReturnType<ChatsSession["pins"]["read"]>;
-  readonly wokeSeen: ReturnType<ChatsSession["wokeSeen"]["read"]>;
-  readonly projectGroupingEnabled: Preferences["projectGroupingEnabled"];
-  readonly autoSettleAfterDays: Preferences["sidebarAutoSettleAfterDays"];
-  readonly factsOf: MachineFactsOf;
-  readonly configs: ReturnType<typeof getEnvironmentServerConfigsSnapshot>;
-  readonly reconnecting: ReadonlySet<EnvironmentId>;
-  readonly noticeLabel: string | null;
-  readonly noticeBusy: boolean;
-  readonly noticeCanRetry: boolean;
-  readonly nowMs: number;
+const NO_REQUEST: RowRequest = { text: null, loading: false };
+const NO_CHATS = {
+  action: "new-chat",
+  title: "No chats yet",
+  detail:
+    "Tap + to start a task in one of your projects. It runs on your machine, and what it needs from you shows up here.",
+  actionLabel: "Chat without a project",
+} as const;
+const SEARCH_HINT = "Titles, projects and branches";
+
+const chatCount = (count: number) => `${count} ${count === 1 ? "chat" : "chats"}`;
+
+/** What every row of a list says the same way. */
+function rowFacts(
+  machines: HomeMachines,
+  nowMs: number,
+  query: string,
+  requestOf: (chat: HomeChat) => RowRequest,
+): (chat: HomeChat) => Omit<HomeRowFacts, "layout" | "nested"> {
+  // While all are away, or there is one, the machine control says it for every row.
+  const namesMachine = machines.all.length > 1 && machines.away.size < machines.all.length;
+  return (chat) => {
+    const state = machines.byId.get(chat.row.environmentId)?.state;
+    const away = machines.away.has(chat.row.environmentId) && state !== "online" && state;
+    return { nowMs, query, away: away || null, namesMachine, request: requestOf(chat) };
+  };
 }
 
-/** The tab's list, with the rows a command names by id. */
+/** The Chats tab, its search and the number on it, with the chats a command names by id. */
 export function createChatsList(session: ChatsSession) {
-  const { core, view, focused, pins, wokeSeen, prefetch } = session;
+  const { core, view, focused, checking, awaitsRequest, prefetch } = session;
   const { catalog } = core.registry;
   const { appLifecycle } = core.platform;
   const { preferences } = core;
-  const workspace = workspaceSource(core);
-  const facts = machineFactsSource(core);
-  const connection = connectionSource(core);
-  const stabilizeSections = createInboxSectionStabilizer();
+  const home = createHomeChats(session);
+  const reach = homeMachinesSource(core);
+  const requestTexts = createRequestTexts();
   const writeRows = createRowWriter();
 
+  const readsIconsOf =
+    (machines: HomeMachines, configs: Configs): RowContext["readsIcons"] =>
+    (id) =>
+      machines.byId.get(id)?.state === "online" &&
+      configs.get(EnvironmentId.make(id))?.environment.capabilities.projectIcons === true;
+
   const sectionsOf = derived(
-    (
-      input: Pick<
-        ListInput,
-        "workspace" | "pins" | "wokeSeen" | "nowMs" | "autoSettleAfterDays"
-      > & {
-        readonly chats: ChatsView["chats"];
-      },
-    ) =>
-      input.chats.filter === "by-project"
-        ? []
-        : stabilizeSections(
-            buildInboxSections({
-              ...input.workspace,
-              nodeScope: input.chats.nodeScope,
-              projectScope: input.chats.projectScope,
-              nowMs: input.nowMs,
-              wokeSeenAtByThreadKey: input.wokeSeen,
-              pinnedThreadKeys: pinnedThreadKeyList(input.pins),
-              ...(input.autoSettleAfterDays === undefined
-                ? {}
-                : { autoSettleAfterDays: input.autoSettleAfterDays }),
-            }),
-          ),
-  );
-  const listingOf = derived(
     (input: {
-      readonly sections: ReadonlyArray<InboxSection>;
-      readonly threads: Workspace["threads"];
-      readonly filter: ChatsView["chats"]["filter"];
-    }) =>
-      buildChatsListing(
-        input.sections,
-        input.filter,
-        // Every thread's lineage, so a delegated child finds its host through
-        // ancestors the list does not show.
-        new Map(
-          input.threads.map((thread) => [
-            scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-            "lineage" in thread ? thread.lineage : null,
-          ]),
-        ),
-      ),
+      readonly home: HomeChats;
+      readonly nodeScope: string | null;
+      readonly projectScope: string | null;
+    }): { readonly onMachine: HomeSections; readonly shown: HomeSections } => {
+      const onMachine = input.home.chats.filter(
+        ({ row }) => input.nodeScope === null || row.environmentId === input.nodeScope,
+      );
+      const sections = (chats: ReadonlyArray<HomeChat>) =>
+        buildHomeSections(nestHomeChats(chats, input.home.lineageByKey));
+      const all = sections(onMachine);
+      return {
+        onMachine: all,
+        shown:
+          input.projectScope === null
+            ? all
+            : sections(onMachine.filter((chat) => chat.projectKey === input.projectScope)),
+      };
+    },
+  );
+  const itemsOf = derived(
+    (input: {
+      readonly home: HomeChats;
+      readonly sections: HomeSections;
+      readonly view: ChatsView;
+      readonly workingFolded: boolean;
+      readonly archivedCount: number;
+    }): ReadonlyArray<HomeItem> =>
+      homeItems({
+        ...input.view,
+        sections: input.sections,
+        filter: input.view.chats.filter,
+        outside: input.home.chats.filter(isWaiting).length - input.sections.needsYou.length,
+        workingFolded: input.workingFolded,
+        archivedCount: input.archivedCount,
+      }),
+  );
+  /** The first chats of the list, those that wait before the others: they are loaded ahead. */
+  const topOf = derived((input: { readonly items: ReadonlyArray<HomeItem> }) => {
+    const listed = input.items.flatMap((item) => (item.kind === "chat" ? [item.chat] : []));
+    return [...listed.filter(isWaiting), ...listed.filter((chat) => !isWaiting(chat))].slice(
+      0,
+      HOME_PREFETCH_TOP_ROWS,
+    );
+  });
+  const lineOf = derived(
+    (input: {
+      readonly machines: HomeMachines;
+      readonly selected: EnvironmentId | null;
+      readonly checking: boolean;
+      readonly phoneOffline: boolean;
+      readonly stopped: string | null;
+      readonly noticeLabel: string | null;
+      readonly noticeCanRetry: boolean;
+      readonly configs: Configs;
+      readonly nowMs: number;
+    }): HomeLine | null => {
+      const { machines, selected } = input;
+      return homeLine({
+        ...input,
+        machines: machines.all,
+        lost: machines.lost,
+        notice:
+          input.noticeLabel === null
+            ? null
+            : { label: input.noticeLabel, canRetry: input.noticeCanRetry },
+        reported: machines.all.flatMap(({ id, label, state }): ReadonlyArray<ReportedProviders> => {
+          const config = input.configs.get(id);
+          if (config === undefined || (selected !== null && id !== selected)) return [];
+          return [
+            {
+              environmentId: id,
+              label,
+              connected: state === "online",
+              providers: config.providers,
+            },
+          ];
+        }),
+      });
+    },
   );
 
-  let rowsById: ReadonlyMap<string, InboxThreadRow> = new Map();
-  let topRows: ReadonlyArray<InboxThreadRow> = [];
-
-  const build = derived((input: ListInput): ListValue => {
-    const { chats, openHosts, openShelves, settledVisibleCount } = input.view;
-    const { environments, projects, worktrees, threads } = input.workspace;
-    const byProject = chats.filter === "by-project";
-    const { sections, chips } = listingOf({
-      sections: sectionsOf({
-        workspace: input.workspace,
-        pins: input.pins,
-        wokeSeen: input.wokeSeen,
-        nowMs: input.nowMs,
-        autoSettleAfterDays: input.autoSettleAfterDays,
-        chats,
-      }),
-      threads,
-      filter: chats.filter,
-    });
-    const listed = sections.flatMap((section) => section.rows);
-    topRows = listed.slice(0, HOME_PREFETCH_TOP_ROWS);
-    rowsById = new Map(
-      listed.flatMap((row) => [row, ...(row.delegatedChildren ?? [])]).map((row) => [row.key, row]),
-    );
-
-    const environmentById = new Map(
-      environments.map((environment) => [environment.environmentId as string, environment]),
-    );
-    const context: RowContext = {
-      presets: resolveSnoozeMenuPresets(new Date(input.nowMs)),
-      factsOf: input.factsOf,
-      readsIcons: (id) =>
-        ["connected", "read-only"].includes(environmentById.get(id)?.connectionState ?? "") &&
-        input.configs.get(EnvironmentId.make(id))?.environment.capabilities.projectIcons === true,
-    };
-    const { rows, actionSets } = writeRows(
-      flattenInboxSections({
-        sections,
-        settledOpen: openShelves.has("settled"),
-        snoozedOpen: openShelves.has("snoozed"),
-        hiddenOpen: openShelves.has("hidden"),
-        settledVisibleCount,
-        openDelegatedHostKeys: openHosts,
-      }),
-      context,
-    );
-    const projectRows = byProject
-      ? buildProjectRows({
-          projects,
-          worktrees,
-          threads,
-          environments,
-          nodeScope: chats.nodeScope,
-          groupingMode: resolveHomeGroupingMode(input.projectGroupingEnabled),
-        }).map((row) => wireProject(row, context))
-      : [];
-
-    const picker = buildMachinePickerModel({
-      environments,
-      selected: chats.nodeScope,
-      factsOf: input.factsOf,
-      now: input.nowMs,
-      reconnecting: input.reconnecting,
-    });
-    // Machines at hand are listed; only a phone without one waits for the Hub's.
-    const awaitingMachines = environments.length === 0 && input.awaitingHub;
-    const loading =
-      !input.hydrated ||
-      awaitingMachines ||
-      environments.some(
-        (environment) =>
-          !environment.shellCurrent &&
-          (environment.connectionState === "connected" ||
-            environment.connectionState === "read-only" ||
-            environment.connectionState === "reconnecting"),
+  const build = derived(
+    (input: {
+      readonly home: HomeChats;
+      readonly onMachine: HomeSections;
+      readonly shown: HomeSections;
+      readonly items: ReadonlyArray<HomeItem>;
+      readonly top: ReadonlyArray<HomeChat>;
+      readonly texts: ReadonlyMap<string, string>;
+      /** The waiting chats whose request is on its way. */
+      readonly loadingRequests: ReadonlySet<string>;
+      readonly machines: HomeMachines;
+      readonly line: HomeLine | null;
+      readonly loading: boolean;
+      readonly needsVerification: ListState["needsVerification"];
+      readonly view: ChatsView;
+      readonly configs: Configs;
+      readonly nowMs: number;
+    }): ListValue => {
+      const { machines, onMachine, shown } = input;
+      const { chats } = input.view;
+      const { workspace } = input.home;
+      const empty = input.home.chats.length === 0;
+      const { rows, actionSets } = writeRows(
+        empty ? input.items.filter(({ kind }) => kind === "archived") : input.items,
+        {
+          presets: resolveSnoozeMenuPresets(new Date(input.nowMs)),
+          factsOf: rowFacts(machines, input.nowMs, "", ({ key }) => {
+            const text = input.texts.get(key);
+            if (text !== undefined) return { text, loading: false };
+            return input.loadingRequests.has(key) ? { text: null, loading: true } : NO_REQUEST;
+          }),
+          readsIcons: readsIconsOf(machines, input.configs),
+        },
       );
-    const taskProjects = excludeChatProjects(projects);
-    const emptyState = (): ListValue["state"]["emptyState"] => {
-      // A list on its way is not an empty one.
-      if (loading && threads.length === 0 && projects.length === 0) return null;
-      if (byProject) {
-        if (projectRows.length > 0) return null;
-        const hasMachines = environments.length > 0;
-        return {
-          action: hasMachines ? "add-project" : "connect-node",
-          ...projectsEmptyCopy(hasMachines),
-        };
-      }
-      if (rows.length > 0) return null;
-      const empty = resolveInboxEmptyState({
-        environmentCount: environments.length,
-        projectCount: taskProjects.length,
-        threadCount: threads.filter((thread) => thread.archivedAt === null).length,
-        hasFilter: chatsHasScope(chats) || chats.filter !== "all",
-      });
-      return empty === null ? null : { action: EMPTY_ACTIONS[empty], ...INBOX_EMPTY_COPY[empty] };
-    };
 
-    return {
-      state: {
-        loading,
-        listKey: chatsListKey(chats),
-        filter: chats.filter,
-        chips: chips.map(({ filter, label, count, accessibilityLabel }) => ({
-          filter,
-          label,
-          count,
-          accessibilityLabel,
-        })),
-        machines: picker.rows.map((row) => ({
-          id: row.environmentId,
-          label: row.label,
-          kind: input.factsOf(row.environmentId, row.label).kind,
-          tone: row.tone,
-          status: row.status,
-          detail: row.detail,
-        })),
-        machinesStatus: picker.allStatus,
-        machinesDetail: picker.allDetail,
-        selectedMachineId: chats.nodeScope,
-        projectChoices: taskProjects
-          .filter(
-            (project) => chats.nodeScope === null || project.environmentId === chats.nodeScope,
-          )
-          .map((project) => ({
-            id: scopedProjectKey({ environmentId: project.environmentId, projectId: project.id }),
-            title: project.name,
-          })),
-        selectedProjectId: chats.projectScope,
-        connection:
-          input.noticeLabel !== null
+      const count = (filter: ChatsFilter) => {
+        const counted =
+          filter === "needs-you"
+            ? shown.needsYou.length
+            : filter === "working"
+              ? shown.working.length
+              : 0;
+        return counted === 0 ? null : counted;
+      };
+      const projects = new Map<string, { title: string; count: number; isChat: boolean }>();
+      for (const chat of input.home.chats) {
+        // The chosen one stays in the menu when nothing of it is left.
+        if (chat.projectKey !== chats.projectScope) continue;
+        projects.set(chat.projectKey, {
+          title: chat.projectLabel,
+          count: 0,
+          isChat: chat.row.isChat,
+        });
+      }
+      for (const chat of listedChats(onMachine)) {
+        const known = projects.get(chat.projectKey);
+        projects.set(chat.projectKey, {
+          title: chat.projectLabel,
+          isChat: chat.row.isChat,
+          count: (known?.count ?? 0) + 1,
+        });
+      }
+      const chosen = chats.projectScope === null ? undefined : projects.get(chats.projectScope);
+
+      const emptyState = (): ListState["emptyState"] => {
+        // A list on its way is not an empty one.
+        if (!empty || input.loading) return null;
+        if (machines.all.length === 0) {
+          return { action: "connect-node", ...INBOX_EMPTY_COPY["connect-node"] };
+        }
+        return excludeChatProjects(workspace.projects).length === 0
+          ? {
+              action: "add-project",
+              ...INBOX_EMPTY_COPY["add-project"],
+              actionLabel: "Add project",
+            }
+          : NO_CHATS;
+      };
+
+      return {
+        state: {
+          loading: input.loading,
+          listKey: chatsListKey(chats),
+          filter: chats.filter,
+          chips: empty
+            ? []
+            : CHATS_FILTERS.map((filter) => {
+                const counted = count(filter);
+                const label = CHIP_LABEL[filter];
+                return {
+                  filter,
+                  label,
+                  count: counted,
+                  accessibilityLabel: counted === null ? label : `${label}, ${chatCount(counted)}`,
+                };
+              }),
+          machineControl: homeMachineControl(machines.all, chats.nodeScope),
+          machinePicker: homeMachinePicker(machines.all),
+          selectedMachineId: chats.nodeScope,
+          projectMenu: {
+            title: "Show chats of",
+            choices: [
+              { id: null, title: "All projects", count: null, isChat: false },
+              ...[...projects].map(([id, project]) => ({ id, ...project })),
+            ],
+          },
+          selectedProjectId: chats.projectScope,
+          projectChip: chosen
             ? {
-                label: input.noticeLabel,
-                busy: input.noticeBusy,
-                canRetry: input.noticeCanRetry,
+                label: chosen.title,
+                accessibilityLabel: `Only ${chosen.title}. Show all projects`,
               }
-            : awaitingMachines
-              ? LOADING_MACHINES
-              : null,
-        needsVerification: input.needsVerification,
-        actionSets,
-        pinnedCount: sections.find((section) => section.key === "pinned")?.rows.length ?? 0,
-        archivedCount: countArchivedThreads(threads, chats.nodeScope),
-        emptyState: emptyState(),
-      },
-      lists: { rows, projects: projectRows },
-    };
-  });
+            : null,
+          line: input.line,
+          needsVerification: input.needsVerification,
+          actionSets,
+          emptyState: emptyState(),
+        },
+        lists: { rows },
+      };
+    },
+  );
 
   const needsVerificationOf = derived(
     (input: {
       readonly nodes: ReturnType<typeof settledHubNodes>;
       readonly trustByEnvironmentId: ReturnType<typeof core.hub.trust.read>;
-    }): ListValue["state"]["needsVerification"] => {
+    }): ListState["needsVerification"] => {
       const machines = buildNeedsVerificationRows(input);
       if (machines.length === 0) return null;
       return {
@@ -310,47 +343,98 @@ export function createChatsList(session: ChatsSession) {
     },
   );
 
-  // Read at the clock's own pace, so a store change alone never moves it.
-  let nowMs = Date.now();
   let subscribers = 0;
   let warmed = "";
 
-  const read = (): ListValue => {
-    const listed = workspace.read();
-    const { notice, reconnecting } = connection.read(listed.environments);
-    const { projectGroupingEnabled, sidebarAutoSettleAfterDays } =
-      preferences.getPreferencesSnapshot();
+  /** The waiting ones of the top chats whose machine can say what they ask, and has not yet. */
+  const loadingRequestsOf = (
+    top: ReadonlyArray<HomeChat>,
+    texts: ReadonlyMap<string, string>,
+    machines: HomeMachines,
+  ): ReadonlySet<string> => {
+    const state = useStore.getState();
+    return new Set(
+      top.flatMap(({ key, row }) =>
+        !texts.has(key) &&
+        !machines.away.has(row.environmentId) &&
+        readEnvironmentMutationReady(row.environmentId) &&
+        !selectThreadLiveDetailLoaded(state, row)
+          ? [key]
+          : [],
+      ),
+    );
+  };
+
+  const read = (): { readonly value: ListValue; readonly top: ReadonlyArray<HomeChat> } => {
+    const listed = home.read();
+    const { environments, threads } = listed.workspace;
+    const reached = reach.read(environments);
+    const { machines, notice } = reached;
     const trust = core.hub.trust.read();
-    return build({
-      workspace: listed,
-      awaitingHub: isAwaitingHubMachines(trust),
+    const configs = getEnvironmentServerConfigsSnapshot();
+    const current = view.read();
+    const { nodeScope, projectScope } = current.chats;
+    const nowMs = home.now();
+    const { onMachine, shown } = sectionsOf({ home: listed, nodeScope, projectScope });
+    const items = itemsOf({
+      home: listed,
+      sections: shown,
+      view: current,
+      workingFolded: preferences.getPreferencesSnapshot().chatsWorkingFolded === true,
+      archivedCount: countArchivedThreads(threads, nodeScope),
+    });
+    const top = topOf({ items });
+    const waiting = top.filter(isWaiting);
+    const texts = requestTexts.read(waiting);
+    awaitsRequest.clear();
+    for (const { key } of waiting) if (!texts.has(key)) awaitsRequest.add(key);
+    // Machines at hand are listed; only a phone without one waits for the Hub's.
+    const awaitingMachines = environments.length === 0 && isAwaitingHubMachines(trust);
+    const line = lineOf({
+      machines,
+      selected: nodeScope,
+      checking: checking.read(),
+      phoneOffline: reached.phoneOffline,
+      stopped: reached.stopped,
+      noticeLabel: notice?.label ?? (awaitingMachines ? "Loading machines..." : null),
+      noticeCanRetry: notice?.canRetry ?? false,
+      configs,
+      nowMs,
+    });
+    const value = build({
+      home: listed,
+      onMachine,
+      shown,
+      items,
+      top,
+      texts,
+      loadingRequests: loadingRequestsOf(waiting, texts, machines),
+      machines,
+      line,
+      loading:
+        !(catalog.hasHydrated() && preferences.isPreferencesHydrated()) ||
+        awaitingMachines ||
+        environments.some(
+          ({ shellCurrent, connectionState }) => !shellCurrent && connectionState !== "offline",
+        ),
       needsVerification: needsVerificationOf({
         nodes: settledHubNodes(trust),
         trustByEnvironmentId: trust,
       }),
-      hydrated: catalog.hasHydrated() && preferences.isPreferencesHydrated(),
-      view: view.read(),
-      pins: pins.read(),
-      wokeSeen: wokeSeen.read(),
-      projectGroupingEnabled,
-      autoSettleAfterDays: sidebarAutoSettleAfterDays,
-      factsOf: facts.read(),
-      configs: getEnvironmentServerConfigsSnapshot(),
-      reconnecting,
-      noticeLabel: notice?.label ?? null,
-      noticeBusy: notice?.busy ?? false,
-      noticeCanRetry: notice?.canRetry ?? false,
+      view: current,
+      configs,
       nowMs,
     });
+    return { value, top };
   };
 
   /** Fetches the top chats once the tab has been in front and still for a moment. */
-  const warmTopRows = () => {
+  const warmTopRows = (top: ReadonlyArray<HomeChat>) => {
     if (subscribers === 0 || !focused.read() || !appLifecycle.isForeground()) return;
     const state = useStore.getState();
-    const { environments } = workspace.read();
+    const { environments } = home.read().workspace;
     const wanted = JSON.stringify([
-      topRows.map((row) => row.key),
+      top.map(({ key }) => [key, awaitsRequest.has(key)]),
       environments.map((environment) => [
         environment.environmentId,
         environment.mutationReady === true,
@@ -360,19 +444,19 @@ export function createChatsList(session: ChatsSession) {
     // The same rows on machines as ready as before must not restart the wait.
     if (wanted === warmed) return;
     warmed = wanted;
-    prefetch.show(topRows.map((row) => scopeThreadRef(row.environmentId, row.threadId)));
+    prefetch.show(top.map(({ row }) => scopeThreadRef(row.environmentId, row.threadId)));
   };
 
-  const source: TopicSource<ListTopic> = {
+  const source: TopicSource<Topics["list"]> = {
     read: () => {
-      const value = read();
-      warmTopRows();
+      const { value, top } = read();
+      warmTopRows(top);
       return value;
     },
     subscribe: (onChange) => {
       subscribers += 1;
       const tick = () => {
-        nowMs = Date.now();
+        home.tick();
         onChange();
       };
       // The clock only runs, and every Hub machine is only asked for, while the tab is in front.
@@ -396,17 +480,14 @@ export function createChatsList(session: ChatsSession) {
       };
       const stop = subscribeAll(
         [
-          workspace.subscribe,
-          facts.subscribe,
-          connection.subscribe,
+          home.subscribe,
+          reach.subscribe,
           catalog.subscribeHydration,
           (changed) => hostedHubStore.subscribe(changed),
           subscribeHubLaunchState,
           subscribeMobileNativeE2eeEnrollment,
           view.subscribe,
-          pins.subscribe,
-          wokeSeen.subscribe,
-          preferences.subscribePreferences,
+          checking.subscribe,
           subscribeEnvironmentServerConfigs,
         ],
         onChange,
@@ -432,16 +513,86 @@ export function createChatsList(session: ChatsSession) {
     },
   };
 
+  const waitingOf = derived(
+    (input: { readonly home: HomeChats }): TopicValue<Topics["waiting"]> => {
+      const count = input.home.chats.filter(isWaiting).length;
+      return {
+        state: {
+          count,
+          accessibilityLabel:
+            count === 0 ? "" : `${chatCount(count)} ${count === 1 ? "needs" : "need"} you`,
+        },
+        lists: {},
+      };
+    },
+  );
+
   return {
     /** For a new subscription, whose first read is as of now. */
     source: () => {
-      nowMs = Date.now();
+      home.tick();
       return source;
     },
-    /** The row as it is now; undefined once it is not listed any more. */
-    row: (id: string): InboxThreadRow | undefined => {
-      read();
-      return rowsById.get(id);
+    waiting: (): TopicSource<Topics["waiting"]> => ({
+      read: () => waitingOf({ home: home.read() }),
+      subscribe: home.subscribe,
+    }),
+    search: ({ query }: Topics["search"]["params"]["Type"]): TopicSource<Topics["search"]> => {
+      const write = createRowWriter();
+      const find = derived(
+        (input: {
+          readonly home: HomeChats;
+          readonly machines: HomeMachines;
+          readonly nowMs: number;
+        }): TopicValue<Topics["search"]> => {
+          const found = searchHomeChats(buildHomeSections(input.home.chats), query);
+          const { rows, actionSets } = write(
+            found.chats.map((chat, index) => ({
+              kind: "chat",
+              key: chat.key,
+              chat,
+              layout: "search",
+              nested: false,
+              place: { card: false, first: index === 0, last: index === found.chats.length - 1 },
+            })),
+            {
+              presets: resolveSnoozeMenuPresets(new Date(input.nowMs)),
+              factsOf: rowFacts(input.machines, input.nowMs, query, () => NO_REQUEST),
+              readsIcons: () => false,
+            },
+          );
+          return {
+            state: {
+              heading: query.trim() === "" ? SEARCH_HINT : chatCount(found.count),
+              actionSets,
+            },
+            lists: { rows },
+          };
+        },
+      );
+      return {
+        read: () => {
+          const listed = home.read();
+          const { machines } = reach.read(listed.workspace.environments);
+          return find({ home: listed, machines, nowMs: home.now() });
+        },
+        subscribe: (onChange) => subscribeAll([home.subscribe, reach.subscribe], onChange),
+      };
+    },
+    /** The row as it is now; undefined once its chat is archived or gone. */
+    row: (id: string): InboxThreadRow | undefined => home.read().byKey.get(id)?.row,
+    details: (id: string) => {
+      const listed = home.read();
+      const chat = listed.byKey.get(id);
+      if (chat === undefined) return null;
+      const nowMs = Date.now();
+      const { machines } = reach.read(listed.workspace.environments);
+      const facts = rowFacts(machines, nowMs, "", () => NO_REQUEST)(chat);
+      return {
+        title: chat.row.title,
+        facts: chatFacts(chat, { ...facts, layout: "section", nested: false }),
+        actions: rowActions(chat.row, resolveSnoozeMenuPresets(new Date(nowMs))).menu,
+      };
     },
   };
 }

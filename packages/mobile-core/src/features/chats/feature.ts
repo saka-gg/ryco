@@ -17,7 +17,6 @@ import {
   resolveCustomSnoozeDraft,
 } from "./model/customSnoozeDraft.ts";
 import { inboxRowRequest, snoozeRowCommand } from "./model/inboxRowCommand.ts";
-import { presentUndoNotice } from "./model/sidebarUndoNoticeModel.ts";
 import { connectionLog } from "../../diagnostics/connectionLog.ts";
 import { createChatsSession, newCommandId } from "./session.ts";
 import { retryConnections } from "./sources.ts";
@@ -29,6 +28,9 @@ const GONE = {
   title: "Could not update task",
   message: "The task changed meanwhile. Check it and try again.",
 };
+
+/** How long the line says that the machines are asked. */
+const CHECKING_MS = 1_400;
 
 type ActionOutcome = (typeof chatsContract)["commands"]["runAction"]["result"]["Type"]["outcome"];
 
@@ -43,9 +45,10 @@ export function chatsFeature(core: PhoneCore): Feature {
     if (!row || !request) return { kind: "failed", failure: GONE };
     switch (request.kind) {
       case "copy-id":
-        return { kind: "copy", text: row.threadId };
+        return { kind: "copy", text: row.threadId, message: "Task ID copied" };
       case "pin":
-        return { kind: session.setPinned(row, request.pinned) ? "pin-changed" : "done" };
+        session.setPinned(row, request.pinned);
+        return { kind: "done" };
       case "custom-snooze":
         return { kind: "ask-snooze-time" };
       case "send": {
@@ -58,26 +61,11 @@ export function chatsFeature(core: PhoneCore): Feature {
   return implementFeature(chatsContract, {
     topics: {
       list: chats.source,
+      waiting: chats.waiting,
+      search: chats.search,
       archived: archive.source,
       undo: () => ({
-        read: () => {
-          const notice = presentUndoNotice(session.notices.read());
-          return {
-            state: {
-              notice:
-                notice === null
-                  ? null
-                  : {
-                      id: notice.id,
-                      message: notice.message,
-                      detail: notice.detail ?? null,
-                      undoLabel: notice.undoLabel,
-                      undoDisabled: notice.undoDisabled,
-                    },
-            },
-            lists: {},
-          };
-        },
+        read: () => ({ state: { notice: session.notice() }, lists: {} }),
         subscribe: session.notices.subscribe,
       }),
     },
@@ -94,8 +82,12 @@ export function chatsFeature(core: PhoneCore): Feature {
         session.selectProject(projectId);
         return {};
       },
-      clearFilters: () => {
-        session.clearFilters();
+      clearScope: () => {
+        session.clearScope();
+        return {};
+      },
+      toggleWorking: () => {
+        session.toggleWorking();
         return {};
       },
       toggleShelf: ({ shelf }) => {
@@ -110,9 +102,19 @@ export function chatsFeature(core: PhoneCore): Feature {
         session.showMore();
         return {};
       },
-      retryConnections: async () => {
+      retryConnections: () => {
         connectionLog.note("retry-asked");
-        await retryConnections(core);
+        // The machine control tells what becomes of it.
+        void retryConnections(core);
+        return { message: "Connecting again" };
+      },
+      checkMachines: async () => {
+        connectionLog.note("list-pulled");
+        session.checking.write(true);
+        void retryConnections(core);
+        // Long enough to read, whatever they answer; no longer than that for one that does not.
+        await new Promise((resolve) => setTimeout(resolve, CHECKING_MS));
+        session.checking.write(false);
         return {};
       },
       setFocused: ({ focused }) => {
@@ -130,6 +132,7 @@ export function chatsFeature(core: PhoneCore): Feature {
         if (row?.wokeAt) session.wokeSeen.mark(row.key, row.wokeAt);
         return {};
       },
+      details: ({ rowId }) => ({ details: chats.details(rowId) }),
       runAction: async ({ rowId, actionId }) => ({ outcome: await runAction(rowId, actionId) }),
       snoozeUntil: async ({ rowId, until }) => {
         const row = chats.row(rowId);

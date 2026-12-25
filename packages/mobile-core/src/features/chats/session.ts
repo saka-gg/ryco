@@ -25,10 +25,12 @@ import {
   type ChatsAction,
   type ChatsState,
 } from "./model/chatsState.ts";
+import { epochOf, untilLabel } from "./model/homeWords.ts";
 import { createHomeThreadPrefetch } from "./model/homeThreadPrefetchModel.ts";
 import { MOBILE_SETTLED_PAGE_SIZE } from "./model/inboxListModel.ts";
 import type { InboxThreadRow } from "./model/inboxModel.ts";
 import type { InboxRowCommand } from "./model/inboxRowCommand.ts";
+import { presentUndoNotice } from "./model/sidebarUndoNoticeModel.ts";
 import { createDeviceThreadPinStore } from "./model/threadPinStore.ts";
 import {
   mayDispatchThreadCommands,
@@ -67,6 +69,14 @@ function toggled<Value>(values: ReadonlySet<Value>, value: Value): ReadonlySet<V
   return next;
 }
 
+const DONE_WORD: Readonly<Record<SidebarUndoNotice["action"], string>> = {
+  archive: "Archived",
+  settle: "Settled",
+  snooze: "Snoozed",
+  hide: "Hidden",
+  unpin: "Unpinned",
+};
+
 export interface AlertCopy {
   readonly title: string;
   readonly message: string;
@@ -83,6 +93,12 @@ export function createChatsSession(core: PhoneCore) {
   const pins = createDeviceThreadPinStore(core.platform.kv);
   const { wokeSeen } = core;
   const notices = createCell<readonly SidebarUndoNotice[]>([]);
+  /** The list was pulled down, and the machines are asked. */
+  const checking = createCell(false);
+  /** Waiting chats whose loaded conversation, if any, does not hold what they ask yet. */
+  const awaitsRequest = new Set<string>();
+  /** Until when each chat was last snoozed here, for the notice that says so. */
+  const snoozedUntil = new Map<string, string>();
   const apis = createEnvironmentApiLookup({
     canReadConnections: () => true,
     readClient: (environmentId) => supervisor.read(environmentId)?.client ?? null,
@@ -126,15 +142,17 @@ export function createChatsSession(core: PhoneCore) {
       supervisor.retainThreadDetailSubscription(ref.environmentId, ref.threadId, {
         speculative: true,
       }),
-    isDetailLoaded: (ref) => selectThreadLiveDetailLoaded(useStore.getState(), ref),
+    isDetailLoaded: (ref) =>
+      !awaitsRequest.has(scopedThreadKey(ref)) &&
+      selectThreadLiveDetailLoaded(useStore.getState(), ref),
     // Only a machine that is live already: a prefetch never asks for a connection.
     canRetain: (ref) => readEnvironmentMutationReady(ref.environmentId),
     keyOf: scopedThreadKey,
   });
 
-  const change = (action: ChatsAction) => {
+  const change = (...actions: ReadonlyArray<ChatsAction>) => {
     const before = view.read();
-    const chats = reduceChatsState(before.chats, action);
+    const chats = actions.reduce(reduceChatsState, before.chats);
     if (chatsListKey(chats) !== chatsListKey(before.chats)) view.write(openView(chats));
   };
 
@@ -155,19 +173,32 @@ export function createChatsSession(core: PhoneCore) {
     pins,
     wokeSeen,
     notices,
+    checking,
+    awaitsRequest,
     prefetch,
     readApi: apis.read,
     selectFilter: (filter: ChatsFilter) => preferences.updatePreferences({ chatsFilter: filter }),
-    selectMachine: (machineId: string | null) =>
-      change({
-        type: "set-node-scope",
-        environmentId: machineId === null ? null : EnvironmentId.make(machineId),
-      }),
-    selectProject: (projectKey: string | null) => change({ type: "set-project-scope", projectKey }),
-    clearFilters: () => {
-      change({ type: "clear-filters" });
-      preferences.updatePreferences({ chatsFilter: "all" });
+    /** The project stays: it may live on several machines, and its chip says what is shown. */
+    selectMachine: (machineId: string | null) => {
+      const projectKey = view.read().chats.projectScope;
+      change(
+        {
+          type: "set-node-scope",
+          environmentId: machineId === null ? null : EnvironmentId.make(machineId),
+        },
+        { type: "set-project-scope", projectKey },
+      );
     },
+    selectProject: (projectKey: string | null) => change({ type: "set-project-scope", projectKey }),
+    clearScope: () =>
+      change(
+        { type: "set-node-scope", environmentId: null },
+        { type: "set-project-scope", projectKey: null },
+      ),
+    toggleWorking: () =>
+      preferences.updatePreferences({
+        chatsWorkingFolded: preferences.getPreferencesSnapshot().chatsWorkingFolded !== true,
+      }),
     toggleShelf: (shelf: ChatsShelf) => {
       const current = view.read();
       view.write({ ...current, openShelves: toggled(current.openShelves, shelf) });
@@ -188,8 +219,13 @@ export function createChatsSession(core: PhoneCore) {
       row: Pick<InboxThreadRow, "environmentId" | "threadId">,
       request: InboxRowCommand,
     ): Promise<AlertCopy | null> => {
+      const { command } = request;
+      const ref = scopeThreadRef(row.environmentId, row.threadId);
+      if (command.type === "thread.snooze") {
+        snoozedUntil.set(scopedThreadKey(ref), command.snoozedUntil);
+      }
       try {
-        await history.dispatch(scopeThreadRef(row.environmentId, row.threadId), request.command);
+        await history.dispatch(ref, command);
         return null;
       } catch (error) {
         return {
@@ -204,6 +240,26 @@ export function createChatsSession(core: PhoneCore) {
       const target = scopeThreadRef(row.environmentId, row.threadId);
       applyThreadPin({ target, threadKey: row.key, pinned }, pins, history);
       return true;
+    },
+    /** The newest action that can be undone, in the words of the list. */
+    notice: () => {
+      const notice = notices.read().at(-1);
+      const shown = presentUndoNotice(notices.read());
+      if (!notice || !shown) return null;
+      const until = epochOf(snoozedUntil.get(scopedThreadKey(notice.target)));
+      const message =
+        notice.applying || notice.copy
+          ? shown.message
+          : notice.action === "snooze" && until !== null
+            ? `Snoozed until ${untilLabel(until, Date.now())}`
+            : DONE_WORD[notice.action];
+      return {
+        id: shown.id,
+        message,
+        detail: notice.copy ? (shown.detail ?? null) : null,
+        undoLabel: shown.undoLabel,
+        undoDisabled: shown.undoDisabled,
+      };
     },
     undo: async (noticeId: number): Promise<AlertCopy | null> => {
       await history.undo(noticeId);

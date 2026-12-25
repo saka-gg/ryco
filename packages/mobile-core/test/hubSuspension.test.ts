@@ -64,10 +64,12 @@ async function world() {
   await phone.signIn();
   const areReady = () =>
     hub.environmentIds.every((id) => phone.session(id)?.sessionStatus === "ready");
+  /** The second line of the machine control. */
+  const reach = () => phone.list().state.machineControl?.detail;
   const comeBack = async () => {
     await vi.waitFor(() => expect(areReady()).toBe(true), WAIT);
-    await vi.waitFor(() => expect(phone.list().state.machinesStatus).toBe("2 online"), WAIT);
-    await vi.waitFor(() => expect(phone.list().state.connection).toBeNull(), WAIT);
+    await vi.waitFor(() => expect(reach()).toBe("All online"), WAIT);
+    await vi.waitFor(() => expect(phone.list().state.line).toBeNull(), WAIT);
   };
   /**
    * Lets time pass until `done`: a second at a time, and slow enough that work under way, which
@@ -93,7 +95,19 @@ async function world() {
     );
   };
   await comeBack();
-  return { clock, hub, phone, lost, tickets, keychain, areReady, comeBack, passUntil, leave };
+  return {
+    clock,
+    hub,
+    phone,
+    lost,
+    tickets,
+    keychain,
+    areReady,
+    comeBack,
+    passUntil,
+    leave,
+    reach,
+  };
 }
 
 describe("a phone that was suspended", () => {
@@ -138,24 +152,19 @@ describe("a phone that was suspended", () => {
   });
 
   it("asks again when the Hub's first answers never arrive", async () => {
-    const { clock, phone, lost, areReady, comeBack, passUntil, leave } = await world();
+    const { clock, phone, lost, areReady, comeBack, passUntil, leave, reach } = await world();
     await leave("expired");
     clock.skip(20 * MINUTE);
     lost.tickets = 2;
     phone.signal("app-phase", { phase: "active" });
     await vi.waitFor(() => expect(lost.tickets).toBe(0), WAIT);
-    expect(phone.list().state.machinesStatus).toBe("Reconnecting…");
-    expect(phone.list().state.connection).toEqual({
-      label: "Reconnecting…",
-      busy: true,
-      canRetry: false,
-    });
+    expect(reach()).toBe("Reconnecting");
     await passUntil(areReady);
     await comeBack();
   });
 
   it("asks again when the Keychain refused to be written", async () => {
-    const { clock, phone, keychain, areReady, comeBack, passUntil, leave } = await world();
+    const { clock, phone, keychain, areReady, comeBack, passUntil, leave, reach } = await world();
     await leave("expired");
     clock.skip(20 * MINUTE);
     keychain.refusals = 2;
@@ -166,20 +175,20 @@ describe("a phone that was suspended", () => {
   });
 
   it("offers to try again while it goes wrong, and does so at once", async () => {
-    const { clock, phone, lost, comeBack, passUntil, leave } = await world();
+    const { clock, phone, lost, comeBack, passUntil, leave, reach } = await world();
     await leave("expired");
     clock.skip(20 * MINUTE);
     lost.tickets = Infinity;
     phone.signal("app-phase", { phase: "active" });
-    await passUntil(() => phone.list().state.connection?.canRetry === true);
-    expect(phone.list().state.machinesStatus).toBe("Reconnecting…");
+    await passUntil(() => phone.list().state.line?.action === "retry");
+    expect(reach()).toBe("Reconnecting");
     lost.tickets = 0;
     await phone.run("chats.retryConnections", {});
     await comeBack();
   });
 
   it("asks a machine whose answer fails a check again only when the person does", async () => {
-    const { clock, phone, tickets, comeBack, passUntil, leave } = await world();
+    const { clock, phone, tickets, comeBack, passUntil, leave, reach } = await world();
     await leave("expired");
     tickets.forged = true;
     // One for each of the two machines, on the first return only.
@@ -188,16 +197,15 @@ describe("a phone that was suspended", () => {
       // The machines' grants outlast all of it.
       clock.skip(5 * MINUTE);
       phone.signal("app-phase", { phase: "active" });
-      await passUntil(() => phone.list().state.connection?.canRetry === true);
-      await passUntil(() => phone.list().state.machinesStatus !== "Reconnecting…");
+      await passUntil(() => phone.list().state.line?.action === "retry");
+      await passUntil(() => reach() !== "Reconnecting");
       const seconds = vi.fn(() => seconds.mock.calls.length > 30);
       await passUntil(seconds);
-      expect(phone.list().state.connection).toEqual({
-        label: "Could not connect to your machines.",
-        busy: false,
-        canRetry: true,
+      expect(phone.list().state.line).toMatchObject({
+        text: "Could not connect to your machines.",
+        action: "retry",
       });
-      expect(phone.list().state.machinesStatus).toBe("0 online");
+      expect(reach()).toBe("0 of 2 online");
       expect(tickets.asked - before).toBe(asked);
       phone.signal("app-phase", { phase: "background" });
     }

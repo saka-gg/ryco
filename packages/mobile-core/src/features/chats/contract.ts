@@ -10,7 +10,7 @@ const Filter = Schema.Literals(CHATS_FILTERS).annotate({ identifier: "Filter" })
 const Chip = Schema.Struct({
   filter: Filter,
   label: Schema.String,
-  /** Null when the chip carries no count. */
+  /** The chats its list holds; null when the chip carries no count. */
   count: Schema.NullOr(Schema.Int),
   accessibilityLabel: Schema.String,
 }).annotate({ identifier: "Chip" });
@@ -25,28 +25,70 @@ const Machine = Schema.Struct({
   id: Schema.String,
   label: Schema.String,
   kind: MachineKind,
-  tone: Schema.Literals(["connected", "connecting", "offline"]).annotate({
-    identifier: "MachineTone",
+  /** Under its name: "Laptop". */
+  kindLabel: Schema.String,
+  state: Schema.Literals(["online", "reconnecting", "offline"]).annotate({
+    identifier: "MachineState",
   }),
-  /** Under its name on the button: "Connected". */
-  status: Schema.String,
-  /** In the picker: how it is reached, or when it was last seen. */
-  detail: Schema.String,
+  stateLabel: Schema.String,
 }).annotate({ identifier: "Machine" });
 
-const ProjectChoice = Schema.Struct({
-  /** A project key, for `selectProject`. */
-  id: Schema.String,
+/** The control at the top left: what the list shows, and how it is reached. */
+const MachineControl = Schema.Struct({
+  /** "3 machines", or the name of the one machine. */
   title: Schema.String,
-}).annotate({ identifier: "ProjectChoice" });
+  /** "All online", "2 of 3 online". */
+  detail: Schema.String,
+  /** Null for several machines. */
+  kind: Schema.NullOr(MachineKind),
+  /** Some machine it speaks for is not online. */
+  warns: Schema.Boolean,
+  accessibilityLabel: Schema.String,
+}).annotate({ identifier: "MachineControl" });
 
-/** The line over the list while the workspace is not live. */
-const ConnectionNotice = Schema.Struct({
-  label: Schema.String,
-  busy: Schema.Boolean,
-  /** It offers "Try again", which sends `retryConnections`. */
-  canRetry: Schema.Boolean,
-}).annotate({ identifier: "ConnectionNotice" });
+const MachinePicker = Schema.Struct({
+  /** Null while there is only one machine. */
+  all: Schema.NullOr(
+    Schema.Struct({ label: Schema.String, detail: Schema.String }).annotate({
+      identifier: "AllMachines",
+    }),
+  ),
+  machines: Schema.Array(Machine),
+  /** "Try again", for `retryConnections`; null while every machine is online. */
+  retryLabel: Schema.NullOr(Schema.String),
+  manageLabel: Schema.String,
+}).annotate({ identifier: "MachinePicker" });
+
+const ProjectMenu = Schema.Struct({
+  title: Schema.String,
+  choices: Schema.Array(
+    Schema.Struct({
+      /** For `selectProject`; null for all projects. */
+      id: Schema.NullOr(Schema.String),
+      title: Schema.String,
+      /** Null for all projects. */
+      count: Schema.NullOr(Schema.Int),
+      /** "No project": its chats have no folder of a project. */
+      isChat: Schema.Boolean,
+    }).annotate({ identifier: "ProjectChoice" }),
+  ),
+}).annotate({ identifier: "ProjectMenu" });
+
+/** The one slim line over the list, while something needs saying. */
+const Line = Schema.Struct({
+  icon: Schema.NullOr(
+    Schema.Literals(["disconnected", "limit"]).annotate({ identifier: "LineIcon" }),
+  ),
+  /** The words it starts with, in bold: "MacBook Pro". Empty when there are none. */
+  strong: Schema.String,
+  text: Schema.String,
+  /** What a tap does; null for a line that only says something. */
+  action: Schema.NullOr(
+    Schema.Literals(["retry", "open-usage"]).annotate({ identifier: "LineAction" }),
+  ),
+  /** "Try again"; null for a line that leads somewhere. */
+  actionLabel: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "Line" });
 
 /** The Hub's machines whose chats stay away until they are verified. */
 const NeedsVerification = Schema.Struct({
@@ -67,12 +109,9 @@ const NeedsVerification = Schema.Struct({
 
 const EmptyState = Schema.Struct({
   /** What its button does. */
-  action: Schema.Literals([
-    "connect-node",
-    "add-project",
-    "show-projects",
-    "clear-filter",
-  ]).annotate({ identifier: "EmptyAction" }),
+  action: Schema.Literals(["connect-node", "add-project", "new-chat"]).annotate({
+    identifier: "EmptyAction",
+  }),
   title: Schema.String,
   detail: Schema.String,
   actionLabel: Schema.String,
@@ -82,36 +121,29 @@ const RowAction = Schema.Struct({
   /** For `runAction`. */
   id: Schema.String,
   title: Schema.String,
+  /** On the narrow button behind the row: "Snooze". */
+  shortTitle: Schema.String,
+  icon: Schema.Literals(["pin", "clock", "check", "eye", "archive", "copy"]).annotate({
+    identifier: "ActionIcon",
+  }),
   enabled: Schema.Boolean,
   /** The row leaves where it is listed: it slides out before the command is sent. */
   dismisses: Schema.Boolean,
 }).annotate({ identifier: "RowAction" });
 
-/** What a row's menu and swipes offer now. Many rows share one. */
+/** What a row offers behind it and under a long press. Many rows share one. */
 const RowActions = Schema.Struct({
   id: Schema.String,
   menu: Schema.Array(RowAction),
-  /** The swipe's Snooze menu; empty when the row has no such swipe. */
-  snooze: Schema.Array(RowAction),
-  /** Archive, for the swipe; null when the row has no such swipe. */
-  archive: Schema.NullOr(RowAction),
-  /** Pin or unpin, for the leading swipe. */
+  /** Pin or unpin, behind the leading edge. */
   pin: RowAction,
-  pinned: Schema.Boolean,
+  /** Until tomorrow; null when the row cannot be snoozed now. */
+  snooze: Schema.NullOr(RowAction),
+  /** The other times to snooze until, for whoever holds Snooze. */
+  snoozeTimes: Schema.Array(RowAction),
+  /** Null when the row cannot be archived now. */
+  archive: Schema.NullOr(RowAction),
 }).annotate({ identifier: "RowActions" });
-
-const RowState = Schema.Literals([
-  "needs-input",
-  "delivery-unknown",
-  "working",
-  "connecting",
-  "limited",
-  "error",
-  "reconnecting",
-  "offline",
-  "idle",
-  "settled",
-]).annotate({ identifier: "RowState" });
 
 /** Which picture a project has. `projectIcon` reads it. */
 const ProjectIcon = Schema.Struct({
@@ -123,57 +155,70 @@ const ProjectIcon = Schema.Struct({
   readable: Schema.Boolean,
 }).annotate({ identifier: "ProjectIcon" });
 
+const Tone = Schema.Literals(["plain", "accent", "warning", "danger", "open", "merged"]).annotate({
+  identifier: "Tone",
+});
+
+const RowIcon = Schema.Literals([
+  "approval",
+  "question",
+  "plan",
+  "delivery",
+  "pinned",
+  "queued",
+  "pull-request",
+  "pull-request-draft",
+  "pull-request-merged",
+  "pull-request-closed",
+]).annotate({ identifier: "RowIcon" });
+
+/** What a chat does now, at the end of its title's line. */
+const RowNow = Schema.Struct({
+  icon: Schema.NullOr(RowIcon),
+  /** "Approval"; empty where the running time says it. */
+  label: Schema.String,
+  tone: Tone,
+  /** How long it has waited: "12 min". */
+  waited: Schema.NullOr(Schema.String),
+  /** Since when it works: Swift counts the time on. */
+  startedAt: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "RowNow" });
+
+/** A piece of a row's second line. */
+const RowPart = Schema.Struct({
+  text: Schema.String,
+  tone: Tone,
+  icon: Schema.NullOr(RowIcon),
+  iconTone: Tone,
+  /** It belongs to the piece before it: a space stands between them, not a dot. */
+  joined: Schema.Boolean,
+  /** A running time follows the text. */
+  startedAt: Schema.NullOr(Schema.String),
+  /** The text is on its way: its place is kept. */
+  loading: Schema.Boolean,
+  /** The words of `text` a search found. */
+  hit: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "RowPart" });
+
 const Chat = Schema.Struct({
   kind: Schema.Literal("chat"),
   environmentId: Schema.String,
   threadId: Schema.String,
   /** A delegated chat inside its parent's open group: indented. */
   nested: Schema.Boolean,
+  /** It works: the row is a little lower than the others. */
+  compact: Schema.Boolean,
   /** The `actionSets` entry with its menu and swipes. */
   actionsId: Schema.String,
   /** Changes when an action landed on the chat: a row that slid out comes back. */
   resetKey: Schema.String,
   title: Schema.String,
-  /** "5m". */
-  timeLabel: Schema.String,
-  state: RowState,
-  /** The state in words; null where the section says it already. */
-  status: Schema.NullOr(Schema.String),
-  /** It woke from its snooze and has not been opened since. */
-  woke: Schema.Boolean,
-  /** The chat that delegated this one, while it is listed on its own. */
-  parentTitle: Schema.NullOr(Schema.String),
-  /** "Viewer", on a machine this phone may only read. */
-  roleLabel: Schema.NullOr(Schema.String),
-  queue: Schema.NullOr(
-    Schema.Struct({ label: Schema.String, held: Schema.Boolean }).annotate({
-      identifier: "QueueMark",
-    }),
-  ),
-  /** "Until Mon, 9:00 AM". */
-  snoozed: Schema.NullOr(Schema.String),
-  projectLabel: Schema.String,
-  /** Null for a chat without a project. */
-  projectIcon: Schema.NullOr(ProjectIcon),
-  changeRequest: Schema.NullOr(
-    Schema.Struct({
-      kind: Schema.Literals(["pull-request", "issue", "work-item"]).annotate({
-        identifier: "ChangeRequestKind",
-      }),
-      label: Schema.String,
-      tone: Schema.Literals(["open", "draft", "merged", "closed", "neutral"]).annotate({
-        identifier: "ChangeRequestTone",
-      }),
-      accessibilityLabel: Schema.String,
-    }).annotate({ identifier: "ChangeRequest" }),
-  ),
-  providerDriver: Schema.NullOr(Schema.String),
-  workspace: Schema.Literals(["folder", "worktree", "original"]).annotate({
-    identifier: "WorkspaceKind",
-  }),
-  workspaceLabel: Schema.String,
-  machineKind: MachineKind,
-  machineLabel: Schema.String,
+  /** The words of the title a search found. */
+  titleHit: Schema.NullOr(Schema.String),
+  now: Schema.NullOr(RowNow),
+  /** The second line, the most important first: it is cut at its end. */
+  parts: Schema.Array(RowPart),
+  /** Everything about the chat, also what the row does not show. */
   accessibilityLabel: Schema.String,
 });
 
@@ -183,16 +228,21 @@ const RowContent = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("section"),
     title: Schema.String,
-    count: Schema.Int,
-    pinned: Schema.Boolean,
+    /** Null where the chips say it. */
+    count: Schema.NullOr(Schema.Int),
+    /** The project a tap opens; null for a section, and for chats without a project. */
+    project: Schema.NullOr(ProjectIcon),
   }),
-  /** A section that folds. */
+  /** The heading of Working, which folds it to this one line. */
   Schema.Struct({
-    kind: Schema.Literal("shelf"),
-    shelf: Shelf,
+    kind: Schema.Literal("working"),
     title: Schema.String,
     count: Schema.Int,
     expanded: Schema.Boolean,
+    /** "longest", before the running time of the chat that has worked the longest. */
+    longestLabel: Schema.String,
+    longestStartedAt: Schema.NullOr(Schema.String),
+    accessibilityLabel: Schema.String,
   }),
   Chat,
   /** The line under a chat that folds the ones it delegated. */
@@ -205,34 +255,45 @@ const RowContent = Schema.Union([
     accessibilityLabel: Schema.String,
     expanded: Schema.Boolean,
   }),
+  /** Chats that wait on another machine or in another project; `clearScope` shows them. */
+  Schema.Struct({
+    kind: Schema.Literal("outside"),
+    label: Schema.String,
+    actionLabel: Schema.String,
+  }),
+  /** A chip without a chat. */
+  Schema.Struct({ kind: Schema.Literal("note"), text: Schema.String }),
+  /** Chats out of the way, folded to one line. */
+  Schema.Struct({
+    kind: Schema.Literal("shelf"),
+    shelf: Shelf,
+    label: Schema.String,
+    accessibilityLabel: Schema.String,
+    expanded: Schema.Boolean,
+  }),
   Schema.Struct({ kind: Schema.Literal("show-more"), label: Schema.String }),
+  /** Leads to the archived chats. */
+  Schema.Struct({
+    kind: Schema.Literal("archived"),
+    label: Schema.String,
+    accessibilityLabel: Schema.String,
+  }),
+  Schema.Struct({ kind: Schema.Literal("add-project"), label: Schema.String }),
 ]).annotate({ identifier: "RowContent" });
 
-const Row = Schema.Struct({ id: Schema.String, content: RowContent }).annotate({
-  identifier: "Row",
-});
-
-const ProjectRow = Schema.Struct({
+const Row = Schema.Struct({
   id: Schema.String,
-  /** The project a tap opens: `icon.environmentId` and `icon.projectId`. */
-  icon: ProjectIcon,
-  title: Schema.String,
-  path: Schema.String,
-  /** "2 worktrees". */
-  worktrees: Schema.String,
-  /** "5 tasks". */
-  tasks: Schema.String,
-  machines: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      label: Schema.String,
-      kind: MachineKind,
-      /** What to say beside its name: "Offline", "Viewer". */
-      notes: Schema.Array(Schema.String),
-    }).annotate({ identifier: "ProjectMachine" }),
-  ),
-  accessibilityLabel: Schema.String,
-}).annotate({ identifier: "ProjectRow" });
+  /** Inside the card of Needs you. */
+  card: Schema.Boolean,
+  /** The first and the last of the rows that stand together: a line parts the others. */
+  first: Schema.Boolean,
+  last: Schema.Boolean,
+  content: RowContent,
+}).annotate({ identifier: "Row" });
+
+const DetailsFact = Schema.Struct({ label: Schema.String, value: Schema.String }).annotate({
+  identifier: "DetailsFact",
+});
 
 const ArchivedRow = Schema.Struct({
   id: Schema.String,
@@ -287,9 +348,8 @@ const FailureResult = Schema.Struct({ failure: Schema.NullOr(Failure) });
 export const chatsContract = defineFeature("chats", {
   topics: {
     /**
-     * The Chats tab: the chats of every connected machine grouped by what they
-     * need, or its projects. The filter, the open shelves and the machine in
-     * view live here too, changed by the commands below.
+     * The Chats tab: the chats of every machine by what they need. The chip, the machine and the
+     * project it is narrowed to and what is folded live here too, changed by the commands below.
      */
     list: topic({
       params: Empty,
@@ -299,34 +359,47 @@ export const chatsContract = defineFeature("chats", {
         /** The list of another filter is another list: it has its own scroll position. */
         listKey: Schema.String,
         filter: Filter,
+        /** Empty while there is no chat to filter; nor can one search or pick a project then. */
         chips: Schema.Array(Chip),
-        machines: Schema.Array(Machine),
-        /** Under "All machines" on the button: "2 online", "Reconnecting…". */
-        machinesStatus: Schema.String,
-        /** Under it in the picker: "2 of 4 online". */
-        machinesDetail: Schema.String,
+        /** Null until a machine is known. */
+        machineControl: Schema.NullOr(MachineControl),
+        machinePicker: MachinePicker,
         /** Null for all machines. */
         selectedMachineId: Schema.NullOr(Schema.String),
-        projectChoices: Schema.Array(ProjectChoice),
+        projectMenu: ProjectMenu,
         /** Null for all projects. */
         selectedProjectId: Schema.NullOr(Schema.String),
-        connection: Schema.NullOr(ConnectionNotice),
+        /** The chip that says which project is shown, and drops it. */
+        projectChip: Schema.NullOr(
+          Schema.Struct({ label: Schema.String, accessibilityLabel: Schema.String }).annotate({
+            identifier: "ProjectChip",
+          }),
+        ),
+        line: Schema.NullOr(Line),
         /** Above the list, whatever is in it; null when no machine waits. */
         needsVerification: Schema.NullOr(NeedsVerification),
         /** The menus and swipes the listed rows name. */
         actionSets: Schema.Array(RowActions),
-        /** A pin that lands above the rows in view scrolls the list up. */
-        pinnedCount: Schema.Int,
-        /** Chats behind the "Archived" line; 0 hides it. */
-        archivedCount: Schema.Int,
         /** Null while there is something to list. */
         emptyState: Schema.NullOr(EmptyState),
       }),
-      lists: {
-        rows: list(Row),
-        /** Filled while the filter is "by-project". */
-        projects: list(ProjectRow),
-      },
+      lists: { rows: list(Row) },
+    }),
+    /** The chats that wait for the person, everywhere: the number on the tab. */
+    waiting: topic({
+      params: Empty,
+      state: Schema.Struct({ count: Schema.Int, accessibilityLabel: Schema.String }),
+      lists: {},
+    }),
+    /** Every chat but the archived ones, by title, project and branch. */
+    search: topic({
+      params: Schema.Struct({ query: Schema.String }),
+      state: Schema.Struct({
+        /** "2 chats", or what can be searched. */
+        heading: Schema.String,
+        actionSets: Schema.Array(RowActions),
+      }),
+      lists: { rows: list(Row) },
     }),
     /** Archived chats by project, newest first. */
     archived: topic({
@@ -359,7 +432,7 @@ export const chatsContract = defineFeature("chats", {
   },
   commands: {
     selectFilter: command({ payload: Schema.Struct({ filter: Filter }), result: Empty }),
-    /** Null shows every machine. Another machine drops the project. */
+    /** Null shows every machine. The project stays. */
     selectMachine: command({
       payload: Schema.Struct({ machineId: Schema.NullOr(Schema.String) }),
       result: Empty,
@@ -368,27 +441,51 @@ export const chatsContract = defineFeature("chats", {
       payload: Schema.Struct({ projectId: Schema.NullOr(Schema.String) }),
       result: Empty,
     }),
-    clearFilters: command({ payload: Empty, result: Empty }),
+    /** Every machine and project again; the chip stays. */
+    clearScope: command({ payload: Empty, result: Empty }),
+    /** Folds Working to one line, or unfolds it; remembered on this phone. */
+    toggleWorking: command({ payload: Empty, result: Empty }),
     toggleShelf: command({ payload: Schema.Struct({ shelf: Shelf }), result: Empty }),
     toggleGroup: command({ payload: Schema.Struct({ hostId: Schema.String }), result: Empty }),
     showMore: command({ payload: Empty, result: Empty }),
     /** Asks at once for every machine that is not connected. */
-    retryConnections: command({ payload: Empty, result: Empty }),
+    retryConnections: command({
+      payload: Empty,
+      result: Schema.Struct({ message: Schema.String }),
+    }),
+    /** The same for a list that was pulled down; it says so for a moment. */
+    checkMachines: command({ payload: Empty, result: Empty }),
     /** The tab is in front, or not: only then its clock runs and the top chats are fetched. */
     setFocused: command({ payload: Schema.Struct({ focused: Schema.Boolean }), result: Empty }),
     /** A finger went down on a row: its chat may be about to open. */
     pressIn: command({ payload: RowReference, result: Empty }),
     /** The row's chat was opened: it no longer says "Woke". */
     opened: command({ payload: RowReference, result: Empty }),
+    /** What a long press shows of a chat; null once it is gone. */
+    details: command({
+      payload: RowReference,
+      result: Schema.Struct({
+        details: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            facts: Schema.Array(DetailsFact),
+            actions: Schema.Array(RowAction),
+          }).annotate({ identifier: "Details" }),
+        ),
+      }),
+    }),
     /** Runs one entry of a row's `actionSets`, by the row as it is now. */
     runAction: command({
       payload: Schema.Struct({ rowId: Schema.String, actionId: Schema.String }),
       result: Schema.Struct({
         outcome: Schema.Union([
           Schema.Struct({ kind: Schema.Literal("done") }),
-          Schema.Struct({ kind: Schema.Literal("pin-changed") }),
-          /** Put this on the clipboard. */
-          Schema.Struct({ kind: Schema.Literal("copy"), text: Schema.String }),
+          /** Put `text` on the clipboard, and say `message`. */
+          Schema.Struct({
+            kind: Schema.Literal("copy"),
+            text: Schema.String,
+            message: Schema.String,
+          }),
           /** Ask for a time, then `snoozeUntil`. */
           Schema.Struct({ kind: Schema.Literal("ask-snooze-time") }),
           Schema.Struct({ kind: Schema.Literal("failed"), failure: Failure }),
