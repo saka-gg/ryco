@@ -1,5 +1,6 @@
 # The Xcode project is generated: `scripts/generate.sh`, after every change here
-# and after adding, moving or removing a file under App/, NotificationService/, Tests/ or UITests/.
+# and after adding, moving or removing a file under App/, NotificationService/, Widgets/, Tests/
+# or UITests/.
 name: Ryco
 options:
   bundleIdPrefix: dev.ryco.app

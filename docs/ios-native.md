@@ -48,12 +48,14 @@ apps/ios/
     Platform/                RycoPlatform behind the protocols the core asks for
     Support/                 views every feature uses (TopicReader)
   NotificationService/     the extension that opens the alerts the Hub sends
+  Widgets/                 the extension with the Live Activity and the widgets
   Tests/                   unit tests inside the app: routes and navigation
   UITests/                 XCUITest, run by scripts/e2e.ts
   scripts/                 generate, run, test, lend out simulators
   Packages/RycoDesign/     colors, type, components, the gallery; see its README
   Packages/RycoPlatform/   Keychain, SQLite, Secure Enclave, lifecycle, sign-in, in plain Swift;
-                           its product RycoPush is what the app shares with the extension
+                           its product RycoPush is what the app shares with the notification
+                           extension, RycoGlance what it shares with the widgets
   Packages/RycoRuntime/    the JavaScript host and the Swift side of the bridge
     Contract/Generated/      Swift types of every topic and command; never edited by hand
     Contract/                the protocols those types conform to, KeyedList
@@ -395,6 +397,24 @@ nothing from the Hub. For a phone:
 2. The Hub has to send to the id as an APNs topic, with a key of that team. Until then the settings say that
    it cannot send to this app. The machines need no setting.
 
+### The Live Activity and the widgets
+
+`features/widgets` in the core decides what they say; `Widgets/` draws it. The Hub's side of a card is
+[live-activity-push.md](live-activity-push.md). The Expo app imports the same models.
+
+- **What crosses over** is one JSON file per widget in the App Group (`GlanceStore` in RycoGlance): the entries
+  ahead of time, each with its links. The extension has no push key, no keychain group and no way to the Hub.
+  When the gate locks or the person signs out, the core ends the cards and clears the files.
+- **The core writes only for widgets that are on a screen**, and runs a card only when Live Activity is on in
+  the Notifications settings and allowed in iOS.
+- **Tokens** come from `AgentCards` as signals, also of a card that a push or an earlier launch started, and go
+  into the registration at the Hub, when it offers that and the person switched it on. They are never logged.
+- **A link** is a path of the route table; the extension puts its own app's scheme before it, so a tap can only
+  open this variant.
+- **The words** are in the extension's own String Catalog: a push brings only counts, and the
+  gallery reads its labels from the bundle.
+- `AgentActivityAttributes` has to keep its name, because the Hub's start push names it.
+
 ### The Hub
 
 `hostedHub/` signs in, keeps the relay connections and owns their recovery, for this app and for
@@ -679,30 +699,10 @@ CI does not build the app yet.
 - **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
   account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
-- **Live Activity and widgets** are only in `apps/mobile` (`src/liveActivity`, `src/widgets`,
-  `modules/ryco-widgets`, `plugins/withIosWidgetExtension.cjs`; the protocol is
-  [live-activity-push.md](live-activity-push.md)). The plan:
-  1. _Target._ `RycoWidgets`, a WidgetKit extension in `project.yml` (`<id>.widgets`), with the agent card,
-     the agent widget and the subscription usage widget. Move the views of `modules/ryco-widgets/extension` over;
-     they are SwiftUI already. `NSSupportsLiveActivities` goes into the app's Info.plist.
-  2. _Shared data._ A package product next to RycoPush with `AgentActivityAttributes`, its content state and the
-     timeline store, and nothing of RycoPush: the widgets never need the push key. The type has to keep the name
-     `AgentActivityAttributes`, which the Hub's start push names. They use the App Group `group.<id>`, in a
-     directory of their own beside `alert-excerpts`.
-  3. _Core._ `agentActivityModel.ts` is there already. Move `liveActivityRuntime.ts`, `liveActivityPush.ts`,
-     `liveActivityTokenStore.ts`, `agentWidgetTimeline.ts`, `subscriptionUsageSnapshot.ts`, `widgetTimeline.ts` and
-     `widgetsRuntime.ts` behind a `WidgetDevice` in `src/host/`, as `NotificationDevice` is. Start both from
-     `notificationService`, and end the cards and clear the timelines when the gate locks.
-  4. _Host services._ `live-activity`: `list`, `start` (with or without push), `update`, `end`, `dismissAll`; `widgets`:
-     `writeTimeline`, `clear`. Signals: a card's update token (`activityId`, `token` or null) and the push-to-start
-     token.
-  5. _Tokens._ Swift follows `Activity.pushTokenUpdates`, `Activity.activityUpdates` and
-     `Activity.pushToStartTokenUpdates` from launch, also of cards an earlier launch or a push started, and passes
-     every token on. The core puts them into the registration it sends the Hub anyway (`liveActivityToken`,
-     `liveActivityStartToken`), only when the Hub offers it and the person switched it on.
-  6. _Settings._ Two rows more in `features/settings/pages/notifications.ts`, for the preferences `liveActivitiesEnabled` and
-     `liveActivityStartByPush`, which the core already keeps.
-  7. _Links._ A tap opens the app with a link; only paths of the route table.
+- **Live Activity and widgets**: never tried against the Hub's push. `<id>.widgets` needs the App Group in the
+  team's account. The Expo app still has its own Swift and its own feed (`src/liveActivity`,
+  `modules/ryco-widgets`). The Statistics page and the widgets each keep
+  their own read of the Hub's accounts.
 - **Notifications**: whether an alert that arrives in front shows is asked of the running core; while it still
   starts, every one shows. Approve needs previews to be shown always, and iPhones with Face ID come set to
   "When Unlocked"; most people therefore get Open and Deny.
