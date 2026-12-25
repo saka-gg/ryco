@@ -29,11 +29,8 @@ struct WorkRow: View {
       RycoSymbol(isOpen ? "chevron.down" : "chevron.right", size: 9)
         .foregroundStyle(.ryco.iconMuted)
         .frame(width: 10)
-      Text(row.text).rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
-      Spacer(minLength: 0)
-      Text(work.trailingLabel).rycoFont(.caption).foregroundStyle(.ryco.foregroundTertiary)
+      WorkSummary(labels: work.labels, trailingLabel: work.trailingLabel)
     }
-    .lineLimit(1)
     .padding(.vertical, .ryco.x1)
     .padding(.trailing, .ryco.x2)
     .frame(minHeight: 32)
@@ -56,6 +53,34 @@ struct WorkRow: View {
     .padding(.leading, .ryco.x3)
     .padding(.leading, .ryco.x1)
     .padding(.bottom, .ryco.x1)
+  }
+}
+
+/// The longest of the core's labels that fits beside how long it took. When not even the shortest
+/// does, that one wraps.
+struct WorkSummary: View {
+  let labels: [String]
+  let trailingLabel: String
+
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    // At the largest sizes a line has room for one of the two.
+    let layout =
+      typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: .ryco.x1_5))
+    layout {
+      ViewThatFits(in: .horizontal) {
+        ForEach(labels, id: \.self) { Text($0).multilineTextAlignment(.leading) }
+      }
+      .rycoFont(.label)
+      .foregroundStyle(.ryco.foregroundMuted)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      Text(trailingLabel).rycoFont(.caption).foregroundStyle(.ryco.foregroundTertiary)
+        .lineLimit(1)
+        .layoutPriority(1)
+    }
   }
 }
 

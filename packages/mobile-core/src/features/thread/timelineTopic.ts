@@ -18,6 +18,7 @@ import {
   type OptimisticUserMessage,
 } from "../composer/model/optimisticUserMessagesModel.ts";
 import type { threadContract, ThreadParams, WireRow } from "./contract.ts";
+import { copyableReplyIds } from "./model/copyableReplies.ts";
 import { buildForkOriginRowModel } from "./model/forkOriginRowModel.ts";
 import {
   buildThreadTimelineRows,
@@ -38,6 +39,7 @@ import { createRowWire } from "./timelineRows.ts";
 
 const NO_ENTRIES: ReadonlyArray<TimelineEntry> = [];
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
+const NO_THREAD_MESSAGES: Thread["messages"] = [];
 const NO_MESSAGES: ReadonlySet<MessageId> = new Set();
 /** Which folds are open is the app's state; the rows carry every step either way. */
 const NO_FOLDS: ReadonlySet<string> = new Set();
@@ -100,6 +102,10 @@ export function timelineTopic(
   const editable = derived((input: Parameters<typeof revertTargets>[0]) => revertTargets(input));
   const undoable = derived((input: Parameters<typeof undoTargets>[0]) => undoTargets(input));
 
+  const copyable = derived((input: Parameters<typeof copyableReplyIds>[0]) =>
+    copyableReplyIds(input),
+  );
+
   const forkOrigin = (marker: ForkOriginTimelineEntry) =>
     buildForkOriginRowModel({
       marker,
@@ -143,6 +149,11 @@ export function timelineTopic(
         annotate(feedRows({ entries, runningTurnId: view.runningTurnId }), flags),
         {
           isSending: (messageId) => composer?.isSending(reader.key, messageId) === true,
+          copyableReplies: copyable({
+            messages: thread?.messages ?? NO_THREAD_MESSAGES,
+            latestTurn: thread?.latestTurn ?? null,
+            session: thread?.session ?? null,
+          }),
           providers: view.config?.providers ?? NO_PROVIDERS,
           forkOrigin,
         },

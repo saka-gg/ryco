@@ -49,7 +49,11 @@ import {
   contextHandoffModelLabel,
 } from "./model/contextHandoffModel.ts";
 import type { ForkOriginRowModel } from "./model/forkOriginRowModel.ts";
-import type { ActivityFold, ActivityRow } from "./model/threadActivityFold.ts";
+import {
+  foldLabelsToFit,
+  type ActivityFold,
+  type ActivityRow,
+} from "./model/threadActivityFold.ts";
 import { isVideoFileAttachment, readAttachmentDimensions } from "./model/threadAttachmentModel.ts";
 import type { ThreadListRow } from "./model/threadTimelineList.ts";
 
@@ -60,6 +64,8 @@ type WireMarker = NonNullable<WireRow["marker"]>;
 /** What a row shows that is not in the row: it is rebuilt only when one of these changes. */
 export interface RowSurroundings {
   readonly isSending: (messageId: string) => boolean;
+  /** Replies that show a copy button (`copyableReplyIds`). */
+  readonly copyableReplies: ReadonlySet<string>;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly forkOrigin: (marker: ForkOriginTimelineEntry) => ForkOriginRowModel;
 }
@@ -152,7 +158,7 @@ function messageContexts(
 function messageRow(
   row: Extract<ThreadListRow, { readonly kind: "entry" }>,
   message: ChatMessage,
-  sending: boolean,
+  { isSending, copyableReplies }: RowSurroundings,
 ) {
   const fold = agentMessageFoldOf(message);
   const context = message.role === "user" ? deriveDisplayedUserMessageContext(message.text) : null;
@@ -171,7 +177,7 @@ function messageRow(
     message: {
       messageId: message.id,
       steered: message.dispatchMode === "steer",
-      sending,
+      sending: isSending(message.id),
       fold: fold === null ? null : { label: fold.label, summary: fold.summary },
       contexts: context === null ? [] : messageContexts(context),
       attachments: attachments.map(wireAttachment),
@@ -179,7 +185,10 @@ function messageRow(
         message.textPreview === undefined
           ? null
           : MESSAGE_TEXT_PREVIEW_COPY.show(message.textPreview.fullLength),
-      canCopy: !message.streaming && message.text.trim().length > 0,
+      canCopy:
+        message.role === "assistant"
+          ? copyableReplies.has(message.id)
+          : !message.streaming && message.text.trim().length > 0,
       canEdit: row.editable === true,
       canUndoFiles: row.undoable === true,
     },
@@ -285,7 +294,7 @@ function entryRow(
 ): Omit<WireRow, "id" | "createdAt"> | null {
   switch (entry.kind) {
     case "message":
-      return messageRow(row, entry.message, around.isSending(entry.message.id));
+      return messageRow(row, entry.message, around);
     case "proposed-plan":
       return planRow(entry.proposedPlan, row.planActionable === true);
     case "user-input-exchange": {
@@ -373,6 +382,7 @@ function wireFold(fold: ActivityFold, createdAt: string): Wired {
       streaming: fold.status === "running",
       work: {
         running: fold.status === "running",
+        labels: foldLabelsToFit(fold),
         trailingLabel: fold.durationLabel ?? count,
         accessibilityLabel: `${fold.label}. ${count}.`,
         thought:
@@ -398,7 +408,10 @@ export function createRowWire() {
   const surroundingsOf = (row: ThreadListRow, around: RowSurroundings): string => {
     if (row.kind !== "entry") return "";
     const { entry } = row;
-    if (entry.kind === "message") return String(around.isSending(entry.message.id));
+    if (entry.kind === "message") {
+      const { id } = entry.message;
+      return `${around.isSending(id)}:${around.copyableReplies.has(id)}`;
+    }
     if (entry.kind === "model-switch") {
       return describeModelSwitch(entry.marker, around.providers)?.label ?? "";
     }

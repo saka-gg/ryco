@@ -18,7 +18,7 @@ struct ComposerFooter: View {
       }
       .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
       HStack(spacing: .ryco.x2) {
-        if !model.startsChat { ComposerContextRing(percent: state?.contextPercent ?? 0) }
+        if !model.startsChat, let use = state?.contextUse { ComposerContextRing(use: use) }
         ComposerRoundButton(model: model)
       }
     }
@@ -233,26 +233,30 @@ private struct ComposerMoreControls: View {
   }
 }
 
-/// How full the model's context window is.
+/// How full the model's context window is: an empty ring without a number while that is not known.
 private struct ComposerContextRing: View {
-  let percent: Int
+  let use: ComposerContextUse
 
   var body: some View {
     ZStack {
       Circle().inset(by: 2.25).stroke(.ryco.subtleStrong, lineWidth: 3)
-      Circle()
-        .inset(by: 2.25)
-        .trim(from: 0, to: CGFloat(percent) / 100)
-        .stroke(.ryco.foregroundMuted, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-        .rotationEffect(.degrees(-90))
+      if let percent = use.percent {
+        Circle()
+          .inset(by: 2.25)
+          .trim(from: 0, to: CGFloat(percent) / 100)
+          .stroke(.ryco.foregroundMuted, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+          .rotationEffect(.degrees(-90))
+      }
       Circle().fill(.ryco.screen).frame(width: 15, height: 15)
-      Text("\(percent)")
-        .font(.custom("DMSans-Medium", fixedSize: 8))
-        .foregroundStyle(.ryco.foregroundMuted)
+      if let percent = use.percent {
+        Text("\(percent)")
+          .font(.custom("DMSans-Medium", fixedSize: 8))
+          .foregroundStyle(.ryco.foregroundMuted)
+      }
     }
     .frame(width: 24, height: 24)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Context window \(percent)% used")
+    .accessibilityLabel(use.accessibilityLabel)
     .accessibilityIdentifier("composer.context")
   }
 }

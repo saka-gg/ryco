@@ -74,6 +74,8 @@ export interface ActivityFold {
    * web's tool-group recap) or, when a failure or a note is among it, "Worked for 12s".
    */
   readonly label: string;
+  /** The parts of a recap ("Read 3 files", "ran 2 commands"), when the label has several. */
+  readonly labelParts?: ReadonlyArray<string>;
   /** How long a settled fold that reads as a recap took ("12s"); its label says the rest. */
   readonly durationLabel: string | null;
   readonly rows: ReadonlyArray<ActivityRow>;
@@ -109,16 +111,58 @@ export interface TimelineEntryRow {
 
 export type ThreadTimelineRow = TimelineEntryRow | ActivityFold;
 
+const PART_SEPARATOR = " · ";
+
 /**
- * Web's recap ("Read 3 files, Ran 2 commands") as one quiet phone line: "Read 3 files · ran 2
+ * Web's recap ("Read 3 files, Ran 2 commands") for one quiet phone line: "Read 3 files · ran 2
  * commands".
  */
-export function foldRecapLabel(summary: ToolCallGroupSummary): string {
-  return summary.parts
-    .map((part, index) =>
-      index === 0 ? part.label : `${part.label.charAt(0).toLowerCase()}${part.label.slice(1)}`,
-    )
-    .join(" · ");
+function foldRecapParts(summary: ToolCallGroupSummary): ReadonlyArray<string> {
+  return summary.parts.map((part, index) =>
+    index === 0 ? part.label : `${part.label.charAt(0).toLowerCase()}${part.label.slice(1)}`,
+  );
+}
+
+/** More than a phone's line holds; a step's own heading can be a whole script. */
+const LONGEST_HEADING = 72;
+
+/**
+ * A lone step's heading ("Ran cd app && python3 - <<'EOF' …") from the whole of it to its first
+ * word: each ends after a word or a folder of a path, and never on a bare operator or a heredoc's
+ * marker, which say nothing without what follows.
+ */
+function headingsToFit(heading: string): ReadonlyArray<string> {
+  const cuts = new Set<string>();
+  for (const { index, 0: boundary } of heading.matchAll(/\s+|(?<=\w)\//g)) {
+    if (index >= LONGEST_HEADING) break;
+    const kept = heading
+      .slice(0, boundary === "/" ? index + 1 : index)
+      .replace(/(?:\s+(?:<<\S*|\d*[<>]+|[^\p{L}\p{N}\s]+)|[<>|&;]+)+$/u, "");
+    if (kept !== "") cuts.add(`${kept}…`);
+  }
+  const shorter = [...cuts].toReversed();
+  return heading.length <= LONGEST_HEADING || shorter.length === 0
+    ? [heading, ...shorter]
+    : shorter;
+}
+
+/**
+ * What the fold's line may say, longest first, for a list that shows the first that fits: whole
+ * parts leave from the end, where the shared summary has the least telling ones, and then a lone
+ * step's heading gets shorter.
+ */
+export function foldLabelsToFit({
+  label,
+  labelParts = [label],
+  rows,
+}: Pick<ActivityFold, "label" | "labelParts" | "rows">): ReadonlyArray<string> {
+  const [first = label] = labelParts;
+  const headings = rows.some(({ heading }) => heading === first) ? headingsToFit(first) : [first];
+  if (headings[0] !== first) return headings;
+  const longer = labelParts
+    .slice(1)
+    .map((_, index) => labelParts.slice(0, labelParts.length - index).join(PART_SEPARATOR));
+  return [...longer, ...headings];
 }
 
 /** A single step's own heading ("Read README.md"); not the generic "Tool call" fallback. */
@@ -135,14 +179,15 @@ function loneStepHeading(tools: ReadonlyArray<WorkLogEntry>): string | null {
  * agent's thinking is not work to recap. A failure keeps the fold on its duration ("Worked for
  * 12s"), so it is never hidden behind "Ran 9 commands".
  */
-function settledFoldRecap(group: ReadonlyArray<WorkLogEntry>): string | null {
+function settledFoldRecap(group: ReadonlyArray<WorkLogEntry>): ReadonlyArray<string> | null {
   if (group.some((entry) => entry.tone === "error")) return null;
   const tools = group.filter((entry) => entry.tone === "tool");
   const notes = group.filter((entry) => entry.tone === "info").length;
   const summary = summarizeToolCallGroup(tools);
-  const work = summary !== null ? foldRecapLabel(summary) : loneStepHeading(tools);
+  const lone = summary === null ? loneStepHeading(tools) : null;
+  const work = summary !== null ? foldRecapParts(summary) : lone === null ? null : [lone];
   if (work === null) return null;
-  return notes === 0 ? work : `${work} · ${notes} ${notes === 1 ? "note" : "notes"}`;
+  return notes === 0 ? work : [...work, `${notes} ${notes === 1 ? "note" : "notes"}`];
 }
 
 function firstLine(value: string | undefined): string | null {
@@ -277,10 +322,11 @@ export function buildThreadTimelineRows(input: {
       label: running
         ? "Working…"
         : recap !== null
-          ? recap
+          ? recap.join(PART_SEPARATOR)
           : duration === null
             ? "Worked"
             : `Worked for ${formatDuration(duration)}`,
+      ...(recap !== null && recap.length > 1 ? { labelParts: recap } : {}),
       durationLabel: recap !== null && duration !== null ? formatDuration(duration) : null,
       rows: group.map((entry) => toRow(entry, running)),
       // Settled folds collapse to save space; the RUNNING one stays open,
