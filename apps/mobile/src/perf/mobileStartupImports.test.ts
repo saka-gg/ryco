@@ -457,7 +457,7 @@ describe("mobile launch graph boundaries", () => {
       expect.arrayContaining([
         "apps/mobile/src/diagnostics/fatalErrorRecorderEntry.ts",
         "apps/mobile/src/diagnostics/FatalRenderErrorBoundary.tsx",
-        "apps/mobile/src/diagnostics/crashTextRedaction.ts",
+        "packages/mobile-core/src/diagnostics/crashTextRedaction.ts",
       ]),
     );
     expect(chainsTo(LAUNCH_ENTRY, [/^pkg:expo-file-system$/u, /^pkg:expo-updates$/u])).toEqual([]);

@@ -16,6 +16,45 @@ export function subscribeAll(sources: ReadonlyArray<Subscribe>, listener: () => 
   return stopAll;
 }
 
+/** A value with listeners. */
+export function createCell<Value>(initial: Value) {
+  let value = initial;
+  const listeners = new Set<() => void>();
+  return {
+    read: () => value,
+    write: (next: Value) => {
+      if (Object.is(next, value)) return;
+      value = next;
+      for (const listener of [...listeners]) listener();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+/** One subscription for any number of listeners, held while there is one. */
+export function createShared(subscribe: Subscribe): Subscribe {
+  const listeners = new Set<() => void>();
+  let stop: (() => void) | null = null;
+  return (listener) => {
+    // Its own entry: one function may listen twice.
+    const entry = () => listener();
+    listeners.add(entry);
+    stop ??= subscribe(() => {
+      for (const notify of [...listeners]) notify();
+    });
+    return () => {
+      if (!listeners.delete(entry) || listeners.size > 0) return;
+      stop?.();
+      stop = null;
+    };
+  };
+}
+
 /** Calls `listener` every `intervalMs`, for values that change with time alone. */
 export function every(intervalMs: number): Subscribe {
   return (listener) => {

@@ -1,8 +1,10 @@
 /**
  * Bundles the core into the one script the app evaluates.
  *
- *   node scripts/build.ts [--out <file>] [--dev]
+ *   node scripts/build.ts [--out <file>] [--licenses <file>] [--dev]
  *
+ * `--licenses` also writes the open source licenses of the app this script goes into
+ * (`thirdPartyLicenses.ts`).
  * `--dev` keeps names and adds an inline source map. The default output is
  * `dist/ryco-core.js`.
  */
@@ -15,11 +17,13 @@ import { build } from "vite-plus";
 
 import { coreAlias } from "./alias.ts";
 import { generateCurrentSwift } from "./currentContract.ts";
+import { iphoneLicenses } from "./thirdPartyLicenses.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const { values } = parseArgs({
   options: {
     out: { type: "string", default: path.join(root, "dist/ryco-core.js") },
+    licenses: { type: "string" },
     dev: { type: "boolean", default: false },
   },
 });
@@ -81,6 +85,9 @@ if (forbidden.length > 0) {
 
 fs.mkdirSync(path.dirname(values.out), { recursive: true });
 fs.writeFileSync(values.out, chunk.code);
+if (values.licenses !== undefined) {
+  fs.writeFileSync(values.licenses, JSON.stringify(await iphoneLicenses(modules)));
+}
 const bytes = Buffer.byteLength(chunk.code);
 console.log(
   `${path.relative(process.cwd(), values.out)}: ${(bytes / 1024).toFixed(0)} KB, ${(gzipSync(chunk.code).length / 1024).toFixed(0)} KB gzip, ${modules.length} modules`,

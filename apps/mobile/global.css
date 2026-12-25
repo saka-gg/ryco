@@ -294,7 +294,7 @@
   --font-medium: "DMSans-Medium";
   --font-bold: "DMSans-Bold";
 
-  /* Keep this scale aligned with src/lib/typography.ts for native style props. */
+  /* Keep this scale aligned with @ryco/mobile-core/features/settings/model/typography for native style props. */
   --text-3xs: 11px;
   --text-3xs--line-height: 14px;
   --text-2xs: 12px;

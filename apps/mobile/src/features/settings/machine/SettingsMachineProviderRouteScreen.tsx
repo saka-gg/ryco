@@ -26,7 +26,7 @@ import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
 import { SettingsSwitchRow } from "../components/SettingsSwitchRow";
 import { ProviderSignInSheet } from "../ProviderSignInSheet";
-import { providerSignInAccess } from "../providerAccountsModel";
+import { providerSignInAccess } from "@ryco/mobile-core/features/settings/model/providerAccountsModel";
 import { AcpAgentAuthenticationRows } from "./AcpAgentAuthenticationRows";
 import { AcpRegistryPickerSheet, type AcpAgentInstallation } from "./AcpRegistryPickerSheet";
 import { ChoiceSettingRow, TextSettingRow } from "./MachineSettingRows";

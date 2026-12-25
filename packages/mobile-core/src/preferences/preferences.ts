@@ -81,6 +81,8 @@ const PREFERENCES = {
    * (iOS 17.2+, `docs/live-activity-push.md`). Unset means off.
    */
   liveActivityStartByPush: flag,
+  /** Light or dark for this app only. Unset follows the device. The Expo app has no such choice. */
+  theme: oneOf(["system", "light", "dark"]),
   baseFontSize: number,
   terminalFontSize: orNull(number),
   markdownFontSize: number,

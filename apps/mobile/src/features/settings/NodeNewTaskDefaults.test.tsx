@@ -8,7 +8,7 @@ import {
   testNodeConfig,
   TEST_PROVIDER,
   type TestNode,
-} from "./newTaskDefaults.testSupport";
+} from "@ryco/mobile-core/features/settings/model/newTaskDefaults.testSupport";
 
 // The panel, invoked as plain functions with react-native mocked (no React renderer exists in
 // this suite). Hooks keep their state in call order between renders, as React does; the

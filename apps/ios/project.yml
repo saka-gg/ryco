@@ -37,6 +37,11 @@ targets:
     platform: iOS
     sources:
       - App
+      # Icon Composer documents, shared with apps/mobile until it is gone. The names are those of
+      # `iosAlternateAppIconName` (packages/shared/src/appIcon.ts).
+      - path: ../mobile/assets/app-icons
+        createIntermediateGroups: false
+        buildPhase: resources
     dependencies:
       - package: RycoDesign
       - package: RycoMarkdown
@@ -47,8 +52,8 @@ targets:
       CODE_SIGN_ENTITLEMENTS: App/Ryco.entitlements
       PRODUCT_NAME: Ryco
       PRODUCT_BUNDLE_IDENTIFIER: $(RYCO_BUNDLE_ID)
-      # No icon yet.
-      ASSETCATALOG_COMPILER_APPICON_NAME: ""
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIcon-light AppIcon-dark AppIcon-ignition
       ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     postBuildScripts:
       - name: Embed the TypeScript core

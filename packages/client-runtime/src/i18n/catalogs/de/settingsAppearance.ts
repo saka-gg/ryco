@@ -196,6 +196,7 @@ export default {
   "editor.token.unit": "Einheit von --{token}",
   "appIcon.title": "App-Symbol",
   "appIcon.changeFailed": "Das App-Symbol konnte nicht geändert werden.",
+  "appIcon.iphone": "Das Symbol auf deinem Home-Bildschirm. iOS bestätigt die Änderung.",
   "appIcon.mac": "Erscheint im Dock, solange Ryco läuft.",
   "appIcon.windows": "Erscheint in der Taskleiste und in den Titelleisten der Fenster.",
   "appIcon.linux":

@@ -185,6 +185,7 @@ export const settingsAppearanceMessages = defineMessages("settingsAppearance", {
   "editor.token.unit": "--{token} unit",
   "appIcon.title": "App icon",
   "appIcon.changeFailed": "Could not change the app icon.",
+  "appIcon.iphone": "The icon on your Home Screen. iOS confirms the change.",
   "appIcon.mac": "Shown in the Dock while Ryco runs.",
   "appIcon.windows": "Shown on the taskbar and in window title bars.",
   "appIcon.linux": "Shown in window title bars and, where your desktop draws it, the taskbar.",

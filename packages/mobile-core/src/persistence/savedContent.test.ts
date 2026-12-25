@@ -102,3 +102,22 @@ it("keeps nothing new and removes nothing while the choice cannot be read", asyn
   preferences.retryStoredRead();
   await eventually(async () => expect(await machines()).toEqual([]));
 });
+
+it("measures what each machine keeps, and clears one without touching the other", async () => {
+  const { background, content, machines } = start();
+  save(STUDIO, `data:image/png;base64,${"A".repeat(400)}`);
+  save(LAPTOP, "data:image/png;base64,AA==");
+  await settle();
+  background();
+  await eventually(async () => expect(await machines()).toEqual([LAPTOP, STUDIO]));
+  const [first, second] = await content.usage([
+    { environmentId: STUDIO, label: "Studio" },
+    { environmentId: LAPTOP, label: "Laptop" },
+  ]);
+  expect(first).toMatchObject({ environmentId: STUDIO, label: "Studio", threads: 0 });
+  expect(second).toMatchObject({ environmentId: LAPTOP, label: "Laptop" });
+  expect(first!.totalBytes).toBeGreaterThan(second!.totalBytes);
+
+  await content.clearEnvironment(STUDIO);
+  expect(await machines()).toEqual([LAPTOP]);
+});

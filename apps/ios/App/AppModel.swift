@@ -11,6 +11,9 @@ import SwiftUI
   let gate: TopicStore<AccessGateTopic>
   let router = Router()
   let launch: LaunchOptions
+  /// Colors and text sizes, as chosen in Settings.
+  let look: AppLook
+  let reports: PhoneReports
   #if DEBUG
     var showsDesignGallery = false
   #endif
@@ -39,6 +42,8 @@ import SwiftUI
     self.core = core
     gate = core.subscribe(to: AccessGateTopic())
     self.launch = launch
+    look = AppLook(core: core)
+    reports = PhoneReports(core: core)
     // Before any link can arrive, so that its command waits for the core.
     Task { [core] in
       await core.start()

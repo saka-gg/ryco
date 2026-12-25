@@ -6,7 +6,7 @@ import type { EnvironmentId } from "@ryco/contracts";
 import { createCheckpointDiffStore } from "@ryco/client-runtime/rpc";
 import { createCheckpointDiffFilePatches } from "@ryco/client-runtime/rpc/checkpointDiffFiles";
 
-import { cachedPayloadBytes } from "../persistence/cacheSize";
+import { cachedPayloadBytes } from "@ryco/mobile-core/persistence/cacheSize";
 import { ensureEnvironmentApi } from "../connection/environmentApi";
 
 export {

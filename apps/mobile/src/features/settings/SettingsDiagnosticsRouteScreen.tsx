@@ -13,8 +13,8 @@ import {
   formatCrashReport,
   mergeCrashRecords,
   parseStartupCrashRecords,
-} from "../../diagnostics/crashLogModel";
-import { parseFatalErrorRecords } from "../../diagnostics/fatalErrorRecorder";
+} from "@ryco/mobile-core/diagnostics/crashLogModel";
+import { parseFatalErrorRecords } from "@ryco/mobile-core/diagnostics/fatalErrorRecorder";
 import { fatalErrorFileStore } from "../../diagnostics/fatalErrorStore";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { SettingsRow } from "./components/SettingsRow";

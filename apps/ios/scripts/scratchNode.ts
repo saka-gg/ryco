@@ -56,6 +56,8 @@ export interface ScratchNode {
 /** An orange square with a white dot, to be told from the folder that stands in for no icon. */
 const PROJECT_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#f97316"/><circle cx="16" cy="16" r="7" fill="#fff"/></svg>`;
 
+const REPOSITORY = "https://git.example.invalid/demo/demo.git";
+
 /** Without the variables of the Ryco this may itself run in, which would point the CLI at it. */
 function cleanEnvironment(): NodeJS.ProcessEnv {
   return Object.fromEntries(
@@ -166,6 +168,10 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   fs.writeFileSync(path.join(project, "README.md"), "# Demo\n");
   // A secret is only written into a file Git ignores.
   await run("git", ["init", "--quiet", project], { env: cleanEnvironment() });
+  // Never contacted: the projects of two nodes are the same repository by it.
+  await run("git", ["-C", project, "remote", "add", "origin", REPOSITORY], {
+    env: cleanEnvironment(),
+  });
   fs.writeFileSync(path.join(project, ".gitignore"), ".env\n");
   fs.writeFileSync(path.join(project, "favicon.svg"), PROJECT_ICON);
   fs.writeFileSync(agent, agentScript(), { mode: 0o755 });

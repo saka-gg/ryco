@@ -34,7 +34,7 @@ import { CopyTextButton } from "../../components/CopyTextButton";
 import { EmptyState } from "../../components/EmptyState";
 import { cn } from "../../lib/cn";
 import { openWebLink } from "../../lib/openWebLink";
-import { resolveMobileCodeSurface } from "../../lib/appearancePreferences";
+import { resolveMobileCodeSurface } from "@ryco/mobile-core/features/settings/model/appearancePreferences";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { refreshProjectReadFile } from "../../rpc/projectFilesAtoms";
 import { useProjectFileWatch } from "../../rpc/useProjectFileWatch";

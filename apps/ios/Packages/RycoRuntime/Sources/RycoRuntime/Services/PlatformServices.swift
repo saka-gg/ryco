@@ -47,6 +47,13 @@ public protocol ClientCacheDatabase: Sendable {
   func all(_ sql: String, _ parameters: [JSONValue]) async throws -> [[String: JSONValue]]
 }
 
+/// The crashes this phone keeps, as text only the core reads (`features/settings/crashLog.ts`).
+public protocol CrashLogStorage: Sendable {
+  func read() async throws -> String?
+  /// Nil removes it.
+  func write(_ text: String?) async throws
+}
+
 /// `NativeAuthorizationService.openSystemBrowser`.
 public protocol AuthorizationBrowser: Sendable {
   /// Cancelling the task closes the sheet.
@@ -115,6 +122,7 @@ public struct PlatformServices: Sendable {
   public var deviceKey: any DeviceKeySigner
   public var deviceSecrets: any DeviceSecretStorage
   public var clientCache: any ClientCacheDatabase
+  public var crashLog: any CrashLogStorage
   public var authorizationBrowser: any AuthorizationBrowser
   public var passkeys: any PasskeyAuthenticator
   public var backgroundTime: any BackgroundTime
@@ -129,6 +137,7 @@ public struct PlatformServices: Sendable {
     deviceKey: any DeviceKeySigner,
     deviceSecrets: any DeviceSecretStorage,
     clientCache: any ClientCacheDatabase,
+    crashLog: any CrashLogStorage,
     authorizationBrowser: any AuthorizationBrowser,
     passkeys: any PasskeyAuthenticator,
     backgroundTime: any BackgroundTime,
@@ -142,6 +151,7 @@ public struct PlatformServices: Sendable {
     self.deviceKey = deviceKey
     self.deviceSecrets = deviceSecrets
     self.clientCache = clientCache
+    self.crashLog = crashLog
     self.authorizationBrowser = authorizationBrowser
     self.passkeys = passkeys
     self.backgroundTime = backgroundTime

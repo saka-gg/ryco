@@ -96,6 +96,21 @@ export const HOST_SERVICES = {
       }),
     }),
   },
+  /**
+   * The crashes this device keeps (`diagnostics/fatalErrorRecorder.ts`): one small file in the
+   * caches folder, so no backup holds it.
+   */
+  "crash-log": {
+    read: command({
+      payload: Empty,
+      result: Schema.Struct({ text: Schema.NullOr(Schema.String) }),
+    }),
+    /** Null removes the file. */
+    write: command({
+      payload: Schema.Struct({ text: Schema.NullOr(Schema.String) }),
+      result: Empty,
+    }),
+  },
   /** `NativeAuthorizationService.openSystemBrowser`. Cancelling the call closes the sheet. */
   "authorization-browser": {
     open: command({
@@ -179,6 +194,7 @@ export const HOST_CALL_LIMITS_S: {
   "device-key": { describe: 15, sign: 15 },
   "device-secrets": { get: 15, set: 15, remove: 15 },
   "client-cache": { execute: 30, run: 30, all: 30 },
+  "crash-log": { read: 15, write: 15 },
   // A person signs in there.
   "authorization-browser": { open: null },
   // `get` and `create` show the system's sheet.

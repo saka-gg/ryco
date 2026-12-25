@@ -34,6 +34,7 @@ import { createPhoneHub, type PhoneHub } from "./hostedHub/phoneHub.ts";
 import type { AttachmentFilesService } from "./features/composer/attachmentFiles.ts";
 import { createComposer, type Composer } from "./features/composer/composer.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
+import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
 import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
 import { createMobileEndpoint } from "./platform/endpoint.ts";
@@ -47,6 +48,11 @@ export interface CorePlatform {
   readonly appLifecycle: AppLifecycleService;
   readonly kv: KVService;
   readonly secretKV: SecretKVService;
+  /** The crashes this device keeps, as `diagnostics/fatalErrorRecorder.ts` writes them. */
+  readonly crashLog: {
+    readonly read: () => Promise<string | null>;
+    readonly write: (text: string | null) => Promise<void>;
+  };
   /** The database of what the machines answered (`persistence/snapshotDb.ts`). */
   readonly openClientCache: () => Promise<SnapshotDbHandle>;
   readonly frameScheduler: FrameSchedulerService;
@@ -66,6 +72,8 @@ export interface PhoneCore {
   /** The one store of them: a second would write over the first's changes. */
   readonly preferences: PreferencesStore;
   readonly savedContent: SavedContent;
+  /** What the settings screens change beside the preferences, and what runs because of it. */
+  readonly settings: PhoneSettings;
   /** Drafts, sends and the offline outbox, for every chat. */
   readonly composer: Composer;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
@@ -141,6 +149,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     appLifecycle,
   });
   const composer = createComposer({ platform, registry, hub, preferences });
+  const settings = createPhoneSettings({ platform, registry, hub, preferences });
   /** Everything this phone holds of a machine beside the live stores. */
   const forgetEnvironment = (environmentId: EnvironmentId) => {
     savedContent.forgetEnvironment(environmentId);
@@ -152,6 +161,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     registry,
     preferences,
     savedContent,
+    settings,
     composer,
     environmentActions: createEnvironmentActions({
       registry,
@@ -171,6 +181,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       const stops = [
         savedContent.start(),
         composer.start(),
+        settings.start(),
         on("foreground", preferences.retryStoredRead),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),
         on("offline", () => seedWsConnectionOnlineStatus(appLifecycle)),

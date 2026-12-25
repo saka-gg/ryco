@@ -1,5 +1,6 @@
 #!/bin/bash
-# Xcode build phase: bundles packages/mobile-core into the app.
+# Xcode build phase: bundles packages/mobile-core into the app, with the open source licenses
+# of everything the app ships.
 set -euo pipefail
 
 # A released app without a Hub would only show it to the person who installed it.
@@ -28,4 +29,5 @@ if ! stale="$("$node" scripts/generate-swift.ts --check 2>&1)"; then
   echo "$stale" >&2
   exit 1
 fi
-"$node" scripts/build.ts --out "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/ryco-core.js"
+resources="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+"$node" scripts/build.ts --out "$resources/ryco-core.js" --licenses "$resources/licenses.json"

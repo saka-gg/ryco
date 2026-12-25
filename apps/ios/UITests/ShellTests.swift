@@ -47,6 +47,9 @@ import XCTest
     try require(app.navigationBars["First chat"], "The link did not open the chat.")
     screenshotInBothAppearances("thread")
 
+    // The link started it in the simulator's language.
+    relaunch()
+    try require(app.tabBars.firstMatch, "The app did not start again.", within: 30)
     openLink("settings/about")
     try require(app.navigationBars["About"], "The link did not open About.")
     openLink("pair?pairingUrl=http://127.0.0.1:1/pair%23token=ABC")
@@ -91,8 +94,8 @@ import XCTest
 
     chatRow(node).tap()
     let reply = replies(containing: node.reply).firstMatch
-    // The header, the messages and the cards are topics of their own.
-    for part in ["header", "messages", "cards"] {
+    // Whether it may be shown, the header, the messages and the cards are topics of their own.
+    for part in ["privacy", "header", "messages", "cards"] {
       try require(retry.firstMatch, "The failed \(part) looked like loading.")
       retry.firstMatch.tap()
       XCTAssertTrue(app.buttons["Trying again…"].waitForNonExistence(timeout: 20))

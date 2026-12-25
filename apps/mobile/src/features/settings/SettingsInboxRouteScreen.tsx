@@ -28,10 +28,13 @@ import {
   autoSettleRuleModelNote,
   buildAutoSettleRuleModel,
   changeAutoSettleRuleModel,
-} from "./autoSettleRuleModel";
-import { buildNodeSettingsTargets } from "./nodeSettingsTargets";
+} from "@ryco/mobile-core/features/settings/model/autoSettleRuleModel";
+import { buildNodeSettingsTargets } from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
 import { mobileSettingsSharing } from "./sharing/mobileSettingsSharing";
-import { saveNodeSharedSetting, applySharedSettingToAllNodes } from "./sharing/sharedSettingEdits";
+import {
+  saveNodeSharedSetting,
+  applySharedSettingToAllNodes,
+} from "@ryco/mobile-core/features/settings/model/sharedSettingEdits";
 
 type InboxTranslator = Translator<typeof settingsInboxMessages.source>;
 

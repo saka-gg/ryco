@@ -1,5 +1,5 @@
 {
-  "$comment": "Hand-maintained inputs of the phone app's open source license manifest; see 'Open source licenses' in apps/mobile/README.md.",
+  "$comment": "Hand-maintained inputs of the phone apps' open source license manifests; see 'Open source licenses' in apps/mobile/README.md. Notices of the bundle 'iphone' are for the SwiftUI app; see 'The settings' in docs/ios-native.md.",
   "buildOnlyDependencies": [
     {
       "from": "@expo/cli",
@@ -99,14 +99,14 @@
     {
       "name": "T3 Code",
       "license": "MIT",
-      "bundles": ["mobile"],
+      "bundles": ["iphone", "mobile"],
       "sourceUrl": "https://github.com/pingdotgg/t3code",
       "noticeFile": "apps/mobile/modules/ryco-native-controls/LICENSE"
     },
     {
       "name": "Synara",
       "license": "MIT",
-      "bundles": ["mobile"],
+      "bundles": ["iphone", "mobile"],
       "sourceUrl": "https://github.com/Emanuele-web04/synara",
       "generatedNotices": [
         {
@@ -733,6 +733,68 @@
           "copyrights": ["Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors."]
         }
       ]
+    },
+    {
+      "name": "swift-cmark",
+      "version": "0.9.0",
+      "license": "BSD-2-Clause AND MIT",
+      "bundles": ["iphone"],
+      "sourceUrl": "https://github.com/swiftlang/swift-cmark",
+      "nativeDependencies": ["spm:https://github.com/swiftlang/swift-cmark"],
+      "noticeFile": "third-party-licenses/notices/swift-cmark.txt"
+    },
+    {
+      "name": "Oniguruma",
+      "version": "6.9.10",
+      "license": "BSD-2-Clause",
+      "bundles": ["iphone"],
+      "sourceUrl": "https://github.com/kkos/oniguruma",
+      "noticeFile": "apps/ios/Packages/RycoMarkdown/Sources/COniguruma/oniguruma/COPYING"
+    },
+    {
+      "name": "vscode-textmate",
+      "license": "MIT",
+      "bundles": ["iphone"],
+      "sourceUrl": "https://github.com/microsoft/vscode-textmate",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) Microsoft Corporation"],
+          "preamble": ["The app's syntax highlighting is a Swift port of vscode-textmate."]
+        }
+      ]
+    },
+    {
+      "name": "Shiki grammars and themes",
+      "version": "4.4.3",
+      "license": "MIT",
+      "bundles": ["iphone"],
+      "sourceUrl": "https://github.com/shikijs/shiki",
+      "noticeFile": "apps/ios/Packages/RycoMarkdown/Sources/RycoMarkdown/Resources/Grammars/LICENSE.txt"
+    },
+    {
+      "name": "Pierre file icons",
+      "version": "1.0.0-beta.6",
+      "license": "Apache-2.0",
+      "bundles": ["iphone"],
+      "sourceUrl": "https://www.npmjs.com/package/@pierre/trees",
+      "generatedNotices": [
+        { "licenseId": "Apache-2.0", "preamble": ["The file icons are from @pierre/trees."] }
+      ]
+    },
+    {
+      "name": "Tabler Icons",
+      "license": "MIT",
+      "bundles": ["iphone"],
+      "sourceUrl": "https://github.com/tabler/tabler-icons",
+      "noticeFile": "apps/ios/Packages/RycoDesign/Sources/RycoDesign/Resources/TablerIcons-LICENSE.txt"
+    },
+    {
+      "name": "DM Sans",
+      "license": "OFL-1.1",
+      "bundles": ["iphone"],
+      "sourceUrl": "https://github.com/googlefonts/dm-fonts",
+      "noticeFile": "apps/ios/Packages/RycoDesign/Sources/RycoDesign/Resources/Fonts/OFL.txt"
     }
   ],
   "nativeDependencyExclusions": [

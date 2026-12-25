@@ -1,4 +1,4 @@
-import type { FatalErrorStore } from "./fatalErrorRecorder";
+import type { FatalErrorStore } from "@ryco/mobile-core/diagnostics/fatalErrorRecorder";
 
 /**
  * The records' file, `<caches>/diagnostics/fatal-errors.json`. `expo-file-system` loads

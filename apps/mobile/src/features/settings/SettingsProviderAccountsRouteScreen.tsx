@@ -9,7 +9,7 @@ import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { ProviderSignInSheet, type ProviderSignInTarget } from "./ProviderSignInSheet";
-import { buildProviderAccounts } from "./providerAccountsModel";
+import { buildProviderAccounts } from "@ryco/mobile-core/features/settings/model/providerAccountsModel";
 
 /**
  * Every connected machine's provider instances with their accounts. An instance that needs a

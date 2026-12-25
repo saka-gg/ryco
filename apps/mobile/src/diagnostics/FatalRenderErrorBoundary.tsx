@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from "react";
 
-import { recordRenderCrash } from "./fatalErrorRecorder";
+import { recordRenderCrash } from "@ryco/mobile-core/diagnostics/fatalErrorRecorder";
 import { fatalErrorFileStore } from "./fatalErrorStore";
 
 /**

@@ -15,7 +15,7 @@ import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ProviderAccountsEnvironment } from "../providerAccountsModel";
+import type { ProviderAccountsEnvironment } from "@ryco/mobile-core/features/settings/model/providerAccountsModel";
 import {
   acpAuthMethodRow,
   buildAddProviderInstance,

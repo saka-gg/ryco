@@ -1,9 +1,9 @@
 import {
-  createSharingPrivacy,
   isSharingModeActive,
   visibleThreadsWhileSharing,
   type SharingPrivacy,
 } from "@ryco/client-runtime/state/threads";
+import { resolveSharingPrivacy } from "@ryco/mobile-core/features/settings/model/sharingPrivacy";
 import { useMemo } from "react";
 import { create } from "zustand";
 
@@ -65,27 +65,10 @@ export function endSharingSessionIfOff(): void {
   if (!active) useSharingModeStore.setState({ revealedThreadKeys: NO_REVEALED });
 }
 
-/** Holds every tag: which ones are private cannot be read, so each may be. */
-class EveryTag extends Set<string> {
-  override has(): boolean {
-    return true;
-  }
-}
-const EVERY_TAG_PRIVATE: SharingPrivacy = {
-  active: true,
-  // Not empty, which would say that nothing is private.
-  privateTagKeys: new EveryTag(["*"]),
-};
-
 function privacyOf(preferences: Preferences, captured: boolean): SharingPrivacy {
-  // Also with tags chosen since: they join the stored ones, which nobody can read yet.
-  if (arePreferencesUnreadable()) {
-    return captured || preferences.sharingMode === true
-      ? EVERY_TAG_PRIVATE
-      : createSharingPrivacy({ active: false, privateTags: [] });
-  }
-  return createSharingPrivacy({
-    active: isSharingModeActive({ manual: preferences.sharingMode === true, captured }),
+  return resolveSharingPrivacy({
+    isActive: isSharingModeActive({ manual: preferences.sharingMode === true, captured }),
+    isUnreadable: arePreferencesUnreadable(),
     privateTags: preferences.privateThreadTags ?? [],
   });
 }

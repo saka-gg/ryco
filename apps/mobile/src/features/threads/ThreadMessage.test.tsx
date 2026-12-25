@@ -82,7 +82,7 @@ vi.mock("./AttachmentPreviewModal", () => ({
 }));
 vi.mock("../../components/AppSymbol", () => ({ SymbolView: "SymbolView" }));
 vi.mock("../../components/CopyTextButton", () => ({ CopyTextButton: "CopyTextButton" }));
-vi.mock("../../lib/appearancePreferences", () => ({
+vi.mock("@ryco/mobile-core/features/settings/model/appearancePreferences", () => ({
   resolveNativeMarkdownTypography: () => ({
     fontSize: 16,
     lineHeight: 22,

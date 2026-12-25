@@ -12,6 +12,7 @@ public enum BridgeContracts {
     "connection": ConnectionContract.fingerprint,
     "hub": HubContract.fingerprint,
     "navigation": NavigationContract.fingerprint,
+    "settings": SettingsContract.fingerprint,
     "thread": ThreadContract.fingerprint,
     "host": HostContract.fingerprint,
   ]

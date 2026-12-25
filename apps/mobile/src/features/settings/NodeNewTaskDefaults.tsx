@@ -25,15 +25,18 @@ import {
   worktreeSubmodulesRow,
   type NewTaskDefaultRow,
   type NewTaskDefaultsController,
-} from "./nodeNewTaskDefaultsModel";
+} from "@ryco/mobile-core/features/settings/model/nodeNewTaskDefaultsModel";
 import {
   canChangeNodeSettings,
   homeNodeSettingsTargets,
   nodeConnected,
   nodeSettingsReadOnlyReason,
-} from "./nodeSettingsTargets";
+} from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
 import { mobileSettingsSharing } from "./sharing/mobileSettingsSharing";
-import { applySharedSettingToAllNodes, saveNodeSharedSetting } from "./sharing/sharedSettingEdits";
+import {
+  applySharedSettingToAllNodes,
+  saveNodeSharedSetting,
+} from "@ryco/mobile-core/features/settings/model/sharedSettingEdits";
 
 const APPLY_DETAIL =
   "Shares one of this node's defaults with every node. Offline nodes take it when they reconnect. The model stays per node.";

@@ -13,6 +13,7 @@ import {
 import { applyThreadPin } from "@ryco/client-runtime/state/threads/threadPins";
 import { CommandId, EnvironmentId } from "@ryco/contracts/base-schemas";
 
+import { createCell } from "../../bridge/source.ts";
 import { readEnvironmentMutationReady } from "../../connection/environmentMutationReady.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import type { ChatsFilter } from "./model/chatsListModel.ts";
@@ -65,26 +66,6 @@ function toggled<Value>(values: ReadonlySet<Value>, value: Value): ReadonlySet<V
   const next = new Set(values);
   if (!next.delete(value)) next.add(value);
   return next;
-}
-
-/** A value with listeners. */
-function createCell<Value>(initial: Value) {
-  let value = initial;
-  const listeners = new Set<() => void>();
-  return {
-    read: () => value,
-    write: (next: Value) => {
-      if (Object.is(next, value)) return;
-      value = next;
-      for (const listener of [...listeners]) listener();
-    },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
 }
 
 export interface AlertCopy {

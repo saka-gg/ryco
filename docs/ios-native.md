@@ -264,6 +264,32 @@ comes to the front and before a write, and what came up meanwhile is merged then
 one of `composer.chat`'s `notices` says so. Content that was read but is not valid is dropped and logged
 without quoting it.
 
+### The settings
+
+Every page of the app's own settings is one topic, `settings.page`: titles, sections and rows, and what each
+row does (a switch, a choice, a step, a menu, a target to open). `SettingsPageView` draws any of them and
+sends back what the person did with `settings.change` and the row's id. To add a row, build it in
+`features/settings/pages/<page>.ts` with a function of `page.ts`, which takes the row and its action together;
+no Swift is needed. A new page is a line in `SETTINGS_PAGES`, a file there, an entry in `pages.ts` and a route.
+A page's own state (a search, an open choice) lives as long as somebody looks at it.
+
+- **The look.** `settings.look` has the theme, the text sizes and the language. `App/Support/AppLook.swift`
+  puts the theme on the window, so sheets and menus follow, and keeps a copy for the first moment of the
+  next start.
+- **What the phone says of itself.** `App/Support/PhoneReports.swift` tells the core the preferred languages,
+  whether the screen is recorded, the installed voices and crashes. The text catalogs follow the languages
+  unless the person chose one.
+- **Crashes** are redacted in the core before they are kept (`diagnostics/fatalErrorRecorder.ts`), in one file
+  in the caches folder behind the host service `crash-log`.
+- **Sharing mode** hides an open chat through `settings.chatPrivacy`: `ThreadScreen` asks before it subscribes
+  to anything of the chat.
+- **Icons.** The alternate icons are the Expo app's (`apps/mobile/assets/app-icons`), named in `project.yml`
+  and in the core's list; `pages/appearance.ts` and `ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES` change together.
+- **Licenses.** `embed-core.sh` writes `licenses.json` into the app on every build, from the modules it has just
+  bundled and the notices marked `iphone` in `third-party-licenses.config.json`. A bundled package without a
+  notice fails the build. Whoever adds a Swift package, vendored C, a font or icons adds a notice there;
+  `test/thirdPartyLicenses.test.ts` compares it with the app's sources.
+
 ### Platform services
 
 `PlatformServices` holds one protocol per service, and `App/Platform/PlatformAdapters.swift` puts
@@ -534,7 +560,8 @@ data and an agent that answers without a model, creates chats, runs the app's un
 the node; `--only RycoUITests/ShellTests` runs a part. Checkouts can run it at the same time. A UI test
 starts with `launchFresh()`. For what no node can bring about, such as a storage that does not answer,
 `changeCore(of:with:)` puts a script behind the core that changes what it hears or says.
-A test asks `ScratchNode` for a pairing link, a chat of its own or a message "from another device". The
+A test asks `ScratchNode` for a pairing link, a chat of its own, a second node with the
+same repository or a message "from another device". The
 words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …) are listed at the top of
 `scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
 
@@ -556,13 +583,15 @@ CI does not build the app yet.
   account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
 - **Chats list**: "Waiting to start" (tasks queued on this phone) is not wired in. The rows last seen are
-  not kept for the next start. Settings has no switch for `projectGroupingEnabled` and
-  `sidebarAutoSettleAfterDays` yet; the list follows both. The undo notice belongs to the Chats tab and
+  not kept for the next start. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it.
 - **Thread**: forks, side chats, subagents, artifacts, find in chat, read aloud and pull request watches are
   not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
+- **Settings**: notifications, statistics and a machine's own settings are placeholders. The appearance page
+  offers choices nothing in this app follows yet: wrapped code, haptics while a reply streams, and the
+  voice and speed of read aloud. The workspace page misses Expo's "Update everything".
 - **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing, and so is the share extension.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
@@ -587,7 +616,9 @@ CI does not build the app yet.
   nobody lists), `App/NodeSecurity/NodeVerificationScreen.swift` (no camera),
   the titles of failures on the Hub and Access screens, `App/Support/TopicReader.swift`,
   `App/RootView.swift`, `App/AppModel.swift`, `App/Navigation/StageView.swift`, `App/Chats/ChatsScreen.swift`,
-  `App/Settings/SettingsScreen.swift`.
+  `App/Settings/ProviderSignInView.swift`, `App/Settings/SettingsPageView.swift`. They stay English when the
+  person chooses another language.
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
   opened and an image in the workspace are read through JavaScript whole; the host has no file for them yet.
-- Third-party notices for what the bundle contains, an app icon, and localization.
+- **Languages**: the core's texts follow the chosen language only where a text catalog has them; most features'
+  texts are still English literals.

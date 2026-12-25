@@ -5,6 +5,7 @@ import {
 import {
   recordWsConnectionClosed,
   recordWsConnectionOpened,
+  resetEnvironmentServerConfigsForTests,
   resetWsConnectionStateForTests,
   writeEnvironmentServerConfig,
   type WsRpcClient,
@@ -25,17 +26,17 @@ import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import * as Schema from "effect/Schema";
 import { vi } from "vite-plus/test";
 
-import type { TopicDefinition } from "../../src/bridge/define.ts";
+import type { FeatureContract, TopicDefinition } from "../../src/bridge/define.ts";
+import type { Feature } from "../../src/bridge/implement.ts";
 import { createBridgeServer } from "../../src/bridge/server.ts";
-import type { chatsContract } from "../../src/features/chats/contract.ts";
+import { chatsContract } from "../../src/features/chats/contract.ts";
 import { chatsFeature } from "../../src/features/chats/feature.ts";
 import { resetSavedProjectIconsForTests } from "../../src/persistence/savedProjectIcons.ts";
-import { createPhoneCore } from "../../src/runtime.ts";
+import { createPhoneCore, type PhoneCore } from "../../src/runtime.ts";
 import { createTestClientCache } from "./clientCache.ts";
 import { createBridgeClient } from "./fakeHost.ts";
 import { createFakeHubDevice } from "./fakeHubHost.ts";
 
-type Topics = (typeof chatsContract)["topics"];
 type Fields = Readonly<Record<string, unknown>>;
 
 export const STUDIO = EnvironmentId.make("studio");
@@ -138,11 +139,32 @@ function serverConfig(environmentId: EnvironmentIdType, label: string): ServerCo
 }
 
 /** The chats feature over the real bridge, stores and rules, with machines in memory. */
-export async function startChatsHost(
-  storage = new Map<string, string>(),
-  clientCache = createTestClientCache(),
+export const startChatsHost = (
+  storage?: Map<string, string>,
+  clientCache?: ReturnType<typeof createTestClientCache>,
+) => startMachinesHost(chatsContract, chatsFeature, { storage, clientCache });
+
+/** One feature over the real bridge, stores and rules, with machines in memory. */
+export async function startMachinesHost<Contract extends FeatureContract>(
+  contract: Contract,
+  feature: (core: PhoneCore) => Feature,
+  options: {
+    readonly storage?: Map<string, string> | undefined;
+    readonly clientCache?: ReturnType<typeof createTestClientCache> | undefined;
+    /** What the machines answer besides commands and icons, by method group. */
+    readonly api?: Fields;
+    /** Runs once the saved machines are read. */
+    readonly start?: (core: PhoneCore) => () => void;
+    /** Features next to this one, read with `openTopic`. */
+    readonly others?: (core: PhoneCore) => ReadonlyArray<Feature>;
+  } = {},
 ) {
+  type Topics = Contract["topics"];
+  const storage = options.storage ?? new Map<string, string>();
+  const clientCache = options.clientCache ?? createTestClientCache();
+  const crashLog: { text: string | null } = { text: null };
   resetWsConnectionStateForTests();
+  resetEnvironmentServerConfigsForTests();
   clearAllProjectIconCaches();
   resetSavedProjectIconsForTests();
   useStore.setState(useStore.getInitialState(), true);
@@ -169,6 +191,12 @@ export async function startChatsHost(
     now: () => performance.now(),
     hub: createFakeHubDevice(),
     randomUUID: () => crypto.randomUUID(),
+    crashLog: {
+      read: async () => crashLog.text,
+      write: async (text) => {
+        crashLog.text = text;
+      },
+    },
     attachmentFiles: {
       readDataUrl: () => Promise.reject(new Error("No files.")),
       save: () => Promise.reject(new Error("No files.")),
@@ -180,12 +208,14 @@ export async function startChatsHost(
   const { supervisor } = driver;
   await catalog.waitForHydration();
   const stopSavedContent = core.savedContent.start();
+  const stop = options.start?.(core);
 
   const dispatchCommand = vi.fn(async (_command: Fields): Promise<unknown> => ({ sequence: 2 }));
   const readIcon = vi.fn();
   const machine: Fields = {
     orchestration: { dispatchCommand },
     projects: { readIcon },
+    ...options.api,
   };
   const client = new Proxy({} as WsRpcClient, {
     get: (_target, name) => Reflect.get(machine, name) ?? {},
@@ -201,7 +231,7 @@ export async function startChatsHost(
   const bridge = createBridgeClient();
   const logged: unknown[] = [];
   const server = createBridgeServer({
-    features: [chatsFeature(core)],
+    features: [feature(core), ...(options.others?.(core) ?? [])],
     send: bridge.send,
     scheduleFrame,
     onSignal: () => undefined,
@@ -247,6 +277,7 @@ export async function startChatsHost(
     environmentId: EnvironmentIdType,
     label: string,
     role?: "owner" | "client",
+    edit: (config: ServerConfig) => ServerConfig = (config) => config,
   ) => {
     catalog.registryStore.setState((state) => ({
       byId: {
@@ -261,7 +292,7 @@ export async function startChatsHost(
         },
       },
     }));
-    writeEnvironmentServerConfig(environmentId, serverConfig(environmentId, label));
+    writeEnvironmentServerConfig(environmentId, edit(serverConfig(environmentId, label)));
     setConnected(environmentId, true, role);
   };
   let sequence = 0;
@@ -286,21 +317,27 @@ export async function startChatsHost(
     useStore.setState((state) => syncServerShellSnapshot(state, shell, environmentId));
   };
 
-  const open = <Key extends keyof Topics & string>(
-    topic: Key,
-    params: Topics[Key]["params"]["Type"],
-  ) => {
-    const id = bridge.subscribe(`chats.${topic}`, params);
+  const openTopic = <Topic extends TopicDefinition>(name: string, params: unknown) => {
+    const id = bridge.subscribe(name, params);
     return {
-      read: () => bridge.value<Topics[Key] & TopicDefinition>(id),
+      read: () => bridge.value<Topic>(id),
       /** The changes sent since the snapshot. */
       deltas: () => bridge.received.filter((sent) => sent.kind === "delta" && sent.id === id),
       close: () => bridge.post({ type: "unsubscribe", id }),
     };
   };
+  const open = <Key extends keyof Topics & string>(
+    topic: Key,
+    params: Topics[Key]["params"]["Type"],
+  ) => openTopic<Topics[Key] & TopicDefinition>(`${contract.name}.${topic}`, params);
 
   return {
     storage,
+    crashLog,
+    core,
+    until: bridge.until,
+    openTopic,
+    runCommand: bridge.run,
     clientCache,
     preferences: core.preferences,
     logged,
@@ -319,12 +356,13 @@ export async function startChatsHost(
       );
     },
     open,
-    run: (command: keyof (typeof chatsContract)["commands"], payload: Fields = {}) =>
-      bridge.run(`chats.${command}`, payload),
+    run: (command: keyof Contract["commands"] & string, payload: Fields = {}) =>
+      bridge.run(`${contract.name}.${command}`, payload),
     /** What the machines were asked to do. */
     commands: () => dispatchCommand.mock.calls.map(([sent]) => sent),
     dispose: () => {
       server.dispose();
+      stop?.();
       stopSavedContent();
     },
   };

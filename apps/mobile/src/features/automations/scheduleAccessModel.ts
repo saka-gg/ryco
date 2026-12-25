@@ -1,5 +1,8 @@
 import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
-import { canChangeNodeSettings, nodeSettingsReadOnlyReason } from "../settings/nodeSettingsTargets";
+import {
+  canChangeNodeSettings,
+  nodeSettingsReadOnlyReason,
+} from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
 
 /** Whether this device may change a machine's schedules now, and why not. */
 export interface ScheduleAccess {

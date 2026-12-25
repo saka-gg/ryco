@@ -200,6 +200,15 @@ final class HostServiceDispatcher: Sendable {
         return try await call(HostClientCacheAllCall.self) {
           .init(rows: try await services.clientCache.all($0.sql, $0.params))
         }
+      case HostCrashLogReadCall.name:
+        return try await call(HostCrashLogReadCall.self) { _ in
+          .init(text: try await services.crashLog.read())
+        }
+      case HostCrashLogWriteCall.name:
+        return try await call(HostCrashLogWriteCall.self) {
+          try await services.crashLog.write($0.text)
+          return .init()
+        }
       case HostAuthorizationBrowserOpenCall.name:
         return try await call(HostAuthorizationBrowserOpenCall.self) {
           guard let url = URL(string: $0.url), let callback = URL(string: $0.callbackUri) else {

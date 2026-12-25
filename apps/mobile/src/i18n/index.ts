@@ -22,7 +22,7 @@ import { localeFormatters, type LocaleFormatters } from "@ryco/client-runtime/i1
 import { subscribeAppInFront } from "../platform/appInFront";
 import { getPreferencesSnapshot, subscribePreferences } from "../state/preferencesStore";
 import { deviceLanguages } from "./deviceLanguages";
-import { startMobileI18n } from "./mobileI18n";
+import { startMobileI18n } from "@ryco/mobile-core/i18n/mobileI18n";
 
 let stop: (() => void) | null = null;
 

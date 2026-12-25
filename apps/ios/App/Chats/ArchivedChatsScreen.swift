@@ -46,33 +46,8 @@ struct ArchivedChatsScreen: View {
 
   private var header: some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
-      HStack(spacing: .ryco.x2) {
-        RycoSymbol("magnifyingglass", size: 15).foregroundStyle(.ryco.iconSubtle)
-        TextField(
-          "Search archived tasks", text: $query,
-          prompt: Text("Search archived tasks").foregroundStyle(.ryco.foregroundTertiary)
-        )
-        .rycoFont(size: 16)
-        .foregroundStyle(.ryco.foreground)
-        .autocorrectionDisabled()
-        .submitLabel(.search)
+      RycoSearchField("Search archived tasks", text: $query)
         .accessibilityIdentifier("chats.archived.search")
-        if !query.isEmpty {
-          Button {
-            query = ""
-          } label: {
-            RycoSymbol("xmark.circle.fill", size: 15)
-              .foregroundStyle(.ryco.iconSubtle)
-              .frame(width: 24, height: .ryco.touchTarget)
-              .contentShape(.rect)
-          }
-          .buttonStyle(.rycoPress)
-          .accessibilityLabel("Clear text")
-        }
-      }
-      .padding(.horizontal, .ryco.x3)
-      .frame(height: 44)
-      .background(.ryco.card, in: .ryco(.control))
       if let machines = shown?.state?.machines, !machines.isEmpty {
         ScrollView(.horizontal) {
           HStack(spacing: .ryco.x2) {

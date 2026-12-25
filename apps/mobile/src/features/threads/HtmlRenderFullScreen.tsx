@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView, type AppSymbolName } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
-import { resolveMobileCodeSurface } from "../../lib/appearancePreferences";
+import { resolveMobileCodeSurface } from "@ryco/mobile-core/features/settings/model/appearancePreferences";
 import { useMobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";

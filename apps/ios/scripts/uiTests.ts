@@ -26,11 +26,16 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * What a running test asks of the node: `POST /pairing-link` for a link,
  * `POST /start` with `{title, text, asksFirst?, detached?}` for a chat of its own,
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
+ * `POST /second-node` for a link to another node with a checkout of the same repository,
  * and `POST /offline` and `POST /online` to stop the node and start it again.
  * `GET /ryco-core.js` is the core of the build under test, as a script server
  * would serve it.
  */
-async function startControl(node: ScratchNode, requests: ControlRequests) {
+async function startControl(
+  node: ScratchNode,
+  secondNode: () => Promise<ScratchNode>,
+  requests: ControlRequests,
+) {
   const answer = async (request: http.IncomingMessage): Promise<string> => {
     let body = "";
     for await (const chunk of request) body += String(chunk);
@@ -44,6 +49,7 @@ async function startControl(node: ScratchNode, requests: ControlRequests) {
       const { title, text, ...options } = JSON.parse(body) as { title: string; text: string };
       return node.startThread(title, text, options);
     }
+    if (request.url === "/second-node") return (await secondNode()).pairingUrl();
     if (request.url === "/offline" || request.url === "/online") {
       await (request.url === "/online" ? node.resume() : node.pause());
       return "";
@@ -138,7 +144,15 @@ export interface UITestRun {
 /** Sets this process's exit code to that of the tests. */
 export async function runUITests(run: UITestRun): Promise<void> {
   execFileSync(path.join(ios, "scripts/generate.sh"), { stdio: "inherit" });
-  let starting: Promise<ScratchNode> | undefined;
+  const nodes: Array<Promise<ScratchNode>> = [];
+  const startNode = () => {
+    const starting = run.startNode();
+    nodes.push(starting);
+    return starting;
+  };
+  /** After a failure as well: a node that is still starting can only be stopped once it has. */
+  const stopNodes = () =>
+    Promise.allSettled(nodes.map((starting) => starting.then((node) => node.stop())));
   let held: string | undefined;
   let stopping = false;
   const stopOnSignal = () => {
@@ -151,9 +165,7 @@ export async function runUITests(run: UITestRun): Promise<void> {
         ? Promise.resolve()
         : new Promise((resolve) => running?.once("exit", resolve));
     running?.kill("SIGTERM");
-    // A node that is still starting can only be stopped once it has.
-    const stopped = starting?.then((node) => node.stop());
-    void Promise.allSettled([ended, stopped]).then(() => {
+    void Promise.allSettled([ended, stopNodes()]).then(() => {
       try {
         if (held !== undefined) run.cleanUp?.(held);
       } catch (error) {
@@ -165,12 +177,17 @@ export async function runUITests(run: UITestRun): Promise<void> {
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stopOnSignal);
   const simulator = await takeSimulator(run.simulator);
   held = simulator.udid;
-  const node = await (starting = run.startNode());
+  const node = await startNode();
+  let second: Promise<ScratchNode> | undefined;
   try {
     const threadId = await node.startThread("First chat", "Say hello");
     await node.startThread("Second chat", "Say hello again");
     const prepared = await run.prepare?.(node, simulator.udid);
-    const control = await startControl(node, prepared?.requests ?? {});
+    const control = await startControl(
+      node,
+      () => (second ??= startNode()),
+      prepared?.requests ?? {},
+    );
     try {
       process.exitCode = await xcodebuild(simulator.udid, run.only, {
         RYCO_E2E_CONTROL_URL: control.url,
@@ -185,7 +202,7 @@ export async function runUITests(run: UITestRun): Promise<void> {
     }
   } finally {
     try {
-      await node.stop();
+      await stopNodes();
     } finally {
       try {
         run.cleanUp?.(simulator.udid);
