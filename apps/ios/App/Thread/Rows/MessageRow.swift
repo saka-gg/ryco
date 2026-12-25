@@ -238,7 +238,9 @@ private struct FoundText: View {
   let pattern: String?
 
   var body: some View {
-    if let pattern, let expression = try? NSRegularExpression(pattern: pattern) {
+    if let pattern,
+      let expression = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+    {
       Text(marked(expression))
     } else {
       Text(text)
