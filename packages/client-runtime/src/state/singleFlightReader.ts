@@ -1,5 +1,8 @@
 export interface SingleFlightReader {
-  /** Reads now, or once more after the read in flight when one is running. */
+  /**
+   * Reads now, or once more after the read in flight when one is running. Resolves once that
+   * read is over, so its caller finds what it brought.
+   */
   readonly refresh: () => Promise<void>;
   /** Discards the read in flight and any trailing one (e.g. a fresher value arrived another way). */
   readonly invalidate: () => void;
@@ -21,13 +24,8 @@ export function createSingleFlightReader<T>(input: {
   let generation = 0;
   let running = false;
   let pending = false;
-  const refresh = async () => {
-    if (stopped) return;
-    if (running) {
-      pending = true;
-      return;
-    }
-    running = true;
+  let settled = Promise.resolve();
+  const readUntilSettled = async () => {
     do {
       pending = false;
       const epoch = generation;
@@ -40,6 +38,16 @@ export function createSingleFlightReader<T>(input: {
       if (stopped) break;
     } while (pending);
     running = false;
+  };
+  const refresh = (): Promise<void> => {
+    if (stopped) return Promise.resolve();
+    if (running) {
+      pending = true;
+    } else {
+      running = true;
+      settled = readUntilSettled();
+    }
+    return settled;
   };
   return {
     refresh,
