@@ -14,6 +14,30 @@ import {
   swiftToolchainIdentity,
 } from "./native-build-cache.mjs";
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// Check the target architecture without executing the helper. In particular,
+// Windows on Arm can run an x64 executable under emulation, so --hello alone
+// cannot establish the architecture of the native artifact.
+export function windowsPeMatchesArch(bytes, arch) {
+  const machine = arch === "x64" ? 0x8664 : arch === "arm64" ? 0xaa64 : null;
+  if (machine === null || bytes.length < 64 || bytes[0] !== 0x4d || bytes[1] !== 0x5a)
+    return false;
+  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const pe = header.getUint32(0x3c, true);
+  if (pe < 64 || pe > bytes.length - 26) return false;
+  if (header.getUint32(pe, true) !== 0x00004550 || header.getUint16(pe + 4, true) !== machine)
+    return false;
+  const optionalSize = header.getUint16(pe + 20, true);
+  const characteristics = header.getUint16(pe + 22, true);
+  // PE32+ fixed optional header, executable image rather than DLL, and bounds.
+  return (
+    optionalSize >= 112 &&
+    optionalSize <= bytes.length - pe - 24 &&
+    (characteristics & 0x0002) !== 0 &&
+    (characteristics & 0x2000) === 0 &&
+    header.getUint16(pe + 24, true) === 0x020b
+  );
+}
+
 export function buildComputerUseHelper(desktopDirectory = desktop, { development = false } = {}) {
   const source = join(desktopDirectory, "native/computer-use-helper");
   // arm64 on macOS (the Mac app is Apple Silicon only); the host's x64 or arm64 elsewhere.
@@ -65,8 +89,10 @@ export function buildComputerUseHelper(desktopDirectory = desktop, { development
   const output = join(desktopDirectory, "resources", `ryco-computer-use-helper${suffix}`);
   mkdirSync(dirname(output), { recursive: true });
   const handshake = (binary) => {
-    const checked = spawnSync(binary, ["--hello"], { encoding: "utf8" });
     try {
+      if (process.platform === "win32" && !windowsPeMatchesArch(readFileSync(binary), arch))
+        return false;
+      const checked = spawnSync(binary, ["--hello"], { encoding: "utf8" });
       return checked.status === 0 && JSON.parse(checked.stdout).protocolVersion === 3;
     } catch {
       return false;
