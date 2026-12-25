@@ -45,25 +45,32 @@ public struct RycoTitlePill: View {
     .padding(.trailing, .ryco.x3_5)
     .frame(height: 40)
     .rycoGlass(in: .capsule)
-    .contentShape(.capsule)
+    .contentShape(RycoTouchShape(.capsule))
     // The navigation bar has room for no more.
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
   }
 }
 
-/// Lets content scroll away under a floating navigation bar: the screen's color, solid under the
-/// bar and gone a little below it.
+/// Lets content scroll away under a floating navigation bar: the screen's color, solid behind the
+/// bar, so no text can be read between or through its buttons, and gone `tail` below it.
 public struct RycoHeaderFade: View {
+  /// How far the fade reaches below the bar.
+  public static let tail: CGFloat = 16
+
   public init() {}
 
   public var body: some View {
-    LinearGradient(
-      stops: [
-        .init(color: .ryco.screen, location: 0),
-        .init(color: .ryco.screen.opacity(0.96), location: 0.72),
-        .init(color: .ryco.screen.opacity(0), location: 1),
-      ], startPoint: .top, endPoint: .bottom
-    )
+    VStack(spacing: 0) {
+      Color.ryco.screen
+      LinearGradient(
+        stops: [
+          .init(color: .ryco.screen, location: 0),
+          .init(color: .ryco.screen.opacity(0.7), location: 0.4),
+          .init(color: .ryco.screen.opacity(0), location: 1),
+        ], startPoint: .top, endPoint: .bottom
+      )
+      .frame(height: Self.tail)
+    }
     .allowsHitTesting(false)
     .accessibilityHidden(true)
   }
@@ -105,6 +112,7 @@ public struct RycoFloatingStatus: View {
             .padding(.horizontal, .ryco.x3_5)
             .frame(height: Self.height - 2)
             .rycoGlass(in: .capsule)
+            .contentShape(RycoTouchShape(.capsule))
         }
         .buttonStyle(.rycoPress)
         .padding(.trailing, showsJump ? shift * 2 : 0)
@@ -130,6 +138,7 @@ public struct RycoFloatingStatus: View {
         .foregroundStyle(.ryco.icon)
         .frame(width: Self.height - 2, height: Self.height - 2)
         .rycoGlass(in: .circle)
+        .contentShape(RycoTouchShape(.circle))
     }
     .buttonStyle(.rycoPress(opacity: 0.8))
     .accessibilityLabel("Jump to latest message")

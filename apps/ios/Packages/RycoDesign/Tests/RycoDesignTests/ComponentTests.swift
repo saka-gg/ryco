@@ -210,6 +210,8 @@ import Testing
     for size in [
       size(Button("Go") {}.buttonStyle(.rycoPrimary), typeSize),
       size(Button("Go") {}.buttonStyle(.rycoPrimary(.compact)), typeSize),
+      size(Button("Go") {}.buttonStyle(.rycoRowAction), typeSize),
+      size(RycoTitlePill("Title", subtitle: "Machine", projectName: "P", projectID: "p"), typeSize),
     ] {
       let area = touches(size, .capsule)
       #expect(area.width >= 44 && area.height >= 44, "\(size)")

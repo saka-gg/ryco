@@ -291,7 +291,7 @@ private struct PickerButtonStyle: ButtonStyle {
       .background {
         if isOpen || configuration.isPressed { Capsule().fill(MachinePickerColor.pressed) }
       }
-      .contentShape(.capsule)
+      .contentShape(RycoTouchShape(.capsule))
   }
 }
 
