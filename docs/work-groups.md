@@ -34,6 +34,20 @@ thread. The first three show, the rest fold.
 
 A search or a status filter lists plain threads, without groups and cards.
 
+## In the mobile app
+
+**Chats** shows the same groups under **All**, in their own Work groups section. Tap a group to
+open or close it; press and hold it to rename it, settle its finished threads, or see how many
+threads are in which state.
+
+Threads that wait for you are listed under **Needs you**, and in their group as well. An approval
+stands under its thread there, with **Allow** and **Deny**, once the thread's machine is
+connected. A tap within half a second of a card appearing or leaving is ignored, because the cards
+have just moved. The other chips list plain threads.
+
+A group whose first thread is pinned stays in Pinned; one whose threads are all settled rests in
+Done.
+
 ## What is recorded
 
 Each thread records only its own side, in `workGroup` (`packages/contracts/src/threadWorkGroup.ts`):
@@ -49,7 +63,8 @@ Each thread records only its own side, in `workGroup` (`packages/contracts/src/t
 This is for display only: it grants no access and does not count against
 [delegation limits](agent-control.md#delegation-limits). `planWorkGroups` in
 `packages/client-runtime/src/state/threads/workGroups.ts` puts the groups together in the client,
-because one node does not know the others' threads.
+because one node does not know the others' threads. `groupWorkRows` in `workGroupRows.ts` beside it
+sums up each group's line for web and the mobile app.
 
 Nodes that keep it report the `threadWorkGroups` capability. Both nodes of a link need it for a
 thread started across the link to be grouped; threads started before that stay on their own.

@@ -61,6 +61,36 @@ export interface WorkGroupPlanOptions {
   readonly recordsByKey?: ReadonlyMap<string, WorkGroupRecord>;
 }
 
+/**
+ * Finds the key of a thread on another node, as a thread `from` one node records it. A link
+ * names a node by the node's own id, but this client may list it under another one (the Hub's),
+ * known only while connected to it. Thread ids are unique, so the one known thread with that id
+ * elsewhere is the one meant; without one, the key is made of the recorded ids.
+ */
+export function createLinkedThreadLookup(
+  knownKeys: () => Iterable<string>,
+  isKnown: (key: string) => boolean,
+): (from: EnvironmentId, environmentId: EnvironmentId, threadId: ThreadId) => string {
+  let keysByThreadId: Map<ThreadId, Set<string>> | undefined;
+  return (from, environmentId, threadId) => {
+    const recorded = scopedThreadKey(scopeThreadRef(environmentId, threadId));
+    if (isKnown(recorded)) return recorded;
+    if (keysByThreadId === undefined) {
+      keysByThreadId = new Map();
+      for (const key of knownKeys()) {
+        const ref = parseScopedThreadKey(key);
+        if (ref === null) continue;
+        const keys = keysByThreadId.get(ref.threadId);
+        if (keys) keys.add(key);
+        else keysByThreadId.set(ref.threadId, new Set([key]));
+      }
+    }
+    const own = scopedThreadKey(scopeThreadRef(from, threadId));
+    const others = [...(keysByThreadId.get(threadId) ?? [])].filter((key) => key !== own);
+    return others.length === 1 ? others[0]! : recorded;
+  };
+}
+
 function byStart(left: WorkGroupItem, right: WorkGroupItem): number {
   return left.createdAt.localeCompare(right.createdAt) || left.key.localeCompare(right.key);
 }
@@ -72,35 +102,13 @@ export function planWorkGroups(
   const keyOf = (environmentId: EnvironmentId, threadId: ThreadId) =>
     scopedThreadKey(scopeThreadRef(environmentId, threadId));
   const itemByKey = new Map(items.map((item) => [item.key, item]));
-  const isKnown = (key: string) => itemByKey.has(key) || options.recordsByKey?.has(key) === true;
-
-  let keysByThreadId: Map<ThreadId, Set<string>> | undefined;
-  /**
-   * The key of a thread on another node. A link names a node by the node's own id, but this
-   * client may list it under another one (the Hub's), known only while connected to it. Thread
-   * ids are unique, so the one known thread with that id elsewhere is the one meant.
-   */
-  const remoteKeyOf = (
-    from: EnvironmentId,
-    environmentId: EnvironmentId,
-    threadId: ThreadId,
-  ): string => {
-    const recorded = keyOf(environmentId, threadId);
-    if (isKnown(recorded)) return recorded;
-    if (keysByThreadId === undefined) {
-      keysByThreadId = new Map();
-      for (const key of new Set([...itemByKey.keys(), ...(options.recordsByKey?.keys() ?? [])])) {
-        const ref = parseScopedThreadKey(key);
-        if (ref === null) continue;
-        const keys = keysByThreadId.get(ref.threadId);
-        if (keys) keys.add(key);
-        else keysByThreadId.set(ref.threadId, new Set([key]));
-      }
-    }
-    const own = keyOf(from, threadId);
-    const others = [...(keysByThreadId.get(threadId) ?? [])].filter((key) => key !== own);
-    return others.length === 1 ? others[0]! : recorded;
-  };
+  const remoteKeyOf = createLinkedThreadLookup(
+    function* () {
+      yield* itemByKey.keys();
+      yield* options.recordsByKey?.keys() ?? [];
+    },
+    (key) => itemByKey.has(key) || options.recordsByKey?.has(key) === true,
+  );
 
   const recordedParentKey = (record: WorkGroupRecord): string | null => {
     if (isDelegatedThreadLineage(record.lineage)) {

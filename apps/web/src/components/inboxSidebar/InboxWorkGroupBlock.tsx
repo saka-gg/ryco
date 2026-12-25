@@ -1,4 +1,5 @@
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
+import { workGroupPlacesLabel, workGroupStatusLabel } from "@ryco/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@ryco/contracts";
 import {
   CheckIcon,
@@ -29,45 +30,6 @@ import type { InboxSidebarRow } from "./inboxSidebarModel";
 import { InboxStatusGlyph } from "./InboxStatusGlyph";
 import type { InboxWorkGroup } from "./inboxWorkGroups";
 import { useInboxClock } from "./useInboxListMotion";
-
-/** The group's glyph and what it stands for; finished work nobody opened yet reads Completed. */
-function workGroupStatus(group: InboxWorkGroup, unseen: boolean) {
-  return {
-    glyph: resolveInboxGlyph(group, unseen),
-    label:
-      group.state === "idle" && group.finished < group.total
-        ? "Waiting"
-        : STATUS_LABEL[group.state],
-  };
-}
-
-const STATUS_LABEL: Readonly<Record<InboxWorkGroup["state"], string>> = {
-  "needs-input": "Needs input",
-  "delivery-unknown": "Check delivery",
-  working: "Working",
-  connecting: "Connecting",
-  limited: "Limited",
-  error: "Error",
-  reconnecting: "Reconnecting",
-  offline: "Offline",
-  idle: "Finished",
-};
-
-/** "2 projects · 3 machines"; one of either is named, the machine only where it says something. */
-function groupPlaces(host: InboxSidebarRow, group: InboxWorkGroup): string {
-  const [project] = group.projects;
-  const [machine] = group.machines;
-  return [
-    group.projects.length > 1 ? `${group.projects.length} projects` : project,
-    group.machines.length > 1
-      ? `${group.machines.length} machines`
-      : host.showMachine
-        ? machine?.label
-        : undefined,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
 
 function RunningAge(props: { readonly since: string }) {
   // Minutes at most change here, but the clock is shared and this renders one text.
@@ -101,7 +63,8 @@ export function InboxWorkGroupBlock(props: {
         isCompletionUnseen(row.latestTurnCompletedAt, state.threadLastVisitedAtById[row.key]),
     ),
   );
-  const status = workGroupStatus(group, unseen);
+  // Finished work nobody opened yet reads Completed.
+  const glyph = resolveInboxGlyph(group, unseen);
   const payload = useMemo(() => ({ group, host }), [group, host]);
   const Chevron = props.expanded ? ChevronDownIcon : ChevronRightIcon;
   const settleable = [host, ...host.delegatedChildren].filter(
@@ -161,7 +124,7 @@ export function InboxWorkGroupBlock(props: {
               <button
                 type="button"
                 aria-expanded={props.expanded}
-                aria-label={`${group.title}, ${status.label}, ${group.finished} of ${group.total} finished`}
+                aria-label={`${group.title}, ${workGroupStatusLabel(group)}, ${group.finished} of ${group.total} finished`}
                 className="grid w-full min-w-0 grid-cols-[1.375rem_minmax(0,1fr)_auto] rounded-lg px-2 py-1.5 text-left outline-hidden ring-ring focus-visible:ring-2"
                 data-testid="inbox-work-group-header"
                 onClick={props.onToggle}
@@ -169,7 +132,7 @@ export function InboxWorkGroupBlock(props: {
             }
           >
             <span className="flex h-[18px] items-center">
-              <InboxStatusGlyph key={status.glyph} kind={status.glyph} />
+              <InboxStatusGlyph key={glyph} kind={glyph} />
             </span>
             <span
               className={cn(
@@ -187,7 +150,9 @@ export function InboxWorkGroupBlock(props: {
               <Chevron aria-hidden className="size-3 text-muted-foreground/55" />
             </span>
             <span className="col-start-2 flex min-w-0 items-center gap-1 pt-px text-[11.5px] leading-4 text-muted-foreground">
-              <span className="truncate">{groupPlaces(host, group)}</span>
+              <span className="truncate">
+                {workGroupPlacesLabel(group, { nameMachine: host.showMachine })}
+              </span>
               <span aria-hidden>·</span>
               <span className="shrink-0 tabular-nums">
                 {group.runningSince ? (

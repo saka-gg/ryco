@@ -14,6 +14,7 @@ import {
   type ChatsFilterChip,
 } from "../home/chatsListModel";
 import type { InboxSection, InboxThreadRow } from "./inboxModel";
+import { buildGroupedChatsSections, type InboxWorkGroupSource } from "./inboxWorkGroupModel";
 
 // Delegated threads in Chats: a chat's delegated tasks fold under it instead
 // of crowding the top level, by the shared nesting rule web's inbox uses
@@ -120,22 +121,39 @@ export function summarizeDelegatedGroup(
   return { total: children.length, needsYou, working, done, text };
 }
 
+/** Sections out of the way on purpose: their threads are in no work group and still fold. */
+const isQuietSection = (section: InboxSection) =>
+  section.key === "snoozed" || section.key === "hidden";
+
 /**
- * What Chats shows for a chip: the chip's sections with delegated children folded, and the
- * chips' counts. Both read the unfolded rows, and the folding runs after the chip's filter: a
- * working child of a resting parent still counts under Working and is listed there (on its own,
- * since its parent is not), instead of disappearing under a parent the chip leaves out.
+ * What Chats shows for a chip, and the chips' counts. All lists work groups
+ * (`buildGroupedChatsSections`); the other chips fold delegated children under their parent.
+ * Both read the unfolded rows, and the folding runs after the chip's filter: a working child of
+ * a resting parent still counts under Working and is listed there (on its own, since its parent
+ * is not), instead of disappearing under a parent the chip leaves out.
  */
 export function buildChatsListing(
   sections: ReadonlyArray<InboxSection>,
   filter: ChatsFilter,
   lineageByKey: ReadonlyMap<string, ThreadLineage | null | undefined>,
+  source: InboxWorkGroupSource,
 ): {
   readonly sections: ReadonlyArray<InboxSection>;
   readonly chips: ReadonlyArray<ChatsFilterChip>;
 } {
+  const chips = buildChatsFilterChips(sections, filter);
+  if (filter !== "all") {
+    return {
+      sections: nestDelegatedInboxRows(buildChatsSections(sections, filter), lineageByKey),
+      chips,
+    };
+  }
+  const grouped = buildGroupedChatsSections(sections, source);
   return {
-    sections: nestDelegatedInboxRows(buildChatsSections(sections, filter), lineageByKey),
-    chips: buildChatsFilterChips(sections, filter),
+    sections: [
+      ...grouped.filter((section) => !isQuietSection(section)),
+      ...nestDelegatedInboxRows(grouped.filter(isQuietSection), lineageByKey),
+    ],
+    chips,
   };
 }

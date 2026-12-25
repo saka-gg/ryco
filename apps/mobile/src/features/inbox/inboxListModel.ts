@@ -1,5 +1,24 @@
+import { isWorkGroupDone, visibleWorkGroupRows } from "@ryco/client-runtime/state/threads";
+
 import { summarizeDelegatedGroup } from "./inboxDelegationModel";
-import type { InboxSection, InboxThreadRow } from "./inboxModel";
+import type { InboxSection, InboxThreadRow, InboxWorkGroup } from "./inboxModel";
+
+/** How a thread's row reads inside its open work group. */
+export interface InboxGroupMember {
+  /** Started by another thread of the group: one step in, however deep. */
+  readonly nested: boolean;
+  /** Exchanges messages with a thread other than its parent and children. */
+  readonly linked: boolean;
+  /** The group spans several of these, so the row names its own. */
+  readonly namesProject: boolean;
+  readonly namesMachine: boolean;
+}
+
+/** The person's choice to open or close a group; it lapses once the group finishes or resumes. */
+export interface InboxGroupChoice {
+  readonly open: boolean;
+  readonly done: boolean;
+}
 
 export type InboxListItem =
   | {
@@ -16,6 +35,25 @@ export type InboxListItem =
       readonly row: InboxThreadRow;
       /** A delegated child shown inside its open parent's group. */
       readonly nested?: boolean;
+      /** Set on a row of an open work group. */
+      readonly member?: InboxGroupMember;
+      /** Its approval can be answered right under the row. */
+      readonly answersHere?: boolean;
+    }
+  | {
+      /** A work group's line; its threads follow while it is open. */
+      readonly kind: "work-group";
+      readonly key: string;
+      readonly hostKey: string;
+      readonly group: InboxWorkGroup;
+      readonly expanded: boolean;
+    }
+  | {
+      readonly kind: "work-group-more";
+      readonly key: string;
+      readonly hostKey: string;
+      /** Finished threads left out; 0 when all show and the row folds them again. */
+      readonly remaining: number;
     }
   | {
       /** The folded line under a parent: "3 delegated · 2 working · 1 done". */
@@ -40,8 +78,52 @@ export function flattenInboxSections(input: {
   readonly settledVisibleCount: number;
   /** Parents whose delegated group is open; every group starts folded. */
   readonly openDelegatedHostKeys?: ReadonlySet<string>;
+  /** By the key of the group's first thread. */
+  readonly groupChoices?: ReadonlyMap<string, InboxGroupChoice>;
+  /** Groups that list all their threads, past the usual limit. */
+  readonly uncappedGroupKeys?: ReadonlySet<string>;
 }): ReadonlyArray<InboxListItem> {
+  const groupItems = (hostKey: string, group: InboxWorkGroup): ReadonlyArray<InboxListItem> => {
+    const done = isWorkGroupDone(group);
+    const choice = input.groupChoices?.get(hostKey);
+    // Open while there is work left in it, closed once it is finished.
+    const expanded = choice?.done === done ? choice.open : !done;
+    const header = {
+      kind: "work-group" as const,
+      key: `group:${hostKey}`,
+      hostKey,
+      group,
+      expanded,
+    };
+    if (!expanded) return [header];
+    const showAll = input.uncappedGroupKeys?.has(hostKey) === true;
+    const rows = visibleWorkGroupRows(group.rows, {
+      unfinishedKeys: group.unfinishedKeys,
+      showAll,
+      activeThreadKey: null,
+    });
+    const remaining = group.rows.length - rows.length;
+    return [
+      header,
+      ...rows.map((row) => ({
+        kind: "thread" as const,
+        // A thread that waits for the person stands in Needs you as well.
+        key: `member:${row.key}`,
+        row,
+        member: {
+          nested: (group.members[row.key]?.depth ?? 0) > 0,
+          linked: group.members[row.key]?.linked === true,
+          namesProject: group.projects.length > 1,
+          namesMachine: group.machines.length > 1,
+        },
+      })),
+      ...(remaining > 0 || showAll
+        ? [{ kind: "work-group-more" as const, key: `group-more:${hostKey}`, hostKey, remaining }]
+        : []),
+    ];
+  };
   const threadItems = (row: InboxThreadRow): ReadonlyArray<InboxListItem> => {
+    if (row.workGroup) return groupItems(row.key, row.workGroup);
     const children = row.delegatedChildren ?? [];
     if (children.length === 0) return [{ kind: "thread", key: row.key, row }];
     const open = input.openDelegatedHostKeys?.has(row.key) === true;
@@ -84,7 +166,17 @@ export function flattenInboxSections(input: {
         count: section.rows.length,
         expanded,
       },
-      ...(expanded ? visibleRows.flatMap(threadItems) : []),
+      ...(!expanded
+        ? []
+        : section.key === "needs-you"
+          ? visibleRows
+              .flatMap(threadItems)
+              .map((item) =>
+                item.kind === "thread" && item.row.needsApproval === true
+                  ? { ...item, answersHere: true }
+                  : item,
+              )
+          : visibleRows.flatMap(threadItems)),
       ...(section.key === "settled" && expanded && visibleRows.length < section.rows.length
         ? [
             {
