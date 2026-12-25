@@ -257,7 +257,8 @@ public struct RycoNotice<Actions: View>: View {
         Text(error).rycoFont(.label).foregroundStyle(.ryco.dangerForeground)
       }
       if Actions.self != EmptyView.self {
-        RycoFlow(spacing: .ryco.x2) { actions }
+        // Lines far enough apart that two buttons' touch areas do not meet.
+        RycoFlow(spacing: .ryco.x2, lineSpacing: .ryco.x4) { actions }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

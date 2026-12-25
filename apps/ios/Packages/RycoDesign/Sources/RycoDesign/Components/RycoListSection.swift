@@ -361,6 +361,8 @@ public struct RycoSearchField: View {
             .foregroundStyle(.ryco.iconSubtle)
             .frame(width: 24, height: .ryco.touchTarget)
             .contentShape(RycoTouchShape(.rect))
+            // What it takes beyond the gap would be the end of the text.
+            .padding(.leading, 2)
         }
         .buttonStyle(.rycoPress)
         .accessibilityLabel(clearLabel)

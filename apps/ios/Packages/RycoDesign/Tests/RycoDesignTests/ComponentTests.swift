@@ -211,7 +211,7 @@ import Testing
       size(Button("Go") {}.buttonStyle(.rycoPrimary), typeSize),
       size(Button("Go") {}.buttonStyle(.rycoPrimary(.compact)), typeSize),
       size(Button("Go") {}.buttonStyle(.rycoRowAction), typeSize),
-      size(RycoTitlePill("Title", subtitle: "Machine", projectName: "P", projectID: "p"), typeSize),
+      size(Button("Go") {}.buttonStyle(.rycoNotice()), typeSize),
     ] {
       let area = touches(size, .capsule)
       #expect(area.width >= 44 && area.height >= 44, "\(size)")
@@ -219,7 +219,29 @@ import Testing
       #expect(abs(area.midY - size.height / 2) < 0.01)
     }
     #expect(size(Button("Go") {}.buttonStyle(.rycoPrimary(.large)), typeSize).height >= 54)
+    // A navigation bar cuts what reaches out of its items.
+    #expect(
+      size(
+        RycoTitlePill("Title", subtitle: "Machine", projectName: "P", projectID: "p"), typeSize
+      ).height == 44)
     #expect(size(Button("Go") {}.buttonStyle(.rycoQuiet), typeSize).height >= 54)
+  }
+
+  /// Too narrow for both buttons, the notice puts one under the other.
+  @Test(arguments: sizes) func keepsANoticesButtonsApart(typeSize: DynamicTypeSize) {
+    let button = Button("Go") {}.buttonStyle(.rycoNotice())
+    let notice = { (width: CGFloat) in
+      self.size(
+        RycoNotice("", tone: .info) {
+          button
+          button
+        }.frame(width: width), typeSize
+      ).height
+    }
+    let height = size(button, typeSize).height
+    // From one button's top to the next one's.
+    let step = notice(2 * .ryco.x3_5 + size(button, typeSize).width) - notice(2000)
+    #expect(step >= max(44, height), "\(step)")
   }
 
   /// The looks: the padding around one line of text, as before.

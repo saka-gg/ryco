@@ -27,16 +27,22 @@ struct ComposerFooter: View {
 }
 
 extension View {
-  /// A control drawn 24 pt tall that is as easy to hit as a larger one.
-  func composerHitArea(horizontal: CGFloat = 4) -> some View {
-    contentShape(.interaction, HitArea(horizontal: horizontal, vertical: 10))
+  /// A control drawn 24 pt tall that is as easy to hit as a larger one. The controls stand 2 pt
+  /// apart, so between two of them each takes half of that; only the outer ones have more room.
+  func composerHitArea(leading: CGFloat = 1, trailing: CGFloat = 1) -> some View {
+    contentShape(.interaction, HitArea(leading: leading, trailing: trailing))
   }
 }
 
 private struct HitArea: Shape {
-  let horizontal: CGFloat
-  let vertical: CGFloat
-  func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -horizontal, dy: -vertical)) }
+  let leading: CGFloat
+  let trailing: CGFloat
+  func path(in rect: CGRect) -> Path {
+    Path(
+      CGRect(
+        x: rect.minX - leading, y: rect.minY - 10, width: leading + rect.width + trailing,
+        height: rect.height + 20))
+  }
 }
 
 extension ComposerEffortTone {
@@ -135,7 +141,7 @@ private struct ComposerMoreControls: View {
         .foregroundStyle(
           state?.access?.caution == true ? Color.ryco.accessCaution : .ryco.iconMuted)
         .frame(width: 24, height: 24)
-        .composerHitArea()
+        .composerHitArea(trailing: 19)
     }
     .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtleStrong, in: .circle))
     .disabled(!isEnabled)

@@ -75,7 +75,7 @@ private struct UsageLimitBanner: View {
           }
         }
         if !banner.actions.isEmpty {
-          RycoFlow(spacing: .ryco.x2) {
+          RycoFlow(spacing: .ryco.x2, lineSpacing: .ryco.x3) {
             ForEach(banner.actions, id: \.id) { action in
               Button { actions.run(action.id, of: banner.kind) } label: {
                 Text(action.label).rycoFont(.label, .medium)
@@ -83,7 +83,7 @@ private struct UsageLimitBanner: View {
                   .padding(.horizontal, .ryco.x3)
                   .frame(height: 32)
                   .background(action.primary ? .ryco.primary : .ryco.subtle, in: .capsule)
-                  .contentShape(Capsule().inset(by: -6))
+                  .contentShape(RycoTouchShape(.capsule))
               }
               .buttonStyle(.rycoPress)
               .disabled(!action.enabled)
