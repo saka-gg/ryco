@@ -481,6 +481,45 @@ describe("while the machine is away", () => {
     expect(launch(first).read().state.card).toBeNull();
   });
 
+  it("changes a waiting task after a restart, before the machine is back", async () => {
+    goAway();
+    const first = await open({ environmentId: STUDIO, projectId: "ryco", worktreeId: "wt-login" });
+    await first.ready();
+    await first.send("Fix the build");
+    const editLaunchKey = `${STUDIO}:${first.formId}`;
+    await eventually(() => expect(host.storage.has(OUTBOX)).toBe(true));
+    host.dispose();
+    newTaskLaunchStore.setState({ launchesByKey: {} });
+
+    host = await boot(host.storage);
+    host.addMachine(STUDIO, "Mac Studio", "owner", machineConfig);
+    goAway();
+    await eventually(() =>
+      expect(newTaskLaunchStore.getState().launchesByKey[editLaunchKey]).toBeDefined(),
+    );
+    const second = await open({ editLaunchKey });
+    await eventually(() => expect(second.draft().text).toBe("Fix the build"));
+    expect(second.form()).toMatchObject({
+      project: { kind: "project", title: "ryco" },
+      location: { branch: "feat/login" },
+    });
+    expect(await second.send("Fix the tests")).toEqual({ outcome: "saved" });
+    expect(
+      newTaskLaunchStore.getState().launchesByKey[`${STUDIO}:${second.formId}`]?.attempt,
+    ).toMatchObject({
+      project: { kind: "existing", projectId: "ryco" },
+      worktree: { kind: "existing", worktreeId: "wt-login" },
+    });
+
+    answerAsNode();
+    comeBack();
+    expect(await turn()).toMatchObject({
+      threadId: second.formId,
+      message: { text: "Fix the tests" },
+    });
+    expect(newTaskLaunchStore.getState().launchesByKey[editLaunchKey]).toBeUndefined();
+  });
+
   it("lets the task go again when the screen closes without sending", async () => {
     goAway();
     const first = await open({ environmentId: STUDIO, projectId: "ryco" });

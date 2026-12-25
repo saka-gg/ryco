@@ -41,6 +41,12 @@ import type { MobilePromptLinkPlan } from "./promptLinkModel.ts";
 
 /** What the New Task screen shows and does with what was chosen on it, without its state. */
 
+/** What a task needs to know of the worktree it works in. */
+export type NewTaskWorktree = Pick<
+  SidebarWorktreeSummary,
+  "id" | "title" | "branch" | "worktreePath"
+>;
+
 export type NewTaskWorktreeSelection = NewTaskLaunchDraft["worktree"];
 
 export const NEW_TASK_PREFERENCES_ERROR =
@@ -232,7 +238,7 @@ export function newTaskAttemptOf(input: {
   readonly environmentId: EnvironmentId;
   readonly choices: NewTaskChoices;
   readonly project: Pick<Project, "id" | "cwd"> | undefined;
-  readonly worktree: SidebarWorktreeSummary | null | undefined;
+  readonly worktree: NewTaskWorktree | null | undefined;
   readonly provider: Parameters<typeof newTaskInteractionMode>[0];
   readonly tokenMode: AgentTokenMode;
   readonly prompt: string;
@@ -285,6 +291,43 @@ export function newTaskAttemptOf(input: {
     localTaskId: input.localTaskId ?? null,
     ids: input.ids,
   });
+}
+
+/** Where a task that was sent works, as far as the task itself says. */
+export function newTaskPlaceOf(
+  attempt: Pick<
+    NewTaskAttempt,
+    "environmentId" | "project" | "projectId" | "projectReady" | "worktree"
+  >,
+): {
+  readonly chat: boolean;
+  readonly project: Project | null;
+  readonly worktree: NewTaskWorktree | null;
+} {
+  const { environmentId, project, worktree } = attempt;
+  // One it created itself is a project like any other from then on.
+  const hasProject =
+    project.kind === "existing" || (project.kind === "new" && attempt.projectReady);
+  return {
+    chat: project.kind === "chat",
+    project:
+      hasProject && project.kind !== "chat"
+        ? {
+            id: attempt.projectId,
+            environmentId,
+            name:
+              (project.kind === "new" && project.title) ||
+              inferNodeProjectTitle(project.workspaceRoot),
+            cwd: project.workspaceRoot,
+            defaultModelSelection: null,
+            scripts: [],
+          }
+        : null,
+    worktree:
+      worktree.kind === "existing"
+        ? { id: worktree.worktreeId, branch: worktree.branch, worktreePath: worktree.worktreePath }
+        : null,
+  };
 }
 
 /** What Edit task brings back of a task that was sent with these choices. */

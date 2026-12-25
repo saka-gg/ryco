@@ -50,6 +50,7 @@ import {
   newTaskDefaultModel,
   newTaskInteractionMode,
   newTaskLaunchDraftOf,
+  newTaskPlaceOf,
   newTaskReadiness,
   promptLinkQuestion,
   type NewTaskChoices,
@@ -131,6 +132,9 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
   const editedDraft = editLaunchKey === null ? null : readNewTaskLaunchDraftForEdit(editLaunchKey);
   const editedAttempt = editedDraft && editLaunchKey && readNewTaskLaunch(editLaunchKey)?.attempt;
 
+  /** Where a task that waited works, before its machine sent its projects again. */
+  const editedPlace = editedAttempt ? newTaskPlaceOf(editedAttempt) : null;
+
   let state: FormState = {
     environmentId: editedDraft?.environmentId ?? null,
     projectId: editedDraft?.projectId ?? null,
@@ -203,14 +207,19 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     const { environmentId } = state;
     const environment = environments.find((entry) => entry.environmentId === environmentId);
     const config = environmentId ? readEnvironmentServerConfig(environmentId) : undefined;
-    const chatsAvailable = resolveChatsAvailability(config).available;
+    const editedAway =
+      environmentId === editedDraft?.environmentId && environment?.connectionState !== "connected"
+        ? editedPlace
+        : null;
+    const chatsAvailable =
+      resolveChatsAvailability(config).available || (!config && editedAway?.chat === true);
     // A machine that cannot hold chats (older, or its chats folder is unusable) gets no chat.
     const chat = state.chat && (chatsAvailable || !config);
     const project = chat
       ? undefined
-      : projects.find(
+      : (projects.find(
           (entry) => entry.environmentId === environmentId && entry.id === state.projectId,
-        );
+        ) ?? (editedAway?.project?.id === state.projectId ? editedAway?.project : undefined));
     const projectWorktrees = project
       ? worktrees.filter(
           (entry) =>
@@ -222,7 +231,8 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     const { worktree: selection } = state;
     const worktree =
       selection.kind === "existing"
-        ? projectWorktrees.find((entry) => entry.id === selection.worktreeId)
+        ? (projectWorktrees.find((entry) => entry.id === selection.worktreeId) ??
+          (editedAway?.worktree?.id === selection.worktreeId ? editedAway.worktree : undefined))
         : undefined;
     return {
       state,
