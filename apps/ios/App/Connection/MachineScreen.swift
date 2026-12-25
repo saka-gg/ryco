@@ -143,7 +143,7 @@ struct MachinePageView<Access: View, End: View>: View {
           MachinePageRow(title: "Work") {
             router.open(SettingsMachineWorkRoute(environmentId: environmentId))
           }
-          MachinePageRow(title: "System") {
+          MachinePageRow(title: "System", value: page.systemSummary) {
             router.open(SettingsMachineSystemRoute(environmentId: environmentId))
           }
         }

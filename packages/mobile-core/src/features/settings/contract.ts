@@ -27,6 +27,8 @@ export const SETTINGS_PAGES = [
   "machine-system",
   /** A sheet: "Update everything", for every machine. */
   "updates",
+  /** Which Hub this phone uses. */
+  "hub",
 ] as const;
 
 /** The app's own screens a row leads to. */
@@ -159,6 +161,8 @@ const Control = Schema.Union([
     confirmLabel: Schema.String,
     /** Removes what the row stands for: a `tap`, asked about first with the row's `confirm`. */
     removeLabel: Schema.NullOr(Schema.String),
+    /** Whether changed texts too are only sent after the row's `confirm`. */
+    asksFirst: Schema.Boolean,
   }),
   /** Copies `text`. It never leaves this device's pasteboard. */
   Schema.Struct({ kind: Schema.Literal("copy"), text: Schema.String }),

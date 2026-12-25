@@ -12,37 +12,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text, AppTextInput } from "../../components/AppText";
 import { ErrorBanner } from "../../components/ErrorBanner";
-import {
-  checkHubCapabilityWithTimeout,
-  createHubCapabilityClient,
-  hubCapabilityFailureText,
-} from "@ryco/mobile-core/hostedHub/hubCapability";
-import {
-  createHubProfile,
-  normalizeHubOrigin,
-  type HubOriginFailureReason,
-  type HubProfile,
-} from "@ryco/mobile-core/hostedHub/hubProfile";
+import { checkHubAddress } from "@ryco/mobile-core/features/hub/model/changeHub";
+import { createHubCapabilityClient } from "@ryco/mobile-core/hostedHub/hubCapability";
+import type { HubProfile } from "@ryco/mobile-core/hostedHub/hubProfile";
 import { createMobileHttpClient } from "@ryco/mobile-core/platform/httpClient";
 import { useThemeColor } from "../../lib/useThemeColor";
-
-function originFailureText(reason: HubOriginFailureReason): string {
-  switch (reason) {
-    case "required":
-      return "Enter the full Hub domain.";
-    case "invalid-url":
-    case "invalid-host":
-      return "Enter a valid absolute Hub URL.";
-    case "https-required":
-      return "Hub domains must use HTTPS.";
-    case "credentials-not-allowed":
-      return "The Hub URL cannot contain a username or password.";
-    case "origin-only":
-      return "Use only the Hub origin, without a path, query, or fragment.";
-    case "placeholder-host":
-      return "Replace the placeholder with your real Hub domain.";
-  }
-}
 
 export function HubDomainEditor(props: {
   readonly visible: boolean;
@@ -88,36 +62,17 @@ export function HubDomainEditor(props: {
     setChecking(true);
     setError(null);
     setCheckedProfile(null);
-    const normalized = normalizeHubOrigin(origin, { allowInsecure: props.allowInsecure });
-    if (!normalized.ok) {
-      setError(originFailureText(normalized.reason));
-      setChecking(false);
-      return;
-    }
     try {
-      const result = await checkHubCapabilityWithTimeout(capabilityClient, normalized.origin);
-      if (issued !== checkGeneration.current) return;
-      if (result.status === "incompatible") {
-        setError(hubCapabilityFailureText(result.reason));
-        return;
-      }
-      if (props.requireNativeIdentity && result.capability.nativeIdentity === undefined) {
-        setError("This Hub does not advertise native account access.");
-        return;
-      }
-      const profile = createHubProfile({
-        origin: normalized.origin,
-        label: result.capability.relyingParty.displayName,
+      const result = await checkHubAddress(capabilityClient, origin, {
         allowInsecure: props.allowInsecure,
-        compatibility: {
-          status: "compatible",
-          checkedAt: result.checkedAt,
-          protocolVersion: result.capability.protocolVersion,
-          handoffVersion: result.capability.nativeHandoff.version,
-          relyingPartyId: result.capability.relyingParty.id,
-        },
+        requireNativeIdentity: props.requireNativeIdentity ?? false,
       });
-      setCheckedProfile(profile);
+      if (issued !== checkGeneration.current) return;
+      if ("problem" in result) {
+        setError(result.problem);
+        return;
+      }
+      setCheckedProfile(result.profile);
     } catch {
       if (issued === checkGeneration.current) {
         setError("Ryco could not check this Hub. Try again.");

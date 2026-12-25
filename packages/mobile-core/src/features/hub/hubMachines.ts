@@ -186,6 +186,7 @@ function machinePage(section: Section, trust: Trust, found: Found) {
     securityEnabled: security,
     providersSummary: summary.providers,
     agentsSummary: summary.agents,
+    systemSummary: summary.system,
     settingsFooter:
       node.effectiveRole !== "owner"
         ? "Connect as the node owner to change this."

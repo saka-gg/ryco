@@ -5,7 +5,7 @@ import {
   deriveEncryptedDevicesView,
   requireCommitted,
   revokeEncryptedDeviceConfirm,
-} from "./encryptedDevicesModel";
+} from "./encryptedDevicesModel.ts";
 
 const device = {
   enrollmentId: `enr_${"e".repeat(22)}`,

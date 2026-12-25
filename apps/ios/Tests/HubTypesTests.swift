@@ -26,7 +26,7 @@ import Testing
         ],
         connection: [
           .init(label: "Direct", value: nil, isOn: true, enabled: true, action: .removeDirect)
-        ], connectionFooter: nil, providersSummary: "2", agentsSummary: "3", settingsFooter: nil,
+        ], connectionFooter: nil, providersSummary: "2", agentsSummary: "3", systemSummary: "4", settingsFooter: nil,
         renameEnabled: true, icon: nil, iconLabel: "Automatic", iconEditable: false,
         iconFooter: "footer", blocker: nil, securityEnabled: true))
     #expect(page.kind == .miniPc && page.tone == .connecting && page.dimmed)

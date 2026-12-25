@@ -759,6 +759,7 @@ public enum SettingsPageId: String, Codable, Hashable, Sendable, CaseIterable {
   case machineWork = "machine-work"
   case machineSystem = "machine-system"
   case updates
+  case hub
 }
 
 public struct SettingsTargetSheet: Codable, Hashable, Sendable {
@@ -1081,14 +1082,16 @@ public struct SettingsControlPrompt: Codable, Hashable, Sendable {
   public var toggle: SettingsPromptToggle?
   public var confirmLabel: String
   public var removeLabel: String?
+  public var asksFirst: Bool
 
-  public init(title: String, message: String?, fields: [SettingsPromptField], toggle: SettingsPromptToggle?, confirmLabel: String, removeLabel: String?) {
+  public init(title: String, message: String?, fields: [SettingsPromptField], toggle: SettingsPromptToggle?, confirmLabel: String, removeLabel: String?, asksFirst: Bool) {
     self.title = title
     self.message = message
     self.fields = fields
     self.toggle = toggle
     self.confirmLabel = confirmLabel
     self.removeLabel = removeLabel
+    self.asksFirst = asksFirst
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -1098,6 +1101,7 @@ public struct SettingsControlPrompt: Codable, Hashable, Sendable {
     case toggle
     case confirmLabel
     case removeLabel
+    case asksFirst
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -1108,6 +1112,7 @@ public struct SettingsControlPrompt: Codable, Hashable, Sendable {
     try container.encode(self.toggle, forKey: .toggle)
     try container.encode(self.confirmLabel, forKey: .confirmLabel)
     try container.encode(self.removeLabel, forKey: .removeLabel)
+    try container.encode(self.asksFirst, forKey: .asksFirst)
   }
 
   public static func == (left: SettingsControlPrompt, right: SettingsControlPrompt) -> Bool {
@@ -1117,6 +1122,7 @@ public struct SettingsControlPrompt: Codable, Hashable, Sendable {
     guard left.toggle == right.toggle else { return false }
     guard ExactText.equal(left.confirmLabel, right.confirmLabel) else { return false }
     guard ExactText.equal(left.removeLabel, right.removeLabel) else { return false }
+    guard left.asksFirst == right.asksFirst else { return false }
     return true
   }
 }
@@ -1686,5 +1692,5 @@ public struct SettingsVoice: Codable, Hashable, Sendable {
 }
 
 public enum SettingsContract {
-  public static let fingerprint = "241f3937cbc2fc96"
+  public static let fingerprint = "bb3d0ab738c53a74"
 }

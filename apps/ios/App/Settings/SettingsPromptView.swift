@@ -22,7 +22,7 @@ struct SettingsPromptView: View {
   @State private var isOn: Bool
   @State private var isBusy = false
   @State private var error: String?
-  @State private var isAsking = false
+  @State private var asking: SettingsChange?
   @FocusState private var focused: Int?
 
   private var control: SettingsControlPrompt { prompt.control }
@@ -68,7 +68,7 @@ struct SettingsPromptView: View {
         }
         if let label = control.removeLabel {
           Button(role: .destructive) {
-            if prompt.row.confirm == nil { remove() } else { isAsking = true }
+            ask(before: .tap(.init()))
           } label: {
             Text(label)
               .rycoFont(.body, .medium)
@@ -90,9 +90,17 @@ struct SettingsPromptView: View {
     .interactiveDismissDisabled(isBusy)
     .onAppear { focused = control.fields.isEmpty ? nil : 0 }
     .rycoAlert(
-      prompt.row.confirm?.title ?? "", isPresented: $isAsking, presenting: prompt.row.confirm
+      prompt.row.confirm?.title ?? "",
+      isPresented: Binding {
+        asking != nil
+      } set: {
+        if !$0 { asking = nil }
+      },
+      presenting: prompt.row.confirm
     ) { words in
-      Button(words.confirmLabel, role: .destructive) { remove() }
+      Button(words.confirmLabel, role: .destructive) { [asking] in
+        if let asking { send(asking) }
+      }
       Button(prompt.cancelLabel, role: .cancel) {}
     } message: { words in
       Text(words.message)
@@ -136,8 +144,18 @@ struct SettingsPromptView: View {
     }
   }
 
-  private func submit() { send(.prompt(.init(texts: texts, isOn: isOn))) }
-  private func remove() { send(.tap(.init())) }
+  private func submit() {
+    let change = SettingsChange.prompt(.init(texts: texts, isOn: isOn))
+    if control.asksFirst, texts != control.fields.map(\.text) {
+      ask(before: change)
+    } else {
+      send(change)
+    }
+  }
+
+  private func ask(before change: SettingsChange) {
+    if prompt.row.confirm == nil { send(change) } else { asking = change }
+  }
 
   private func send(_ change: SettingsChange) {
     guard !isBusy else { return }

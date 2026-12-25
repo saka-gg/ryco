@@ -23,7 +23,7 @@ import {
   requireCommitted,
   revokeEncryptedDeviceConfirm,
   type EncryptedDeviceRow,
-} from "./encryptedDevicesModel";
+} from "@ryco/mobile-core/features/hub/model/encryptedDevicesModel";
 
 const timestampFormatter = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",

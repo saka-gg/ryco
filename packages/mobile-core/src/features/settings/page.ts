@@ -207,6 +207,7 @@ export const promptRow = (
     readonly fields: ReadonlyArray<PromptField>;
     readonly toggle?: PromptControl["toggle"];
     readonly confirmLabel: string;
+    readonly asksFirst?: boolean;
     readonly submit: Act<[texts: ReadonlyArray<string>, isOn: boolean]>;
     readonly remove?: { readonly label: string; readonly act: Act<[]> } | null;
   },
@@ -222,6 +223,7 @@ export const promptRow = (
       toggle: base.toggle ?? null,
       confirmLabel,
       removeLabel: remove?.label ?? null,
+      asksFirst: base.asksFirst ?? false,
     },
     (change) => {
       if (change.kind === "tap") return remove?.act ?? null;

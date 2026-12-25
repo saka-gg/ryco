@@ -16,6 +16,7 @@ import { aboutPage } from "./pages/about.ts";
 import { accountsPage } from "./pages/accounts.ts";
 import { appearancePage } from "./pages/appearance.ts";
 import { diagnosticsPage } from "./pages/diagnostics.ts";
+import { hubPage } from "./pages/hub.ts";
 import { inboxPage } from "./pages/inbox.ts";
 import { machineAgentsPage } from "./pages/machineAgents.ts";
 import { machineProviderPage } from "./pages/machineProvider.ts";
@@ -57,6 +58,7 @@ export function createSettingsPages(core: PhoneCore) {
     "machine-work": (reference) => machineWorkPage(core, reference),
     "machine-system": (reference) => machineSystemPage(core, reference),
     updates: () => updatesPage(core),
+    hub: () => hubPage(core),
   };
   const open = new Map<string, { readonly page: SettingsPage; screens: number }>();
 

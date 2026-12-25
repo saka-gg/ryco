@@ -34,8 +34,8 @@ import {
   type HostedAccountPromptDraft,
   type HostedAccountPromptId,
   type HostedAccountPromptView,
-} from "./hostedAccountModel";
-import { hostedStateErrorMessage } from "@ryco/mobile-core/features/hub/model/hostedAuthModel";
+} from "./hostedAccountModel.ts";
+import { hostedStateErrorMessage } from "./hostedAuthModel.ts";
 
 /**
  * The runtime's real refusal text, built the way the runtime builds it. The
@@ -237,10 +237,9 @@ function harness(initial?: {
       account = {
         ...account,
         security: { ...account.security, email },
-        accountEmail:
-          account.accountEmail == null
-            ? account.accountEmail
-            : { email, pendingAddress: null, pendingExpiresAt: null },
+        ...(account.accountEmail == null
+          ? {}
+          : { accountEmail: { email, pendingAddress: null, pendingExpiresAt: null } }),
       };
     }),
     connectExternalIdentity: vi.fn(async () => commit()),
