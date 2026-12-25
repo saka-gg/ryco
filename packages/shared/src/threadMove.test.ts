@@ -1,7 +1,7 @@
 import type { OrchestrationThreadActivity } from "@ryco/contracts/orchestration";
 import { describe, expect, it } from "vite-plus/test";
 
-type Activity = Pick<OrchestrationThreadActivity, "id" | "kind" | "payload">;
+type Activity = Pick<OrchestrationThreadActivity, "id" | "kind" | "payload" | "createdAt">;
 
 import { capThreadActivitiesPreservingMilestones } from "./threadActivity.ts";
 import {
@@ -13,9 +13,11 @@ import {
   threadProjectMoveBlockerMessage,
 } from "./threadMove.ts";
 
+const createdAt = "2026-01-01T00:00:00.000Z";
 const moved = (id: string, checkpointTurnCount: number, toProjectId = "beta"): Activity => ({
   id: id as Activity["id"],
   kind: "thread.moved",
+  createdAt,
   payload: {
     schemaVersion: 1,
     fromProjectId: "alpha",
@@ -32,7 +34,7 @@ describe("thread move records", () => {
     expect(threadMoveCheckpointFloor([])).toBeNull();
     const activities = [
       moved("first", 2),
-      { id: "tool" as Activity["id"], kind: "tool.completed", payload: {} },
+      { id: "tool" as Activity["id"], kind: "tool.completed", payload: {}, createdAt },
       moved("second", 5, "gamma"),
     ];
     expect(latestThreadMove(activities)?.toProjectId).toBe("gamma");
@@ -41,7 +43,7 @@ describe("thread move records", () => {
     expect(
       threadMoveCheckpointFloor([
         moved("ok", 3),
-        { id: "bad" as Activity["id"], kind: "thread.moved", payload: {} },
+        { id: "bad" as Activity["id"], kind: "thread.moved", payload: {}, createdAt },
       ]),
     ).toBe(3);
   });
@@ -61,6 +63,7 @@ describe("thread move records", () => {
         id: `tool-${index}` as Activity["id"],
         kind: "tool.completed",
         payload: {},
+        createdAt,
       })),
     ];
     const capped = capThreadActivitiesPreservingMilestones(activities, 2);

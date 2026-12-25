@@ -10,9 +10,57 @@ export type CreatedAtCursorOrder = {
   readonly id: string;
 };
 
-export type ActivityCursorOrder = CreatedAtCursorOrder & {
+export type ActivityCursorPosition = CreatedAtCursorOrder & {
   readonly sequence: number | null;
 };
+
+/**
+ * Activities page through two lists at once: an agent's work, whose rows carry no sequence, and
+ * the sequenced rows (requests and their answers). The cursor's own fields name the oldest row
+ * held of one list; `other` says how far the other list was read: its oldest row held, or `null`
+ * for none of it yet. Without `other` (older cursors, and lists of one kind) the sequenced rows
+ * are read in full before the work.
+ */
+export type ActivityCursorOrder = ActivityCursorPosition & {
+  readonly other?: ActivityCursorPosition | null | undefined;
+};
+
+/** Where each list continues: before a row, from its newest (`null`), or not at all. */
+export interface ActivityHistoryPositions {
+  readonly work: ActivityCursorPosition | null;
+  readonly sequenced: ActivityCursorPosition | null | "exhausted";
+}
+
+export const ACTIVITY_HISTORY_START: ActivityHistoryPositions = { work: null, sequenced: null };
+
+export function activityHistoryPositions(order: ActivityCursorOrder): ActivityHistoryPositions {
+  const { other, ...position } = order;
+  return position.sequence === null
+    ? { work: position, sequenced: other === undefined ? "exhausted" : other }
+    : { work: other ?? null, sequenced: position };
+}
+
+/** The cursor for `positions`, or null while no row of either list was read. */
+export function activityCursorOrder(
+  positions: ActivityHistoryPositions,
+): ActivityCursorOrder | null {
+  const { work, sequenced } = positions;
+  if (work !== null) return sequenced === "exhausted" ? work : { ...work, other: sequenced };
+  return sequenced === "exhausted" ? null : sequenced;
+}
+
+/** The positions after reading `rows`, which continue the lists from `positions`, oldest last. */
+export function advanceActivityHistoryPositions(
+  positions: ActivityHistoryPositions,
+  rows: ReadonlyArray<ActivityCursorPosition>,
+): ActivityHistoryPositions {
+  let { work, sequenced } = positions;
+  for (const { sequence, createdAt, id } of rows) {
+    if (sequence === null) work = { sequence, createdAt, id };
+    else sequenced = { sequence, createdAt, id };
+  }
+  return { work, sequenced };
+}
 
 export type CheckpointCursorOrder = {
   readonly checkpointTurnCount: number;
@@ -60,11 +108,23 @@ function isOrderForCollection(
     return false;
   }
   if (collection === "activities") {
-    return (
-      value.sequence === null ||
-      (typeof value.sequence === "number" &&
+    if (
+      value.sequence !== null &&
+      !(
+        typeof value.sequence === "number" &&
         Number.isSafeInteger(value.sequence) &&
-        value.sequence >= 0)
+        value.sequence >= 0
+      )
+    ) {
+      return false;
+    }
+    const { other } = value;
+    if (other === undefined || other === null) return true;
+    return (
+      isRecord(other) &&
+      other.other === undefined &&
+      (other.sequence === null) !== (value.sequence === null) &&
+      isOrderForCollection("activities", other)
     );
   }
   return true;

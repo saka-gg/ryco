@@ -3,6 +3,7 @@ import { readAttachmentChunk } from "../attachmentRead.ts";
 import { clamp } from "effect/Number";
 import { BACKGROUND_WORK_CHECKPOINT } from "@ryco/shared/backgroundWork";
 import { deferCheckpointFiles } from "@ryco/shared/checkpointFiles";
+import { newestActivitiesFirst, openRequestActivityIds } from "@ryco/shared/threadActivity";
 import {
   AuthRpcError,
   FileAttachmentCreateUploadUrlError,
@@ -39,7 +40,15 @@ import { inspectThreadTerminals } from "../terminal/inspectThreadTerminals.ts";
 import { stampTurnOrigin } from "../orchestration/turnOrigin.ts";
 import { shellSettlementPolicy } from "../orchestration/threadSettlementInput.ts";
 import { loadActivityPayload, loadMessageText } from "../orchestration/activityPayloadPreview.ts";
-import { encodeThreadHistoryCursor } from "../orchestration/threadHistoryCursor.ts";
+import {
+  ACTIVITY_HISTORY_START,
+  activityCursorOrder,
+  activityHistoryPositions,
+  advanceActivityHistoryPositions,
+  decodeThreadHistoryCursor,
+  encodeThreadHistoryCursor,
+  type ActivityCursorOrder,
+} from "../orchestration/threadHistoryCursor.ts";
 import {
   makeThreadHistoryRecoveryRegistry,
   type ThreadStreamItemLike,
@@ -124,7 +133,8 @@ export function withCheckpointFileSummaries(
  * marks each trimmed collection as having older history so pagination reaches
  * what was dropped. The newest message, activity and checkpoint always stay,
  * so one oversized item still opens (a checkpoint cursor must name a row the
- * window kept, and Review reads its range from the newest checkpoint). A
+ * window kept, and Review reads its range from the newest checkpoint), and so
+ * do the activities of every open request, which paging might not reach. A
  * client that asks for `checkpointFiles: "summary"` gets checkpoints without
  * their file lists, which no list size can push past the budget. The derived background-work
  * checkpoint rides along untouched: it already accounts for evidence outside
@@ -137,14 +147,50 @@ export function fitThreadWindowToByteBudget(
   let bytes = encodedJsonBytes(snapshot);
   if (bytes <= maxBytes) return snapshot;
 
-  const { id: threadId, messages, checkpoints } = snapshot.thread;
-  const checkpoint = snapshot.thread.activities.at(-1);
-  const derivedCheckpoint =
-    checkpoint?.kind === BACKGROUND_WORK_CHECKPOINT ? checkpoint : undefined;
-  const activities =
-    derivedCheckpoint === undefined
-      ? snapshot.thread.activities
-      : snapshot.thread.activities.slice(0, -1);
+  const { id: threadId, messages, activities, checkpoints } = snapshot.thread;
+
+  // Oldest first by time, as the window was read: display order puts all requests last.
+  const openRequests = openRequestActivityIds(activities);
+  const droppable = activities.filter(
+    (activity) => !openRequests.has(activity.id) && activity.kind !== BACKGROUND_WORK_CHECKPOINT,
+  );
+  const activitiesByAge = newestActivitiesFirst(
+    droppable.filter((activity) => activity.sequence === undefined),
+    droppable.filter((activity) => activity.sequence !== undefined),
+    droppable.length,
+  ).toReversed();
+
+  const activitiesCursorAfterDropping = (dropped: number) => {
+    const current = snapshot.history.activities.oldestCursor;
+    const decoded =
+      current === null
+        ? null
+        : decodeThreadHistoryCursor(current, { threadId, collection: "activities" });
+    const start = decoded?.ok
+      ? activityHistoryPositions(decoded.order as ActivityCursorOrder)
+      : ACTIVITY_HISTORY_START;
+    const droppedRows = activitiesByAge.slice(0, dropped);
+    // A list that lost rows continues from its oldest one kept, or from its newest.
+    const order = activityCursorOrder(
+      advanceActivityHistoryPositions(
+        {
+          work: droppedRows.some((row) => row.sequence === undefined) ? null : start.work,
+          sequenced: droppedRows.some((row) => row.sequence !== undefined) ? null : start.sequenced,
+        },
+        activitiesByAge
+          .slice(dropped)
+          .toReversed()
+          .map((row) => ({
+            sequence: row.sequence ?? null,
+            createdAt: row.createdAt,
+            id: row.id,
+          })),
+      ),
+    );
+    return order === null
+      ? current
+      : encodeThreadHistoryCursor({ threadId, collection: "activities", order });
+  };
 
   const withOldestDropped = (
     droppedMessages: number,
@@ -152,18 +198,17 @@ export function fitThreadWindowToByteBudget(
     droppedCheckpoints: number,
   ) => {
     const keptMessages = messages.slice(droppedMessages);
-    const keptActivities = activities.slice(droppedActivities);
+    const droppedIds = new Set(activitiesByAge.slice(0, droppedActivities).map(({ id }) => id));
+    const keptActivities = activities.filter((activity) => !droppedIds.has(activity.id));
     const keptCheckpoints = checkpoints.slice(droppedCheckpoints);
     const oldestMessage = droppedMessages === 0 ? undefined : keptMessages[0];
-    const oldestActivity = droppedActivities === 0 ? undefined : keptActivities[0];
     const oldestCheckpoint = droppedCheckpoints === 0 ? undefined : keptCheckpoints[0];
     return {
       ...snapshot,
       thread: {
         ...snapshot.thread,
         messages: keptMessages,
-        activities:
-          derivedCheckpoint === undefined ? keptActivities : [...keptActivities, derivedCheckpoint],
+        activities: keptActivities,
         checkpoints: keptCheckpoints,
       },
       history: {
@@ -181,19 +226,11 @@ export function fitThreadWindowToByteBudget(
                 hasMoreBefore: true,
               },
         activities:
-          oldestActivity === undefined
+          droppedActivities === 0
             ? snapshot.history.activities
             : {
                 ...snapshot.history.activities,
-                oldestCursor: encodeThreadHistoryCursor({
-                  threadId,
-                  collection: "activities",
-                  order: {
-                    sequence: oldestActivity.sequence ?? null,
-                    createdAt: oldestActivity.createdAt,
-                    id: oldestActivity.id,
-                  },
-                }),
+                oldestCursor: activitiesCursorAfterDropping(droppedActivities),
                 hasMoreBefore: true,
               },
         checkpoints:
@@ -228,7 +265,9 @@ export function fitThreadWindowToByteBudget(
     while (excess > 0) {
       const message = droppedMessages < messages.length - 1 ? messages[droppedMessages] : undefined;
       const activity =
-        droppedActivities < activities.length - 1 ? activities[droppedActivities] : undefined;
+        droppedActivities < activitiesByAge.length - 1
+          ? activitiesByAge[droppedActivities]
+          : undefined;
       const checkpoint =
         droppedCheckpoints < checkpoints.length - 1 ? checkpoints[droppedCheckpoints] : undefined;
       // Oldest first; on a tie the later collection goes first.

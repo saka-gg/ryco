@@ -1032,11 +1032,16 @@ describe("OrchestrationEngine", () => {
           }),
         );
       }
-      // However much the agent did since, every window brings the open optional question along.
+      // However much the agent did since, every window brings the open questions along.
       const windowIds = (await system.readWindow(threadId, 2)).thread.activities.map(
         (activity) => activity.id,
       );
-      expect(windowIds).toEqual(["asked:optional:late", "later-work:2", "later-work:3"]);
+      expect(windowIds).toEqual([
+        "asked:optional:late",
+        "asked:blocking",
+        "later-work:2",
+        "later-work:3",
+      ]);
 
       await system.run(system.engine.dispatch(answer("optional:late", "first")));
       const thread = (await system.readModel()).threads.find((entry) => entry.id === threadId)!;
@@ -1071,7 +1076,7 @@ describe("OrchestrationEngine", () => {
       // Answered, it no longer rides along.
       expect(
         (await system.readWindow(threadId, 1)).thread.activities.map((activity) => activity.id),
-      ).toEqual(["later-work:3"]);
+      ).toEqual(["asked:blocking", "later-work:3"]);
     } finally {
       await system.dispose();
     }

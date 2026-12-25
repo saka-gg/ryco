@@ -23,11 +23,14 @@ import {
   derivePendingThreadRequests,
 } from "./pendingThreadRequests.ts";
 
+let recorded = 0;
+/** Each activity a second after the one made before it. */
 function activity(id: string, kind = "tool.completed", payload: unknown = {}) {
   return {
     id: EventId.make(id),
     kind,
     payload,
+    createdAt: new Date(Date.UTC(2026, 0, 1) + ++recorded * 1000).toISOString(),
   };
 }
 
@@ -138,7 +141,92 @@ describe("threadActivity", () => {
     ]);
   });
 
-  it("keeps open optional questions past the cap, however much came after them", () => {
+  /** Display order: every request (sequenced) after all work, whenever either was recorded. */
+  const displayed = (
+    work: ReadonlyArray<ReturnType<typeof activity>>,
+    requests: ReadonlyArray<ReturnType<typeof activity>>,
+  ) => [...work, ...requests];
+
+  it("keeps the newest work, however many requests were answered before it", () => {
+    const oldWork = activity("old-work");
+    const answered = [1, 2, 3].flatMap((n) => [
+      activity(`asked:${n}`, "approval.requested", { requestId: `${n}` }),
+      activity(`resolved:${n}`, "approval.resolved", { requestId: `${n}` }),
+    ]);
+    const newWork = [activity("new-work-1"), activity("new-work-2")];
+    const result = capThreadActivitiesPreservingMilestones(
+      displayed([oldWork, ...newWork], answered),
+      4,
+    );
+    expect(result.map((entry) => entry.id)).toEqual([
+      "new-work-1",
+      "new-work-2",
+      "asked:3",
+      "resolved:3",
+    ]);
+  });
+
+  it("keeps an open request with its answer under way, past later requests and work", () => {
+    const session = { runtimeSessionId: "now" };
+    const open = [
+      activity("asked:open", "approval.requested", { requestId: "open", ...session }),
+      activity("answer:open", "approval.response.submitted", {
+        requestId: "open",
+        responseState: "submitting",
+      }),
+      // Another session's outcome under the same id does not settle this one.
+      activity("other-session", "approval.resolved", {
+        requestId: "open",
+        runtimeSessionId: "before",
+      }),
+      activity("asked:stale", "user-input.requested", { requestId: "stale", ...session }),
+      activity("stale", "provider.user-input.respond.failed", {
+        requestId: "stale",
+        responseState: "invalidated",
+        detail: "Stale pending user-input request: stale",
+      }),
+    ];
+    const later = [1, 2].flatMap((n) => [
+      activity(`asked:${n}`, "approval.requested", { requestId: `${n}` }),
+      activity(`resolved:${n}`, "approval.resolved", { requestId: `${n}` }),
+    ]);
+    const result = capThreadActivitiesPreservingMilestones(
+      displayed([activity("new-work")], [...open, ...later]),
+      2,
+    );
+    expect(result.map((entry) => entry.id)).toEqual([
+      "new-work",
+      "asked:open",
+      "answer:open",
+      "other-session",
+      "resolved:2",
+    ]);
+  });
+
+  it("keeps an open hand-off's newest hint, and none of a finished one", () => {
+    const requested = (id: string) =>
+      activity(`asked:${id}`, "user-action.requested", { requestId: id });
+    const hint = (id: string, n: number) =>
+      activity(`hint:${id}:${n}`, "user-action.hint", { requestId: id });
+    const requests = [
+      requested("open"),
+      requested("done"),
+      activity("resolved:done", "user-action.resolved", { requestId: "done" }),
+    ];
+    const work = [
+      hint("open", 1),
+      hint("open", 2),
+      hint("done", 1),
+      activity("tool-1"),
+      activity("tool-2"),
+    ];
+    const result = capThreadActivitiesPreservingMilestones(displayed(work, requests), 2);
+    expect(result.map((entry) => entry.id).filter((id) => id.startsWith("hint"))).toEqual([
+      "hint:open:2",
+    ]);
+  });
+
+  it("keeps open questions past the cap, however much came after them", () => {
     const asked = (id: string, nonBlocking = true) =>
       activity(`asked:${id}`, "user-input.requested", {
         requestId: id,
@@ -171,6 +259,8 @@ describe("threadActivity", () => {
     expect(result.map((entry) => entry.id)).toEqual([
       "asked:open",
       "asked:retryable",
+      "retry",
+      "asked:blocking",
       "recent-tool-1",
       "recent-tool-2",
     ]);
