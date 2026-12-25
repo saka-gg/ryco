@@ -4,6 +4,14 @@ import RycoPlatform
 import RycoRuntime
 import SwiftUI
 
+enum ThreadSheet: Identifiable, Hashable {
+  case agents, artifacts
+  /// A new chat from the reply with this id.
+  case fork(messageId: String)
+
+  var id: Self { self }
+}
+
 /// What the reader can do in one chat. Every rule about whether it may be done is the core's; this
 /// runs the commands and holds what they ask or answer with while it is on screen.
 @MainActor @Observable final class ThreadActions {
@@ -33,10 +41,16 @@ import SwiftUI
   /// The plan whose place in the workspace is being typed.
   var planFile: PlanFile?
   /// The attachment open over the screen.
-  var openedFile: URL?
+  var opened: ThreadOpened?
+  /// What is open beside the conversation.
+  var sheet: ThreadSheet?
+  /// Whether the reader is looking for a text in the chat.
+  var isFinding = false
   /// A plan on its way to the share sheet.
   var sharedFile: URL?
 
+  /// The images in the conversation as it is loaded, for the gallery. The feed knows them.
+  @ObservationIgnored var images: () -> [ThreadOpened] = { [] }
   /// The tiles read so far: a row that scrolls back does not ask the machine again.
   @ObservationIgnored let tiles = NSCache<NSString, UIImage>()
 
@@ -79,6 +93,36 @@ import SwiftUI
     return result.rowId
   }
 
+  // MARK: Finding
+
+  func find(_ query: String) {
+    core.send(
+      ThreadFindCommand(environmentId: environmentId, threadId: threadId, query: query),
+      orSay: "Could not search the chat")
+  }
+
+  func findStep(_ direction: ThreadFindDirection) {
+    core.send(
+      ThreadFindStepCommand(
+        environmentId: environmentId, threadId: threadId, direction: direction),
+      orSay: "Could not search the chat")
+  }
+
+  /// The row of a match. One that is gone by now is no failure of the reader's.
+  func foundRow(of messageId: String) async -> String? {
+    try? await core.run(
+      ThreadShowMessageCommand(
+        environmentId: environmentId, threadId: threadId, messageId: messageId)
+    ).rowId
+  }
+
+  func loadOlderArtifacts() {
+    // The row that asked says when the machine did not answer.
+    core.send(
+      ThreadLoadOlderArtifactsCommand(environmentId: environmentId, threadId: threadId),
+      orSay: "Could not load older artifacts")
+  }
+
   func text(of messageId: String) async throws -> String {
     try await core.run(
       ThreadReadMessageTextCommand(
@@ -116,10 +160,12 @@ import SwiftUI
     return try await files.save(answer.base64, of: attachment)
   }
 
-  /// Shows an attachment over the screen.
-  func open(_ attachment: ThreadAttachment, of messageId: String) async {
+  func tile(of image: ThreadOpened) -> UIImage? { tiles.object(forKey: image.id as NSString) }
+
+  /// An attachment as a file, or nil once it was said why not.
+  func readable(_ attachment: ThreadAttachment, of messageId: String) async -> URL? {
     do {
-      openedFile = try await file(attachment, of: messageId)
+      return try await file(attachment, of: messageId)
     } catch let error as CommandError<ThreadReadAttachmentCommand.Failure> {
       if error != .cancelled {
         CoreNotices.shared.say("Could not open \(attachment.name)", detail: error.message)
@@ -128,6 +174,7 @@ import SwiftUI
       CoreNotices.shared.say(
         "Could not open \(attachment.name)", detail: error.localizedDescription)
     }
+    return nil
   }
 
   /// A small copy of an image, for its tile. Nil when only a large original is there, which the

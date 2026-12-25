@@ -10,6 +10,7 @@ struct ThreadText: View {
 
   @Environment(ThreadActions.self) private var actions
   @Environment(Router.self) private var router
+  @Environment(ThreadFeedModel.self) private var feed
   @Environment(\.openURL) private var openURL
 
   init(_ text: String) { self.text = text }
@@ -29,6 +30,7 @@ struct ThreadText: View {
               line: line.map(String.init)))
         }
       }
+      .markdownHighlight(feed.findPattern)
       .markdownImageLoader { link, asked in try await actions.image(link, asked: asked) }
   }
 

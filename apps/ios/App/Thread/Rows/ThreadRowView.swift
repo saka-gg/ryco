@@ -11,10 +11,11 @@ struct ThreadRowView: View {
 
   var body: some View {
     let row = row.value
+    let isMarked = feed.highlightedRow == row.id || feed.foundRow == row.id
     content(row)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(feed.highlightedRow == row.id ? Color.ryco.primary.opacity(0.1) : .clear)
-      .animation(.easeOut(duration: 0.3), value: feed.highlightedRow == row.id)
+      .background(isMarked ? Color.ryco.primary.opacity(0.1) : .clear)
+      .animation(.easeOut(duration: 0.3), value: isMarked)
   }
 
   @ViewBuilder private func content(_ row: ThreadRow) -> some View {

@@ -10,6 +10,10 @@ import SwiftUI
   fileprivate(set) var isFollowing = true
   /// The row a link led to, marked for a moment.
   private(set) var highlightedRow: String?
+  /// The row with the match the reader is at, marked while they search.
+  var foundRow: String?
+  /// What a search marks in the texts, as a regular expression.
+  var findPattern: String?
   /// Rows and steps the reader opened, by id.
   private var opened: Set<String> = []
   /// The list moved.
@@ -22,6 +26,12 @@ import SwiftUI
 
   /// Goes to the end and follows it again. The composer calls it when the reader sends.
   func jumpToLatest() { list?.jumpToLatest() }
+
+  func showFound(row: String) {
+    foundRow = row
+    pendingRow = row
+    showPendingRow()
+  }
 
   func show(row: String) {
     pendingRow = row
@@ -80,6 +90,13 @@ struct ThreadFeed: UIViewRepresentable {
     let coordinator = context.coordinator
     let (actions, model, router, core, store) = (actions, model, router, core, store)
     let typography = typography
+    actions.images = {
+      store.lists.rows.rows.flatMap { row in
+        guard let message = row.value.message, !message.sending else { return [ThreadOpened]() }
+        return message.attachments.filter { $0.kind == .image }
+          .compactMap { ThreadOpened($0, of: message.messageId) }
+      }
+    }
     list.onReachStart = { readerDragged in
       guard let older = store.state?.older, older.available, !older.loading else {
         return false

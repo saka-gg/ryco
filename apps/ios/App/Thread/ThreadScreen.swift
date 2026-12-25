@@ -148,7 +148,7 @@ private struct ThreadConversation: View {
           .offset(y: -safeArea.top)
       }
       .overlay(alignment: .top) {
-        ThreadBanners(store: headerStore, placement: .top)
+        ThreadTopBar(header: headerStore)
           .onGeometryChange(for: CGFloat.self, of: \.size.height) { self.bannersHeight = $0 }
           .padding(.top, .ryco.x1)
       }

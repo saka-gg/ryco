@@ -70,6 +70,9 @@ private struct ThreadHeader: ViewModifier {
       ThreadDetailsCard(header: header) { route in
         showsDetails = false
         router.open(route)
+      } show: { sheet in
+        showsDetails = false
+        actions.sheet = sheet
       }
     }
   }
@@ -111,6 +114,10 @@ private struct ThreadHeader: ViewModifier {
   private func choose(_ item: ThreadMenuItemKind) {
     switch item {
     case .rename: renames = true
+    case .find: actions.isFinding = true
+    case .artifacts: actions.sheet = .artifacts
+    case .fork:
+      if let messageId = header.forkMessageId { actions.sheet = .fork(messageId: messageId) }
     case .copyReference: copy(header.copyReference)
     case .copyTaskId: copy(header.taskId)
     case .compact: actions.compact()
