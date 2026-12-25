@@ -17,6 +17,7 @@
  *   [propose]      asks to change Ryco
  *   [fail]         the turn fails
  *
+ * What it asks for can be named: `[approve: npm test]`, `[ask: Which one?]` and `[plan: First this]`.
  * Anything else gets {@link AGENT_REPLY} and a stream of chunks.
  */
 import * as readline from "node:readline";
@@ -218,8 +219,9 @@ The rest of ${"`"}tauri-check-pc${"`"} looks like test material: made-up install
 **Question for the PC's owner:** can the saves in ${"`"}D:\GTA6\tauri-check-pc\local-real${"`"} go? First check that the originals are still in ${"`"}/Users/someone/Library/Application Support/Jaxe/profiles/default_profile/saves${"`"}.`;
 
 async function answerPrompt(prompt: string): Promise<string> {
-  const word = /\[(\w+)(?: (\d+))?\]/.exec(prompt);
+  const word = /\[(\w+)(?: (\d+))?(?:: ([^\]]+))?\]/.exec(prompt);
   const count = Number(word?.[2] ?? 0);
+  const named = word?.[3];
   switch (word?.[1]) {
     case "steps":
       update({
@@ -249,7 +251,7 @@ async function answerPrompt(prompt: string): Promise<string> {
       break;
     case "approve": {
       const toolCallId = `call-${++toolCalls}`;
-      const line = count === 1 ? LONG_COMMAND : "rm -rf build && npm run build";
+      const line = named ?? (count === 1 ? LONG_COMMAND : "rm -rf build && npm run build");
       const call = { toolCallId, title: `\`${line}\``, kind: "execute" };
       update({
         ...call,
@@ -288,7 +290,7 @@ async function answerPrompt(prompt: string): Promise<string> {
         questions: [
           {
             id: "scope",
-            prompt: "Where should the setting live?",
+            prompt: named ?? "Where should the setting live?",
             options: [
               { id: "workspace", label: "Workspace" },
               { id: "session", label: "Session" },
@@ -302,7 +304,7 @@ async function answerPrompt(prompt: string): Promise<string> {
     case "plan":
       await ask("cursor/create_plan", {
         toolCallId: `call-${++toolCalls}`,
-        plan: `# Move the setting\n\n${Array.from({ length: 24 }, (_, index) => `${index + 1}. Step ${index + 1} of the plan, with \`file-${index}.ts\`.`).join("\n")}\n`,
+        plan: `# Move the setting\n\n${named === undefined ? "" : `${named}\n\n`}${Array.from({ length: 24 }, (_, index) => `${index + 1}. Step ${index + 1} of the plan, with \`file-${index}.ts\`.`).join("\n")}\n`,
         todos: [],
       });
       break;

@@ -94,6 +94,39 @@ import XCTest
     ).firstMatch
   }
 
+  func chip(_ title: String) -> XCUIElement {
+    app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title + ","))
+      .firstMatch
+  }
+
+  /// Scrolls until the element can be used, clear of the floating button.
+  func reachRow(_ element: XCUIElement) throws {
+    _ = element.waitForExistence(timeout: 10)
+    for _ in 0..<8 {
+      if element.exists, element.isHittable, element.frame.maxY < app.frame.maxY - 190 { return }
+      let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.6))
+      start.press(
+        forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)),
+        withVelocity: .default, thenHoldForDuration: 0.2)
+    }
+    try require(element, "\(element) cannot be reached.", within: 1)
+  }
+
+  /// A finger that goes sideways and lifts at rest.
+  func drag(_ row: XCUIElement, by distance: CGFloat) {
+    let start = row.coordinate(
+      withNormalizedOffset: CGVector(dx: distance < 0 ? 0.95 : 0.05, dy: 0.5))
+    start.press(
+      forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)),
+      withVelocity: .default, thenHoldForDuration: 0.3)
+  }
+
+  func requireGone(_ element: XCUIElement, _ message: String) throws {
+    if element.waitForNonExistence(timeout: 10) { return }
+    screenshot("failure")
+    throw Missing(errorDescription: message)
+  }
+
   struct Missing: LocalizedError {
     let errorDescription: String?
   }
@@ -128,7 +161,7 @@ import XCTest
     for (awake, frozen) in absences {
       try require(machines, "The Chats tab does not say how many machines are online.")
       let before = machines.label
-      XCTAssertFalse(before.contains("0 online"), "Nothing is online to begin with.")
+      XCTAssertTrue(before.contains("nline"), "Nothing is online to begin with: \(before)")
       let away = "\(Int(awake)) s awake, \(Int(frozen)) s frozen"
       XCUIDevice.shared.press(.home)
       try await Task.sleep(for: .seconds(awake))

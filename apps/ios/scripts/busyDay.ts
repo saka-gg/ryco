@@ -1,0 +1,381 @@
+/**
+ * The machines and chats of a full working day, for the chats list: chats that wait, work, failed and
+ * ended, on three machines. The agent brings about what waits and works; times, pull requests and
+ * other things that take days are written into the nodes' data.
+ *
+ *   node apps/ios/scripts/busyDay.ts [busy | quiet | one | empty | many]
+ *
+ * starts one of the scenes and prints a pairing link for each machine.
+ */
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+
+import { startScratchNode, type ScratchNode } from "./scratchNode.ts";
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+const MACHINES = {
+  m5: { name: "MacBook M5", icon: "laptop" },
+  m4: { name: "MacBook Pro M4", icon: "laptop" },
+  pc: { name: "Desktop", icon: "windows" },
+} as const;
+type MachineId = keyof typeof MACHINES;
+
+/** `busy` and `quiet` are three machines, `one` has one, `many` has a list of hundreds. */
+export const SCENES = ["busy", "quiet", "one", "empty", "many"] as const;
+export type Scene = (typeof SCENES)[number];
+
+interface DayChat {
+  readonly title: string;
+  /** None: a chat without a project. */
+  readonly project?: string;
+  readonly branch?: string;
+  readonly machine: MachineId;
+  /** What the agent is asked for; without it the chat is done. */
+  readonly asks?: string;
+  readonly failed?: true;
+  readonly snoozed?: true;
+  readonly pullRequest?: {
+    readonly number: number;
+    readonly state: "open" | "merged";
+    readonly draft?: true;
+    readonly failing?: true;
+  };
+  /** Sent while it works. */
+  readonly queued?: string;
+  /** Minutes since its last change, or since it began to work. */
+  readonly ago?: number;
+  /** The day of its last change, counted back from today. */
+  readonly day?: readonly [daysAgo: number, time: string];
+  /** Minutes since its last change on a quiet day, when nothing works and nothing waits. */
+  readonly quiet?: number;
+}
+
+const pr = (
+  number: number,
+  state: "open" | "merged",
+  more: { draft?: true; failing?: true } = {},
+) => ({ number, state, ...more }) as const;
+
+const CHATS: ReadonlyArray<DayChat> = [
+  {
+    ...{ title: "Fix flaky checkout test", project: "storefront", branch: "fix/checkout-flake" },
+    ...{ machine: "m5", asks: "[approve: Run the checkout test 20 times]", ago: 3, quiet: 75 },
+  },
+  {
+    ...{ title: "Which database for the importer?", project: "data-tools", branch: "main" },
+    ...{ machine: "m4", ago: 12, quiet: 200 },
+    asks: "[ask: SQLite in the repository, or the shared Postgres?]",
+  },
+  {
+    ...{ title: "Plan the billing migration", project: "storefront", branch: "plan/billing" },
+    ...{ machine: "m5", ago: 40, quiet: 120 },
+    asks: "[plan: Copy invoices, compare for a week, then switch]",
+  },
+  {
+    ...{ title: "Rewrite the launcher in Tauri", project: "launcher", machine: "m5" },
+    ...{ branch: "feat/tauri-launcher", asks: "[work]", ago: 14, quiet: 50 },
+    pullRequest: pr(662, "open"),
+  },
+  {
+    title: "Rewrite the iPhone app in native Swift and keep the Expo app working until parity",
+    ...{ project: "mobile", branch: "ios-native", machine: "m5", asks: "[work]", ago: 125 },
+    ...{ pullRequest: pr(1430, "open", { draft: true }), queued: "Then the settings" },
+  },
+  {
+    ...{ title: "Continue the dashboard from the checkpoint", project: "life-dashboard" },
+    ...{ branch: "feat/widgets", machine: "m5", asks: "[work]", ago: 0.6, quiet: 25 },
+  },
+  {
+    ...{ title: "Test the launcher on Windows", project: "launcher", branch: "check/win-lock" },
+    ...{ machine: "pc", asks: "[work]", ago: 6, quiet: 240 },
+  },
+  {
+    ...{ title: "Port the importer to streams", project: "data-tools", branch: "feat/streams" },
+    ...{ machine: "m4", failed: true, ago: 20, quiet: 270 },
+  },
+  {
+    ...{ title: "Validate the Windows build", project: "launcher", branch: "check/win-build" },
+    ...{ machine: "pc", ago: 3, quiet: 3, pullRequest: pr(660, "merged") },
+  },
+  {
+    ...{ title: "Tidy the release notes", project: "storefront", branch: "main" },
+    ...{ machine: "m5", ago: 60, quiet: 60 },
+  },
+  {
+    ...{ title: "Explain the cache invalidation bug", project: "storefront", branch: "main" },
+    ...{ machine: "m4", ago: 180, quiet: 180 },
+  },
+  {
+    ...{ title: "Speed up the product search", project: "storefront", branch: "perf/search" },
+    ...{ machine: "m5", ago: 300, quiet: 300, pullRequest: pr(91, "open") },
+  },
+  {
+    ...{ title: "Shrink the launcher's icon set", project: "launcher", branch: "chore/icons" },
+    ...{ machine: "m5", ago: 360, quiet: 360 },
+  },
+  {
+    ...{ title: "Upgrade to Swift 6.2", project: "mobile", branch: "chore/swift-62" },
+    ...{ machine: "m5", day: [1, "18:42"], pullRequest: pr(1412, "open", { failing: true }) },
+  },
+  {
+    ...{ title: "Write a smoke test for sign-in", project: "storefront", branch: "test/sign-in" },
+    ...{ machine: "m5", day: [1, "16:05"], pullRequest: pr(88, "merged") },
+  },
+  {
+    ...{ title: "Draw the sleep chart", project: "life-dashboard", branch: "feat/sleep" },
+    ...{ machine: "m5", day: [1, "11:30"] },
+  },
+  {
+    ...{ title: "Compare CSV parsers", project: "data-tools", branch: "main" },
+    ...{ machine: "m4", day: [2, "15:00"] },
+  },
+  { title: "What does a Tauri sidecar do?", machine: "m5", day: [2, "14:00"] },
+  {
+    ...{ title: "Fix the crash on rotation", project: "mobile", branch: "fix/rotation" },
+    ...{ machine: "m5", day: [3, "15:00"], pullRequest: pr(1398, "merged") },
+  },
+  {
+    ...{ title: "Rename the settings keys", project: "launcher", branch: "chore/settings" },
+    ...{ machine: "pc", day: [3, "14:00"] },
+  },
+  {
+    ...{ title: "Import last year's steps", project: "life-dashboard", branch: "feat/steps" },
+    ...{ machine: "m5", day: [4, "15:00"] },
+  },
+  {
+    ...{ title: "Group the checkout errors", project: "storefront", branch: "feat/errors" },
+    ...{ machine: "m5", day: [4, "14:00"], pullRequest: pr(84, "merged") },
+  },
+  {
+    ...{ title: "Move the docs to the new theme", project: "storefront", branch: "docs/theme" },
+    ...{ machine: "m5", day: [3, "12:00"], snoozed: true },
+  },
+  {
+    ...{ title: "Try the new widget sizes", project: "life-dashboard", branch: "feat/sizes" },
+    ...{ machine: "m5", day: [4, "12:00"], snoozed: true },
+  },
+];
+const ARCHIVED = 38;
+/** How many copies of each done chat of the first machine `many` has. */
+const COPIES = 30;
+
+const iso = (time: number) => new Date(time).toISOString();
+
+/** A time of day, so many days from today. */
+function at(days: number, time: string): number {
+  const [hours, minutes] = time.split(":").map(Number);
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date.setHours(hours!, minutes!, 0, 0);
+}
+
+/** The next 18:00, unless that is about to pass. */
+function limitReset(): number {
+  const today = at(0, "18:00");
+  return today - Date.now() > 5 * MINUTE ? today : at(1, "18:00");
+}
+
+const changedAt = (chat: DayChat, scene: Scene) => {
+  const ago = scene === "quiet" ? (chat.quiet ?? chat.ago) : chat.ago;
+  return chat.day === undefined ? Date.now() - ago! * MINUTE : at(-chat.day[0], chat.day[1]);
+};
+
+/** What the agent's own turn leaves out. */
+function writeChat(database: DatabaseSync, threadId: string, chat: DayChat, scene: Scene): void {
+  const time = iso(changedAt(chat, scene));
+  const set = (table: string, values: Readonly<Record<string, string | number | null>>) => {
+    const columns = Object.keys(values).map((name) => `${name} = ?`);
+    database
+      .prepare(`UPDATE ${table} SET ${columns.join(", ")} WHERE thread_id = ?`)
+      .run(...Object.values(values), threadId);
+  };
+  set("projection_threads", {
+    ...{ created_at: time, updated_at: time, latest_user_message_at: time },
+    branch: chat.branch ?? null,
+  });
+  set("projection_turns", { requested_at: time, started_at: time });
+  set("projection_thread_sessions", { updated_at: time });
+  database
+    .prepare(
+      "UPDATE projection_turns SET completed_at = ? WHERE thread_id = ? AND completed_at IS NOT NULL",
+    )
+    .run(time, threadId);
+  database
+    .prepare(
+      "UPDATE projection_threads SET latest_completed_turn_at = ? WHERE thread_id = ? AND latest_completed_turn_at IS NOT NULL",
+    )
+    .run(time, threadId);
+  if (chat.snoozed === true) {
+    set("projection_threads", { snoozed_until: iso(at(1, "09:00")), snoozed_at: iso(Date.now()) });
+  }
+  if (chat.failed === true && scene !== "quiet") {
+    const turn = database
+      .prepare("SELECT latest_turn_id AS id FROM projection_threads WHERE thread_id = ?")
+      .get(threadId) as { readonly id: string };
+    const limit = {
+      limitId: `usage-limit:${threadId}:${turn.id}`,
+      ...{ provider: "cursor", providerInstanceId: "cursor", turnId: turn.id },
+      message: "You have hit your usage limit.",
+      ...{ limitedAt: time, resetAt: iso(limitReset()), autoResume: false, updatedAt: time },
+    };
+    set("projection_threads", { usage_limit_json: JSON.stringify(limit) });
+  }
+  if (chat.asks?.startsWith("[plan") === true)
+    set("projection_threads", { interaction_mode: "plan" });
+  if (chat.project === undefined) {
+    database
+      .prepare(
+        "UPDATE projection_projects SET kind = 'chat' WHERE project_id = (SELECT project_id FROM projection_threads WHERE thread_id = ?)",
+      )
+      .run(threadId);
+  }
+  const { pullRequest } = chat;
+  if (pullRequest === undefined) return;
+  const worktreeId = randomUUID();
+  database
+    .prepare(
+      `INSERT INTO projection_worktrees (worktree_id, project_id, branch, origin, pr_number, pr_title,
+         pr_state, pr_is_draft, created_at, updated_at)
+       SELECT ?, project_id, ?, 'branch', ?, ?, ?, ?, ?, ? FROM projection_threads WHERE thread_id = ?`,
+    )
+    .run(
+      ...[worktreeId, chat.branch!, pullRequest.number, chat.title, pullRequest.state],
+      ...[pullRequest.draft === true ? 1 : 0, time, time, threadId],
+    );
+  set("projection_threads", { worktree_id: worktreeId });
+  if (pullRequest.failing !== true) return;
+  const watch = {
+    watchId: `demo#${pullRequest.number}`,
+    number: pullRequest.number,
+    url: `https://git.example.invalid/demo/pull/${pullRequest.number}`,
+    ...{ worktreeId, startedAt: time, startedBy: "agent", news: true, autoFix: null },
+    ...{ headSha: "0123abc", failingChecks: 2, passed: false, conflicting: false },
+    ...{ delivering: false, lastChangeAt: time },
+  };
+  database
+    .prepare(
+      "INSERT INTO projection_thread_pull_request_watches (thread_id, watches_json, summary_json, active_count, updated_at) VALUES (?, ?, ?, 1, ?)",
+    )
+    .run(
+      threadId,
+      JSON.stringify({ active: [], ended: [] }),
+      JSON.stringify({ active: [watch], ended: [] }),
+      time,
+    );
+}
+
+/** The chat again under another id. Only the list knows it. */
+function copyChat(
+  database: DatabaseSync,
+  threadId: string,
+  changes: Readonly<Record<string, string>>,
+): void {
+  for (const table of ["projection_threads", "projection_thread_sessions"]) {
+    const names = (
+      database.prepare(`PRAGMA table_info(${table})`).all() as unknown as ReadonlyArray<{
+        readonly name: string;
+      }>
+    ).map(({ name }) => name);
+    const own: Record<string, string> = { ...changes, thread_id: changes["thread_id"]! };
+    const values = names.map((name) =>
+      (table === "projection_threads" || name === "thread_id") && name in own ? "?" : name,
+    );
+    const given = names.filter((_, index) => values[index] === "?").map((name) => own[name]!);
+    database
+      .prepare(
+        `INSERT INTO ${table} (${names.join(", ")}) SELECT ${values.join(", ")} FROM ${table} WHERE thread_id = ?`,
+      )
+      .run(...given, threadId);
+  }
+}
+
+async function fill(node: ScratchNode, chats: ReadonlyArray<DayChat>, scene: Scene): Promise<void> {
+  // Before the first chat, so that one that is about to work has none of it on its clock.
+  for (const project of new Set(chats.map((chat) => chat.project ?? "sidecar"))) {
+    await node.addProject(project);
+  }
+  const started: Array<readonly [string, DayChat]> = [];
+  const start = async (chat: DayChat) => {
+    const asks = scene === "quiet" ? undefined : chat.asks;
+    const threadId = await node.startThread(chat.title, asks ?? "Say hello", {
+      project: chat.project ?? "sidecar",
+      asksFirst: asks?.startsWith("[approve") === true,
+      detached: asks !== undefined,
+    });
+    started.push([threadId, chat]);
+    if (chat.queued !== undefined && scene !== "quiet") {
+      // Answers only once the message is a turn, which this one never is.
+      node.sendMessage(threadId, chat.queued).catch(() => {});
+    }
+  };
+  // Several at a time: each is a process of its own.
+  const waiting = [...chats];
+  const startAll = async () => {
+    for (let chat = waiting.shift(); chat !== undefined; chat = waiting.shift()) await start(chat);
+  };
+  await Promise.all([startAll(), startAll(), startAll(), startAll()]);
+  // What the agent asks for arrives a moment after its turn began.
+  await new Promise((resolve) => setTimeout(resolve, 5_000));
+  await node.changeData((database) => {
+    for (const [threadId, chat] of started) writeChat(database, threadId, chat, scene);
+    const done = started.filter(([, chat]) => chat.asks === undefined && !chat.snoozed);
+    const [first] = done;
+    if (first === undefined || first[1].machine !== "m5") return;
+    for (let index = 0; index < ARCHIVED; index += 1) {
+      const time = iso(Date.now() - (5 * DAY + index * 60 * MINUTE));
+      const changes = { thread_id: randomUUID(), title: `Archived ${index + 1}` };
+      copyChat(database, first[0], { ...changes, updated_at: time, archived_at: time });
+    }
+    if (scene !== "many") return;
+    for (const [threadId, chat] of done) {
+      for (let index = 1; index <= COPIES; index += 1) {
+        const time = iso(changedAt(chat, scene) - index * 7 * MINUTE);
+        const changes = { thread_id: randomUUID(), title: `${chat.title} ${index}` };
+        copyChat(database, threadId, { ...changes, updated_at: time });
+      }
+    }
+  });
+}
+
+/** Starts the scene's machines, the one with the most chats first. */
+export async function startBusyDay(scene: Scene): Promise<ReadonlyArray<ScratchNode>> {
+  const ids: ReadonlyArray<MachineId> =
+    scene === "busy" || scene === "quiet" ? ["m5", "m4", "pc"] : ["m5"];
+  const nodes: Array<ScratchNode> = [];
+  try {
+    await Promise.all(
+      ids.map(async (id, index) => {
+        const node = await startScratchNode({
+          machine: MACHINES[id],
+          codexLimitResetsAt: scene === "busy" && id === "m4" ? new Date(limitReset()) : undefined,
+        });
+        nodes[index] = node;
+        if (scene === "empty") return;
+        await fill(
+          node,
+          CHATS.filter(({ machine }) => machine === id),
+          scene,
+        );
+      }),
+    );
+  } catch (error) {
+    await Promise.allSettled(nodes.map((node) => node?.stop()));
+    throw error;
+  }
+  return nodes;
+}
+
+if (import.meta.main) {
+  const scene = SCENES.find((name) => name === (process.argv[2] ?? "busy"));
+  if (scene === undefined) throw new Error(`The scenes are ${SCENES.join(", ")}.`);
+  const nodes = await startBusyDay(scene);
+  for (const node of nodes) console.log(await node.pairingUrl());
+  console.log("Ctrl-C stops the machines.");
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      void Promise.allSettled(nodes.map((node) => node.stop())).finally(() => process.exit(0));
+    });
+  }
+}
