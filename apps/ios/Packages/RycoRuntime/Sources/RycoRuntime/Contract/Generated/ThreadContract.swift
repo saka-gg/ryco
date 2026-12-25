@@ -273,12 +273,13 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public var badge: ThreadBadge?
     public var filesAvailable: Bool
     public var reviewAvailable: Bool
+    public var sourceControl: ThreadSourceControl?
     public var menu: [ThreadMenuSection]
     public var copyReference: String
     public var taskId: String
     public var deleteConfirmation: ThreadConfirmation
 
-    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, menu: [ThreadMenuSection], copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
+    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, sourceControl: ThreadSourceControl?, menu: [ThreadMenuSection], copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
       self.title = title
       self.subtitle = subtitle
       self.machineLabel = machineLabel
@@ -293,6 +294,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       self.badge = badge
       self.filesAvailable = filesAvailable
       self.reviewAvailable = reviewAvailable
+      self.sourceControl = sourceControl
       self.menu = menu
       self.copyReference = copyReference
       self.taskId = taskId
@@ -314,6 +316,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       case badge
       case filesAvailable
       case reviewAvailable
+      case sourceControl
       case menu
       case copyReference
       case taskId
@@ -336,6 +339,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.badge, forKey: .badge)
       try container.encode(self.filesAvailable, forKey: .filesAvailable)
       try container.encode(self.reviewAvailable, forKey: .reviewAvailable)
+      try container.encode(self.sourceControl, forKey: .sourceControl)
       try container.encode(self.menu, forKey: .menu)
       try container.encode(self.copyReference, forKey: .copyReference)
       try container.encode(self.taskId, forKey: .taskId)
@@ -357,6 +361,7 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       guard left.badge == right.badge else { return false }
       guard left.filesAvailable == right.filesAvailable else { return false }
       guard left.reviewAvailable == right.reviewAvailable else { return false }
+      guard left.sourceControl == right.sourceControl else { return false }
       guard left.menu == right.menu else { return false }
       guard ExactText.equal(left.copyReference, right.copyReference) else { return false }
       guard ExactText.equal(left.taskId, right.taskId) else { return false }
@@ -1560,6 +1565,22 @@ public struct ThreadAttachment: Codable, Hashable, Sendable {
   }
 }
 
+public struct ThreadMessageChanges: Codable, Hashable, Sendable {
+  public var scope: String
+  public var label: String
+
+  public init(scope: String, label: String) {
+    self.scope = scope
+    self.label = label
+  }
+
+  public static func == (left: ThreadMessageChanges, right: ThreadMessageChanges) -> Bool {
+    guard ExactText.equal(left.scope, right.scope) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
+  }
+}
+
 public struct ThreadMessage: Codable, Hashable, Sendable {
   public var messageId: String
   public var steered: Bool
@@ -1571,8 +1592,9 @@ public struct ThreadMessage: Codable, Hashable, Sendable {
   public var canCopy: Bool
   public var canEdit: Bool
   public var canUndoFiles: Bool
+  public var changes: ThreadMessageChanges?
 
-  public init(messageId: String, steered: Bool, sending: Bool, fold: ThreadMessageFold?, contexts: [ThreadMessageContext], attachments: [ThreadAttachment], wholeTextLabel: String?, canCopy: Bool, canEdit: Bool, canUndoFiles: Bool) {
+  public init(messageId: String, steered: Bool, sending: Bool, fold: ThreadMessageFold?, contexts: [ThreadMessageContext], attachments: [ThreadAttachment], wholeTextLabel: String?, canCopy: Bool, canEdit: Bool, canUndoFiles: Bool, changes: ThreadMessageChanges?) {
     self.messageId = messageId
     self.steered = steered
     self.sending = sending
@@ -1583,6 +1605,7 @@ public struct ThreadMessage: Codable, Hashable, Sendable {
     self.canCopy = canCopy
     self.canEdit = canEdit
     self.canUndoFiles = canUndoFiles
+    self.changes = changes
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -1596,6 +1619,7 @@ public struct ThreadMessage: Codable, Hashable, Sendable {
     case canCopy
     case canEdit
     case canUndoFiles
+    case changes
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -1610,6 +1634,7 @@ public struct ThreadMessage: Codable, Hashable, Sendable {
     try container.encode(self.canCopy, forKey: .canCopy)
     try container.encode(self.canEdit, forKey: .canEdit)
     try container.encode(self.canUndoFiles, forKey: .canUndoFiles)
+    try container.encode(self.changes, forKey: .changes)
   }
 
   public static func == (left: ThreadMessage, right: ThreadMessage) -> Bool {
@@ -1623,6 +1648,7 @@ public struct ThreadMessage: Codable, Hashable, Sendable {
     guard left.canCopy == right.canCopy else { return false }
     guard left.canEdit == right.canEdit else { return false }
     guard left.canUndoFiles == right.canUndoFiles else { return false }
+    guard left.changes == right.changes else { return false }
     return true
   }
 }
@@ -2939,6 +2965,38 @@ public struct ThreadBadge: Codable, Hashable, Sendable {
   }
 }
 
+public struct ThreadSourceControl: Codable, Hashable, Sendable {
+  public var label: String
+  public var projectId: String
+  public var worktreeId: String?
+
+  public init(label: String, projectId: String, worktreeId: String?) {
+    self.label = label
+    self.projectId = projectId
+    self.worktreeId = worktreeId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case label
+    case projectId
+    case worktreeId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.label, forKey: .label)
+    try container.encode(self.projectId, forKey: .projectId)
+    try container.encode(self.worktreeId, forKey: .worktreeId)
+  }
+
+  public static func == (left: ThreadSourceControl, right: ThreadSourceControl) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.worktreeId, right.worktreeId) else { return false }
+    return true
+  }
+}
+
 public enum ThreadMenuSectionKind: String, Codable, Hashable, Sendable, CaseIterable {
   case chat
   case state
@@ -3162,5 +3220,5 @@ public struct ThreadRevertNotice: Codable, Hashable, Sendable {
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "e950243e837105e3"
+  public static let fingerprint = "0ed862bc5a7dde41"
 }

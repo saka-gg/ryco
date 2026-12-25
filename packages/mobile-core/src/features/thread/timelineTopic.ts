@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileGitMessages } from "@ryco/client-runtime/i18n/messages/mobileGit";
 import {
   selectFilesRevertSupported,
   type ForkOriginTimelineEntry,
@@ -10,6 +12,7 @@ import {
   type Thread,
 } from "@ryco/client-runtime/state/threads";
 import type { MessageId, ServerProvider } from "@ryco/contracts";
+import { checkpointChangedFileCount } from "@ryco/shared/checkpointFiles";
 
 import type { TopicSource } from "../../bridge/implement.ts";
 import { derived } from "../../bridge/source.ts";
@@ -35,6 +38,9 @@ import { createThreadTimelineBuilder } from "./model/threadTimelineModel.ts";
 import { createThreadReader } from "./reader.ts";
 import type { ThreadServices } from "./services.ts";
 import { createRowWire } from "./timelineRows.ts";
+
+type WireMessage = NonNullable<WireRow["message"]>;
+const words = () => i18n.translator(i18n.getSnapshot(), mobileGitMessages);
 
 const NO_ENTRIES: ReadonlyArray<TimelineEntry> = [];
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
@@ -100,6 +106,30 @@ export function timelineTopic(
   const editable = derived((input: Parameters<typeof revertTargets>[0]) => revertTargets(input));
   const undoable = derived((input: Parameters<typeof undoTargets>[0]) => undoTargets(input));
 
+  const changesByReply = derived(
+    ({
+      summaries,
+      t,
+    }: {
+      readonly summaries: Thread["turnDiffSummaries"] | undefined;
+      readonly t: ReturnType<typeof words>;
+    }) =>
+      new Map<string, NonNullable<WireMessage["changes"]>>(
+        (summaries ?? []).flatMap((summary) => {
+          const count = checkpointChangedFileCount(summary);
+          const { assistantMessageId, checkpointTurnCount } = summary;
+          return assistantMessageId && checkpointTurnCount && count > 0
+            ? [
+                [
+                  assistantMessageId,
+                  { scope: `${checkpointTurnCount}`, label: t("thread.changes", { count }) },
+                ] as const,
+              ]
+            : [];
+        }),
+      ),
+  );
+
   const forkOrigin = (marker: ForkOriginTimelineEntry) =>
     buildForkOriginRowModel({
       marker,
@@ -139,10 +169,15 @@ export function timelineTopic(
         ),
       };
       const createdAt = workCreatedAt({ entries });
+      const changes = changesByReply({
+        summaries: chrome?.turnDiffSummaries,
+        t: words(),
+      });
       const lists = wire(
         annotate(feedRows({ entries, runningTurnId: view.runningTurnId }), flags),
         {
           isSending: (messageId) => composer?.isSending(reader.key, messageId) === true,
+          changesOf: (messageId) => changes.get(messageId) ?? null,
           providers: view.config?.providers ?? NO_PROVIDERS,
           forkOrigin,
         },

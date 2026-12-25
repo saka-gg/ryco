@@ -60,6 +60,7 @@ type WireMarker = NonNullable<WireRow["marker"]>;
 /** What a row shows that is not in the row: it is rebuilt only when one of these changes. */
 export interface RowSurroundings {
   readonly isSending: (messageId: string) => boolean;
+  readonly changesOf: (messageId: string) => WireMessage["changes"];
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly forkOrigin: (marker: ForkOriginTimelineEntry) => ForkOriginRowModel;
 }
@@ -153,6 +154,7 @@ function messageRow(
   row: Extract<ThreadListRow, { readonly kind: "entry" }>,
   message: ChatMessage,
   sending: boolean,
+  changes: WireMessage["changes"],
 ) {
   const fold = agentMessageFoldOf(message);
   const context = message.role === "user" ? deriveDisplayedUserMessageContext(message.text) : null;
@@ -182,6 +184,7 @@ function messageRow(
       canCopy: !message.streaming && message.text.trim().length > 0,
       canEdit: row.editable === true,
       canUndoFiles: row.undoable === true,
+      changes: message.streaming ? null : changes,
     },
   };
 }
@@ -285,7 +288,12 @@ function entryRow(
 ): Omit<WireRow, "id" | "createdAt"> | null {
   switch (entry.kind) {
     case "message":
-      return messageRow(row, entry.message, around.isSending(entry.message.id));
+      return messageRow(
+        row,
+        entry.message,
+        around.isSending(entry.message.id),
+        around.changesOf(entry.message.id),
+      );
     case "proposed-plan":
       return planRow(entry.proposedPlan, row.planActionable === true);
     case "user-input-exchange": {
@@ -398,7 +406,10 @@ export function createRowWire() {
   const surroundingsOf = (row: ThreadListRow, around: RowSurroundings): string => {
     if (row.kind !== "entry") return "";
     const { entry } = row;
-    if (entry.kind === "message") return String(around.isSending(entry.message.id));
+    if (entry.kind === "message") {
+      const { id } = entry.message;
+      return `${around.isSending(id)} ${around.changesOf(id)?.label ?? ""}`;
+    }
     if (entry.kind === "model-switch") {
       return describeModelSwitch(entry.marker, around.providers)?.label ?? "";
     }

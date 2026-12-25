@@ -15,7 +15,7 @@ import UIKit
       id, createdAt: "2026-12-24T10:00:00.000Z", kind: "assistant", text, streaming: false,
       message: {
         messageId: id, steered: false, sending: false, fold: null, contexts: [], attachments: [],
-        wholeTextLabel: null, canCopy: true, canEdit: false, canUndoFiles: false,
+        wholeTextLabel: null, canCopy: true, canEdit: false, canUndoFiles: false, changes: null,
       },
       work: null, plan: null, exchange: null, marker: null,
     });

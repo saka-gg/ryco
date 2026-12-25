@@ -3,38 +3,59 @@ import SwiftUI
 
 struct ProjectSourceControlRoute: AppRoute {
   static let name = NavigationRouteName.projectSourceControl
-  static let title = "Source Control"
 
   var environmentId: String
   var projectId: String
   var worktreeId: String?
+
+  var screen: some View {
+    SourceControlScreen(
+      place: SourceControlPlace(
+        environmentId: environmentId, projectId: projectId, worktreeId: worktreeId))
+  }
 }
 
 struct ProjectBranchesRoute: AppRoute {
   static let name = NavigationRouteName.projectBranches
-  static let title = "Branches"
 
   var environmentId: String
   var projectId: String
   var worktreeId: String?
+
+  var screen: some View {
+    BranchesScreen(
+      place: SourceControlPlace(
+        environmentId: environmentId, projectId: projectId, worktreeId: worktreeId))
+  }
 }
 
 struct ProjectCommitRoute: AppRoute {
   static let name = NavigationRouteName.projectCommit
-  static let title = "Commit"
 
   var environmentId: String
   var projectId: String
   var worktreeId: String?
+
+  var screen: some View {
+    CommitScreen(
+      place: SourceControlPlace(
+        environmentId: environmentId, projectId: projectId, worktreeId: worktreeId))
+  }
 }
 
 struct ProjectChangesRoute: AppRoute {
   static let name = NavigationRouteName.projectChanges
-  static let title = "Changes"
 
   var environmentId: String
   var projectId: String
   var worktreeId: String?
+
+  var screen: some View {
+    ChangesScreen(
+      target: ReviewTarget(
+        environmentId: environmentId, projectId: projectId, worktreeId: worktreeId),
+      scope: "unstaged")
+  }
 }
 
 struct ProjectCompareRoute: AppRoute {
