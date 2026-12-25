@@ -45,6 +45,8 @@
 	<string>Allow Ryco to use your camera to scan pairing QR codes and to take photos you attach to a message.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Allow Ryco to connect to Ryco nodes on your local network or tailnet.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>RycoAppGroup</key>
 	<string>$(RYCO_APP_GROUP)</string>
 	<key>RycoHubRelyingParty</key>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The files the app writes for the widgets. No keychain group: they need no secret. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(RYCO_APP_GROUP)</string>
+	</array>
+</dict>
+</plist>

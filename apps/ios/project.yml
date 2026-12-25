@@ -49,7 +49,10 @@ targets:
       - package: RycoPlatform
         product: RycoPush
       - package: RycoRuntime
+      - package: RycoPlatform
+        product: RycoGlance
       - target: RycoNotificationService
+      - target: RycoWidgets
     settings:
       INFOPLIST_FILE: App/Info.plist
       CODE_SIGN_ENTITLEMENTS: App/Ryco.entitlements
@@ -78,6 +81,23 @@ targets:
       CODE_SIGN_ENTITLEMENTS: NotificationService/NotificationService.entitlements
       PRODUCT_NAME: RycoNotificationService
       PRODUCT_BUNDLE_IDENTIFIER: $(RYCO_BUNDLE_ID).notifications
+
+  # The Live Activity and the widgets. They show what the app wrote into the App Group and reach
+  # neither a machine nor the Hub.
+  RycoWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+    dependencies:
+      - package: RycoDesign
+      - package: RycoPlatform
+        product: RycoGlance
+    settings:
+      INFOPLIST_FILE: Widgets/Info.plist
+      CODE_SIGN_ENTITLEMENTS: Widgets/Widgets.entitlements
+      PRODUCT_NAME: RycoWidgets
+      PRODUCT_BUNDLE_IDENTIFIER: $(RYCO_BUNDLE_ID).widgets
 
   RycoTests:
     type: bundle.unit-test
