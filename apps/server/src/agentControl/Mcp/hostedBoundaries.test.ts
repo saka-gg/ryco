@@ -113,6 +113,7 @@ describe("pre-auth server environment descriptor", () => {
       "threadTags",
       "threadTitleRegeneration",
       "threadTriage",
+      "threadWorkGroups",
       "usageLimitAccountFallback",
       "usageLimitProviderFallback",
       "usageLimitRecovery",

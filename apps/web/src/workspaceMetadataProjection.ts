@@ -6,6 +6,7 @@ import {
   WorktreeId,
   defaultInstanceIdForDriver,
   type EnvironmentId,
+  type ThreadWorkGroup,
 } from "@ryco/contracts";
 import { projectKindOf } from "@ryco/shared/projectKind";
 import {
@@ -20,6 +21,7 @@ import {
 import {
   isArchivedThreadStub,
   isThreadLineage,
+  isThreadWorkGroup,
   type ArchivedThreadStub,
   type CachedEnvironmentShellSnapshot,
 } from "@ryco/client-runtime/state/threads";
@@ -147,6 +149,7 @@ function threadMetadata(
           hasActionableProposedPlan: false,
           deliveryUnknown,
           ...(isThreadLineage(thread.lineage) ? { lineage: thread.lineage } : {}),
+          ...(thread.workGroup ? { workGroup: thread.workGroup } : {}),
           latestUserMessageAt: thread.latestUserMessageAt,
           shellDetail: "archived-stub" as const,
         },
@@ -180,6 +183,7 @@ function threadMetadata(
             deliveryUnknown,
             // Cached so delegated folding does not flicker on a cold start.
             ...(isThreadLineage(thread.lineage) ? { lineage: thread.lineage } : {}),
+            ...(thread.workGroup ? { workGroup: thread.workGroup } : {}),
             // Cached so rows settle and sort as the live ones do.
             latestUserMessageAt: thread.latestUserMessageAt,
             latestTurn: endedLatestTurn(thread.latestTurn),
@@ -310,6 +314,7 @@ export function workspaceMetadataToCachedShellSnapshot(
           worktreeId: thread.worktreeId,
           latestUserMessageAt: readCachedTimestamp(thread.latestUserMessageAt),
           lineage: isThreadLineage(thread.lineage) ? thread.lineage : null,
+          ...readCachedWorkGroup(thread.workGroup),
         };
         return { shell: stub, summary: stub };
       }
@@ -321,6 +326,7 @@ export function workspaceMetadataToCachedShellSnapshot(
       // Cached lineage is untrusted storage: drop it unless it is well formed.
       const lineage = isThreadLineage(thread.lineage) ? thread.lineage : null;
       const tags = readCachedTags(thread.tags);
+      const workGroup = readCachedWorkGroup(thread.workGroup);
       const shell = {
         id: thread.id,
         environmentId: thread.environmentId,
@@ -340,6 +346,7 @@ export function workspaceMetadataToCachedShellSnapshot(
         hiddenAt: thread.hiddenAt ?? null,
         settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
         ...tags,
+        ...workGroup,
         updatedAt: thread.updatedAt ?? undefined,
         branch: thread.branch,
         worktreePath: null,
@@ -366,6 +373,7 @@ export function workspaceMetadataToCachedShellSnapshot(
           hiddenAt: thread.hiddenAt ?? null,
           settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
           ...tags,
+          ...workGroup,
           updatedAt: thread.updatedAt ?? undefined,
           latestTurn: readCachedLatestTurn(thread.latestTurn),
           branch: thread.branch,
@@ -403,6 +411,10 @@ function readCachedTags(value: unknown): { readonly tags?: ReadonlyArray<string>
   if (!Array.isArray(value)) return {};
   const tags = value.filter((tag): tag is string => typeof tag === "string" && tag.length > 0);
   return tags.length > 0 ? { tags } : {};
+}
+
+function readCachedWorkGroup(value: unknown): { readonly workGroup?: ThreadWorkGroup } {
+  return isThreadWorkGroup(value) ? { workGroup: value } : {};
 }
 
 function readCachedTimestamp(value: unknown): string | null {

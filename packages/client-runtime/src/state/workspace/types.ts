@@ -11,6 +11,7 @@ import type {
   ThreadId,
   ThreadLineage,
   ThreadSettlementOverride,
+  ThreadWorkGroup,
   TurnId,
   WorktreeId,
 } from "@ryco/contracts";
@@ -144,6 +145,8 @@ export interface WorkspaceThreadMetadata {
   readonly deliveryUnknown: boolean;
   /** Server-owned provenance. Optional: older caches omit it; validate before reuse. */
   readonly lineage?: ThreadLineage | null;
+  /** Which threads it works with. Optional as `lineage` is; validate before reuse. */
+  readonly workGroup?: ThreadWorkGroup;
   /**
    * The thread's last activity, so cached rows settle and sort as the live
    * ones do. Optional: older caches omit them; validate before reuse.

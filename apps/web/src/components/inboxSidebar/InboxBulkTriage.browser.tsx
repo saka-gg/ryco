@@ -372,10 +372,10 @@ describe("Inbox row selection", () => {
   });
 
   it("keeps rows the list no longer shows out of the selection", async () => {
-    const host = thread("host", 7);
-    const child = (needsInput: boolean) =>
+    const host = thread("host", 7, { workGroup: { title: "Host group" } });
+    const child = (working: boolean) =>
       thread("child", 1, {
-        hasPendingApprovals: needsInput,
+        ...(working ? { backgroundLiveness: "working" as const } : {}),
         lineage: {
           parentThreadId: host.id,
           rootThreadId: host.id,
@@ -383,29 +383,29 @@ describe("Inbox row selection", () => {
         },
       });
     const sidebarProps = await mountInbox({ threads: [host, child(true), ...THREADS] });
-    // The host stays open while its child needs input.
-    await select("host", "child", "r1");
-    expect(selectedRows()).toHaveLength(3);
+    // The group stays open while a thread in it works.
+    await select("host", "child", "r1", "r2");
+    expect(selectedRows()).toHaveLength(4);
 
-    // The child no longer needs input: its host folds it away, and no action reaches it.
+    // Its last thread finished: the group closes, and no action reaches what it holds.
     await mounted!.rerender(
       <div style={{ width: 320 }}>
         <InboxSidebar {...sidebarProps} threads={[host, child(false), ...THREADS]} />
       </div>,
     );
     await vi.waitFor(() => expect(document.body.textContent).not.toContain("Task child"));
-    expect(selectedRows()).toEqual(["Task host", "Task r1"]);
+    expect(selectedRows()).toEqual(["Task r1", "Task r2"]);
     expect(useThreadSelectionStore.getState().selectedThreadKeys.has(keyOf("child"))).toBe(false);
-    await title("host").click({ button: "right" });
+    await title("r1").click({ button: "right" });
     await expect.element(page.getByRole("menu", { name: "2 selected threads" })).toBeVisible();
     await expect.element(menuItem("Settle (2)")).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await menuClosed();
 
-    // Shown again, the child is not selected again.
-    await page.getByRole("button", { name: "Show 1 delegated thread from Task host" }).click();
+    // Shown again, its threads are not selected again.
+    await page.getByRole("button", { name: /^Host group, Finished/ }).click();
     await expect.element(title("child")).toBeVisible();
-    expect(selectedRows()).toEqual(["Task host", "Task r1"]);
+    expect(selectedRows()).toEqual(["Task r1", "Task r2"]);
 
     // A filter keeps the selected rows it still shows.
     useInboxFilterStore.getState().setDraft("Task r1");
@@ -480,7 +480,7 @@ describe("Inbox Settle finished", () => {
     await expect.element(settleFinished()).toBeEnabled();
   });
 
-  it("settles the finished children folded under a Recent host with it", async () => {
+  it("settles the finished threads of a work group from its section", async () => {
     const host = thread("host", 7);
     const child = thread("child", 1, {
       lineage: { parentThreadId: host.id, rootThreadId: host.id, relationship: "delegated" },

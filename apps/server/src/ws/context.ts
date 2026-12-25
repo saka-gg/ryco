@@ -752,7 +752,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
           // The preference resolver below reads the selected project once and
           // binds its authorized root to this cwd before any mutation.
         }
-        const { bootstrap: _bootstrap, ...finalTurnStartCommand } = command;
+        const { bootstrap: _bootstrap, startedBy, ...finalTurnStartCommand } = command;
         let createdThread = false;
         let targetProjectId = bootstrap?.createThread?.projectId;
         let targetProjectCwd = bootstrap?.prepareWorktree?.projectCwd;
@@ -1009,6 +1009,17 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
               // can acquire resources under the reused id.
               yield* threadDeletionReactor.drainThrough(created.sequence);
               createdThread = true;
+              // Display only: a thread without its parent's name still works.
+              if (startedBy !== undefined) {
+                yield* orchestrationEngine
+                  .dispatch({
+                    type: "thread.work-group.record",
+                    commandId: serverCommandId("bootstrap-thread-started-by"),
+                    threadId: command.threadId,
+                    startedBy,
+                  })
+                  .pipe(Effect.ignoreCause({ log: true }));
+              }
             });
 
           // Publishing a draft's thread promotes it on every connected client.

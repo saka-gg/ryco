@@ -1,10 +1,12 @@
 import {
+  EnvironmentId,
   type ModelSelection,
   type OrchestrationCommand,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
   type ThreadTitleRegenerationError,
+  type ThreadWorkGroup,
 } from "@ryco/contracts";
 import { Deferred, Effect, Fiber, Option } from "effect";
 import { describe, expect, it } from "vite-plus/test";
@@ -25,11 +27,32 @@ function harness(input: {
   readonly ready?: boolean;
   readonly generate?: Effect.Effect<string>;
 }) {
-  const state = { title: "Fix login", generations: [] as unknown[], commands: [] as unknown[] };
+  const state = {
+    title: "Fix login",
+    generations: [] as unknown[],
+    commands: [] as unknown[],
+    parentThreadId: null as ThreadId | null,
+    rootWorkGroup: undefined as ThreadWorkGroup | undefined,
+  };
   const service = makeThreadTitleRegeneration({
-    readThread: () =>
+    readThread: (id) =>
       Effect.sync(() =>
-        Option.some({ title: state.title, projectId, worktreePath: "/repo-feature" }),
+        Option.some({
+          title: state.title,
+          projectId,
+          worktreePath: "/repo-feature",
+          ...(id === threadId && state.parentThreadId !== null
+            ? {
+                lineage: {
+                  parentThreadId: state.parentThreadId,
+                  rootThreadId: state.parentThreadId,
+                  relationship: "delegated",
+                },
+              }
+            : state.rootWorkGroup === undefined
+              ? {}
+              : { workGroup: state.rootWorkGroup }),
+        }),
       ),
     readProject: (id) => Effect.succeed(Option.some({ id, workspaceRoot: "/repo" })),
     readUserMessages: () => Effect.succeed(input.messages),
@@ -74,6 +97,49 @@ const failureOf = <A>(effect: Effect.Effect<A, ThreadTitleRegenerationError>) =>
       Effect.map((error) => error.reason),
     ),
   );
+
+describe("ThreadTitleRegeneration work groups", () => {
+  const others = [{ title: "Backend", text: "Move the session endpoint" }];
+
+  it("names the group on the thread it starts from", async () => {
+    const { state, service } = harness({ messages: ["Fix login"] });
+    state.parentThreadId = ThreadId.make("thread-group-root");
+    await Effect.runPromise(service.nameWorkGroup({ threadId, others }));
+    expect(state.generations).toEqual([
+      expect.objectContaining({
+        context: "group",
+        message: expect.stringContaining("Move the session endpoint"),
+      }),
+    ]);
+    expect(state.commands).toEqual([
+      expect.objectContaining({
+        type: "thread.work-group.record",
+        threadId: "thread-group-root",
+        title: "Login redirect and session restore",
+      }),
+    ]);
+  });
+
+  it("leaves a group alone that is named, or that starts on another node", async () => {
+    for (const workGroup of [
+      { title: "Generated" },
+      { customTitle: "By hand" },
+      {
+        startedBy: {
+          environmentId: EnvironmentId.make("other"),
+          threadId: ThreadId.make("starter"),
+          nodeLabel: "Mac mini",
+        },
+      },
+    ]) {
+      const { state, service } = harness({ messages: ["Fix login"] });
+      state.rootWorkGroup = workGroup;
+      await Effect.runPromise(service.nameWorkGroup({ threadId, others }));
+      expect(state.generations).toEqual([]);
+      expect(state.commands).toEqual([]);
+    }
+  });
+});
 
 describe("ThreadTitleRegeneration", () => {
   it("names the thread from its first and latest messages with the word limit", async () => {
