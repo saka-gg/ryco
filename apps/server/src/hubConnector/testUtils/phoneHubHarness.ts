@@ -170,6 +170,12 @@ export interface PhoneHubHarness {
   readonly holdDirectory: () => () => void;
   /** Requests fail as they do without a network, and open sockets close. */
   readonly setReachable: (reachable: boolean) => void;
+  /**
+   * What a suspended phone finds: the Hub has given up on every open socket, and the phone was not
+   * told. A dead socket takes what is sent and answers nothing; the returned function has it report
+   * its end, as the phone's system does some time after the app runs again.
+   */
+  readonly loseSockets: () => () => void;
   readonly dispose: () => Promise<void>;
 }
 
@@ -443,6 +449,7 @@ export function createPhoneHubHarness(options: {
     readonly bufferedAmount = 0;
     binaryType = "blob";
     #channel: { readonly node: FakeNode; readonly id: RelayChannelId } | null = null;
+    #lost = false;
 
     constructor(
       url: string,
@@ -468,7 +475,16 @@ export function createPhoneHubHarness(options: {
       }, 0);
     }
 
+    /** See `loseSockets`. */
+    lose(): () => void {
+      this.#lost = true;
+      this.#leaveNode();
+      sockets.delete(this);
+      return () => this.#end(1006, "");
+    }
+
     send(value: string | ArrayBufferLike | ArrayBufferView): void {
+      if (this.#lost) return;
       const decoded = decodeRelayFrame(toBytes(value));
       if (!decoded.ok) throw new Error("The phone emitted an invalid relay frame.");
       const frame = decoded.value;
@@ -530,16 +546,23 @@ export function createPhoneHubHarness(options: {
       if (this.readyState >= PhoneSocket.CLOSING) return;
       this.readyState = PhoneSocket.CLOSING;
       sockets.delete(this);
+      this.#leaveNode();
+      // Nobody answers the goodbye of a lost one.
+      if (!this.#lost) setTimeout(() => this.#end(code, reason), 0);
+    }
+
+    #end(code: number, reason: string): void {
+      if (this.readyState === PhoneSocket.CLOSED) return;
+      this.readyState = PhoneSocket.CLOSED;
+      this.dispatchEvent(new CloseEvent("close", { code, reason, wasClean: code === 1000 }));
+    }
+
+    #leaveNode(): void {
       const channel = this.#channel;
       this.#channel = null;
-      if (channel !== null) {
-        relays.delete(channel.id);
-        channel.node.deliver({ type: "channel.close", ...RELAY_VERSION, channelId: channel.id });
-      }
-      setTimeout(() => {
-        this.readyState = PhoneSocket.CLOSED;
-        this.dispatchEvent(new CloseEvent("close", { code, reason, wasClean: code === 1000 }));
-      }, 0);
+      if (channel === null) return;
+      relays.delete(channel.id);
+      channel.node.deliver({ type: "channel.close", ...RELAY_VERSION, channelId: channel.id });
     }
   }
 
@@ -607,6 +630,12 @@ export function createPhoneHubHarness(options: {
     setReachable: (next) => {
       reachable = next;
       if (!next) for (const socket of [...sockets]) socket.close(1006, "unreachable");
+    },
+    loseSockets: () => {
+      const reports = [...sockets].map((socket) => socket.lose());
+      return () => {
+        for (const report of reports) report();
+      };
     },
     dispose: async () => {
       for (const socket of [...sockets]) socket.close();

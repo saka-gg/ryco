@@ -26,11 +26,12 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * What a running test asks of the node: `POST /pairing-link` for a link,
  * `POST /start` with `{title, text, asksFirst?, detached?}` for a chat of its own,
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
- * and `POST /offline` and `POST /online` to stop the node and start it again.
+ * `POST /offline` and `POST /online` to stop the node and start it again, and
+ * `POST /freeze` and `POST /thaw` for what iOS does to an app in the background.
  * `GET /ryco-core.js` is the core of the build under test, as a script server
  * would serve it.
  */
-async function startControl(node: ScratchNode, requests: ControlRequests) {
+async function startControl(node: ScratchNode, app: SimulatorApp, requests: ControlRequests) {
   const answer = async (request: http.IncomingMessage): Promise<string> => {
     let body = "";
     for await (const chunk of request) body += String(chunk);
@@ -48,6 +49,11 @@ async function startControl(node: ScratchNode, requests: ControlRequests) {
       await (request.url === "/online" ? node.resume() : node.pause());
       return "";
     }
+    if (request.url === "/freeze" || request.url === "/thaw") {
+      app.signal(request.url === "/freeze" ? "SIGSTOP" : "SIGCONT");
+      return "";
+    }
+    if (request.url === "/connection-log") return app.connectionLog();
     if (request.url === "/ryco-core.js") {
       return fs.promises.readFile(
         path.join(derivedData, "Build/Products/Development-iphonesimulator/Ryco.app/ryco-core.js"),
@@ -68,6 +74,41 @@ async function startControl(node: ScratchNode, requests: ControlRequests) {
   const { port } = server.address() as net.AddressInfo;
   return { url: `http://127.0.0.1:${port}`, close: () => server.close() };
 }
+
+const BUNDLE_ID = "dev.ryco.app.native";
+
+/**
+ * The app in the simulator, for what only the system does on a phone: a simulator never suspends
+ * an app in the background, so its process is stopped and continued from outside. Its sockets die
+ * meanwhile as on a phone, because the other sides give up on them.
+ */
+function simulatorApp(simulator: string) {
+  let frozen: number | undefined;
+  const signal = (name: "SIGSTOP" | "SIGCONT") => {
+    if (name === "SIGCONT") {
+      if (frozen !== undefined) process.kill(frozen, name);
+      frozen = undefined;
+      return;
+    }
+    const processes = execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" });
+    const found = processes
+      .split("\n")
+      .filter((line) => line.includes(`/${simulator}/`) && line.includes("/Ryco.app/Ryco"));
+    if (found.length !== 1) throw new Error(`The app runs ${found.length} times.`);
+    frozen = Number.parseInt(found[0]!, 10);
+    process.kill(frozen, name);
+  };
+  return {
+    signal,
+    /** What the app wrote for `ryco-native://debug/connection-log`. */
+    connectionLog: () => {
+      const container = ["simctl", "get_app_container", simulator, BUNDLE_ID, "data"];
+      const data = execFileSync("xcrun", container, { encoding: "utf8" }).trim();
+      return fs.promises.readFile(path.join(data, "Library/Caches/connection-log.txt"), "utf8");
+    },
+  };
+}
+type SimulatorApp = ReturnType<typeof simulatorApp>;
 
 let running: ChildProcess | undefined;
 
@@ -170,7 +211,8 @@ export async function runUITests(run: UITestRun): Promise<void> {
     const threadId = await node.startThread("First chat", "Say hello");
     await node.startThread("Second chat", "Say hello again");
     const prepared = await run.prepare?.(node, simulator.udid);
-    const control = await startControl(node, prepared?.requests ?? {});
+    const app = simulatorApp(simulator.udid);
+    const control = await startControl(node, app, prepared?.requests ?? {});
     try {
       process.exitCode = await xcodebuild(simulator.udid, run.only, {
         RYCO_E2E_CONTROL_URL: control.url,
@@ -182,6 +224,8 @@ export async function runUITests(run: UITestRun): Promise<void> {
       });
     } finally {
       control.close();
+      // A test that failed may have left it stopped, and nothing could end it then.
+      app.signal("SIGCONT");
     }
   } finally {
     try {

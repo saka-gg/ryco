@@ -45,6 +45,20 @@ import XCTest
     try signOut()
   }
 
+  func testComesBackAfterTheSystemFrozeIt() async throws {
+    let hub = try Hub()
+    let node = try ScratchNode()
+    app.launchEnvironment["RYCO_HUB_URL"] = hub.url
+    app.launchEnvironment["RYCO_HUB_RELYING_PARTY"] = hub.relyingParty
+    launchFresh()
+    try signIn(hub)
+    try require(app.tabBars.firstMatch, "Signing in did not open the workspace.", within: 60)
+    try chat(node, "chat before leaving")
+    try await leaveAndComeBack(node) { away in
+      try chat(node, "chat after \(away)")
+    }
+  }
+
   func testComparesTheSafetyNumber() async throws {
     let hub = try Hub()
     let node = try ScratchNode()

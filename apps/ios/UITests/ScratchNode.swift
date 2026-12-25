@@ -73,6 +73,17 @@ struct ScratchNode {
     _ = try await post(isOnline ? "online" : "offline", [String: String]())
   }
 
+  /// Suspends the app in the background as iOS does, which no simulator does by itself, or lets it
+  /// go on. While it is frozen nothing may be asked of the app.
+  func setFrozen(_ isFrozen: Bool) async throws {
+    _ = try await post(isFrozen ? "freeze" : "thaw", [String: String]())
+  }
+
+  /// What the app wrote for the link `ryco-native://debug/connection-log`.
+  func connectionLog() async throws -> String {
+    try await post("connection-log", [String: String]())
+  }
+
   /// Where the control server answers with the approval code the node shows at that moment.
   var approvalCodeURL: URL { control.appending(path: "approval-code") }
 

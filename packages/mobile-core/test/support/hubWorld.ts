@@ -31,6 +31,7 @@ interface PhoneHub {
   readonly setListed: (nodeIndex: number, listed: boolean) => void;
   readonly holdDirectory: () => () => void;
   readonly setReachable: (reachable: boolean) => void;
+  readonly loseSockets: () => () => void;
   readonly dispose: () => Promise<void>;
 }
 

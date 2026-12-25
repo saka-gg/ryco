@@ -106,6 +106,60 @@ import XCTest
     throw Missing(errorDescription: message)
   }
 
+  /// How long the app is in the background before iOS freezes it, and then frozen, in seconds:
+  /// while the connections are still kept, as they are given up, and long after.
+  /// `RYCO_E2E_AWAY` replaces them, as in `26:1200,40:60`.
+  private var absences: [(awake: Double, frozen: Double)] {
+    let wanted = ProcessInfo.processInfo.environment["RYCO_E2E_AWAY"] ?? "2:5,5:90,26:90,40:90"
+    return wanted.split(separator: ",").map { absence in
+      let parts = absence.split(separator: ":").compactMap { Double($0) }
+      return (parts[0], parts[1])
+    }
+  }
+
+  /// Leaves the app for the home screen, has it frozen there, and comes back, for each of
+  /// `absences`. From the Chats tab: the machines have to be online there again, as many as before.
+  func leaveAndComeBack(
+    _ node: ScratchNode, then check: (_ away: String) async throws -> Void
+  ) async throws {
+    let machines = app.buttons["chats.machines"]
+    for (awake, frozen) in absences {
+      try require(machines, "The Chats tab does not say how many machines are online.")
+      let before = machines.label
+      XCTAssertFalse(before.contains("0 online"), "Nothing is online to begin with.")
+      let away = "\(Int(awake)) s awake, \(Int(frozen)) s frozen"
+      XCUIDevice.shared.press(.home)
+      try await Task.sleep(for: .seconds(awake))
+      try await node.setFrozen(true)
+      try await Task.sleep(for: .seconds(frozen))
+      try await node.setFrozen(false)
+      app.activate()
+      let start = Date.now
+      var isBack = false
+      while !isBack, Date.now.timeIntervalSince(start) < 60 {
+        try await Task.sleep(for: .seconds(1))
+        isBack = machines.exists && machines.label == before
+        print("RESUME \(away): \(Int(Date.now.timeIntervalSince(start))) s: \(machines.label)")
+      }
+      screenshot("back after \(away)")
+      try await attachConnectionLog(node, "connection log after \(away)")
+      XCTAssertTrue(isBack, "After \(away) the machines did not come back.")
+      if isBack { try await check(away) }
+    }
+  }
+
+  private func attachConnectionLog(_ node: ScratchNode, _ name: String) async throws {
+    openLink("debug/connection-log")
+    try await Task.sleep(for: .seconds(2))
+    // Only for whoever reads the results: the test does not depend on it.
+    let text: String
+    do { text = try await node.connectionLog() } catch { text = "Not read: \(error)" }
+    let log = XCTAttachment(string: text)
+    log.name = name
+    log.lifetime = .keepAlways
+    add(log)
+  }
+
   func screenshot(_ name: String) {
     let attachment = XCTAttachment(screenshot: app.screenshot())
     attachment.name = name

@@ -276,6 +276,17 @@ import XCTest
     screenshot("online again")
   }
 
+  func testComesBackAfterTheSystemFrozeIt() async throws {
+    let node = try ScratchNode()
+    try await launch(node)
+    try reach(chatRow(node))
+    try await leaveAndComeBack(node) { away in
+      // Told to this phone over the new connection.
+      let row = row(try await node.start("After \(away)"))
+      try require(row, "The list is not live again.")
+    }
+  }
+
   // MARK: Helpers
 
   private func launch(_ node: ScratchNode) async throws {
