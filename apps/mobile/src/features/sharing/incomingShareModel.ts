@@ -9,6 +9,10 @@ import {
 } from "@ryco/contracts/orchestration";
 
 import { attachesInline } from "@ryco/mobile-core/features/composer/model/composerAttachmentBudget";
+import {
+  joinSharedTexts,
+  mergeIncomingShareText,
+} from "@ryco/mobile-core/features/newTask/model/incomingShare";
 import type { DraftComposerAttachment } from "../../lib/composerFiles";
 
 /** The fields of an expo-sharing payload this model reads. */
@@ -45,16 +49,11 @@ export function isIncomingShareCopyUri(uri: string): boolean {
 
 /** Shared text and links, each once, in the order they came. */
 export function incomingShareText(payloads: ReadonlyArray<IncomingSharePayload>): string {
-  const seen = new Set<string>();
-  const values: string[] = [];
-  for (const payload of payloads) {
-    if (payload.shareType !== "text" && payload.shareType !== "url") continue;
-    const value = payload.value.trim();
-    if (!value || seen.has(value)) continue;
-    seen.add(value);
-    values.push(value);
-  }
-  return values.join("\n\n");
+  return joinSharedTexts(
+    payloads.flatMap(({ shareType, value }) =>
+      shareType === "text" || shareType === "url" ? [value] : [],
+    ),
+  );
 }
 
 /** A name for a shared file that came without one: its path's last part, else its kind. */
@@ -179,8 +178,4 @@ export async function buildIncomingShareDraft(input: {
   return { text: incomingShareText(input.payloads), attachments, warnings };
 }
 
-/** The prompt with the shared text after whatever the user already wrote. */
-export function mergeIncomingShareText(prompt: string, shared: string): string {
-  if (!shared) return prompt;
-  return prompt.trim().length > 0 ? `${prompt.trimEnd()}\n\n${shared}` : shared;
-}
+export { mergeIncomingShareText };

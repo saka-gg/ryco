@@ -6,6 +6,7 @@
 import { automationsMessages } from "./automations.ts";
 import { mobileMachineMessages } from "./mobileMachine.ts";
 import { mobileSettingsMessages } from "./mobileSettings.ts";
+import { mobileShortcutsMessages } from "./mobileShortcuts.ts";
 import { projectSettingsDialogMessages } from "./projectSettingsDialog.ts";
 import { pullRequestsMessages } from "./pullRequests.ts";
 import { pullRequestsChangesMessages } from "./pullRequestsChanges.ts";
@@ -42,6 +43,7 @@ export const SOURCE_NAMESPACES = [
   automationsMessages,
   mobileMachineMessages,
   mobileSettingsMessages,
+  mobileShortcutsMessages,
   projectSettingsDialogMessages,
   pullRequestsMessages,
   pullRequestsChangesMessages,

@@ -6,6 +6,7 @@ import type { LocaleMessages } from "../namespaces.ts";
 import automations from "./automations.ts";
 import mobileMachine from "./mobileMachine.ts";
 import mobileSettings from "./mobileSettings.ts";
+import mobileShortcuts from "./mobileShortcuts.ts";
 import projectSettingsDialog from "./projectSettingsDialog.ts";
 import pullRequests from "./pullRequests.ts";
 import pullRequestsChanges from "./pullRequestsChanges.ts";
@@ -42,6 +43,7 @@ const messages: LocaleMessages = {
   automations,
   mobileMachine,
   mobileSettings,
+  mobileShortcuts,
   projectSettingsDialog,
   pullRequests,
   pullRequestsChanges,

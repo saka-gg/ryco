@@ -48,7 +48,7 @@ final class HostServiceDispatcher: Sendable {
     var queues: [String: AsyncStream<Job>.Continuation] = [:]
     for service in [
       "storage", "secrets", "device-key", "device-secrets", "client-cache", "attachments",
-      "notifications", "push-key",
+      "notifications", "push-key", "crash-log",
     ] {
       let (jobs, continuation) = AsyncStream<Job>.makeStream()
       queues[service] = continuation

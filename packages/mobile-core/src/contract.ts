@@ -9,6 +9,7 @@ import { navigationContract } from "./features/navigation/contract.ts";
 import { newTaskContract } from "./features/newTask/contract.ts";
 import { notificationsContract } from "./features/notifications/contract.ts";
 import { settingsContract } from "./features/settings/contract.ts";
+import { shortcutsContract } from "./features/shortcuts/contract.ts";
 import { threadContract } from "./features/thread/contract.ts";
 
 /** Every feature on the bridge, one line each; `features.ts` binds their handlers. */
@@ -24,4 +25,5 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   notificationsContract,
   settingsContract,
   threadContract,
+  shortcutsContract,
 ];

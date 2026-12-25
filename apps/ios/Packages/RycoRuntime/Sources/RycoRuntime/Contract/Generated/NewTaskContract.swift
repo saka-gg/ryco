@@ -443,6 +443,45 @@ public struct NewTaskAnswerNoticeCommand: BridgeCommand, Codable, Hashable {
   public typealias Failure = NoFailure
 }
 
+public struct NewTaskReceiveShareCommand: BridgeCommand, Codable, Hashable {
+  public var formId: String
+  public var share: NewTaskShare?
+
+  public init(formId: String, share: NewTaskShare?) {
+    self.formId = formId
+    self.share = share
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case formId
+    case share
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.formId, forKey: .formId)
+    try container.encode(self.share, forKey: .share)
+  }
+
+  public static func == (left: NewTaskReceiveShareCommand, right: NewTaskReceiveShareCommand) -> Bool {
+    guard ExactText.equal(left.formId, right.formId) else { return false }
+    guard left.share == right.share else { return false }
+    return true
+  }
+
+  public static let name = "newTask.receiveShare"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var done: Bool
+
+    public init(done: Bool) {
+      self.done = done
+    }
+  }
+
+  public typealias Failure = NoFailure
+}
+
 public struct NewTaskRetryLaunchCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var threadId: String
@@ -770,6 +809,7 @@ public enum NewTaskNoticeId: String, Codable, Hashable, Sendable, CaseIterable {
   case preferences
   case usageLimit = "usage-limit"
   case link
+  case share
 }
 
 public struct NewTaskNotice: Codable, Hashable, Sendable {
@@ -982,6 +1022,84 @@ public enum NewTaskField: String, Codable, Hashable, Sendable, CaseIterable {
   case projectTitle = "project-title"
 }
 
+public struct NewTaskSharedCopy: Codable, Hashable, Sendable {
+  public var reference: String
+  public var name: String
+  public var mimeType: String
+  public var sizeBytes: Int
+
+  public init(reference: String, name: String, mimeType: String, sizeBytes: Int) {
+    self.reference = reference
+    self.name = name
+    self.mimeType = mimeType
+    self.sizeBytes = sizeBytes
+  }
+
+  public static func == (left: NewTaskSharedCopy, right: NewTaskSharedCopy) -> Bool {
+    guard ExactText.equal(left.reference, right.reference) else { return false }
+    guard ExactText.equal(left.name, right.name) else { return false }
+    guard ExactText.equal(left.mimeType, right.mimeType) else { return false }
+    guard left.sizeBytes == right.sizeBytes else { return false }
+    return true
+  }
+}
+
+public struct NewTaskSharedFile: Codable, Hashable, Sendable {
+  public var name: String
+  public var isImage: Bool
+  public var `copy`: NewTaskSharedCopy?
+  public var problem: String?
+
+  public init(name: String, isImage: Bool, `copy`: NewTaskSharedCopy?, problem: String?) {
+    self.name = name
+    self.isImage = isImage
+    self.`copy` = `copy`
+    self.problem = problem
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case isImage
+    case `copy`
+    case problem
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.isImage, forKey: .isImage)
+    try container.encode(self.`copy`, forKey: .`copy`)
+    try container.encode(self.problem, forKey: .problem)
+  }
+
+  public static func == (left: NewTaskSharedFile, right: NewTaskSharedFile) -> Bool {
+    guard ExactText.equal(left.name, right.name) else { return false }
+    guard left.isImage == right.isImage else { return false }
+    guard left.`copy` == right.`copy` else { return false }
+    guard ExactText.equal(left.problem, right.problem) else { return false }
+    return true
+  }
+}
+
+public struct NewTaskShare: Codable, Hashable, Sendable {
+  public var note: String
+  public var texts: [String]
+  public var files: [NewTaskSharedFile]
+
+  public init(note: String, texts: [String], files: [NewTaskSharedFile]) {
+    self.note = note
+    self.texts = texts
+    self.files = files
+  }
+
+  public static func == (left: NewTaskShare, right: NewTaskShare) -> Bool {
+    guard ExactText.equal(left.note, right.note) else { return false }
+    guard ExactText.equal(left.texts, right.texts) else { return false }
+    guard left.files == right.files else { return false }
+    return true
+  }
+}
+
 public enum NewTaskContract {
-  public static let fingerprint = "87e04eebd3743307"
+  public static let fingerprint = "814f8e6ed12b7351"
 }

@@ -14,6 +14,8 @@ import SwiftUI
   /// Colors and text sizes, as chosen in Settings.
   let look: AppLook
   let reports: PhoneReports
+  /// What iOS shows of the workspace outside the app.
+  let outside: OutsideChats
   #if DEBUG
     var showsDesignGallery = false
   #endif
@@ -50,6 +52,7 @@ import SwiftUI
     self.launch = launch
     look = AppLook(core: core)
     reports = PhoneReports(core: core)
+    outside = OutsideChats(core: core)
     let inbox = NotificationInbox.shared
     inbox.shows = { [weak core] question in
       // iOS waits for the answer, so not for a core that is still starting.
@@ -58,6 +61,7 @@ import SwiftUI
       return (try? await core.run(question))?.shows ?? true
     }
     inbox.onResponse = { [weak self] response in Task { await self?.open(response) } }
+    OutsideLinks.shared.onOpen = { [weak self] url in Task { await self?.open(url) } }
     // Before any link can arrive, so that its command waits for the core.
     Task { [core] in
       await core.start()

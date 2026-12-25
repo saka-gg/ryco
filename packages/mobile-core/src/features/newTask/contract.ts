@@ -39,7 +39,9 @@ const ProjectIcon = Schema.Struct({
 }).annotate({ identifier: "ProjectIcon" });
 
 const Notice = Schema.Struct({
-  id: Schema.Literals(["preferences", "usage-limit", "link"]).annotate({ identifier: "NoticeId" }),
+  id: Schema.Literals(["preferences", "usage-limit", "link", "share"]).annotate({
+    identifier: "NoticeId",
+  }),
   title: Schema.NullOr(Schema.String),
   text: Schema.String,
   isError: Schema.Boolean,
@@ -232,6 +234,41 @@ export const newTaskContract = defineFeature("newTask", {
     answerNotice: command({
       payload: Schema.Struct({ ...Form.fields, notice: Notice.fields.id, accept: Schema.Boolean }),
       result: Empty,
+    }),
+    /**
+     * What the share sheet or Shortcuts left for this form, which the app has copied. It joins
+     * what is written already, and nothing is sent. Null: it is not on this iPhone any more.
+     */
+    receiveShare: command({
+      payload: Schema.Struct({
+        ...Form.fields,
+        share: Schema.NullOr(
+          Schema.Struct({
+            /** What the person wrote beside it. */
+            note: Schema.String,
+            texts: Schema.Array(Schema.String),
+            files: Schema.Array(
+              Schema.Struct({
+                name: Schema.String,
+                isImage: Schema.Boolean,
+                /** The app's copy; null when it could not be read. */
+                copy: Schema.NullOr(
+                  Schema.Struct({
+                    reference: Schema.String,
+                    name: Schema.String,
+                    mimeType: Schema.String,
+                    sizeBytes: Schema.Int,
+                  }).annotate({ identifier: "SharedCopy" }),
+                ),
+                /** Why there is none. */
+                problem: Schema.NullOr(Schema.String),
+              }).annotate({ identifier: "SharedFile" }),
+            ),
+          }).annotate({ identifier: "Share" }),
+        ),
+      }),
+      /** False: the form is gone, and the share is still to be taken. */
+      result: Done,
     }),
     /** Again from the step that failed, or once the machine is back. */
     retryLaunch: command({ payload: Launch, result: Done }),

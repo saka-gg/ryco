@@ -34,7 +34,9 @@ import type { PreferencesStore } from "../../preferences/preferences.ts";
 import type { ProjectEnvironment } from "../chats/model/projectsModel.ts";
 import type { workspaceSource } from "../chats/sources.ts";
 import type { Composer } from "../composer/composer.ts";
+import { attachesInline } from "../composer/model/composerAttachmentBudget.ts";
 import type { ComposerBlock } from "../composer/model/composerGate.ts";
+import type { PickedFile } from "../composer/attachments.ts";
 import {
   UNSTARTED_ENVIRONMENT_ID,
   unstartedChatRef,
@@ -43,6 +45,7 @@ import {
 import { resolveMobileNewTaskTarget } from "./delivery/newTaskController.ts";
 import { readNewTaskLaunch, readNewTaskLaunchDraftForEdit } from "./delivery/newTaskLaunch.ts";
 import type { NewTaskLaunches } from "./launches.ts";
+import { joinSharedTexts, mergeIncomingShareText } from "./model/incomingShare.ts";
 import { newTaskDraftImages, toNewTaskDispatchAttachments } from "./model/newTaskAttachments.ts";
 import {
   newTaskAttemptOf,
@@ -97,9 +100,23 @@ interface FormState extends NewTaskChoices {
   readonly preferences: "waiting" | "loading" | "ready" | "failed";
   readonly usageFallback: NewTaskUsageFallback | null;
   readonly linkNotice: string | null;
+  /** What the screen was opened for was not on this phone any more. */
+  readonly shareGone: boolean;
   /** The task on the Tasks page this starts a chat for; only an edited one has it. */
   readonly task: NewTaskTaskLink | null;
   readonly started: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null;
+}
+
+/** What the share extension or Shortcuts handed over, its files copied into the app. */
+export interface IncomingShare {
+  readonly note: string;
+  readonly texts: ReadonlyArray<string>;
+  readonly files: ReadonlyArray<{
+    readonly name: string;
+    readonly isImage: boolean;
+    readonly copy: PickedFile | null;
+    readonly problem: string | null;
+  }>;
 }
 
 export interface ProjectTarget {
@@ -153,6 +170,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     preferences: "waiting",
     usageFallback: null,
     linkNotice: null,
+    shareGone: false,
     task: editedDraft?.task ?? null,
     started: null,
   };
@@ -602,6 +620,44 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
       });
   }
 
+  /** Shared files the draft shows as arriving, until the machine says which files it takes. */
+  let sharedFiles: ReadonlyArray<{ readonly id: string; readonly file: PickedFile }> = [];
+
+  function receiveShare(share: IncomingShare | null): void {
+    if (share === null) {
+      update({ shareGone: true });
+      return;
+    }
+    const text = joinSharedTexts([share.note, ...share.texts]);
+    if (text !== "") drafts.replaceText(key, (current) => mergeIncomingShareText(current, text));
+    const { files } = share;
+    if (files.length === 0) return;
+    const ids = composer.attachments.begin(
+      ref,
+      files.map(({ name, isImage }) => ({ name, kind: isImage ? "image" : "file" })),
+    );
+    const arrived: Array<{ readonly id: string; readonly file: PickedFile }> = [];
+    for (const [index, { name, copy, problem }] of files.entries()) {
+      const id = ids[index]!;
+      if (copy) arrived.push({ id, file: copy });
+      else composer.attachments.fail(ref, id, problem ?? `Could not read '${name}'.`);
+    }
+    sharedFiles = [...sharedFiles, ...arrived];
+    attachShared(read());
+  }
+
+  /** An image a message carries itself fits every machine; any other file waits for its settings. */
+  function attachShared({ config }: Form): void {
+    if (sharedFiles.length === 0) return;
+    const fits = ({ file }: (typeof sharedFiles)[number]) =>
+      config !== undefined || attachesInline(file.mimeType, file.sizeBytes);
+    const now = sharedFiles.filter(fits);
+    if (now.length === 0) return;
+    // First: attaching comes back here through `settle`.
+    sharedFiles = sharedFiles.filter((entry) => !fits(entry));
+    for (const { id, file } of now) composer.attachments.finish(ref, id, file);
+  }
+
   let machine: EnvironmentId | null = null;
   function moveToMachine(): void {
     const { environmentId } = state;
@@ -634,6 +690,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     }
     if (state !== before) unstartedChats.changed();
     openLink(read());
+    attachShared(read());
   }
 
   function update(changes: Partial<FormState>): void {
@@ -757,6 +814,8 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
       settle();
     },
     dismissLinkNotice: () => update({ linkNotice: null }),
+    receiveShare,
+    dismissShareNotice: () => update({ shareGone: false }),
     /** Takes the model the notice offers, or leaves everything as it is. */
     answerUsageFallback: (take: boolean) => {
       const { usageFallback } = state;

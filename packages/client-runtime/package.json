@@ -723,6 +723,10 @@
       "types": "./src/i18n/catalogs/en/mobileSettings.ts",
       "import": "./src/i18n/catalogs/en/mobileSettings.ts"
     },
+    "./i18n/messages/mobileShortcuts": {
+      "types": "./src/i18n/catalogs/en/mobileShortcuts.ts",
+      "import": "./src/i18n/catalogs/en/mobileShortcuts.ts"
+    },
     "./i18n/messages/projectSettingsDialog": {
       "types": "./src/i18n/catalogs/en/projectSettingsDialog.ts",
       "import": "./src/i18n/catalogs/en/projectSettingsDialog.ts"

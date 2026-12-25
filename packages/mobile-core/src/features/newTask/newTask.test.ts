@@ -146,6 +146,7 @@ async function open(params: Partial<FormParams> = {}, on: Host = host) {
     lists: () => form.read().lists,
     composer: () => composer.read().state,
     draft: () => draft.read().state,
+    attachments: () => draft.read().lists.attachments,
     run: (name: string, payload: Record<string, unknown> = {}) =>
       run(`newTask.${name}`, { formId, ...payload }),
     compose: (name: string, payload: Record<string, unknown>) =>
@@ -645,4 +646,50 @@ it("leaves nothing of a closed screen behind", async () => {
   await eventually(async () => expect(await screen.run("selectChat")).toEqual({ done: false }));
   expect(host.storage.get("ryco.composer.drafts.v1") ?? "").not.toContain("Half a thought");
   expect(useStore.getState().activeEnvironmentId).toBe(STUDIO);
+});
+
+describe("what the share sheet left", () => {
+  const png = {
+    reference: "Application Support/Attachments/a/b/file.png",
+    name: "shot.png",
+    mimeType: "image/png",
+    sizeBytes: 10,
+  };
+  const shared = (files: ReadonlyArray<Record<string, unknown>> = []) => ({
+    note: "Look at this",
+    texts: ["https://ryco.dev", "Look at this"],
+    files,
+  });
+
+  it("joins the prompt and the attachments, and nothing is sent", async () => {
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    const files = [
+      { name: "shot.png", isImage: true, copy: png, problem: null },
+      { name: "gone.pdf", isImage: false, copy: null, problem: "Failed to read 'gone.pdf'." },
+    ];
+    expect(await screen.run("receiveShare", { share: shared(files) })).toEqual({ done: true });
+    await eventually(() => expect(screen.draft().text).toBe("Look at this\n\nhttps://ryco.dev"));
+    await eventually(() =>
+      expect(screen.attachments()).toMatchObject([{ name: "shot.png", status: "ready" }]),
+    );
+    expect(screen.composer().notices).toContainEqual({
+      kind: "error",
+      text: "Failed to read 'gone.pdf'.",
+    });
+    expect(types()).toEqual([]);
+  });
+
+  it("says when it is not on the phone any more, until that is dismissed", async () => {
+    const screen = await open({ environmentId: STUDIO });
+    await screen.run("receiveShare", { share: null });
+    await eventually(() => expect(screen.form().notices).toMatchObject([{ id: "share" }]));
+    await screen.run("answerNotice", { notice: "share", accept: false });
+    await eventually(() => expect(screen.form().notices).toEqual([]));
+  });
+
+  it("is not taken by a form that is gone", async () => {
+    const answer = await host.run("receiveShare", { formId: "nobody", share: shared() });
+    expect(answer).toMatchObject({ value: { done: false } });
+  });
 });

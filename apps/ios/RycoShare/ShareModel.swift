@@ -1,0 +1,162 @@
+import Observation
+import RycoHandOver
+import UIKit
+import UniformTypeIdentifiers
+
+/// One share: read from the other app, shown, then left for Ryco.
+@MainActor @Observable final class ShareModel {
+  enum Phase: Equatable {
+    case reading
+    case ready
+    /// Nothing in it that Ryco takes.
+    case empty
+    /// It could not be written.
+    case notSaved
+    /// It is kept, but iOS did not open the app.
+    case saved
+  }
+
+  enum Item: Identifiable {
+    case text(Int, String)
+    case link(Int, URL)
+    case image(Int, name: String, preview: UIImage?)
+    case file(Int, name: String, detail: String?)
+
+    var id: Int {
+      switch self {
+      case .text(let id, _), .link(let id, _), .image(let id, _, _), .file(let id, _, _): id
+      }
+    }
+  }
+
+  private(set) var phase = Phase.reading
+  private(set) var items: [Item] = []
+  private(set) var isOpening = false
+  var note = ""
+
+  private var content = SharedContent()
+  private var draft: ShareInbox.Draft?
+  private let inbox = ShareInbox.fromMainBundle()
+  private let openApp: (String) async -> Bool
+  private let close: (_ cancelled: Bool) -> Void
+
+  init(openApp: @escaping (String) async -> Bool, close: @escaping (_ cancelled: Bool) -> Void) {
+    self.openApp = openApp
+    self.close = close
+  }
+
+  // MARK: Reading
+
+  func load(_ shared: [NSExtensionItem]) async {
+    guard let draft = try? inbox?.begin() else {
+      phase = .notSaved
+      return
+    }
+    self.draft = draft
+    for item in shared {
+      for provider in item.attachments ?? [] { await load(provider, into: draft) }
+      // A page's title, or a text the other app did not attach.
+      if let text = item.attributedContentText?.string { add(text, first: true) }
+    }
+    // Closed meanwhile: what was still being copied goes too.
+    guard self.draft != nil else {
+      draft.discard()
+      return
+    }
+    phase = items.isEmpty ? .empty : .ready
+  }
+
+  private func load(_ provider: NSItemProvider, into draft: ShareInbox.Draft) async {
+    let isFile = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+    if !isFile, provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+      let url = await provider.sharedURL()
+    {
+      let text = url.absoluteString
+      guard !content.texts.contains(text) else { return }
+      content.texts.append(text)
+      items.append(.link(items.count, url))
+      return
+    }
+    let media = provider.registeredTypes.first { type in
+      [UTType.image, .audiovisualContent].contains { type.conforms(to: $0) }
+    }
+    if !isFile, media == nil,
+      provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+      let text = await provider.sharedText()
+    {
+      add(text)
+      return
+    }
+    await loadFile(provider, into: draft)
+  }
+
+  private func add(_ text: String, first: Bool = false) {
+    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, !content.texts.contains(text) else { return }
+    let item = Item.text(items.count, text)
+    if first {
+      content.texts.insert(text, at: 0)
+      items.insert(item, at: 0)
+    } else {
+      content.texts.append(text)
+      items.append(item)
+    }
+  }
+
+  private func loadFile(_ provider: NSItemProvider, into draft: ShareInbox.Draft) async {
+    let index = content.files.count
+    let isImage = provider.registeredTypes.contains { $0.conforms(to: .image) }
+    let fallback =
+      provider.suggestedName ?? (isImage ? String(localized: "Image") : "\(index + 1)")
+    let place = { draft.place(for: index, extension: $0) }
+    guard let copy = await SharedFile.copy(provider, isImage: isImage, to: place) else {
+      // The app says in the chat which one is missing; here it is among the others.
+      content.files.append(.init(name: fallback, stored: nil, isImage: isImage))
+      items.append(
+        .file(items.count, name: fallback, detail: String(localized: "Could not be read")))
+      return
+    }
+    let name = copy.name ?? fallback
+    content.files.append(.init(name: name, stored: copy.stored, isImage: isImage))
+    if isImage {
+      let preview = await SharedFile.preview(of: copy.url)
+      items.append(.image(items.count, name: name, preview: preview))
+    } else {
+      let size = try? copy.url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+      items.append(
+        .file(
+          items.count, name: name,
+          detail: size.map { Int64($0).formatted(.byteCount(style: .file)) }))
+    }
+  }
+
+  // MARK: What the person does
+
+  func start() {
+    guard phase == .ready, !isOpening, let draft else { return }
+    isOpening = true
+    content.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+    do { try draft.finish(content) } catch {
+      isOpening = false
+      phase = .notSaved
+      return
+    }
+    // From here on it is the app's.
+    self.draft = nil
+    Task {
+      if await openApp(ShareInbox.path(of: draft.id)) {
+        close(false)
+      } else {
+        inbox?.leaveForLater(draft.id)
+        isOpening = false
+        phase = .saved
+      }
+    }
+  }
+
+  func cancel() {
+    draft?.discard()
+    draft = nil
+    close(phase != .saved)
+  }
+}

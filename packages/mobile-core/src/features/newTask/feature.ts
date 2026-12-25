@@ -2,6 +2,8 @@ import { CHAT_PROJECT_LABEL } from "@ryco/client-runtime/state/composer";
 import { useStore, type Project } from "@ryco/client-runtime/state/threads";
 import { EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts/base-schemas";
 import { WorktreeId } from "@ryco/contracts/worktree";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileShortcutsMessages } from "@ryco/client-runtime/i18n/messages/mobileShortcuts";
 import { readEnvironmentServerConfig } from "@ryco/client-runtime/rpc";
 import { promptLinkSearchFromParams } from "@ryco/shared/promptLinks";
 
@@ -149,6 +151,17 @@ function noticesOf({ state, usageFallback }: Reading): FormState["notices"] {
       id: "link",
       title: "Prompt from a link",
       text: state.linkNotice,
+      isError: false,
+      action: null,
+      dismissable: true,
+    });
+  }
+  if (state.shareGone) {
+    const t = i18n.translator(i18n.getSnapshot(), mobileShortcutsMessages);
+    notices.push({
+      id: "share",
+      title: t("share.goneTitle"),
+      text: t("share.gone"),
       isError: false,
       action: null,
       dismissable: true,
@@ -345,11 +358,17 @@ export function newTaskFeature(core: PhoneCore): Feature {
         onForm(formId, (form) => {
           if (notice === "preferences") form.reloadPreferences();
           else if (notice === "link") form.dismissLinkNotice();
+          else if (notice === "share") form.dismissShareNotice();
           else form.answerUsageFallback(accept);
           return true;
         });
         return {};
       },
+      receiveShare: async ({ formId, share }) =>
+        onForm(formId, (form) => {
+          form.receiveShare(share);
+          return true;
+        }),
       retryLaunch: async (payload) => ({
         done: launches.retry(newTaskLaunchKey(...refOf(payload))),
       }),
