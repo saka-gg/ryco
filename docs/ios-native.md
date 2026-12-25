@@ -352,6 +352,26 @@ A reply has a copy button only when it is the last one with text of a turn that 
 The line that sums up an agent's work comes in several lengths (`foldLabelsToFit`), and the row shows the
 longest that fits. Never let a line of text the core wrote be cut where it happens to end: send shorter ones.
 
+### What opens from a chat
+
+`App/Thread/Extras/` draws what a chat opens beside its conversation. The rules are in `features/thread`.
+
+- **Find in chat** (`find.ts`). The core searches the loaded messages and asks the machine for older ones; the
+  topic `thread.find` names the message to show and a regular expression. `MarkdownView.markdownHighlight` marks
+  what it matches while a block draws, so the cached layouts stay as they are.
+- **Agents** (`agents.ts`). One list of a chat's subagents and of the chats it handed work to. A row with a
+  `threadId` opens that chat, the others open in place. A chat that has a parent says so under its header.
+- **Artifacts** (`artifacts.ts`). The pages and files the agent published, read from the messages: there is no
+  request of their own. Asking for older ones reads older messages.
+- **Pages** (`ThreadPageScreen`). The core wraps a page in the document of `model/htmlRenderDocument.ts`, where it
+  is a sandboxed frame. The web view keeps nothing, its top frame never leaves that document, and one message
+  handler takes text from the top frame only. A link opens outside the app when it follows a tap within a
+  second. Do not give the web view anything else: a page is another program's work.
+- **Gallery** (`ThreadGallery`). The images of the loaded conversation. It reads the originals of the image on
+  screen and of its neighbours, those only when they are small enough to load unasked.
+- **Forks** (`fork.ts`, `forkOffer.ts`). A reply has the button when `forkMessageId` is there. A fork's name is
+  given to it afterwards, because the machine's request has no field for one.
+
 ### A new task
 
 `App/Tasks/` draws the `newTask` feature. The form lives in the core under an id the screen makes up
@@ -725,8 +745,9 @@ CI does not build the app yet.
   (`share`), a task of the Tasks page (`localTaskId`) and the Home Screen quick actions. The route parses
   `share` and `localTaskId`, and nothing reads them. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.
-- **Thread**: forks, side chats, subagents, artifacts, find in chat, read aloud and pull request watches are
-  not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
+- **Thread**: side chats, read aloud and pull request watches are not in the core yet. A subagent cannot be
+  stopped or written to from the list of agents. A page cannot send a message to the chat (`ryco.send`), and shows as a
+  tile in the conversation, not in place.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
 - **Settings**: statistics and a machine's own settings are placeholders. The appearance page
@@ -750,7 +771,7 @@ CI does not build the app yet.
   account has to be declared there and in App Store Connect first.
 - **English text in Swift** that says a state or a failure, and so belongs in the core: `App/Thread/ThreadActions.swift`
   (titles of failures, "It is no longer in this chat."), `App/Thread/ThreadScreen.swift` (a deleted chat),
-  `App/Thread/Rows/MessageAttachments.swift`, `App/Thread/Requests` ("More below", "Submit", "Decline"),
+  `App/Thread/Rows/MessageAttachments.swift`, `App/Thread/Extras` (titles, buttons and failures), `App/Thread/Requests` ("More below", "Submit", "Decline"),
   `App/Composer/ComposerAttachmentStrip.swift` (upload states), `App/Connection/AddDeviceSheet.swift`,
   `AddMachineScreen.swift`, `MachineScreen.swift` and `PairingScanner.swift`, `App/Hub/HubMachineScreen.swift` (a machine
   nobody lists), `App/NodeSecurity/NodeVerificationScreen.swift` (no camera),

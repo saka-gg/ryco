@@ -192,7 +192,10 @@ describe("forking", () => {
 
   it("is offered on a finished reply of a machine that can", () => {
     const rows = () =>
-      host.open("timeline").read().lists.rows.map((row) => row.message?.forkMessageId);
+      host
+        .open("timeline")
+        .read()
+        .lists.rows.map((row) => row.message?.forkMessageId);
     host.sync({
       latestTurn: turn("completed", { assistantMessageId: "reply" }),
       messages: [said("ask", "user", "Do it", 1), said("reply", "assistant", "Done it", 2)],

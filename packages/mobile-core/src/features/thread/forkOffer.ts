@@ -24,12 +24,12 @@ export const forkOffered = (services: ThreadServices, reader: ThreadReader, view
 
 /** The replies "Fork from here" is offered on. */
 export function createForkableReplies(services: ThreadServices, reader: ThreadReader) {
-  const forkable = derived((input: {
+  const forkable = derived(
+    (input: {
       readonly messages: Thread["messages"];
       readonly latestTurn: Thread["latestTurn"];
       readonly session: Thread["session"];
-    }) =>
-    deriveForkableReplyMessageIds(input),
+    }) => deriveForkableReplyMessageIds(input),
   );
   return (view: ThreadView): ReadonlySet<MessageId> => {
     const { chrome } = view;
