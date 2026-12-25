@@ -14,6 +14,7 @@ struct RootTabs: View {
             tab.screen
               .navigationTitle(tab.title)
               .navigationBarTitleDisplayMode(.inline)
+              .tabBarFade()
               .screenBackground()
           }
           // The bar's tint is not the content's.

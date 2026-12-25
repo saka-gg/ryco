@@ -8,6 +8,9 @@ struct ChatsList: View {
   let state: ChatsListTopic.State
   let memory: ChatsScrollMemory
 
+  /// The room the last row keeps for the button over the list, as in the Expo app.
+  static let buttonClearance: CGFloat = 76
+
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
   @Environment(Stage.self) private var stage
@@ -35,8 +38,7 @@ struct ChatsList: View {
       }
       // Rows that come in above do not move what is being read.
       .scrollTargetLayout()
-      // Room for the button over the last row.
-      .padding(.bottom, 76)
+      .padding(.bottom, Self.buttonClearance)
     }
     .scrollPosition($position)
     .scrollDismissesKeyboard(.immediately)
