@@ -39,7 +39,7 @@ public struct RycoWarningCard: View {
             .padding(.horizontal, .ryco.x4)
             .padding(.vertical, .ryco.x2)
             .rycoSurface(.clear, border: .ryco.warningBorder, in: .capsule)
-            .contentShape(Rectangle().inset(by: -6))
+            .contentShape(RycoTouchShape(.rect))
         }
         .buttonStyle(.rycoPress)
       }

@@ -36,7 +36,7 @@ export function aboutPage({ platform }: SettingsCore): SettingsPage {
               plainRow({
                 id: "privacy",
                 label: t("about.privacy"),
-                value: t("about.privacyValue"),
+                detail: t("about.privacyValue"),
               }),
               openRow({
                 id: "licenses",

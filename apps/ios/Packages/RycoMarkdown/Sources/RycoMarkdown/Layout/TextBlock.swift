@@ -135,11 +135,11 @@ extension NSAttributedString {
     return (attribute(.markdownLink, at: index, effectiveRange: nil) as? Box<MarkdownLink>)?.value
   }
 
-  /// The text to copy: icons are left out and line breaks inside a paragraph are ordinary ones.
+  /// The text to copy: icons and places to wrap are left out and line breaks inside a paragraph are ordinary ones.
   var plainText: String {
     string.replacing("\u{fffc}\u{00a0}", with: "").replacing("\u{fffc}", with: "")
       .replacing("◉\u{00a0}", with: "").replacing("\u{2028}", with: "\n")
-      .replacing("\t", with: " ")
+      .replacing("\t", with: " ").replacing(String(LineBreaks.mark), with: "")
   }
 }
 
@@ -190,6 +190,13 @@ final class MarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     else { return 0 }
     let style = storage.attribute(.paragraphStyle, at: character, effectiveRange: nil)
     return (style as? NSParagraphStyle)?.paragraphSpacingBefore ?? 0
+  }
+
+  func layoutManager(
+    _ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt index: Int
+  ) -> Bool {
+    guard let storage = textStorage, index < storage.length else { return true }
+    return LineBreaks.allowsLine(at: index, in: storage.string as NSString)
   }
 
   func layoutManager(

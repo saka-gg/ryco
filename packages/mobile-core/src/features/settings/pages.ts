@@ -1,4 +1,5 @@
 import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 
 import type { TopicSource } from "../../bridge/implement.ts";
 import { subscribeAll } from "../../bridge/source.ts";
@@ -54,7 +55,13 @@ export function createSettingsPages(core: PhoneCore) {
       const key = keyOf(reference);
       const entry = open.get(key) ?? { page: pages[reference.page](reference), screens: 0 };
       return {
-        read: () => wirePage(entry.page.read()),
+        read: () => {
+          const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
+          return wirePage(entry.page.read(), {
+            cancelLabel: t("confirm.cancel"),
+            changeFailed: t("change.failed"),
+          });
+        },
         subscribe: (changed) => {
           open.set(key, entry);
           entry.screens += 1;

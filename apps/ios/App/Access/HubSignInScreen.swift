@@ -68,19 +68,23 @@ private struct HubSignInContent: View {
     case .signingIn:
       ProgressView().tint(.ryco.spinner).frame(height: 54)
       if state.canCancel {
-        Button("Cancel") { core.send(HubCancelSignInCommand(), orSay: "Not cancelled") }
-          .buttonStyle(.rycoQuiet)
-          .accessibilityIdentifier("access.cancel")
+        Button(state.words.cancel) {
+          core.send(HubCancelSignInCommand(), orSay: state.words.notCancelled)
+        }
+        .buttonStyle(.rycoQuiet)
+        .accessibilityIdentifier("access.cancel")
       }
     case .signedIn:
-      Button("Done") { router.close(.access) }
+      Button(state.words.done) { router.close(.access) }
         .buttonStyle(.rycoPrimary(.large))
         .accessibilityIdentifier("access.done")
     case .unavailable, .unreachable, .signedOut, .firstRun, .sessionExpired:
       if state.canRetry {
-        Button("Try again") { core.send(HubRetrySessionCommand(), orSay: "Could not reach your Hub") }
-          .buttonStyle(.rycoPrimary(.large))
-          .accessibilityIdentifier("access.retry")
+        Button(state.words.retry) {
+          core.send(HubRetrySessionCommand(), orSay: state.words.notReached)
+        }
+        .buttonStyle(.rycoPrimary(.large))
+        .accessibilityIdentifier("access.retry")
       }
       ForEach(state.signInMethods, id: \.id) { method in
         let button = Button(method.label) { signIn(with: method.id) }
@@ -93,7 +97,7 @@ private struct HubSignInContent: View {
       }
       if state.canRetry || !state.signInMethods.isEmpty {
         LabeledDivider {
-          Text("or").rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
+          Text(state.words.or).rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
         }
         .padding(.vertical, .ryco.x1)
         addMachine.buttonStyle(.rycoQuiet)
@@ -104,7 +108,7 @@ private struct HubSignInContent: View {
   }
 
   private var addMachine: some View {
-    Button("Add a machine") { router.open(ConnectionsNewRoute()) }
+    Button(state.words.addMachine) { router.open(ConnectionsNewRoute()) }
       .accessibilityIdentifier("access.add-machine")
   }
 

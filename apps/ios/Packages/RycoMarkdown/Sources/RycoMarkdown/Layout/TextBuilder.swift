@@ -28,7 +28,13 @@ struct TextBuilder {
   /// A web address gets its mark the first time a text links to it.
   private var markedAddresses: Set<URL> = []
 
-  init(_ sheet: StyleSheet) { self.sheet = sheet }
+  /// Table cells are narrow, so paths in them get places to wrap even when they are not code.
+  private let isCell: Bool
+
+  init(_ sheet: StyleSheet, isCell: Bool = false) {
+    self.sheet = sheet
+    self.isCell = isCell
+  }
 
   static func text(_ elements: some Sequence<Element>, _ sheet: StyleSheet) -> NSAttributedString {
     var builder = TextBuilder(sheet)
@@ -41,7 +47,7 @@ struct TextBuilder {
   }
 
   static func cell(_ runs: [Run], isHeader: Bool, _ sheet: StyleSheet) -> NSAttributedString {
-    var builder = TextBuilder(sheet)
+    var builder = TextBuilder(sheet, isCell: true)
     let bold = runs.map { run in
       var run = run
       if isHeader { run.traits.insert(.bold) }
@@ -103,6 +109,9 @@ struct TextBuilder {
       attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
     }
     var text = run.text
+    var isCode = run.traits.contains(.code)
+    if case .file = run.icon { isCode = true }
+    if isCode || isCell { text = LineBreaks.marking(text, isCode: isCode) }
     if let link = run.link {
       attributes[.markdownLink] = Box(link)
       attributes[.link] = Self.address(link)

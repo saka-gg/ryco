@@ -143,7 +143,7 @@ private struct ThreadConversation: View {
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .overlay(alignment: .top) {
-        RycoHeaderFade().frame(height: safeArea.top + 20).ignoresSafeArea(edges: .top)
+        RycoHeaderFade().frame(height: safeArea.top + RycoHeaderFade.tail)
           .frame(height: 0, alignment: .top)
           .offset(y: -safeArea.top)
       }

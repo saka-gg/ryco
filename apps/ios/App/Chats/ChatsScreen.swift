@@ -16,6 +16,8 @@ struct ChatsScreen: View {
         // Another filter's list is another list, with its own scroll position.
         .id(state.listKey)
         .toolbar { ChatsToolbar(state: state) }
+        // Rows are gone by the time they are behind the button.
+        .tabBarFade(reach: ChatsList.buttonClearance)
         .overlay(alignment: .bottomTrailing) {
           NewTaskButton(environmentId: state.selectedMachineId)
         }

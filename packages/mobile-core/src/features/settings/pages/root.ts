@@ -52,7 +52,7 @@ export function rootPage({ platform, settings }: SettingsCore): SettingsPage {
         t,
       );
       return {
-        title: "",
+        title: t("list.title"),
         sections: [
           {
             id: "summary",

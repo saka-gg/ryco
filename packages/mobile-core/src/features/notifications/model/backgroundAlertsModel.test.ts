@@ -1,3 +1,5 @@
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import {
   initialBackgroundAlertsSnapshot,
   type BackgroundAlertsSnapshot,
@@ -7,6 +9,8 @@ import { EnvironmentId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { backgroundAlertsSupport, describeBackgroundAlerts } from "./backgroundAlertsModel.ts";
+
+const t = sourceTranslator(mobileSettingsMessages);
 
 const A = EnvironmentId.make("env-a");
 const B = EnvironmentId.make("env-b");
@@ -69,10 +73,10 @@ describe("backgroundAlertsSupport", () => {
 describe("the settings row", () => {
   it("is hidden where there is no push and explains builds that cannot have it", () => {
     expect(
-      describeBackgroundAlerts(initialBackgroundAlertsSnapshot("unsupported-platform"), labelOf),
+      describeBackgroundAlerts(initialBackgroundAlertsSnapshot("unsupported-platform"), labelOf, t),
     ).toMatchObject({ visible: false });
     expect(
-      describeBackgroundAlerts(initialBackgroundAlertsSnapshot("personal-team"), labelOf),
+      describeBackgroundAlerts(initialBackgroundAlertsSnapshot("personal-team"), labelOf, t),
     ).toEqual({
       visible: true,
       canEnable: false,
@@ -83,20 +87,20 @@ describe("the settings row", () => {
   it("says when the Hub cannot send, and keeps the switch from turning on", () => {
     for (const enabled of [false, true]) {
       expect(
-        describeBackgroundAlerts(snapshot({ enabled, hub: "hub-unsupported" }), labelOf),
+        describeBackgroundAlerts(snapshot({ enabled, hub: "hub-unsupported" }), labelOf, t),
       ).toEqual({
         visible: true,
         canEnable: false,
         detail: "Your Hub doesn't send background alerts yet.",
       });
     }
-    expect(describeBackgroundAlerts(snapshot({ hub: "topic-unsupported" }), labelOf)).toMatchObject(
-      {
-        canEnable: false,
-        detail: "Your Hub can't send background alerts to this build.",
-      },
-    );
-    expect(describeBackgroundAlerts(snapshot({ hub: "signed-out" }), labelOf)).toMatchObject({
+    expect(
+      describeBackgroundAlerts(snapshot({ hub: "topic-unsupported" }), labelOf, t),
+    ).toMatchObject({
+      canEnable: false,
+      detail: "Your Hub can't send background alerts to this build.",
+    });
+    expect(describeBackgroundAlerts(snapshot({ hub: "signed-out" }), labelOf, t)).toMatchObject({
       canEnable: false,
       detail: "Sign in to your Hub to get alerts while Ryco is closed.",
     });
@@ -112,6 +116,7 @@ describe("the settings row", () => {
           ]),
         }),
         labelOf,
+        t,
       ).detail,
     ).toBe("Update Studio for background alerts; on for Laptop.");
     expect(
@@ -124,31 +129,34 @@ describe("the settings row", () => {
           ]),
         }),
         labelOf,
+        t,
       ).detail,
     ).toBe("On for Studio, Laptop and 1 more.");
-    expect(describeBackgroundAlerts(snapshot(), labelOf).detail).toBe(
+    expect(describeBackgroundAlerts(snapshot(), labelOf, t).detail).toBe(
       "On. Each machine joins when Ryco connects to it.",
     );
     expect(
       describeBackgroundAlerts(
         snapshot({ environments: new Map([[A, registered({ hubDelivery: "hub-unsupported" })]]) }),
         labelOf,
+        t,
       ).detail,
     ).toBe("Your Hub doesn't send background alerts yet.");
   });
 
   it("explains a device that is not ready", () => {
     expect(
-      describeBackgroundAlerts(snapshot({ device: "permission-denied" }), labelOf).detail,
+      describeBackgroundAlerts(snapshot({ device: "permission-denied" }), labelOf, t).detail,
     ).toBe("Allow notifications for Ryco in Settings.");
     expect(
-      describeBackgroundAlerts(snapshot({ hub: "enrollment-pending", device: "idle" }), labelOf)
+      describeBackgroundAlerts(snapshot({ hub: "enrollment-pending", device: "idle" }), labelOf, t)
         .detail,
     ).toBe("Waiting for this iPhone to finish signing in to your Hub.");
     expect(
       describeBackgroundAlerts(
         snapshot({ enabled: false, hub: "available", device: "idle" }),
         labelOf,
+        t,
       ),
     ).toEqual({
       visible: true,

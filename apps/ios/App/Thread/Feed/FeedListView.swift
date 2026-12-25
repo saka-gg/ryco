@@ -46,6 +46,9 @@ final class FeedListView: UICollectionView, UICollectionViewDataSource, UICollec
     delegate = self
     backgroundColor = .clear
     contentInsetAdjustmentBehavior = .never
+    // The screen lays its own fade under the floating header. The system's would dim and blur the
+    // rows only up to a hard line, with text to read right above it.
+    if #available(iOS 26, *) { topEdgeEffect.isHidden = true }
     keyboardDismissMode = .interactive
     alwaysBounceVertical = true
     allowsSelection = false

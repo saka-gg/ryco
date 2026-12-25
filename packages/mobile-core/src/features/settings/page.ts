@@ -192,8 +192,12 @@ export const appIconsRow = (
   icons: Omit<Extract<Control, { readonly kind: "app-icons" }>, "kind">,
 ) => row({ id, label }, { kind: "app-icons", ...icons });
 
-export const wirePage = (page: PageValue): WirePage => ({
+/** Words around the rows, the same on every page. */
+type PageWords = Pick<WirePage["state"], "cancelLabel" | "changeFailed">;
+
+export const wirePage = (page: PageValue, words: PageWords): WirePage => ({
   state: {
+    ...words,
     loading: page.loading ?? null,
     title: page.title,
     intro: page.intro ?? null,

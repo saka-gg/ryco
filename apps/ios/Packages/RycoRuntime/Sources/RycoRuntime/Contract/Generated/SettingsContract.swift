@@ -40,13 +40,17 @@ public struct SettingsPageTopic: BridgeTopic, Codable, Hashable {
     public var intro: String?
     public var footer: String?
     public var searchPlaceholder: String?
+    public var cancelLabel: String
+    public var changeFailed: String
 
-    public init(loading: String?, title: String, intro: String?, footer: String?, searchPlaceholder: String?) {
+    public init(loading: String?, title: String, intro: String?, footer: String?, searchPlaceholder: String?, cancelLabel: String, changeFailed: String) {
       self.loading = loading
       self.title = title
       self.intro = intro
       self.footer = footer
       self.searchPlaceholder = searchPlaceholder
+      self.cancelLabel = cancelLabel
+      self.changeFailed = changeFailed
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -55,6 +59,8 @@ public struct SettingsPageTopic: BridgeTopic, Codable, Hashable {
       case intro
       case footer
       case searchPlaceholder
+      case cancelLabel
+      case changeFailed
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -64,6 +70,8 @@ public struct SettingsPageTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.intro, forKey: .intro)
       try container.encode(self.footer, forKey: .footer)
       try container.encode(self.searchPlaceholder, forKey: .searchPlaceholder)
+      try container.encode(self.cancelLabel, forKey: .cancelLabel)
+      try container.encode(self.changeFailed, forKey: .changeFailed)
     }
 
     public static func == (left: State, right: State) -> Bool {
@@ -72,6 +80,8 @@ public struct SettingsPageTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.intro, right.intro) else { return false }
       guard ExactText.equal(left.footer, right.footer) else { return false }
       guard ExactText.equal(left.searchPlaceholder, right.searchPlaceholder) else { return false }
+      guard ExactText.equal(left.cancelLabel, right.cancelLabel) else { return false }
+      guard ExactText.equal(left.changeFailed, right.changeFailed) else { return false }
       return true
     }
   }
@@ -967,14 +977,16 @@ public struct SettingsControlAppIcons: Codable, Hashable, Sendable {
   public var tileInset: Double
   public var tileRadius: Double
   public var changeFailed: String
+  public var unsupported: String
 
-  public init(icons: [SettingsAppIcon], markPath: String, gridSize: Double, tileInset: Double, tileRadius: Double, changeFailed: String) {
+  public init(icons: [SettingsAppIcon], markPath: String, gridSize: Double, tileInset: Double, tileRadius: Double, changeFailed: String, unsupported: String) {
     self.icons = icons
     self.markPath = markPath
     self.gridSize = gridSize
     self.tileInset = tileInset
     self.tileRadius = tileRadius
     self.changeFailed = changeFailed
+    self.unsupported = unsupported
   }
 
   public static func == (left: SettingsControlAppIcons, right: SettingsControlAppIcons) -> Bool {
@@ -984,6 +996,7 @@ public struct SettingsControlAppIcons: Codable, Hashable, Sendable {
     guard left.tileInset == right.tileInset else { return false }
     guard left.tileRadius == right.tileRadius else { return false }
     guard ExactText.equal(left.changeFailed, right.changeFailed) else { return false }
+    guard ExactText.equal(left.unsupported, right.unsupported) else { return false }
     return true
   }
 }
@@ -1434,5 +1447,5 @@ public struct SettingsVoice: Codable, Hashable, Sendable {
 }
 
 public enum SettingsContract {
-  public static let fingerprint = "915d21a45892dadb"
+  public static let fingerprint = "77eb1a2ec686f8bb"
 }

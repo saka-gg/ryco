@@ -34,6 +34,23 @@ extension ButtonStyle where Self == RycoPressStyle {
   }
 }
 
+/// Where a finger reaches a control that looks smaller: its own shape, grown around the middle to
+/// at least 44 pt each way. The control's size follows the text, so a fixed margin would not do.
+///
+///     .contentShape(RycoTouchShape(.capsule))
+public struct RycoTouchShape<Base: Shape>: Shape {
+  private let base: Base
+
+  public init(_ base: Base) { self.base = base }
+
+  public func path(in rect: CGRect) -> Path {
+    let target = CGFloat.ryco.touchTarget
+    return base.path(
+      in: rect.insetBy(
+        dx: min(0, (rect.width - target) / 2), dy: min(0, (rect.height - target) / 2)))
+  }
+}
+
 /// The filled capsule of a screen's main action.
 public struct RycoPrimaryButtonStyle: ButtonStyle {
   public enum Size: Sendable {
@@ -56,8 +73,7 @@ public struct RycoPrimaryButtonStyle: ButtonStyle {
       .padding(.vertical, size == .regular ? .ryco.x3 : .ryco.x2_5)
       .frame(maxWidth: size == .large ? .infinity : nil, minHeight: size == .large ? 54 : nil)
       .background(.ryco.primary, in: .capsule)
-      // 39 and 43 pt high at the default text size; a finger gets 44.
-      .contentShape(Capsule().inset(by: size == .compact ? -3 : size == .regular ? -1 : 0))
+      .contentShape(RycoTouchShape(.capsule))
       .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
   }
 }
@@ -109,7 +125,7 @@ public struct RycoRowActionButtonStyle: ButtonStyle {
         configuration.isPressed ? .ryco.subtle : .clear,
         border: isDestructive ? .ryco.dangerBorder : .ryco.border, radius: .control
       )
-      .contentShape(Rectangle().inset(by: -2))
+      .contentShape(RycoTouchShape(.rect))
       .opacity(isEnabled ? 1 : 0.4)
   }
 }

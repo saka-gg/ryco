@@ -1,4 +1,5 @@
 import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import {
   getEnvironmentServerConfigsSnapshot,
   patchEnvironmentServerSettings,
@@ -57,7 +58,10 @@ export function createPhoneSettings(
     patch: ServerSettingsPatch,
   ): Promise<void> => {
     const client = supervisor.read(environmentId)?.client;
-    if (client === undefined) throw new Error("Connect this device before changing its settings.");
+    if (client === undefined) {
+      const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
+      throw new Error(t("change.notConnected"));
+    }
     patchEnvironmentServerSettings(environmentId, await client.server.updateSettings(patch));
   };
 

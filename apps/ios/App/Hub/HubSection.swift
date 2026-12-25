@@ -44,16 +44,22 @@ private struct HubSectionContent: View {
       if state.canLeave || state.canRefresh || state.canRetry {
         HStack(spacing: .ryco.x2) {
           if state.canLeave {
-            Button("All nodes") { core.send(HubLeaveMachineCommand(), orSay: "Could not leave the machine") }
-              .accessibilityIdentifier("hub.leave")
+            Button(state.words.leave) {
+              core.send(HubLeaveMachineCommand(), orSay: state.words.notLeft)
+            }
+            .accessibilityIdentifier("hub.leave")
           }
           if state.canRefresh {
-            Button("Refresh") { core.send(HubRefreshMachinesCommand(), orSay: "Not refreshed") }
-              .accessibilityIdentifier("hub.refresh")
+            Button(state.words.refresh) {
+              core.send(HubRefreshMachinesCommand(), orSay: state.words.notRefreshed)
+            }
+            .accessibilityIdentifier("hub.refresh")
           }
           if state.canRetry {
-            Button("Retry") { core.send(HubRetryMachineCommand(), orSay: "Could not connect") }
-              .accessibilityIdentifier("hub.retry")
+            Button(state.words.retry) {
+              core.send(HubRetryMachineCommand(), orSay: state.words.notConnected)
+            }
+            .accessibilityIdentifier("hub.retry")
           }
         }
         .buttonStyle(HubPillStyle())
@@ -69,7 +75,7 @@ private struct HubSectionContent: View {
     ) {
       switch empty.action?.id {
       case .signIn: router.open(AccessRoute())
-      case .retry: core.send(HubRetrySessionCommand(), orSay: "Could not reach your Hub")
+      case .retry: core.send(HubRetrySessionCommand(), orSay: state.words.notReached)
       case nil: break
       }
     }

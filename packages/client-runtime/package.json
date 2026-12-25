@@ -707,6 +707,10 @@
       "types": "./src/i18n/format.ts",
       "import": "./src/i18n/format.ts"
     },
+    "./i18n/storageSize": {
+      "types": "./src/i18n/storageSize.ts",
+      "import": "./src/i18n/storageSize.ts"
+    },
     "./i18n/messages/automations": {
       "types": "./src/i18n/catalogs/en/automations.ts",
       "import": "./src/i18n/catalogs/en/automations.ts"

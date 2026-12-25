@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import {
   isSharingModeActive,
   isThreadHiddenWhileSharing,
@@ -12,11 +14,14 @@ import type { PreferencesStore } from "../../preferences/preferences.ts";
 import { resolveSharingPrivacy } from "./model/sharingPrivacy.ts";
 
 /** What an open chat shows instead of itself. */
-export const HIDDEN_CHAT = {
-  title: "Hidden while sharing",
-  detail: "This chat has a tag you hide while your screen is shared or recorded.",
-  showLabel: "Show anyway",
-};
+export function hiddenChat() {
+  const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
+  return {
+    title: t("sharing.hiddenTitle"),
+    detail: t("sharing.hiddenDetail"),
+    showLabel: t("sharing.showAnyway"),
+  };
+}
 
 const NOTHING_SHOWN: ReadonlySet<string> = new Set();
 

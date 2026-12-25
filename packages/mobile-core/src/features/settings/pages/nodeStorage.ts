@@ -1,10 +1,15 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { localeFormatters } from "@ryco/client-runtime/i18n/format";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
+import { settingsDataMessages } from "@ryco/client-runtime/i18n/messages/settingsData";
+import { storageSizeText } from "@ryco/client-runtime/i18n/storageSize";
 import { createStorageManagementController } from "@ryco/client-runtime/state/storage";
 import type { EnvironmentId } from "@ryco/contracts";
 import {
   DEFAULT_STORAGE_RETENTION_POLICY,
   type StorageRetentionPolicy,
 } from "@ryco/contracts/storage";
-import { formatStorageSize, resolveStorageRetentionPolicy } from "@ryco/shared/storageRetention";
+import { resolveStorageRetentionPolicy } from "@ryco/shared/storageRetention";
 
 import { createCell, subscribeAll } from "../../../bridge/source.ts";
 import { canChangeNodeSettings } from "../model/nodeSettingsTargets.ts";
@@ -18,6 +23,18 @@ import {
   type PageSection,
   type SettingsCore,
 } from "../page.ts";
+
+const translate = () => i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
+
+/** The same words as on the web. */
+const sizeText = (
+  bytes: Parameters<typeof storageSizeText>[0],
+  status: Parameters<typeof storageSizeText>[1],
+) => {
+  const snapshot = i18n.getSnapshot();
+  const t = i18n.translator(snapshot, settingsDataMessages);
+  return storageSizeText(bytes, status, t, localeFormatters(snapshot.selection));
+};
 
 const RETENTION_DAYS: ReadonlyArray<number | null> = [null, 7, 30, 90, 365];
 const LONGEST_SELECTION = 20;
@@ -87,7 +104,7 @@ export function createNodeStoragePanel(
       }
     } catch (error) {
       update({
-        error: error instanceof Error ? error.message : "Could not save retention policy.",
+        error: error instanceof Error ? error.message : translate()("nodeStorage.saveFailed"),
       });
     } finally {
       update({ isSaving: false });
@@ -97,6 +114,7 @@ export function createNodeStoragePanel(
   const id = (name: string) => `${environmentId}.storage.${name}`;
 
   const policyRows = (isEnabled: boolean): ReadonlyArray<PageRow> => {
+    const t = translate();
     const { projectId } = own.read();
     const { storage } = readMachine();
     const hasOwn = projectId !== null && Boolean(storage?.projectStorageRetention[projectId]);
@@ -107,23 +125,22 @@ export function createNodeStoragePanel(
       noteRow(
         id("policy"),
         projectId === null
-          ? "Node default policy"
+          ? t("nodeStorage.nodePolicy")
           : hasOwn
-            ? "Project policy"
-            : "Inherited node policy",
+            ? t("nodeStorage.projectPolicy")
+            : t("nodeStorage.inheritedPolicy"),
       ),
       buttonRow({
         id: id("automatic"),
-        label: "Automatic cleanup",
-        value: policy.automatic ? "On" : "Off",
+        label: t("nodeStorage.automatic"),
+        value: policy.automatic ? t("nodeStorage.on") : t("nodeStorage.off"),
         isEnabled,
         confirm: policy.automatic
           ? null
           : {
-              title: "Enable automatic cleanup?",
-              message:
-                "This node will remove qualifying archived, stopped, unshared Ryco-owned checkouts, with their dependency folders such as node_modules, after the retention period. Messages, branches and usage history remain. Uncommitted and untracked work, .env and other ignored files, submodules, archives and credentials stay protected.",
-              confirmLabel: "Enable cleanup",
+              title: t("nodeStorage.enableQuestion"),
+              message: t("nodeStorage.enableDetail"),
+              confirmLabel: t("nodeStorage.enable"),
             },
         act: () =>
           save(
@@ -138,15 +155,18 @@ export function createNodeStoragePanel(
       }),
       ...(
         [
-          ["completedWorktreeDays", "Completed checkouts"],
-          ["temporaryDataDays", "Completed staging data"],
+          ["completedWorktreeDays", t("nodeStorage.checkouts")],
+          ["temporaryDataDays", t("nodeStorage.staging")],
         ] as const
       ).map(([field, label]) =>
         buttonRow({
           id: id(field),
           label,
-          value: policy[field] === null ? "Keep forever" : `${policy[field]} days`,
-          detail: "Tap to cycle: forever, 7, 30, 90, 365 days.",
+          value:
+            policy[field] === null
+              ? t("nodeStorage.forever")
+              : t("nodeStorage.days", { days: policy[field] }),
+          detail: t("nodeStorage.cycle"),
           isEnabled,
           act: () =>
             save({
@@ -162,7 +182,7 @@ export function createNodeStoragePanel(
         ? [
             buttonRow({
               id: id("inherit"),
-              label: "Use node retention policy",
+              label: t("nodeStorage.inherit"),
               isEnabled,
               act: () => save(null),
             }),
@@ -172,6 +192,8 @@ export function createNodeStoragePanel(
   };
 
   const inventoryRows = (isEnabled: boolean): ReadonlyArray<PageRow> => {
+    const t = translate();
+    const format = localeFormatters(i18n.getSnapshot().selection);
     const { snapshot } = controller.getSnapshot();
     if (snapshot === null) return [];
     const { projectId, selected } = own.read();
@@ -179,16 +201,14 @@ export function createNodeStoragePanel(
     return [
       noteRow(
         id("scan-note"),
-        snapshot.truncated
-          ? "Scan budget reached. Lower bounds and unavailable sizes are labelled."
-          : "Sizes are apparent bytes.",
+        snapshot.truncated ? t("nodeStorage.scanLimited") : t("nodeStorage.sizes"),
       ),
       chipsRow({
         id: id("scope"),
-        label: "Storage of",
+        label: t("nodeStorage.scope"),
         isEnabled,
         choices: [
-          { id: NODE_SCOPE, label: "Node default", projectId: null },
+          { id: NODE_SCOPE, label: t("nodeStorage.nodeDefault"), projectId: null },
           ...snapshot.entries.filter((entry) => entry.category === "repository"),
         ].map((entry) => ({
           id: entry.projectId ?? NODE_SCOPE,
@@ -208,7 +228,7 @@ export function createNodeStoragePanel(
           return buttonRow({
             id: id(`entry.${entry.id}`),
             label: `${isSelected ? "✓ " : ""}${entry.label}`,
-            value: formatStorageSize(entry.bytes, entry.sizeStatus),
+            value: sizeText(entry.bytes, entry.sizeStatus),
             detail: `${entry.category} · ${entry.reason}${entry.path ? `\n${entry.path}` : ""}`,
             isEnabled: isEnabled && entry.eligible,
             act: () =>
@@ -223,7 +243,7 @@ export function createNodeStoragePanel(
         ? [
             buttonRow({
               id: id("next"),
-              label: "Next inventory page",
+              label: t("nodeStorage.nextPage"),
               isEnabled,
               act: () => {
                 update({ selected: [] });
@@ -234,61 +254,63 @@ export function createNodeStoragePanel(
         : []),
       buttonRow({
         id: id("preview"),
-        label: `Preview cleanup (${selected.length})`,
+        label: t("nodeStorage.preview", { count: selected.length }),
         isEnabled: isEnabled && selected.length > 0,
         act: () => controller.preview(selected),
       }),
       noteRow(
         id("history"),
         [
-          "Hourly retention preserves branches and history. Abandoned worktrees have a 24-hour grace period. Temporary cleanup covers only completed Ryco staging allocations.",
-          ...snapshot.history
-            .slice(0, HISTORY_ROWS)
-            .map(
-              (sample) =>
-                `${new Date(sample.sampledAt).toLocaleString()} · ${formatStorageSize(
-                  sample.measuredBytes,
-                  sample.incompleteEntries ? "bounded" : "complete",
-                )} · ${sample.incompleteEntries} incomplete entries`,
-            ),
+          t("nodeStorage.retention"),
+          ...snapshot.history.slice(0, HISTORY_ROWS).map((sample) =>
+            t("nodeStorage.sample", {
+              when: format.date(sample.sampledAt, "dateTime"),
+              size: sizeText(
+                sample.measuredBytes,
+                sample.incompleteEntries ? "bounded" : "complete",
+              ),
+              count: sample.incompleteEntries,
+            }),
+          ),
         ].join("\n"),
       ),
     ];
   };
 
   const previewRows = (isEnabled: boolean): ReadonlyArray<PageRow> => {
+    const t = translate();
+    const format = localeFormatters(i18n.getSnapshot().selection);
     const { preview } = controller.getSnapshot();
     if (preview === null) return [];
     return [
-      noteRow(id("review"), "Review cleanup", { tone: "plain" }),
+      noteRow(id("review"), t("nodeStorage.review"), { tone: "plain" }),
       ...preview.entries.map((entry) =>
         noteRow(
           id(`review.${entry.id}`),
-          `${entry.path} · ${formatStorageSize(entry.bytes, entry.sizeStatus)}`,
+          `${entry.path} · ${sizeText(entry.bytes, entry.sizeStatus)}`,
           { tone: "plain" },
         ),
       ),
       noteRow(
         id("expires"),
-        `Expires ${new Date(preview.expiresAt).toLocaleTimeString()}. The server rechecks every path before removal.`,
+        t("nodeStorage.expires", { time: format.date(preview.expiresAt, "timeWithSeconds") }),
       ),
       buttonRow({
         // Names the review, so an answer to an older one deletes nothing.
         id: id(`delete.${preview.token}`),
-        label: "Delete reviewed data",
+        label: t("nodeStorage.delete"),
         isDestructive: true,
         isEnabled,
         confirm: {
-          title: "Delete reviewed data?",
-          message:
-            "This removes the listed checkouts/data and cannot be undone. Branches, messages and usage history remain.",
-          confirmLabel: "Delete",
+          title: t("nodeStorage.deleteQuestion"),
+          message: t("nodeStorage.deleteDetail"),
+          confirmLabel: t("nodeStorage.deleteConfirm"),
         },
         act: () => controller.execute(true),
       }),
       buttonRow({
         id: id("cancel"),
-        label: "Cancel cleanup",
+        label: t("nodeStorage.cancel"),
         isEnabled,
         act: () => {
           controller.invalidatePreview();
@@ -307,6 +329,7 @@ export function createNodeStoragePanel(
       );
     },
     section: (): PageSection | null => {
+      const t = translate();
       const { node, isReady, isSupported } = readMachine();
       if (node === undefined) return null;
       const state = controller.getSnapshot();
@@ -315,14 +338,12 @@ export function createNodeStoragePanel(
       const failure = state.error ?? error;
       return {
         id: id("section"),
-        title: `Node storage · ${node.label}`,
+        title: t("nodeStorage.title", { machine: node.label }),
         rows: [
           buttonRow({
             id: id("scan"),
-            label: state.busy ? "Working…" : "Scan storage",
-            detail: isReady
-              ? "Bounded on-demand scan of this node. No startup scan."
-              : "Connect as the node owner and wait for synchronization.",
+            label: state.busy ? t("nodeStorage.working") : t("nodeStorage.scan"),
+            detail: isReady ? t("nodeStorage.scanDetail") : t("nodeStorage.notReady"),
             isEnabled,
             act: () => {
               update({ selected: [] });

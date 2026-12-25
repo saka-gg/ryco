@@ -125,6 +125,8 @@ const Control = Schema.Union([
     tileInset: Schema.Number,
     tileRadius: Schema.Number,
     changeFailed: Schema.String,
+    /** Why, on a device without other icons. */
+    unsupported: Schema.String,
   }),
 ]).annotate({ identifier: "Control" });
 
@@ -200,6 +202,10 @@ export const settingsContract = defineFeature("settings", {
         footer: Schema.NullOr(Schema.String),
         /** The page has a search field; its text goes through `search`. */
         searchPlaceholder: Schema.NullOr(Schema.String),
+        /** The way out of a row's confirmation. */
+        cancelLabel: Schema.String,
+        /** The title over why a change did not work. */
+        changeFailed: Schema.String,
       }),
       lists: { sections: list(Section) },
     }),

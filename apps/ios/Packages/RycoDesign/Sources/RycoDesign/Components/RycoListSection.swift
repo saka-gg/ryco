@@ -360,7 +360,7 @@ public struct RycoSearchField: View {
           RycoSymbol("xmark.circle.fill", size: 15)
             .foregroundStyle(.ryco.iconSubtle)
             .frame(width: 24, height: .ryco.touchTarget)
-            .contentShape(.rect)
+            .contentShape(RycoTouchShape(.rect))
         }
         .buttonStyle(.rycoPress)
         .accessibilityLabel(clearLabel)

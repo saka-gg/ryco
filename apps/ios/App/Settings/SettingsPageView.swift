@@ -19,6 +19,8 @@ struct SettingsPageView: View {
     let words: SettingsConfirmation
     let row: String
     let change: SettingsChange
+    let cancelLabel: String
+    let failureTitle: String
   }
 
   init(_ page: SettingsPageId) {
@@ -39,8 +41,10 @@ struct SettingsPageView: View {
           list(store.lists.sections.rows, state)
         }
       }
-      .modifier(PageTitle(title: state.title))
+      .navigationTitle(state.title)
     }
+    // The core names the page in the chosen language. The route's English name would show before.
+    .navigationTitle("")
     .sheet(item: $sheet) { SettingsSheetView(sheet: $0) }
     .rycoAlert(
       question?.words.title ?? "",
@@ -52,9 +56,9 @@ struct SettingsPageView: View {
       presenting: question
     ) { question in
       Button(question.words.confirmLabel, role: .destructive) {
-        run(question.change, on: question.row)
+        run(question.change, on: question.row, orSay: question.failureTitle)
       }
-      Button("Cancel", role: .cancel) {}
+      Button(question.cancelLabel, role: .cancel) {}
     } message: { question in
       Text(question.words.message)
     }
@@ -82,7 +86,7 @@ struct SettingsPageView: View {
             section.value.title, footer: section.value.footer, hasSymbols: hasSymbols
           ) {
             ForEach(section.value.rows, id: \.id) { row in
-              SettingsRowView(row: row, open: open) { change in ask(change, on: row) }
+              SettingsRowView(row: row, open: open) { change in ask(change, on: row, state) }
                 .accessibilityIdentifier("settings.\(row.id)")
             }
           }
@@ -106,21 +110,25 @@ struct SettingsPageView: View {
 
   // MARK: Actions
 
-  private func ask(_ change: SettingsChange, on row: SettingsRow) {
+  private func ask(
+    _ change: SettingsChange, on row: SettingsRow, _ state: SettingsPageTopic.State
+  ) {
     if let words = row.confirm {
-      question = Question(words: words, row: row.id, change: change)
+      question = Question(
+        words: words, row: row.id, change: change, cancelLabel: state.cancelLabel,
+        failureTitle: state.changeFailed)
     } else {
-      run(change, on: row.id)
+      run(change, on: row.id, orSay: state.changeFailed)
     }
   }
 
-  private func run(_ change: SettingsChange, on row: String) {
+  private func run(_ change: SettingsChange, on row: String, orSay failureTitle: String) {
     Task {
       let result = await core.attempt(
         SettingsChangeCommand(
           page: topic.page, environmentId: topic.environmentId, projectId: topic.projectId,
           row: row, change: change),
-        orSay: "Could not change this setting")
+        orSay: failureTitle)
       if result?.isDone == true { onDone() }
     }
   }
@@ -140,15 +148,6 @@ struct SettingsPageView: View {
         UIApplication.shared.open(url)
       }
     }
-  }
-}
-
-/// The core's title, in the app's language. The first page has none: the tab names it.
-private struct PageTitle: ViewModifier {
-  let title: String
-
-  func body(content: Content) -> some View {
-    if title.isEmpty { content } else { content.navigationTitle(title) }
   }
 }
 

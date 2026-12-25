@@ -21,7 +21,7 @@ struct HubAccountScreen: View {
             RycoWarningCard(unknown.message, actionTitle: unknown.label) {
               core.send(
                 HubAcknowledgeDeliveryCommand(environmentId: unknown.environmentId),
-                orSay: "Not confirmed")
+                orSay: state.words.notConfirmed)
             }
             .disabled(!unknown.enabled)
           }
@@ -31,9 +31,11 @@ struct HubAccountScreen: View {
               .accessibilityIdentifier("account.sign-in")
           }
           if state.canRetry {
-            Button("Try again") { core.send(HubRetrySessionCommand(), orSay: "Could not reach your Hub") }
-              .buttonStyle(.rycoPrimary(.large))
-              .accessibilityIdentifier("account.retry")
+            Button(state.words.retry) {
+              core.send(HubRetrySessionCommand(), orSay: state.words.notReached)
+            }
+            .buttonStyle(.rycoPrimary(.large))
+            .accessibilityIdentifier("account.retry")
           }
         }
         .padding(.horizontal, .ryco.pageInset)
@@ -43,7 +45,7 @@ struct HubAccountScreen: View {
             Button {
               signingOut = .init(signOut)
             } label: {
-              Text("Sign out")
+              Text(state.words.signOut)
                 .rycoFont(size: 15.5)
                 .foregroundStyle(.ryco.dangerForeground)
                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -55,11 +57,11 @@ struct HubAccountScreen: View {
           }
         }
       }
+      .modifier(
+        ConfirmationQuestion(question: $signingOut) {
+          core.send(HubSignOutCommand(), orSay: state.words.notSignedOut)
+        })
     }
-    .modifier(
-      ConfirmationQuestion(question: $signingOut) {
-        core.send(HubSignOutCommand(), orSay: "Not signed out")
-      })
   }
 
   private func header(_ state: HubSessionTopic.State) -> some View {

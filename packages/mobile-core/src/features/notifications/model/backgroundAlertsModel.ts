@@ -4,6 +4,8 @@ import type {
 } from "@ryco/client-runtime/notifications/push";
 import type { EnvironmentId } from "@ryco/contracts";
 
+import type { AlertTranslator } from "./alertSettings.ts";
+
 /**
  * Background alerts on the phone (`docs/push-alerts.md`): what this build can
  * do, and how the settings row words the shared state. The registration
@@ -28,17 +30,19 @@ export interface BackgroundAlertsRow {
   readonly detail: string;
 }
 
-const RETRY = "Ryco tries again when you come back to the app.";
-
-function machineList(labels: ReadonlyArray<string>): string {
-  if (labels.length <= 2) return labels.join(" and ");
-  return `${labels.slice(0, 2).join(", ")} and ${labels.length - 2} more`;
+function machineList(labels: ReadonlyArray<string>, t: AlertTranslator): string {
+  const [first = "", second = ""] = labels;
+  if (labels.length <= 1) return first;
+  return labels.length === 2
+    ? t("machines.two", { first, second })
+    : t("machines.more", { first, second, count: labels.length - 2 });
 }
 
 /** The settings row for background alerts. */
 export function describeBackgroundAlerts(
   snapshot: BackgroundAlertsSnapshot,
   labelOf: (environmentId: EnvironmentId) => string,
+  t: AlertTranslator,
 ): BackgroundAlertsRow {
   const blocked = (detail: string): BackgroundAlertsRow => ({
     visible: true,
@@ -49,20 +53,20 @@ export function describeBackgroundAlerts(
     case "unsupported-platform":
       return { visible: false, canEnable: false, detail: "" };
     case "personal-team":
-      return blocked("Not in this build: a Personal Team build cannot receive push.");
+      return blocked(t("notifications.background.personalTeam"));
     case "unavailable-build":
-      return blocked("Not in this build.");
+      return blocked(t("notifications.background.unavailable"));
     case "supported":
       break;
   }
   switch (snapshot.hub) {
     case "signed-out":
-      return blocked("Sign in to your Hub to get alerts while Ryco is closed.");
+      return blocked(t("notifications.background.signedOut"));
     case "hub-unsupported":
-      return blocked("Your Hub doesn't send background alerts yet.");
+      return blocked(t("notifications.background.hubUnsupported"));
     case "platform-unsupported":
     case "topic-unsupported":
-      return blocked("Your Hub can't send background alerts to this build.");
+      return blocked(t("notifications.background.buildUnsupported"));
     default:
       break;
   }
@@ -70,17 +74,17 @@ export function describeBackgroundAlerts(
   if (!snapshot.enabled) {
     return row(
       snapshot.hub === "unreachable"
-        ? `Couldn't reach your Hub. ${RETRY}`
-        : "Also alert this iPhone while Ryco is closed, through your Hub.",
+        ? t("notifications.background.unreachable")
+        : t("notifications.background.off"),
     );
   }
   switch (snapshot.device) {
     case "permission-denied":
-      return row("Allow notifications for Ryco in Settings.");
+      return row(t("notifications.blocked"));
     case "token-unavailable":
-      return row(`This iPhone has no push token yet. ${RETRY}`);
+      return row(t("notifications.background.noToken"));
     case "key-unavailable":
-      return row("Ryco couldn't create the alert key on this iPhone.");
+      return row(t("notifications.background.noKey"));
     default:
       break;
   }
@@ -89,13 +93,13 @@ export function describeBackgroundAlerts(
     case "checking":
     case "available":
     case "registering":
-      return row("Turning on…");
+      return row(t("notifications.background.turningOn"));
     case "unreachable":
-      return row(`Couldn't reach your Hub. ${RETRY}`);
+      return row(t("notifications.background.unreachable"));
     case "enrollment-pending":
-      return row("Waiting for this iPhone to finish signing in to your Hub.");
+      return row(t("notifications.background.enrolling"));
     case "failed":
-      return row(`Couldn't turn on background alerts. ${RETRY}`);
+      return row(t("notifications.background.failed"));
     default:
       break;
   }
@@ -110,13 +114,16 @@ export function describeBackgroundAlerts(
     else on.push(labelOf(environmentId));
   }
   if (outdated.length > 0) {
+    const machines = machineList(outdated, t);
     return row(
-      `Update ${machineList(outdated)} for background alerts${on.length > 0 ? `; on for ${machineList(on)}` : ""}.`,
+      on.length > 0
+        ? t("notifications.background.outdatedPartly", { machines, others: machineList(on, t) })
+        : t("notifications.background.outdated", { machines }),
     );
   }
   if (hubWithoutAlerts.length > 0 && on.length === 0) {
-    return row("Your Hub doesn't send background alerts yet.");
+    return row(t("notifications.background.hubUnsupported"));
   }
-  if (on.length === 0) return row("On. Each machine joins when Ryco connects to it.");
-  return row(`On for ${machineList(on)}.`);
+  if (on.length === 0) return row(t("notifications.background.onNowhere"));
+  return row(t("notifications.background.on", { machines: machineList(on, t) }));
 }
