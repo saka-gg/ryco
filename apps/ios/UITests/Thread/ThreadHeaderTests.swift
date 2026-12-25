@@ -58,4 +58,59 @@ import XCTest
     app.alerts.buttons["Delete"].tap()
     try require(app.tabBars.firstMatch, "Deleting did not go back to the list.")
   }
+
+  /// A finger gets 44 pt, also from the floating controls that are drawn lower.
+  func testFloatingControlsTakeAWholeFinger() async throws {
+    let node = try ScratchNode()
+    let chat = try await node.startChat("Fingers", "[long 40]")
+    launchFresh(pairingLink: try await node.pairingLink())
+    let machines = app.buttons["chats.machines"].firstMatch
+    try require(machines, "The machine picker is missing.", within: 30)
+    let manage = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Manage'")).firstMatch
+    try tapEdges(of: machines, opens: manage)
+
+    try open(chat: chat)
+    let pill = app.buttons["thread.title"].firstMatch
+    try require(pill, "The title is missing.")
+    try tapEdges(of: pill, opens: app.buttons["Files"])
+
+    try tapsBesideTheComposersButtons()
+
+    let bubble = app.buttons["composer.bubble"].firstMatch
+    app.swipeDown()
+    try waitUntil(bubble, "did not appear") { $0.exists && $0.isHittable }
+    tap(bubble, -21)
+    try require(app.keyboards.firstMatch, "The tap at the edge of the bubble missed.")
+  }
+
+  /// The clip, the model and the dots stand close together, and none takes the others' touches.
+  private func tapsBesideTheComposersButtons() throws {
+    let model = app.buttons["composer.model"]
+    try waitUntil(model, "is not enabled", within: 40) { $0.exists && $0.isEnabled }
+    let files = app.buttons["Choose Files"]
+    let models = app.buttons.matching(identifier: "composer.models.tab").firstMatch
+    // Its last point, which the model's area once covered.
+    let clip = app.buttons["composer.attach"]
+    for (button, edge, inward, content) in [(clip, 1.0, -1.0, files), (model, 0, 1, models)] {
+      button.coordinate(withNormalizedOffset: CGVector(dx: edge, dy: 0.5))
+        .withOffset(CGVector(dx: inward, dy: 0)).tap()
+      try require(content, "The tap at the edge went to another button.", within: 10)
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+      XCTAssertTrue(content.waitForNonExistence(timeout: 10), "It stayed open.")
+    }
+  }
+
+  private func tapEdges(of button: XCUIElement, opens content: XCUIElement) throws {
+    for edge in [-21.0, 21.0] {
+      tap(button, edge)
+      try require(content, "The tap \(edge) pt from the middle missed.", within: 10)
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
+      XCTAssertTrue(content.waitForNonExistence(timeout: 10), "It stayed open.")
+    }
+  }
+
+  private func tap(_ button: XCUIElement, _ fromMiddle: Double) {
+    button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      .withOffset(CGVector(dx: 0, dy: fromMiddle)).tap()
+  }
 }

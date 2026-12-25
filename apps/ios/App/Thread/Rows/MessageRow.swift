@@ -211,7 +211,7 @@ private struct ReplyFooter: View {
           .foregroundStyle(.ryco.foregroundTertiary)
           .padding(.horizontal, .ryco.x2)
           .frame(height: 28)
-          .contentShape(Rectangle().inset(by: -8))
+          .contentShape(RycoTouchShape(.rect))
         }
         .buttonStyle(.rycoPress)
         .disabled(isAsking)

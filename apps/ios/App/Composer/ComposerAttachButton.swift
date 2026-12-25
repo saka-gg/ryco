@@ -27,7 +27,7 @@ struct ComposerAttachButton: View {
       RycoSymbol("paperclip", size: 15)
         .foregroundStyle(.ryco.iconMuted)
         .frame(width: 24, height: 24)
-        .composerHitArea()
+        .composerHitArea(leading: 18)
     }
     .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtleStrong, in: .circle))
     .disabled(!isEnabled)

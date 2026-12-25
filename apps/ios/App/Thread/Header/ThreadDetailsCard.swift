@@ -84,7 +84,7 @@ struct ThreadDetailsCard: View {
       .frame(maxWidth: .infinity)
       .frame(height: 32)
       .background(.ryco.subtleStrong, in: .capsule)
-      .contentShape(Capsule().inset(by: -6))
+      .contentShape(RycoTouchShape(.capsule))
     }
     .buttonStyle(.rycoPress)
   }

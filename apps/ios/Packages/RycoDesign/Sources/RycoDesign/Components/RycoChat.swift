@@ -51,7 +51,9 @@ public struct RycoTitlePill: View {
     .padding(.trailing, .ryco.x3_5)
     .frame(height: 40)
     .rycoGlass(in: .capsule)
-    .contentShape(RycoTouchShape(.capsule))
+    // Room and not a larger shape: the navigation bar takes no touch outside its items.
+    .frame(height: .ryco.touchTarget)
+    .contentShape(.capsule)
     // The navigation bar has room for no more.
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
   }
@@ -255,7 +257,8 @@ public struct RycoNotice<Actions: View>: View {
         Text(error).rycoFont(.label).foregroundStyle(.ryco.dangerForeground)
       }
       if Actions.self != EmptyView.self {
-        RycoFlow(spacing: .ryco.x2) { actions }
+        // Lines far enough apart that two buttons' touch areas do not meet.
+        RycoFlow(spacing: .ryco.x2, lineSpacing: .ryco.x4) { actions }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)

@@ -747,7 +747,13 @@ CI does not build the app yet.
   `App/RootView.swift`, `App/AppModel.swift`, `App/Navigation/StageView.swift`, `App/Chats/ChatsScreen.swift`,
   `App/Tasks/NewTaskScreen.swift` and `NewTaskPickers.swift` (no machine),
   `App/Settings/ProviderSignInView.swift`. They stay English when the
-  person chooses another language.
+  person chooses another language. So do labels and buttons, on the newest screens these: the new task's form, its
+  pickers and its Workspace sheet (`App/Tasks/NewTaskScreen.swift`, `NewTaskPickers.swift`, `NewTaskWorkspace.swift`), "Retry", "Edit
+  task", "Remove" and "Waiting to start" (`TaskLaunchCard.swift`), and "Try again" beside the connection line
+  (`App/Chats/ChatsList.swift`).
+- **Touch areas under 44 pt**, or running into a neighbour's: the clip and the model in the composer's footer, whose
+  neighbours leave no more width, the model picker's tabs and stars, the buttons of its dial, and the copy and edit
+  buttons under a message. More needs more room between them.
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
   opened and an image in the workspace are read through JavaScript whole; the host has no file for them yet.
 - **Languages**: only Settings has a text catalog, so with the phone in German the rest is English: the tabs and
