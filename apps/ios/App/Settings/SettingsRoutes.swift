@@ -11,16 +11,22 @@ struct SettingsHubRoute: AppRoute {
 struct SettingsWorkspaceRoute: AppRoute {
   static let name = NavigationRouteName.settingsWorkspace
   static let title = "Workspace defaults"
+
+  var screen: some View { SettingsPageView(.workspace) }
 }
 
 struct SettingsProviderAccountsRoute: AppRoute {
   static let name = NavigationRouteName.settingsProviderAccounts
   static let title = "Provider accounts"
+
+  var screen: some View { SettingsPageView(.accounts) }
 }
 
 struct SettingsInboxRoute: AppRoute {
   static let name = NavigationRouteName.settingsInbox
   static let title = "Inbox"
+
+  var screen: some View { SettingsPageView(.inbox) }
 }
 
 struct SettingsArchivedRoute: AppRoute {
@@ -33,6 +39,8 @@ struct SettingsArchivedRoute: AppRoute {
 struct SettingsNotificationsRoute: AppRoute {
   static let name = NavigationRouteName.settingsNotifications
   static let title = "Notifications"
+
+  var screen: some View { SettingsPageView(.notifications) }
 }
 
 struct SettingsAccountRoute: AppRoute {
@@ -45,26 +53,36 @@ struct SettingsAccountRoute: AppRoute {
 struct SettingsAppearanceRoute: AppRoute {
   static let name = NavigationRouteName.settingsAppearance
   static let title = "Appearance"
+
+  var screen: some View { AppearanceScreen() }
 }
 
 struct SettingsClientStorageRoute: AppRoute {
   static let name = NavigationRouteName.settingsClientStorage
   static let title = "Client Storage"
+
+  var screen: some View { SettingsPageView(.storage) }
 }
 
 struct SettingsAboutRoute: AppRoute {
   static let name = NavigationRouteName.settingsAbout
   static let title = "About"
+
+  var screen: some View { SettingsPageView(.about) }
 }
 
 struct SettingsDiagnosticsRoute: AppRoute {
   static let name = NavigationRouteName.settingsDiagnostics
   static let title = "Diagnostics"
+
+  var screen: some View { SettingsPageView(.diagnostics) }
 }
 
 struct SettingsOpenSourceLicensesRoute: AppRoute {
   static let name = NavigationRouteName.settingsOpenSourceLicenses
   static let title = "Open source licenses"
+
+  var screen: some View { LicensesScreen() }
 }
 
 struct SettingsOpenSourceLicenseRoute: AppRoute {
@@ -72,4 +90,6 @@ struct SettingsOpenSourceLicenseRoute: AppRoute {
   static let title = "License"
 
   var entryKey: String
+
+  var screen: some View { LicenseScreen(entryKey: entryKey) }
 }

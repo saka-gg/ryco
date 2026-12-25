@@ -4,6 +4,7 @@ RYCO_VARIANT = development
 RYCO_BUNDLE_ID = dev.ryco.app.native
 RYCO_DISPLAY_NAME = Ryco Native
 RYCO_URL_SCHEME = ryco-native
+RYCO_APS_ENVIRONMENT = development
 
 // The Hub this variant signs in to: its public origin and its passkey relying
 // party, as in apps/mobile/app.config.ts. "//" would start a comment, hence "$()".

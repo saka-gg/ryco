@@ -9,7 +9,7 @@ import { hasErrorTag } from "@ryco/client-runtime/rpc";
 import type { EnvironmentId, LocalTaskDelegateInput } from "@ryco/contracts";
 
 import { isOfflineTaskCopy } from "./taskCache";
-import { TaskChatStartError } from "./taskChatStartError";
+import { TaskChatStartError } from "@ryco/mobile-core/features/newTask/model/taskChatStartError";
 import { whenTaskFilesSent } from "./taskFileUploads";
 import { mobileLocalTaskWriter, retainMobileLocalTasks } from "./tasksRuntime";
 

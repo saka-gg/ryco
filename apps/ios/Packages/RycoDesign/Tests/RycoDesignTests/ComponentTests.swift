@@ -169,3 +169,17 @@ import Testing
     #expect(found == [text])
   }
 }
+
+@Suite struct SVGPathTests {
+  @Test func readsAbsoluteCommands() throws {
+    let path = try #require(Path(svg: "M10 20L30 20C40,20 40,60 30 60Z"))
+    #expect(path.boundingRect.minX == 10)
+    #expect(path.boundingRect.maxY == 60)
+    #expect(path.contains(CGPoint(x: 25, y: 30)))
+  }
+
+  @Test(arguments: ["", "L", "M10", "M10 20 Q1 2 3 4", "m10 20l5 5"])
+  func refusesWhatItCannotDraw(data: String) {
+    #expect(Path(svg: data) == nil)
+  }
+}

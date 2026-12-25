@@ -63,6 +63,10 @@ export default {
   "diagnostics.clear": "Löschen",
   "diagnostics.footer":
     "Abstürze bleiben auf diesem Gerät, bis du sie kopierst. Die App bewahrt ihre eigenen bis zu sieben Tage auf, außerhalb von Gerätesicherungen; vom Update-System erfasste Abstürze beim Start bleiben etwa einen Tag.",
+  "diagnostics.copyReportDetailNative":
+    "Version und die Abstürze oben, ohne Dateipfade, zitierten Text, Adressen, Schlüssel und Codes.",
+  "diagnostics.footerNative":
+    "Abstürze bleiben auf diesem Gerät, bis du sie kopierst. Die App bewahrt sie bis zu sieben Tage auf, außerhalb von Gerätesicherungen.",
   "about.version": "Version",
   "about.unknown": "Unbekannt",
   "about.build": "Build",

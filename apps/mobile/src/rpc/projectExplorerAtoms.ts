@@ -38,7 +38,7 @@ import { WorkItemSummary as WorkItemSummarySchema } from "@ryco/contracts/work-i
 import * as Schema from "effect/Schema";
 
 import { readEnvironmentSession, readRpcClient } from "../connection/environmentApi";
-import { cachedPayloadBytes } from "../persistence/cacheSize";
+import { cachedPayloadBytes } from "@ryco/mobile-core/persistence/cacheSize";
 import { createMobileQueryCache, runWithRetry } from "./mobileQueryCache";
 import { PullRequestNodeOfflineError } from "./pullRequestAtoms";
 import { schemaSavedQueryCodec } from "@ryco/mobile-core/persistence/savedQueryCodec";

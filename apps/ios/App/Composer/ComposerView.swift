@@ -9,6 +9,8 @@ struct ComposerView: View {
   let environmentId: String
   let threadId: String
   let shrink: ComposerShrink
+  /// The first message of a chat that does not exist yet, which has no context to fill.
+  var startsChat = false
   /// The reader sent something, or wants to be at the end to write.
   let onJumpToLatest: () -> Void
 
@@ -19,7 +21,8 @@ struct ComposerView: View {
 
   private var model: ComposerModel {
     if let model = owned.model { return model }
-    let model = ComposerModel(core: core, environmentId: environmentId, threadId: threadId)
+    let model = ComposerModel(
+      core: core, environmentId: environmentId, threadId: threadId, startsChat: startsChat)
     owned.model = model
     return model
   }

@@ -13,6 +13,7 @@ import {
 import { applyThreadPin } from "@ryco/client-runtime/state/threads/threadPins";
 import { CommandId, EnvironmentId } from "@ryco/contracts/base-schemas";
 
+import { createCell } from "../../bridge/source.ts";
 import { readEnvironmentMutationReady } from "../../connection/environmentMutationReady.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import type { ChatsFilter } from "./model/chatsListModel.ts";
@@ -28,7 +29,6 @@ import { createHomeThreadPrefetch } from "./model/homeThreadPrefetchModel.ts";
 import { MOBILE_SETTLED_PAGE_SIZE } from "./model/inboxListModel.ts";
 import type { InboxThreadRow } from "./model/inboxModel.ts";
 import type { InboxRowCommand } from "./model/inboxRowCommand.ts";
-import { createSnoozeWokeSeenStore } from "./model/snoozeWokeSeen.ts";
 import { createDeviceThreadPinStore } from "./model/threadPinStore.ts";
 import {
   mayDispatchThreadCommands,
@@ -67,26 +67,6 @@ function toggled<Value>(values: ReadonlySet<Value>, value: Value): ReadonlySet<V
   return next;
 }
 
-/** A value with listeners. */
-function createCell<Value>(initial: Value) {
-  let value = initial;
-  const listeners = new Set<() => void>();
-  return {
-    read: () => value,
-    write: (next: Value) => {
-      if (Object.is(next, value)) return;
-      value = next;
-      for (const listener of [...listeners]) listener();
-    },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-}
-
 export interface AlertCopy {
   readonly title: string;
   readonly message: string;
@@ -101,7 +81,7 @@ export function createChatsSession(core: PhoneCore) {
   // In front until the host says otherwise.
   const focused = createCell(true);
   const pins = createDeviceThreadPinStore(core.platform.kv);
-  const wokeSeen = createSnoozeWokeSeenStore(core.platform.kv);
+  const { wokeSeen } = core;
   const notices = createCell<readonly SidebarUndoNotice[]>([]);
   const apis = createEnvironmentApiLookup({
     canReadConnections: () => true,

@@ -25,7 +25,7 @@ import {
   WORKSPACE_FILE_SEARCH_LIMIT,
 } from "@ryco/client-runtime/state/files";
 
-import { cachedPayloadBytes } from "../persistence/cacheSize";
+import { cachedPayloadBytes } from "@ryco/mobile-core/persistence/cacheSize";
 import { ensureEnvironmentApi } from "../connection/environmentApi";
 import {
   createMobileQueryCache,

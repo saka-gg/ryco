@@ -4,6 +4,7 @@ import SwiftUI
 
 @main
 struct RycoApp: App {
+  @UIApplicationDelegateAdaptor private var delegate: AppDelegate
   @State private var model = AppModel(launch: .current)
 
   init() {
@@ -17,7 +18,7 @@ struct RycoApp: App {
   var body: some Scene {
     WindowGroup {
       RootView()
-        .rycoRoot()
+        .appLook(model.look)
         .environment(model)
         .environment(model.core)
         .environment(model.router)

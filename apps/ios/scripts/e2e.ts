@@ -3,6 +3,8 @@
  *
  *   node apps/ios/scripts/e2e.ts [--simulator <udid>] [--only <Target/Class/test>]
  *
+ * `--only` can be repeated and takes lists: `--only A,B --only C`.
+ *
  * Starts a scratch node, puts chats on it, runs `xcodebuild test` and stops the
  * node again. Without `--simulator` it takes a free one of the shared simulators
  * (`simulator.ts`). Several checkouts can run it at once. Results, with the tests'
@@ -16,7 +18,7 @@ import { runUITests } from "./uiTests.ts";
 const { values } = parseArgs({
   options: {
     simulator: { type: "string" },
-    only: { type: "string" },
+    only: { type: "string", multiple: true },
   },
 });
 await runUITests({ ...values, startNode: startScratchNode });

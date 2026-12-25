@@ -347,6 +347,60 @@ public struct HostClientCacheAllCall: HostServiceCall, Codable, Hashable {
   }
 }
 
+public struct HostCrashLogReadCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "crash-log.read"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var text: String?
+
+    public init(text: String?) {
+      self.text = text
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case text
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.text, forKey: .text)
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.text, right.text) else { return false }
+      return true
+    }
+  }
+}
+
+public struct HostCrashLogWriteCall: HostServiceCall, Codable, Hashable {
+  public var text: String?
+
+  public init(text: String?) {
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case text
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.text, forKey: .text)
+  }
+
+  public static func == (left: HostCrashLogWriteCall, right: HostCrashLogWriteCall) -> Bool {
+    guard ExactText.equal(left.text, right.text) else { return false }
+    return true
+  }
+
+  public static let name = "crash-log.write"
+
+  public typealias Result = EmptyResult
+}
+
 public struct HostAuthorizationBrowserOpenCall: HostServiceCall, Codable, Hashable {
   public var url: String
   public var callbackUri: String
@@ -502,6 +556,331 @@ public struct HostBackgroundStayHoldCall: HostServiceCall, Codable, Hashable {
       self.end = end
     }
   }
+}
+
+public struct HostNotificationsReadPermissionCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "notifications.readPermission"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var granted: Bool
+
+    public init(granted: Bool) {
+      self.granted = granted
+    }
+  }
+}
+
+public struct HostNotificationsRequestPermissionCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "notifications.requestPermission"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var granted: Bool
+
+    public init(granted: Bool) {
+      self.granted = granted
+    }
+  }
+}
+
+public struct HostNotificationsSetCategoriesCall: HostServiceCall, Codable, Hashable {
+  public var categories: [HostNotificationCategory]
+
+  public init(categories: [HostNotificationCategory]) {
+    self.categories = categories
+  }
+
+  public static let name = "notifications.setCategories"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostNotificationsPresentCall: HostServiceCall, Codable, Hashable {
+  public var id: String
+  public var title: String
+  public var subtitle: String?
+  public var body: String
+  public var sound: Bool
+  public var categoryId: String
+  public var environmentId: String
+  public var threadId: String
+  public var kind: String
+  public var turnId: String?
+  public var requestId: String?
+
+  public init(id: String, title: String, subtitle: String?, body: String, sound: Bool, categoryId: String, environmentId: String, threadId: String, kind: String, turnId: String?, requestId: String?) {
+    self.id = id
+    self.title = title
+    self.subtitle = subtitle
+    self.body = body
+    self.sound = sound
+    self.categoryId = categoryId
+    self.environmentId = environmentId
+    self.threadId = threadId
+    self.kind = kind
+    self.turnId = turnId
+    self.requestId = requestId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case subtitle
+    case body
+    case sound
+    case categoryId
+    case environmentId
+    case threadId
+    case kind
+    case turnId
+    case requestId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.subtitle, forKey: .subtitle)
+    try container.encode(self.body, forKey: .body)
+    try container.encode(self.sound, forKey: .sound)
+    try container.encode(self.categoryId, forKey: .categoryId)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.threadId, forKey: .threadId)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.turnId, forKey: .turnId)
+    try container.encode(self.requestId, forKey: .requestId)
+  }
+
+  public static func == (left: HostNotificationsPresentCall, right: HostNotificationsPresentCall) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.subtitle, right.subtitle) else { return false }
+    guard ExactText.equal(left.body, right.body) else { return false }
+    guard left.sound == right.sound else { return false }
+    guard ExactText.equal(left.categoryId, right.categoryId) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    guard ExactText.equal(left.kind, right.kind) else { return false }
+    guard ExactText.equal(left.turnId, right.turnId) else { return false }
+    guard ExactText.equal(left.requestId, right.requestId) else { return false }
+    return true
+  }
+
+  public static let name = "notifications.present"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostNotificationsDeviceTokenCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "notifications.deviceToken"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var token: String
+
+    public init(token: String) {
+      self.token = token
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.token, right.token) else { return false }
+      return true
+    }
+  }
+}
+
+public struct HostNotificationsSetBadgeCall: HostServiceCall, Codable, Hashable {
+  public var count: Int
+
+  public init(count: Int) {
+    self.count = count
+  }
+
+  public static let name = "notifications.setBadge"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostPushKeyEnsureCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "push-key.ensure"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var publicKey: String
+    public var enrollmentId: String?
+
+    public init(publicKey: String, enrollmentId: String?) {
+      self.publicKey = publicKey
+      self.enrollmentId = enrollmentId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case publicKey
+      case enrollmentId
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.publicKey, forKey: .publicKey)
+      try container.encode(self.enrollmentId, forKey: .enrollmentId)
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.publicKey, right.publicKey) else { return false }
+      guard ExactText.equal(left.enrollmentId, right.enrollmentId) else { return false }
+      return true
+    }
+  }
+}
+
+public struct HostPushKeyReadCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "push-key.read"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var key: HostPushKeyDescription?
+
+    public init(key: HostPushKeyDescription?) {
+      self.key = key
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case key
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.key, forKey: .key)
+    }
+  }
+}
+
+public struct HostPushKeySetRegistrationCall: HostServiceCall, Codable, Hashable {
+  public var enrollmentId: String
+  public var sound: Bool
+
+  public init(enrollmentId: String, sound: Bool) {
+    self.enrollmentId = enrollmentId
+    self.sound = sound
+  }
+
+  public static func == (left: HostPushKeySetRegistrationCall, right: HostPushKeySetRegistrationCall) -> Bool {
+    guard ExactText.equal(left.enrollmentId, right.enrollmentId) else { return false }
+    guard left.sound == right.sound else { return false }
+    return true
+  }
+
+  public static let name = "push-key.setRegistration"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostPushKeyDeleteCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "push-key.delete"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostPushKeyReadExcerptCall: HostServiceCall, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+
+  public init(environmentId: String, threadId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+  }
+
+  public static func == (left: HostPushKeyReadExcerptCall, right: HostPushKeyReadExcerptCall) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    return true
+  }
+
+  public static let name = "push-key.readExcerpt"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var value: String?
+
+    public init(value: String?) {
+      self.value = value
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case value
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.value, forKey: .value)
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.value, right.value) else { return false }
+      return true
+    }
+  }
+}
+
+public struct HostPushKeyRemoveExcerptCall: HostServiceCall, Codable, Hashable {
+  public var environmentId: String
+  public var threadId: String
+
+  public init(environmentId: String, threadId: String) {
+    self.environmentId = environmentId
+    self.threadId = threadId
+  }
+
+  public static func == (left: HostPushKeyRemoveExcerptCall, right: HostPushKeyRemoveExcerptCall) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    return true
+  }
+
+  public static let name = "push-key.removeExcerpt"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostPushKeySetBadgeCountsCall: HostServiceCall, Codable, Hashable {
+  public var live: [String: Int]
+  public var listed: [String]
+
+  public init(live: [String: Int], listed: [String]) {
+    self.live = live
+    self.listed = listed
+  }
+
+  public static func == (left: HostPushKeySetBadgeCountsCall, right: HostPushKeySetBadgeCountsCall) -> Bool {
+    guard ExactText.equal(left.live, right.live) else { return false }
+    guard ExactText.equal(left.listed, right.listed) else { return false }
+    return true
+  }
+
+  public static let name = "push-key.setBadgeCounts"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var total: Int
+
+    public init(total: Int) {
+      self.total = total
+    }
+  }
+}
+
+public struct HostPushKeyClearBadgeCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "push-key.clearBadge"
+
+  public typealias Result = EmptyResult
 }
 
 public struct HostAttachmentsReadCall: HostServiceCall, Codable, Hashable {
@@ -674,6 +1053,12 @@ public struct HostUploadProgressSignal: HostSignal, Codable, Hashable {
   public static let name = "upload-progress"
 }
 
+public struct HostDeviceTokenChangedSignal: HostSignal, Codable, Hashable {
+  public init() {}
+
+  public static let name = "device-token-changed"
+}
+
 public enum HostAuthorizationBrowserOutcome: String, Codable, Hashable, Sendable, CaseIterable {
   case success
   case cancel
@@ -685,6 +1070,107 @@ public enum HostBackgroundStayEnd: String, Codable, Hashable, Sendable, CaseIter
   case refused
   case expired
   case released
+}
+
+public struct HostNotificationInput: Codable, Hashable, Sendable {
+  public var buttonTitle: String
+  public var placeholder: String
+
+  public init(buttonTitle: String, placeholder: String) {
+    self.buttonTitle = buttonTitle
+    self.placeholder = placeholder
+  }
+
+  public static func == (left: HostNotificationInput, right: HostNotificationInput) -> Bool {
+    guard ExactText.equal(left.buttonTitle, right.buttonTitle) else { return false }
+    guard ExactText.equal(left.placeholder, right.placeholder) else { return false }
+    return true
+  }
+}
+
+public struct HostNotificationAction: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var input: HostNotificationInput?
+  public var authenticationRequired: Bool
+  public var destructive: Bool
+
+  public init(id: String, title: String, input: HostNotificationInput?, authenticationRequired: Bool, destructive: Bool) {
+    self.id = id
+    self.title = title
+    self.input = input
+    self.authenticationRequired = authenticationRequired
+    self.destructive = destructive
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case input
+    case authenticationRequired
+    case destructive
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.input, forKey: .input)
+    try container.encode(self.authenticationRequired, forKey: .authenticationRequired)
+    try container.encode(self.destructive, forKey: .destructive)
+  }
+
+  public static func == (left: HostNotificationAction, right: HostNotificationAction) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard left.input == right.input else { return false }
+    guard left.authenticationRequired == right.authenticationRequired else { return false }
+    guard left.destructive == right.destructive else { return false }
+    return true
+  }
+}
+
+public struct HostNotificationCategory: Codable, Hashable, Sendable {
+  public var id: String
+  public var actions: [HostNotificationAction]
+
+  public init(id: String, actions: [HostNotificationAction]) {
+    self.id = id
+    self.actions = actions
+  }
+
+  public static func == (left: HostNotificationCategory, right: HostNotificationCategory) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard left.actions == right.actions else { return false }
+    return true
+  }
+}
+
+public struct HostPushKeyDescription: Codable, Hashable, Sendable {
+  public var publicKey: String
+  public var enrollmentId: String?
+
+  public init(publicKey: String, enrollmentId: String?) {
+    self.publicKey = publicKey
+    self.enrollmentId = enrollmentId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case publicKey
+    case enrollmentId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.publicKey, forKey: .publicKey)
+    try container.encode(self.enrollmentId, forKey: .enrollmentId)
+  }
+
+  public static func == (left: HostPushKeyDescription, right: HostPushKeyDescription) -> Bool {
+    guard ExactText.equal(left.publicKey, right.publicKey) else { return false }
+    guard ExactText.equal(left.enrollmentId, right.enrollmentId) else { return false }
+    return true
+  }
 }
 
 public enum HostAppPhase: String, Codable, Hashable, Sendable, CaseIterable {
@@ -701,5 +1187,5 @@ public enum HostNetworkPathKind: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HostContract {
-  public static let fingerprint = "0b58d51f95e67f1e"
+  public static let fingerprint = "7eb70df866a1d4bc"
 }

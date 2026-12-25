@@ -34,10 +34,12 @@ import {
 } from "../../src/features/thread/composerPort.ts";
 import type { threadContract } from "../../src/features/thread/contract.ts";
 import { threadFeature } from "../../src/features/thread/feature.ts";
+import type { NotificationDevice } from "../../src/host/notificationDevice.ts";
 import { createPhoneCore } from "../../src/runtime.ts";
 import { createTestClientCache } from "./clientCache.ts";
 import { createBridgeClient } from "./fakeHost.ts";
 import { createFakeHubDevice } from "./fakeHubHost.ts";
+import { createFakeNotifications } from "./fakeNotifications.ts";
 
 export const ENVIRONMENT = EnvironmentId.make("environment-1");
 export const THREAD = "thread-1";
@@ -175,7 +177,7 @@ function createMachine() {
 }
 
 /** The thread feature over the real bridge, stores and rules, with one machine in memory. */
-export function startThreadHost() {
+export function startThreadHost(notifications: NotificationDevice = createFakeNotifications()) {
   resetWsConnectionStateForTests();
   useStore.setState(useStore.getInitialState(), true);
   useAgentControlStore.setState({ queueByEnvironmentId: {} });
@@ -202,6 +204,8 @@ export function startThreadHost() {
     frameScheduler: { scheduleFrame },
     now: () => performance.now(),
     hub: createFakeHubDevice(),
+    crashLog: { read: async () => null, write: async () => undefined },
+    notifications,
     attachmentFiles: {
       readDataUrl: async () => "",
       save: async (name) => name,

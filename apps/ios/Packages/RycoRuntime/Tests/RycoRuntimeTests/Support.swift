@@ -28,7 +28,7 @@ extension CoreConfiguration {
 /// Without `contracts` it reports no fingerprints and is allowed to.
 @MainActor func scriptedCore(
   protocolVersion: Int = 1, contracts: String? = nil, start: String = "", receive: String = "",
-  services: PlatformServices = .inMemory()
+  services: PlatformServices = .inMemory(), push: CoreConfiguration.Push? = nil
 ) throws -> RycoCore {
   let script = """
     const host = globalThis.__rycoHost;
@@ -48,6 +48,7 @@ extension CoreConfiguration {
   let file = FileManager.default.temporaryDirectory.appending(path: "core-\(UUID().uuidString).js")
   try script.write(to: file, atomically: true, encoding: .utf8)
   var configuration = CoreConfiguration(script: .file(file))
+  configuration.push = push
   configuration.allowsMissingFingerprints = contracts == nil
   return RycoCore(configuration: configuration, services: services)
 }

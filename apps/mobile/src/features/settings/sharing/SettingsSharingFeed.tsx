@@ -4,12 +4,12 @@ import { AppState } from "react-native";
 import { updateEnvironmentServerSettings } from "../../../connection/environmentApi";
 import { useEnvironmentServerConfigs } from "../../../state/environmentServerConfigs";
 import { useHomeEnvironments } from "../../home/useHomeEnvironments";
-import { homeNodeSettingsTargets } from "../nodeSettingsTargets";
+import { homeNodeSettingsTargets } from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
 import { mobileSettingsSharing, publishSettingsSharingTargets } from "./mobileSettingsSharing";
 import {
   runSettingsSharingInForeground,
   type SettingsSharingAppState,
-} from "./settingsSharingForeground";
+} from "@ryco/mobile-core/features/settings/model/settingsSharingForeground";
 
 const reactNativeAppState: SettingsSharingAppState = {
   isForeground: () => AppState.currentState !== "background",

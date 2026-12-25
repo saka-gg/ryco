@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// A chat's title as a floating glass pill in the navigation bar: the project's badge, the title
-/// and, under it, where the chat works.
+/// and, under it, where the chat works. A chat that does not exist yet
+/// has no project: then the badge and the chevron, which promises details, are left out.
 ///
 ///     .toolbar { ToolbarItem(placement: .principal) { Button(action: open) { RycoTitlePill(…) } } }
 public struct RycoTitlePill: View {
@@ -24,24 +25,29 @@ public struct RycoTitlePill: View {
 
   public var body: some View {
     HStack(spacing: .ryco.x2) {
-      RycoProjectBadge(projectName, id: projectID, size: 26)
+      if !projectName.isEmpty { RycoProjectBadge(projectName, id: projectID, size: 26) }
       VStack(alignment: .leading, spacing: 0) {
         Text(title)
           .rycoFont(size: 13.5, lineHeight: 17, .bold)
           .foregroundStyle(.ryco.foreground)
-        HStack(spacing: .ryco.x1) {
-          if let systemImage {
-            RycoSymbol(systemImage, size: 10).foregroundStyle(.ryco.iconSubtle)
+        if !subtitle.isEmpty {
+          HStack(spacing: .ryco.x1) {
+            if let systemImage {
+              RycoSymbol(systemImage, size: 10).foregroundStyle(.ryco.iconSubtle)
+            }
+            Text(subtitle)
+              .rycoFont(size: 11, lineHeight: 14)
+              .foregroundStyle(.ryco.foregroundMuted)
+            if !projectName.isEmpty {
+              RycoSymbol("chevron.down", size: 8, weight: .semibold)
+                .foregroundStyle(.ryco.iconSubtle)
+            }
           }
-          Text(subtitle)
-            .rycoFont(size: 11, lineHeight: 14)
-            .foregroundStyle(.ryco.foregroundMuted)
-          RycoSymbol("chevron.down", size: 8, weight: .semibold).foregroundStyle(.ryco.iconSubtle)
         }
       }
       .lineLimit(1)
     }
-    .padding(.leading, .ryco.x2)
+    .padding(.leading, projectName.isEmpty ? .ryco.x3_5 : .ryco.x2)
     .padding(.trailing, .ryco.x3_5)
     .frame(height: 40)
     .rycoGlass(in: .capsule)

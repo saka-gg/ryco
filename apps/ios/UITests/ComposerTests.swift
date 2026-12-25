@@ -11,9 +11,8 @@ import XCTest
     type(question)
     try waitUntil(app.buttons["composer.send"], "is not enabled") { $0.isEnabled }
     screenshotInBothAppearances("composer typed")
-    app.buttons["composer.send"].tap()
+    try tapSend()
     try require(sent(containing: question).firstMatch, "The message is not in the chat.")
-    try waitUntil(field, "still holds the message") { self.text(of: $0).isEmpty }
     try require(streamEnd, "The reply never ended.")
     screenshot("composer after a reply")
   }
@@ -37,8 +36,7 @@ import XCTest
     app.buttons.matching(identifier: "composer.queue.edit").firstMatch.tap()
     try waitUntil(field, "does not hold the queued message") { self.text(of: $0) == first }
     screenshot("composer editing a queued message")
-    type(" changed")
-    app.buttons["composer.send"].tap()
+    try send(" changed")
     let changed = queueRows.matching(NSPredicate(format: "label CONTAINS %@", first + " changed"))
     let changedText = app.staticTexts[first + " changed"]
     XCTAssertTrue(
@@ -359,27 +357,7 @@ import XCTest
 
   private func send(_ text: String) throws {
     type(text)
-    let button = app.buttons["composer.send"]
-    try waitUntil(button, "is not enabled") { $0.exists && $0.isEnabled }
-    let frame = button.frame
-    button.tap()
-    // Typed text hides the simulator's keyboard, and the next touch brings it back: the button may
-    // move out from under that touch.
-    var mayHaveMissed = true
-    try waitUntil(field, "still holds the message") {
-      if self.text(of: $0).isEmpty { return true }
-      if mayHaveMissed, button.exists, button.isEnabled, button.frame != frame {
-        mayHaveMissed = false
-        button.tap()
-      }
-      return false
-    }
-  }
-
-  /// An empty field answers with its placeholder.
-  private func text(of field: XCUIElement) -> String {
-    let value = field.value as? String ?? ""
-    return value == field.placeholderValue ? "" : value
+    try tapSend()
   }
 
   private func closePopover() {
@@ -389,18 +367,4 @@ import XCTest
   /// Asks the agent for a reply that no chat starts with.
   private let askForStream = " [stream 3]"
   private var streamEnd: XCUIElement { replies(containing: "End of the stream").firstMatch }
-
-  private func waitUntil(
-    _ element: XCUIElement, _ problem: String, within limit: TimeInterval = 20,
-    _ condition: @escaping (XCUIElement) -> Bool
-  ) throws {
-    let deadline = Date.now.addingTimeInterval(limit)
-    while !condition(element) {
-      if Date.now > deadline {
-        screenshot("failure")
-        throw Missing(errorDescription: "\(element) \(problem).")
-      }
-      RunLoop.current.run(until: .now.addingTimeInterval(0.2))
-    }
-  }
 }

@@ -82,6 +82,7 @@ struct ChatsList: View {
       .accessibilityElement(children: .contain)
       .accessibilityLabel("Show chats")
       if let waiting = state.needsVerification { NeedsVerificationCard(waiting: waiting) }
+      WaitingTasks()
       if let connection = state.connection, state.filter != .byProject || connection.canRetry {
         ConnectionNotice(notice: connection)
       }

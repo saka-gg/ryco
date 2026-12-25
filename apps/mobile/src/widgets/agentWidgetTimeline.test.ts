@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   AGENT_ACTIVITY_STALE_AFTER_MS,
   type AgentActivityContentState,
-} from "../liveActivity/agentActivityModel";
+} from "@ryco/mobile-core/features/notifications/model/agentActivityModel";
 import { buildAgentWidgetTimeline, startAgentWidgetRuntime } from "./agentWidgetTimeline";
 import { AGENT_WIDGET_KIND, WIDGET_KINDS } from "./widgetKinds";
 

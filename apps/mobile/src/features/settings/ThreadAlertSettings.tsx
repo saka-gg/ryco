@@ -1,3 +1,9 @@
+import {
+  ALERT_SOUND_LABEL,
+  ALERTS_BLOCKED_DETAIL,
+  THREAD_ALERTS_DETAIL,
+  THREAD_ALERTS_LABEL,
+} from "@ryco/mobile-core/features/notifications/model/alertSettings";
 import { useEffect, useRef, useState } from "react";
 
 import { updatePreferences, usePreferences } from "../../state/preferencesStore";
@@ -58,18 +64,14 @@ export function ThreadAlertSettings() {
     <SettingsSection title="Alerts">
       <SettingsSwitchRow
         first
-        label="Thread alerts"
-        detail={
-          blocked
-            ? "Allow notifications for Ryco in Settings."
-            : "Get alerted when a thread finishes, fails, or needs you while Ryco is open."
-        }
+        label={THREAD_ALERTS_LABEL}
+        detail={blocked ? ALERTS_BLOCKED_DETAIL : THREAD_ALERTS_DETAIL}
         value={alertsOn || requesting}
         onValueChange={setAlerts}
       />
       {alertsOn ? (
         <SettingsSwitchRow
-          label="Alert sound"
+          label={ALERT_SOUND_LABEL}
           value={preferences.threadAlertSound === true}
           onValueChange={(threadAlertSound) => updatePreferences({ threadAlertSound })}
         />

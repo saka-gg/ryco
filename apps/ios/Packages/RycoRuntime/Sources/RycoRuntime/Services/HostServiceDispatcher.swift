@@ -28,7 +28,10 @@ final class HostServiceDispatcher: Sendable {
   /// Whether a call takes as long as a person or the network needs.
   private static func waits(_ name: String, of service: String) -> Bool {
     ["authorization-browser", "passkeys", "background-stay"].contains(service)
-      || name == HostAttachmentsUploadCall.name
+      || [
+        HostAttachmentsUploadCall.name, HostNotificationsRequestPermissionCall.name,
+        HostNotificationsDeviceTokenCall.name,
+      ].contains(name)
   }
 
   private let services: PlatformServices
@@ -45,6 +48,7 @@ final class HostServiceDispatcher: Sendable {
     var queues: [String: AsyncStream<Job>.Continuation] = [:]
     for service in [
       "storage", "secrets", "device-key", "device-secrets", "client-cache", "attachments",
+      "notifications", "push-key",
     ] {
       let (jobs, continuation) = AsyncStream<Job>.makeStream()
       queues[service] = continuation
@@ -200,6 +204,15 @@ final class HostServiceDispatcher: Sendable {
         return try await call(HostClientCacheAllCall.self) {
           .init(rows: try await services.clientCache.all($0.sql, $0.params))
         }
+      case HostCrashLogReadCall.name:
+        return try await call(HostCrashLogReadCall.self) { _ in
+          .init(text: try await services.crashLog.read())
+        }
+      case HostCrashLogWriteCall.name:
+        return try await call(HostCrashLogWriteCall.self) {
+          try await services.crashLog.write($0.text)
+          return .init()
+        }
       case HostAuthorizationBrowserOpenCall.name:
         return try await call(HostAuthorizationBrowserOpenCall.self) {
           guard let url = URL(string: $0.url), let callback = URL(string: $0.callbackUri) else {
@@ -251,6 +264,75 @@ final class HostServiceDispatcher: Sendable {
       case HostAttachmentsKeepOnlyCall.name:
         return try await call(HostAttachmentsKeepOnlyCall.self) {
           try await services.attachments.keepOnly($0.references)
+          return .init()
+        }
+      case HostNotificationsReadPermissionCall.name:
+        return try await call(HostNotificationsReadPermissionCall.self) { _ in
+          .init(granted: await services.notifications.isPermitted())
+        }
+      case HostNotificationsRequestPermissionCall.name:
+        return try await call(HostNotificationsRequestPermissionCall.self) { _ in
+          .init(granted: try await services.notifications.requestPermission())
+        }
+      case HostNotificationsSetCategoriesCall.name:
+        return try await call(HostNotificationsSetCategoriesCall.self) {
+          await services.notifications.setCategories($0.categories)
+          return .init()
+        }
+      case HostNotificationsPresentCall.name:
+        return try await call(HostNotificationsPresentCall.self) {
+          try await services.notifications.present($0)
+          return .init()
+        }
+      case HostNotificationsDeviceTokenCall.name:
+        return try await call(HostNotificationsDeviceTokenCall.self) { _ in
+          .init(token: try await services.notifications.deviceToken())
+        }
+      case HostNotificationsSetBadgeCall.name:
+        return try await call(HostNotificationsSetBadgeCall.self) {
+          try await services.notifications.setBadge($0.count)
+          return .init()
+        }
+      case HostPushKeyEnsureCall.name:
+        return try await call(HostPushKeyEnsureCall.self) { _ in
+          let key = try await services.pushKeys.ensure()
+          return .init(publicKey: key.publicKey, enrollmentId: key.enrollmentId)
+        }
+      case HostPushKeyReadCall.name:
+        return try await call(HostPushKeyReadCall.self) { _ in
+          .init(key: try await services.pushKeys.read())
+        }
+      case HostPushKeySetRegistrationCall.name:
+        return try await call(HostPushKeySetRegistrationCall.self) {
+          try await services.pushKeys.setRegistration(
+            enrollmentId: $0.enrollmentId, sound: $0.sound)
+          return .init()
+        }
+      case HostPushKeyDeleteCall.name:
+        return try await call(HostPushKeyDeleteCall.self) { _ in
+          try await services.pushKeys.delete()
+          return .init()
+        }
+      case HostPushKeyReadExcerptCall.name:
+        return try await call(HostPushKeyReadExcerptCall.self) {
+          .init(
+            value: await services.pushKeys.excerpt(
+              environmentId: $0.environmentId, threadId: $0.threadId))
+        }
+      case HostPushKeyRemoveExcerptCall.name:
+        return try await call(HostPushKeyRemoveExcerptCall.self) {
+          await services.pushKeys.removeExcerpt(
+            environmentId: $0.environmentId, threadId: $0.threadId)
+          return .init()
+        }
+      case HostPushKeySetBadgeCountsCall.name:
+        return try await call(HostPushKeySetBadgeCountsCall.self) {
+          .init(
+            total: try await services.pushKeys.setBadgeCounts(live: $0.live, listed: $0.listed))
+        }
+      case HostPushKeyClearBadgeCall.name:
+        return try await call(HostPushKeyClearBadgeCall.self) { _ in
+          try await services.pushKeys.clearBadge()
           return .init()
         }
       default:

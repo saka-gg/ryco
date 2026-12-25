@@ -16,7 +16,10 @@ import {
   selectWorkingDelegatedDescendants,
   useStore,
 } from "../../state/threadsRuntime";
-import { requeueNewTaskLaunch, retryNewTaskLaunch } from "../newTask/newTaskLaunch";
+import {
+  requeueNewTaskLaunch,
+  retryNewTaskLaunch,
+} from "@ryco/mobile-core/features/newTask/delivery/newTaskLaunch";
 import { createNewTaskLaunchDeps } from "../newTask/newTaskLaunchRuntime";
 import type { ProposedPlan } from "@ryco/client-runtime/state/threads";
 import {

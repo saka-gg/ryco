@@ -91,7 +91,7 @@ export function createSuggestions(
     trigger: ComposerTrigger,
     cwd: string,
   ): Promise<ReadonlyArray<ProjectEntry>> {
-    const { projects } = apis.ensure(ref.environmentId);
+    const { projects } = apis.ensure(read(ref).environmentId);
     const query = normalizeWorkspaceFileSearchQuery(trigger.query);
     if (query.length === 0) {
       const { entries } = await projects.listEntries({ cwd });
@@ -127,9 +127,9 @@ export function createSuggestions(
       const provider = providerOf(chat);
       if (provider && cwd !== null) {
         ensureProjectProviderCommands({
-          api: apis.read(ref.environmentId),
+          api: apis.read(chat.environmentId),
           supported: projectProviderCommandsSupported(chat.config),
-          environmentId: ref.environmentId,
+          environmentId: chat.environmentId,
           instanceId: provider.instanceId,
           cwd,
         });
@@ -163,7 +163,7 @@ export function createSuggestions(
       provider && cwd !== null
         ? readProjectProviderCommands(
             projectProviderCommandsKey({
-              environmentId: chat.ref.environmentId,
+              environmentId: chat.environmentId,
               instanceId: provider.instanceId,
               cwd,
             }),
@@ -172,7 +172,7 @@ export function createSuggestions(
     );
   }
 
-  const threadsOf = ({ environmentId }: ScopedThreadRef) =>
+  const threadsOf = ({ environmentId }: ChatFacts) =>
     selectSidebarThreadsAcrossEnvironments(useStore.getState()).filter(
       (thread) => thread.environmentId === environmentId,
     );
@@ -192,9 +192,9 @@ export function createSuggestions(
         model: chat.modelPicker !== null,
         interactionMode: (accessControlOf(chat)?.mode.length ?? 0) > 0,
         sideChat: false,
-        goal: chat.thread !== undefined,
+        goal: chat.thread !== undefined && !chat.unstarted,
       },
-      threads: trigger.kind === "path" ? threadsOf(ref) : [],
+      threads: trigger.kind === "path" ? threadsOf(chat) : [],
       currentThreadId: ref.threadId,
       pathEntries,
     });
@@ -212,10 +212,11 @@ export function createSuggestions(
     }
     tokens.set(key, found);
     const mentionsThread = text.includes(THREAD_MENTION_MARKER);
+    const chat = read(ref);
     const names = {
-      skillLabels: skillLabelsByName(commandsOf(read(ref)).skills),
+      skillLabels: skillLabelsByName(commandsOf(chat).skills),
       threadTitles: new Map(
-        (mentionsThread ? threadsOf(ref) : []).map(({ id, title }) => [String(id), title]),
+        (mentionsThread ? threadsOf(chat) : []).map(({ id, title }) => [String(id), title]),
       ),
     };
     return found.map((token) => composerChip(token, names));

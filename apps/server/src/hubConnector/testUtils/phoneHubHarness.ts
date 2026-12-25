@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 
-import type { ClientOrchestrationCommand } from "@ryco/contracts";
+import { WS_METHODS, type ClientOrchestrationCommand } from "@ryco/contracts";
 import { HubAccountId } from "@ryco/contracts/hosted-identity";
 import {
   HubDeviceGrantId,
@@ -17,6 +17,12 @@ import {
   NativeHandoffRedeemRequest,
   NativeHandoffStartRequest,
 } from "@ryco/contracts/native-handoff";
+import type { PushDeviceStatus, PushRegisterDeviceInput } from "@ryco/contracts/push";
+import {
+  NATIVE_PUSH_CAPABILITY_PATH,
+  NATIVE_PUSH_REGISTRATION_PATH,
+  NativePushRegistrationInput,
+} from "@ryco/contracts/push-hub";
 import {
   E2eeAuthorizationEpoch,
   HubGrantVerificationKeyId,
@@ -140,6 +146,14 @@ export interface PhoneRelayChannel {
   readonly drop: () => void;
 }
 
+/** What the Hub and its nodes hold for the phone's push alerts. */
+export interface PhoneHubPush {
+  /** The device token the Hub sends to; null without a registration. */
+  registration: NativePushRegistrationInput | null;
+  /** The device each node sealed alerts for, by the node's index. */
+  readonly devices: Map<number, PushRegisterDeviceInput>;
+}
+
 export interface PhoneHubHarness {
   readonly origin: string;
   readonly nodeIds: ReadonlyArray<string>;
@@ -158,6 +172,7 @@ export interface PhoneHubHarness {
   readonly channels: ReadonlyArray<PhoneRelayChannel>;
   /** Every orchestration command the nodes took, in order. */
   readonly commands: ReadonlyArray<ClientOrchestrationCommand>;
+  readonly push: PhoneHubPush;
   readonly nodeErrors: () => ReadonlyArray<string>;
   /** The Hub ends the account session: its token is refused from now on. */
   readonly endSession: () => void;
@@ -184,6 +199,8 @@ export function createPhoneHubHarness(options: {
   readonly threadsPerNode?: number;
   /** What the account may do on every node; an operator unless given. */
   readonly role?: "viewer" | "operator" | "owner";
+  /** The bundle ids the Hub can send push to; it has no push at all unless given. */
+  readonly pushTopics?: ReadonlyArray<string>;
 }): PhoneHubHarness {
   const { role = "operator" } = options;
   const hubKey = generateKeyPairSync("ed25519");
@@ -199,6 +216,17 @@ export function createPhoneHubHarness(options: {
   const requests: string[] = [];
   const channels: PhoneRelayChannel[] = [];
   const commands: ClientOrchestrationCommand[] = [];
+  const push: PhoneHubPush = { registration: null, devices: new Map() };
+  const pushStatus = (index: number): PushDeviceStatus => {
+    const device = push.devices.get(index);
+    return {
+      eligible: true,
+      registered: device !== undefined,
+      keyId: device?.keyId ?? null,
+      kinds: device?.kinds ?? [],
+      hubDelivery: "available",
+    };
+  };
   const handoffs = new Map<string, Schema.Schema.Type<typeof NativeHandoffStartRequest>>();
   const codes = new Map<string, string>();
   const tickets = new Map<string, Ticket>();
@@ -222,6 +250,14 @@ export function createPhoneHubHarness(options: {
       accountGrantKey: grantKey,
       idleMethods: true,
       onCommand: (_index, command) => commands.push(command),
+      onPush: (index, method, input) => {
+        if (method === WS_METHODS.pushUnregisterDevice) {
+          return { removed: push.devices.delete(index) };
+        }
+        if (method === WS_METHODS.pushSetPresence) return { status: pushStatus(index) };
+        push.devices.set(index, input as PushRegisterDeviceInput);
+        return pushStatus(index);
+      },
       readShell: (_index, seeded) => {
         const held = shellHold;
         return held === null
@@ -351,6 +387,9 @@ export function createPhoneHubHarness(options: {
       case "/api/auth/bootstrap-status":
         mint();
         return { available: false };
+      case NATIVE_PUSH_CAPABILITY_PATH:
+        if (options.pushTopics === undefined) throw new HubRefusal(404, "not_found");
+        return { protocolVersion: 1, platforms: ["ios"], topics: options.pushTopics };
       case NATIVE_HANDOFF_START_PATH: {
         mint();
         const handoffId = secret();
@@ -426,6 +465,10 @@ export function createPhoneHubHarness(options: {
           },
         };
       }
+      case NATIVE_PUSH_REGISTRATION_PATH:
+        push.registration =
+          method === "DELETE" ? null : Schema.decodeUnknownSync(NativePushRegistrationInput)(body);
+        return {};
       case NATIVE_E2EE_GRANT_KEYS_PATH:
         return {
           protocolVersion: 1,
@@ -573,6 +616,7 @@ export function createPhoneHubHarness(options: {
     requests,
     channels,
     commands,
+    push,
     WebSocket: PhoneSocket,
     fetch: async (target, init) => {
       const url = new URL(target);

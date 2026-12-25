@@ -17,6 +17,8 @@ struct NewTaskRoute: AppRoute {
   var share: String?
   var localTaskId: String?
   var chat: String?
+
+  var screen: some View { NewTaskScreen(self) }
 }
 
 struct TaskDetailRoute: AppRoute {

@@ -47,6 +47,13 @@ public protocol ClientCacheDatabase: Sendable {
   func all(_ sql: String, _ parameters: [JSONValue]) async throws -> [[String: JSONValue]]
 }
 
+/// The crashes this phone keeps, as text only the core reads (`features/settings/crashLog.ts`).
+public protocol CrashLogStorage: Sendable {
+  func read() async throws -> String?
+  /// Nil removes it.
+  func write(_ text: String?) async throws
+}
+
 /// `NativeAuthorizationService.openSystemBrowser`.
 public protocol AuthorizationBrowser: Sendable {
   /// Cancelling the task closes the sheet.
@@ -97,6 +104,37 @@ public protocol AttachmentFiles: Sendable {
   func keepOnly(_ references: [String]) async throws
 }
 
+/// The phone's notifications, for `NotificationDevice` in `src/host/notificationDevice.ts`.
+public protocol UserNotifications: Sendable {
+  func isPermitted() async -> Bool
+  /// Asks the person once; after that the system answers for them.
+  func requestPermission() async throws -> Bool
+  func setCategories(_ categories: [HostNotificationCategory]) async
+  func present(_ alert: HostNotificationsPresentCall) async throws
+  /// The APNs token, hex. Registers the app with APNs. Cancelling the task ends the wait.
+  func deviceToken() async throws -> String
+  /// The system gave the app another token than the one it had.
+  func deviceTokenChanges() -> AsyncStream<Void>
+  func setBadge(_ count: Int) async throws
+}
+
+/// The key alerts are sealed to, and what the app shares beside it with its notification service
+/// extension. The private half never comes here.
+public protocol PushKeys: Sendable {
+  func ensure() async throws -> HostPushKeyDescription
+  func read() async throws -> HostPushKeyDescription?
+  /// Throws without a key.
+  func setRegistration(enrollmentId: String, sound: Bool) async throws
+  /// Also what alerts left on this phone.
+  func delete() async throws
+  func excerpt(environmentId: String, threadId: String) async -> String?
+  func removeExcerpt(environmentId: String, threadId: String) async
+  /// Writes these machines' counts over what alerts brought, forgets the machines not listed, and
+  /// shows and returns the sum.
+  func setBadgeCounts(live: [String: Int], listed: [String]) async throws -> Int
+  func clearBadge() async throws
+}
+
 /// The app half of `AppLifecycleService`.
 public protocol AppPhaseSource: Sendable {
   /// The current phase first, then every change.
@@ -115,11 +153,14 @@ public struct PlatformServices: Sendable {
   public var deviceKey: any DeviceKeySigner
   public var deviceSecrets: any DeviceSecretStorage
   public var clientCache: any ClientCacheDatabase
+  public var crashLog: any CrashLogStorage
   public var authorizationBrowser: any AuthorizationBrowser
   public var passkeys: any PasskeyAuthenticator
   public var backgroundTime: any BackgroundTime
   public var inflater: any RelayPayloadInflater
   public var attachments: any AttachmentFiles
+  public var notifications: any UserNotifications
+  public var pushKeys: any PushKeys
   public var appPhase: any AppPhaseSource
   public var networkPath: any NetworkPathSource
 
@@ -129,11 +170,14 @@ public struct PlatformServices: Sendable {
     deviceKey: any DeviceKeySigner,
     deviceSecrets: any DeviceSecretStorage,
     clientCache: any ClientCacheDatabase,
+    crashLog: any CrashLogStorage,
     authorizationBrowser: any AuthorizationBrowser,
     passkeys: any PasskeyAuthenticator,
     backgroundTime: any BackgroundTime,
     inflater: any RelayPayloadInflater,
     attachments: any AttachmentFiles,
+    notifications: any UserNotifications,
+    pushKeys: any PushKeys,
     appPhase: any AppPhaseSource,
     networkPath: any NetworkPathSource
   ) {
@@ -142,11 +186,14 @@ public struct PlatformServices: Sendable {
     self.deviceKey = deviceKey
     self.deviceSecrets = deviceSecrets
     self.clientCache = clientCache
+    self.crashLog = crashLog
     self.authorizationBrowser = authorizationBrowser
     self.passkeys = passkeys
     self.backgroundTime = backgroundTime
     self.inflater = inflater
     self.attachments = attachments
+    self.notifications = notifications
+    self.pushKeys = pushKeys
     self.appPhase = appPhase
     self.networkPath = networkPath
   }

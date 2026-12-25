@@ -113,7 +113,7 @@ vi.mock("@react-navigation/native", () => ({
 vi.mock("../../components/AppText", () => ({ AppText: "AppText" }));
 vi.mock("../../components/EmptyState", () => ({ EmptyState: "EmptyState" }));
 vi.mock("../../components/LoadingStrip", () => ({ LoadingStrip: "LoadingStrip" }));
-vi.mock("../../lib/appearancePreferences", () => ({
+vi.mock("@ryco/mobile-core/features/settings/model/appearancePreferences", () => ({
   resolveMobileCodeSurface: () => ({
     fontSize: 12,
     lineNumberFontSize: 10,

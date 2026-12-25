@@ -36,8 +36,8 @@ export interface PendingBannerAction {
   readonly error: string | null;
 }
 
-/** What the chat's topics and commands share, one per core. */
-export function createThreadServices(core: PhoneCore) {
+/** What the chat's topics and commands share. */
+function createThreadServices(core: PhoneCore) {
   const { supervisor } = core.registry.driver;
   const newId = () => crypto.randomUUID();
   const newCommandId = () => CommandId.make(newId());
@@ -85,6 +85,17 @@ export function createThreadServices(core: PhoneCore) {
 }
 
 export type ThreadServices = ReturnType<typeof createThreadServices>;
+
+const servicesOf = new WeakMap<PhoneCore, ThreadServices>();
+
+/** The core's one set: an answer given on a notification shows on the chat's card. */
+export function threadServices(core: PhoneCore): ThreadServices {
+  const known = servicesOf.get(core);
+  if (known !== undefined) return known;
+  const services = createThreadServices(core);
+  servicesOf.set(core, services);
+  return services;
+}
 
 /** One request's place in `overlays.answers`. */
 export const requestKey = (

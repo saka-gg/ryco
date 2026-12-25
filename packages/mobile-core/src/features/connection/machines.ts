@@ -1,5 +1,5 @@
 import { describeHostFreeze } from "@ryco/client-runtime/connection";
-import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import {
   getEnvironmentServerConfigsSnapshot,
@@ -29,7 +29,11 @@ import {
 } from "./model/machinesSheetModel.ts";
 
 export const NOTICE_CLOCK_MS = 15_000;
-export const translate = sourceTranslator(mobileMachineMessages);
+/** The machine screens' texts in the language of the moment. */
+export const machineTexts = {
+  read: () => i18n.translator(i18n.getSnapshot(), mobileMachineMessages),
+  subscribe: i18n.subscribe,
+};
 
 export const iconLabel = (kind: EnvironmentMachineKind | null) =>
   kind === null ? "Automatic" : ENVIRONMENT_MACHINE_LABELS[kind];
@@ -83,6 +87,7 @@ function machinePage(input: {
   readonly config: ServerConfig | null;
   readonly selected: boolean;
   readonly freezeNotice: string | null;
+  readonly texts: ReturnType<typeof machineTexts.read>;
 }) {
   const { row, config } = input;
   const facts = directMachineFacts(input);
@@ -95,7 +100,7 @@ function machinePage(input: {
   } = machineDetail(facts, {
     iconEditable,
   });
-  const summary = machineSettingsSummary(config, translate);
+  const summary = machineSettingsSummary(config, input.texts);
   const icon = config?.settings.environmentIcon ?? null;
   const confirm = forgetMachineConfirm(row.record.label);
   const { role, connectionState } = row.runtime;
@@ -153,7 +158,7 @@ export function machinesSource(core: PhoneCore) {
       }),
     page: (environmentId: string) => {
       const row = find(environmentId);
-      return row === null ? null : page(inputOf(row));
+      return row === null ? null : page({ ...inputOf(row), texts: machineTexts.read() });
     },
     subscribe: (listener: () => void) => {
       let active = useStore.getState().activeEnvironmentId;
@@ -162,6 +167,7 @@ export function machinesSource(core: PhoneCore) {
           rows.subscribe,
           core.registry.catalog.subscribeHydration,
           subscribeEnvironmentServerConfigs,
+          machineTexts.subscribe,
           // The threads store changes with every streamed token; only this matters here.
           (changed) =>
             useStore.subscribe((state) => {

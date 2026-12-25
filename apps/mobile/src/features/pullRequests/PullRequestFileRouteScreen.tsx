@@ -25,7 +25,7 @@ import { AppText as Text } from "../../components/AppText";
 import { GlassSurface } from "../../components/GlassSurface";
 import { EmptyState } from "../../components/EmptyState";
 import { LoadingStrip } from "../../components/LoadingStrip";
-import { resolveMobileCodeSurface } from "../../lib/appearancePreferences";
+import { resolveMobileCodeSurface } from "@ryco/mobile-core/features/settings/model/appearancePreferences";
 import { cn } from "../../lib/cn";
 import { openWebLink } from "../../lib/openWebLink";
 import { useThemeColor } from "../../lib/useThemeColor";

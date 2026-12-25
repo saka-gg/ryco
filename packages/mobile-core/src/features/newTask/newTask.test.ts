@@ -1,0 +1,648 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { useStore } from "@ryco/client-runtime/state/threads";
+
+import {
+  LAPTOP,
+  minutesAgo,
+  project,
+  startMachinesHost,
+  STUDIO,
+  thread,
+} from "../../../test/support/chatsHost.ts";
+import { eventually, settle } from "../../../test/support/eventually.ts";
+import type { composerContract } from "../composer/contract.ts";
+import { composerFeature } from "../composer/feature.ts";
+import { newTaskContract } from "./contract.ts";
+import { newTaskLaunchStore } from "./delivery/newTaskLaunchStore.ts";
+import { newTaskFeature } from "./feature.ts";
+
+type Composer = (typeof composerContract)["topics"];
+type FormParams = (typeof newTaskContract)["topics"]["form"]["params"]["Type"];
+type Host = Awaited<ReturnType<typeof start>>;
+
+const OUTBOX = "ryco.newTaskOutbox.v1";
+const provider = (instanceId: string, driver: string, model: string) => ({
+  instanceId,
+  driver,
+  enabled: true,
+  installed: true,
+  status: "ready",
+  auth: { status: "authenticated" },
+  supportsAskMode: true,
+  skills: [],
+  slashCommands: [],
+  models: [{ slug: model, name: model.toUpperCase(), capabilities: { optionDescriptors: [] } }],
+});
+
+/** What the project's settings say; a test changes it before it opens a form. */
+let envMode: "local" | "worktree";
+const projectPreferences = async () => ({
+  initialModelSelection: { value: { instanceId: "claude", model: "opus" }, source: "project" },
+  defaultThreadEnvMode: { value: envMode, source: "project" },
+  worktreeBranchPrefix: { value: "ryco", source: "server" },
+});
+const preferences = vi.fn(projectPreferences);
+let host: Host;
+let forms = 0;
+
+const machineConfig: Parameters<Awaited<ReturnType<typeof boot>>["addMachine"]>[3] = (config) =>
+  Object.assign(structuredClone(config), {
+    chats: { available: true, root: "/chats" },
+    providers: [provider("codex", "codex", "gpt-5.6"), provider("claude", "claudeAgent", "opus")],
+    environment: {
+      ...config.environment,
+      capabilities: { ...config.environment.capabilities, projectPreferences: true },
+    },
+  });
+
+const boot = (storage?: Map<string, string>) =>
+  startMachinesHost(newTaskContract, newTaskFeature, {
+    storage,
+    others: (core) => [composerFeature(core)],
+    start: (core) => {
+      const stops = [core.composer.start(), core.newTaskLaunches.run()];
+      return () => {
+        for (const stop of stops) stop();
+      };
+    },
+    api: {
+      server: { getProjectPreferences: preferences },
+      vcs: {
+        refreshStatus: async () => ({ refName: "main" }),
+        onStatus: () => () => undefined,
+      },
+    },
+  });
+
+async function start(storage?: Map<string, string>) {
+  const started = await boot(storage);
+  started.addMachine(STUDIO, "Mac Studio", "owner", machineConfig);
+  started.addMachine(LAPTOP, "MacBook", "owner", machineConfig);
+  sync(started);
+  return started;
+}
+
+const worktree = {
+  worktreeId: "wt-login",
+  projectId: "ryco",
+  branch: "feat/login",
+  worktreePath: "/work/trees/login",
+  origin: "branch",
+  prNumber: null,
+  issueNumber: null,
+  prTitle: null,
+  issueTitle: null,
+  archivedAt: null,
+  manualPosition: 0,
+  createdAt: minutesAgo(30),
+  updatedAt: minutesAgo(30),
+};
+
+function sync(on: Awaited<ReturnType<typeof boot>>, threads: Array<Record<string, unknown>> = []) {
+  on.sync(threads, {
+    projects: [project("ryco", "ryco"), project("site", "site")],
+    worktrees: [worktree],
+  });
+  on.sync([], { environmentId: LAPTOP, projects: [project("notes", "notes")] });
+}
+
+beforeEach(async () => {
+  envMode = "local";
+  preferences.mockReset().mockImplementation(projectPreferences);
+  newTaskLaunchStore.setState({ launchesByKey: {} });
+  host = await start();
+});
+afterEach(() => host.dispose());
+
+/** One New Task screen with its composer. */
+async function open(params: Partial<FormParams> = {}, on: Host = host) {
+  forms += 1;
+  const formId = `form-${forms}`;
+  const form = on.open("form", {
+    formId,
+    environmentId: null,
+    projectId: null,
+    worktreeId: null,
+    editLaunchKey: null,
+    chat: false,
+    prompt: null,
+    repo: null,
+    pr: null,
+    provider: null,
+    model: null,
+    ...params,
+  });
+  const chat = { environmentId: form.read().state.composerEnvironmentId, threadId: formId };
+  const composer = on.openTopic<Composer["chat"]>("composer.chat", chat);
+  const draft = on.openTopic<Composer["draft"]>("composer.draft", chat);
+  const run = async (name: string, payload: Record<string, unknown>) => {
+    const answer = await on.runCommand(name, payload);
+    expect(answer.error).toBeUndefined();
+    return answer.value;
+  };
+  return {
+    formId,
+    form: () => form.read().state,
+    lists: () => form.read().lists,
+    composer: () => composer.read().state,
+    draft: () => draft.read().state,
+    run: (name: string, payload: Record<string, unknown> = {}) =>
+      run(`newTask.${name}`, { formId, ...payload }),
+    compose: (name: string, payload: Record<string, unknown>) =>
+      run(`composer.${name}`, { ...chat, ...payload }),
+    send: (text: string) =>
+      run("composer.send", { ...chat, text, revision: draft.read().state.revision }),
+    ready: () => eventually(() => expect(composer.read().state.buttons.message.enabled).toBe(true)),
+    close: () => {
+      form.close();
+      composer.close();
+      draft.close();
+    },
+  };
+}
+type Screen = Awaited<ReturnType<typeof open>>;
+
+const turn = (on: Host = host) =>
+  eventually(() => {
+    const sent = on.commands().find((command) => command.type === "thread.turn.start");
+    if (!sent) throw new Error("No turn was started.");
+    return sent;
+  });
+const types = () => host.commands().map((command) => command.type);
+const launch = ({ formId }: Screen, environmentId: string = STUDIO) =>
+  host.open("launch", { environmentId, threadId: formId });
+
+/** The node creates what it is asked for, and its list says so. */
+function answerAsNode() {
+  host.dispatchCommand.mockImplementation(async (command) => {
+    if (command.type === "thread.create") {
+      sync(host, [thread(String(command.threadId), { projectId: command.projectId })]);
+    } else if (command.type === "thread.attach-to-worktree") {
+      sync(host, [thread(String(command.threadId), { worktreeId: command.worktreeId })]);
+    }
+    return { sequence: 2 };
+  });
+}
+
+describe("a task in a project", () => {
+  it("opens on the machine and project it was opened for, with the project's own model", async () => {
+    const screen = await open({ environmentId: STUDIO, projectId: "site" });
+    await screen.ready();
+    expect(screen.form()).toMatchObject({
+      title: "New Task",
+      machine: { id: STUDIO, label: "Mac Studio" },
+      project: { kind: "project", title: "site" },
+      notices: [],
+      started: null,
+    });
+    await eventually(() =>
+      expect(screen.form().location).toMatchObject({ label: "Project root", branch: "main" }),
+    );
+    expect(screen.composer()).toMatchObject({
+      placeholder: "What should we do?",
+      model: { label: "OPUS" },
+      controlsEnabled: true,
+      delivery: "now",
+    });
+    expect(screen.lists().projects.map(({ title, selected }) => [title, selected])).toEqual([
+      ["ryco", false],
+      ["site", true],
+      ["notes", false],
+    ]);
+  });
+
+  it("starts with the composer's text and settings, and names the chat to open", async () => {
+    answerAsNode();
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    await screen.compose("setPolicy", { policy: "access", value: "approval-required" });
+    expect(await screen.send("Fix the build")).toEqual({ outcome: "sent" });
+    await eventually(() =>
+      expect(screen.form().started).toEqual({ environmentId: STUDIO, threadId: screen.formId }),
+    );
+    expect(await turn()).toMatchObject({
+      threadId: screen.formId,
+      message: { text: "Fix the build" },
+      modelSelection: { instanceId: "claude", model: "opus" },
+      runtimeMode: "approval-required",
+    });
+    // A second tap, or one that raced the first, starts nothing.
+    expect(await screen.send("Fix the build")).toEqual({ outcome: "kept" });
+    expect(types()).toEqual(["thread.create", "thread.turn.start"]);
+  });
+
+  it("shows the task until its chat has messages", async () => {
+    let created = () => {};
+    host.dispatchCommand.mockImplementation(
+      () => new Promise((resolve) => (created = () => resolve({ sequence: 2 }))),
+    );
+    const screen = await open({ environmentId: STUDIO });
+    await screen.ready();
+    await screen.send("Fix the build");
+    const card = launch(screen);
+    expect(card.read().state.card).toMatchObject({
+      prompt: "Fix the build",
+      status: "Starting",
+      waiting: false,
+      steps: [
+        { label: "Create task", status: "running" },
+        { label: "Start agent", status: "pending" },
+      ],
+      editKey: null,
+    });
+    created();
+  });
+
+  it("keeps a refused task with its reason, to try again or to change", async () => {
+    host.dispatchCommand.mockRejectedValue(new Error("The disk is full."));
+    const screen = await open({ environmentId: STUDIO });
+    await screen.ready();
+    await screen.send("Fix the build");
+    const card = launch(screen);
+    await eventually(() => expect(card.read().state.card?.canRetry).toBe(true));
+    const waiting = host.open("waiting", {});
+    expect(waiting.read().lists.rows).toMatchObject([
+      { title: "Fix the build", detail: "Did not start on Mac Studio", failed: true },
+    ]);
+    answerAsNode();
+    const chat = { environmentId: STUDIO, threadId: screen.formId };
+    expect(await host.run("retryLaunch", chat)).toMatchObject({ value: { done: true } });
+    await turn();
+    await eventually(() => expect(waiting.read().lists.rows).toEqual([]));
+  });
+
+  it("asks for a new project's folder and creates it first", async () => {
+    const screen = await open({ environmentId: STUDIO });
+    await screen.ready();
+    await screen.run("selectProject", { project: null });
+    expect(screen.form().project).toMatchObject({ kind: "new", title: "New project" });
+    await eventually(() =>
+      expect(screen.composer().notices).toEqual([
+        { kind: "note", text: "Enter the new project's folder first." },
+      ]),
+    );
+    await screen.run("setField", { field: "project-path", text: "not a path" });
+    await screen.ready();
+    expect(await screen.send("Set it up")).toEqual({ outcome: "kept" });
+    await eventually(() =>
+      expect(screen.composer().notices).toContainEqual({
+        kind: "error",
+        text: expect.stringContaining("Enter a node workspace path"),
+      }),
+    );
+    await screen.run("setField", { field: "project-path", text: "/srv/code/shop" });
+    await eventually(() => expect(screen.form().project.title).toBe("shop"));
+    expect(await screen.send("Set it up")).toEqual({ outcome: "sent" });
+    await eventually(() => expect(types()).toContain("project.create"));
+  });
+});
+
+describe("where a task works", () => {
+  it("follows the project's default and takes a branch to start from", async () => {
+    envMode = "worktree";
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    await eventually(() =>
+      expect(screen.form().location).toMatchObject({
+        kind: "new-worktree",
+        label: "New worktree",
+        branch: "main",
+        newBranch: expect.stringMatching(/^ryco\//u),
+      }),
+    );
+    await screen.run("setField", { field: "new-branch", text: "" });
+    await eventually(() => expect(screen.composer().buttons.message.enabled).toBe(false));
+    await screen.run("setField", { field: "new-branch", text: "feat/login" });
+    await screen.run("setField", { field: "base-branch", text: "develop" });
+    await eventually(() => expect(screen.form().location?.branch).toBe("develop"));
+    await screen.ready();
+    await screen.send("Add a login");
+    const sent = await turn();
+    expect(JSON.stringify(sent)).toContain("feat/login");
+    expect(JSON.stringify(sent)).toContain("develop");
+  });
+
+  it("works in a worktree that is there, as opened or as picked", async () => {
+    envMode = "worktree";
+    const opened = await open({ environmentId: STUDIO, projectId: "ryco", worktreeId: "wt-login" });
+    await opened.ready();
+    expect(opened.form().location).toMatchObject({
+      kind: "worktree",
+      worktreeId: "wt-login",
+      branch: "feat/login",
+    });
+    const picked = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await picked.ready();
+    expect(picked.lists().worktrees).toMatchObject([{ id: "wt-login", label: "feat/login" }]);
+    const pick = (worktreeId: string) =>
+      picked.run("selectLocation", { kind: "worktree", worktreeId });
+    expect(await pick("gone")).toEqual({ done: false });
+    expect(await pick("wt-login")).toEqual({ done: true });
+    await picked.ready();
+    answerAsNode();
+    await picked.send("Fix the login");
+    await turn();
+    expect(host.commands().find((command) => command.type === "thread.create")).toMatchObject({
+      branch: "feat/login",
+      worktreePath: "/work/trees/login",
+    });
+  });
+
+  it("starts over on another machine and never sends one machine's project to another", async () => {
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    expect(await screen.run("selectMachine", { environmentId: LAPTOP })).toEqual({ done: true });
+    await eventually(() =>
+      expect(screen.form()).toMatchObject({ machine: { id: LAPTOP }, project: { kind: "new" } }),
+    );
+    expect(
+      await screen.run("selectProject", {
+        project: { environmentId: LAPTOP, projectId: "ryco" },
+      }),
+    ).toEqual({ done: false });
+    await screen.run("selectProject", { project: { environmentId: STUDIO, projectId: "site" } });
+    await eventually(() =>
+      expect(screen.form()).toMatchObject({
+        machine: { id: STUDIO },
+        project: { kind: "project", title: "site" },
+      }),
+    );
+  });
+
+  it("keeps what was picked by hand when the project's defaults arrive late", async () => {
+    let answer = () => {};
+    const late = new Promise<void>((resolve) => (answer = resolve));
+    preferences.mockImplementationOnce(() => late.then(projectPreferences));
+    envMode = "worktree";
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.run("selectLocation", { kind: "root", worktreeId: null });
+    await settle();
+    answer();
+    await screen.ready();
+    expect(screen.form().location?.kind).toBe("root");
+  });
+
+  it("says when the defaults cannot be read and reads them again", async () => {
+    preferences.mockRejectedValueOnce(new Error("No."));
+    const screen = await open({ environmentId: STUDIO });
+    await eventually(() =>
+      expect(screen.form().notices).toMatchObject([{ id: "preferences", isError: true }]),
+    );
+    expect(screen.composer().buttons.message.enabled).toBe(false);
+    await screen.run("answerNotice", { notice: "preferences", accept: true });
+    await screen.ready();
+    expect(screen.form().notices).toEqual([]);
+  });
+});
+
+it("starts a chat without a project", async () => {
+  const screen = await open({ environmentId: STUDIO, chat: true });
+  await screen.ready();
+  expect(screen.form()).toMatchObject({
+    title: "New Chat",
+    project: { kind: "chat", title: "No project" },
+    location: null,
+    newProject: null,
+  });
+  await screen.send("What is a monad?");
+  expect(await turn()).toMatchObject({ message: { text: "What is a monad?" } });
+  expect(types()).toEqual(["thread.turn.start"]);
+});
+
+describe("while the machine is away", () => {
+  const goAway = () => {
+    host.goOffline(STUDIO);
+    host.goOffline(LAPTOP);
+  };
+  const comeBack = (on: Host = host) => {
+    on.setConnected(STUDIO, true);
+    sync(on);
+  };
+
+  it("keeps the task on this phone and sends it once the machine is back", async () => {
+    goAway();
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    expect(screen.composer()).toMatchObject({
+      delivery: "later",
+      notices: [
+        {
+          kind: "note",
+          text: "Mac Studio is not connected. The task starts when it is back.",
+        },
+      ],
+    });
+    expect(await screen.send("Fix the build")).toEqual({ outcome: "saved" });
+    const card = launch(screen);
+    expect(card.read().state.card).toMatchObject({
+      waiting: true,
+      status: "Queued: starts when Mac Studio is back",
+      editKey: `${STUDIO}:${screen.formId}`,
+      canRemove: true,
+    });
+    await eventually(() =>
+      expect(JSON.parse(host.storage.get(OUTBOX) ?? "null")).toMatchObject({
+        version: 1,
+        launches: [{ status: "queued", attempt: { prompt: "Fix the build" } }],
+      }),
+    );
+    expect(types()).toEqual([]);
+
+    answerAsNode();
+    comeBack();
+    expect(await turn()).toMatchObject({ threadId: screen.formId });
+    await eventually(() => expect(host.storage.has(OUTBOX)).toBe(false));
+  });
+
+  it("holds a waiting task while it is written again, and sends only the new one", async () => {
+    goAway();
+    const first = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await first.ready();
+    await first.send("Fix the build");
+    const editLaunchKey = `${STUDIO}:${first.formId}`;
+
+    const second = await open({ editLaunchKey });
+    await eventually(() => expect(second.draft().text).toBe("Fix the build"));
+    expect(second.form()).toMatchObject({
+      machine: { id: STUDIO },
+      project: { kind: "project", title: "ryco" },
+    });
+    answerAsNode();
+    comeBack();
+    await second.ready();
+    await settle();
+    expect(types()).toEqual([]);
+
+    await second.send("Fix the tests");
+    expect(await turn()).toMatchObject({
+      threadId: second.formId,
+      message: { text: "Fix the tests" },
+    });
+    expect(launch(first).read().state.card).toBeNull();
+  });
+
+  it("changes a waiting task after a restart, before the machine is back", async () => {
+    goAway();
+    const first = await open({ environmentId: STUDIO, projectId: "ryco", worktreeId: "wt-login" });
+    await first.ready();
+    await first.send("Fix the build");
+    const editLaunchKey = `${STUDIO}:${first.formId}`;
+    await eventually(() => expect(host.storage.has(OUTBOX)).toBe(true));
+    host.dispose();
+    newTaskLaunchStore.setState({ launchesByKey: {} });
+
+    host = await boot(host.storage);
+    host.addMachine(STUDIO, "Mac Studio", "owner", machineConfig);
+    goAway();
+    await eventually(() =>
+      expect(newTaskLaunchStore.getState().launchesByKey[editLaunchKey]).toBeDefined(),
+    );
+    const second = await open({ editLaunchKey });
+    await eventually(() => expect(second.draft().text).toBe("Fix the build"));
+    expect(second.form()).toMatchObject({
+      project: { kind: "project", title: "ryco" },
+      location: { branch: "feat/login" },
+    });
+    expect(await second.send("Fix the tests")).toEqual({ outcome: "saved" });
+    expect(
+      newTaskLaunchStore.getState().launchesByKey[`${STUDIO}:${second.formId}`]?.attempt,
+    ).toMatchObject({
+      project: { kind: "existing", projectId: "ryco" },
+      worktree: { kind: "existing", worktreeId: "wt-login" },
+    });
+
+    answerAsNode();
+    comeBack();
+    expect(await turn()).toMatchObject({
+      threadId: second.formId,
+      message: { text: "Fix the tests" },
+    });
+    expect(newTaskLaunchStore.getState().launchesByKey[editLaunchKey]).toBeUndefined();
+  });
+
+  it("lets the task go again when the screen closes without sending", async () => {
+    goAway();
+    const first = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await first.ready();
+    await first.send("Fix the build");
+    const second = await open({ editLaunchKey: `${STUDIO}:${first.formId}` });
+    answerAsNode();
+    comeBack();
+    second.close();
+    expect(await turn()).toMatchObject({ threadId: first.formId });
+  });
+
+  it("keeps holding the task when it is opened again while the last screen closes", async () => {
+    goAway();
+    const first = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await first.ready();
+    await first.send("Fix the build");
+    const editLaunchKey = `${STUDIO}:${first.formId}`;
+    const closing = await open({ editLaunchKey });
+    closing.close();
+    const again = await open({ editLaunchKey });
+    await eventually(async () => expect(await closing.run("selectChat")).toEqual({ done: false }));
+    expect(newTaskLaunchStore.getState().launchesByKey[editLaunchKey]?.editing).toBe(true);
+    answerAsNode();
+    comeBack();
+    again.close();
+    expect(await turn()).toMatchObject({ threadId: first.formId });
+  });
+
+  it("forgets the task it was for when it moves to another project", async () => {
+    goAway();
+    const first = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await first.ready();
+    await first.send("Fix the build");
+    const editLaunchKey = `${STUDIO}:${first.formId}`;
+    newTaskLaunchStore.setState(({ launchesByKey }) => {
+      const launch = launchesByKey[editLaunchKey]!;
+      const task = {
+        environmentId: STUDIO,
+        taskId: "task-1",
+        title: "Build",
+        projectId: launch.draft.projectId,
+      };
+      const edited = { ...launch, draft: { ...launch.draft, task } };
+      return { launchesByKey: { ...launchesByKey, [editLaunchKey]: edited } };
+    });
+    const kept = await open({ editLaunchKey });
+    await kept.ready();
+    await kept.send("Fix the build");
+    const taskOf = ({ formId }: Screen) =>
+      newTaskLaunchStore.getState().launchesByKey[`${STUDIO}:${formId}`]!.attempt.localTaskId;
+    expect(taskOf(kept)).toBe("task-1");
+
+    const moved = await open({ editLaunchKey: `${STUDIO}:${kept.formId}` });
+    await moved.run("selectProject", { project: { environmentId: STUDIO, projectId: "site" } });
+    await moved.ready();
+    await moved.send("Fix the build");
+    expect(taskOf(moved) ?? null).toBeNull();
+  });
+
+  it("removes a waiting task, and every one of a machine that is forgotten", async () => {
+    goAway();
+    const waiting = host.open("waiting", {});
+    const sent: Screen[] = [];
+    for (const text of ["One", "Two"]) {
+      const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+      await screen.ready();
+      await screen.send(text);
+      sent.push(screen);
+    }
+    await eventually(() => expect(waiting.read().lists.rows).toHaveLength(2));
+    await host.run("removeLaunch", { environmentId: STUDIO, threadId: sent[0]!.formId });
+    await eventually(() =>
+      expect(waiting.read().lists.rows.map(({ title }) => title)).toEqual(["Two"]),
+    );
+    host.core.newTaskLaunches.forgetEnvironment(STUDIO);
+    await eventually(() => expect(waiting.read().lists.rows).toEqual([]));
+  });
+});
+
+describe("a prompt link", () => {
+  it("fills the prompt and the model, and says so until it is dismissed", async () => {
+    const screen = await open({ prompt: "Write tests", provider: "claude", model: "opus" });
+    await eventually(() => expect(screen.draft().text).toBe("Write tests"));
+    await screen.ready();
+    expect(screen.composer().model?.label).toBe("OPUS");
+    expect(screen.form().notices).toMatchObject([{ id: "link", title: "Prompt from a link" }]);
+    await screen.run("answerNotice", { notice: "link", accept: false });
+    await eventually(() => expect(screen.form().notices).toEqual([]));
+    expect(types()).toEqual([]);
+  });
+
+  it.each([
+    ["use", "Write tests"],
+    ["keep", "Half a thought"],
+  ])("asks before it replaces the person's own text: %s", async (choice, text) => {
+    host.goOffline(STUDIO);
+    host.goOffline(LAPTOP);
+    const first = await open({ environmentId: STUDIO });
+    await first.ready();
+    await first.send("Half a thought");
+    const questions = host.openTopic<Composer["questions"]>("composer.questions", {});
+    const screen = await open({
+      prompt: "Write tests",
+      editLaunchKey: `${STUDIO}:${first.formId}`,
+    });
+    const [question] = await eventually(() => {
+      const { open } = questions.read().lists;
+      expect(open).toMatchObject([{ title: "Linked prompt ready" }]);
+      return open;
+    });
+    await host.runCommand("composer.answerQuestion", { id: question!.id, choice });
+    await settle();
+    expect(screen.draft().text).toBe(text);
+  });
+});
+
+it("leaves nothing of a closed screen behind", async () => {
+  const screen = await open({ environmentId: STUDIO });
+  await screen.ready();
+  await screen.compose("setDraft", { text: "Half a thought", revision: 0 });
+  screen.close();
+  await eventually(async () => expect(await screen.run("selectChat")).toEqual({ done: false }));
+  expect(host.storage.get("ryco.composer.drafts.v1") ?? "").not.toContain("Half a thought");
+  expect(useStore.getState().activeEnvironmentId).toBe(STUDIO);
+});

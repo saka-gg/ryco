@@ -1,0 +1,208 @@
+import RycoDesign
+import RycoRuntime
+import SwiftUI
+
+/// Any page of settings. The core lists its rows and says what each does; this draws them, asks
+/// what a row wants asked first, and opens what it leads to.
+struct SettingsPageView: View {
+  let topic: SettingsPageTopic
+  /// The page did its job, which closes a sheet.
+  var onDone: () -> Void = {}
+
+  @Environment(RycoCore.self) private var core
+  @Environment(Router.self) private var router
+  @State private var sheet: SettingsSheet?
+  @State private var question: Question?
+  @State private var query = ""
+
+  private struct Question {
+    let words: SettingsConfirmation
+    let row: String
+    let change: SettingsChange
+  }
+
+  init(_ page: SettingsPageId) {
+    topic = SettingsPageTopic(page: page, environmentId: nil, projectId: nil)
+  }
+
+  init(_ topic: SettingsPageTopic, onDone: @escaping () -> Void) {
+    self.topic = topic
+    self.onDone = onDone
+  }
+
+  var body: some View {
+    TopicReader(topic) { store, state in
+      Group {
+        if let loading = state.loading {
+          RycoLoadingScreen(loading)
+        } else {
+          list(store.lists.sections.rows, state)
+        }
+      }
+      .modifier(PageTitle(title: state.title))
+    }
+    .sheet(item: $sheet) { SettingsSheetView(sheet: $0) }
+    .rycoAlert(
+      question?.words.title ?? "",
+      isPresented: Binding {
+        question != nil
+      } set: {
+        if !$0 { question = nil }
+      },
+      presenting: question
+    ) { question in
+      Button(question.words.confirmLabel, role: .destructive) {
+        run(question.change, on: question.row)
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: { question in
+      Text(question.words.message)
+    }
+  }
+
+  private func list(
+    _ sections: [KeyedRow<SettingsSection>], _ state: SettingsPageTopic.State
+  ) -> some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: .ryco.x6) {
+        if let prompt = state.searchPlaceholder {
+          RycoSearchField(prompt, text: $query)
+            .accessibilityIdentifier("settings.search")
+            .onChange(of: query) {
+              core.send(
+                SettingsSearchCommand(
+                  page: topic.page, environmentId: topic.environmentId, projectId: topic.projectId,
+                  text: query))
+            }
+        }
+        if let intro = state.intro { note(intro, .footnote) }
+        ForEach(sections) { section in
+          let hasSymbols = section.value.rows.contains { $0.symbol != nil }
+          RycoListSection(
+            section.value.title, footer: section.value.footer, hasSymbols: hasSymbols
+          ) {
+            ForEach(section.value.rows, id: \.id) { row in
+              SettingsRowView(row: row, open: open) { change in ask(change, on: row) }
+                .accessibilityIdentifier("settings.\(row.id)")
+            }
+          }
+        }
+        if let footer = state.footer { note(footer, .caption) }
+      }
+      .padding(.horizontal, .ryco.listInset)
+      .padding(.top, .ryco.x4)
+      .padding(.bottom, .ryco.x10)
+    }
+    .scrollDismissesKeyboard(.interactively)
+    .accessibilityIdentifier("settings.page.\(topic.page.rawValue)")
+  }
+
+  private func note(_ text: String, _ style: RycoTextStyle) -> some View {
+    Text(text)
+      .rycoFont(style)
+      .foregroundStyle(.ryco.foregroundMuted)
+      .padding(.horizontal, .ryco.x2)
+  }
+
+  // MARK: Actions
+
+  private func ask(_ change: SettingsChange, on row: SettingsRow) {
+    if let words = row.confirm {
+      question = Question(words: words, row: row.id, change: change)
+    } else {
+      run(change, on: row.id)
+    }
+  }
+
+  private func run(_ change: SettingsChange, on row: String) {
+    Task {
+      let result = await core.attempt(
+        SettingsChangeCommand(
+          page: topic.page, environmentId: topic.environmentId, projectId: topic.projectId,
+          row: row, change: change),
+        orSay: "Could not change this setting")
+      if result?.isDone == true { onDone() }
+    }
+  }
+
+  private func open(_ target: SettingsTarget) {
+    switch target {
+    case .route(let target): router.open(target.route.destination)
+    case .sheet(let page):
+      sheet = .page(
+        SettingsPageTopic(
+          page: page.page, environmentId: page.environmentId, projectId: page.projectId))
+    case .signIn(let account):
+      sheet = .signIn(
+        SettingsSignInTopic(environmentId: account.environmentId, instanceId: account.instanceId))
+    case .systemNotifications:
+      if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+        UIApplication.shared.open(url)
+      }
+    }
+  }
+}
+
+/// The core's title, in the app's language. The first page has none: the tab names it.
+private struct PageTitle: ViewModifier {
+  let title: String
+
+  func body(content: Content) -> some View {
+    if title.isEmpty { content } else { content.navigationTitle(title) }
+  }
+}
+
+extension SettingsRouteId {
+  @MainActor fileprivate var destination: any AppRoute {
+    switch self {
+    case .hub: SettingsAccountRoute()
+    case .machines: SettingsMachinesRoute()
+    case .appearance: SettingsAppearanceRoute()
+    case .notifications: SettingsNotificationsRoute()
+    case .inbox: SettingsInboxRoute()
+    case .providerAccounts: SettingsProviderAccountsRoute()
+    case .workspace: SettingsWorkspaceRoute()
+    case .archived: SettingsArchivedRoute()
+    case .storage: SettingsClientStorageRoute()
+    case .diagnostics: SettingsDiagnosticsRoute()
+    case .about: SettingsAboutRoute()
+    case .licenses: SettingsOpenSourceLicensesRoute()
+    }
+  }
+}
+
+private enum SettingsSheet: Identifiable {
+  case page(SettingsPageTopic)
+  case signIn(SettingsSignInTopic)
+
+  var id: AnyHashable {
+    switch self {
+    case .page(let topic): topic
+    case .signIn(let topic): topic
+    }
+  }
+}
+
+private struct SettingsSheetView: View {
+  let sheet: SettingsSheet
+
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      Group {
+        switch sheet {
+        case .page(let topic):
+          SettingsPageView(topic) { dismiss() }
+            .toolbar { RycoDismissButton { dismiss() } }
+        case .signIn(let topic):
+          ProviderSignInView(topic: topic)
+            // The sign-in goes on without the sheet.
+            .toolbar { RycoDismissButton(.done) { dismiss() } }
+        }
+      }
+      .navigationBarTitleDisplayMode(.inline)
+      .screenBackground()
+    }
+  }
+}

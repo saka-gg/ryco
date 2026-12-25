@@ -1,6 +1,6 @@
 import { useCSSVariable } from "uniwind";
 
-import { MOBILE_TYPOGRAPHY } from "../../../lib/typography";
+import { MOBILE_TYPOGRAPHY } from "@ryco/mobile-core/features/settings/model/typography";
 
 const TEXT_ROLE_VARIABLES = {
   micro: "--text-3xs",

@@ -14,6 +14,8 @@ import {
   selectSidebarThreadsAcrossEnvironments,
   selectSidebarWorktreesAcrossEnvironments,
   useStore,
+  visibleThreadsWhileSharing,
+  type SharingPrivacy,
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId } from "@ryco/contracts";
 
@@ -58,11 +60,12 @@ export type Workspace = {
   readonly threads: ReadonlyArray<Threads[number]>;
 };
 
-/** The listed machines and what the store holds of them. */
-export function workspaceSource(core: Pick<PhoneCore, "hub" | "registry">) {
+/** The listed machines and what the store holds of them, without what sharing mode hides. */
+export function workspaceSource(core: Pick<PhoneCore, "hub" | "registry" | "settings">) {
   const environments = homeEnvironmentsSource(core);
   const stabilizeThreads = createHomeSummaryStabilizer<Threads[number]>();
-  const listed = derived((input: Workspace): Workspace => {
+  const { sharingMode } = core.settings;
+  const listed = derived((input: Workspace & { readonly privacy: SharingPrivacy }): Workspace => {
     const ids = new Set(input.environments.map((environment) => environment.environmentId));
     const isListed = (entry: { readonly environmentId: EnvironmentId }) =>
       ids.has(entry.environmentId);
@@ -70,7 +73,7 @@ export function workspaceSource(core: Pick<PhoneCore, "hub" | "registry">) {
       environments: input.environments,
       projects: input.projects.filter(isListed),
       worktrees: input.worktrees.filter(isListed),
-      threads: input.threads.filter(isListed),
+      threads: visibleThreadsWhileSharing(input.threads.filter(isListed), input.privacy),
     };
   });
   return {
@@ -81,10 +84,14 @@ export function workspaceSource(core: Pick<PhoneCore, "hub" | "registry">) {
         projects: selectProjectsAcrossEnvironments(state),
         worktrees: selectSidebarWorktreesAcrossEnvironments(state),
         threads: stabilizeThreads(selectSidebarThreadsAcrossEnvironments(state)),
+        privacy: sharingMode.privacy(),
       });
     },
     subscribe: (listener: () => void) =>
-      subscribeAll([environments.subscribe, (changed) => useStore.subscribe(changed)], listener),
+      subscribeAll(
+        [environments.subscribe, (changed) => useStore.subscribe(changed), sharingMode.subscribe],
+        listener,
+      ),
   };
 }
 

@@ -259,14 +259,14 @@ import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { useRepositoryStatus } from "../newTask/useNewTaskRepository";
 import { NewTaskLaunchCard } from "../newTask/NewTaskLaunchCard";
+import { useNewTaskLaunch } from "../../state/newTaskLaunches";
 import { useWorktreeLaunchStore } from "@ryco/client-runtime/state/worktree-setup";
 import {
   deriveNewTaskLaunchView,
   discardNewTaskLaunch,
   newTaskLaunchKey,
   setNewTaskLaunchEditing,
-  useNewTaskLaunchStore,
-} from "../newTask/newTaskLaunch";
+} from "@ryco/mobile-core/features/newTask/delivery/newTaskLaunch";
 import {
   runEditFromHere,
   subscribeReturnedSentMessages,
@@ -576,7 +576,7 @@ export function ThreadDetailScreen(props: {
   // carries it (setup stages, failure, Retry, Edit task) until the thread has
   // messages of its own.
   const launchKey = newTaskLaunchKey(environmentId, threadId);
-  const newTaskLaunch = useNewTaskLaunchStore((state) => state.launchesByKey[launchKey]);
+  const newTaskLaunch = useNewTaskLaunch(launchKey);
   const worktreeLaunch = useWorktreeLaunchStore((state) => state.launchesByKey[launchKey]);
   // Capability-routed file attachments: capability + direct HTTP base enable the
   // streaming upload path; without either, only the legacy image dataUrl flow.

@@ -11,12 +11,21 @@ import SwiftUI
   let gate: TopicStore<AccessGateTopic>
   let router = Router()
   let launch: LaunchOptions
+  /// Colors and text sizes, as chosen in Settings.
+  let look: AppLook
+  let reports: PhoneReports
   #if DEBUG
     var showsDesignGallery = false
   #endif
 
-  /// Links nobody has read yet, because the core does not run.
-  @ObservationIgnored private var unreadLinks: [URL] = []
+  /// What leads to a screen: a link, or a tap on a notification, which names a chat.
+  private enum Arrival {
+    case link(String)
+    case response(NotificationsRespondCommand)
+  }
+
+  /// Links and taps nobody has read yet, because the core does not run.
+  @ObservationIgnored private var unreadLinks: [Arrival] = []
   @ObservationIgnored private var isReadingLinks = false
   /// Links that wait for the gate, oldest first.
   @ObservationIgnored private var waitingLinks: [NavigationResolveLinkCommand.Result] = []
@@ -39,6 +48,16 @@ import SwiftUI
     self.core = core
     gate = core.subscribe(to: AccessGateTopic())
     self.launch = launch
+    look = AppLook(core: core)
+    reports = PhoneReports(core: core)
+    let inbox = NotificationInbox.shared
+    inbox.shows = { [weak core] question in
+      // iOS waits for the answer, so not for a core that is still starting.
+      guard let core, core.phase == .running else { return true }
+      // Whoever cannot decide shows it.
+      return (try? await core.run(question))?.shows ?? true
+    }
+    inbox.onResponse = { [weak self] response in Task { await self?.open(response) } }
     // Before any link can arrive, so that its command waits for the core.
     Task { [core] in
       await core.start()
@@ -61,7 +80,13 @@ import SwiftUI
         return
       }
     #endif
-    unreadLinks.append(url)
+    unreadLinks.append(.link(url.absoluteString))
+    await readLinks()
+  }
+
+  /// A tap on a notification, or on one of its buttons.
+  func open(_ response: NotificationsRespondCommand) async {
+    unreadLinks.append(.response(response))
     await readLinks()
   }
 
@@ -70,16 +95,29 @@ import SwiftUI
     guard !isReadingLinks else { return }
     isReadingLinks = true
     defer { isReadingLinks = false }
-    while let url = unreadLinks.first {
-      do throws(CommandError<NavigationResolveLinkCommand.Failure>) {
-        waitingLinks.append(try await core.run(NavigationResolveLinkCommand(url: url.absoluteString)))
-        gateDidChange()
-      } catch {
-        // The screen says that the core does not run, and offers to start it again.
-        if error == .notRunning { return }
-        CoreNotices.shared.say("Could not open the link", detail: error.message)
+    while let arrival = unreadLinks.first {
+      switch arrival {
+      case .link(let url):
+        do throws(CommandError<NavigationResolveLinkCommand.Failure>) {
+          waitingLinks.append(try await core.run(NavigationResolveLinkCommand(url: url)))
+          gateDidChange()
+        } catch {
+          // The screen says that the core does not run, and offers to start it again.
+          if error == .notRunning { return }
+          CoreNotices.shared.say("Could not open the link", detail: error.message)
+        }
+        unreadLinks.removeFirst()
+      case .response(let response):
+        do throws(CommandError<NotificationsRespondCommand.Failure>) {
+          let link = try await core.run(response).link
+          // It is answered: from here on only its link is left to open.
+          unreadLinks[0...0] = link.map { [.link($0)] } ?? []
+        } catch {
+          if error == .notRunning { return }
+          CoreNotices.shared.say("Could not open the notification", detail: error.message)
+          unreadLinks.removeFirst()
+        }
       }
-      unreadLinks.removeFirst()
     }
   }
 

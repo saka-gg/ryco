@@ -9,6 +9,11 @@ import Testing
   func theDesignKnowsEveryKind(kind: ChatsMachineKind) {
     #expect(RycoMachineKind(rawValue: kind.rawValue) != nil)
   }
+
+  @Test(arguments: NewTaskMachineKind.allCases)
+  func theDesignKnowsEveryKind(kind: NewTaskMachineKind) {
+    #expect(RycoMachineKind(rawValue: kind.rawValue) != nil)
+  }
 }
 
 @MainActor @Suite struct ChatsScrollMemoryTests {

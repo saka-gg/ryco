@@ -14,7 +14,7 @@ struct PushAlert: Equatable {
   let turnId: String?
   /// An approval alert's approval (`rq`): Approve or Deny on the alert answers this one only.
   let requestId: String?
-  /// Its actions (`src/notifications/notificationActionsModel.ts`).
+  /// Its actions (`packages/mobile-core/src/features/notifications/model/notificationActions.ts`).
   let categoryIdentifier: String
   /// Alerts stack per thread: `<environment>/<thread>`.
   let threadIdentifier: String
@@ -59,7 +59,7 @@ enum PushAlertOpener {
   /// One line per kind. Must equal `THREAD_ALERT_COPY` in
   /// `@ryco/client-runtime/state/settings`; `pushSealOpener.test.ts` checks it.
   /// The actions each kind offers. Must equal `notificationCategoryForKind` in
-  /// `src/notifications/notificationActionsModel.ts`; the app registers them.
+  /// `packages/mobile-core/src/features/notifications/model/notificationActions.ts`; the app registers them.
   static let kindCategories: [String: String] = [
     "approval": "ryco.approval",
     "input": "ryco.answer",

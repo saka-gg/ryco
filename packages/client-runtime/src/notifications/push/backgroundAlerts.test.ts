@@ -139,6 +139,7 @@ function harness(
   const preferenceListeners = new Set<() => void>();
   const accountListeners = new Set<() => void>();
   const appListeners = new Set<() => void>();
+  const tokenListeners = new Set<() => void>();
   const connectionListeners = new Set<() => void>();
   let connections: ReadonlyArray<ReturnType<typeof fakeConnection>> = [];
   const intervals: Array<() => void> = [];
@@ -184,6 +185,10 @@ function harness(
   const notifications = {
     readPermission: vi.fn(async () => options.permission ?? true),
     readDeviceToken: vi.fn(async () => TOKEN),
+    subscribeDeviceToken: (listener: () => void) => {
+      tokenListeners.add(listener);
+      return () => tokenListeners.delete(listener);
+    },
   };
 
   const alerts = createBackgroundAlerts({
@@ -284,6 +289,9 @@ function harness(
       active = next;
       for (const listener of appListeners) listener();
     },
+    announceDeviceToken: () => {
+      for (const listener of tokenListeners) listener();
+    },
     advance: (ms: number) => {
       now += ms;
     },
@@ -291,6 +299,53 @@ function harness(
 }
 
 const env = (id: string) => EnvironmentId.make(id);
+
+describe("background alerts when the system changes the device token", () => {
+  const OTHER = "cd".repeat(32);
+
+  it("register the new token with the Hub, and nothing when it stayed the same", async () => {
+    const test = harness();
+    test.setConnections([fakeConnection("env-a")]);
+    const stop = test.alerts.start();
+    await settle();
+    expect(test.hub.registerNativePush).toHaveBeenCalledTimes(1);
+
+    test.announceDeviceToken();
+    await settle();
+    expect(test.hub.registerNativePush).toHaveBeenCalledTimes(1);
+
+    test.notifications.readDeviceToken.mockResolvedValue(OTHER);
+    test.announceDeviceToken();
+    await settle();
+    expect(test.hub.registerNativePush).toHaveBeenCalledTimes(2);
+    expect(test.hub.registerNativePush).toHaveBeenLastCalledWith(
+      expect.objectContaining({ token: OTHER }),
+    );
+
+    stop();
+    test.announceDeviceToken();
+    await settle();
+    expect(test.notifications.readDeviceToken).toHaveBeenCalledTimes(3);
+  });
+
+  it("never register a token that changed while it was read", async () => {
+    const test = harness();
+    let answer!: (token: string) => void;
+    test.notifications.readDeviceToken.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    test.notifications.readDeviceToken.mockResolvedValue(OTHER);
+    test.alerts.start();
+    await settle();
+    test.announceDeviceToken();
+    answer(TOKEN);
+    await settle();
+    expect(test.hub.registerNativePush).toHaveBeenCalledTimes(1);
+    expect(test.hub.registerNativePush).toHaveBeenCalledWith(
+      expect.objectContaining({ token: OTHER }),
+    );
+  });
+});
 
 describe("background alerts with a Hub that sends no push", () => {
   it("read the capability once and do nothing else: no prompt, no token, no key, no node", async () => {

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import { wsConnectionStatusForEnvironmentAtom } from "@ryco/client-runtime/rpc";
 import { useEffect, useState } from "react";
-import type { EnvironmentId, VcsStatusResult } from "@ryco/contracts";
+import type { EnvironmentId } from "@ryco/contracts";
 import { useEnvironmentApi } from "../../connection/useEnvironmentApi";
 import {
   readRepositoryStatus,
@@ -11,7 +11,9 @@ import {
   UNKNOWN_REPOSITORY_STATUS,
   type RepositoryStatusRead,
   type RepositoryStatusSnapshot,
-} from "./repositoryStatus";
+} from "@ryco/mobile-core/features/newTask/model/repositoryStatus";
+import { watchRepositoryStatus } from "@ryco/mobile-core/features/newTask/repositoryWatch";
+
 const noEnvironmentAtom = Atom.make(null);
 
 /**
@@ -39,25 +41,12 @@ export function useRepositoryStatus(
 
   useEffect(() => {
     if (!api || !cwd) return;
-    let current = true;
     const scope = { api, connection, cwd };
-    const publish = (status: VcsStatusResult) => {
-      if (current) setSnapshot(recordRepositoryStatus(scope, status));
-    };
-    const refresh = () => {
-      void api.vcs
-        .refreshStatus({ cwd })
-        .then(publish)
-        .catch((error: unknown) => {
-          if (current) setSnapshot((previous) => recordRepositoryFailure(previous, scope, error));
-        });
-    };
-    refresh();
-    const unsubscribe = api.vcs.onStatus({ cwd }, publish, { onResubscribe: refresh });
-    return () => {
-      current = false;
-      unsubscribe();
-    };
+    return watchRepositoryStatus(api, cwd, {
+      status: (status) => setSnapshot(recordRepositoryStatus(scope, status)),
+      failure: (error) =>
+        setSnapshot((previous) => recordRepositoryFailure(previous, scope, error)),
+    });
   }, [api, connection, cwd]);
 
   return api && cwd

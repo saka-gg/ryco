@@ -36,10 +36,13 @@ import { excludeChatProjects } from "@ryco/shared/projectKind";
 import type { SFSymbol } from "expo-symbols";
 
 import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
-import { validateNodeWorkspacePath, workspaceActionErrorMessage } from "./projectActions";
+import {
+  validateNodeWorkspacePath,
+  workspaceActionErrorMessage,
+} from "@ryco/mobile-core/features/newTask/model/projectActions";
 import { deriveLogicalProjectKey } from "@ryco/client-runtime/state/workspace";
 import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
-import { canChangeNodeSettings } from "../settings/nodeSettingsTargets";
+import { canChangeNodeSettings } from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
 
 // ---------------------------------------------------------------------------
 // Access

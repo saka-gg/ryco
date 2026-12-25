@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { parseSync } from "vite-plus";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import type { FatalErrorStore } from "./fatalErrorRecorder";
+import type { FatalErrorStore } from "@ryco/mobile-core/diagnostics/fatalErrorRecorder";
 
 const stored = vi.hoisted(() => ({ text: null as string | null }));
 vi.mock("./fatalErrorStore", () => ({
@@ -21,7 +21,7 @@ vi.mock("./fatalErrorStore", () => ({
   }),
 }));
 
-import { parseFatalErrorRecords } from "./fatalErrorRecorder";
+import { parseFatalErrorRecords } from "@ryco/mobile-core/diagnostics/fatalErrorRecorder";
 import { FatalRenderErrorBoundary } from "./FatalRenderErrorBoundary";
 
 /** The name of the element `App.tsx`'s default export renders at its root. */

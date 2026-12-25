@@ -4,7 +4,10 @@ import { ScrollView, View } from "react-native";
 import { AppText as Text } from "../../components/AppText";
 import { LoadingScreen } from "../../components/LoadingScreen";
 import { useTranslation } from "../../i18n";
-import { stepBaseFontSize, stepCodeFontSize } from "../../lib/appearancePreferences";
+import {
+  stepBaseFontSize,
+  stepCodeFontSize,
+} from "@ryco/mobile-core/features/settings/model/appearancePreferences";
 import { ReadAloudSettingsSection } from "../readAloud/ReadAloudSettingsSection";
 import { AppIconSettings } from "./AppIconSettings";
 import { LanguageSettings } from "./LanguageSettings";

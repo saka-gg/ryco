@@ -4,15 +4,12 @@ import type {
   ProviderSignInState,
   ServerProvider,
 } from "@ryco/contracts";
-import { isUnknownUnionMember } from "@ryco/contracts/base-schemas";
-import { providerSignInSettled } from "@ryco/shared/providerSignIn";
 import {
   describeProviderSignIn,
   formatProviderSignInCountdown,
   getProviderSignInController,
   isProviderSignInPageUrl,
   isProviderSignInTerminalWaiting,
-  providerSignInOutcome,
   type ProviderSignInApi,
   type ProviderSignInController,
 } from "@ryco/client-runtime/state/providerSignIn";
@@ -35,7 +32,14 @@ import { ErrorBanner } from "../../components/ErrorBanner";
 import { readRpcClient, subscribeEnvironmentApis } from "../../connection/environmentApi";
 import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { lastHttpsUrl, type ProviderSignInAccess } from "./providerAccountsModel";
+import {
+  lastHttpsUrl,
+  type ProviderSignInAccess,
+} from "@ryco/mobile-core/features/settings/model/providerAccountsModel";
+import {
+  describeProviderSignInProgress,
+  providerSignInDeviceCode,
+} from "@ryco/mobile-core/features/settings/model/providerSignInProgress";
 
 export interface ProviderSignInTarget {
   readonly environmentId: EnvironmentId;
@@ -215,36 +219,22 @@ function TerminalSignIn(props: { readonly controller: ProviderSignInController }
   );
 }
 
-function idleText(state: ProviderSignInState, displayName: string, nodeLabel: string): string {
-  const runs = `Runs ${displayName}’s sign-in on ${nodeLabel}.`;
-  return state.method === "terminal"
-    ? `${runs} Answer its prompts here.`
-    : `${runs} The page opens on this device.`;
-}
-
 function WaitingBody(props: {
   readonly state: ProviderSignInState;
   readonly controller: ProviderSignInController;
 }) {
-  const interaction = props.state.interaction;
+  const code = providerSignInDeviceCode(props.state);
   return (
     <View className="gap-3">
-      {interaction !== null &&
-      !isUnknownUnionMember(interaction) &&
-      interaction.type === "deviceCode" ? (
+      {code !== null ? (
         <DeviceCode
           key={props.state.flowId}
-          verificationUrl={interaction.verificationUrl}
-          userCode={interaction.userCode}
+          verificationUrl={code.verificationUrl}
+          userCode={code.userCode}
         />
       ) : isProviderSignInTerminalWaiting(props.state) ? (
         <TerminalSignIn controller={props.controller} />
-      ) : (
-        <Note>
-          This sign-in needs a newer Ryco on this device. Update the app to continue, or cancel the
-          sign-in.
-        </Note>
-      )}
+      ) : null}
       <Countdown expiresAt={props.state.expiresAt} />
     </View>
   );
@@ -298,16 +288,14 @@ export function ProviderSignInSheet(props: {
     canManage: true,
     instanceEnabled: props.instanceEnabled,
   });
-  // Named by its label, never its email: no other screen of the app shows a provider's email.
-  const label = props.provider?.auth.label;
-  // The node shows a finished sign-in for a while, then idles; the account stays.
-  const signedIn =
-    state !== null &&
-    (state.phase === "succeeded" ||
-      (state.phase === "idle" &&
-        props.provider !== undefined &&
-        // Settled, not only reported: Grok never names its account, so a ready one is signed in.
-        providerSignInSettled(props.provider)));
+  const { isSignedIn, message, isWorking, isResult } = describeProviderSignInProgress({
+    view,
+    state,
+    wasInterrupted: snapshot.interrupted,
+    provider: props.provider,
+    displayName,
+    machine: nodeLabel,
+  });
 
   return (
     <Modal
@@ -346,32 +334,14 @@ export function ProviderSignInSheet(props: {
               gap: 16,
             }}
           >
-            {view.unavailable !== null ? (
-              <Note>{view.unavailable}</Note>
-            ) : view.followFailed ? null : state === null ? (
-              <Note busy>{`Checking sign-in on ${nodeLabel}…`}</Note>
-            ) : signedIn ? (
-              <Text className="font-sans text-base text-foreground">
-                {label ? `Signed in as ${label}.` : "Signed in."}
-              </Text>
-            ) : state.phase === "idle" ? (
-              <Note>
-                {state.method === null
-                  ? (state.unavailableReason ??
-                    "Sign-in from Ryco is not available for this instance.")
-                  : `${snapshot.interrupted ? "Sign-in was interrupted. Start again. " : ""}${idleText(state, displayName, nodeLabel)}`}
-              </Note>
-            ) : state.phase === "starting" ? (
-              <Note busy>{`Starting the sign-in on ${nodeLabel}…`}</Note>
-            ) : state.phase === "waiting" ? (
-              <WaitingBody state={state} controller={controller} />
-            ) : state.phase === "verifying" ? (
-              <Note busy>Checking the account…</Note>
+            {message === null ? null : isResult ? (
+              <Text className="font-sans text-base text-foreground">{message}</Text>
             ) : (
-              <Text className="font-sans text-base text-foreground">
-                {providerSignInOutcome(state)}
-              </Text>
+              <Note busy={isWorking}>{message}</Note>
             )}
+            {view.unavailable === null && state?.phase === "waiting" ? (
+              <WaitingBody state={state} controller={controller} />
+            ) : null}
 
             {view.error !== null ? <ErrorBanner message={view.error} /> : null}
 
@@ -383,7 +353,7 @@ export function ProviderSignInSheet(props: {
                   busy={view.pending === "cancel"}
                   onPress={() => void controller.cancel()}
                 />
-              ) : !signedIn ? (
+              ) : !isSignedIn ? (
                 <SheetButton
                   primary
                   label={view.startLabel}

@@ -35,6 +35,9 @@ describe("why nothing can be sent", () => {
     expect(reason({ reverting: true })).toBe("reverting");
     expect(reason({ adding: ["a.txt"], attachments: "Uploading." })).toBe("adding");
     expect(reason({ attachments: "Uploading." })).toBe("attachments");
+    expect(reason({ start: { reason: "incomplete", message: "Choose a project first." } })).toBe(
+      "incomplete",
+    );
     expect(reason({ hasModel: false })).toBe("no-model");
     expect(reason({ handoffAllowed: false })).toBe("handoff");
   });
@@ -127,6 +130,11 @@ describe("the lines over the composer", () => {
     expect(notices({ adding: ["a.txt"] })).toEqual([{ kind: "note", text: "Adding 'a.txt'…" }]);
     expect(notices({ phase: "loading" })).toEqual([]);
     expect(notices({ phase: "missing" })).toEqual([]);
+    const start = (reason: "settings" | "incomplete" | "no-machine") =>
+      notices({ start: { reason, message: reason } });
+    expect(start("settings")).toEqual([]);
+    expect(start("incomplete")).toEqual([{ kind: "note", text: "incomplete" }]);
+    expect(start("no-machine")).toEqual([{ kind: "blocked", text: "no-machine" }]);
   });
 });
 

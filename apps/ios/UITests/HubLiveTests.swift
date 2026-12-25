@@ -309,7 +309,7 @@ import XCTest
     try require(field, "The chat has no composer.")
     field.tap()
     field.typeText(question)
-    app.buttons["composer.send"].tap()
+    try tapSend()
     let message = sent(containing: question).firstMatch
     try require(message, "The message is not in the chat.")
     // Under it: the replies before look the same.

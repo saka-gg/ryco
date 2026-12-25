@@ -42,6 +42,7 @@ import {
   type StoredEnvironmentSnapshotThread,
   ENVIRONMENT_SNAPSHOT_SCHEMA_VERSION,
 } from "./environmentSnapshotCodec";
+import { evictCachedEnvironmentState } from "@ryco/mobile-core/persistence/cachedEnvironmentState";
 import { purgeEnvironmentDeviceData } from "@ryco/mobile-core/persistence/environmentDevicePurge";
 import {
   createOfflineReviewStore,
@@ -1402,18 +1403,5 @@ export async function clearEnvironmentSnapshotCache(environmentId: EnvironmentId
       purgeEnvironmentDeviceData(environmentId),
     ]);
   }
-  // Evict only offline-hydrated presentation state. Live synchronization retains ownership,
-  // but saved bodies it shows go: a later capture would otherwise write them back.
-  const state = useStore.getState();
-  const environmentState = state.environmentStateById[environmentId];
-  if (environmentState?.hydratedFromCacheAt !== undefined) {
-    state.removeEnvironmentState(environmentId);
-  } else if (environmentState !== undefined) {
-    const savedBodies = Object.keys(environmentState.cachedMessageThreadIds ?? {});
-    if (savedBodies.length > 0) {
-      state.evictThreadBodies(
-        savedBodies.map((threadId) => ({ environmentId, threadId: threadId as ThreadId })),
-      );
-    }
-  }
+  evictCachedEnvironmentState(environmentId);
 }

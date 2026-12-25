@@ -17,6 +17,7 @@ import {
   settleOptimisticUserMessages,
 } from "./delivery/optimisticUserMessages.ts";
 import { createDrafts } from "./drafts.ts";
+import type { DraftComposerAttachment } from "./model/draftAttachments.ts";
 import { modelSelectionsEqual } from "./model/threadOutboxModel.ts";
 import { withUploadedFileTokens } from "./model/threadComposerModel.ts";
 import { createModelActions } from "./modelControl.ts";
@@ -24,7 +25,15 @@ import { createQueueActions } from "./queueActions.ts";
 import { createMessageSender } from "./sendMessage.ts";
 import { createStop } from "./stopTurn.ts";
 import { createSuggestions } from "./suggestions.ts";
+import { isUnstartedRef } from "./unstartedChats.ts";
 import { createUsageLimitActions } from "./usageLimit.ts";
+
+/** A file as it is before any machine took it. */
+function notUploaded(attachment: DraftComposerAttachment): DraftComposerAttachment {
+  if (attachment.type !== "file") return attachment;
+  const { uploadToken: _token, expiresAt: _expiresAt, ...file } = attachment;
+  return file;
+}
 
 /** Store changes settled together: a streamed reply changes the store every frame. */
 const SETTLE_DELAY_MS = 50;
@@ -42,7 +51,11 @@ export function createComposer(deps: ComposerDeps) {
   const drafts = createDrafts({
     kv: deps.platform.kv,
     lifecycle: deps.platform.appLifecycle,
-    isBorrowed: (key) => sessions.read(key).queueEdit !== null,
+    // A chat nobody started yet ends with its screen, and no later launch could show its draft.
+    isBorrowed: (key) => {
+      const ref = parseScopedThreadKey(key);
+      return (ref !== null && isUnstartedRef(ref)) || sessions.read(key).queueEdit !== null;
+    },
     onRestored: (key, attachments) => {
       const ref = parseScopedThreadKey(key);
       if (ref) for (const attachment of attachments) uploads.add(ref, attachment);
@@ -73,7 +86,7 @@ export function createComposer(deps: ComposerDeps) {
   function settle(ref: ScopedThreadRef): void {
     const before = read(ref);
     const { thread, session, edit, approvals, canonicalModel, key } = before;
-    if (!thread) return;
+    if (!thread || before.unstarted) return;
     if (watched.has(key)) {
       sessions.update(ref, {
         sightings: recordApprovalSightings(session.sightings, approvals, Date.now()),
@@ -182,7 +195,8 @@ export function createComposer(deps: ComposerDeps) {
     questions,
     /** Asks the machine to start the chat's provider, so the next send does not wait for it. */
     prepare: (ref: ScopedThreadRef): void => {
-      const { selectedModel, mutationReady, block } = read(ref);
+      const { selectedModel, mutationReady, block, unstarted } = read(ref);
+      if (unstarted) return;
       context.prewarm.prewarmThreadProviderSession({
         ...ref,
         modelSelection: selectedModel,
@@ -205,6 +219,27 @@ export function createComposer(deps: ComposerDeps) {
       };
     },
     forgetChat,
+    /** The files of an unstarted chat's draft go to the machine it starts on now. */
+    moveUploads: (ref: ScopedThreadRef, environmentId: EnvironmentId): void => {
+      const key = scopedThreadKey(ref);
+      const isElsewhere = (attachment: DraftComposerAttachment) => {
+        const record = uploads.engine.get(attachment.id);
+        return attachment.type === "file" && record?.environmentId !== environmentId;
+      };
+      const moved = drafts.read(key).attachments.filter(isElsewhere);
+      if (moved.length === 0) return;
+      uploads.release(moved);
+      drafts.setAttachments(key, (current) =>
+        current.map((attachment) =>
+          moved.includes(attachment) ? notUploaded(attachment) : attachment,
+        ),
+      );
+      for (const attachment of drafts.read(key).attachments) {
+        if (moved.some(({ id }) => id === attachment.id)) {
+          uploads.add({ ...ref, environmentId }, attachment);
+        }
+      }
+    },
     /** The machine was removed from this phone: so is everything written to it. */
     forgetEnvironment: (environmentId: EnvironmentId): void => {
       outbox.forgetEnvironment(environmentId);

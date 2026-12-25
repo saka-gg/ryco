@@ -4,7 +4,10 @@
  * before any other module of the app (`metroStartupConfig.test.ts`), and a crash while the
  * rest loads is kept too.
  */
-import { type ErrorUtilsLike, installFatalErrorRecorder } from "./fatalErrorRecorder";
+import {
+  type ErrorUtilsLike,
+  installFatalErrorRecorder,
+} from "@ryco/mobile-core/diagnostics/fatalErrorRecorder";
 import { fatalErrorFileStore } from "./fatalErrorStore";
 
 installFatalErrorRecorder({

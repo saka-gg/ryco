@@ -37,7 +37,7 @@ import type {
 } from "@ryco/client-runtime/state/pull-request-review";
 
 import { readRpcClient, readEnvironmentSession } from "../connection/environmentApi";
-import { cachedPayloadBytes } from "../persistence/cacheSize";
+import { cachedPayloadBytes } from "@ryco/mobile-core/persistence/cacheSize";
 import {
   createMobileQueryCache,
   isCurrentMobileAnswer,

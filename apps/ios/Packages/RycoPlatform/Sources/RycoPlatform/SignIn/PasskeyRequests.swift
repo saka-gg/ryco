@@ -1,5 +1,6 @@
 import AuthenticationServices
 import Foundation
+import RycoPush
 
 /// A credential named by the server. `id` is base64url.
 public struct PasskeyCredentialDescriptor: Codable, Equatable, Sendable {

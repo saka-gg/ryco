@@ -1,17 +1,18 @@
 import type { PendingApproval, PendingUserInput } from "@ryco/client-runtime/state/session";
 import type { ProviderApprovalDecision, ScopedThreadRef } from "@ryco/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import {
   decideNotificationThreadAction,
   type NotificationThreadActionStep,
   type PendingThreadAction,
-} from "./notificationActionsModel";
+} from "@ryco/mobile-core/features/notifications/model/notificationActions";
 import {
   clearPendingNotificationAction,
   readPendingNotificationAction,
-  usePendingNotificationActionVersion,
-} from "./pendingNotificationAction";
+  pendingNotificationActionVersion,
+  subscribePendingNotificationActions,
+} from "@ryco/mobile-core/features/notifications/model/pendingNotificationActions";
 
 /** How often a waiting action looks again, for its time limit; readiness changes re-render anyway. */
 const RECHECK_MS = 1_000;
@@ -25,6 +26,14 @@ function settle(run: () => Promise<unknown>, onError: () => void): void {
   void Promise.resolve()
     .then(run)
     .catch(() => onError());
+}
+
+function usePendingNotificationActionVersion(): number {
+  return useSyncExternalStore(
+    subscribePendingNotificationActions,
+    pendingNotificationActionVersion,
+    pendingNotificationActionVersion,
+  );
 }
 
 /**

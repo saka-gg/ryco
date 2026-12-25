@@ -16,11 +16,14 @@ extension PlatformServices {
       deviceKey: InMemoryDeviceKeySigner(),
       deviceSecrets: InMemoryDeviceSecretStorage(),
       clientCache: UnavailableClientCache(),
+      crashLog: InMemoryCrashLog(),
       authorizationBrowser: UnavailableAuthorizationBrowser(),
       passkeys: UnavailablePasskeys(),
       backgroundTime: NoBackgroundTime(),
       inflater: UnavailableInflater(),
       attachments: InMemoryAttachmentFiles(),
+      notifications: NoNotifications(),
+      pushKeys: UnavailablePushKeys(),
       appPhase: appPhase,
       networkPath: networkPath
     )
@@ -87,6 +90,15 @@ public struct UnavailableClientCache: ClientCacheDatabase {
   }
 }
 
+public actor InMemoryCrashLog: CrashLogStorage {
+  private var text: String?
+
+  public init() {}
+
+  public func read() -> String? { text }
+  public func write(_ text: String?) { self.text = text }
+}
+
 /// Holds files, but reaches no machine.
 public actor InMemoryAttachmentFiles: AttachmentFiles {
   private var files: [String: Data] = [:]
@@ -106,6 +118,39 @@ public actor InMemoryAttachmentFiles: AttachmentFiles {
     _ upload: HostAttachmentsUploadCall, progress: @escaping @Sendable (Double) -> Void
   ) throws -> HostAttachmentsUploadCall.Result { throw URLError(.notConnectedToInternet) }
   public func keepOnly(_ references: [String]) {}
+}
+
+/// A person who allows none.
+public struct NoNotifications: UserNotifications {
+  public init() {}
+
+  public func isPermitted() -> Bool { false }
+  public func requestPermission() -> Bool { false }
+  public func setCategories(_ categories: [HostNotificationCategory]) {}
+  public func present(_ alert: HostNotificationsPresentCall) {}
+  public func deviceToken() throws -> String { throw CocoaError(.featureUnsupported) }
+  public func deviceTokenChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+  public func setBadge(_ count: Int) {}
+}
+
+/// A build without push, whose configuration says so: the core then never asks.
+public struct UnavailablePushKeys: PushKeys {
+  private struct Unavailable: LocalizedError {
+    var errorDescription: String? { "This build cannot receive background alerts." }
+  }
+
+  public init() {}
+
+  public func ensure() throws -> HostPushKeyDescription { throw Unavailable() }
+  public func read() throws -> HostPushKeyDescription? { throw Unavailable() }
+  public func setRegistration(enrollmentId: String, sound: Bool) throws { throw Unavailable() }
+  public func delete() throws { throw Unavailable() }
+  public func excerpt(environmentId: String, threadId: String) -> String? { nil }
+  public func removeExcerpt(environmentId: String, threadId: String) {}
+  public func setBadgeCounts(live: [String: Int], listed: [String]) throws -> Int {
+    throw Unavailable()
+  }
+  public func clearBadge() throws { throw Unavailable() }
 }
 
 /// Answers every request as a person who closed the sheet would.

@@ -37,6 +37,7 @@ import {
 } from "./model/contextWindowSummary.ts";
 import { queueRowOffers } from "./queueActions.ts";
 import { createThreadComposerPort } from "./threadPort.ts";
+import { isUnstartedRef } from "./unstartedChats.ts";
 import { usageLimitOf } from "./usageLimit.ts";
 
 type Topics = (typeof composerContract)["topics"];
@@ -101,19 +102,22 @@ function chatState(chat: ChatFacts, warningsEnabled: boolean) {
       },
       "",
     ).kind !== "none";
-  const delivery = composerDelivery({
-    socketConnected: chat.socketConnected,
-    connected: chat.connected,
-    waits: chat.threadBusy || chat.serverQueueWaiting,
-    machine: chat.machine?.label ?? null,
-  });
-  const { stopping, block } = chat;
-  const { error, sending } = session;
+  const { stopping, block, seat } = chat;
+  const delivery = seat
+    ? { route: seat.queueing ? ("later" as const) : ("now" as const), note: seat.note }
+    : composerDelivery({
+        socketConnected: chat.socketConnected,
+        connected: chat.connected,
+        waits: chat.threadBusy || chat.serverQueueWaiting,
+        machine: chat.machine?.label ?? null,
+      });
+  const { error } = session;
+  const sending = session.sending || seat?.started === true;
   return {
     phase: chat.phase,
     placeholder: composerPlaceholder({
       running,
-      override: redirects ? APPROVAL_REDIRECT_PLACEHOLDER : undefined,
+      override: redirects ? APPROVAL_REDIRECT_PLACEHOLDER : seat?.placeholder,
     }),
     buttons: composerButtons({ running, canStop, stopping, redirects, block, sending }),
     notices: composerNotices({ storage: chat.storageProblem, block, delivery, error }),
@@ -241,7 +245,7 @@ export function composerFeature(core: PhoneCore): Feature {
             loaded: drafts.isLoaded(),
             text: chat.draft.text,
             revision: chat.draft.revision,
-            acceptsFiles: uploads.maxBytes(chat.ref.environmentId) !== null,
+            acceptsFiles: uploads.maxBytes(chat.environmentId) !== null,
             freeSlots: Math.max(
               0,
               PROVIDER_SEND_TURN_MAX_ATTACHMENTS - attachmentRowsOf(chat, services).length,
@@ -258,10 +262,9 @@ export function composerFeature(core: PhoneCore): Feature {
           read: source.read,
           subscribe: (onChange) => {
             const ref = refOf(params);
-            const release = supervisor.retainThreadDetailSubscription(
-              ref.environmentId,
-              ref.threadId,
-            );
+            const release = isUnstartedRef(ref)
+              ? () => {}
+              : supervisor.retainThreadDetailSubscription(ref.environmentId, ref.threadId);
             const leave = composer.watch(ref);
             const stop = subscribeAll([source.subscribe, every(USAGE_LIMIT_REFRESH_MS)], onChange);
             return () => {
@@ -374,7 +377,7 @@ export function composerFeature(core: PhoneCore): Feature {
         suggestions.suggest(ref, payload.text, payload.cursor);
         return {
           chips: suggestions.chips(ref, payload.text),
-          goal: parseThreadGoalSlashCommand(payload.text) !== null,
+          goal: !isUnstartedRef(ref) && parseThreadGoalSlashCommand(payload.text) !== null,
         };
       },
       acceptSuggestion: async (payload) => {

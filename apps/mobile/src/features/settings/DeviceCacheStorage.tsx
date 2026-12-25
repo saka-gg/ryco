@@ -7,7 +7,7 @@ import {
   readDeviceCacheUsage,
   type DeviceCacheUsage,
 } from "../../persistence/deviceCache";
-import { formatCacheBytes } from "../../persistence/cacheSize";
+import { formatCacheBytes } from "@ryco/mobile-core/persistence/cacheSize";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";

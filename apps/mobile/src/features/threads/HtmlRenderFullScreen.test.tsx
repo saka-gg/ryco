@@ -61,7 +61,7 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("@legendapp/list/react-native", () => ({ LegendList: "LegendList" }));
 vi.mock("../../components/AppSymbol", () => ({ SymbolView: "SymbolView" }));
 vi.mock("../../components/AppText", () => ({ AppText: "AppText" }));
-vi.mock("../../lib/appearancePreferences", () => ({
+vi.mock("@ryco/mobile-core/features/settings/model/appearancePreferences", () => ({
   resolveMobileCodeSurface: (fontSize: number) => ({ fontSize, rowHeight: fontSize + 6 }),
 }));
 vi.mock("../../lib/htmlRenderTheme", async () => {

@@ -6,6 +6,8 @@ import XCTest
 
   /// Starts the app without anything an earlier test saved, paired if a link is given.
   func launchFresh(pairingLink: String? = nil) {
+    // Whatever the simulator speaks.
+    app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     app.launchEnvironment["RYCO_ERASE_SAVED_STATE"] = "1"
     app.launchEnvironment["RYCO_PAIRING_URL"] = pairingLink
     app.launch()
@@ -158,6 +160,51 @@ import XCTest
     log.name = name
     log.lifetime = .keepAlways
     add(log)
+  }
+
+  /// Ends the test when the element has not become so in time.
+  func waitUntil(
+    _ element: XCUIElement, _ problem: String, within limit: TimeInterval = 20,
+    _ condition: @escaping (XCUIElement) -> Bool
+  ) throws {
+    let deadline = Date.now.addingTimeInterval(limit)
+    while !condition(element) {
+      if Date.now > deadline {
+        screenshot("failure")
+        throw Missing(errorDescription: "\(element) \(problem).")
+      }
+      RunLoop.current.run(until: .now.addingTimeInterval(0.2))
+    }
+  }
+
+  /// Sends what the composer holds, and waits until it is empty or has left with its screen.
+  func tapSend(within limit: TimeInterval = 20) throws {
+    // The first of them: a new task's screen gives way to its chat, which has a composer too.
+    let field = app.textViews["composer.text"].firstMatch
+    let button = app.buttons["composer.send"].firstMatch
+    try waitUntil(button, "is not enabled", within: limit) { $0.exists && $0.isEnabled }
+    let frame = button.frame
+    button.tap()
+    // Typed text hides the simulator's keyboard, and the next touch brings it back: the button may
+    // move out from under that touch.
+    var mayHaveMissed = true
+    try waitUntil(field, "still holds the message") {
+      // Snapshots, because either may leave between two questions.
+      guard let held = try? $0.snapshot() else { return true }
+      let text = held.value as? String ?? ""
+      if text.isEmpty || text == held.placeholderValue { return true }
+      if mayHaveMissed, let now = try? button.snapshot(), now.isEnabled, now.frame != frame {
+        mayHaveMissed = false
+        button.tap()
+      }
+      return false
+    }
+  }
+
+  /// An empty field answers with its placeholder.
+  func text(of field: XCUIElement) -> String {
+    let value = field.value as? String ?? ""
+    return value == field.placeholderValue ? "" : value
   }
 
   func screenshot(_ name: String) {

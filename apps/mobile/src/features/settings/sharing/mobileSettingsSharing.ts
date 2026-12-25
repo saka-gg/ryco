@@ -8,7 +8,7 @@ import {
 import { useHostedHubStore } from "../../../hostedHub/state";
 import { uuidv4 } from "../../../lib/uuid";
 import { createMobileSettingsSharingStorage } from "../../../platform/settingsSharingStorage";
-import { mobileSettingsSharingNamespace } from "./settingsSharingNamespace";
+import { mobileSettingsSharingNamespace } from "@ryco/mobile-core/features/settings/model/settingsSharingNamespace";
 
 /** Whose devices the phone's sharing state serves now (`mobileSettingsSharingNamespace`). */
 export function readMobileSettingsSharingNamespace() {

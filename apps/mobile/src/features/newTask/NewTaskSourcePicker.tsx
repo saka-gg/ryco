@@ -7,7 +7,10 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { NEW_TASK_SOURCE_KINDS, type NewTaskSourceKind } from "./newTaskSourceModel";
+import {
+  NEW_TASK_SOURCE_KINDS,
+  type NewTaskSourceKind,
+} from "@ryco/mobile-core/features/newTask/model/newTaskSourceModel";
 import { useNewTaskSourceRows } from "./useNewTaskSourceRows";
 
 /**

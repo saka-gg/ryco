@@ -114,12 +114,17 @@ import XCTest
     // All the way does the same at once. This comes second because the first time ends the agent's
     // session, and a node takes no archiving back that did.
     drag(row, by: -330)
-    try requireGone(row, "The archived chat is still listed.")
     let undo = app.buttons["Undo archive Archive me"]
     try require(undo, "There is no way back.")
-    screenshotInBothAppearances("undo")
+    // At once: the notice goes after five seconds, and pictures take most of them.
     undo.tap()
+    try requireGone(undo, "The notice stayed after Undo.")
     try require(row, "Undo did not bring the chat back.")
+
+    drag(row, by: -330)
+    try require(undo, "The second time offers no way back.")
+    screenshotInBothAppearances("undo")
+    try requireGone(row, "The archived chat is still listed.")
   }
 
   func testPinsWithASwipeAndFromTheMenu() async throws {
@@ -237,7 +242,7 @@ import XCTest
     try require(newChat.firstMatch, "New task has no menu.")
     screenshotInBothAppearances("new task menu")
     newChat.firstMatch.tap()
-    try require(app.navigationBars["New Task"], "New chat did not open.")
+    try require(app.navigationBars["New Chat"], "New chat did not open.")
   }
 
   func testKeepsTheChatsOfAMachineThatIsOffline() async throws {

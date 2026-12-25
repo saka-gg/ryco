@@ -123,7 +123,7 @@ export function createAttachmentActions(
     { reference, ...file }: PickedFile,
   ): { readonly attachment?: DraftComposerAttachment | null; readonly error?: string | null } {
     const existing = read(ref).draft.attachments;
-    const maxBytes = uploads.maxBytes(ref.environmentId);
+    const maxBytes = uploads.maxBytes(read(ref).environmentId);
     const input = {
       ...file,
       existingCount: existing.length,
@@ -173,7 +173,7 @@ export function createAttachmentActions(
       if (attachment) {
         // First into the draft: between the two a send would find neither.
         drafts.setAttachments(read(ref).key, (current) => [...current, attachment]);
-        uploads.add(ref, attachment);
+        uploads.add({ ...ref, environmentId: read(ref).environmentId }, attachment);
       }
       takeArriving(ref, id, error ?? undefined);
       return Boolean(attachment);

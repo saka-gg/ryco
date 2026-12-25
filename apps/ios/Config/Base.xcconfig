@@ -15,3 +15,10 @@ CODE_SIGN_STYLE = Automatic
 // The team is not in the repository. It comes from the environment of
 // `xcodebuild` or from Local.xcconfig, under the name apps/mobile uses too.
 DEVELOPMENT_TEAM = $(RYCO_IOS_APPLE_TEAM_ID)
+
+// What the app shares with its notification service extension, and nothing else does: the App
+// Group and the keychain group (behind the team's prefix) follow the bundle id of the variant.
+RYCO_APP_GROUP = group.$(RYCO_BUNDLE_ID)
+RYCO_PUSH_KEYCHAIN_GROUP = $(RYCO_BUNDLE_ID).push
+// Distribution signing. A development build talks to Apple's sandbox instead.
+RYCO_APS_ENVIRONMENT = production

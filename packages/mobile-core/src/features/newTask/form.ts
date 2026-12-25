@@ -1,0 +1,798 @@
+import { PROMPT_LINK_LOOKUP_WAIT_MS } from "@ryco/client-runtime/promptLinks";
+import {
+  getEnvironmentServerConfigsSnapshot,
+  readEnvironmentServerConfig,
+  subscribeEnvironmentServerConfigs,
+} from "@ryco/client-runtime/rpc";
+import { resolveChatsAvailability } from "@ryco/client-runtime/state/composer";
+import {
+  initialDraftModelSelection,
+  readEffectiveProjectPreferences,
+} from "@ryco/client-runtime/state/settings";
+import { scopedThreadKey } from "@ryco/client-runtime/scoped";
+import {
+  usageLimitNoticePresentation,
+  useStore,
+  type Project,
+  type Thread,
+} from "@ryco/client-runtime/state/threads";
+import { draftProjectCopiesByEnvironment } from "@ryco/client-runtime/state/workspace";
+import type {
+  AgentTokenMode,
+  EnvironmentApi,
+  EnvironmentId,
+  ModelSelection,
+  ServerConfig,
+} from "@ryco/contracts";
+import { ProjectId, ThreadId } from "@ryco/contracts/base-schemas";
+import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
+import { buildTemporaryWorktreeBranchName } from "@ryco/shared/git";
+import { excludeChatProjects } from "@ryco/shared/projectKind";
+
+import { derived, subscribeAll } from "../../bridge/source.ts";
+import type { PreferencesStore } from "../../preferences/preferences.ts";
+import type { ProjectEnvironment } from "../chats/model/projectsModel.ts";
+import type { workspaceSource } from "../chats/sources.ts";
+import type { Composer } from "../composer/composer.ts";
+import type { ComposerBlock } from "../composer/model/composerGate.ts";
+import {
+  UNSTARTED_ENVIRONMENT_ID,
+  unstartedChatRef,
+  type UnstartedChat,
+} from "../composer/unstartedChats.ts";
+import { resolveMobileNewTaskTarget } from "./delivery/newTaskController.ts";
+import { readNewTaskLaunch, readNewTaskLaunchDraftForEdit } from "./delivery/newTaskLaunch.ts";
+import type { NewTaskLaunches } from "./launches.ts";
+import { newTaskDraftImages, toNewTaskDispatchAttachments } from "./model/newTaskAttachments.ts";
+import {
+  newTaskAttemptOf,
+  newTaskChoicesComplete,
+  newTaskDefaultModel,
+  newTaskInteractionMode,
+  newTaskLaunchDraftOf,
+  newTaskPlaceOf,
+  newTaskReadiness,
+  promptLinkQuestion,
+  type NewTaskChoices,
+  type NewTaskUsageFallback,
+  type NewTaskWorktreeSelection,
+} from "./model/newTaskFormModel.ts";
+import {
+  canQueueNewTaskFor,
+  deriveNewTaskDefaults,
+  resolveNewTaskProjectChoice,
+  type NewTaskLaunchContext,
+} from "./model/newTaskModel.ts";
+import { keepsTaskLink, type NewTaskTaskLink } from "./model/newTaskTaskLink.ts";
+import { validateNodeWorkspacePath, workspaceActionErrorMessage } from "./model/projectActions.ts";
+import {
+  isMobilePromptLinkLookupSettled,
+  mobilePromptLinkDraftAction,
+  planMobilePromptLink,
+} from "./model/promptLinkModel.ts";
+import { watchRepositoryStatus } from "./repositoryWatch.ts";
+
+export interface NewTaskFormDeps {
+  readonly composer: Composer;
+  readonly preferences: PreferencesStore;
+  readonly launches: NewTaskLaunches;
+  readonly workspace: ReturnType<typeof workspaceSource>;
+}
+
+export interface NewTaskFormParams {
+  /** Also the id of the chat the task becomes: its files upload for it before it starts. */
+  readonly formId: string;
+  readonly launch: NewTaskLaunchContext;
+  readonly chat: boolean;
+  /** A waiting or failed task to write again. */
+  readonly editLaunchKey: string | null;
+  /** What a prompt link asks for, as its query. */
+  readonly link: URLSearchParams | null;
+}
+
+interface FormState extends NewTaskChoices {
+  readonly environmentId: EnvironmentId | null;
+  /** Null: as the machine's settings say. */
+  readonly tokenMode: AgentTokenMode | null;
+  readonly preferences: "waiting" | "loading" | "ready" | "failed";
+  readonly usageFallback: NewTaskUsageFallback | null;
+  readonly linkNotice: string | null;
+  /** The task on the Tasks page this starts a chat for; only an edited one has it. */
+  readonly task: NewTaskTaskLink | null;
+  readonly started: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null;
+}
+
+export interface ProjectTarget {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+}
+
+const PLACEHOLDER = "What should we do?";
+
+export const isTakenBy = (environment: ProjectEnvironment | undefined) =>
+  environment !== undefined &&
+  (environment.connectionState === "connected" || canQueueNewTaskFor(environment));
+
+const incomplete = (message: string): ComposerBlock => ({ reason: "incomplete", message });
+
+/**
+ * One New Task screen: what is chosen on it, and the chat its composer writes to. The prompt, the
+ * attachments, the model and the access live in the composer's own seat, so writing a task is
+ * writing a message. Works from creation until `close`.
+ */
+export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormParams) {
+  const { composer, preferences, launches, workspace } = deps;
+  const { apis, drafts, questions, uploads, unstartedChats, newId, newCommandId, newMessageId } =
+    composer.services;
+  const { editLaunchKey, launch } = params;
+  const threadId = ThreadId.make(params.formId);
+  const ref = unstartedChatRef(params.formId);
+  const createdAt = new Date().toISOString();
+
+  const editedDraft = editLaunchKey === null ? null : readNewTaskLaunchDraftForEdit(editLaunchKey);
+  const editedAttempt = editedDraft && editLaunchKey && readNewTaskLaunch(editLaunchKey)?.attempt;
+
+  /** Where a task that waited works, before its machine sent its projects again. */
+  const editedPlace = editedAttempt ? newTaskPlaceOf(editedAttempt) : null;
+
+  let state: FormState = {
+    environmentId: editedDraft?.environmentId ?? null,
+    projectId: editedDraft?.projectId ?? null,
+    chat: editedDraft ? editedDraft.chat === true : params.chat,
+    newProjectPath: editedDraft?.newProjectPath ?? "",
+    newProjectTitle: editedDraft?.newProjectTitle ?? "",
+    worktree: editedDraft?.worktree ?? { kind: "local" },
+    newBranch: editedDraft?.newBranch ?? "",
+    baseBranch: editedDraft?.baseBranch ?? "",
+    modelSelection:
+      editedDraft?.modelSelection ??
+      deriveNewTaskDefaults({ environments: [], projects: [], worktrees: [] }).modelSelection,
+    runtimeMode: editedDraft?.runtimeMode ?? "full-access",
+    interactionMode: editedDraft?.interactionMode ?? "default",
+    tokenMode: editedAttempt ? editedAttempt.tokenMode : null,
+    preferences: "waiting",
+    usageFallback: null,
+    linkNotice: null,
+    task: editedDraft?.task ?? null,
+    started: null,
+  };
+  let closed = false;
+  let initialized = editedDraft !== null;
+  /** Picked by hand: the project's defaults do not change it any more. */
+  let modelEdited = editedDraft !== null;
+  let locationEdited = editedDraft !== null;
+  let dismissedFallback: string | null = null;
+
+  /** The branch of the chosen project's checkout, followed while the machine answers. */
+  const repository = (() => {
+    let followed: { readonly api: EnvironmentApi; readonly cwd: string } | null = null;
+    let branch: string | null = null;
+    let stop: (() => void) | null = null;
+    return {
+      branch: () => branch,
+      follow: (api: EnvironmentApi | undefined, cwd: string | undefined) => {
+        if (followed?.api === api && followed?.cwd === cwd) return;
+        stop?.();
+        stop = null;
+        followed = null;
+        branch = null;
+        if (!api || cwd === undefined) return;
+        followed = { api, cwd };
+        stop = watchRepositoryStatus(api, cwd, {
+          status: (status) => {
+            branch = status.refName ?? null;
+            unstartedChats.changed();
+          },
+          // Not a repository, or not readable now: a stream that answers later still tells.
+          failure: () => {},
+        });
+      },
+      stop: () => stop?.(),
+    };
+  })();
+
+  // Chats without a project are never a place to start a task.
+  const projectsOf = derived(
+    ({ projects }: { readonly projects: ReturnType<typeof workspace.read>["projects"] }) =>
+      excludeChatProjects(projects),
+  );
+  const defaultsOf = derived((input: Omit<Parameters<typeof deriveNewTaskDefaults>[0], "launch">) =>
+    deriveNewTaskDefaults({ launch, ...input }),
+  );
+
+  /** Everything the screen shows and a command checks, read at once. */
+  function read() {
+    const { environments, worktrees, threads, ...rest } = workspace.read();
+    const projects = projectsOf({ projects: rest.projects });
+    const { environmentId } = state;
+    const environment = environments.find((entry) => entry.environmentId === environmentId);
+    const config = environmentId ? readEnvironmentServerConfig(environmentId) : undefined;
+    const editedAway =
+      environmentId === editedDraft?.environmentId && environment?.connectionState !== "connected"
+        ? editedPlace
+        : null;
+    const chatsAvailable =
+      resolveChatsAvailability(config).available || (!config && editedAway?.chat === true);
+    // A machine that cannot hold chats (older, or its chats folder is unusable) gets no chat.
+    const chat = state.chat && (chatsAvailable || !config);
+    const project = chat
+      ? undefined
+      : (projects.find(
+          (entry) => entry.environmentId === environmentId && entry.id === state.projectId,
+        ) ?? (editedAway?.project?.id === state.projectId ? editedAway?.project : undefined));
+    const projectWorktrees = project
+      ? worktrees.filter(
+          (entry) =>
+            entry.environmentId === environmentId &&
+            entry.projectId === project.id &&
+            entry.archivedAt === null,
+        )
+      : [];
+    const { worktree: selection } = state;
+    const worktree =
+      selection.kind === "existing"
+        ? (projectWorktrees.find((entry) => entry.id === selection.worktreeId) ??
+          (editedAway?.worktree?.id === selection.worktreeId ? editedAway.worktree : undefined))
+        : undefined;
+    return {
+      state,
+      environments,
+      projects,
+      worktrees,
+      threads,
+      defaults: defaultsOf({ environments, projects, worktrees }),
+      environment,
+      config,
+      chatsAvailable,
+      chat,
+      project,
+      projectWorktrees,
+      worktree,
+      currentBranch: project ? repository.branch() : null,
+      readiness: newTaskReadiness({
+        environment,
+        environments,
+        settingsReady: config !== undefined && state.preferences === "ready",
+      }),
+      usageFallback:
+        state.usageFallback?.copy.shownForInstanceId === state.modelSelection.instanceId &&
+        usageLimitNoticePresentation(
+          state.usageFallback.notice,
+          preferences.isUsageLimitWarningsEnabled(),
+        ) !== "hidden"
+          ? state.usageFallback.copy
+          : null,
+    };
+  }
+  type Form = ReturnType<typeof read>;
+
+  const providerOf = ({ config }: Form) =>
+    config?.providers.find((entry) => entry.instanceId === state.modelSelection.instanceId);
+  const tokenModeOf = ({ config }: Form) =>
+    state.tokenMode ?? config?.settings.defaultAgentTokenMode ?? DEFAULT_AGENT_TOKEN_MODE;
+
+  function blockOf(form: Form): ComposerBlock | null {
+    const { readiness, chat, chatsAvailable, project } = form;
+    if (readiness.blockedReason !== null) {
+      return {
+        reason: readiness.connected ? "settings" : "no-machine",
+        message: readiness.blockedReason,
+      };
+    }
+    // The machine chosen is gone or only to be read, while another one could take the task.
+    if (!readiness.connected && !readiness.queueing) return incomplete("Choose a machine.");
+    if (
+      newTaskChoicesComplete({ ...state, chat, chatsAvailable, hasProject: project !== undefined })
+    ) {
+      return null;
+    }
+    if (chat) return incomplete("Connect to this machine once, or choose a project.");
+    if (project === undefined) {
+      return incomplete(
+        state.projectId === null
+          ? "Enter the new project's folder first."
+          : "Choose a project first.",
+      );
+    }
+    return incomplete("Enter a name for the new branch first.");
+  }
+
+  const seat = derived(
+    (input: {
+      readonly machine: EnvironmentId;
+      readonly project: Project | undefined;
+      readonly worktree: Form["worktree"];
+      readonly modelSelection: ModelSelection;
+      readonly runtimeMode: FormState["runtimeMode"];
+      readonly interactionMode: FormState["interactionMode"];
+      readonly tokenMode: AgentTokenMode;
+    }): Thread => ({
+      id: threadId,
+      environmentId: input.machine,
+      codexThreadId: null,
+      projectId: input.project?.id ?? ProjectId.make(params.formId),
+      title: "",
+      modelSelection: input.modelSelection,
+      runtimeMode: input.runtimeMode,
+      interactionMode: input.interactionMode,
+      tokenMode: input.tokenMode,
+      session: null,
+      messages: [],
+      proposedPlans: [],
+      error: null,
+      createdAt,
+      archivedAt: null,
+      latestTurn: null,
+      branch: input.worktree?.branch ?? null,
+      worktreePath: input.worktree?.worktreePath ?? null,
+      worktreeId: input.worktree?.id ?? null,
+      turnDiffSummaries: [],
+      activities: [],
+    }),
+  );
+
+  const chat: UnstartedChat = {
+    read: () => {
+      const form = read();
+      const { readiness, project, worktree } = form;
+      const { modelSelection, runtimeMode, interactionMode } = state;
+      return {
+        environmentId: state.environmentId,
+        thread: seat({
+          machine: state.environmentId ?? UNSTARTED_ENVIRONMENT_ID,
+          project,
+          worktree,
+          modelSelection,
+          runtimeMode,
+          interactionMode: newTaskInteractionMode(providerOf(form), interactionMode).mode,
+          tokenMode: tokenModeOf(form),
+        }),
+        project,
+        placeholder: PLACEHOLDER,
+        block: blockOf(form),
+        queueing: readiness.queueing,
+        note: readiness.queueNotice,
+        started: state.started !== null,
+      };
+    },
+    change: (settings) => {
+      if (settings.modelSelection) modelEdited = true;
+      update(settings);
+    },
+    start: ({ text, attachments }) => {
+      if (closed) throw new Error("The task was not started: its screen was closed.");
+      const form = read();
+      const { environment, project, worktree, readiness } = form;
+      // What was ready when it was sent may have gone while its images were read.
+      const block = blockOf(form);
+      if (block !== null || !environment) {
+        throw new Error(block?.message ?? "No verified machine available");
+      }
+      const choices: NewTaskChoices = { ...choicesOf(state), chat: form.chat };
+      if (!form.chat && !project) {
+        try {
+          validateNodeWorkspacePath(state.newProjectPath);
+        } catch (error) {
+          throw new Error(workspaceActionErrorMessage("add-project", error), { cause: error });
+        }
+      }
+      const { environmentId } = environment;
+      const { task } = state;
+      const launched = {
+        attempt: newTaskAttemptOf({
+          environmentId,
+          choices,
+          project,
+          worktree,
+          provider: providerOf(form),
+          tokenMode: tokenModeOf(form),
+          prompt: text,
+          attachments: toNewTaskDispatchAttachments({
+            attachments,
+            getRecord: uploads.engine.get,
+            nowMs: Date.now(),
+          }),
+          createdAt: new Date().toISOString(),
+          localTaskId: task?.taskId ?? null,
+          ids: {
+            projectId: ProjectId.make(newId()),
+            projectCommandId: newCommandId(),
+            threadId,
+            threadCommandId: newCommandId(),
+            attachCommandId: newCommandId(),
+            turnCommandId: newCommandId(),
+            messageId: newMessageId(),
+          },
+        }),
+        draft: newTaskLaunchDraftOf(environmentId, choices, {
+          prompt: text,
+          attachments: newTaskDraftImages(attachments),
+          ...(task ? { task } : {}),
+        }),
+      };
+      if (readiness.queueing) launches.queue(launched);
+      else launches.start(launched);
+      // The edited task replaces the one it came from, now that it is on its way.
+      if (editedDraft && editLaunchKey) launches.remove(editLaunchKey);
+      useStore.getState().setActiveEnvironmentId(environmentId);
+      update({ started: { environmentId, threadId } });
+    },
+  };
+
+  /* -------------------------- what follows from a change -------------------------- */
+
+  function chooseDefaults({ defaults, environments, projects, threads }: Form): void {
+    const { environment, project, worktree } = defaults;
+    if (initialized || !environment) return;
+    initialized = true;
+    const resolved =
+      project &&
+      resolveMobileNewTaskTarget({
+        environmentId: environment.environmentId,
+        projectId: project.id,
+        projects,
+        environments,
+        threads,
+        overrideEnvironmentId: launch.environmentId ?? null,
+      });
+    const target = resolved?.status === "resolved" ? resolved.target : null;
+    state = {
+      ...state,
+      environmentId: target?.environmentId ?? environment.environmentId,
+      projectId: target?.projectId ?? project?.id ?? null,
+      worktree: worktree ? { kind: "existing", worktreeId: worktree.id } : { kind: "local" },
+      modelSelection: modelEdited ? state.modelSelection : defaults.modelSelection,
+    };
+  }
+
+  interface PreferencesRead {
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId | null;
+    readonly config: ServerConfig;
+  }
+  let reading: PreferencesRead | null = null;
+
+  /** The project's own model and workspace, for whatever was not picked by hand. */
+  function applyPreferences(
+    { environmentId, config }: PreferencesRead,
+    effective: Awaited<ReturnType<typeof readEffectiveProjectPreferences>>,
+  ): void {
+    const { defaults } = read();
+    const changes: { -readonly [Key in keyof FormState]?: FormState[Key] } = {
+      preferences: "ready",
+    };
+    if (!modelEdited) {
+      const { selection, usageFallback } = newTaskDefaultModel({
+        environmentId,
+        config,
+        effective,
+        fallback: defaults.modelSelection,
+        favorites: preferences.getPreferencesSnapshot().favorites ?? [],
+        runtimeMode: state.runtimeMode,
+        interactionMode: state.interactionMode,
+        nowMs: Date.now(),
+      });
+      changes.modelSelection = selection;
+      changes.usageFallback = usageFallback?.key === dismissedFallback ? null : usageFallback;
+    }
+    const opensWorktree =
+      defaults.worktree !== null &&
+      defaults.worktree.projectId === state.projectId &&
+      defaults.worktree.environmentId === environmentId;
+    if (effective && !locationEdited && !opensWorktree) {
+      changes.worktree = {
+        kind: effective.defaultThreadEnvMode.value === "worktree" ? "new" : "local",
+      };
+      changes.newBranch = buildTemporaryWorktreeBranchName(effective.worktreeBranchPrefix.value);
+    }
+    update(changes);
+  }
+
+  function readPreferences({ readiness, config, chat: isChat }: Form): void {
+    const { environmentId } = state;
+    const projectId = isChat ? null : state.projectId;
+    if (!environmentId || !config || !readiness.connected) {
+      reading = null;
+      if (state.preferences !== "waiting") state = { ...state, preferences: "waiting" };
+      return;
+    }
+    if (
+      reading?.environmentId === environmentId &&
+      reading.projectId === projectId &&
+      reading.config === config
+    ) {
+      return;
+    }
+    const wanted: PreferencesRead = { environmentId, projectId, config };
+    reading = wanted;
+    state = { ...state, preferences: "loading" };
+    void Promise.resolve()
+      .then(() =>
+        readEffectiveProjectPreferences({
+          api: apis.ensure(environmentId),
+          config,
+          ...(projectId ? { projectId } : {}),
+        }),
+      )
+      .then(
+        (effective) => {
+          if (reading === wanted && !closed) applyPreferences(wanted, effective);
+        },
+        () => {
+          if (reading === wanted) update({ preferences: "failed" });
+        },
+      );
+  }
+
+  let link = params.link;
+  let linkWaitedOut = false;
+  const linkTimer =
+    link &&
+    setTimeout(() => {
+      linkWaitedOut = true;
+      settle();
+    }, PROMPT_LINK_LOOKUP_WAIT_MS);
+
+  /** Fills the task from its link once the machines sent their projects, or the wait ran out. */
+  function openLink(form: Form): void {
+    if (!link || !initialized) return;
+    if (!linkWaitedOut && !isMobilePromptLinkLookupSettled(form.environments)) return;
+    const search = link;
+    link = null;
+    const plan = planMobilePromptLink({
+      search,
+      projects: form.projects,
+      threads: form.threads,
+      worktrees: form.worktrees,
+      environments: form.environments,
+      serverConfigs: getEnvironmentServerConfigsSnapshot(),
+      fallbackEnvironmentId: state.environmentId,
+    });
+    if (plan.kind === "invalid") {
+      void questions.ask({
+        title: "Could not open the link",
+        message: plan.message,
+        choices: [{ id: "ok", label: "OK", role: "cancel" }],
+      });
+      return;
+    }
+    const draft = drafts.read(key);
+    const movesProject =
+      plan.target !== null &&
+      (plan.target.environmentId !== state.environmentId ||
+        plan.target.projectId !== state.projectId);
+    // Nothing is sent: the screen shows what the link asked for, and the person sends it.
+    const apply = () => {
+      if (closed || state.started !== null) return;
+      if (plan.target && movesProject) selectProject(plan.target);
+      if (plan.target && plan.worktreeId) {
+        chooseLocation({ kind: "existing", worktreeId: plan.worktreeId });
+      }
+      if (plan.modelSelection) chat.change({ modelSelection: plan.modelSelection });
+      if (plan.prompt.length > 0) drafts.replaceText(key, () => plan.prompt);
+      update({ linkNotice: plan.notice });
+    };
+    // The person's text, attachments and hand-picked choices never change without asking.
+    const action = mobilePromptLinkDraftAction(plan, {
+      prompt: draft.text,
+      attachments: draft.attachments.length,
+      environmentId: state.environmentId,
+      projectId: state.projectId,
+      worktreeId: state.worktree.kind === "existing" ? state.worktree.worktreeId : null,
+      modelSelection: state.modelSelection,
+      modelEdited,
+      locationEdited,
+    });
+    if (action !== "ask") {
+      apply();
+      return;
+    }
+    const question = promptLinkQuestion(plan);
+    void questions
+      .ask({
+        title: question.title,
+        message: question.message,
+        choices: [
+          { id: "use", label: question.useLabel, role: "default" },
+          { id: "keep", label: question.keepLabel, role: "cancel" },
+        ],
+      })
+      .then((choice) => {
+        if (choice === "use") apply();
+      });
+  }
+
+  let machine: EnvironmentId | null = null;
+  function moveToMachine(): void {
+    const { environmentId } = state;
+    if (environmentId === null || environmentId === machine) return;
+    machine = environmentId;
+    composer.moveUploads(ref, environmentId);
+    useStore.getState().setActiveEnvironmentId(environmentId);
+  }
+
+  let settling = false;
+  /** Brings everything that follows from the choices and from the machines up to date. */
+  function settle(): void {
+    // Its own writes come back here, and nothing changes any more once the task is sent.
+    if (settling || closed || state.started !== null) return;
+    settling = true;
+    const before = state;
+    try {
+      chooseDefaults(read());
+      moveToMachine();
+      const form = read();
+      repository.follow(
+        form.readiness.connected && state.environmentId
+          ? apis.read(state.environmentId)
+          : undefined,
+        form.project?.cwd,
+      );
+      readPreferences(form);
+    } finally {
+      settling = false;
+    }
+    if (state !== before) unstartedChats.changed();
+    openLink(read());
+  }
+
+  function update(changes: Partial<FormState>): void {
+    if (closed) return;
+    state = { ...state, ...changes };
+    settle();
+    unstartedChats.changed();
+  }
+
+  /* ---------------------------------- the choices --------------------------------- */
+
+  /** Another place to work: what belonged to the last one starts over. */
+  function moveTo(place: Pick<FormState, "environmentId" | "projectId"> & { chat?: boolean }) {
+    modelEdited = false;
+    locationEdited = false;
+    reading = null;
+    const { task } = state;
+    update({
+      ...place,
+      task: task && keepsTaskLink(task, place) ? task : null,
+      preferences: "waiting",
+      usageFallback: null,
+      modelSelection: initialDraftModelSelection({
+        effective: null,
+        fallback: read().defaults.modelSelection,
+      }),
+      worktree: { kind: "local" },
+      newBranch: "",
+      baseBranch: "",
+    });
+  }
+
+  function selectMachine(environmentId: EnvironmentId): boolean {
+    const { environments, project, projects } = read();
+    if (!isTakenBy(environments.find((entry) => entry.environmentId === environmentId))) {
+      return false;
+    }
+    if (environmentId === state.environmentId) return true;
+    // Never another machine's project: its own copy, or none chosen.
+    const copy = project && draftProjectCopiesByEnvironment(project, projects).get(environmentId);
+    moveTo({ environmentId, projectId: copy?.id ?? null });
+    return true;
+  }
+
+  /** Null is a project that does not exist yet. */
+  function selectProject(target: ProjectTarget | null): boolean {
+    const { environments, projects } = read();
+    const environmentId = target?.environmentId ?? state.environmentId;
+    if (!isTakenBy(environments.find((entry) => entry.environmentId === environmentId))) {
+      return false;
+    }
+    if (target && !resolveNewTaskProjectChoice({ target, projects, environments })) return false;
+    moveTo({ environmentId, projectId: target?.projectId ?? null, chat: false });
+    return true;
+  }
+
+  function selectChat(): boolean {
+    if (!read().chatsAvailable) return false;
+    locationEdited = true;
+    update({ chat: true, task: null, worktree: { kind: "local" } });
+    return true;
+  }
+
+  function chooseLocation(selection: NewTaskWorktreeSelection): boolean {
+    if (
+      selection.kind === "existing" &&
+      !read().projectWorktrees.some((entry) => entry.id === selection.worktreeId)
+    ) {
+      return false;
+    }
+    locationEdited = true;
+    update({
+      worktree: selection,
+      // Without the machine's settings there is no name of its own to propose.
+      ...(selection.kind === "new" && state.newBranch.trim() === ""
+        ? { newBranch: buildTemporaryWorktreeBranchName() }
+        : {}),
+    });
+    return true;
+  }
+
+  const key = scopedThreadKey(ref);
+  if (editedDraft) {
+    drafts.replaceText(key, () => editedDraft.prompt);
+    drafts.setAttachments(key, () => editedDraft.attachments);
+  }
+  // So the outbox cannot start the task while it is being changed.
+  const letGo = editedDraft && editLaunchKey ? launches.hold(editLaunchKey) : null;
+  const leaveSeat = unstartedChats.open(ref, chat);
+  const stopFollowing = subscribeAll(
+    [workspace.subscribe, subscribeEnvironmentServerConfigs, preferences.subscribePreferences],
+    settle,
+  );
+  settle();
+
+  return {
+    read,
+    subscribe: (listener: () => void): (() => void) =>
+      subscribeAll(
+        [
+          workspace.subscribe,
+          subscribeEnvironmentServerConfigs,
+          preferences.subscribePreferences,
+          unstartedChats.subscribe,
+        ],
+        listener,
+      ),
+    selectMachine,
+    selectProject,
+    selectChat,
+    chooseLocation,
+    write: (
+      field: "newBranch" | "baseBranch" | "newProjectPath" | "newProjectTitle",
+      text: string,
+    ) => {
+      if (field === "newBranch") locationEdited = true;
+      update({ [field]: text });
+    },
+    reloadPreferences: () => {
+      reading = null;
+      settle();
+    },
+    dismissLinkNotice: () => update({ linkNotice: null }),
+    /** Takes the model the notice offers, or leaves everything as it is. */
+    answerUsageFallback: (take: boolean) => {
+      const { usageFallback } = state;
+      if (!usageFallback) return;
+      if (take && usageFallback.copy.action) {
+        modelEdited = true;
+        update({ modelSelection: usageFallback.copy.action.selection, usageFallback: null });
+        return;
+      }
+      dismissedFallback = usageFallback.key;
+      update({ usageFallback: null });
+    },
+    close: () => {
+      if (closed) return;
+      closed = true;
+      if (linkTimer) clearTimeout(linkTimer);
+      stopFollowing();
+      repository.stop();
+      leaveSeat();
+      letGo?.();
+      composer.forgetChat(ref);
+    },
+  };
+}
+
+const choicesOf = (state: FormState): NewTaskChoices => ({
+  chat: state.chat,
+  projectId: state.projectId,
+  newProjectPath: state.newProjectPath,
+  newProjectTitle: state.newProjectTitle,
+  worktree: state.worktree,
+  newBranch: state.newBranch,
+  baseBranch: state.baseBranch,
+  modelSelection: state.modelSelection,
+  runtimeMode: state.runtimeMode,
+  interactionMode: state.interactionMode,
+});
+
+export type NewTaskForm = ReturnType<typeof createNewTaskForm>;

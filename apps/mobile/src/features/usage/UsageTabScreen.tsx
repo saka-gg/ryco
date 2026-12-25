@@ -25,7 +25,7 @@ import {
   useTabStackHeader,
 } from "../../navigation/tabs/TabScreenChrome";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
-import { canChangeNodeSettings } from "../settings/nodeSettingsTargets";
+import { canChangeNodeSettings } from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
 import { ActivityStatistics } from "../settings/statistics/ActivityStatistics";
 import { ProviderLimits } from "../settings/statistics/ProviderLimits";
 import { providerLimitsNodes } from "../settings/statistics/providerLimitsModel";

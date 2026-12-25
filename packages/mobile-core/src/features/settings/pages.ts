@@ -1,0 +1,86 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+
+import type { TopicSource } from "../../bridge/implement.ts";
+import { subscribeAll } from "../../bridge/source.ts";
+import type { PhoneCore } from "../../runtime.ts";
+import type { settingsContract } from "./contract.ts";
+import {
+  wirePage,
+  type PageReference,
+  type RowAnswer,
+  type RowChange,
+  type SettingsPage,
+} from "./page.ts";
+import { aboutPage } from "./pages/about.ts";
+import { accountsPage } from "./pages/accounts.ts";
+import { appearancePage } from "./pages/appearance.ts";
+import { diagnosticsPage } from "./pages/diagnostics.ts";
+import { inboxPage } from "./pages/inbox.ts";
+import { notificationsPage } from "./pages/notifications.ts";
+import { voicesPage } from "./pages/readAloud.ts";
+import { rootPage } from "./pages/root.ts";
+import { storagePage } from "./pages/storage.ts";
+import { workspacePages } from "./pages/workspace.ts";
+
+type PageTopic = (typeof settingsContract)["topics"]["page"];
+
+const keyOf = ({ page, environmentId, projectId }: PageReference) =>
+  JSON.stringify([page, environmentId, projectId]);
+
+/** The settings pages that are open now. A page and what it remembers end with its last screen. */
+export function createSettingsPages(core: PhoneCore) {
+  const { workspace, newTaskModel } = workspacePages(core);
+  let notifications: SettingsPage | null = null;
+  const pages: Record<PageReference["page"], (reference: PageReference) => SettingsPage> = {
+    root: () => rootPage(core),
+    appearance: () => appearancePage(core),
+    voices: () => voicesPage(core),
+    // One for good: iOS may answer for the permission after the screen has closed.
+    notifications: () => (notifications ??= notificationsPage(core)),
+    workspace,
+    "new-task-model": newTaskModel,
+    inbox: () => inboxPage(core),
+    storage: () => storagePage(core),
+    about: () => aboutPage(core),
+    diagnostics: () => diagnosticsPage(core),
+    accounts: () => accountsPage(core),
+  };
+  const open = new Map<string, { readonly page: SettingsPage; screens: number }>();
+
+  const pageOf = (reference: PageReference) => open.get(keyOf(reference))?.page ?? null;
+
+  return {
+    source: (reference: PageReference): TopicSource<PageTopic> => {
+      const key = keyOf(reference);
+      const entry = open.get(key) ?? { page: pages[reference.page](reference), screens: 0 };
+      return {
+        read: () => wirePage(entry.page.read()),
+        subscribe: (changed) => {
+          open.set(key, entry);
+          entry.screens += 1;
+          const stop = subscribeAll(
+            [entry.page.subscribe, core.preferences.subscribePreferences, i18n.subscribe],
+            changed,
+          );
+          return () => {
+            stop();
+            entry.screens -= 1;
+            if (entry.screens === 0 && open.get(key) === entry) open.delete(key);
+          };
+        },
+      };
+    },
+    /** What `change` does to a row as it stands now; null when the row does not offer it. */
+    find: (
+      reference: PageReference,
+      rowId: string,
+      change: RowChange,
+    ): (() => RowAnswer | Promise<RowAnswer>) | null =>
+      pageOf(reference)
+        ?.read()
+        .sections.flatMap(({ rows }) => rows)
+        .find(({ wire }) => wire.id === rowId)
+        ?.run(change) ?? null,
+    search: (reference: PageReference, text: string) => pageOf(reference)?.search?.(text),
+  };
+}
