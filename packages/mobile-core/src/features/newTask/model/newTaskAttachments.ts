@@ -26,7 +26,7 @@ export const NEW_TASK_QUEUED_FILES_BLOCK =
  */
 export function newTaskAttachmentSendBlock(input: {
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
-  readonly getRecord: (attachmentId: string) => ChatFileUploadRecord | null;
+  readonly getRecord: (attachmentId: string) => ChatFileUploadRecord<unknown> | null;
   readonly queueing: boolean;
   readonly nowMs: number;
 }): string | null {
@@ -45,7 +45,7 @@ export function newTaskAttachmentSendBlock(input: {
 /** The attachments the task's first turn sends; throws when a file has no usable upload. */
 export function toNewTaskDispatchAttachments(input: {
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
-  readonly getRecord: (attachmentId: string) => ChatFileUploadRecord | null;
+  readonly getRecord: (attachmentId: string) => ChatFileUploadRecord<unknown> | null;
   readonly nowMs: number;
 }): SendTurnDispatchAttachment[] {
   return input.attachments.map((attachment) => {

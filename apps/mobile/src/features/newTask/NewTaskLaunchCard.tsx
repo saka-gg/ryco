@@ -3,9 +3,11 @@ import { ActivityIndicator, Pressable, View } from "react-native";
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type {
-  NewTaskLaunchStepView,
-  NewTaskLaunchView,
+import {
+  launchAttachmentsLabel,
+  launchStepLabel,
+  type NewTaskLaunchStepView,
+  type NewTaskLaunchView,
 } from "@ryco/mobile-core/features/newTask/delivery/newTaskLaunch";
 
 function StepGlyph(props: { readonly status: NewTaskLaunchStepView["status"] }) {
@@ -40,16 +42,15 @@ export function NewTaskLaunchCard(props: {
   readonly onRemove: () => void;
 }) {
   const { view } = props;
+  const attachments = launchAttachmentsLabel(view);
   return (
     <View className="gap-4 px-4 py-6">
       <View className="self-end rounded-[20px] bg-subtle px-4 py-3" style={{ maxWidth: "88%" }}>
         <Text className="font-sans text-base text-foreground" selectable>
           {view.prompt}
         </Text>
-        {view.attachmentCount > 0 ? (
-          <Text className="mt-1 font-sans text-xs text-foreground-muted">
-            {view.attachmentCount === 1 ? "1 image" : `${view.attachmentCount} images`}
-          </Text>
+        {attachments ? (
+          <Text className="mt-1 font-sans text-xs text-foreground-muted">{attachments}</Text>
         ) : null}
       </View>
 
@@ -67,8 +68,7 @@ export function NewTaskLaunchCard(props: {
                   : "text-foreground"
               }`}
             >
-              {step.label}
-              {step.status === "running" && step.percent !== null ? ` · ${step.percent}%` : ""}
+              {launchStepLabel(step)}
             </Text>
           </View>
         ))}

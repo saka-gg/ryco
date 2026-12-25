@@ -334,6 +334,18 @@ export interface NewTaskLaunchView {
   readonly canRemove: boolean;
 }
 
+/** "2 images", under the task as it was sent. */
+export const launchAttachmentsLabel = ({
+  attachmentCount: count,
+}: Pick<NewTaskLaunchView, "attachmentCount">): string | null =>
+  count === 0 ? null : count === 1 ? "1 image" : `${count} images`;
+
+/** A step with how far it is, while that is known. */
+export const launchStepLabel = (step: NewTaskLaunchStepView): string =>
+  step.status === "running" && step.percent !== null
+    ? `${step.label} · ${step.percent}%`
+    : step.label;
+
 /**
  * The thread screen's view of a launch: the task as sent, the steps the node
  * is taking for it (the worktree setup's own stages when it prepares one), and

@@ -4,18 +4,17 @@ import type { DraftWorktreeSource } from "@ryco/client-runtime/state/composer";
 import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import type { SidebarWorktreeSummary } from "@ryco/client-runtime/state/threads";
-import type { EnvironmentId, ProjectId, WorktreeId } from "@ryco/contracts";
+import type { EnvironmentId, ProjectId } from "@ryco/contracts";
+import {
+  newTaskWorktreeLabels,
+  type NewTaskWorktreeSelection,
+} from "@ryco/mobile-core/features/newTask/model/newTaskFormModel";
 
 import { AppText as Text } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
 import { OptionRow } from "../../components/OptionRow";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { NewTaskSourcePicker } from "./NewTaskSourcePicker";
-
-export type NewTaskWorktreeSelection =
-  | { readonly kind: "local" }
-  | { readonly kind: "existing"; readonly worktreeId: WorktreeId }
-  | { readonly kind: "new" };
 
 export function NewTaskContextSheet(props: {
   readonly visible: boolean;
@@ -212,12 +211,7 @@ export function NewTaskContextSheet(props: {
                 <OptionRow
                   key={worktree.id}
                   icon={<IconGitFork size={22} color={iconColor as string} />}
-                  label={worktree.title?.trim() || worktree.branch}
-                  detail={
-                    worktree.title?.trim() && worktree.title.trim() !== worktree.branch
-                      ? worktree.branch
-                      : (worktree.worktreePath ?? "Worktree")
-                  }
+                  {...newTaskWorktreeLabels(worktree)}
                   selected={
                     props.worktree.kind === "existing" && props.worktree.worktreeId === worktree.id
                   }

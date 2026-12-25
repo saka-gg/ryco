@@ -18,6 +18,7 @@ import {
   stopBackgroundWorkQuestion,
 } from "./questions.ts";
 import { createSessions } from "./sessions.ts";
+import { createUnstartedChats } from "./unstartedChats.ts";
 import { createUploads } from "./uploads.ts";
 
 export interface ComposerDeps {
@@ -79,6 +80,7 @@ export function createComposerContext({ platform, registry, hub, preferences }: 
     followUps,
     drain,
     sessions: createSessions(),
+    unstartedChats: createUnstartedChats(),
     actions: createThreadSessionActions({ newCommandId, newId }),
     prewarm: createThreadSessionPrewarm({ readEnvironmentApi: apis.read }),
     files,

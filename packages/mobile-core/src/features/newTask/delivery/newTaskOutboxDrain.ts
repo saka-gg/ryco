@@ -7,6 +7,7 @@ import { mobileHostedConnectionsStore } from "@ryco/mobile-core/connection/hoste
 
 import type { NewTaskLaunchDeps } from "./newTaskLaunch.ts";
 import { isNewTaskThreadStarted } from "./newTaskLaunchRuntime.ts";
+import { newTaskLaunchStore } from "./newTaskLaunchStore.ts";
 import {
   createNewTaskOutboxPersistence,
   drainNewTaskOutbox,
@@ -51,6 +52,8 @@ export function startNewTaskOutboxDrain(deps: NewTaskOutboxDrainDeps): () => voi
   };
   void persistence.hydrate().then(drain);
   const unsubscribers = [
+    // One queued just as its machine came back, or let go by a New Task screen that held it.
+    newTaskLaunchStore.subscribe(schedule),
     useStore.subscribe(schedule),
     appAtomRegistry.subscribe(wsConnectionOpenedCountAtom, schedule),
     // A Hub machine's session is ready only after its shell arrived.

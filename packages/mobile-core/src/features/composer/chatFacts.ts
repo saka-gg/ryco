@@ -44,6 +44,7 @@ import { threadStopping } from "../thread/model/optimisticThreadActionsModel.ts"
 import { deriveThreadCachedView } from "../thread/model/threadCachedViewModel.ts";
 import type { createComposerContext } from "./context.ts";
 import { readServerFollowUpQueueSupported } from "./delivery/followUpQueue.ts";
+import { newTaskAttachmentSendBlock } from "../newTask/model/newTaskAttachments.ts";
 import type { Drafts } from "./drafts.ts";
 import { composerBlock, composerStorageProblem } from "./model/composerGate.ts";
 import { isDraftComposerFileAttachment } from "./model/draftAttachments.ts";
@@ -56,6 +57,7 @@ import {
   threadQueuedMessageSteerEligibility,
   threadSessionPhase,
 } from "./model/threadComposerModel.ts";
+import { isUnstartedRef } from "./unstartedChats.ts";
 
 export type ComposerServices = ReturnType<typeof createComposerContext> & {
   readonly drafts: Drafts;
@@ -71,7 +73,8 @@ const NO_ACTIVITIES: Thread["activities"] = [];
 export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef) {
   const { apis, drafts, sessions, outbox, followUps, drain, uploads, environments, preferences } =
     services;
-  const { environmentId, threadId } = ref;
+  const { unstartedChats } = services;
+  const { threadId } = ref;
   const key = scopedThreadKey(ref);
   const selectThread = createThreadSelectorByRef(ref);
   const requests = derived((input: { readonly activities: Thread["activities"] }) => ({
@@ -88,10 +91,14 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
 
   function read() {
     const state = useStore.getState();
-    const thread = selectThread(state);
-    const project = thread
-      ? selectProjectByRef(state, scopeProjectRef(environmentId, thread.projectId))
-      : undefined;
+    const unstarted = unstartedChats.get(key) ?? null;
+    const seat = unstarted?.read() ?? null;
+    // The machine behind the chat: the address of one nobody started yet does not name it.
+    const environmentId = seat?.environmentId ?? ref.environmentId;
+    const thread = seat ? seat.thread : selectThread(state);
+    const project = seat
+      ? seat.project
+      : thread && selectProjectByRef(state, scopeProjectRef(environmentId, thread.projectId));
     const config = readEnvironmentServerConfig(environmentId) ?? null;
     const providers = config?.providers ?? [];
     const machine =
@@ -230,19 +237,29 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
     const block = composerBlock({
       phase,
       readOnly,
-      unavailable: cachedView.composerDisabled
-        ? (cachedView.banner?.text ?? "This machine is not available.")
-        : null,
+      // A chat that waits on this phone for its machine can be written while that is away.
+      unavailable:
+        cachedView.composerDisabled && !seat
+          ? (cachedView.banner?.text ?? "This machine is not available.")
+          : null,
       filesArriving: threadFilesArrivalNotice(thread?.activities, liveDetail, undefined),
       reverting,
       adding: session.arriving.map(({ name }) => name),
       attachments: lost
         ? `Attach '${lost.name}' again to send this message.`
-        : deriveChatFileUploadSendBlock({
-            attachmentIds: files.map((attachment) => attachment.id),
-            getRecord: uploads.engine.get,
-            nowMs: Date.now(),
-          }).blockReason,
+        : seat
+          ? newTaskAttachmentSendBlock({
+              attachments: draft.attachments,
+              getRecord: uploads.engine.get,
+              queueing: seat.queueing,
+              nowMs: Date.now(),
+            })
+          : deriveChatFileUploadSendBlock({
+              attachmentIds: files.map((attachment) => attachment.id),
+              getRecord: uploads.engine.get,
+              nowMs: Date.now(),
+            }).blockReason,
+      start: seat?.block ?? null,
       hasModel: selectedModel !== null,
       handoffAllowed:
         canonicalModel === null ||
@@ -258,6 +275,10 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
     return {
       ref,
       key,
+      /** The chat's machine, which `ref` does not name for a chat nobody started yet. */
+      environmentId,
+      unstarted,
+      seat,
       phase,
       thread,
       project,
@@ -284,7 +305,7 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
       modelPicker,
       favorites: preferences.getPreferencesSnapshot().favorites ?? [],
       /** Model and access changes wait for a live chat and for the change before them. */
-      policyBlocked: phase !== "ready" || actionsDisabled || !mutationReady,
+      policyBlocked: seat ? seat.started : phase !== "ready" || actionsDisabled || !mutationReady,
       serverQueue,
       queue,
       outboxMessages: messages,
@@ -322,8 +343,17 @@ export function createChatFacts(services: ComposerServices, ref: ScopedThreadRef
           environments.subscribe,
           subscribeEnvironmentServerConfigs,
           subscribeCheckpointReverts,
-          (changed) =>
-            appAtomRegistry.subscribe(wsConnectionStatusForEnvironmentAtom(environmentId), changed),
+          unstartedChats.subscribe,
+          // An unstarted chat's seat listens to its machine, which can change.
+          ...(isUnstartedRef(ref)
+            ? []
+            : [
+                (changed: () => void) =>
+                  appAtomRegistry.subscribe(
+                    wsConnectionStatusForEnvironmentAtom(ref.environmentId),
+                    changed,
+                  ),
+              ]),
           drafts.subscribe,
           sessions.subscribe,
           outbox.subscribeThreadOutbox,

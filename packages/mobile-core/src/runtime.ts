@@ -33,6 +33,7 @@ import type { HubDevice } from "./host/hubDevice.ts";
 import { createPhoneHub, type PhoneHub } from "./hostedHub/phoneHub.ts";
 import type { AttachmentFilesService } from "./features/composer/attachmentFiles.ts";
 import { createComposer, type Composer } from "./features/composer/composer.ts";
+import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
@@ -76,6 +77,8 @@ export interface PhoneCore {
   readonly settings: PhoneSettings;
   /** Drafts, sends and the offline outbox, for every chat. */
   readonly composer: Composer;
+  /** The tasks this phone sent, and those it keeps for a machine that is away. */
+  readonly newTaskLaunches: NewTaskLaunches;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
   readonly start: () => () => void;
 }
@@ -149,11 +152,13 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     appLifecycle,
   });
   const composer = createComposer({ platform, registry, hub, preferences });
+  const newTaskLaunches = createNewTaskLaunches({ kv: platform.kv, composer });
   const settings = createPhoneSettings({ platform, registry, hub, preferences });
   /** Everything this phone holds of a machine beside the live stores. */
   const forgetEnvironment = (environmentId: EnvironmentId) => {
     savedContent.forgetEnvironment(environmentId);
     composer.forgetEnvironment(environmentId);
+    newTaskLaunches.forgetEnvironment(environmentId);
   };
 
   return {
@@ -163,6 +168,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     savedContent,
     settings,
     composer,
+    newTaskLaunches,
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),
@@ -181,6 +187,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       const stops = [
         savedContent.start(),
         composer.start(),
+        newTaskLaunches.run(),
         settings.start(),
         on("foreground", preferences.retryStoredRead),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),
