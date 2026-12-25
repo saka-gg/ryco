@@ -1,6 +1,6 @@
 import type { ChangeRequestState } from "@ryco/contracts";
 
-import type { PullRequestRowReview } from "./pullRequestListModel";
+import type { PullRequestRowReview } from "./pullRequestListModel.ts";
 
 /**
  * The SF Symbols and colour roles the pull request screens draw state with,

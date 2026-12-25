@@ -5,7 +5,10 @@ import { Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { AppText as Text } from "../../components/AppText";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { applyCompletion, completionTokenAt } from "./pullRequestCompletionModel";
+import {
+  applyCompletion,
+  completionTokenAt,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestCompletionModel";
 import { usePullRequestCompletions } from "./usePullRequestCompletions";
 
 /**

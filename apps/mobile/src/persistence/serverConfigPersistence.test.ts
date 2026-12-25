@@ -8,7 +8,7 @@ import { DEFAULT_SERVER_SETTINGS, EnvironmentId, type ServerConfig } from "@ryco
 import { NODE_DEFAULT_RESOLVED_KEYBINDINGS } from "@ryco/shared/keybindings";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { createMemorySavedQueryStore } from "../rpc/savedQueries.testSupport";
+import { createMemorySavedQueryStore } from "@ryco/mobile-core/persistence/savedQueries.testSupport";
 import { hydrateSavedServerConfigs, installServerConfigSaving } from "./serverConfigPersistence";
 
 const ENV = EnvironmentId.make("env-config");

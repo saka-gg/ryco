@@ -6,13 +6,16 @@ import {
   type ReviewGuideSnapshot,
 } from "@ryco/client-runtime/state/pull-request-review";
 
-import { firstVisibleDiffChange, type PullRequestPatchFile } from "./pullRequestDiffModel";
-import { pullRequestDiffRowAnchor } from "./pullRequestFileReviewModel";
+import {
+  firstVisibleDiffChange,
+  type PullRequestPatchFile,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
+import { pullRequestDiffRowAnchor } from "@ryco/mobile-core/features/pullRequests/model/pullRequestFileReviewModel";
 import {
   reviewParamsForDetail,
   reviewPositionBlock,
   type ReviewRouteParams,
-} from "./reviewPositionModel";
+} from "@ryco/mobile-core/features/pullRequests/model/reviewPositionModel";
 import type { PullRequestData, PullRequestDiffData } from "./usePullRequestData";
 
 type Patch = ReadonlyArray<PullRequestPatchFile>;

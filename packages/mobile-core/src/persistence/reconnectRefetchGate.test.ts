@@ -2,8 +2,8 @@ import type { EnvironmentId } from "@ryco/contracts";
 import { KEY_SEP } from "@ryco/client-runtime/rpc";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { createMobileQueryCache } from "./mobileQueryCache";
-import { createReconnectRefetchGate, type ReconnectRefetchTarget } from "./reconnectRefetchGate";
+import { createMobileQueryCache } from "./mobileQueryCache.ts";
+import { createReconnectRefetchGate, type ReconnectRefetchTarget } from "./reconnectRefetchGate.ts";
 
 const ENV = "env-1" as EnvironmentId;
 

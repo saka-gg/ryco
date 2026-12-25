@@ -5,7 +5,7 @@ import {
   reviewPositionBlock,
   type ReviewPositionBlock,
   type ReviewRouteParams,
-} from "./reviewPositionModel";
+} from "@ryco/mobile-core/features/pullRequests/model/reviewPositionModel";
 
 /** Entering a linked position must revalidate even a warm in-memory detail.
  * The screen's watch is mounted first, so cold opens join that read. */

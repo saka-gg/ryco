@@ -19,6 +19,18 @@ export interface PullRequestRepositoryProject extends ProjectKindCarrier {
   readonly repositoryIdentity?: RepositoryIdentity | null | undefined;
 }
 
+export function readablePullRequestConnection(state: string): boolean {
+  return state === "connected" || state === "read-only";
+}
+
+/** Whether the machine takes a pull request change from this session now. */
+export function actingPullRequestMachine(environment: {
+  readonly mutationReady?: boolean | undefined;
+  readonly role?: string | undefined;
+}): boolean {
+  return environment.mutationReady === true && environment.role !== "viewer";
+}
+
 export interface PullRequestRepositoryChoice {
   /** The remote's canonical key (`github.com/acme/app`). */
   readonly key: string;
@@ -172,4 +184,31 @@ export function pullRequestRepositoryMachineNote(
   if (choice.environmentLabel === null) return readOnly ? "Read only" : null;
   if (readOnly) return `${choice.environmentLabel} · read only`;
   return several ? choice.environmentLabel : null;
+}
+
+/** One project's own checkout as the choice, for the list pushed for that project. */
+export function projectPullRequestChoice(
+  project: PullRequestRepositoryProject,
+  environment:
+    | {
+        readonly connectionState: string;
+        readonly mutationReady?: boolean | undefined;
+        readonly role?: string | undefined;
+      }
+    | undefined,
+): PullRequestRepositoryChoice {
+  return {
+    key: project.repositoryIdentity?.canonicalKey ?? project.cwd,
+    label: project.name,
+    provider: project.repositoryIdentity?.provider ?? null,
+    environmentId: project.environmentId,
+    projectId: project.id,
+    cwd: project.cwd,
+    environmentLabel: null,
+    checkouts: 1,
+    machines: 1,
+    connected:
+      environment !== undefined && readablePullRequestConnection(environment.connectionState),
+    canAct: environment !== undefined && actingPullRequestMachine(environment),
+  };
 }

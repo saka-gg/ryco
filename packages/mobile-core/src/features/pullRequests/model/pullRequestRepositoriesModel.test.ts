@@ -7,7 +7,7 @@ import {
   pullRequestRepositoryMachineNote,
   resolvePullRequestRepositoryChoice,
   type PullRequestRepositoryProject,
-} from "./pullRequestRepositoriesModel";
+} from "./pullRequestRepositoriesModel.ts";
 
 const MAC = "env-mac" as EnvironmentId;
 const MINI = "env-mini" as EnvironmentId;

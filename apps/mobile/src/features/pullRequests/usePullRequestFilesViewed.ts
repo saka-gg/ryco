@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { readRpcClient, readEnvironmentSession } from "../../connection/environmentApi";
 import { mobileAppLifecycle } from "../../platform/appLifecycle";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
-import { canMarkPullRequestFilesViewed } from "./pullRequestActionsModel";
+import { canMarkPullRequestFilesViewed } from "@ryco/mobile-core/features/pullRequests/model/pullRequestActionsModel";
 
 type Controller = ReturnType<typeof createPullRequestReviewController>;
 export type PullRequestFilesViewedSnapshot = ReturnType<Controller["getSnapshot"]>;

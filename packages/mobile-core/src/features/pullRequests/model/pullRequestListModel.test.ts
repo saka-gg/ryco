@@ -8,7 +8,7 @@ import {
   derivePullRequestListScreen,
   pullRequestListReadInputs,
   type PullRequestListRead,
-} from "./pullRequestListModel";
+} from "./pullRequestListModel.ts";
 
 function row(number: number, overrides: Partial<ChangeRequest> = {}): ChangeRequest {
   return {

@@ -43,20 +43,28 @@ import {
   type PullRequestDetailItem,
   type PullRequestDetailTab,
   type PullRequestDiffReadStatus,
-} from "./pullRequestDetailModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestDetailModel";
 import { usePullRequestLiveChecks } from "./usePullRequestLiveChecks";
 import {
-  oldestSavedAt,
+  displayedSavedAt,
+  mismatchedPullRequestHead,
+  pullRequestListFreshness,
+  sameSourceControlProvider,
+} from "@ryco/mobile-core/features/pullRequests/pullRequestAnswers";
+import {
   pullRequestFreshness,
   type PullRequestFreshness,
-} from "./pullRequestFreshness";
-import { splitPullRequestPatch, type PullRequestPatchFile } from "./pullRequestDiffModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestFreshness";
+import {
+  splitPullRequestPatch,
+  type PullRequestPatchFile,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
 import {
   derivePullRequestListScreen,
   pullRequestListReadInputs,
   type PullRequestListRead,
   type PullRequestListScreen,
-} from "./pullRequestListModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestListModel";
 
 /**
  * The phone's pull request reads, as hooks over the bounded pull request cache
@@ -79,15 +87,6 @@ export function usePullRequestCheckout(
       : undefined,
   );
   return { cwd: project?.cwd ?? null };
-}
-
-/** Every git status push is a new object; keep the provider's identity while it says the same. */
-function sameProvider(
-  left: SourceControlProviderInfo | null,
-  right: SourceControlProviderInfo | null,
-): boolean {
-  if (left === null || right === null) return left === right;
-  return left.kind === right.kind && left.name === right.name && left.baseUrl === right.baseUrl;
 }
 
 /**
@@ -117,7 +116,7 @@ export function useSourceControlProvider(
       setLive((current) =>
         current !== null &&
         current.key === checkoutKey &&
-        sameProvider(current.answer.provider, next)
+        sameSourceControlProvider(current.answer.provider, next)
           ? current
           : { key: checkoutKey, answer: { provider: next } },
       );
@@ -199,21 +198,9 @@ export function usePullRequestList(input: {
     ],
   );
   const answers = [state, authored, reviewRequested];
-  const refreshing = answers.some((read) => read.isFetching && read.data !== null);
-  const stale = answers.some(
-    (read) =>
-      read.data !== null &&
-      (!read.fromCurrentSession || read.savedAt !== null || read.error !== null),
-  );
   return {
     screen,
-    savedAt: oldestSavedAt(...answers),
-    refreshNotice: stale
-      ? refreshing
-        ? "Checking for newer pull requests…"
-        : (screen.error ?? "Couldn’t refresh every pull request list.")
-      : null,
-    refreshing,
+    ...pullRequestListFreshness(answers, screen.error),
     refresh: () => {
       requestFreshPullRequestList(stateInput);
       if (reads.authored.enabled) requestFreshPullRequestList(authoredInput);
@@ -289,22 +276,21 @@ export function usePullRequest(input: PullRequestReadInput): PullRequestData {
     key,
     savedAt: null,
   });
-  const savedAt =
-    answer.state === "current"
-      ? null
-      : oldestSavedAt(answer, { savedAt: key === stamp.key ? stamp.savedAt : null });
+  const savedAt = displayedSavedAt(answer, key === stamp.key ? stamp.savedAt : null);
   if (key !== stamp.key || savedAt !== stamp.savedAt) setStamp({ key, savedAt });
   const freshness = { ...answer, savedAt };
 
   // A checks poll can see a push before the activity does. Read the latter
   // once for the new head, then require an explicit retry if they still differ.
   const retriedHead = useRef<string | null>(null);
-  const mismatch =
-    freshness.state === "mismatch" &&
-    detail.data?.headSha &&
-    detail.data.headSha !== activity.data?.headSha
-      ? JSON.stringify([environmentId, cwd, number, detail.data.headSha])
-      : null;
+  const mismatch = mismatchedPullRequestHead({
+    environmentId,
+    cwd,
+    number,
+    freshness,
+    detail: detail.data,
+    activity: activity.data,
+  });
   const refreshActivity = activity.refetch;
   useEffect(() => {
     if (mismatch === null || retriedHead.current === mismatch) return;

@@ -5,7 +5,10 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { PullRequestReviewerRow, PullRequestReviewerState } from "./pullRequestPeopleModel";
+import type {
+  PullRequestReviewerRow,
+  PullRequestReviewerState,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestPeopleModel";
 import { PullRequestLabelChip } from "./PullRequestPresentation";
 
 const STATE_SYMBOL: Readonly<Record<PullRequestReviewerState, string>> = {

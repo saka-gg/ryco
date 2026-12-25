@@ -32,7 +32,7 @@ import {
   runWithRetry,
   type MobileQuery,
   type MobileQueryState,
-} from "./mobileQueryCache";
+} from "@ryco/mobile-core/persistence/mobileQueryCache";
 
 // Listings and search results tolerate a short window of staleness (the provider
 // invalidation flush and pull-to-refresh cover real changes); file contents do

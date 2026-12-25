@@ -18,7 +18,7 @@ import {
   rankReferences,
   type CompletionSuggestion,
   type CompletionToken,
-} from "./pullRequestCompletionModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestCompletionModel";
 
 /**
  * The repository's people and labels for the pickers and `@` completion, read

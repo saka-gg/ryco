@@ -1,6 +1,6 @@
 import { Pressable, View } from "react-native";
 
-import type { PullRequestFreshness } from "./pullRequestFreshness";
+import type { PullRequestFreshness } from "@ryco/mobile-core/features/pullRequests/model/pullRequestFreshness";
 import { AppText as Text } from "../../components/AppText";
 
 export function PullRequestFreshnessNotice(props: {

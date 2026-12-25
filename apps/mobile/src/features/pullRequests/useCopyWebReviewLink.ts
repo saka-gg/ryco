@@ -9,7 +9,7 @@ import { getMobileHostedConfig } from "@ryco/mobile-core/hostedHub/runtimeConfig
 import { useMobileHostedConnectionsStore } from "../../hostedHub/state";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import type { MobileQueryResult } from "../../rpc/useMobileQuery";
-import type { PullRequestDiffAnchor } from "./pullRequestFileReviewModel";
+import type { PullRequestDiffAnchor } from "@ryco/mobile-core/features/pullRequests/model/pullRequestFileReviewModel";
 
 /** No configured web origin or no matching hosted session means no copy action.
  * A local pairing must not leak its project, path or revision into a Hub link. */

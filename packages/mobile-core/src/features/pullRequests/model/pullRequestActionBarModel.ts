@@ -1,4 +1,4 @@
-import type { PullRequestActions } from "./pullRequestActionsModel";
+import type { PullRequestActions } from "./pullRequestActionsModel.ts";
 
 export interface PullRequestMergeMenuItem {
   readonly id: string;

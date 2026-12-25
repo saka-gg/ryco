@@ -35,7 +35,8 @@ vi.mock("./pullRequestReviewDrafts", async () => {
     hoisted.selectors.push(selector);
     return selector(store.getState());
   };
-  return { usePullRequestReviewDrafts: Object.assign(usePullRequestReviewDrafts, store) };
+  const hook = Object.assign(usePullRequestReviewDrafts, store);
+  return { usePullRequestReviewDrafts: hook, pullRequestReviewDrafts: hook };
 });
 vi.mock("../../providers/ConnectionRegistryProvider", () => ({
   useConnectionRegistry: () => ({ driver: { supervisor: { read: () => null } } }),

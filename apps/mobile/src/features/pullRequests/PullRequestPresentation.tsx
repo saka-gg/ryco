@@ -10,8 +10,8 @@ import {
   pullRequestReviewGlyph,
   type PullRequestGlyphTone,
   type PullRequestStateGlyph,
-} from "./pullRequestGlyphModel";
-import type { PullRequestRowReview } from "./pullRequestListModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestGlyphModel";
+import type { PullRequestRowReview } from "@ryco/mobile-core/features/pullRequests/model/pullRequestListModel";
 
 // Small presentational pieces of the PRs tab and the pull request screen.
 

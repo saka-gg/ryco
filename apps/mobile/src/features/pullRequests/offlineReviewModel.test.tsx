@@ -7,7 +7,7 @@ import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
 import { createOfflineReview } from "@ryco/client-runtime/state/pull-request-review/offlineReview";
 import type { SavedReviewsSnapshot } from "../../persistence/offlineReviews";
 import { offlinePatchActions, type OfflinePatchInput } from "./offlineReviewModel";
-import { readPatchFilesInOrder } from "./pullRequestDiffModel";
+import { readPatchFilesInOrder } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
 
 const scope = { environmentId: "work", projectId: "app", cwd: "/repo", number: 3 };
 const identity = {

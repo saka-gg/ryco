@@ -2,8 +2,8 @@ import type { SourceControlChangeRequestDetail } from "@ryco/contracts";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vitest";
 
-import { parsePullRequestDiffRows } from "./pullRequestDiffModel";
-import { interleavePullRequestFileComments } from "./pullRequestFileReviewModel";
+import { parsePullRequestDiffRows } from "./pullRequestDiffModel.ts";
+import { interleavePullRequestFileComments } from "./pullRequestFileReviewModel.ts";
 import {
   reviewAnchor,
   locateReviewAnchor,
@@ -11,7 +11,7 @@ import {
   reviewPositionBlock,
   reviewParamsForDetail,
   reviewTab,
-} from "./reviewPositionModel";
+} from "./reviewPositionModel.ts";
 
 const data = {
   provider: "github",

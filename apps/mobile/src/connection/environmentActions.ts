@@ -6,7 +6,7 @@ import {
 
 import { clearProjectExplorerStateForEnvironment } from "../rpc/projectExplorerAtoms";
 import { clearProjectFilesStateForEnvironment } from "../rpc/projectFilesAtoms";
-import { clearMobileQueryCachesForEnvironment } from "../rpc/mobileQueryCache";
+import { clearMobileQueryCachesForEnvironment } from "@ryco/mobile-core/persistence/mobileQueryCache";
 import { clearPullRequestStateForEnvironment } from "../rpc/pullRequestAtoms";
 import {
   purgeEnvironmentSnapshot,

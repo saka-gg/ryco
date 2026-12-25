@@ -3,19 +3,23 @@ import { PULL_REQUESTS_LIST_LIMIT } from "@ryco/client-runtime/state/pull-reques
 import * as Option from "effect/Option";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const mocks = vi.hoisted(() => ({
+import {
+  resetSavedQueryStoreForTests,
+  setSavedQueryStore,
+} from "../../persistence/savedQueries.ts";
+import { createMemorySavedQueryStore } from "../../persistence/savedQueries.testSupport.ts";
+import {
+  createPullRequestReads,
+  PullRequestNodeOfflineError,
+  type PullRequestReadsDeps,
+} from "./pullRequestReads.ts";
+
+const mocks = {
   clients: new Map<string, unknown>(),
   sessions: new Map<string, object>(),
-}));
+};
 
-// The live RPC client comes off the connection supervisor; here it is a plain
-// map, so the cache runs without the native connection stack.
-vi.mock("../connection/environmentApi", () => ({
-  readEnvironmentSession: (environmentId: string) => mocks.sessions.get(environmentId) ?? null,
-  readRpcClient: (environmentId: string) => mocks.clients.get(environmentId) ?? null,
-}));
-
-import {
+const {
   clearPullRequestCache,
   clearPullRequestStateForEnvironment,
   pullRequestCacheBytes,
@@ -31,15 +35,13 @@ import {
   pullRequestListQuery,
   pullRequestInvolvedQuery,
   refreshInvolvedPullRequests,
-  PullRequestNodeOfflineError,
   refreshPullRequestReads,
-  resetPullRequestAtomsForTests,
-} from "./pullRequestAtoms";
-import {
-  resetSavedQueryStoreForTests,
-  setSavedQueryStore,
-} from "@ryco/mobile-core/persistence/savedQueries";
-import { createMemorySavedQueryStore } from "./savedQueries.testSupport";
+  resetForTests: resetPullRequestAtomsForTests,
+} = createPullRequestReads({
+  readClient: (environmentId) =>
+    (mocks.clients.get(environmentId) ?? null) as ReturnType<PullRequestReadsDeps["readClient"]>,
+  readSession: (environmentId) => mocks.sessions.get(environmentId) ?? null,
+});
 
 const ENV = "env-a" as EnvironmentId;
 const OTHER_ENV = "env-b" as EnvironmentId;

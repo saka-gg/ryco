@@ -1,8 +1,8 @@
 import type { SourceControlChangeRequestStack } from "@ryco/contracts";
 import { describe, expect, it } from "vitest";
 
-import { pullRequestActionBarModel } from "./pullRequestActionBarModel";
-import { derivePullRequestStackNavigator } from "./pullRequestStackModel";
+import { pullRequestActionBarModel } from "./pullRequestActionBarModel.ts";
+import { derivePullRequestStackNavigator } from "./pullRequestStackModel.ts";
 
 const review = (approveDisabled: boolean) => ({
   options: [

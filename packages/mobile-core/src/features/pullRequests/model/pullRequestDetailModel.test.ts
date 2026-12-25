@@ -10,7 +10,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vitest";
 
-import { splitPullRequestPatch } from "./pullRequestDiffModel";
+import { splitPullRequestPatch } from "./pullRequestDiffModel.ts";
 import {
   derivePullRequestCheckSections,
   derivePullRequestConversation,
@@ -20,7 +20,7 @@ import {
   describePullRequestNextStep,
   describeTimelineEvent,
   parsePullRequestNumberParam,
-} from "./pullRequestDetailModel";
+} from "./pullRequestDetailModel.ts";
 
 const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 9, 1, 10, minute));
 

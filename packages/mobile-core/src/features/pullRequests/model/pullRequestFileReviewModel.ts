@@ -9,7 +9,7 @@ import type {
   SourceControlChangeRequestFilesViewed,
 } from "@ryco/contracts";
 
-import type { PullRequestDiffRow } from "./pullRequestDiffModel";
+import type { PullRequestDiffRow } from "./pullRequestDiffModel.ts";
 
 /**
  * Reviewing a pull request file by file on the phone: how far the viewer is

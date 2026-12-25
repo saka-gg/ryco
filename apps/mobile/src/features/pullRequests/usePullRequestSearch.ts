@@ -1,4 +1,4 @@
-import { pullRequestTabListFilters } from "./pullRequestListModel";
+import { pullRequestTabListFilters } from "@ryco/mobile-core/features/pullRequests/model/pullRequestListModel";
 import { usePullRequestList, useSourceControlProvider } from "./usePullRequestData";
 import { usePullRequestTabChoice } from "./usePullRequestRepositoryChoices";
 import { pullRequestSearchResults, type PullRequestSearch } from "./pullRequestSearchModel";

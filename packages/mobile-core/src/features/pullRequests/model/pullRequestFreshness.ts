@@ -3,7 +3,7 @@ import type {
   SourceControlChangeRequestDetail,
   SourceControlProviderKind,
 } from "@ryco/contracts";
-import type { MobileQueryResult } from "../../rpc/useMobileQuery";
+import type { MobileQueryResult } from "../../../persistence/mobileQueryCache.ts";
 
 type Read<T> = Pick<
   MobileQueryResult<T>,
@@ -119,4 +119,17 @@ export function reviewedRevisionChange(
   if (seen.head && live.head && seen.head !== live.head)
     return "New commits since you opened this.";
   return null;
+}
+
+/**
+ * The revision and account the reader first saw: kept once known, the account
+ * filled in when it is confirmed later.
+ */
+export function seenRevision(
+  seen: ReviewedRevision | null,
+  live: ReviewedRevision | null,
+): ReviewedRevision | null {
+  if (seen === null) return live;
+  if (seen.login !== null || !live?.login) return seen;
+  return { ...seen, login: live.login, viewerId: live.viewerId };
 }

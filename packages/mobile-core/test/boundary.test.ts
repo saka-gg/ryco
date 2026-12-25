@@ -30,4 +30,15 @@ describe("@ryco/mobile-core boundary", () => {
     const entry = fs.readFileSync(path.join(root, "src/entry.ts"), "utf8");
     expect(/from "([^"]+)"/u.exec(entry)?.[1]).toBe("./host/installGlobals.ts");
   });
+
+  it("keeps no pull request patch outside the bounded cache", () => {
+    // A module-level copy of the last patch (megabytes of the node's source)
+    // would outlive the node's teardown, a Storage clear and the cache's
+    // eviction, and Storage would not count it.
+    const source = fs.readFileSync(
+      path.join(root, "src/features/pullRequests/model/pullRequestDiffModel.ts"),
+      "utf8",
+    );
+    expect(source).not.toMatch(/^(?:let|var) /mu);
+  });
 });

@@ -2,7 +2,7 @@ import type { ReviewDraftComment } from "@ryco/client-runtime/state/pull-request
 import type { ChangeRequestReviewThread } from "@ryco/contracts";
 import { describe, expect, it } from "vitest";
 
-import type { PullRequestDiffRow } from "./pullRequestDiffModel";
+import type { PullRequestDiffRow } from "./pullRequestDiffModel.ts";
 import {
   derivePullRequestReviewProgress,
   describeOutdatedDraftComments,
@@ -10,7 +10,7 @@ import {
   splitDraftCommentsByHead,
   nextUnviewedPath,
   pullRequestDiffRowAnchor,
-} from "./pullRequestFileReviewModel";
+} from "./pullRequestFileReviewModel.ts";
 
 const PATHS = ["a.ts", "b.ts", "c.ts"];
 

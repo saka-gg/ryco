@@ -4,8 +4,8 @@ import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/AppText";
 import { EmptyState } from "../../components/EmptyState";
 import { LoadingStrip } from "../../components/LoadingStrip";
-import type { PullRequestDetailTab } from "./pullRequestDetailModel";
-import type { ReviewPositionBlock } from "./reviewPositionModel";
+import type { PullRequestDetailTab } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDetailModel";
+import type { ReviewPositionBlock } from "@ryco/mobile-core/features/pullRequests/model/reviewPositionModel";
 
 const reason: Record<ReviewPositionBlock, string> = {
   checking: "Checking the linked revision on this machine…",

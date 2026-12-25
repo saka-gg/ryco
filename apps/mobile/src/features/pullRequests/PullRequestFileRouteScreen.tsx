@@ -35,7 +35,7 @@ import {
   type ReviewHighlightedToken,
 } from "../review/shikiReviewHighlighter";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { parsePullRequestNumberParam } from "./pullRequestDetailModel";
+import { parsePullRequestNumberParam } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDetailModel";
 import {
   buildPullRequestFileView,
   formatPullRequestDiffStat,
@@ -43,7 +43,7 @@ import {
   pullRequestDiffRowTokens,
   pullRequestTokenSpans,
   type PullRequestDiffRow,
-} from "./pullRequestDiffModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
 import {
   usePullRequest,
   usePullRequestCheckout,
@@ -56,7 +56,7 @@ import {
   nextUnviewedPath,
   pullRequestDiffRowAnchor,
   type PullRequestFileDiffItem,
-} from "./pullRequestFileReviewModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestFileReviewModel";
 import {
   DraftCommentCard,
   LineCommentSheet,
@@ -65,7 +65,7 @@ import {
 } from "./PullRequestLineComments";
 import { usePullRequestReviewDrafts } from "./pullRequestReviewDrafts";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
-import { currentReviewDraftTarget } from "./pullRequestActionsModel";
+import { currentReviewDraftTarget } from "@ryco/mobile-core/features/pullRequests/model/pullRequestActionsModel";
 import { PullRequestReadNotice } from "./PullRequestFreshnessNotice";
 import { usePullRequestFilesViewed } from "./usePullRequestFilesViewed";
 import { useReviewedRevision } from "./useReviewedRevision";
@@ -75,7 +75,7 @@ import {
   locateReviewAnchor,
   reviewFilePositionBlock,
   type ReviewRouteParams,
-} from "./reviewPositionModel";
+} from "@ryco/mobile-core/features/pullRequests/model/reviewPositionModel";
 import { useCopyWebReviewLink } from "./useCopyWebReviewLink";
 import { useReviewPositionBlock } from "./useReviewPositionBlock";
 

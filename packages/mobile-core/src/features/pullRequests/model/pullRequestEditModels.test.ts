@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { pullRequestLiveChecksIntervalMs } from "./pullRequestCheckRingModel";
+import { pullRequestLiveChecksIntervalMs } from "./pullRequestCheckRingModel.ts";
 
 import {
   applyCompletion,
   completionTokenAt,
   rankPeople,
   rankReferences,
-} from "./pullRequestCompletionModel";
+} from "./pullRequestCompletionModel.ts";
 import {
   derivePullRequestReviewers,
   pullRequestDetailsEdit,
   pullRequestListEdit,
-} from "./pullRequestPeopleModel";
+} from "./pullRequestPeopleModel.ts";
 
 describe("completion", () => {
   it("finds the @ or # token at the cursor, and nothing inside a word", () => {
