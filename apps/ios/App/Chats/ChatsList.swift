@@ -20,12 +20,6 @@ struct ChatsList: View {
     }
   }
 
-  /// What moves rows when it changes. A row's own words do not.
-  private struct Arrangement: Equatable {
-    let rows: [RowID]
-    let hasLine: Bool
-  }
-
   let chats: TopicStore<ChatsListTopic>
   let state: ChatsListTopic.State
   let memory: ChatsScrollMemory
@@ -37,6 +31,7 @@ struct ChatsList: View {
   @Environment(Stage.self) private var stage
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var position: ScrollPosition
+  @State private var slides = RowSlides()
 
   init(
     chats: TopicStore<ChatsListTopic>, state: ChatsListTopic.State, memory: ChatsScrollMemory,
@@ -55,6 +50,7 @@ struct ChatsList: View {
 
   var body: some View {
     let rows = chats.lists.rows.rows
+    let ids = rows.map(\.id)
     ScrollView {
       LazyVStack(spacing: 0) {
         top
@@ -70,8 +66,9 @@ struct ChatsList: View {
       .scrollTargetLayout()
       // A chat that changes its section goes there, so that the eye can follow it.
       .animation(
-        RycoMotion.resize.animation(reduceMotion: reduceMotion),
-        value: Arrangement(rows: rows.map(\.id), hasLine: state.line != nil))
+        slides.slide(to: ids, isLoading: state.loading)
+          ? RycoMotion.resize.animation(reduceMotion: reduceMotion) : nil,
+        value: ids)
     }
     .contentMargins(.top, chipsHeight, for: .scrollContent)
     .contentMargins(.bottom, Self.bottomInset, for: .scrollContent)
@@ -101,6 +98,24 @@ struct ChatsList: View {
     WaitingTasks()
     // Without a heading the card keeps a little off the chips.
     if state.filter == .needsYou { Color.clear.frame(height: 4) }
+  }
+}
+
+/// Whether rows slide to their new places. They do when a chat changes its section or something
+/// folds. When a machine's whole list comes in, rows would run over each other: they just appear.
+@MainActor private final class RowSlides {
+  private var rows: [RowID] = []
+  private var wasLoading = true
+  private var slides = false
+
+  /// The same answer for the same rows, however often the view is read.
+  func slide(to rows: [RowID], isLoading: Bool) -> Bool {
+    if rows != self.rows {
+      slides = !wasLoading && !isLoading
+      self.rows = rows
+    }
+    wasLoading = isLoading
+    return slides
   }
 }
 

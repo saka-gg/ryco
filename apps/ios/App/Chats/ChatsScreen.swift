@@ -70,6 +70,8 @@ private struct ChatsHome: View {
   private var words: ChatsWords { state.words }
 
   var body: some View {
+    // Read here, so that the panel over the button opens where the button is now.
+    let buttonTop = buttonTop
     ZStack(alignment: .top) {
       if let query {
         ChatsSearchResults(query: query, words: words)
@@ -90,7 +92,7 @@ private struct ChatsHome: View {
     // The keyboard of the snooze form does not push up what is under it.
     .ignoresSafeArea(query == nil ? .keyboard : [])
     .chatUndoToast(bottomInset: Self.buttonInset, trailingInset: 88)
-    .rycoPanel(item: $panel, place: place) { panel in
+    .rycoPanel(item: $panel, place: { place($0, buttonTop: buttonTop) }) { panel in
       switch panel {
       case .machines: machinePanel
       case .projects: projectPanel
@@ -159,7 +161,7 @@ private struct ChatsHome: View {
 
   // MARK: Panels
 
-  private func place(_ panel: ChatsPanel) -> RycoPanelPlace {
+  private func place(_ panel: ChatsPanel, buttonTop: CGFloat) -> RycoPanelPlace {
     switch panel {
     case .machines: .header(.leading, width: 316)
     case .projects: .header(.trailing, width: 268)

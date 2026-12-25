@@ -111,7 +111,7 @@ public struct RycoInboxRow: View {
       if isLarge {
         VStack(alignment: .leading, spacing: .ryco.x1) {
           titleText.lineLimit(3).fixedSize(horizontal: false, vertical: true)
-          if let now { state(now).lineLimit(2) }
+          if let now { state(now) }
         }
       } else {
         HStack(spacing: .ryco.x2_5) {
@@ -120,7 +120,7 @@ public struct RycoInboxRow: View {
         }
       }
       if isLarge {
-        secondLine.lineLimit(3)
+        secondLine.lineLimit(3).fixedSize(horizontal: false, vertical: true)
       } else {
         // An icon in a text makes its line taller. An empty one keeps the height and the baseline.
         Text(verbatim: " ")
@@ -151,16 +151,39 @@ public struct RycoInboxRow: View {
   }
 
   private func state(_ now: Now, label: String) -> some View {
-    HStack(spacing: isLarge ? .ryco.x2_5 : 5) {
-      if let glyph = now.glyph {
-        RycoLineIcon(glyph, size: isLarge ? min(15 * scale, 36) : 15 * scale)
+    Group {
+      if isLarge {
+        // The time goes below the word where both do not fit; neither is ever cut in the middle.
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: .ryco.x2_5) { stateParts(now, label: label) }
+          VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: .ryco.x2_5) { stateParts(now, label: label, showsWait: false) }
+            if let waited = now.waited { wait(waited) }
+          }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+      } else {
+        HStack(spacing: 5) { stateParts(now, label: label) }
       }
-      Text(label)
-      if let waited = now.waited { Text(waited).foregroundStyle(.ryco.foregroundSecondary) }
     }
     .monospacedDigit()
     .foregroundStyle(now.tone.color)
     .rycoFont(size: 12, lineHeight: 16, .medium)
+  }
+
+  @ViewBuilder private func stateParts(
+    _ now: Now, label: String, showsWait: Bool = true
+  ) -> some View {
+    if let glyph = now.glyph {
+      RycoLineIcon(glyph, size: isLarge ? min(15 * scale, 36) : 15 * scale)
+    }
+    Text(label)
+    if showsWait, let waited = now.waited { wait(waited) }
+  }
+
+  private func wait(_ waited: String) -> some View {
+    Text(waited).foregroundStyle(.ryco.foregroundSecondary)
   }
 
   // MARK: The second line
