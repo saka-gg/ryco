@@ -4,6 +4,7 @@ import {
   isFileUploadTokenUsable,
   resolveFileUploadMaxBytes,
   watchDirectChatFileUploadReadiness,
+  type ChatFileUploadTransport,
 } from "@ryco/client-runtime/state/composer";
 import type { EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 
@@ -41,6 +42,30 @@ export function createUploads({
   readonly registry: PhoneConnectionRegistry;
   readonly files: AttachmentFilesService;
 }) {
+  /** Sends one picked file, named by its reference, to the machine that handed out the token. */
+  const transferBytes: ChatFileUploadTransport<string>["transferBytes"] = async ({
+    environmentId,
+    uploadToken,
+    bytes: reference,
+    ...transfer
+  }) => {
+    const record = catalog.get(environmentId);
+    if (!record) throw new Error("The environment is not connected.");
+    const bearerToken = await catalog.readBearerToken(environmentId);
+    const response = await files.upload({
+      reference,
+      url: buildChatAttachmentUploadUrl({ httpBaseUrl: record.httpBaseUrl, uploadToken }),
+      headers: {
+        "Content-Type": "application/octet-stream",
+        ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+      },
+      ...transfer,
+    });
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`The upload was rejected (${response.status}).`);
+    }
+    return confirmedUpload(response.body);
+  };
   const engine = createChatFileUploadEngine<string>(
     {
       createFileUploadUrl: async ({ environmentId, signal, ...input }) => {
@@ -49,24 +74,7 @@ export function createUploads({
         if (signal?.aborted) throw new Error("The upload was cancelled.");
         return client.chatAttachments.createFileUpload(input);
       },
-      transferBytes: async ({ environmentId, uploadToken, bytes: reference, ...transfer }) => {
-        const record = catalog.get(environmentId);
-        if (!record) throw new Error("The environment is not connected.");
-        const bearerToken = await catalog.readBearerToken(environmentId);
-        const response = await files.upload({
-          reference,
-          url: buildChatAttachmentUploadUrl({ httpBaseUrl: record.httpBaseUrl, uploadToken }),
-          headers: {
-            "Content-Type": "application/octet-stream",
-            ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
-          },
-          ...transfer,
-        });
-        if (response.status < 200 || response.status >= 300) {
-          throw new Error(`The upload was rejected (${response.status}).`);
-        }
-        return confirmedUpload(response.body);
-      },
+      transferBytes,
     },
     {
       watchReadiness: (environmentId, onChange) =>
@@ -93,6 +101,7 @@ export function createUploads({
 
   return {
     engine,
+    transferBytes,
     /** The largest file the machine takes, or null while it takes images only. */
     maxBytes: (environmentId: EnvironmentId): number | null =>
       catalog.get(environmentId)

@@ -39,7 +39,9 @@ const ProjectIcon = Schema.Struct({
 }).annotate({ identifier: "ProjectIcon" });
 
 const Notice = Schema.Struct({
-  id: Schema.Literals(["preferences", "usage-limit", "link"]).annotate({ identifier: "NoticeId" }),
+  id: Schema.Literals(["task", "preferences", "usage-limit", "link"]).annotate({
+    identifier: "NoticeId",
+  }),
   title: Schema.NullOr(Schema.String),
   text: Schema.String,
   isError: Schema.Boolean,
@@ -152,6 +154,8 @@ export const newTaskContract = defineFeature("newTask", {
         editLaunchKey: Schema.NullOr(Schema.String),
         /** A chat without a project. */
         chat: Schema.Boolean,
+        /** The task of `environmentId`, as `tasks` names it, that this starts a chat for. */
+        localTaskId: Schema.NullOr(Schema.String),
         /** A prompt link's parts, as they stand in the link. */
         prompt: Schema.NullOr(Schema.String),
         repo: Schema.NullOr(Schema.String),

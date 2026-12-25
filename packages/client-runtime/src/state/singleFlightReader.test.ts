@@ -30,6 +30,20 @@ describe("createSingleFlightReader", () => {
     expect(onValue.mock.calls).toEqual([[1], [2]]);
   });
 
+  it("answers a refresh made during a read once its own read is over", async () => {
+    const first = deferred<number>();
+    const read = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(2);
+    const onValue = vi.fn();
+    const reader = createSingleFlightReader({ read, onValue, onError: vi.fn() });
+
+    void reader.refresh();
+    const later = reader.refresh();
+    first.resolve(1);
+    await later;
+
+    expect(onValue.mock.calls).toEqual([[1], [2]]);
+  });
+
   it("hands the failure to onError and keeps serving later refreshes", async () => {
     const cause = new Error("offline");
     const read = vi.fn().mockRejectedValueOnce(cause).mockResolvedValue("ok");

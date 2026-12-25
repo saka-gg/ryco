@@ -60,11 +60,16 @@ import {
 import { dueAtOfChoice } from "@ryco/mobile-core/features/tasks/model/taskCaptureModel";
 import { createSettlingChecks } from "@ryco/mobile-core/features/tasks/model/settlingChecks";
 import {
+  TASK_LIST_MODES,
+  TASK_MACHINE_PICKER_TITLE,
   taskDueChoices,
   taskFilterProjects,
   taskListItems,
+  taskProjectFilterLabel,
+  taskSearchPlaceholder,
   tasksListStatus,
   type TaskListItem,
+  type TaskListMode,
   type TaskPickerProject,
 } from "@ryco/mobile-core/features/tasks/model/tasksListView";
 import { TaskUndoToast } from "./TaskUndoToast";
@@ -116,7 +121,7 @@ function ProjectFilterButton(props: {
       <View
         accessible
         accessibilityRole="button"
-        accessibilityLabel={project ? `Project filter, ${project.name}` : "Filter by project"}
+        accessibilityLabel={taskProjectFilterLabel(project?.name ?? null)}
       >
         <HeaderIconButton
           icon={
@@ -148,7 +153,7 @@ function SearchField(props: {
           autoFocus
           value={props.value}
           onChangeText={props.onChange}
-          placeholder={props.groupsOnly ? "Group or thread name" : "Title, notes, links"}
+          placeholder={taskSearchPlaceholder(props.groupsOnly ? "groups" : "list")}
           placeholderTextColor={placeholder}
           returnKeyType="search"
           autoCorrect={false}
@@ -209,7 +214,7 @@ export function TasksTabScreen() {
   const pickerEnvironments = useTaskPickerEnvironments(machines);
   // Hub machines are asked for only while the tab is in front.
   const focused = useIsFocused();
-  const [mode, setMode] = useState<"list" | "groups">("list");
+  const [mode, setMode] = useState<TaskListMode>("list");
   const groupsOnly = mode === "groups";
   const privacy = useSharingPrivacy();
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
@@ -397,7 +402,7 @@ export function TasksTabScreen() {
             <MachinePickerButton
               environments={pickerEnvironments}
               selected={filterMachine?.environmentId ?? null}
-              title="Show tasks from"
+              title={TASK_MACHINE_PICKER_TITLE}
               onSelect={(id) => updateTasksTabState((state) => selectTaskMachine(state, id))}
               onManage={() => navigation.navigate("Connections")}
             />
@@ -439,12 +444,9 @@ export function TasksTabScreen() {
         </Text>
       )}
       {machines.length > 0 ? (
-        <SegmentedControl<"list" | "groups">
+        <SegmentedControl<TaskListMode>
           className="mx-4"
-          options={[
-            { value: "list", label: "By due date" },
-            { value: "groups", label: "Thread groups" },
-          ]}
+          options={TASK_LIST_MODES}
           value={mode}
           onChange={setMode}
         />

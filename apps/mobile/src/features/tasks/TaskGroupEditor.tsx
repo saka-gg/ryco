@@ -184,7 +184,7 @@ export function TaskGroupEditor(props: Props) {
         className="min-h-11 justify-center active:opacity-60"
       >
         <Text className="text-sm font-ryco-medium text-accent">
-          {open ? "Hide thread editor" : "Manage threads"}
+          {open ? TASK_DETAIL_TEXT.hideGroupEditor : TASK_DETAIL_TEXT.showGroupEditor}
         </Text>
       </Pressable>
       {open ? <GroupMembers {...props} /> : null}

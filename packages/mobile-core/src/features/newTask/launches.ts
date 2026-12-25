@@ -7,6 +7,7 @@ import { ProjectId } from "@ryco/contracts/base-schemas";
 
 import { subscribeAll } from "../../bridge/source.ts";
 import type { Composer } from "../composer/composer.ts";
+import type { createTaskChatStart } from "../tasks/chatStart.ts";
 import {
   deriveNewTaskLaunchView,
   discardNewTaskLaunch,
@@ -34,9 +35,15 @@ type Launch = Parameters<typeof queueNewTaskLaunch>[0];
 export function createNewTaskLaunches({
   kv,
   composer,
+  tasks,
 }: {
   readonly kv: KVService;
   readonly composer: Composer;
+  /** Starts a chat as a task's, on the task's machine. */
+  readonly tasks: Pick<
+    ReturnType<typeof createTaskChatStart>,
+    "delegateTaskChatStart" | "preflightTaskChatStart"
+  >;
 }) {
   const { apis, newCommandId, newId, drain, environments } = composer.services;
   const depsFor = (environmentId: EnvironmentId) =>
@@ -45,6 +52,7 @@ export function createNewTaskLaunches({
         ensureEnvironmentApi: apis.ensure,
         newCommandId,
         newProjectId: () => ProjectId.make(newId()),
+        tasks: { delegate: tasks.delegateTaskChatStart, preflight: tasks.preflightTaskChatStart },
       },
       environmentId,
     );

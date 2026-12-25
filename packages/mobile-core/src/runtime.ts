@@ -37,6 +37,7 @@ import { createComposer, type Composer } from "./features/composer/composer.ts";
 import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen.ts";
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
+import { createPhoneTasks, type PhoneTasks } from "./features/tasks/service.ts";
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
 import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
@@ -82,6 +83,8 @@ export interface PhoneCore {
   readonly wokeSeen: ReturnType<typeof createSnoozeWokeSeenStore>;
   /** Drafts, sends and the offline outbox, for every chat. */
   readonly composer: Composer;
+  /** The person's own tasks on their machines. */
+  readonly tasks: PhoneTasks;
   /** The tasks this phone sent, and those it keeps for a machine that is away. */
   readonly newTaskLaunches: NewTaskLaunches;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
@@ -157,13 +160,27 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     appLifecycle,
   });
   const composer = createComposer({ platform, registry, hub, preferences });
-  const newTaskLaunches = createNewTaskLaunches({ kv: platform.kv, composer });
   const settings = createPhoneSettings({ platform, registry, hub, preferences });
+  const tasks = createPhoneTasks({
+    platform,
+    registry,
+    hub,
+    preferences,
+    db,
+    composer,
+    settings,
+  });
+  const newTaskLaunches = createNewTaskLaunches({
+    kv: platform.kv,
+    composer,
+    tasks: tasks.chatStart,
+  });
   /** Everything this phone holds of a machine beside the live stores. */
   const forgetEnvironment = (environmentId: EnvironmentId) => {
     savedContent.forgetEnvironment(environmentId);
     composer.forgetEnvironment(environmentId);
     newTaskLaunches.forgetEnvironment(environmentId);
+    tasks.forgetEnvironment(environmentId);
   };
 
   return {
@@ -174,6 +191,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     settings,
     wokeSeen: createSnoozeWokeSeenStore(platform.kv),
     composer,
+    tasks,
     newTaskLaunches,
     environmentActions: createEnvironmentActions({
       registry,
@@ -193,6 +211,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       const stops = [
         savedContent.start(),
         composer.start(),
+        tasks.start(),
         newTaskLaunches.run(),
         settings.start(),
         on("foreground", preferences.retryStoredRead),

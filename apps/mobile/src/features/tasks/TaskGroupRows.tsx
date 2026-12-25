@@ -8,8 +8,10 @@ import { useThemeColor } from "../../lib/useThemeColor";
 import type { TaskGroupRow } from "@ryco/mobile-core/features/tasks/model/taskGroupsModel";
 import { groupChatText } from "@ryco/mobile-core/features/tasks/model/taskDetailText";
 import {
+  EMPTY_TASK_GROUP,
   taskGroupAttention,
   taskGroupInfo,
+  taskGroupPinLabel,
   taskSavedLabel,
 } from "@ryco/mobile-core/features/tasks/model/tasksListView";
 import { TASK_CHAT_WORDS } from "@ryco/mobile-core/features/tasks/model/tasksListModel";
@@ -75,13 +77,13 @@ export function TaskGroupHeader({
             className="min-h-11 justify-center active:opacity-60"
           >
             <Text className="text-[14px] font-ryco-medium text-primary">
-              {pinned ? "Unpin group" : "Pin group"}
+              {taskGroupPinLabel(pinned)}
             </Text>
           </Pressable>
         </View>
       ) : null}
       {expanded && !count ? (
-        <Text className="px-4 pb-3 text-xs text-foreground-muted">No linked threads yet.</Text>
+        <Text className="px-4 pb-3 text-xs text-foreground-muted">{EMPTY_TASK_GROUP}</Text>
       ) : null}
     </View>
   );
