@@ -9,7 +9,7 @@ import * as path from "node:path";
 
 import { onlyTestingArguments } from "./onlyTests.ts";
 import { AGENT_REPLY, AGENT_REPLY_END } from "./scratchAgent.ts";
-import type { ScratchNode } from "./scratchNode.ts";
+import type { ScratchNode, ScratchNodeOptions } from "./scratchNode.ts";
 import { takeSimulator } from "./simulator.ts";
 
 const ios = path.resolve(import.meta.dirname, "..");
@@ -30,6 +30,7 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * `POST /start` with `{title, text, asksFirst?, detached?}` for a chat of its own,
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
  * `POST /second-node` for a link to another node with a checkout of the same repository,
+ * `POST /forge-node` for a link to one whose project has pull requests (`scratchForge.ts`),
  * `POST /push` with an APNs payload to have the simulator get a notification,
  * `POST /pending-approval` with `{threadId}` for the id of what a chat waits for,
  * and `POST /offline` and `POST /online` to stop the node and start it again.
@@ -39,6 +40,7 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
 async function startControl(
   node: ScratchNode,
   secondNode: () => Promise<ScratchNode>,
+  forgeNode: () => Promise<ScratchNode>,
   simulator: string,
   requests: ControlRequests,
 ) {
@@ -56,6 +58,7 @@ async function startControl(
       return node.startThread(title, text, options);
     }
     if (request.url === "/second-node") return (await secondNode()).pairingUrl();
+    if (request.url === "/forge-node") return (await forgeNode()).pairingUrl();
     if (request.url === "/push") {
       execFileSync("xcrun", ["simctl", "push", simulator, APP, "-"], { input: body });
       return "";
@@ -140,7 +143,7 @@ export interface UITestRun {
   readonly simulator?: string | undefined;
   /** What `--only` was given: `<Target/Class/test>`, or several; everything without it. */
   readonly only?: ReadonlyArray<string> | undefined;
-  readonly startNode: () => Promise<ScratchNode>;
+  readonly startNode: (options?: Pick<ScratchNodeOptions, "forge">) => Promise<ScratchNode>;
   /** Runs once the node has its chats, before the tests; `cleanUp` undoes what it did. */
   readonly prepare?: (
     node: ScratchNode,
@@ -160,8 +163,8 @@ export async function runUITests(run: UITestRun): Promise<void> {
   const onlyTesting = onlyTestingArguments(run.only);
   execFileSync(path.join(ios, "scripts/generate.sh"), { stdio: "inherit" });
   const nodes: Array<Promise<ScratchNode>> = [];
-  const startNode = () => {
-    const starting = run.startNode();
+  const startNode: UITestRun["startNode"] = (options) => {
+    const starting = run.startNode(options);
     nodes.push(starting);
     return starting;
   };
@@ -194,6 +197,7 @@ export async function runUITests(run: UITestRun): Promise<void> {
   held = simulator.udid;
   const node = await startNode();
   let second: Promise<ScratchNode> | undefined;
+  let forge: Promise<ScratchNode> | undefined;
   try {
     const threadId = await node.startThread("First chat", "Say hello");
     await node.startThread("Second chat", "Say hello again");
@@ -204,6 +208,7 @@ export async function runUITests(run: UITestRun): Promise<void> {
     const control = await startControl(
       node,
       () => (second ??= startNode()),
+      () => (forge ??= startNode({ forge: true })),
       simulator.udid,
       prepared?.requests ?? {},
     );

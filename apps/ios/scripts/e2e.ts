@@ -21,4 +21,4 @@ const { values } = parseArgs({
     only: { type: "string", multiple: true },
   },
 });
-await runUITests({ ...values, startNode: startScratchNode });
+await runUITests({ ...values, startNode: (options) => startScratchNode(options) });

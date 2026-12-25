@@ -357,6 +357,21 @@ Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Wai
 while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
 machine sent its projects again.
 
+### Pull requests
+
+`App/PullRequests/` draws the `pullRequests` feature: `list` is the tab, `detail` one pull request with its
+sheet and its question. The reads, the rules and the store of unsent reviews are the ones `apps/mobile` uses,
+in the same storage format. When the machine is asked is the Expo app's rule: a saved copy shows first, a change reads again what it made
+old, and an open pull request on screen is read again while its checks run.
+
+Nothing is sent without a step the core opened: comments, replies, reviews, merges and edits go out
+from `detail.sheet`, approving and updating a branch from `detail.confirmation`. `pullRequestActions.ts`
+checks the connection, the role and that the revision on screen is still the current one, once when offered and
+again when sent. While the same revision is only read again, what is on screen stays, and nothing can be sent.
+
+Resolving a thread, reopening one and running failed checks again have no question, as on the web. They, replies and
+the linked chats are not on the Expo app's screen.
+
 ### Notifications
 
 [push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
@@ -621,6 +636,11 @@ same repository or a message "from another device". The
 words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …) are listed at the top of
 `scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
 
+For pull requests the test asks for the node with a forge (`forgeNodePairingLink`): a second node whose `gh`
+is `scripts/scratchForge.ts`, a stand-in that answers from a file and never reaches a network. Its pull requests
+are listed there. A call it does not know fails, and the script prints it at the end.
+`scratchNode.ts --forge` starts one by hand.
+
 `e2e-hub.ts` does the same against a Hub you started for it: it enrolls the scratch node there, signs in on
 the Hub's page, verifies the machine both ways and chats over the encrypted relay. It wants the Hub's
 address, an account with a password and a command that approves the node, as arguments or from the
@@ -677,6 +697,11 @@ CI does not build the app yet.
   not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
+- **Pull requests** (`App/PullRequests`): the Files tab lists the changed files and says that the diff is not in this app
+  yet. The diff itself, line comments, viewed marks, the review guide, one commit's changes, patches kept for offline,
+  the search across repositories and moving an unsent review between devices are only in `apps/mobile`. Storage does not count
+  the saved pull requests. No test has a chat linked to a pull request on screen: the scratch node cannot
+  make that link, so only the core's tests cover it.
 - **Settings**: statistics and a machine's own settings are placeholders. The appearance page
   offers choices nothing in this app follows yet: wrapped code, haptics while a reply streams, and the
   voice and speed of read aloud. The workspace page misses Expo's "Update everything".

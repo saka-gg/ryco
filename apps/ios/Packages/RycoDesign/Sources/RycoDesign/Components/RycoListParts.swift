@@ -57,6 +57,8 @@ public struct RycoLargeTitle: View {
       .rycoFont(size: 34, lineHeight: 41, .bold)
       .foregroundStyle(.ryco.foreground)
       .lineLimit(1)
+      // Two words at the largest text sizes.
+      .minimumScaleFactor(0.5)
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, .ryco.listInset)
       .padding(.top, .ryco.x1)

@@ -82,6 +82,8 @@ struct RycoDismissControl: View {
       case .done: Button("Done", action: action).accessibilityIdentifier("shell.done")
       }
     }
+    // The bar does not grow with the text, so a larger label would be cut.
+    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .tint(.ryco.foreground)
   }
 }

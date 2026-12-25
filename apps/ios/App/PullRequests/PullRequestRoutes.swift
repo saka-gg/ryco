@@ -7,6 +7,10 @@ struct ProjectPullRequestsRoute: AppRoute {
 
   var environmentId: String
   var projectId: String
+
+  var screen: some View {
+    PullRequestListScreen(environmentId: environmentId, projectId: projectId)
+  }
 }
 
 struct ProjectPullRequestRoute: AppRoute {
@@ -22,6 +26,9 @@ struct ProjectPullRequestRoute: AppRoute {
   var reviewHead: String?
   var reviewBase: String?
   var reviewTarget: String?
+
+  // Another layer of a stack takes this one's place, with a view and reads of its own.
+  var screen: some View { PullRequestScreen(route: self).id(self) }
 }
 
 struct ProjectPullRequestFileRoute: AppRoute {
@@ -39,4 +46,6 @@ struct ProjectPullRequestFileRoute: AppRoute {
   var reviewHead: String?
   var reviewBase: String?
   var reviewTarget: String?
+
+  var screen: some View { PullRequestFileScreen(route: self) }
 }

@@ -74,6 +74,12 @@ struct ScratchNode {
     try await post("second-node", [String: String]())
   }
 
+  /// Starts a node whose project has pull requests, once per run: `scripts/scratchForge.ts` has
+  /// them. Tests share it, so each changes a pull request of its own. Returns a link to it.
+  func forgeNodePairingLink() async throws -> String {
+    try await post("forge-node", [String: String]())
+  }
+
   /// Stops the node, and starts it again as it was. Every test shares it, so bring it back.
   func setOnline(_ isOnline: Bool) async throws {
     _ = try await post(isOnline ? "online" : "offline", [String: String]())

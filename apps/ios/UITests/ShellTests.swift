@@ -27,7 +27,8 @@ import XCTest
 
     for tab in ["Tasks", "Pull requests", "Usage", "Settings"] {
       app.tabBars.buttons[tab].tap()
-      try require(app.navigationBars[tab], "The tab \(tab) did not open.")
+      // In the bar, or as the large title of its list.
+      try require(app.staticTexts[tab].firstMatch, "The tab \(tab) did not open.")
       screenshot("tab \(tab)")
     }
     screenshotInBothAppearances("settings")

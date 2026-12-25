@@ -11,6 +11,8 @@ import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
+import { FORGE_REMOTE, writeScratchForge } from "./scratchForge.ts";
+
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../../..");
 const cli = path.join(repo, "apps/server/src/bin.ts");
@@ -23,6 +25,12 @@ export interface ScratchNodeHub {
   readonly nodeName: string;
   /** A certificate authority (PEM file) to trust beside the system's. */
   readonly certificate?: string | undefined;
+}
+
+export interface ScratchNodeOptions {
+  readonly hub?: ScratchNodeHub;
+  /** Its project is on a forge that has pull requests: `scratchForge.ts`. */
+  readonly forge?: boolean;
 }
 
 export interface ScratchNode {
@@ -146,11 +154,11 @@ async function waitUntilReady(
 
 /** Another process can take the free port before the server does; then the next one is tried. */
 export async function startScratchNode(
-  options: { readonly hub?: ScratchNodeHub } = {},
+  options: ScratchNodeOptions = {},
   attempts = 3,
 ): Promise<ScratchNode> {
   try {
-    return await startOnFreePort(options.hub);
+    return await startOnFreePort(options);
   } catch (error) {
     if (attempts > 1 && String(error).includes("EADDRINUSE")) {
       return startScratchNode(options, attempts - 1);
@@ -159,7 +167,7 @@ export async function startScratchNode(
   }
 }
 
-async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<ScratchNode> {
+async function startOnFreePort({ hub, forge }: ScratchNodeOptions): Promise<ScratchNode> {
   fs.mkdirSync(homes, { recursive: true });
   const root = fs.mkdtempSync(path.join(homes, "e2e-"));
   const home = path.join(root, "home");
@@ -172,7 +180,7 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   // A secret is only written into a file Git ignores.
   await run("git", ["init", "--quiet", project], { env: cleanEnvironment() });
   // Never contacted: the projects of two nodes are the same repository by it.
-  await run("git", ["-C", project, "remote", "add", "origin", REPOSITORY], {
+  await run("git", ["-C", project, "remote", "add", "origin", forge ? FORGE_REMOTE : REPOSITORY], {
     env: cleanEnvironment(),
   });
   fs.writeFileSync(path.join(project, ".gitignore"), ".env\n");
@@ -185,6 +193,7 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   const env = {
     ...cleanEnvironment(),
     HOME: root,
+    ...(forge ? writeScratchForge(path.join(root, "forge")) : {}),
     ...(hub?.certificate === undefined ? {} : { NODE_EXTRA_CA_CERTS: hub.certificate }),
   };
   const port = await freePort();
@@ -227,6 +236,10 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   };
   const stop = async () => {
     await pause();
+    const unknown = path.join(root, "forge/unknown.log");
+    if (fs.existsSync(unknown)) {
+      console.error(`The scratch forge could not answer:\n${fs.readFileSync(unknown, "utf8")}`);
+    }
     fs.rmSync(root, { recursive: true, force: true });
   };
   const command = async (...args: ReadonlyArray<string>) => {
@@ -292,9 +305,9 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   };
 }
 
-/** `node apps/ios/scripts/scratchNode.ts`: a node to develop against until Ctrl-C. */
+/** `node apps/ios/scripts/scratchNode.ts [--forge]`: a node to develop against until Ctrl-C. */
 if (import.meta.main) {
-  const node = await startScratchNode();
+  const node = await startScratchNode({ forge: process.argv.includes("--forge") });
   await node.startThread("First chat", "Say hello");
   console.log(`Pairing link (works once):\n${await node.pairingUrl()}\n\nCtrl-C stops the node.`);
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
