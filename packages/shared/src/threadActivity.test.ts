@@ -168,21 +168,46 @@ describe("threadActivity", () => {
 
   it("keeps an open request with its answer under way, past later requests and work", () => {
     const session = { runtimeSessionId: "now" };
+    const identity = { requestEventId: "asked:open", ...session };
+    const earlier = { requestEventId: "asked:earlier", ...session };
+    const answer = { requestId: "open", approvalIdentity: identity, responseAttemptId: "second" };
     const open = [
-      activity("asked:open", "approval.requested", { requestId: "open", ...session }),
-      activity("answer:open", "approval.response.submitted", {
+      activity("asked:open", "approval.requested", {
         requestId: "open",
+        approvalIdentity: identity,
+      }),
+      activity("answer:open", "approval.response.submitted", {
+        ...answer,
         responseState: "submitting",
       }),
-      // Another session's outcome under the same id does not settle this one.
+      // Outcomes under the same id of another session, callback or answer do not settle this one.
       activity("other-session", "approval.resolved", {
         requestId: "open",
         runtimeSessionId: "before",
       }),
-      activity("asked:stale", "user-input.requested", { requestId: "stale", ...session }),
+      activity("other-callback", "approval.resolved", {
+        requestId: "open",
+        approvalIdentity: earlier,
+        ...session,
+      }),
+      activity("other-attempt", "approval.resolved", {
+        ...answer,
+        ...session,
+        responseAttemptId: "first",
+      }),
+      activity("other-callback-failed", "provider.approval.respond.failed", {
+        ...answer,
+        approvalIdentity: earlier,
+        responseState: "invalidated",
+      }),
+      activity("other-attempt-failed", "provider.approval.respond.failed", {
+        ...answer,
+        responseAttemptId: "first",
+        responseState: "invalidated",
+      }),
+      activity("asked:stale", "user-input.requested", { requestId: "stale" }),
       activity("stale", "provider.user-input.respond.failed", {
         requestId: "stale",
-        responseState: "invalidated",
         detail: "Stale pending user-input request: stale",
       }),
     ];
@@ -190,17 +215,15 @@ describe("threadActivity", () => {
       activity(`asked:${n}`, "approval.requested", { requestId: `${n}` }),
       activity(`resolved:${n}`, "approval.resolved", { requestId: `${n}` }),
     ]);
-    const result = capThreadActivitiesPreservingMilestones(
-      displayed([activity("new-work")], [...open, ...later]),
-      2,
-    );
-    expect(result.map((entry) => entry.id)).toEqual([
-      "new-work",
-      "asked:open",
-      "answer:open",
-      "other-session",
-      "resolved:2",
-    ]);
+    const cap = (requests: typeof open) =>
+      capThreadActivitiesPreservingMilestones(
+        displayed([activity("new-work")], [...requests, ...later]),
+        2,
+      ).map((entry) => entry.id);
+    expect(cap(open)).toEqual(["new-work", "asked:open", "answer:open", "resolved:2"]);
+    expect(
+      cap([...open, activity("settled", "approval.resolved", { ...answer, ...session })]),
+    ).toEqual(["new-work", "resolved:2"]);
   });
 
   it("keeps an open hand-off's newest hint, and none of a finished one", () => {
@@ -259,7 +282,6 @@ describe("threadActivity", () => {
     expect(result.map((entry) => entry.id)).toEqual([
       "asked:open",
       "asked:retryable",
-      "retry",
       "asked:blocking",
       "recent-tool-1",
       "recent-tool-2",

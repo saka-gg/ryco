@@ -6,6 +6,10 @@ import {
   type ThreadActivityKind,
 } from "@ryco/contracts/orchestration";
 import {
+  ApprovalResponseIdentity,
+  ApprovalResponseState,
+} from "@ryco/contracts/approval-responses";
+import {
   THREAD_FILES_ARRIVED_ACTIVITY_KIND,
   THREAD_FILES_ARRIVING_ACTIVITY_KIND,
   THREAD_FORKED_ACTIVITY_KIND,
@@ -216,7 +220,7 @@ export function capThreadActivitiesPreservingMilestones<
 export function openRequestActivityIds(
   activities: ReadonlyArray<Pick<OrchestrationThreadActivity, "id" | "kind" | "payload">>,
 ): Set<string> {
-  const open = new Map<string, { runtimeSessionId: string | undefined; ids: string[] }>();
+  const open = new Map<string, OpenRequest & { readonly ids: ReadonlyArray<string> }>();
   // Hints are the hand-off's own work rows, so they sort before its request.
   const hints = new Map<string, string>();
   for (const activity of activities) {
@@ -228,25 +232,82 @@ export function openRequestActivityIds(
       hints.set(requestId, activity.id);
       continue;
     }
-    const payload = readApprovalActivityPayload(activity) ?? readUserInputActivityPayload(activity);
-    const key = `${isApprovalActivity(activity)}:${requestId}`;
+    const approval = readApprovalActivityPayload(activity);
+    const input = readUserInputActivityPayload(activity);
+    const identity = approval?.approvalIdentity ?? input?.userInputIdentity;
+    const payload = approval ?? input;
+    const key = `${approval !== undefined}:${requestId}`;
     if (activity.kind.endsWith(".requested")) {
-      open.set(key, { runtimeSessionId: payload?.runtimeSessionId, ids: [activity.id] });
+      open.set(key, {
+        identity: isResponseIdentity(identity) ? identity : undefined,
+        ids: [activity.id],
+      });
       continue;
     }
     const request = open.get(key);
     if (request === undefined) continue;
-    const settled = activity.kind.endsWith(".resolved")
-      ? // Another session's outcome for a reused id leaves this request open, as its card does.
-        payload?.runtimeSessionId === request.runtimeSessionId
-      : // An older failure that only its text calls final stays too: the card reads it.
-        payload?.responseState === "invalidated";
-    if (settled) open.delete(key);
-    else request.ids.push(activity.id);
+    // The node's own requests end with their one resolution.
+    const outcome = payload ? requestOutcome(request, activity.kind, payload, identity) : "settled";
+    if (outcome === "settled") open.delete(key);
+    else if (outcome !== null) {
+      open.set(key, { ...request, ...outcome, ids: [...request.ids, activity.id] });
+    }
   }
   const ids = new Set([...open.values()].flatMap((request) => request.ids));
   for (const [requestId, hintId] of hints) if (open.has(`false:${requestId}`)) ids.add(hintId);
   return ids;
+}
+
+interface OpenRequest {
+  readonly identity?: ApprovalResponseIdentity | undefined;
+  readonly responseAttemptId?: string | undefined;
+}
+
+const isResponseIdentity = Schema.is(ApprovalResponseIdentity);
+const isResponseState = Schema.is(ApprovalResponseState);
+
+/**
+ * What an answer, failure or resolution of an open approval or question does to it: settles it,
+ * changes its answer's state, or nothing (`null`) when it belongs to another callback, session or
+ * answer attempt that used the same request id. Cards and the activity cap both read it, so the
+ * cap never drops a request whose card is still open.
+ */
+export function requestOutcome(
+  request: OpenRequest,
+  kind: string,
+  payload: ActivityPayloadView<RequestActivityPayload>,
+  identity: unknown,
+): "settled" | { responseState: ApprovalResponseState; responseAttemptId?: string } | null {
+  const { responseAttemptId, responseState } = payload;
+  const named = isResponseIdentity(identity) ? identity : undefined;
+  const sameRequest = named?.requestEventId === request.identity?.requestEventId;
+  const sameAttempt = responseAttemptId === request.responseAttemptId;
+  if (kind.endsWith(".resolved")) {
+    return request.identity?.runtimeSessionId === payload.runtimeSessionId &&
+      (named === undefined || sameRequest) &&
+      (responseAttemptId === undefined || sameAttempt)
+      ? "settled"
+      : null;
+  }
+  const failed = kind.endsWith(".failed");
+  if (named !== undefined && isResponseState(responseState)) {
+    if (
+      !sameRequest ||
+      named.runtimeSessionId !== request.identity?.runtimeSessionId ||
+      (failed && !sameAttempt)
+    ) {
+      return null;
+    }
+    return responseState === "invalidated"
+      ? "settled"
+      : { responseState, ...(responseAttemptId === undefined ? {} : { responseAttemptId }) };
+  }
+  return failed &&
+    /(stale|unknown) pending (approval|user-input) request|unknown pending permission request/i.test(
+      payload.detail ?? "",
+    )
+    ? "settled"
+    : null;
 }
 
 function payloadRequestId(payload: unknown): string | null {

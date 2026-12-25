@@ -14,6 +14,7 @@ import {
   collectChangedFiles,
   compareThreadActivitiesInLifecycleOrder,
   isContextCompactionActivity,
+  requestOutcome,
 } from "@ryco/shared/threadActivity";
 import {
   isApprovalActivity,
@@ -444,20 +445,6 @@ function requestKindFromRequestType(requestType: unknown): PendingApproval["requ
   }
 }
 
-function isStalePendingRequestFailureDetail(detail: string | undefined): boolean {
-  const normalized = detail?.toLowerCase();
-  if (!normalized) {
-    return false;
-  }
-  return (
-    normalized.includes("stale pending approval request") ||
-    normalized.includes("stale pending user-input request") ||
-    normalized.includes("unknown pending approval request") ||
-    normalized.includes("unknown pending permission request") ||
-    normalized.includes("unknown pending user-input request")
-  );
-}
-
 function requestIdFromPayload(
   payload: ActivityPayloadView<RequestActivityPayload>,
 ): ApprovalRequestId | null {
@@ -514,59 +501,15 @@ function updatePendingApprovalState(
   }
 
   const current = requestId ? openByRequestId.get(requestId) : undefined;
-  if (
-    current &&
-    requestId &&
-    (activity.kind === "approval.response.submitted" ||
-      activity.kind === "provider.approval.respond.failed") &&
-    Schema.is(ApprovalResponseIdentity)(payload.approvalIdentity) &&
-    Schema.is(ApprovalResponseState)(payload.responseState)
-  ) {
-    const identity = payload.approvalIdentity;
-    if (
-      identity.requestEventId !== current.approvalIdentity?.requestEventId ||
-      identity.runtimeSessionId !== current.approvalIdentity?.runtimeSessionId
-    )
-      return;
-    if (
-      activity.kind !== "approval.response.submitted" &&
-      current.responseAttemptId !== payload.responseAttemptId
-    )
-      return;
-    if (payload.responseState === "invalidated") openByRequestId.delete(requestId);
-    else
-      openByRequestId.set(requestId, {
-        ...current,
-        responseState: payload.responseState,
-        ...(payload.responseAttemptId !== undefined
-          ? { responseAttemptId: payload.responseAttemptId }
-          : {}),
-      });
-    return;
-  }
-  if (activity.kind === "approval.resolved" && requestId) {
-    if (current?.approvalIdentity?.runtimeSessionId !== payload.runtimeSessionId) return;
-    if (
-      Schema.is(ApprovalResponseIdentity)(payload.approvalIdentity) &&
-      payload.approvalIdentity.requestEventId !== current?.approvalIdentity?.requestEventId
-    )
-      return;
-    if (
-      payload.responseAttemptId !== undefined &&
-      payload.responseAttemptId !== current?.responseAttemptId
-    )
-      return;
-    openByRequestId.delete(requestId);
-    return;
-  }
-
-  if (
-    activity.kind === "provider.approval.respond.failed" &&
-    requestId &&
-    isStalePendingRequestFailureDetail(detail)
-  ) {
-    openByRequestId.delete(requestId);
-  }
+  if (!requestId || !current) return;
+  const outcome = requestOutcome(
+    { identity: current.approvalIdentity, responseAttemptId: current.responseAttemptId },
+    activity.kind,
+    payload,
+    payload.approvalIdentity,
+  );
+  if (outcome === "settled") openByRequestId.delete(requestId);
+  else if (outcome !== null) openByRequestId.set(requestId, { ...current, ...outcome });
 }
 
 function pendingApprovalsFromState(
@@ -638,59 +581,15 @@ function updatePendingUserInputState(
   }
 
   const current = requestId ? openByRequestId.get(requestId) : undefined;
-  if (
-    current &&
-    requestId &&
-    (activity.kind === "user-input.response.submitted" ||
-      activity.kind === "provider.user-input.respond.failed") &&
-    Schema.is(ApprovalResponseIdentity)(payload.userInputIdentity) &&
-    Schema.is(ApprovalResponseState)(payload.responseState)
-  ) {
-    const identity = payload.userInputIdentity;
-    if (
-      identity.requestEventId !== current.userInputIdentity?.requestEventId ||
-      identity.runtimeSessionId !== current.userInputIdentity?.runtimeSessionId
-    )
-      return;
-    if (
-      activity.kind !== "user-input.response.submitted" &&
-      current.responseAttemptId !== payload.responseAttemptId
-    )
-      return;
-    if (payload.responseState === "invalidated") openByRequestId.delete(requestId);
-    else
-      openByRequestId.set(requestId, {
-        ...current,
-        responseState: payload.responseState,
-        ...(payload.responseAttemptId !== undefined
-          ? { responseAttemptId: payload.responseAttemptId }
-          : {}),
-      });
-    return;
-  }
-  if (activity.kind === "user-input.resolved" && requestId) {
-    if (current?.userInputIdentity?.runtimeSessionId !== payload.runtimeSessionId) return;
-    if (
-      Schema.is(ApprovalResponseIdentity)(payload.userInputIdentity) &&
-      payload.userInputIdentity.requestEventId !== current?.userInputIdentity?.requestEventId
-    )
-      return;
-    if (
-      payload.responseAttemptId !== undefined &&
-      payload.responseAttemptId !== current?.responseAttemptId
-    )
-      return;
-    openByRequestId.delete(requestId);
-    return;
-  }
-
-  if (
-    activity.kind === "provider.user-input.respond.failed" &&
-    requestId &&
-    isStalePendingRequestFailureDetail(detail)
-  ) {
-    openByRequestId.delete(requestId);
-  }
+  if (!requestId || !current) return;
+  const outcome = requestOutcome(
+    { identity: current.userInputIdentity, responseAttemptId: current.responseAttemptId },
+    activity.kind,
+    payload,
+    payload.userInputIdentity,
+  );
+  if (outcome === "settled") openByRequestId.delete(requestId);
+  else if (outcome !== null) openByRequestId.set(requestId, { ...current, ...outcome });
 }
 function pendingUserInputsFromState(
   openByRequestId: ReadonlyMap<ApprovalRequestId, PendingUserInput>,
