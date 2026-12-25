@@ -10,6 +10,7 @@ import type { PhoneConnectionRegistry } from "../connection/environmentActions.t
 import {
   MAX_MOBILE_HOSTED_CONNECTIONS,
   mobileHostedConnectionsStore,
+  readMobileHostedConnectionCoordinator,
 } from "../connection/hostedConnectionCoordinator.ts";
 import { mobileHostedConnectionScopes } from "../connection/hostedConnectionScopes.ts";
 import {
@@ -31,7 +32,11 @@ export function createHostedWorkspaceDemand(input: {
   readonly registry: Pick<PhoneConnectionRegistry, "catalog">;
   readonly appLifecycle: AppLifecycleService;
   readonly trust: ReturnType<typeof createNodeTrustStore>;
-}): { readonly retain: () => () => void } {
+}): {
+  readonly retain: () => () => void;
+  /** The person asks again: for what failed, at once, and for what refused. */
+  readonly retry: () => void;
+} {
   const { appLifecycle, trust } = input;
   const { registryStore } = input.registry.catalog;
   const discovery = createHostedWorkspaceDiscovery(
@@ -73,6 +78,11 @@ export function createHostedWorkspaceDemand(input: {
   };
 
   return {
+    retry: () => {
+      discovery.retry();
+      readMobileHostedConnectionCoordinator()?.retryFailed();
+      schedule();
+    },
     retain: () => {
       holders += 1;
       if (stop === null) {

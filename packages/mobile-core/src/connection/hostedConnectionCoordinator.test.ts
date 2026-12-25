@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import {
   createMobileHostedConnectionCoordinator,
+  FAILED_CONNECTION_RETRY_BASE_MS,
   MAX_MOBILE_HOSTED_CONNECTIONS,
   MOBILE_HOSTED_WAKE_STAGGER_MS,
   mobileHostedConnectionsStore,
@@ -733,6 +734,144 @@ describe("mobile hosted connection coordinator", () => {
     ]);
     expect(live).toEqual(new Set([nodeB.environmentId, nodeC.environmentId, nodeD.environmentId]));
     expect(peak).toBe(MAX_MOBILE_HOSTED_CONNECTIONS);
+  });
+
+  it("starts a failed machine over after a delay that grows, and at once when asked", async () => {
+    viewThread(nodeA);
+    await vi.advanceTimersByTimeAsync(10);
+    const fail = async () => {
+      sessions().failure(nodeA.environmentId, generationOf(nodeA.environmentId), {
+        kind: "protocol",
+        retryable: false,
+        closeReason: "channel_rejected",
+      });
+      await flush();
+    };
+    const attempts = () => connectEnvironment.mock.calls.length;
+
+    const waits: number[] = [];
+    for (let round = 1; round <= 3; round += 1) {
+      await fail();
+      const start = Date.now();
+      while (attempts() === round) await vi.advanceTimersByTimeAsync(100);
+      waits.push(Date.now() - start);
+    }
+    expect(waits[0]).toBeGreaterThanOrEqual(FAILED_CONNECTION_RETRY_BASE_MS * 0.8);
+    expect(waits[1]).toBeGreaterThan(waits[0]!);
+    expect(waits[2]).toBeGreaterThan(waits[1]!);
+
+    await fail();
+    coordinator.retryFailed();
+    await flush();
+    expect(attempts()).toBe(5);
+    establish(nodeA.environmentId);
+    expect(sessions().read(nodeA.environmentId)?.sessionStatus).toBe("ready");
+    expect(live).toEqual(new Set([nodeA.environmentId]));
+    expect(peak).toBe(1);
+  });
+
+  it("starts the selected machine over without ending its selection", async () => {
+    await coordinator.acquireNode(nodeA.id);
+    const fail = async () => {
+      sessions().failure(nodeA.environmentId, generationOf(nodeA.environmentId), {
+        kind: "protocol",
+        retryable: false,
+        closeReason: "channel_rejected",
+      });
+      await flush();
+    };
+    await fail();
+    await vi.advanceTimersByTimeAsync(2 * FAILED_CONNECTION_RETRY_BASE_MS);
+    expect(connectEnvironment).toHaveBeenCalledTimes(2);
+    await fail();
+    coordinator.retryFailed();
+    await flush();
+    expect(connectEnvironment).toHaveBeenCalledTimes(3);
+    expect(hostedHubStore.getState().selectedNode?.id).toBe(nodeA.id);
+    expect(releaseEnvironment).not.toHaveBeenCalled();
+    expect(coordinator.demand().activeConnectionCount).toBe(1);
+  });
+
+  it("starts the selected machine over when it is chosen again", async () => {
+    await coordinator.acquireNode(nodeA.id);
+    sessions().failure(nodeA.environmentId, generationOf(nodeA.environmentId), {
+      kind: "protocol",
+      retryable: false,
+      closeReason: "channel_rejected",
+    });
+    await flush();
+    await coordinator.acquireNode(nodeA.id);
+    await flush();
+    expect(connectEnvironment).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts the selected machine over once the directory is current again", async () => {
+    await coordinator.acquireNode(nodeA.id);
+    const { listNodes } = hostedHubApi;
+    const answer = vi.mocked(listNodes).getMockImplementation()!;
+    vi.mocked(listNodes).mockRejectedValue(new Error("No network."));
+    await hostedHubController.refreshDirectory().catch(() => undefined);
+    expect(hostedHubStore.getState().directoryStatus).toBe("stale");
+    sessions().failure(nodeA.environmentId, generationOf(nodeA.environmentId), {
+      kind: "protocol",
+      retryable: false,
+      closeReason: "channel_rejected",
+    });
+    await flush();
+    await vi.advanceTimersByTimeAsync(1.5 * FAILED_CONNECTION_RETRY_BASE_MS);
+    expect(connectEnvironment).toHaveBeenCalledOnce();
+    vi.mocked(listNodes).mockImplementation(answer);
+    await hostedHubController.refreshDirectory();
+    await flush();
+    expect(hostedHubStore.getState().directoryStatus).toBe("ready");
+    expect(connectEnvironment).toHaveBeenCalledTimes(2);
+    expect(hostedHubStore.getState().selectedNode?.id).toBe(nodeA.id);
+  });
+
+  it("does not wait out a delay when something of the machine is opened", async () => {
+    const close = viewThread(nodeA);
+    await vi.advanceTimersByTimeAsync(10);
+    sessions().failure(nodeA.environmentId, generationOf(nodeA.environmentId), {
+      kind: "protocol",
+      retryable: false,
+      closeReason: "channel_rejected",
+    });
+    await flush();
+    close();
+    await flush();
+    expect(connectEnvironment).toHaveBeenCalledOnce();
+    viewThread(nodeA);
+    await flush();
+    expect(connectEnvironment).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves a machine that refuses this phone alone until the person asks", async () => {
+    viewThread(nodeA);
+    await vi.advanceTimersByTimeAsync(10);
+    sessions().failure(nodeA.environmentId, generationOf(nodeA.environmentId), {
+      kind: "incompatible",
+      retryable: false,
+    });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(connectEnvironment).toHaveBeenCalledOnce();
+    coordinator.retryFailed();
+    await flush();
+    expect(connectEnvironment).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not wait out a delay once the app is back in the foreground", async () => {
+    viewThread(nodeA);
+    await vi.advanceTimersByTimeAsync(10);
+    sessions().failure(nodeA.environmentId, generationOf(nodeA.environmentId), {
+      kind: "protocol",
+      retryable: false,
+      closeReason: "channel_rejected",
+    });
+    await flush();
+    await background();
+    await hostedHubController.recoverAfterConnectivity();
+    await flush();
+    expect(connectEnvironment).toHaveBeenCalledTimes(2);
   });
 
   it("closes a failed mounted view's channel before connecting it again once its directory entry changed", async () => {

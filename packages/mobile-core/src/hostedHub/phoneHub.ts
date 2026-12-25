@@ -17,12 +17,15 @@ import { installHubRosterMirror } from "./rosterMirror.ts";
 import { createHubRosterStorage } from "./rosterStorage.ts";
 import { installHubSelectionPersistence } from "./selectionPersistence.ts";
 import { createHostedWorkspaceDemand } from "./workspaceDemand.ts";
+import { createWorkspaceRecovery } from "./workspaceRecovery.ts";
 
 export interface PhoneHub {
   /** How far the roster's machines are trusted, kept current while somebody listens. */
   readonly trust: ReturnType<typeof createNodeTrustStore>;
   /** Asks for every machine's work until released; see `createHostedWorkspaceDemand`. */
   readonly retainWorkspace: () => () => void;
+  /** What the machines' connections are coming back from, for the list to say. */
+  readonly recovery: ReturnType<typeof createWorkspaceRecovery>;
   readonly start: () => () => void;
 }
 
@@ -72,6 +75,7 @@ export function createPhoneHub(
   return {
     trust,
     retainWorkspace: demand.retain,
+    recovery: createWorkspaceRecovery({ registry, trust, retryMachines: demand.retry }),
     start: () => {
       let stopped = false;
       const rosterStorage = createHubRosterStorage({ db, now: () => Date.now() });

@@ -17,6 +17,7 @@ import {
   type HostedRelayTransportStatus,
   type HostedRycoSessionStatus,
 } from "@ryco/client-runtime/authorization";
+import { HostedReconnectPolicy } from "@ryco/client-runtime/relay/reconnectPolicy";
 import {
   createConnectionDemandExecutor,
   isWarmRestoreForegroundSettled,
@@ -32,6 +33,7 @@ import type {
   MobileHostedConnectionScope,
   MobileHostedScopeLeaseStore,
 } from "./hostedConnectionScopes.ts";
+import { connectionLog } from "../diagnostics/connectionLog.ts";
 
 /**
  * docs/relay-capacity-assessment-3b.md discharges Wave 3b for at most three
@@ -49,6 +51,9 @@ export const MAX_MOBILE_HOSTED_CONNECTIONS = UNIFIED_WORKSPACE_MAX_CONNECTIONS;
  */
 export const MOBILE_HOSTED_WAKE_STAGGER_MS = 150;
 
+/** The delay before a failed machine is tried again; it doubles up to a minute. */
+export const FAILED_CONNECTION_RETRY_BASE_MS = 2_000;
+
 /** One hosted environment's session, as the mobile surfaces read it. */
 export interface MobileHostedConnectionState {
   readonly environmentId: EnvironmentId;
@@ -64,6 +69,8 @@ export interface MobileHostedConnectionState {
   readonly sessionEstablished: boolean;
   readonly sessionRecoveredAfterUnknown: boolean;
   readonly errorMessage: string | null;
+  /** The Hub or the machine said no, so asking again changes nothing: see {@link connectionRefused}. */
+  readonly refused: boolean;
   /** The failure this connection is waiting out, while its transport is not online (`hostedOutageFailure`). */
   readonly outageFailure: HostedRelayFailureKind | null;
 }
@@ -120,6 +127,7 @@ function connectionStateFor(record: HostedEnvironmentSessionRecord): MobileHoste
       : record.failure === null
         ? null
         : relayFailureMessage(record.failure),
+    refused: connectionRefused(record),
     outageFailure: hostedOutageFailure(record),
   };
   projectedStates.set(record, state);
@@ -211,6 +219,10 @@ export interface MobileHostedConnectionCoordinator {
   readonly releaseNonRetainedForBackground: () => Promise<void>;
   readonly cancelPendingRecovery: () => void;
   readonly reconnectRetainedAfterForeground: () => void;
+  /** Its attempts fail for good: true from the first until one gets it ready again. */
+  readonly isFailing: (environmentId: EnvironmentId) => boolean;
+  /** The person asks for every machine whose attempt failed, now rather than after its delay. */
+  readonly retryFailed: () => void;
   readonly releaseAll: () => Promise<void>;
   /** The executor's view: demand, queued environments, slots and pending wakes. */
   readonly demand: () => ConnectionDemandExecutorSnapshot;
@@ -248,6 +260,20 @@ function scopeDemand(
     case "project-copy":
       return { environmentId, scope: { type: "project-copy", copyId: scope.copyId } };
   }
+}
+
+/** An environment whose attempt failed for good, and when it may start over. */
+interface FailedConnection {
+  readonly policy: HostedReconnectPolicy;
+  /** The generations counted last. */
+  failed: number | null;
+  opened: number | null;
+  /** No attempt got it ready since. */
+  failing: boolean;
+  /** Set while the next attempt waits. */
+  timer: unknown;
+  /** It was to start over while nothing could: the next time something can, it does. */
+  due: boolean;
 }
 
 /** The account is signed in and this browser lifecycle has checked its access and directory. */
@@ -292,11 +318,22 @@ function connectionFailed(record: HostedEnvironmentSessionRecord): boolean {
 }
 
 /**
+ * It failed because the Hub or the machine refuses this phone: access removed,
+ * the machine revoked, or versions that do not fit. Only a changed directory
+ * entry or the person can lift that. Every other failure is of one attempt.
+ */
+function connectionRefused(record: HostedEnvironmentSessionRecord): boolean {
+  if (!connectionFailed(record)) return false;
+  const kind = record.failure?.kind;
+  return kind === "authorization-removed" || kind === "revoked" || kind === "incompatible";
+}
+
+/**
  * Whether the environment takes one of the executor's slots: a live or
  * establishing session, or a failed one whose failure still blocks
- * reconnecting. Nothing connects that one again until its directory entry
- * changes or the user retries, and its channel may still be open, so it keeps
- * its slot until it is released or started over.
+ * reconnecting. Its channel may still be open, so it keeps its slot until it is
+ * released or started over: by its next attempt ({@link connectionRefused} has
+ * none), a changed directory entry or the user.
  */
 function holdsConnectionSlot(record: HostedEnvironmentSessionRecord): boolean {
   return (
@@ -347,7 +384,10 @@ function hostedNodeForEnvironment(environmentId: EnvironmentId): HostedHubNode |
  * the registry, so suspended sessions are planned again, and a failed one keeps
  * its slot while its channel may still be open. An environment nobody demands
  * whose connection is down or failed is released instead of reconnecting by
- * itself — also when its demand ends only after the drop. After the
+ * itself — also when its demand ends only after the drop. One that is demanded
+ * starts over after a growing delay when its attempt failed for good, as one
+ * lost request or an unreadable key store makes it: without that a machine
+ * stays away for as long as the same screen is open. After the
  * background the executor restores the last warm set, the recently selected
  * environments, as preemptible demand once access is revalidated and the
  * selected one has connected; it never moves the selection.
@@ -368,6 +408,8 @@ export function createMobileHostedConnectionCoordinator(
   const releasesInFlight = new Set<Promise<void>>();
   /** Whether the executor last heard of each record as live. */
   const observed = new Map<EnvironmentId, boolean>();
+  /** Environments whose last attempt failed for good, until one stays connected. */
+  const failures = new Map<EnvironmentId, FailedConnection>();
   let recordSyncScheduled = false;
   let disposed = false;
 
@@ -378,6 +420,97 @@ export function createMobileHostedConnectionCoordinator(
     };
     void release.then(settled, settled);
     return release;
+  };
+
+  const failureOf = (environmentId: EnvironmentId): FailedConnection => {
+    let failure = failures.get(environmentId);
+    if (failure === undefined) {
+      const policy = new HostedReconnectPolicy({
+        baseDelayMs: FAILED_CONNECTION_RETRY_BASE_MS,
+        now: deps.now,
+      });
+      failure = { policy, failed: null, opened: null, failing: false, timer: null, due: false };
+      failures.set(environmentId, failure);
+    }
+    return failure;
+  };
+
+  const clearWait = (environmentId: EnvironmentId) => {
+    const failure = failures.get(environmentId);
+    if (failure === undefined || failure.timer === null) return;
+    deps.clearTimeout(failure.timer);
+    failure.timer = null;
+  };
+
+  /** The environment may connect now, however long ago its last attempt failed. */
+  const endWait = (environmentId: EnvironmentId) => {
+    clearWait(environmentId);
+    executor.unpark(environmentId);
+  };
+
+  /** Whether the Hub's owner starts anything: access is checked and the directory current. */
+  const canStartOver = (state = hostedHubStore.getState()) =>
+    accessRevalidated(state) && state.directoryStatus === "ready";
+
+  /** A failed environment connects anew. */
+  const startOver = (environmentId: EnvironmentId) => {
+    const failure = failures.get(environmentId);
+    if (failure !== undefined) failure.due = !canStartOver();
+    if (failure?.due === true) return;
+    endWait(environmentId);
+    const record = sessions.read(environmentId);
+    if (record === undefined || !connectionFailed(record)) return;
+    // To release the selected one would end its selection too: it is renewed in
+    // place, and its new connection replaces the failed one.
+    if (hostedHubStore.getState().selectedNode?.environmentId === environmentId) {
+      void hostedHubController.retrySelectedNode();
+      return;
+    }
+    // Released first: its channel may still be open. Its demand connects it afresh.
+    void release(environmentId, false);
+  };
+
+  /** For callers inside an update or a plan, which has to end before anything is released. */
+  const startOverSoon = (environmentId: EnvironmentId) => {
+    clearWait(environmentId);
+    void Promise.resolve().then(() => {
+      if (disposed) return;
+      startOver(environmentId);
+      executor.reconcile();
+    });
+  };
+
+  /** Once per failed attempt, count it and say when the next one is due. */
+  const noteFailure = (record: HostedEnvironmentSessionRecord) => {
+    const { environmentId, generation } = record;
+    if (!connectionFailed(record)) {
+      const known = failures.get(environmentId);
+      if (known !== undefined && record.sessionEstablished && known.opened !== generation) {
+        known.opened = generation;
+        known.failing = false;
+        known.policy.opened();
+      }
+      return;
+    }
+    const failure = failureOf(environmentId);
+    if (failure.failed === generation) return;
+    failure.failed = generation;
+    failure.failing = true;
+    if (connectionRefused(record)) return;
+    failure.policy.closed();
+    if (failure.timer !== null) deps.clearTimeout(failure.timer);
+    const delay = failure.policy.nextDelay();
+    connectionLog.note("starts-over", { machine: connectionLog.machine(environmentId), ms: delay });
+    failure.timer = deps.setTimeout(() => {
+      if (disposed) return;
+      startOver(environmentId);
+      executor.reconcile();
+    }, delay);
+  };
+
+  const forgetFailures = () => {
+    for (const { timer } of failures.values()) if (timer !== null) deps.clearTimeout(timer);
+    failures.clear();
   };
 
   const syncLeases = () => {
@@ -409,6 +542,10 @@ export function createMobileHostedConnectionCoordinator(
     for (const [key, lease] of desired) {
       const leaseId = leases.get(key);
       if (leaseId !== undefined && executor.renew(leaseId)) continue;
+      // The person opened something of a machine that waits for its next attempt.
+      if (lease.preemptible !== true && failures.get(lease.environmentId)?.timer != null) {
+        startOverSoon(lease.environmentId);
+      }
       leases.set(key, executor.retain(lease));
     }
     // An environment whose connection dropped while it was demanded stops
@@ -418,6 +555,8 @@ export function createMobileHostedConnectionCoordinator(
 
   const acquire = async (environmentId: EnvironmentId): Promise<ConnectionDemandConnectResult> => {
     if (held.has(environmentId)) return "refused";
+    // Its last attempt failed a moment ago: parked, without a slot, until the next is due.
+    if (failures.get(environmentId)?.timer != null) return "refused";
     const node = hostedNodeForEnvironment(environmentId);
     // Held back until the directory lists it; it takes no slot meanwhile.
     if (!node) {
@@ -522,6 +661,7 @@ export function createMobileHostedConnectionCoordinator(
       executor.reportConnected(environmentId, false);
       return;
     }
+    noteFailure(record);
     // A failed session whose directory entry changed may connect again. The
     // selected one is the foreground, planned first into the slot it frees, and
     // its reconnect replaces the failed channel. Any other could wait behind
@@ -620,11 +760,14 @@ export function createMobileHostedConnectionCoordinator(
     // Asking for the node is a new demand edge, and only a foreground user acts.
     held.delete(node.environmentId);
     unlisted.delete(node.environmentId);
-    executor.unpark(node.environmentId);
+    endWait(node.environmentId);
     executor.setBackgrounded(false);
     // A cursor move only: the selection lease and the foreground follow it.
     await hostedHubController.selectNode(nodeId);
     if (disposed) return;
+    // Chosen already: that changed nothing, and its failed attempt still stands.
+    const chosen = sessions.read(node.environmentId);
+    if (chosen !== undefined && connectionFailed(chosen)) startOver(node.environmentId);
     // A node opened again is listed first even when its session is reused as
     // it is; its selection lease already makes it the last one evicted.
     const entry = deps.nodeForId(nodeId);
@@ -641,6 +784,7 @@ export function createMobileHostedConnectionCoordinator(
 
   let lastConnectability = connectabilityKey(hostedHubStore.getState());
   let wasRevalidated = accessRevalidated(hostedHubStore.getState());
+  let couldStartOver = canStartOver();
   let wasDirectoryReady = hostedHubStore.getState().directoryStatus === "ready";
   let warmAuthority = warmSetAuthority(hostedHubStore.getState(), null);
   const unsubscribeHosted = hostedHubStore.subscribe(() => {
@@ -649,6 +793,7 @@ export function createMobileHostedConnectionCoordinator(
     const authority = warmSetAuthority(state, warmAuthority);
     if (authority !== warmAuthority) {
       if (warmAuthority !== null) executor.resetWarmSet();
+      forgetFailures();
       warmAuthority = authority;
     }
     const next = connectabilityKey(state);
@@ -660,11 +805,18 @@ export function createMobileHostedConnectionCoordinator(
     if (revalidated && !wasRevalidated) {
       executor.setBackgrounded(false);
       executor.pollWarmRestore();
+      // What failed before the app was away is asked for again at once.
+      for (const environmentId of failures.keys()) startOverSoon(environmentId);
     }
     wasRevalidated = revalidated;
     const directoryReady = state.directoryStatus === "ready";
     if (directoryReady && !wasDirectoryReady) executor.pollWarmRestore();
     wasDirectoryReady = directoryReady;
+    const startsOver = canStartOver(state);
+    if (startsOver && !couldStartOver) {
+      for (const [environmentId, { due }] of failures) if (due) startOverSoon(environmentId);
+    }
+    couldStartOver = startsOver;
     // An environment the directory did not list may be listed now.
     for (const environmentId of Array.from(unlisted)) {
       if (!hostedNodeForEnvironment(environmentId)) continue;
@@ -722,7 +874,7 @@ export function createMobileHostedConnectionCoordinator(
       // A retry, or a directory entry that changed, lifts a refusal.
       if (request.reason !== "resume" && request.environmentId !== undefined) {
         held.delete(request.environmentId);
-        executor.unpark(request.environmentId);
+        endWait(request.environmentId);
       }
       // The controller asks once an environment can connect again, which only a
       // foreground app sees; one asked for too early is refused and re-planned.
@@ -747,6 +899,23 @@ export function createMobileHostedConnectionCoordinator(
       executor.setBackgrounded(false);
       executor.reconcile();
     },
+    isFailing(environmentId) {
+      const record = sessions.read(environmentId);
+      if (record?.sessionEstablished === true && !connectionFailed(record)) return false;
+      return (
+        (record !== undefined && connectionFailed(record)) ||
+        failures.get(environmentId)?.failing === true
+      );
+    },
+    retryFailed() {
+      if (disposed) return;
+      for (const record of sessions.list()) {
+        if (connectionFailed(record)) startOver(record.environmentId);
+      }
+      for (const environmentId of failures.keys()) endWait(environmentId);
+      executor.setBackgrounded(false);
+      executor.reconcile();
+    },
     async releaseAll() {
       await Promise.all(sessions.list().map((record) => release(record.environmentId, false)));
     },
@@ -754,6 +923,7 @@ export function createMobileHostedConnectionCoordinator(
     dispose() {
       if (disposed) return;
       disposed = true;
+      forgetFailures();
       unsubscribeHosted();
       unsubscribeSessions();
       unsubscribeScopes();

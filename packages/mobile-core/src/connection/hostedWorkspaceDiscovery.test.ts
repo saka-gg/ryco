@@ -11,7 +11,10 @@ const candidates = Array.from({ length: 5 }, (_, index) => ({
   eligible: true,
   ready: false,
   failed: false,
+  refused: false,
 }));
+
+type Candidate = HostedWorkspaceDiscoveryCandidate;
 
 function fixture(limit = 1) {
   const retained = new Set<EnvironmentId>();
@@ -130,11 +133,42 @@ describe("hosted Home workspace discovery", () => {
     f.update(nodes.map((node, index) => ({ ...node, ready: index !== 1 })));
     expect([...f.retained]).toEqual(nodes.map((node) => node.environmentId));
     expect(f.retain).toHaveBeenCalledTimes(3);
-    // A machine that failed for good gives its hold up; one going offline too.
-    f.update(nodes.map((node, index) => ({ ...node, failed: index === 0, eligible: index !== 2 })));
+    // A failed attempt is not the end: only a held machine is tried again.
+    f.update(nodes.map((node, index) => ({ ...node, failed: index === 0 })));
+    expect(f.retained.size).toBe(3);
+    // A machine that refuses this phone gives its hold up; one going offline too.
+    f.update(
+      nodes.map((node, index) => ({ ...node, refused: index === 0, eligible: index !== 2 })),
+    );
     expect([...f.retained]).toEqual([nodes[1]!.environmentId]);
     f.update(nodes, false);
     expect(f.retained.size).toBe(0);
+  });
+
+  it("asks for a failed machine again once the others had their turn", () => {
+    const f = fixture();
+    const [first, second, third] = candidates as [Candidate, Candidate, Candidate];
+    f.update([first, second, third]);
+    f.update([{ ...first, failed: true }, second, third]);
+    expect([...f.retained]).toEqual([second.environmentId]);
+    f.update([first, { ...second, ready: true }, { ...third, ready: true }]);
+    expect([...f.retained]).toEqual([first.environmentId]);
+    // It fails once more and stays held: the connection plane decides when it is due.
+    f.update([{ ...first, failed: true }, second, third]);
+    expect([...f.retained]).toEqual([first.environmentId]);
+    f.update([{ ...first, ready: true }, second, third]);
+    expect(f.retained.size).toBe(0);
+  });
+
+  it("asks for a machine that refused only when the person does", () => {
+    const f = fixture();
+    const node = candidates[0]!;
+    f.update([{ ...node, failed: true, refused: true }]);
+    f.update([node]);
+    expect(f.retained.size).toBe(0);
+    f.discovery.retry();
+    f.update([node]);
+    expect([...f.retained]).toEqual([node.environmentId]);
   });
 
   it("holds a fourth machine only for its read once the account outgrows the bound", () => {

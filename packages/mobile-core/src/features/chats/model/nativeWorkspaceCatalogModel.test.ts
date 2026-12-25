@@ -44,6 +44,7 @@ function connection(
     sessionEstablished: true,
     sessionRecoveredAfterUnknown: false,
     errorMessage: null,
+    refused: false,
     outageFailure: null,
     ...overrides,
   };

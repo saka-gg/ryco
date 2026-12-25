@@ -122,7 +122,9 @@ export function watchMobileHubSession(): () => void {
   const unsubscribeFeatures = getHostedHubApi().subscribeHubFeatures(current.sync);
   const unsubscribeLifecycle = mobileAppLifecycle.subscribe((event) => {
     if (event === "background" || event === "foreground") current.sync();
-    else if (event === "network-changed") current.networkChanged();
+    // Back in the foreground is a new network path as well: a socket kept while the
+    // app was suspended may have died without a word, and relay streams would ride it.
+    if (event === "foreground" || event === "network-changed") current.networkChanged();
   });
   stopWatching = () => {
     unsubscribeStore();

@@ -16,6 +16,8 @@ export interface HostedDemandCandidate {
   /** Its own session is established and it accepted its own current shell snapshot. */
   readonly ready: boolean;
   readonly failed: boolean;
+  /** It failed because it refuses this phone, not for one attempt's sake. */
+  readonly refused: boolean;
 }
 
 export interface HostedDemandCandidates {
@@ -77,6 +79,7 @@ export function hostedDemandCandidates(input: {
         session.sessionStatus === "ready" &&
         input.shellCurrentByEnvironmentId[node.environmentId] === true,
       failed: session?.transportStatus === "terminal-failure",
+      refused: session?.refused === true,
     };
   });
 }

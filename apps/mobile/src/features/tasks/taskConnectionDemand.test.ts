@@ -33,8 +33,9 @@ function hub(current = true) {
         eligible: true,
         ready: false,
         failed: false,
+        refused: false,
       })),
-      { environmentId: OFFLINE, eligible: false, ready: false, failed: false },
+      { environmentId: OFFLINE, eligible: false, ready: false, failed: false, refused: false },
     ],
   };
 }

@@ -11,7 +11,10 @@ export interface HostedWorkspaceDiscoveryCandidate {
   readonly eligible: boolean;
   /** This environment accepted its own current shell snapshot. */
   readonly ready: boolean;
+  /** Its last attempt failed; the connection plane starts over after a delay while it is held. */
   readonly failed: boolean;
+  /** It refuses this phone: asking again changes nothing. */
+  readonly refused: boolean;
 }
 
 /**
@@ -26,7 +29,9 @@ export interface HostedWorkspaceDiscoveryCandidate {
  * reconnects it instead of leaving its rows cached until the next visit. With
  * more machines than slots a hold is disposable: it ends once its machine
  * accepted its own shell snapshot, and completed reads are remembered for this
- * visit so eviction under the connection bound cannot cycle through them.
+ * visit so eviction under the connection bound cannot cycle through them. A
+ * machine that failed is moved past then, and asked for again after the others:
+ * dropped for good, it would stay away for as long as Home is in view.
  */
 export function createHostedWorkspaceDiscovery(
   retain: (environmentId: EnvironmentId) => () => void,
@@ -38,7 +43,9 @@ export function createHostedWorkspaceDiscovery(
   /** Held machines and their releases, in the order they were taken. */
   const held = new Map<EnvironmentId, () => void>();
   const completed = new Set<EnvironmentId>();
+  /** Failed since the others were asked for. */
   const failed = new Set<EnvironmentId>();
+  const refused = new Set<EnvironmentId>();
 
   const release = (environmentId: EnvironmentId) => {
     const releaseHold = held.get(environmentId);
@@ -56,6 +63,7 @@ export function createHostedWorkspaceDiscovery(
     active = false;
     completed.clear();
     failed.clear();
+    refused.clear();
   };
 
   return {
@@ -72,6 +80,7 @@ export function createHostedWorkspaceDiscovery(
       if (nextActive && !active) {
         completed.clear();
         failed.clear();
+        refused.clear();
       }
       active = nextActive;
       if (!active) {
@@ -85,26 +94,26 @@ export function createHostedWorkspaceDiscovery(
       );
       // A machine returning online, regaining access or leaving the direct
       // plane needs a fresh read, even if it completed an earlier discovery.
-      for (const environmentId of completed) {
-        if (!eligibleIds.has(environmentId)) completed.delete(environmentId);
-      }
-      for (const environmentId of failed) {
-        if (!eligibleIds.has(environmentId)) failed.delete(environmentId);
+      for (const known of [completed, failed, refused]) {
+        for (const environmentId of known) {
+          if (!eligibleIds.has(environmentId)) known.delete(environmentId);
+        }
       }
       for (const candidate of input.candidates) {
         if (!candidate.eligible) continue;
         if (candidate.ready) completed.add(candidate.environmentId);
         if (candidate.failed) failed.add(candidate.environmentId);
+        if (candidate.refused) refused.add(candidate.environmentId);
       }
       const connectable = input.candidates.filter(
-        (candidate) => candidate.eligible && !failed.has(candidate.environmentId),
+        (candidate) => candidate.eligible && !refused.has(candidate.environmentId),
       );
       // Every machine fits a slot: all of them stay held. Otherwise only the
       // ones still owed a read are.
+      const owed = connectable.filter((candidate) => !completed.has(candidate.environmentId));
+      const untried = owed.filter((candidate) => !failed.has(candidate.environmentId));
       const wanted =
-        connectable.length <= bound
-          ? connectable
-          : connectable.filter((candidate) => !completed.has(candidate.environmentId));
+        connectable.length <= bound ? connectable : untried.length > 0 ? untried : owed;
       const wantedIds = new Set(wanted.map((candidate) => candidate.environmentId));
       for (const environmentId of Array.from(held.keys())) {
         if (!wantedIds.has(environmentId)) release(environmentId);
@@ -114,6 +123,11 @@ export function createHostedWorkspaceDiscovery(
         if (held.has(candidate.environmentId)) continue;
         held.set(candidate.environmentId, retain(candidate.environmentId));
       }
+    },
+    /** The person asks again: with the next update, for the machines that refused as well. */
+    retry: () => {
+      failed.clear();
+      refused.clear();
     },
     reset,
   };
