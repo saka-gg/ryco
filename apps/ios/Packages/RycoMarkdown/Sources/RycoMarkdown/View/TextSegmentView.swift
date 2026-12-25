@@ -21,6 +21,7 @@ final class MarkdownTextView: PlatformTextView {
       contentInsetAdjustmentBehavior = .never
       // The app has its own reading sizes, and Dynamic Type is part of them already.
       adjustsFontForContentSizeCategory = false
+      textDragDelegate = self
     #else
       drawsBackground = false
       textContainerInset = .zero
@@ -40,6 +41,14 @@ final class MarkdownTextView: PlatformTextView {
     #endif
   }
 
+  #if canImport(UIKit)
+    /// What the menu's Share, Look Up and Translate take.
+    override func text(in range: UITextRange) -> String? {
+      super.text(in: range)?.replacing("\u{fffc}\u{00a0}", with: "")
+        .replacing(String(LineBreaks.mark), with: "")
+    }
+  #endif
+
   /// Without the icons, which other apps would show as an empty box.
   override func copy(_ sender: Any?) {
     #if canImport(UIKit)
@@ -57,6 +66,18 @@ final class MarkdownTextView: PlatformTextView {
 }
 
 #if canImport(UIKit)
+  extension MarkdownTextView: UITextDragDelegate {
+    /// Selected text leaves as it is copied.
+    func textDraggableView(
+      _ view: UIView & UITextDraggable, itemsForDrag request: UITextDragRequest
+    ) -> [UIDragItem] {
+      guard request.isSelected, let text = text(in: request.dragRange) else {
+        return request.suggestedItems
+      }
+      return [UIDragItem(itemProvider: NSItemProvider(object: text as NSString))]
+    }
+  }
+
   extension MarkdownTextView: UITextViewDelegate {
     func textView(
       _ textView: UITextView, primaryActionFor item: UITextItem, defaultAction: UIAction

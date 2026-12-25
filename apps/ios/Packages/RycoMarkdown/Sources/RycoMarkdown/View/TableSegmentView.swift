@@ -143,8 +143,9 @@ final class TableSegmentView: FlippedView, SegmentView {
             cell.accessibilityLabel = table.text(row: row, column: column)
             cell.accessibilityTraits = row == 0 ? .header : .staticText
             cell.accessibilityFrameInContainerSpace = CGRect(
-              x: CGFloat(column) * table.columnWidth, y: table.offsets[row],
-              width: table.columnWidth, height: table.rows[row].height)
+              x: table.columns[column], y: table.offsets[row],
+              width: table.columns[column + 1] - table.columns[column],
+              height: table.rows[row].height)
             if let link = table.firstLink(row: row, column: column) {
               cell.accessibilityTraits = .link
               cell.activate = { [weak self] in self?.open(link) }

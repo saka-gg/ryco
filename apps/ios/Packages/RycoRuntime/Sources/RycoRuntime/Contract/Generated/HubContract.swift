@@ -23,8 +23,9 @@ public struct HubSessionTopic: BridgeTopic, Codable, Hashable {
     public var canSignOut: Bool
     public var signOut: HubConfirmation?
     public var deliveryUnknown: HubDeliveryUnknown?
+    public var words: HubSessionWords
 
-    public init(phase: HubSessionPhase, unavailableReason: HubUnavailableReason?, title: String, detail: String, accountTitle: String, accountDetail: String, account: HubAccount?, status: HubStatus?, failure: HubSessionFailure?, signInMethods: [HubSignInMethod], signInLabel: String?, canCancel: Bool, canRetry: Bool, canSignOut: Bool, signOut: HubConfirmation?, deliveryUnknown: HubDeliveryUnknown?) {
+    public init(phase: HubSessionPhase, unavailableReason: HubUnavailableReason?, title: String, detail: String, accountTitle: String, accountDetail: String, account: HubAccount?, status: HubStatus?, failure: HubSessionFailure?, signInMethods: [HubSignInMethod], signInLabel: String?, canCancel: Bool, canRetry: Bool, canSignOut: Bool, signOut: HubConfirmation?, deliveryUnknown: HubDeliveryUnknown?, words: HubSessionWords) {
       self.phase = phase
       self.unavailableReason = unavailableReason
       self.title = title
@@ -41,6 +42,7 @@ public struct HubSessionTopic: BridgeTopic, Codable, Hashable {
       self.canSignOut = canSignOut
       self.signOut = signOut
       self.deliveryUnknown = deliveryUnknown
+      self.words = words
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -60,6 +62,7 @@ public struct HubSessionTopic: BridgeTopic, Codable, Hashable {
       case canSignOut
       case signOut
       case deliveryUnknown
+      case words
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -80,6 +83,7 @@ public struct HubSessionTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.canSignOut, forKey: .canSignOut)
       try container.encode(self.signOut, forKey: .signOut)
       try container.encode(self.deliveryUnknown, forKey: .deliveryUnknown)
+      try container.encode(self.words, forKey: .words)
     }
 
     public static func == (left: State, right: State) -> Bool {
@@ -99,6 +103,7 @@ public struct HubSessionTopic: BridgeTopic, Codable, Hashable {
       guard left.canSignOut == right.canSignOut else { return false }
       guard left.signOut == right.signOut else { return false }
       guard left.deliveryUnknown == right.deliveryUnknown else { return false }
+      guard left.words == right.words else { return false }
       return true
     }
   }
@@ -134,8 +139,9 @@ public struct HubMachinesTopic: BridgeTopic, Codable, Hashable {
     public var canRefresh: Bool
     public var canLeave: Bool
     public var canRetry: Bool
+    public var words: HubMachinesWords
 
-    public init(phase: HubMachinesPhase, title: String, status: HubStatus?, loading: Bool, empty: HubEmptyMachines?, canRefresh: Bool, canLeave: Bool, canRetry: Bool) {
+    public init(phase: HubMachinesPhase, title: String, status: HubStatus?, loading: Bool, empty: HubEmptyMachines?, canRefresh: Bool, canLeave: Bool, canRetry: Bool, words: HubMachinesWords) {
       self.phase = phase
       self.title = title
       self.status = status
@@ -144,6 +150,7 @@ public struct HubMachinesTopic: BridgeTopic, Codable, Hashable {
       self.canRefresh = canRefresh
       self.canLeave = canLeave
       self.canRetry = canRetry
+      self.words = words
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -155,6 +162,7 @@ public struct HubMachinesTopic: BridgeTopic, Codable, Hashable {
       case canRefresh
       case canLeave
       case canRetry
+      case words
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -167,6 +175,7 @@ public struct HubMachinesTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.canRefresh, forKey: .canRefresh)
       try container.encode(self.canLeave, forKey: .canLeave)
       try container.encode(self.canRetry, forKey: .canRetry)
+      try container.encode(self.words, forKey: .words)
     }
 
     public static func == (left: State, right: State) -> Bool {
@@ -178,6 +187,7 @@ public struct HubMachinesTopic: BridgeTopic, Codable, Hashable {
       guard left.canRefresh == right.canRefresh else { return false }
       guard left.canLeave == right.canLeave else { return false }
       guard left.canRetry == right.canRetry else { return false }
+      guard left.words == right.words else { return false }
       return true
     }
   }
@@ -1162,6 +1172,46 @@ public struct HubDeliveryUnknown: Codable, Hashable, Sendable {
   }
 }
 
+public struct HubSessionWords: Codable, Hashable, Sendable {
+  public var retry: String
+  public var cancel: String
+  public var done: String
+  public var signOut: String
+  public var or: String
+  public var addMachine: String
+  public var notReached: String
+  public var notCancelled: String
+  public var notSignedOut: String
+  public var notConfirmed: String
+
+  public init(retry: String, cancel: String, done: String, signOut: String, or: String, addMachine: String, notReached: String, notCancelled: String, notSignedOut: String, notConfirmed: String) {
+    self.retry = retry
+    self.cancel = cancel
+    self.done = done
+    self.signOut = signOut
+    self.or = or
+    self.addMachine = addMachine
+    self.notReached = notReached
+    self.notCancelled = notCancelled
+    self.notSignedOut = notSignedOut
+    self.notConfirmed = notConfirmed
+  }
+
+  public static func == (left: HubSessionWords, right: HubSessionWords) -> Bool {
+    guard ExactText.equal(left.retry, right.retry) else { return false }
+    guard ExactText.equal(left.cancel, right.cancel) else { return false }
+    guard ExactText.equal(left.done, right.done) else { return false }
+    guard ExactText.equal(left.signOut, right.signOut) else { return false }
+    guard ExactText.equal(left.or, right.or) else { return false }
+    guard ExactText.equal(left.addMachine, right.addMachine) else { return false }
+    guard ExactText.equal(left.notReached, right.notReached) else { return false }
+    guard ExactText.equal(left.notCancelled, right.notCancelled) else { return false }
+    guard ExactText.equal(left.notSignedOut, right.notSignedOut) else { return false }
+    guard ExactText.equal(left.notConfirmed, right.notConfirmed) else { return false }
+    return true
+  }
+}
+
 public enum HubMachineKind: String, Codable, Hashable, Sendable, CaseIterable {
   case laptop
   case desktop
@@ -1369,6 +1419,37 @@ public struct HubEmptyMachines: Codable, Hashable, Sendable {
     guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.message, right.message) else { return false }
     guard left.action == right.action else { return false }
+    return true
+  }
+}
+
+public struct HubMachinesWords: Codable, Hashable, Sendable {
+  public var leave: String
+  public var refresh: String
+  public var retry: String
+  public var notLeft: String
+  public var notRefreshed: String
+  public var notConnected: String
+  public var notReached: String
+
+  public init(leave: String, refresh: String, retry: String, notLeft: String, notRefreshed: String, notConnected: String, notReached: String) {
+    self.leave = leave
+    self.refresh = refresh
+    self.retry = retry
+    self.notLeft = notLeft
+    self.notRefreshed = notRefreshed
+    self.notConnected = notConnected
+    self.notReached = notReached
+  }
+
+  public static func == (left: HubMachinesWords, right: HubMachinesWords) -> Bool {
+    guard ExactText.equal(left.leave, right.leave) else { return false }
+    guard ExactText.equal(left.refresh, right.refresh) else { return false }
+    guard ExactText.equal(left.retry, right.retry) else { return false }
+    guard ExactText.equal(left.notLeft, right.notLeft) else { return false }
+    guard ExactText.equal(left.notRefreshed, right.notRefreshed) else { return false }
+    guard ExactText.equal(left.notConnected, right.notConnected) else { return false }
+    guard ExactText.equal(left.notReached, right.notReached) else { return false }
     return true
   }
 }
@@ -1884,5 +1965,5 @@ public enum HubSecurityDecision: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HubContract {
-  public static let fingerprint = "699ec73ba2d37ae5"
+  public static let fingerprint = "d99067933016228e"
 }

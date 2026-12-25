@@ -9,13 +9,16 @@ import SwiftUI
 final class TableBlock: @unchecked Sendable {
   struct Row {
     let source: [[Run]]
+    /// What each cell shows, and how wide that is, for the next version of a growing table.
+    let texts: [NSAttributedString]
+    let needs: [TableColumns.Need]
     let cells: [TextBlock]
     let height: CGFloat
   }
 
   let rows: [Row]
-  let columnWidth: CGFloat
-  let columnCount: Int
+  /// Where each column starts, with its line, and the end of the last.
+  let columns: [CGFloat]
   let size: CGSize
   /// Where each row starts, and the end of the last.
   let offsets: [CGFloat]
@@ -23,45 +26,75 @@ final class TableBlock: @unchecked Sendable {
   static let padding = CGSize(width: 10, height: 8)
   static let line: CGFloat = 1
 
-  /// - Parameter previous: rows that did not change are taken from it.
-  init(_ table: Table, _ sheet: StyleSheet, previous: TableBlock? = nil) {
-    let columnWidth = (160 * max(1, sheet.scale)).rounded()
-    self.columnWidth = columnWidth
-    columnCount = table.rows.map(\.count).max() ?? 0
-    rows = table.rows.enumerated().map { index, source in
-      if let previous, index < previous.rows.count, previous.rows[index].source == source,
-        previous.columnWidth == columnWidth
-      {
-        return previous.rows[index]
+  /// - Parameters:
+  ///   - available: the width the table fills when its text fits in it.
+  ///   - previous: what did not change is taken from it.
+  init(
+    _ table: Table, _ sheet: StyleSheet, available: CGFloat, previous: TableBlock? = nil
+  ) {
+    typealias Need = TableColumns.Need
+    let measured: [(source: [[Run]], texts: [NSAttributedString], needs: [Need])] =
+      table.rows.enumerated().map { index, source in
+        if let previous, index < previous.rows.count, previous.rows[index].source == source {
+          let row = previous.rows[index]
+          return (source, row.texts, row.needs)
+        }
+        let texts = source.map { TextBuilder.cell($0, isHeader: index == 0, sheet) }
+        return (
+          source, texts,
+          texts.map {
+            let widths = LineBreaks.widths(of: $0)
+            return Need(line: widths.line, piece: widths.piece)
+          }
+        )
       }
-      let cells = source.map { runs in
-        TextBlock(
-          TextBuilder.cell(runs, isHeader: index == 0, sheet),
-          width: columnWidth - 2 * Self.padding.width - Self.line)
+    let count = table.rows.map(\.count).max() ?? 0
+    var needs = [Need](repeating: Need(), count: count)
+    for row in measured {
+      for (column, need) in row.needs.enumerated() {
+        needs[column].line = max(needs[column].line, need.line)
+        needs[column].piece = max(needs[column].piece, need.piece)
       }
-      let empty = sheet.lineHeight(.body)
+    }
+    let frame = 2 * Self.padding.width + Self.line
+    let widths = TableColumns.widths(
+      needs, available: available - CGFloat(count) * frame - Self.line, scale: sheet.scale)
+    columns = widths.reduce(into: [0]) { $0.append($0.last! + $1 + frame) }
+
+    let empty = sheet.lineHeight(.body)
+    rows = measured.enumerated().map { index, row in
+      let old = previous.flatMap { index < $0.rows.count ? $0.rows[index] : nil }
+      let isSame = old?.source == row.source
+      let cells = row.texts.enumerated().map { column, text in
+        // Text on one line is laid out no wider than itself: it stays when only the column grows.
+        let width = min(widths[column], row.needs[column].line + 1)
+        if isSame, let cell = old?.cells[column], cell.container.size.width == width { return cell }
+        return TextBlock(text, width: width)
+      }
       let height = cells.map(\.size.height).max() ?? empty
       return Row(
-        source: source, cells: cells, height: max(height, empty) + 2 * Self.padding.height)
+        source: row.source, texts: row.texts, needs: row.needs, cells: cells,
+        height: max(height, empty) + 2 * Self.padding.height)
     }
     // Each row but the first has a line above it; the border goes around everything.
     var offsets = [Self.line]
     for row in rows { offsets.append(offsets.last! + row.height + Self.line) }
     self.offsets = offsets
+    // A table that fits is as wide as the text around it, whatever rounding left over.
+    let width = columns.last! + Self.line
     size = CGSize(
-      width: CGFloat(columnCount) * columnWidth + 2 * Self.line, height: offsets.last!)
+      width: width <= available ? max(width, available) : width, height: offsets.last!)
   }
 
   func cellOrigin(row: Int, column: Int) -> CGPoint {
     CGPoint(
-      x: CGFloat(column) * columnWidth + 2 * Self.line + Self.padding.width,
-      y: offsets[row] + Self.padding.height)
+      x: columns[column] + Self.line + Self.padding.width, y: offsets[row] + Self.padding.height)
   }
 
   func cell(at point: CGPoint) -> (row: Int, column: Int)? {
-    let column = Int(((point.x - Self.line) / columnWidth).rounded(.down))
-    guard let row = rows.indices.last(where: { offsets[$0] <= point.y }), column >= 0,
-      column < rows[row].cells.count, point.y < size.height
+    guard let row = rows.indices.last(where: { offsets[$0] <= point.y }), point.y < size.height,
+      let column = rows[row].cells.indices.last(where: { columns[$0] <= point.x }),
+      point.x < columns[column + 1]
     else { return nil }
     return (row, column)
   }
@@ -114,7 +147,7 @@ final class TableBlock: @unchecked Sendable {
         if column > 0 {
           line.setFill()
           CGRect(
-            x: Self.line + CGFloat(column) * columnWidth, y: top, width: Self.line,
+            x: columns[column], y: top, width: Self.line,
             height: row.height
           ).blend()
         }

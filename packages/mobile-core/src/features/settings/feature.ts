@@ -8,7 +8,7 @@ import type { PhoneCore } from "../../runtime.ts";
 import { settingsContract } from "./contract.ts";
 import { resolveAppearance, resolveAppearancePreferences } from "./model/appearancePreferences.ts";
 import { createSettingsPages } from "./pages.ts";
-import { HIDDEN_CHAT } from "./sharingMode.ts";
+import { hiddenChat } from "./sharingMode.ts";
 import { createProviderSignIns } from "./signIn.ts";
 
 const changeFailure = failureOf(settingsContract.commands.change);
@@ -48,13 +48,13 @@ export function settingsFeature(core: PhoneCore): Feature {
       chatPrivacy: (chat) => ({
         read: () => ({
           state: {
-            hidden: sharingMode.isHidden(chat) ? HIDDEN_CHAT : null,
+            hidden: sharingMode.isHidden(chat) ? hiddenChat() : null,
           },
           lists: {},
         }),
         subscribe: (changed) =>
           subscribeAll(
-            [sharingMode.subscribe, (listener) => useStore.subscribe(listener)],
+            [sharingMode.subscribe, (listener) => useStore.subscribe(listener), i18n.subscribe],
             changed,
           ),
       }),
@@ -82,16 +82,17 @@ export function settingsFeature(core: PhoneCore): Feature {
     },
     commands: {
       change: async ({ row, change, ...reference }) => {
+        const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
         const act = pages.find(reference, row, change);
         if (act === null) {
-          throw changeFailure("not-offered", "This is no longer available. Try again.");
+          throw changeFailure("not-offered", t("change.notOffered"));
         }
         try {
           return { isDone: (await act()) === "done" };
         } catch (error) {
           throw changeFailure(
             "failed",
-            error instanceof Error ? error.message : "This could not be changed. Try again.",
+            error instanceof Error ? error.message : t("change.failedDetail"),
             error,
           );
         }

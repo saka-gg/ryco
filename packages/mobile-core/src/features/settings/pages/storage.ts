@@ -2,7 +2,7 @@ import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 
 import { plainRow, switchRow, type SettingsCore, type SettingsPage } from "../page.ts";
-import { createDeviceCache, DEVICE_CACHE_FOOTER } from "./deviceCache.ts";
+import { createDeviceCache } from "./deviceCache.ts";
 
 /** What this phone keeps. */
 export function storagePage(core: SettingsCore): SettingsPage {
@@ -18,7 +18,7 @@ export function storagePage(core: SettingsCore): SettingsPage {
       const chosen = preferences.getPreferencesSnapshot();
       return {
         title,
-        footer: DEVICE_CACHE_FOOTER,
+        footer: t("cache.footer"),
         sections: [
           {
             id: "device",
@@ -48,7 +48,7 @@ export function storagePage(core: SettingsCore): SettingsPage {
               }),
             ],
           },
-          ...cache.read(),
+          ...cache.read(t),
         ],
       };
     },

@@ -20,6 +20,8 @@ struct ComposerBubble: View {
       .padding(.trailing, .ryco.x4)
       .frame(height: Self.height - 2)
       .rycoGlass(in: .capsule)
+      // Its height is fixed, so larger text would run out of it.
+      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
     .buttonStyle(.rycoPress(opacity: 0.8))
     .accessibilityLabel("Write a message")

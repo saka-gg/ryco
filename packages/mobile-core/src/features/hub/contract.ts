@@ -58,6 +58,32 @@ const DeliveryUnknown = Schema.Struct({
   enabled: Schema.Boolean,
 }).annotate({ identifier: "DeliveryUnknown" });
 
+/** The buttons that are the same in every phase, and the titles over why one did not work. */
+const SessionWords = Schema.Struct({
+  retry: Schema.String,
+  cancel: Schema.String,
+  done: Schema.String,
+  signOut: Schema.String,
+  /** Between the ways to sign in and the way without a Hub. */
+  or: Schema.String,
+  addMachine: Schema.String,
+  notReached: Schema.String,
+  notCancelled: Schema.String,
+  notSignedOut: Schema.String,
+  notConfirmed: Schema.String,
+}).annotate({ identifier: "SessionWords" });
+
+/** The same for the list of machines. */
+const MachinesWords = Schema.Struct({
+  leave: Schema.String,
+  refresh: Schema.String,
+  retry: Schema.String,
+  notLeft: Schema.String,
+  notRefreshed: Schema.String,
+  notConnected: Schema.String,
+  notReached: Schema.String,
+}).annotate({ identifier: "MachinesWords" });
+
 const MachineBlocker = Schema.Struct({
   code: Schema.Literals(HUB_MACHINE_BLOCKERS).annotate({ identifier: "MachineBlockerCode" }),
   message: Schema.String,
@@ -199,6 +225,7 @@ export const hubContract = defineFeature("hub", {
         /** Asked before signing out; null when nobody is signed in. */
         signOut: Schema.NullOr(Confirmation),
         deliveryUnknown: Schema.NullOr(DeliveryUnknown),
+        words: SessionWords,
       }),
       lists: {},
     }),
@@ -238,6 +265,7 @@ export const hubContract = defineFeature("hub", {
         canLeave: Schema.Boolean,
         /** Whether the connection to the machine in use failed for good. */
         canRetry: Schema.Boolean,
+        words: MachinesWords,
       }),
       lists: { rows: list(HubMachineRow) },
     }),

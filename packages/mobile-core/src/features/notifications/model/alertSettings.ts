@@ -1,27 +1,48 @@
+import type { Translator } from "@ryco/client-runtime/i18n";
+import type { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import type { PushAlertKind } from "@ryco/contracts/push";
 
-/** The words of the notification settings, the same in both phone apps. */
-
-export const THREAD_ALERTS_LABEL = "Thread alerts";
-export const THREAD_ALERTS_DETAIL =
-  "Get alerted when a thread finishes, fails, or needs you while Ryco is open.";
-/** Notifications are off for Ryco in the system's settings. */
-export const ALERTS_BLOCKED_DETAIL = "Allow notifications for Ryco in Settings.";
-export const ALERT_SOUND_LABEL = "Alert sound";
-export const BACKGROUND_ALERTS_LABEL = "When Ryco is closed";
+/** Both phone apps word the notification settings with it; the Expo app shows them in English. */
+export type AlertTranslator = Translator<typeof mobileSettingsMessages.source>;
 
 /** The kinds in the order they ask for attention, with what each one means. */
-export const ALERT_KIND_ROWS: ReadonlyArray<{
+export const alertKindRows = (
+  t: AlertTranslator,
+): ReadonlyArray<{
   readonly kind: PushAlertKind;
   readonly label: string;
   readonly detail: string;
-}> = [
-  { kind: "approval", label: "Approvals", detail: "A command or file change waits for you." },
-  { kind: "input", label: "Questions", detail: "The agent asks you something." },
-  { kind: "plan-ready", label: "Plans", detail: "A plan is ready to review." },
-  { kind: "completed", label: "Finished", detail: "A turn finished." },
-  { kind: "failed", label: "Failed", detail: "A turn failed." },
-  { kind: "stopped", label: "Stopped", detail: "A turn stopped while Ryco was in the background." },
+}> => [
+  {
+    kind: "approval",
+    label: t("notifications.kind.approval"),
+    detail: t("notifications.kind.approvalDetail"),
+  },
+  {
+    kind: "input",
+    label: t("notifications.kind.input"),
+    detail: t("notifications.kind.inputDetail"),
+  },
+  {
+    kind: "plan-ready",
+    label: t("notifications.kind.planReady"),
+    detail: t("notifications.kind.planReadyDetail"),
+  },
+  {
+    kind: "completed",
+    label: t("notifications.kind.completed"),
+    detail: t("notifications.kind.completedDetail"),
+  },
+  {
+    kind: "failed",
+    label: t("notifications.kind.failed"),
+    detail: t("notifications.kind.failedDetail"),
+  },
+  {
+    kind: "stopped",
+    label: t("notifications.kind.stopped"),
+    detail: t("notifications.kind.stoppedDetail"),
+  },
 ];
 
 /** The muted kinds once `kind` is wanted or not. */

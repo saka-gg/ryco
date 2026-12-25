@@ -1,11 +1,15 @@
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import type { BackgroundAlertsSnapshot } from "@ryco/client-runtime/notifications/push";
-import { BACKGROUND_ALERTS_LABEL } from "@ryco/mobile-core/features/notifications/model/alertSettings";
 import { useEffect, useRef, useState } from "react";
 
 import { useHostedHubStore } from "../../hostedHub/state";
 import { describeBackgroundAlerts } from "@ryco/mobile-core/features/notifications/model/backgroundAlertsModel";
 import { updatePreferences, usePreferences } from "../../state/preferencesStore";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+
+/** These settings show English until their screen is translated. */
+const t = sourceTranslator(mobileSettingsMessages);
 
 const loadBackgroundAlerts = () => import("../../notifications/push/backgroundAlertsRuntime");
 const loadThreadAlerts = () => import("../../notifications/threadAlerts");
@@ -47,6 +51,7 @@ export function BackgroundAlertSettings() {
     snapshot,
     (environmentId) =>
       nodes.find((node) => node.environmentId === environmentId)?.label ?? "a machine",
+    t,
   );
   if (!row.visible) return null;
 
@@ -69,7 +74,7 @@ export function BackgroundAlertSettings() {
 
   return (
     <SettingsSwitchRow
-      label={BACKGROUND_ALERTS_LABEL}
+      label={t("notifications.background")}
       detail={row.detail}
       value={on}
       disabled={!on && !row.canEnable}

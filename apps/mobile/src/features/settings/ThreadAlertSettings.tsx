@@ -1,15 +1,14 @@
-import {
-  ALERT_SOUND_LABEL,
-  ALERTS_BLOCKED_DETAIL,
-  THREAD_ALERTS_DETAIL,
-  THREAD_ALERTS_LABEL,
-} from "@ryco/mobile-core/features/notifications/model/alertSettings";
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import { useEffect, useRef, useState } from "react";
 
 import { updatePreferences, usePreferences } from "../../state/preferencesStore";
 import { BackgroundAlertSettings } from "./BackgroundAlertSettings";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+
+/** These settings show English until their screen is translated. */
+const t = sourceTranslator(mobileSettingsMessages);
 
 const loadThreadAlerts = () => import("../../notifications/threadAlerts");
 
@@ -64,14 +63,14 @@ export function ThreadAlertSettings() {
     <SettingsSection title="Alerts">
       <SettingsSwitchRow
         first
-        label={THREAD_ALERTS_LABEL}
-        detail={blocked ? ALERTS_BLOCKED_DETAIL : THREAD_ALERTS_DETAIL}
+        label={t("notifications.threadAlerts")}
+        detail={blocked ? t("notifications.blocked") : t("notifications.threadAlertsDetail")}
         value={alertsOn || requesting}
         onValueChange={setAlerts}
       />
       {alertsOn ? (
         <SettingsSwitchRow
-          label={ALERT_SOUND_LABEL}
+          label={t("notifications.sound")}
           value={preferences.threadAlertSound === true}
           onValueChange={(threadAlertSound) => updatePreferences({ threadAlertSound })}
         />

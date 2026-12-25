@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import {
   isFullThreadEntry,
   selectSidebarThreadsAcrossEnvironments,
@@ -17,24 +19,20 @@ export function sharingTags(privateTags: ReadonlyArray<string>): ReadonlyArray<s
 
 /** Sharing mode and the tags it hides on this phone (docs/sharing-mode.md). */
 export function sharingModeSection({ preferences, settings }: SettingsCore): PageSection {
+  const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
   const chosen = preferences.getPreferencesSnapshot();
   const isCaptured = settings.sharingMode.isCaptured();
   const privateTags = chosen.privateThreadTags ?? [];
   const tags = sharingTags(privateTags);
   return {
     id: "sharing",
-    title: "Sharing mode",
-    footer:
-      tags.length > 0
-        ? "Threads with a switched-on tag leave Home, the Inbox, Search and the Live Activity while sharing mode is on, and their alerts say “Private thread”."
-        : "No thread has a tag yet. Tag threads, then choose here which tags to hide.",
+    title: t("sharing.title"),
+    footer: tags.length > 0 ? t("sharing.footer") : t("sharing.noTags"),
     rows: [
       switchRow({
         id: "sharing-mode",
-        label: "Sharing mode",
-        detail: isCaptured
-          ? "On while this iPhone's screen is recorded, mirrored or shared."
-          : "Turns on by itself while this iPhone's screen is recorded, mirrored or shared. Turn it on here to hide threads at other times.",
+        label: t("sharing.title"),
+        detail: isCaptured ? t("sharing.captured") : t("sharing.detail"),
         isOn: chosen.sharingMode === true || isCaptured,
         isEnabled: !isCaptured,
         set: (sharingMode) => {
@@ -45,7 +43,7 @@ export function sharingModeSection({ preferences, settings }: SettingsCore): Pag
       ...tags.map((tag) =>
         switchRow({
           id: `tag.${threadTagKey(tag)}`,
-          label: `Hide “${tag}”`,
+          label: t("sharing.hideTag", { tag }),
           isOn: hasThreadTag(privateTags, tag),
           set: (hidden) =>
             preferences.updatePreferences({

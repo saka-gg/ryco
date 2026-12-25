@@ -69,6 +69,21 @@ const PHASES = {
 const METHODS = { "sign-in": "browser", "sign-in-github": "github" } as const;
 const methodOf = (id: string) => (id === "sign-in" || id === "sign-in-github" ? METHODS[id] : null);
 
+export const NOT_REACHED = "Could not reach your Hub";
+
+const WORDS = {
+  retry: "Try again",
+  cancel: "Cancel",
+  done: "Done",
+  signOut: "Sign out",
+  or: "or",
+  addMachine: "Add a machine",
+  notReached: NOT_REACHED,
+  notCancelled: "Not cancelled",
+  notSignedOut: "Not signed out",
+  notConfirmed: "Not confirmed",
+};
+
 export const CONTINUE_IN_BROWSER = "Continue in browser";
 
 type Phase = "starting" | (typeof PHASES)[HostedSignInSurface];
@@ -185,6 +200,7 @@ export function createHubSession() {
               label: account.deliveryUnknown.action.label,
               enabled: !account.deliveryUnknown.action.disabled,
             },
+      words: WORDS,
     };
   };
 

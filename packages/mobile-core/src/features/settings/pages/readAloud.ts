@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import { READ_ALOUD_RATE_CHOICES } from "@ryco/client-runtime/read-aloud";
 
 import type { PreferencesStore } from "../../../preferences/preferences.ts";
@@ -12,8 +14,11 @@ import {
 } from "../page.ts";
 import type { DeviceVoice } from "../phoneSettings.ts";
 
-const SYSTEM_VOICE = "System default";
-const QUALITY = { default: null, enhanced: "Enhanced", premium: "Premium" } as const;
+const QUALITY = {
+  default: null,
+  enhanced: "readAloud.enhanced",
+  premium: "readAloud.premium",
+} as const;
 
 const rateLabel = (rate: number) => `${rate}×`;
 
@@ -22,26 +27,26 @@ export function readAloudSection(
   preferences: PreferencesStore,
   voices: ReadonlyArray<DeviceVoice>,
 ): PageSection {
+  const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
   const { rate, voice, skipCode } = preferences.readAloudSettingsOf();
   const rates = READ_ALOUD_RATE_CHOICES.includes(rate)
     ? READ_ALOUD_RATE_CHOICES
     : [...READ_ALOUD_RATE_CHOICES, rate].toSorted((left, right) => left - right);
   return {
     id: "read-aloud",
-    title: "Read aloud",
-    footer:
-      "Replies are read with this iPhone's voices, also while it is set to silent. Add voices in iOS Settings → Accessibility → Spoken Content → Voices.",
+    title: t("readAloud.title"),
+    footer: t("readAloud.footer"),
     rows: [
       openRow({
         id: "voice",
-        label: "Voice",
+        label: t("readAloud.voice"),
         // A stored voice this device does not have reads in the system default.
-        value: voices.find(({ id }) => id === voice)?.name ?? SYSTEM_VOICE,
+        value: voices.find(({ id }) => id === voice)?.name ?? t("readAloud.systemVoice"),
         target: { kind: "sheet", page: "voices", environmentId: null, projectId: null },
       }),
       menuRow({
         id: "rate",
-        label: "Speed",
+        label: t("readAloud.speed"),
         value: rateLabel(rate),
         choices: rates.map((option) => ({
           id: String(option),
@@ -52,8 +57,8 @@ export function readAloudSection(
       }),
       switchRow({
         id: "skip-code",
-        label: "Skip code",
-        detail: "Pass over code blocks instead of reading them out.",
+        label: t("readAloud.skipCode"),
+        detail: t("readAloud.skipCodeDetail"),
         isOn: skipCode,
         set: (readAloudSkipCode) => preferences.updatePreferences({ readAloudSkipCode }),
       }),
@@ -69,23 +74,24 @@ export function voicesPage({ preferences, settings }: SettingsCore): SettingsPag
   };
   return {
     read: () => {
+      const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
       const voices = settings.voices.read();
       const chosen = voices.find(({ id }) => id === preferences.readAloudSettingsOf().voice);
       const choice = (isSelected: boolean) => ({
         isSelected,
-        value: isSelected ? "Selected" : null,
+        value: isSelected ? t("row.selected") : null,
       });
       const languages = [...new Set(voices.map(({ language }) => language))];
       return {
-        title: "Read aloud voice",
+        title: t("readAloud.voices"),
         sections: [
           {
             id: "system",
-            footer: "The system default follows this iPhone's language.",
+            footer: t("readAloud.voicesFooter"),
             rows: [
               choiceRow({
                 id: "system",
-                label: SYSTEM_VOICE,
+                label: t("readAloud.systemVoice"),
                 ...choice(chosen === undefined),
                 act: choose(""),
               }),
@@ -96,15 +102,16 @@ export function voicesPage({ preferences, settings }: SettingsCore): SettingsPag
             title: language,
             rows: voices
               .filter((voice) => voice.language === language)
-              .map((voice) =>
-                choiceRow({
+              .map((voice) => {
+                const quality = QUALITY[voice.quality];
+                return choiceRow({
                   id: `voice.${voice.id}`,
                   label: voice.name,
-                  detail: QUALITY[voice.quality],
+                  detail: quality === null ? null : t(quality),
                   ...choice(voice === chosen),
                   act: choose(voice.id),
-                }),
-              ),
+                });
+              }),
           })),
         ],
       };

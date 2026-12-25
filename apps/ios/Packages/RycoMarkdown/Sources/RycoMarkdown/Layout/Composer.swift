@@ -131,7 +131,7 @@ final class Composer: @unchecked Sendable {
       {
         entries.append(old[index])
       } else if index < old.count,
-        let (entry, change) = Self.changed(old[index], to: elements, sheet, deadline)
+        let (entry, change) = Self.changed(old[index], to: elements, sheet, width, deadline)
       {
         entries.append(entry)
         if let change { changes.append(change) }
@@ -172,7 +172,7 @@ final class Composer: @unchecked Sendable {
 
   private static func changed(
     _ entry: Entry, to elements: ArraySlice<Element>, _ sheet: StyleSheet,
-    _ deadline: ContinuousClock.Instant?
+    _ width: CGFloat, _ deadline: ContinuousClock.Instant?
   ) -> (Entry, Composition.Change?)? {
     guard entry.elements.startIndex == elements.startIndex, let first = elements.first,
       let oldFirst = entry.elements.first
@@ -193,7 +193,8 @@ final class Composer: @unchecked Sendable {
     case .table(let table):
       guard let old = entry.table else { return nil }
       if first != oldFirst {
-        let block = TableBlock(table, sheet, previous: old)
+        let block = TableBlock(
+          table, sheet, available: width - placement(elements).leading, previous: old)
         entry.table = block
         change.content = .replacement(.table(block))
       }
@@ -231,7 +232,8 @@ final class Composer: @unchecked Sendable {
         entry.code = composer
         content = .code(CodeBlock(id: id, code: code, parts: change?.added ?? [], sheet: sheet))
       case .table(let table):
-        let block = TableBlock(table, sheet)
+        let block = TableBlock(
+          table, sheet, available: width - Self.placement(elements).leading)
         entry.table = block
         content = .table(block)
       case .image(let image): content = .image(image)
