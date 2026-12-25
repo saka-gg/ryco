@@ -10,7 +10,8 @@ import Testing
 /// `beforeStop` runs while the engine still lives.
 private func run(
   _ script: String, reportStack: Bool = false,
-  inflater: any RelayPayloadInflater = UnavailableInflater(), beforeStop: () async -> Void = {}
+  inflater: any RelayPayloadInflater = UnavailableInflater(),
+  clock: DeviceClock = DeviceClock(), beforeStop: () async -> Void = {}
 ) async throws -> String {
   let host = CoreHost()
   defer { host.stop() }
@@ -33,6 +34,7 @@ private func run(
         continuation.yield(reportStack ? stack : "uncaught \(message)")
       }),
     inflater: inflater,
+    clock: clock,
     onFault: { _ in })
   let timeout = Task {
     try await Task.sleep(for: .seconds(10))
@@ -103,6 +105,24 @@ struct JSEngineTests {
     #expect(result == "[1,2,3]")
   }
 
+  @Test func timersCountTheTimeTheDeviceSlept() async throws {
+    let sleep = SleepingInflater()
+    let clock = DeviceClock(now: { sleep.slept.withLock { $0 } }, awake: { 0 })
+    let result = try await run(
+      """
+      const fired = [];
+      callbacks.timerFired = (id) => { fired.push(id); if (id !== 1) report(fired); };
+      callbacks.fetchFailed = () => {};
+      host.setTimer(1, 3_000_000);
+      host.setTimer(2, 3_600_000);
+      host.setTimer(3, 7_200_000);
+      // The device sleeps, and an answer is the first to arrive.
+      callbacks.inflated = () => host.fetchStart(4, "http://127.0.0.1:1/", "GET", {}, null);
+      host.inflateStart(4, new Uint8Array(1), 1);
+      """, inflater: sleep, clock: clock)
+    #expect(result == "[1,2]")
+  }
+
   @Test func payloadsAreInflatedOffTheThread() async throws {
     let result = try await run(
       """
@@ -114,6 +134,16 @@ struct JSEngineTests {
       host.inflateStart(2, new Uint8Array([1, 2, 3]), 2);
       """, inflater: DoublingInflater())
     #expect(result == #"[[1,"01020102"],[2,"Too much."]]"#)
+  }
+
+  /// The device sleeps for an hour meanwhile.
+  private final class SleepingInflater: RelayPayloadInflater {
+    let slept = Mutex<TimeInterval>(0)
+
+    func inflateRaw(_ body: Data, maxOutputBytes: Int) async throws -> Data {
+      slept.withLock { $0 += 3_600 }
+      return body
+    }
   }
 
   /// Answers the body twice over.

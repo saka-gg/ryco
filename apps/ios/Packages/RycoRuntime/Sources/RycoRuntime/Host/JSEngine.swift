@@ -12,6 +12,17 @@ struct EngineOutput: Sendable {
   let uncaughtException: @Sendable (_ message: String, _ stack: String) -> Void
 }
 
+/// Seconds since the device started.
+struct DeviceClock: Sendable {
+  var now: @Sendable () -> TimeInterval = {
+    TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9
+  }
+  /// Without the time it slept.
+  var awake: @Sendable () -> TimeInterval = {
+    TimeInterval(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1e9
+  }
+}
+
 /// One JavaScript context with the core in it. Lives on its `JSThread`: only
 /// `CoreHost` reaches it, and only from there. The functions it installs are
 /// `NativeHost` in `packages/mobile-core/src/host/native.ts`.
@@ -22,19 +33,26 @@ final class JSEngine {
   private let inflater: any RelayPayloadInflater
   private var core: JSValue?
   private var callbacks: JSValue?
-  private var timers: [Int: Timer] = [:]
+  /// `dueAt` is on `clock.now`.
+  private var timers: [Int: (timer: Timer, dueAt: TimeInterval)] = [:]
+  private let clock: DeviceClock
+  /// The device's sleep since it started, as of which `timers` are set.
+  private var countedSleep: TimeInterval
   /// Set by the context's exception handler, for `start` to throw.
   private var lastException: (message: String, stack: String)?
 
   init(
     output: EngineOutput,
     inflater: any RelayPayloadInflater,
+    clock: DeviceClock,
     onNetworkEvent: @escaping @Sendable (NetworkEvent) -> Void,
     onTimer: @escaping @Sendable (Int) -> Void,
     onInflated: @escaping @Sendable (Int, Result<Data, any Error>) -> Void
   ) {
     self.output = output
     self.inflater = inflater
+    self.clock = clock
+    countedSleep = clock.now() - clock.awake()
     context = JSContext(virtualMachine: JSVirtualMachine())
     context.name = "Ryco core"
     #if DEBUG
@@ -97,13 +115,28 @@ final class JSEngine {
     .couldNotStart(lastException?.message ?? fallback)
   }
 
+  /// A `Timer` waits while the device sleeps, but JavaScript means the time of day: a deadline
+  /// that passed meanwhile is over now, not a minute after the person came back. Called with
+  /// whatever reaches the core first, the app's return above all.
+  private func countSleep() {
+    let now = clock.now()
+    let asleep = now - clock.awake()
+    guard asleep - countedSleep > 0.1 else { return }
+    countedSleep = asleep
+    // Those that are over fire in the order they are set, so in the one they were due.
+    for timer in timers.values.sorted(by: { $0.dueAt < $1.dueAt }) {
+      timer.timer.fireDate = Date(timeIntervalSinceNow: timer.dueAt - now)
+    }
+  }
+
   func receive(_ message: String) {
+    countSleep()
     core?.invokeMethod("receive", withArguments: [message])
   }
 
   /// Ends everything that could still call into the context.
   func stop() {
-    for timer in timers.values { timer.invalidate() }
+    for timer in timers.values { timer.timer.invalidate() }
     timers = [:]
     network.invalidate()
     core = nil
@@ -125,6 +158,7 @@ final class JSEngine {
   }
 
   func handle(_ event: NetworkEvent) {
+    countSleep()
     network.settle(event)
     let call: (name: String, arguments: [Any])? =
       switch event {
@@ -206,13 +240,15 @@ final class JSEngine {
           onTimer(id)
           return
         }
+        guard let self else { return }
+        countSleep()
         let timer = Timer(timeInterval: delay / 1000, repeats: false) { _ in onTimer(id) }
-        self?.timers[id] = timer
+        timers[id] = (timer, clock.now() + delay / 1000)
         RunLoop.current.add(timer, forMode: .default)
       } as @convention(block) (Int, Double) -> Void)
     define(
       "clearTimer",
-      { [weak self] id in self?.timers.removeValue(forKey: id)?.invalidate() }
+      { [weak self] id in self?.timers.removeValue(forKey: id)?.timer.invalidate() }
         as @convention(block) (Int) -> Void)
   }
 
