@@ -37,8 +37,6 @@ export type InboxListItem =
       readonly nested?: boolean;
       /** Set on a row of an open work group. */
       readonly member?: InboxGroupMember;
-      /** Its approval can be answered right under the row. */
-      readonly answersHere?: boolean;
     }
   | {
       /** A work group's line; its threads follow while it is open. */
@@ -166,17 +164,7 @@ export function flattenInboxSections(input: {
         count: section.rows.length,
         expanded,
       },
-      ...(!expanded
-        ? []
-        : section.key === "needs-you"
-          ? visibleRows
-              .flatMap(threadItems)
-              .map((item) =>
-                item.kind === "thread" && item.row.needsApproval === true
-                  ? { ...item, answersHere: true }
-                  : item,
-              )
-          : visibleRows.flatMap(threadItems)),
+      ...(!expanded ? [] : visibleRows.flatMap(threadItems)),
       ...(section.key === "settled" && expanded && visibleRows.length < section.rows.length
         ? [
             {
