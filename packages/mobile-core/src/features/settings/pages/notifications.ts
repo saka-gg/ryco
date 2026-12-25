@@ -1,17 +1,11 @@
 import { hostedHubStore } from "@ryco/client-runtime/authorization";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import { wantedThreadAlertKinds } from "@ryco/client-runtime/state/settings";
 
 import { createCell, subscribeAll } from "../../../bridge/source.ts";
 import type { PhoneCore } from "../../../runtime.ts";
-import {
-  ALERT_KIND_ROWS,
-  ALERT_SOUND_LABEL,
-  ALERTS_BLOCKED_DETAIL,
-  BACKGROUND_ALERTS_LABEL,
-  THREAD_ALERTS_DETAIL,
-  THREAD_ALERTS_LABEL,
-  withAlertKind,
-} from "../../notifications/model/alertSettings.ts";
+import { alertKindRows, withAlertKind } from "../../notifications/model/alertSettings.ts";
 import { describeBackgroundAlerts } from "../../notifications/model/backgroundAlertsModel.ts";
 import { notificationService } from "../../notifications/service.ts";
 import { openRow, switchRow, type SettingsPage } from "../page.ts";
@@ -71,6 +65,7 @@ export function notificationsPage(core: PhoneCore): SettingsPage {
 
   return {
     read: () => {
+      const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
       const values = preferences.getPreferencesSnapshot();
       const { blocked, requesting } = system.read();
       const alertsOn = values.threadAlerts === true;
@@ -78,21 +73,24 @@ export function notificationsPage(core: PhoneCore): SettingsPage {
         backgroundAlerts.getSnapshot(),
         (environmentId) =>
           hostedHubStore.getState().nodes.find((node) => node.environmentId === environmentId)
-            ?.label ?? "a machine",
+            ?.label ?? t("machines.unnamed"),
+        t,
       );
       const isBackgroundOn = values.backgroundAlerts === true || requesting.has("background");
       const wanted = new Set(wantedThreadAlertKinds(values.mutedAlertKinds));
       return {
-        title: "Notifications",
+        title: t("list.notifications"),
         sections: [
           {
             id: "alerts",
-            title: "Alerts",
+            title: t("notifications.alerts"),
             rows: [
               switchRow({
                 id: "thread-alerts",
-                label: THREAD_ALERTS_LABEL,
-                detail: blocked ? ALERTS_BLOCKED_DETAIL : THREAD_ALERTS_DETAIL,
+                label: t("notifications.threadAlerts"),
+                detail: blocked
+                  ? t("notifications.blocked")
+                  : t("notifications.threadAlertsDetail"),
                 isOn: alertsOn || requesting.has("thread-alerts"),
                 set: setPermitted("thread-alerts"),
               }),
@@ -100,7 +98,7 @@ export function notificationsPage(core: PhoneCore): SettingsPage {
                 ? [
                     openRow({
                       id: "system-settings",
-                      label: "Open iOS Settings",
+                      label: t("notifications.openSystemSettings"),
                       target: { kind: "system-notifications" },
                     }),
                   ]
@@ -109,7 +107,7 @@ export function notificationsPage(core: PhoneCore): SettingsPage {
                 ? [
                     switchRow({
                       id: "sound",
-                      label: ALERT_SOUND_LABEL,
+                      label: t("notifications.sound"),
                       isOn: values.threadAlertSound === true,
                       set: (threadAlertSound) =>
                         preferences.updatePreferences({ threadAlertSound }),
@@ -120,7 +118,7 @@ export function notificationsPage(core: PhoneCore): SettingsPage {
                 ? [
                     switchRow({
                       id: "background",
-                      label: BACKGROUND_ALERTS_LABEL,
+                      label: t("notifications.background"),
                       detail: background.detail,
                       isOn: isBackgroundOn,
                       isEnabled: isBackgroundOn || background.canEnable,
@@ -134,8 +132,8 @@ export function notificationsPage(core: PhoneCore): SettingsPage {
             ? [
                 {
                   id: "kinds",
-                  title: "Alert me about",
-                  rows: ALERT_KIND_ROWS.map(({ kind, label, detail }) =>
+                  title: t("notifications.kinds"),
+                  rows: alertKindRows(t).map(({ kind, label, detail }) =>
                     switchRow({
                       id: kind,
                       label,

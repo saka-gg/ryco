@@ -1,12 +1,17 @@
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import { wantedThreadAlertKinds } from "@ryco/client-runtime/state/settings";
 import {
-  ALERT_KIND_ROWS,
+  alertKindRows,
   withAlertKind,
 } from "@ryco/mobile-core/features/notifications/model/alertSettings";
 
 import { updatePreferences, usePreferences } from "../../state/preferencesStore";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+
+/** These settings show English until their screen is translated. */
+const KIND_ROWS = alertKindRows(sourceTranslator(mobileSettingsMessages));
 
 /**
  * Which kinds alert, here and while Ryco is closed: the node sends only the kinds this device
@@ -17,7 +22,7 @@ export function AlertKindSettings() {
   const wanted = new Set(wantedThreadAlertKinds(preferences.mutedAlertKinds));
   return (
     <SettingsSection title="Alert me about">
-      {ALERT_KIND_ROWS.map((row, index) => (
+      {KIND_ROWS.map((row, index) => (
         <SettingsSwitchRow
           key={row.kind}
           first={index === 0}

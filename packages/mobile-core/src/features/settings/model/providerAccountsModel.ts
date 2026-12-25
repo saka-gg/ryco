@@ -5,12 +5,13 @@ import type {
   ServerConfig,
   ServerProvider,
 } from "@ryco/contracts";
+import { sourceTranslator, type Translator } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import { WS_METHODS } from "@ryco/contracts/rpc";
 import {
   deriveProviderInstanceEntries,
   sortProviderInstanceEntries,
 } from "@ryco/client-runtime/state/composer";
-import { PROVIDER_SIGN_IN_FORBIDDEN } from "@ryco/client-runtime/state/providerSignIn";
 import {
   canOfferProviderSignIn,
   claudeInstanceSkipsLogin,
@@ -25,6 +26,11 @@ export type ProviderAccountsEnvironment = Pick<
   InboxEnvironment,
   "environmentId" | "label" | "connectionState" | "role" | "mutationReady"
 >;
+
+type AccountTranslator = Translator<typeof mobileSettingsMessages.source>;
+
+/** The Expo app and the sign-in sheet, which have no translation yet, show the accounts in it. */
+const english = sourceTranslator(mobileSettingsMessages);
 
 /** Whether this session may sign providers in on a node, and why not. */
 export interface ProviderSignInAccess {
@@ -42,16 +48,20 @@ const ALLOWED: ProviderSignInAccess = { allowed: true, reason: null };
  */
 export function providerSignInAccess(
   environment: ProviderAccountsEnvironment,
+  t: AccountTranslator = english,
 ): ProviderSignInAccess {
   const role = environment.role;
   if (
     role === "client" ||
     (role !== undefined && !hostedRoleAllows(role, WS_METHODS.providerSignInStart))
   ) {
-    return { allowed: false, reason: PROVIDER_SIGN_IN_FORBIDDEN };
+    return { allowed: false, reason: t("accounts.forbidden") };
   }
   if (environment.connectionState !== "connected" || environment.mutationReady !== true) {
-    return { allowed: false, reason: `Available when ${environment.label} is connected` };
+    return {
+      allowed: false,
+      reason: t("accounts.availableWhenConnected", { machine: environment.label }),
+    };
   }
   return ALLOWED;
 }
@@ -91,37 +101,39 @@ function describeAccount(
   nodeLabel: string,
   access: ProviderSignInAccess,
   canSignIn: boolean,
+  t: AccountTranslator,
 ): { readonly status: string; readonly detail: string | undefined } {
   if (!provider.enabled || instance?.enabled === false) {
-    return { status: "Disabled", detail: undefined };
+    return { status: t("accounts.disabled"), detail: undefined };
   }
   if (provider.availability === "unavailable") {
-    return { status: "Unavailable", detail: provider.unavailableReason };
+    return { status: t("accounts.unavailable"), detail: provider.unavailableReason };
   }
-  if (!provider.installed) return { status: "Not installed", detail: undefined };
+  if (!provider.installed) return { status: t("accounts.notInstalled"), detail: undefined };
   if (provider.driver === "claudeAgent" && claudeInstanceSkipsLogin(instance)) {
     // A CLIProxyAPI hub or an API key: there is no login of this instance to show or start.
     return {
-      status: "Own credentials",
-      detail: "Signs in with credentials from its environment, such as a CLIProxyAPI hub.",
+      status: t("accounts.ownCredentials"),
+      detail: t("accounts.ownCredentialsDetail"),
     };
   }
-  if (providerReportsSignIn(provider)) return { status: "Signed in", detail: provider.auth.label };
+  if (providerReportsSignIn(provider))
+    return { status: t("accounts.signedIn"), detail: provider.auth.label };
   if (provider.status === "ready" && provider.auth.status === "unknown") {
     // Ready without an account it knows of, such as a Codex on a custom model provider.
-    return { status: "Ready", detail: undefined };
+    return { status: t("accounts.ready"), detail: undefined };
   }
   // A check that could not tell, such as one whose CLI failed to run, knows of no account either
   // way. Otherwise there is none: "unauthenticated", or a Claude that started without an account.
   const unknown = provider.auth.status === "unknown";
-  const status = unknown ? "Sign-in unknown" : "Not signed in";
-  if (canSignIn) return { status, detail: "Tap to sign in." };
+  const status = t(unknown ? "accounts.signInUnknown" : "accounts.notSignedIn");
+  if (canSignIn) return { status, detail: t("accounts.tapToSignIn") };
   if (PROVIDER_SIGN_IN_DRIVERS.has(provider.driver) && access.reason !== null) {
     return { status, detail: access.reason };
   }
   // The node's own word on what went wrong, rather than a login it never asked for.
   if (unknown && provider.message !== undefined) return { status, detail: provider.message };
-  return { status, detail: `Sign in with its own CLI on ${nodeLabel}.` };
+  return { status, detail: t("accounts.signInOnMachine", { machine: nodeLabel }) };
 }
 
 /**
@@ -130,10 +142,13 @@ function describeAccount(
  * a sign-in by the same rule the web's first-run setup uses (`canOfferProviderSignIn`), and only
  * where this session may start one.
  */
-export function buildProviderAccounts(input: {
-  readonly environments: readonly ProviderAccountsEnvironment[];
-  readonly configs: ReadonlyMap<EnvironmentId, Pick<ServerConfig, "providers" | "settings">>;
-}): ProviderAccountsView {
+export function buildProviderAccounts(
+  input: {
+    readonly environments: readonly ProviderAccountsEnvironment[];
+    readonly configs: ReadonlyMap<EnvironmentId, Pick<ServerConfig, "providers" | "settings">>;
+  },
+  t: AccountTranslator = english,
+): ProviderAccountsView {
   const nodes: ProviderAccountsNode[] = [];
   const offline: string[] = [];
   for (const environment of input.environments) {
@@ -144,7 +159,7 @@ export function buildProviderAccounts(input: {
       offline.push(environment.label);
       continue;
     }
-    const access = providerSignInAccess(environment);
+    const access = providerSignInAccess(environment, t);
     const config = input.configs.get(environment.environmentId);
     if (config === undefined) {
       nodes.push({
@@ -169,6 +184,7 @@ export function buildProviderAccounts(input: {
           environment.label,
           access,
           canSignIn,
+          t,
         );
         return {
           key: `${environment.environmentId}\n${entry.instanceId}`,

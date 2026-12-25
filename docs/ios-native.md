@@ -682,11 +682,16 @@ CI does not build the app yet.
   `App/Composer/ComposerAttachmentStrip.swift` (upload states), `App/Connection/AddDeviceSheet.swift`,
   `AddMachineScreen.swift`, `MachineScreen.swift` and `PairingScanner.swift`, `App/Hub/HubMachineScreen.swift` (a machine
   nobody lists), `App/NodeSecurity/NodeVerificationScreen.swift` (no camera),
-  the titles of failures on the Hub and Access screens, `App/Support/TopicReader.swift`,
+  `App/Support/TopicReader.swift`,
   `App/RootView.swift`, `App/AppModel.swift`, `App/Navigation/StageView.swift`, `App/Chats/ChatsScreen.swift`,
-  `App/Settings/ProviderSignInView.swift`, `App/Settings/SettingsPageView.swift`. They stay English when the
+  `App/Settings/ProviderSignInView.swift`. They stay English when the
   person chooses another language.
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
   opened and an image in the workspace are read through JavaScript whole; the host has no file for them yet.
-- **Languages**: the core's texts follow the chosen language only where a text catalog has them; most features'
-  texts are still English literals.
+- **Languages**: only Settings has a text catalog, so with the phone in German the rest is English: the tabs and
+  their names for VoiceOver, Chats and a chat, Tasks, Pull requests, Statistics, Machines, the Hub account, pairing and
+  access, archived chats, a machine's own page, node verification and the title of the licenses. In Settings the
+  defaults for new tasks (`newTaskDefaults.ts`), the provider sign-in sheet and what a machine itself says about its
+  storage (what an entry is and why it stays, a refused or failed cleanup) are English too.
+- **Largest text sizes**: the title "Chats" is cut once the list is scrolled, and a chat row cuts the names of its
+  machine and project.

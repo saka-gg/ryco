@@ -51,13 +51,13 @@ struct AppIconPicker: View {
         try await AppIcon.set(name)
       } catch {
         current = previous
-        CoreNotices.shared.say(control.changeFailed, detail: Self.reason(error))
+        CoreNotices.shared.say(control.changeFailed, detail: reason(error))
       }
     }
   }
 
-  private static func reason(_ error: any Error) -> String {
+  private func reason(_ error: any Error) -> String {
     if case AppIcon.Failure.refused(let reason) = error { return reason }
-    return "This device does not support other icons."
+    return control.unsupported
   }
 }

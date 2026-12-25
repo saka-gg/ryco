@@ -34,6 +34,7 @@ import {
   channelStatus,
   CONTINUE_IN_BROWSER,
   isCheckingSavedSignIn,
+  NOT_REACHED,
   readHubState,
 } from "./hubSession.ts";
 import { subscribeChannelSessions } from "./lazy.ts";
@@ -69,6 +70,16 @@ const OFFERED: HubNodeSectionActions = {
   openSecurityPage: () => undefined,
   addDirectAccess: () => undefined,
   removeDirectAccess: () => undefined,
+};
+
+const WORDS = {
+  leave: "All nodes",
+  refresh: "Refresh",
+  retry: "Retry",
+  notLeft: "Could not leave the machine",
+  notRefreshed: "Not refreshed",
+  notConnected: "Could not connect",
+  notReached: NOT_REACHED,
 };
 
 type Trust = ReadonlyMap<string, WorkspaceNativeTrustState>;
@@ -242,6 +253,7 @@ export function hubMachinesSource(core: PhoneCore) {
           canRefresh: ready,
           canLeave: ready && model.allNodes !== undefined,
           canRetry: ready && model.retry !== undefined,
+          words: WORDS,
         },
         rows: model.rows.flatMap((row) => {
           const found = findMachine(section, row);

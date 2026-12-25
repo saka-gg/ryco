@@ -168,6 +168,7 @@ export function appearancePage({ preferences, settings }: SettingsCore): Setting
                 tileInset: APP_ICON_PREVIEW_TILE.x,
                 tileRadius: APP_ICON_PREVIEW_TILE.radius,
                 changeFailed: tAppearance("appIcon.changeFailed"),
+                unsupported: t("appearance.iconsUnsupported"),
               }),
             ],
           },

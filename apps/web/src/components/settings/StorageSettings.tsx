@@ -15,6 +15,7 @@ import {
 } from "@ryco/contracts";
 import type { Translator } from "@ryco/client-runtime/i18n";
 import { settingsDataMessages } from "@ryco/client-runtime/i18n/messages/settingsData";
+import { storageSizeText } from "@ryco/client-runtime/i18n/storageSize";
 import { createStorageManagementController } from "@ryco/client-runtime/state/storage";
 import { resolveStorageRetentionPolicy } from "@ryco/shared/storageRetention";
 import { usePrimaryEnvironmentId } from "../../environments/primary/context";
@@ -53,8 +54,6 @@ import { errorMessage } from "~/lib/errorMessage";
 type DataTranslator = Translator<typeof settingsDataMessages.source>;
 type SizeStatus = "complete" | "bounded" | "unknown";
 
-const SIZE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"] as const;
-
 interface StorageText {
   readonly t: DataTranslator;
   readonly formatters: LocaleFormatters;
@@ -66,17 +65,8 @@ interface StorageText {
 function useStorageText(): StorageText {
   const t = useTranslation(settingsDataMessages);
   const formatters = useLocaleFormatters();
-  const size = (bytes: number | null, status: SizeStatus) => {
-    if (bytes === null || status === "unknown") return t("storage.sizeUnavailable");
-    const unit = Math.min(Math.floor(Math.log2(Math.max(1, bytes)) / 10), SIZE_UNITS.length - 1);
-    const digits = unit === 0 ? 0 : 1;
-    const amount = formatters.number(bytes / 1024 ** unit, {
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-    });
-    const value = `${amount} ${SIZE_UNITS[unit]}`;
-    return status === "bounded" ? t("storage.sizeAtLeast", { size: value }) : value;
-  };
+  const size: StorageText["size"] = (bytes, status) =>
+    storageSizeText(bytes, status, t, formatters);
   return { t, formatters, size, bytes: (bytes) => size(bytes, "complete") };
 }
 

@@ -74,6 +74,48 @@ describe("the list", () => {
   });
 });
 
+describe("the chosen language", () => {
+  const PAGES = (
+    ["root", "appearance", "notifications", "inbox", "storage", "about", "diagnostics"] as const
+  ).map((page) => pageOf(page));
+  /** Every text of the pages that a person reads, without names and numbers. */
+  const wordsOf = () =>
+    PAGES.flatMap((page) => {
+      const { state, lists } = host.openPage(page).read();
+      return [
+        state.title,
+        state.intro,
+        state.footer,
+        state.cancelLabel,
+        state.changeFailed,
+        ...lists.sections.flatMap(({ title, footer, rows }) => [
+          title,
+          footer,
+          ...rows.flatMap(({ label, detail, value, confirm }) => [
+            label,
+            detail,
+            value,
+            confirm?.title,
+            confirm?.message,
+            confirm?.confirmLabel,
+          ]),
+        ]),
+      ];
+    }).filter((text): text is string => !!text && /[a-z]{2}/i.test(text));
+
+  it("is the only one on a page", async () => {
+    host.addMachine(STUDIO, "Studio", "owner", current());
+    const english = new Set(wordsOf());
+    await host.run("reportDevice", { languages: ["de-DE"], isScreenCaptured: false });
+    const root = host.openPage(pageOf("root"));
+    await host.until(() => expect(root.read().state.title).toBe("Einstellungen"));
+    const unchanged = new Set(wordsOf().filter((text) => english.has(text)));
+    // Names, and words that German has too.
+    const same = ["1 online", "Agents", "Build", "Chats", "Code", "Deutsch", "English"];
+    expect([...unchanged].toSorted()).toEqual([...same, "Ryco", "System", "Text", "Version"]);
+  });
+});
+
 describe("appearance", () => {
   const APPEARANCE = pageOf("appearance");
 
@@ -573,6 +615,17 @@ describe("sharing mode", () => {
 });
 
 describe("provider accounts", () => {
+  it("states each account in the chosen language", async () => {
+    host.addMachine(STUDIO, "Studio", "owner", current());
+    const page = host.openPage(pageOf("accounts"));
+    const values = () =>
+      page.read().lists.sections.flatMap(({ rows }) => rows.map(({ value }) => value));
+    await host.until(() => expect(values()).toContain("Signed in"));
+    await host.run("reportDevice", { languages: ["de-DE"], isScreenCaptured: false });
+    await host.until(() => expect(values()).toContain("Angemeldet"));
+    expect(values()).not.toContain("Signed in");
+  });
+
   const reference = { environmentId: STUDIO, instanceId: "codex" };
   const provider = (fields: Partial<ServerProvider>): ServerProvider => ({
     ...testNodeConfig().providers[0]!,

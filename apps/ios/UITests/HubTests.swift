@@ -79,6 +79,10 @@ import XCTest
         phase: "ready", title: "Hub nodes", loading: false, empty: null,
         status: { label: "Verified", tone: "success", text: "Encrypted · Verified" },
         canRefresh: true, canLeave: true, canRetry: false,
+        words: {
+          leave: "All nodes", refresh: "Refresh", retry: "Retry", notLeft: "Not left",
+          notRefreshed: "Not refreshed", notConnected: "Not connected", notReached: "Not reached",
+        },
       };
       core.receive = (json) => {
         const message = JSON.parse(json);

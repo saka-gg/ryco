@@ -75,6 +75,8 @@ import XCTest
     try await eventually("iOS did not change the icon.") { confirm.contains { $0.exists } }
     screenshot("app icon changed")
     confirm.first { $0.exists }?.tap()
+    // A tap while the alert still fades out goes nowhere.
+    try await eventually("The alert stayed.") { !confirm.contains { $0.exists } }
     XCTAssertTrue(icon.isSelected)
     // The simulator is shared: the next run starts with the app's own icon.
     let own = app.buttons.matching(
@@ -95,7 +97,10 @@ import XCTest
     screenshotInBothAppearances("settings appearance german")
     goBack()
     try require(app.staticTexts["Darstellung"].firstMatch, "The list did not change its language.")
+    try require(app.navigationBars["Einstellungen"], "The list has no German title.")
     screenshot("settings german")
+    try openPage("notifications", titled: "Benachrichtigungen")
+    screenshot("settings notifications german")
 
     relaunch()
     try require(app.tabBars.buttons["Settings"], "The app did not start again.", within: 30)
@@ -296,7 +301,7 @@ import XCTest
     show("settings.page", {
       state: {
         loading: null, title: "Provider accounts", intro: null, footer: null,
-        searchPlaceholder: null,
+        searchPlaceholder: null, cancelLabel: "Cancel", changeFailed: "Not changed",
       },
       lists: { sections: [section] },
     });

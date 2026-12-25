@@ -10,7 +10,7 @@ export function accountsPage({ settings }: SettingsCore): SettingsPage {
     read: () => {
       const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
       const { nodes: environments, configs } = settings.machines.read();
-      const { nodes, offline } = buildProviderAccounts({ environments, configs });
+      const { nodes, offline } = buildProviderAccounts({ environments, configs }, t);
       return {
         title: t("list.providerAccounts"),
         intro: t("accounts.intro"),
