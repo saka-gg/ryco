@@ -4,6 +4,8 @@ import SwiftUI
 struct AddProjectRoute: AppRoute {
   static let name = NavigationRouteName.addProject
   static let title = "Add Project"
+
+  var screen: some View { AddProjectScreen() }
 }
 
 struct CopyProjectRoute: AppRoute {
@@ -24,6 +26,8 @@ struct ProjectRoute: AppRoute {
 
   var environmentId: String
   var projectId: String
+
+  var screen: some View { ProjectScreen(environmentId: environmentId, projectId: projectId) }
 }
 
 struct ProjectSettingsRoute: AppRoute {
