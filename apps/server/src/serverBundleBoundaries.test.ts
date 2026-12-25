@@ -524,6 +524,12 @@ describe("server boot import boundaries", () => {
     expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(watch);
   });
 
+  it("loads the thread window trimming with the first window over the size limit", () => {
+    const trimming = "apps/server/src/ws/threadWindowByteBudget.ts";
+    expect(staticGraph("src/cliMain.ts").files).not.toContain(trimming);
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(trimming);
+  });
+
   it("loads the thread local server monitor with its first subscription or stop", () => {
     // `threads.subscribeLocalServers` and `threads.stopLocalServer` import it with import(); the
     // spawn sites load only the marker helper.

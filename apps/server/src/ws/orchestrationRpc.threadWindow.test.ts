@@ -22,12 +22,9 @@ import {
   encodeThreadHistoryCursor,
 } from "../orchestration/threadHistoryCursor.ts";
 import type { WsRpcContext } from "./context.ts";
-import {
-  fitThreadWindowToByteBudget,
-  makeOrchestrationHandlers,
-  THREAD_WINDOW_MAX_ENCODED_BYTES,
-  withCheckpointFileSummaries,
-} from "./orchestrationRpc.ts";
+import { THREAD_WINDOW_MAX_ENCODED_BYTES } from "./context/constants.ts";
+import { makeOrchestrationHandlers, withCheckpointFileSummaries } from "./orchestrationRpc.ts";
+import { fitThreadWindowToByteBudget } from "./threadWindowByteBudget.ts";
 
 const limits = { messages: 50, proposedPlans: 10, activities: 50, checkpoints: 10 };
 
