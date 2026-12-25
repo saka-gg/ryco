@@ -3,6 +3,7 @@ import type { WsRpcClient } from "@ryco/client-runtime/rpc";
 import { captureReviewedSendReadiness } from "@ryco/client-runtime/state/composer";
 import {
   buildSubmitReviewInput,
+  describeWorkflowRerunError,
   EMPTY_REVIEW_DRAFT,
   guardDraftTransfer,
   isHeadMovedError,
@@ -32,6 +33,7 @@ import type { NodeSessionRole } from "../../connection/nodeRoleAccess.ts";
 import {
   buildPullRequestMergeInput,
   buildPullRequestUpdateBranchInput,
+  canRerunPullRequestChecks,
   derivePullRequestActions,
   derivePullRequestEdits,
   currentReviewDraftTarget,
@@ -39,6 +41,7 @@ import {
   PULL_REQUEST_NOT_READY,
   pullRequestReviewedHead,
   pullRequestReviewEvent,
+  pullRequestThreadActions,
   type PullRequestActions,
   type PullRequestEdits,
 } from "./model/pullRequestActionsModel.ts";
@@ -53,10 +56,21 @@ import {
   type ReviewedRevision,
 } from "./model/pullRequestFreshness.ts";
 import type { PullRequestReads } from "./pullRequestReads.ts";
+import { buildWorkflowRerunInput, workflowRerunNotice } from "../sourceControl/workflowRerun.ts";
 
 export type ReviewDraftStore = ReturnType<typeof createReviewDraftStore>;
 
-export type PullRequestActionKind = "review" | "merge" | "update-branch" | "update" | "comment";
+export type PullRequestActionKind =
+  | "review"
+  | "merge"
+  | "update-branch"
+  | "update"
+  | "comment"
+  | "thread-reply"
+  | "thread-resolve"
+  | "rerun";
+
+const FAILED_JOBS = { target: "failed-jobs" } as const;
 
 const CONNECTION_CHANGED = "The connection changed. Reconnect and try again.";
 
@@ -115,6 +129,12 @@ export interface PullRequestActionsControl extends PullRequestActions {
   ) => void;
   /** Posts a conversation comment. */
   readonly addComment: (body: string, onDone: () => void) => void;
+  /** Answers a review thread, where `pullRequestThreadActions` offers it. */
+  readonly replyToThread: (threadId: string, body: string, onDone: () => void) => void;
+  /** Resolves an open review thread, reopens a resolved one. */
+  readonly setThreadResolved: (threadId: string, resolved: boolean) => void;
+  /** Runs the failed jobs of these workflow runs again; see `rerunnablePullRequestRuns`. */
+  readonly rerunFailedChecks: (runIds: ReadonlyArray<string>) => void;
 }
 
 type RpcClient = Pick<WsRpcClient, "sourceControl">;
@@ -223,6 +243,7 @@ export function pullRequestActionsControl(
     perform: (client: RpcClient) => Promise<T>,
     scope: (result: T) => ChangeRequestRefreshScope,
     done: (result: T) => void,
+    describeFailure: (cause: unknown) => string = describePullRequestActionError,
   ) => {
     if (pending !== null || environmentId === null || cwd === null || number === null) return;
     // Read on press, never before: the screen may keep an older answer.
@@ -257,7 +278,7 @@ export function pullRequestActionsControl(
         },
         (cause: unknown) => {
           set({ pending: null });
-          set({ error: describePullRequestActionError(cause) });
+          set({ error: describeFailure(cause) });
           if (isHeadMovedError(cause)) {
             deps.refreshReads({ environmentId, cwd, number, scope: CHECKOUT_SCOPE });
           }
@@ -431,6 +452,54 @@ export function pullRequestActionsControl(
     );
   };
 
+  const threadActions = (threadId: string) => {
+    const thread = input.activity?.reviewThreads.find((entry) => entry.id === threadId);
+    return thread ? pullRequestThreadActions({ thread, capabilities, role: input.role }) : null;
+  };
+
+  const replyToThread = (threadId: string, body: string, onDone: () => void) => {
+    if (cwd === null || number === null || !threadActions(threadId)?.reply) return;
+    const request = { cwd, reference: String(number), threadId, body };
+    send(
+      "thread-reply",
+      (client) => client.sourceControl.replyToReviewThread(request),
+      () => resolveChangeRequestRefreshScope({ kind: "thread-reply" }),
+      () => {
+        set({ notice: "Reply posted." });
+        onDone();
+      },
+    );
+  };
+
+  const setThreadResolved = (threadId: string, resolved: boolean) => {
+    if (cwd === null || number === null || !threadActions(threadId)?.resolve) return;
+    const request = { cwd, reference: String(number), threadId, resolved };
+    send(
+      "thread-resolve",
+      (client) => client.sourceControl.setReviewThreadResolved(request),
+      () => resolveChangeRequestRefreshScope({ kind: "thread-resolve" }),
+      () => set({ notice: resolved ? "Conversation resolved." : "Conversation reopened." }),
+    );
+  };
+
+  const rerunFailedChecks = (runIds: ReadonlyArray<string>) => {
+    if (cwd === null || runIds.length === 0) return;
+    if (!canRerunPullRequestChecks({ detail, capabilities, role: input.role })) return;
+    send(
+      "rerun",
+      async (client) => {
+        for (const runId of runIds) {
+          await client.sourceControl.rerunWorkflow(
+            buildWorkflowRerunInput(cwd, runId, FAILED_JOBS),
+          );
+        }
+      },
+      () => ({ checkout: false, detail: true, activity: false, lists: false }),
+      () => set({ notice: workflowRerunNotice(FAILED_JOBS) }),
+      (cause) => describeWorkflowRerunError(cause).message,
+    );
+  };
+
   return {
     ...actions,
     ...(transferTarget && input.transfer && environmentId
@@ -469,6 +538,9 @@ export function pullRequestActionsControl(
     edits,
     runUpdate,
     addComment,
+    replyToThread,
+    setThreadResolved,
+    rerunFailedChecks,
   };
 }
 

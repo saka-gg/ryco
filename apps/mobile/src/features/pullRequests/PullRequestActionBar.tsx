@@ -16,6 +16,11 @@ import { GlassSurface } from "../../components/GlassSurface";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { MergeSheet, ReviewSheet } from "./PullRequestActionsPanel";
+import {
+  approvePullRequestConfirmation,
+  reviewButtonLabel,
+  updateBranchConfirmation,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestConfirmations";
 import { pullRequestActionBarModel } from "@ryco/mobile-core/features/pullRequests/model/pullRequestActionBarModel";
 import {
   describeOutdatedDraftComments,
@@ -116,40 +121,30 @@ export function PullRequestActionBar(props: {
       draftKey,
       draftTarget,
     );
-    Alert.alert(
-      `Approve #${props.number}?`,
-      [
-        draftComments.current > 0
-          ? `Sends an approving review with your ${draftComments.current} line ${draftComments.current === 1 ? "comment" : "comments"}.`
-          : "Sends an approving review.",
-        draftComments.outdatedNote,
-        draft.summary.trim() ? "Includes your draft summary." : null,
-      ]
-        .filter((line) => line !== null)
-        .join(" "),
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Approve",
-          onPress: () => {
-            void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            control.submitReview(draft, () => undefined, "approve");
-          },
+    const { title, message, confirm } = approvePullRequestConfirmation({
+      number: props.number,
+      comments: draftComments.current,
+      outdatedNote: draftComments.outdatedNote,
+      summary: draft.summary,
+    });
+    Alert.alert(title, message, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: confirm,
+        onPress: () => {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          control.submitReview(draft, () => undefined, "approve");
         },
-      ],
-    );
+      },
+    ]);
   };
-  const confirmUpdate = () =>
-    Alert.alert(
-      "Update the branch?",
-      control.updateBranch?.method === "rebase"
-        ? "Rebases the branch onto its base. Anyone else working on it will need to pull."
-        : "Merges the base branch into this branch.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Update", onPress: control.runUpdateBranch },
-      ],
-    );
+  const confirmUpdate = () => {
+    const { title, message, confirm } = updateBranchConfirmation(control.updateBranch?.method);
+    Alert.alert(title, message, [
+      { text: "Cancel", style: "cancel" },
+      { text: confirm, onPress: control.runUpdateBranch },
+    ]);
+  };
   const onMenuAction = (event: NativeActionEvent) => {
     const id = event.nativeEvent.event;
     if (id === "update-branch") {
@@ -185,13 +180,7 @@ export function PullRequestActionBar(props: {
         <View className="flex-row items-center gap-1.5">
           {bar.review ? (
             <BarButton
-              label={
-                control.pending === "review"
-                  ? "Sending…"
-                  : draftComments.current > 0
-                    ? `Review · ${draftComments.current}`
-                    : "Review"
-              }
+              label={reviewButtonLabel(control.pending === "review", draftComments.current)}
               tone="secondary"
               disabled={blocked || busy}
               onPress={() => setSheet("review")}

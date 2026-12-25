@@ -37,6 +37,7 @@ import { createComposer, type Composer } from "./features/composer/composer.ts";
 import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen.ts";
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
+import { createPullRequests, type PullRequests } from "./features/pullRequests/pullRequests.ts";
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
 import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
@@ -84,6 +85,8 @@ export interface PhoneCore {
   readonly composer: Composer;
   /** The tasks this phone sent, and those it keeps for a machine that is away. */
   readonly newTaskLaunches: NewTaskLaunches;
+  /** What the hosts said of pull requests, and the reviews being written here. */
+  readonly pullRequests: PullRequests;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
   readonly start: () => () => void;
 }
@@ -158,12 +161,14 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
   });
   const composer = createComposer({ platform, registry, hub, preferences });
   const newTaskLaunches = createNewTaskLaunches({ kv: platform.kv, composer });
+  const pullRequests = createPullRequests({ kv: platform.kv, registry });
   const settings = createPhoneSettings({ platform, registry, hub, preferences });
   /** Everything this phone holds of a machine beside the live stores. */
   const forgetEnvironment = (environmentId: EnvironmentId) => {
     savedContent.forgetEnvironment(environmentId);
     composer.forgetEnvironment(environmentId);
     newTaskLaunches.forgetEnvironment(environmentId);
+    pullRequests.forgetEnvironment(environmentId);
   };
 
   return {
@@ -175,6 +180,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     wokeSeen: createSnoozeWokeSeenStore(platform.kv),
     composer,
     newTaskLaunches,
+    pullRequests,
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),
@@ -194,6 +200,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
         savedContent.start(),
         composer.start(),
         newTaskLaunches.run(),
+        pullRequests.start(),
         settings.start(),
         on("foreground", preferences.retryStoredRead),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),

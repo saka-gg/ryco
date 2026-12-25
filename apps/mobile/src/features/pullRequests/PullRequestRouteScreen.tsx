@@ -60,6 +60,10 @@ import {
   pullRequestStateGlyph,
 } from "@ryco/mobile-core/features/pullRequests/model/pullRequestGlyphModel";
 import {
+  checkRowDetail,
+  moreRepliesNote,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestConfirmations";
+import {
   pullRequestCheckCounts,
   type PullRequestCheckCounts,
 } from "@ryco/mobile-core/features/pullRequests/model/pullRequestListModel";
@@ -388,7 +392,7 @@ function ThreadBlock(props: { readonly thread: PullRequestThreadModel }) {
       ))}
       {thread.moreComments > 0 ? (
         <Text className="text-2xs text-foreground-tertiary">
-          {thread.moreComments} more {thread.moreComments === 1 ? "reply" : "replies"} on the host
+          {moreRepliesNote(thread.moreComments)}
         </Text>
       ) : null}
     </View>
@@ -482,10 +486,7 @@ function CheckRow(props: { readonly row: PullRequestCheckRow }) {
           {row.label}
         </Text>
         <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
-          {row.stateLabel}
-          {row.duration ? ` · ${row.duration}` : ""}
-          {row.required ? " · Required" : ""}
-          {row.workflowName && row.workflowName !== row.label ? ` · ${row.workflowName}` : ""}
+          {checkRowDetail(row)}
         </Text>
       </View>
     </Pressable>

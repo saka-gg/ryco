@@ -1,0 +1,396 @@
+import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
+import {
+  splitFilePath,
+  type ChangeRequestChecksSummary,
+} from "@ryco/client-runtime/state/pull-request-review";
+import {
+  isUnarchivedThreadEntry,
+  resolveThreadWorkspacePullRequestLink,
+  type Project,
+} from "@ryco/client-runtime/state/threads";
+import type { ChangeRequestReviewThread, SourceControlChangeRequestDetail } from "@ryco/contracts";
+import type { ChangeRequestHostCapabilities } from "@ryco/shared/changeRequestHostCapabilities";
+
+import type { TopicValue } from "../../bridge/implement.ts";
+import type { NodeSessionRole } from "../../connection/nodeRoleAccess.ts";
+import { relativeTime } from "../../model/relativeTime.ts";
+import type { Workspace } from "../chats/sources.ts";
+import type { pullRequestsContract } from "./contract.ts";
+import {
+  pullRequestThreadActions,
+  rerunnablePullRequestRuns,
+} from "./model/pullRequestActionsModel.ts";
+import { pullRequestActionBarModel } from "./model/pullRequestActionBarModel.ts";
+import { describeCheckCounts, shortCheckCounts } from "./model/pullRequestCheckRingModel.ts";
+import {
+  checkRowDetail,
+  moreRepliesNote,
+  REVIEWER_STATE_SYMBOL,
+  REVIEWER_STATE_WORD,
+  reviewButtonLabel,
+} from "./model/pullRequestConfirmations.ts";
+import type {
+  PullRequestConversationRow,
+  PullRequestDetailItem,
+  PullRequestHeader,
+  PullRequestNextStep,
+  PullRequestReviewVerdict,
+  PullRequestThreadModel,
+} from "./model/pullRequestDetailModel.ts";
+import { pullRequestStateGlyph } from "./model/pullRequestGlyphModel.ts";
+import { pullRequestCheckCounts } from "./model/pullRequestListModel.ts";
+import {
+  derivePullRequestReviewers,
+  type PullRequestReviewerState,
+} from "./model/pullRequestPeopleModel.ts";
+import { derivePullRequestStackNavigator } from "./model/pullRequestStackModel.ts";
+import {
+  checkCounts,
+  checkGlyph,
+  diffStats,
+  labelOf,
+  mention,
+  stateGlyph,
+  timeLabel,
+  type Tone,
+} from "./presentation.ts";
+import type { PullRequestActionsControl } from "./pullRequestActions.ts";
+
+/** What the detail topic says for one reading; no reads and no state here. */
+
+export type DetailValue = TopicValue<(typeof pullRequestsContract)["topics"]["detail"]>;
+type DetailState = DetailValue["state"];
+type DetailRow = DetailValue["lists"]["rows"][number];
+type Thread = Extract<DetailRow["content"], { readonly kind: "post" }>["threads"][number];
+
+const words = pullRequestsReviewMessages.source;
+
+const VERDICT_TONE: Readonly<Record<PullRequestReviewVerdict, Tone>> = {
+  approved: "success",
+  "changes-requested": "warning",
+  commented: "neutral",
+  dismissed: "neutral",
+};
+
+const REVIEWER_TONE: Readonly<Record<PullRequestReviewerState, Tone>> = {
+  approved: "success",
+  "changes-requested": "warning",
+  commented: "neutral",
+  pending: "neutral",
+};
+
+/** What the reader may do with the review threads now. */
+export interface ThreadRules {
+  readonly threads: ReadonlyArray<ChangeRequestReviewThread>;
+  readonly capabilities: ChangeRequestHostCapabilities;
+  readonly role: NodeSessionRole | undefined;
+  /** Why nothing can be sent now; null when it can. */
+  readonly blocked: boolean;
+}
+
+function threadOf(thread: PullRequestThreadModel, rules: ThreadRules): Thread {
+  const source = rules.threads.find((entry) => entry.id === thread.id);
+  const offered =
+    source === undefined || rules.blocked
+      ? { reply: false, resolve: false }
+      : pullRequestThreadActions({ thread: source, ...rules });
+  return {
+    id: thread.id,
+    location: thread.location,
+    resolved: thread.resolved ? words["thread.resolved"] : null,
+    outdated: thread.outdated ? words["thread.outdated"] : null,
+    comments: thread.comments.map((comment) => ({
+      id: comment.id,
+      author: mention(comment.author),
+      time: timeLabel(comment.atMs),
+      body: comment.body,
+    })),
+    more: moreRepliesNote(thread.moreComments),
+    canReply: offered.reply,
+    resolve: offered.resolve
+      ? {
+          label: words[thread.resolved ? "thread.unresolve" : "thread.resolve"],
+          resolves: !thread.resolved,
+        }
+      : null,
+  };
+}
+
+function conversationOf(row: PullRequestConversationRow, rules: ThreadRules): DetailRow["content"] {
+  const actor = (text: string, tone: Tone = "neutral") => ({
+    author: mention(row.author),
+    text,
+    tone,
+    time: timeLabel(row.atMs),
+  });
+  switch (row.kind) {
+    case "comment":
+      return { kind: "post", actor: actor("commented"), body: row.body, threads: [] };
+    case "review":
+      return {
+        kind: "post",
+        actor: actor(row.text, VERDICT_TONE[row.verdict]),
+        body: row.body,
+        threads: row.threads.map((thread) => threadOf(thread, rules)),
+      };
+    case "thread":
+      return {
+        kind: "post",
+        actor: actor("commented on a line"),
+        body: null,
+        threads: [threadOf(row.thread, rules)],
+      };
+    case "commits":
+      return {
+        kind: "event",
+        actor: actor(row.text),
+        commits: row.commits.map((commit) => ({
+          id: commit.oid,
+          shortId: commit.shortOid,
+          title: commit.headline,
+          checks:
+            commit.checks === null || commit.checks === "none" ? null : checkGlyph(commit.checks),
+        })),
+      };
+    case "event":
+      return { kind: "event", actor: actor(row.text), commits: [] };
+  }
+}
+
+export function detailRowOf(item: PullRequestDetailItem, rules: ThreadRules): DetailRow {
+  const id = item.key;
+  switch (item.kind) {
+    case "section":
+      return { id, content: { kind: "section", title: item.title, detail: item.detail } };
+    case "description":
+      return { id, content: { kind: "description", body: item.body } };
+    case "conversation":
+      return { id, content: conversationOf(item.row, rules) };
+    case "check":
+      return {
+        id,
+        content: {
+          kind: "check",
+          state: checkGlyph(item.row.overall),
+          title: item.row.label,
+          detail: checkRowDetail(item.row),
+          url: item.row.url,
+        },
+      };
+    case "commit":
+      return {
+        id,
+        content: {
+          kind: "commit",
+          title: item.row.messageHeadline || item.row.shortOid,
+          shortId: item.row.shortOid,
+          author: item.row.author || null,
+        },
+      };
+    case "file": {
+      const { name, directory } = splitFilePath(item.row.path);
+      return {
+        id,
+        content: {
+          kind: "file",
+          name,
+          directory: directory || null,
+          changes: item.row.binary ? "binary" : item.row.diffStat,
+          path: item.row.path,
+        },
+      };
+    }
+    case "note":
+      return { id, content: { kind: "note", text: item.text } };
+  }
+}
+
+export function detailHeader(input: {
+  readonly header: PullRequestHeader;
+  readonly detail: SourceControlChangeRequestDetail | null;
+  readonly project: Project | undefined;
+  readonly hostName: string;
+  readonly nextStep: PullRequestNextStep | null;
+  readonly canCopyWebLink: boolean;
+  readonly canEdit: boolean;
+}): NonNullable<DetailState["header"]> {
+  const { header, detail, project, nextStep } = input;
+  const identity = project?.repositoryIdentity;
+  const files = detail?.changedFiles;
+  return {
+    repository: identity?.owner && identity.name ? `${identity.owner}/${identity.name}` : null,
+    reference: `#${header.number}`,
+    title: header.title,
+    glyph: stateGlyph(
+      pullRequestStateGlyph({
+        state: header.stateTone === "draft" ? "open" : header.stateTone,
+        isDraft: header.stateTone === "draft",
+      }),
+    ),
+    branches: `${header.headRefName} → ${header.baseRefName}`,
+    diff: diffStats(detail?.additions ?? null, detail?.deletions ?? null),
+    files: files === undefined ? null : `${files} ${files === 1 ? "file" : "files"}`,
+    author: mention(header.author),
+    url: header.url,
+    openLabel: `Open on ${input.hostName}`,
+    canCopyWebLink: input.canCopyWebLink,
+    canEdit: input.canEdit,
+    nextStep: nextStep && { label: nextStep.label, reason: nextStep.reason, tone: nextStep.tone },
+  };
+}
+
+export function detailChecks(checks: ChangeRequestChecksSummary): DetailState["checks"] {
+  const counts = pullRequestCheckCounts(checks);
+  return {
+    title: "Checks",
+    counts: counts && checkCounts(counts),
+    summary: counts ? shortCheckCounts(counts) : checks.description,
+    accessibilityLabel: `Checks: ${counts ? describeCheckCounts(counts) : checks.description}`,
+  };
+}
+
+/** Null when there is nobody, no label, and nothing to change. */
+export function detailPeople(
+  detail: SourceControlChangeRequestDetail,
+  can: { readonly reviewers: boolean; readonly labels: boolean },
+): DetailState["people"] {
+  const reviewers = derivePullRequestReviewers(detail);
+  const labels = detail.labels ?? [];
+  if (reviewers.length === 0 && labels.length === 0 && !can.reviewers && !can.labels) return null;
+  return {
+    reviewers: reviewers.map(({ login, state }) => ({
+      login,
+      state: {
+        symbol: REVIEWER_STATE_SYMBOL[state],
+        tone: REVIEWER_TONE[state],
+        label: REVIEWER_STATE_WORD[state],
+      },
+    })),
+    labels: labels.map(labelOf),
+    noReviewers: "None yet",
+    noLabels: "None",
+    canEditReviewers: can.reviewers,
+    canEditLabels: can.labels,
+  };
+}
+
+export function detailStack(
+  detail: SourceControlChangeRequestDetail | null,
+  number: number,
+): DetailState["stack"] {
+  const stack = derivePullRequestStackNavigator(detail?.stack, number);
+  return (
+    stack && {
+      title: stack.positionLabel ? `Stack · ${stack.positionLabel}` : "Stack",
+      base: `on ${stack.baseRefName}`,
+      layers: stack.layers.map((layer) => {
+        const glyph = pullRequestStateGlyph(layer);
+        return {
+          number: String(layer.number),
+          reference: `#${layer.number}`,
+          title: layer.title,
+          glyph: stateGlyph(glyph),
+          current: layer.current,
+          accessibilityLabel: `Layer ${layer.position}, pull request ${layer.number}, ${layer.title}, ${glyph.label}`,
+        };
+      }),
+    }
+  );
+}
+
+/** The chats whose workspace answers to this pull request, on any machine that has the repository. */
+export function linkedChats(input: {
+  readonly workspace: Workspace;
+  readonly project: Project | undefined;
+  readonly number: number | null;
+}): DetailState["chats"] {
+  const { project, number } = input;
+  const { environments, projects, threads, worktrees } = input.workspace;
+  if (project === undefined || number === null) return [];
+  const repository = project.repositoryIdentity?.canonicalKey;
+  const keyOf = (environmentId: string, id: string) => JSON.stringify([environmentId, id]);
+  const same = new Set(
+    projects
+      .filter(
+        (entry) =>
+          (entry.environmentId === project.environmentId && entry.id === project.id) ||
+          (repository !== undefined && entry.repositoryIdentity?.canonicalKey === repository),
+      )
+      .map((entry) => keyOf(entry.environmentId, entry.id)),
+  );
+  const workspaces = new Map(
+    worktrees.map((worktree) => [keyOf(worktree.environmentId, worktree.id), worktree]),
+  );
+  const machines = new Map(environments.map((entry) => [entry.environmentId, entry.label]));
+  const activeAt = (thread: {
+    readonly createdAt: string;
+    readonly updatedAt?: string | undefined;
+  }) => thread.updatedAt ?? thread.createdAt;
+  return threads
+    .filter(isUnarchivedThreadEntry)
+    .filter((thread) => {
+      if (!thread.worktreeId) return false;
+      if (!same.has(keyOf(thread.environmentId, thread.projectId))) return false;
+      const worktree = workspaces.get(keyOf(thread.environmentId, thread.worktreeId));
+      if (worktree === undefined) return false;
+      // A server from before links names one pull request on the workspace itself.
+      const link = resolveThreadWorkspacePullRequestLink(thread, worktree);
+      return (link === undefined ? worktree.prNumber : link?.number) === number;
+    })
+    .toSorted((left, right) => activeAt(right).localeCompare(activeAt(left)))
+    .map((thread) => ({
+      environmentId: thread.environmentId,
+      threadId: thread.id,
+      title: thread.title,
+      detail: [machines.get(thread.environmentId), relativeTime(activeAt(thread))]
+        .filter(Boolean)
+        .join(" · "),
+    }));
+}
+
+export function detailActionBar(
+  control: PullRequestActionsControl,
+  draft: { readonly ready: boolean; readonly comments: number },
+): DetailState["bar"] {
+  const bar = pullRequestActionBarModel(control);
+  if (bar === null) return null;
+  const { pending } = control;
+  const enabled = pending === null && control.blockedReason === null;
+  return {
+    review: bar.review
+      ? { label: reviewButtonLabel(pending === "review", draft.comments), enabled }
+      : null,
+    approve: bar.approve
+      ? { label: "Approve", enabled: enabled && draft.ready, prominent: bar.merge === null }
+      : null,
+    merge: bar.merge && {
+      label:
+        pending === "merge"
+          ? "Merging…"
+          : pending === "update-branch"
+            ? "Updating…"
+            : bar.merge.label,
+      enabled,
+      menu: bar.merge.menu.map((item) => ({
+        id: item.id,
+        title: item.title,
+        subtitle: item.subtitle ?? null,
+        checked: item.checked,
+        disabled: item.disabled || !enabled,
+      })),
+    },
+  };
+}
+
+/** Null when no failed run of an open pull request can run again. */
+export function detailRerun(
+  control: Pick<PullRequestActionsControl, "pending" | "blockedReason">,
+  offered: boolean,
+  checks: ChangeRequestChecksSummary,
+): DetailState["rerun"] {
+  if (!offered || rerunnablePullRequestRuns(checks).length === 0) return null;
+  return {
+    label: control.pending === "rerun" ? "Re-running…" : "Re-run failed jobs",
+    enabled: control.pending === null && control.blockedReason === null,
+  };
+}

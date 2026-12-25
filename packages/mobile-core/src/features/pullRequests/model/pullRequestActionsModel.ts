@@ -1,6 +1,7 @@
 import type {
   ChangeRequestActivity,
   ChangeRequestReviewEvent,
+  ChangeRequestReviewThread,
   ProjectId,
   ChangeRequestUpdateInput,
   ChangeRequestViewerCapabilities,
@@ -9,6 +10,7 @@ import type {
   SourceControlMergeChangeRequestInput,
 } from "@ryco/contracts";
 import {
+  checkStateGroup,
   isHeadMovedError,
   MERGE_METHOD_ACTION,
   MERGE_METHOD_CONFIRM,
@@ -16,6 +18,7 @@ import {
   offeredMergeMethods,
   resolveMergeMethod,
   resolveReviewEvents,
+  type ChangeRequestChecksSummary,
   type ChangeRequestNextAction,
   type MergeMethodOption,
   type ReviewEventOption,
@@ -307,6 +310,62 @@ export function derivePullRequestEdits(input: {
     labels: update && capabilities.lifecycle.has("labels"),
     comment: capabilities.comment && roleAllows(WS_METHODS.sourceControlAddChangeRequestComment),
   };
+}
+
+/** What the viewer may do with one review thread; readiness is checked when sending. */
+export function pullRequestThreadActions(input: {
+  readonly thread: Pick<
+    ChangeRequestReviewThread,
+    "isResolved" | "viewerCanReply" | "viewerCanResolve" | "viewerCanUnresolve"
+  >;
+  readonly capabilities: Pick<ChangeRequestHostCapabilities, "replyToThreads" | "resolveThreads">;
+  readonly role: NodeSessionRole | undefined;
+}): { readonly reply: boolean; readonly resolve: boolean } {
+  const { thread, capabilities, role } = input;
+  const roleAllows = (method: string) => role === undefined || nodeRoleAllows(role, method);
+  return {
+    reply:
+      capabilities.replyToThreads &&
+      thread.viewerCanReply &&
+      roleAllows(WS_METHODS.sourceControlReplyToReviewThread),
+    resolve:
+      capabilities.resolveThreads &&
+      (thread.isResolved ? thread.viewerCanUnresolve : thread.viewerCanResolve) &&
+      roleAllows(WS_METHODS.sourceControlSetReviewThreadResolved),
+  };
+}
+
+export function canRerunPullRequestChecks(input: {
+  readonly detail: Pick<SourceControlChangeRequestDetail, "state"> | null;
+  readonly capabilities: Pick<ChangeRequestHostCapabilities, "rerunWorkflows">;
+  readonly role: NodeSessionRole | undefined;
+}): boolean {
+  return (
+    input.detail?.state === "open" &&
+    input.capabilities.rerunWorkflows &&
+    (input.role === undefined || nodeRoleAllows(input.role, WS_METHODS.sourceControlRerunWorkflow))
+  );
+}
+
+/**
+ * The GitHub Actions runs whose failed jobs can run again: every check of the
+ * run has finished (the host refuses it before) and one of them failed.
+ */
+export function rerunnablePullRequestRuns(checks: {
+  readonly checks: ReadonlyArray<
+    Pick<ChangeRequestChecksSummary["checks"][number], "state" | "url">
+  >;
+}): ReadonlyArray<string> {
+  const runs = new Map<string, { failed: boolean; running: boolean }>();
+  for (const check of checks.checks) {
+    const runId = /\/actions\/runs\/(\d+)/u.exec(check.url ?? "")?.[1];
+    if (runId === undefined) continue;
+    const run = runs.get(runId) ?? { failed: false, running: false };
+    if (check.state === "failure" || check.state === "cancelled") run.failed = true;
+    if (checkStateGroup(check.state) === "running") run.running = true;
+    runs.set(runId, run);
+  }
+  return [...runs].filter(([, run]) => run.failed && !run.running).map(([runId]) => runId);
 }
 
 /**

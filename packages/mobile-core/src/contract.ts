@@ -7,6 +7,7 @@ import { hubContract } from "./features/hub/contract.ts";
 import { navigationContract } from "./features/navigation/contract.ts";
 import { newTaskContract } from "./features/newTask/contract.ts";
 import { notificationsContract } from "./features/notifications/contract.ts";
+import { pullRequestsContract } from "./features/pullRequests/contract.ts";
 import { settingsContract } from "./features/settings/contract.ts";
 import { threadContract } from "./features/thread/contract.ts";
 
@@ -20,6 +21,7 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   navigationContract,
   newTaskContract,
   notificationsContract,
+  pullRequestsContract,
   settingsContract,
   threadContract,
 ];

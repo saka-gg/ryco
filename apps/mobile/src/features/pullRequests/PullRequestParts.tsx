@@ -13,6 +13,7 @@ import {
   SelectableMarkdownText,
 } from "../../native/SelectableMarkdownText";
 import { useNativeMarkdownTextStyle } from "../../native/useNativeMarkdownTextStyle";
+import { CHECKS_OVERALL_WORD } from "@ryco/mobile-core/features/pullRequests/model/pullRequestConfirmations";
 import type { PullRequestStateTone } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDetailModel";
 
 // Small pieces the pull request screens share. Layout only; every decision
@@ -56,13 +57,6 @@ const CHECK_DOT: Readonly<Record<ChangeRequestChecksOverall, string>> = {
   none: "border border-border bg-transparent",
 };
 
-const CHECK_WORD: Readonly<Record<ChangeRequestChecksOverall, string>> = {
-  passing: "Checks passed",
-  failing: "Checks failing",
-  pending: "Checks running",
-  none: "No checks",
-};
-
 /** A check state as a dot; `none` draws nothing unless `showNone`. */
 export function CheckDot(props: {
   readonly overall: ChangeRequestChecksOverall;
@@ -72,7 +66,7 @@ export function CheckDot(props: {
   return (
     <View
       accessible
-      accessibilityLabel={CHECK_WORD[props.overall]}
+      accessibilityLabel={CHECKS_OVERALL_WORD[props.overall]}
       className={cn("h-2 w-2 rounded-full", CHECK_DOT[props.overall])}
     />
   );
