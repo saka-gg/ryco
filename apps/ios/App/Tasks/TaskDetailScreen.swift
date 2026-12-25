@@ -63,30 +63,23 @@ private struct TaskDetailForm: View {
     }
     .scrollDismissesKeyboard(.interactively)
     .accessibilityIdentifier("task.detail")
+    // In the bar: a line of its own would move everything below it under the finger.
+    .toolbar { if task.saving { SavingNote() } }
   }
 
   private var heading: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      HStack(alignment: .top, spacing: 0) {
-        TaskCheckbox(isChecked: task.done, label: task.checkLabel, size: 26) {
-          core.send(
-            TasksSetDoneCommand(
-              environmentId: target.environmentId, taskId: target.taskId, done: !task.done))
-        }
-        .accessibilityIdentifier("task.check")
-        // The ring stands at the edge of the cards below.
-        .padding(.leading, -.ryco.x3)
-        TaskTitleField(target: target, task: task).padding(.top, .ryco.x3)
+    HStack(alignment: .top, spacing: 0) {
+      TaskCheckbox(isChecked: task.done, label: task.checkLabel, size: 26) {
+        core.send(
+          TasksSetDoneCommand(
+            environmentId: target.environmentId, taskId: target.taskId, done: !task.done))
       }
-      .disabled(task.readOnly != nil)
-      if task.saving {
-        Text("Saving…")
-          .rycoFont(.caption)
-          .foregroundStyle(.ryco.foregroundTertiary)
-          .padding(.leading, 38)
-          .accessibilityIdentifier("task.saving")
-      }
+      .accessibilityIdentifier("task.check")
+      // The ring stands at the edge of the cards below.
+      .padding(.leading, -.ryco.x3)
+      TaskTitleField(target: target, task: task).padding(.top, .ryco.x3)
     }
+    .disabled(task.readOnly != nil)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
@@ -175,6 +168,24 @@ private struct TaskDetailForm: View {
       let command = TasksRemoveCommand(environmentId: target.environmentId, taskId: target.taskId)
       if await core.attempt(command)?.removed == true { router.close(.taskDetail) }
     }
+  }
+}
+
+private struct SavingNote: ToolbarContent {
+  var body: some ToolbarContent {
+    if #available(iOS 26, *) {
+      ToolbarItem(placement: .topBarTrailing) { text }.sharedBackgroundVisibility(.hidden)
+    } else {
+      ToolbarItem(placement: .topBarTrailing) { text }
+    }
+  }
+
+  private var text: some View {
+    Text("Saving…")
+      .rycoFont(.caption)
+      .foregroundStyle(.ryco.foregroundTertiary)
+      .fixedSize()
+      .accessibilityIdentifier("task.saving")
   }
 }
 
@@ -537,8 +548,10 @@ private struct TaskEmptyRow: View {
     Text(text)
       .rycoFont(size: 15, lineHeight: 20)
       .foregroundStyle(.ryco.foregroundTertiary)
-      .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+      .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, .ryco.x4)
+      .padding(.vertical, .ryco.x3)
+      .frame(minHeight: 52)
   }
 }
 

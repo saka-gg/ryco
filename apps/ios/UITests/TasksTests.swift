@@ -125,8 +125,10 @@ import XCTest
     notes.typeText(" With a table.")
 
     let list = app.scrollViews["task.detail"]
-    list.swipeUp()
-    app.segmentedControls.buttons["Urgent"].firstMatch.tap()
+    let urgent = app.segmentedControls.buttons["Urgent"].firstMatch
+    try show(urgent, in: list)
+    urgent.tap()
+    try waitUntil(urgent, "was not chosen") { $0.isSelected }
     let due = app.buttons["task.due"]
     try show(due, in: list)
     due.tap()
@@ -165,6 +167,7 @@ import XCTest
     app.buttons["Remove picture.png"].tap()
     let remove = app.alerts.buttons.element(boundBy: 1)
     try require(app.alerts.firstMatch, "Nothing asks before the file goes.")
+    XCTAssertTrue(list.exists, "The question closed the sheet.")
     screenshotInBothAppearances("task remove file")
     XCTAssertTrue(app.alerts.buttons["Cancel"].exists)
     (remove.label == "Cancel" ? app.alerts.buttons.element(boundBy: 0) : remove).tap()
@@ -232,6 +235,7 @@ import XCTest
     try show(button, in: list)
     button.tap()
     try require(alert, "Nothing asks first over the sheet.")
+    XCTAssertTrue(list.exists, "The question closed the sheet.")
     alert.buttons.matching(NSPredicate(format: "label != 'Cancel'")).firstMatch.tap()
     XCTAssertTrue(list.waitForNonExistence(timeout: 20), "The sheet stayed open.")
     XCTAssertTrue(row(second).waitForNonExistence(timeout: 20), "The task is still listed.")
@@ -304,7 +308,7 @@ import XCTest
     let suggestion = app.buttons.matching(identifier: "task.group.suggestion").firstMatch
     try waitUntil(suggestion, "is not the chat") { $0.exists && $0.label.contains(chat) }
     screenshotInBothAppearances("task group editor")
-    app.swipeUp()
+    try show(suggestion, in: list)
     suggestion.tap()
     try require(app.buttons["Unlink \(chat) from task"], "The chat was not linked.")
     app.buttons["shell.close"].tap()
@@ -389,9 +393,17 @@ import XCTest
     let list = app.scrollViews["task.detail"]
     try require(list, "The task did not open.")
     screenshot("task detail largest text")
+    try show(app.buttons["task.start"], in: list)
     list.swipeUp()
-    screenshot("task detail largest text fields")
+    screenshotInBothAppearances("task detail largest text fields")
+    let due = app.buttons["task.due"]
+    try show(due, in: list)
+    XCTAssertLessThanOrEqual(due.frame.maxX, app.frame.maxX)
+    due.tap()
     list.swipeUp()
+    screenshot("task detail largest text due")
+    due.tap()
+    try show(app.buttons["task.delete"], in: list)
     screenshot("task detail largest text end")
   }
 
@@ -467,21 +479,22 @@ import XCTest
     var swipes = 0
     while Date.now < end {
       let keyboard = app.keyboards.firstMatch
-      let bottom =
-        if list == nil {
-          app.tabBars.firstMatch.frame.minY - 60
-        } else if keyboard.exists {
-          keyboard.frame.minY - 50
-        } else {
-          app.frame.maxY - 40
-        }
+      // Beside the cards: a slow drag from a segmented control moves its choice, not the list. Over
+      // the keyboard, if that is up.
+      let edge = keyboard.exists ? keyboard.frame.minY : app.frame.maxY
+      let bottom = list == nil ? app.tabBars.firstMatch.frame.minY - 60 : edge - 40
       if element.exists, element.frame.minY > 100, element.frame.maxY < bottom { return }
-      if element.exists, element.frame.minY <= 100 {
-        (list ?? app).swipeDown(velocity: .slow)
-      } else if element.exists || swipes % 12 < 8 {
-        (list ?? app).swipeUp(velocity: .slow)
+      let up = !(element.exists && element.frame.minY <= 100) && (element.exists || swipes % 12 < 8)
+      if list != nil {
+        let (low, high) = (edge - 80, max(edge - 400, 200))
+        let start = app.coordinate(withNormalizedOffset: .zero)
+          .withOffset(CGVector(dx: 8, dy: up ? low : high))
+        start.press(
+          forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: up ? high - low : low - high)))
+      } else if up {
+        app.swipeUp(velocity: .slow)
       } else {
-        (list ?? app).swipeDown(velocity: .fast)
+        app.swipeDown(velocity: element.exists ? .slow : .fast)
       }
       swipes += 1
     }

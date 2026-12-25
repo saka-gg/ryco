@@ -10,6 +10,7 @@ struct TaskFieldsSection: View {
 
   @Environment(RycoCore.self) private var core
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var textSize
   @State private var showsDays = false
 
   var body: some View {
@@ -65,12 +66,21 @@ struct TaskFieldsSection: View {
 
   private var project: some View {
     let isLocked = task.project.locked != nil
+    // Beside its title, the name would be cut to a few letters.
+    let isBelow = textSize.isAccessibilitySize
+    let name = task.project.label
     return RycoMenu(task.project.choices.map(RycoMenuAction.init), title: "Project") {
       core.send(
         TasksSetProjectCommand(
           environmentId: target.environmentId, taskId: target.taskId, project: $0))
     } label: {
-      RycoListRow("Project", detail: task.project.locked, value: task.project.label) {
+      RycoListRow(
+        "Project",
+        detail: isBelow
+          ? [name, task.project.locked].compactMap(\.self).joined(separator: "\n")
+          : task.project.locked,
+        value: isBelow ? nil : name
+      ) {
         if !isLocked {
           RycoSymbol("chevron.up.chevron.down", size: 14, weight: .semibold)
             .foregroundStyle(.ryco.iconSubtle)
@@ -189,33 +199,47 @@ private struct AssigneeRow: View {
   let assignee: TasksAssignee
 
   @Environment(RycoCore.self) private var core
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     VStack(alignment: .leading, spacing: .ryco.x1) {
-      HStack(spacing: .ryco.x3) {
+      if textSize.isAccessibilitySize {
         TaskFieldTitle("Assignee")
-        Text(assignee.label)
-          .rycoFont(size: 15, lineHeight: 20)
-          .foregroundStyle(.ryco.foregroundMuted)
-          .lineLimit(2)
-          .multilineTextAlignment(.trailing)
-          .frame(maxWidth: .infinity, alignment: .trailing)
-          .accessibilityIdentifier("task.assignee")
-        if assignee.canEdit, assignee.edit == nil {
-          Button("Edit") {
-            core.send(
-              TasksEditAssigneeCommand(
-                environmentId: target.environmentId, taskId: target.taskId))
-          }
-          .taskWord(.ryco.accent)
-          .accessibilityLabel("Edit assignee")
-          .accessibilityIdentifier("task.assignee.edit")
+        name(.leading)
+        editButton
+      } else {
+        HStack(spacing: .ryco.x3) {
+          TaskFieldTitle("Assignee")
+          name(.trailing)
+          editButton
         }
       }
       if let edit = assignee.edit { AssigneeEditor(target: target, edit: edit) }
       Text(assignee.detail).taskFieldNote()
     }
     .taskField()
+  }
+
+  private func name(_ edge: HorizontalAlignment) -> some View {
+    Text(assignee.label)
+      .rycoFont(size: 15, lineHeight: 20)
+      .foregroundStyle(.ryco.foregroundMuted)
+      .lineLimit(textSize.isAccessibilitySize ? 4 : 2)
+      .multilineTextAlignment(edge == .leading ? .leading : .trailing)
+      .frame(maxWidth: .infinity, alignment: Alignment(horizontal: edge, vertical: .center))
+      .accessibilityIdentifier("task.assignee")
+  }
+
+  @ViewBuilder private var editButton: some View {
+    if assignee.canEdit, assignee.edit == nil {
+      Button("Edit") {
+        core.send(
+          TasksEditAssigneeCommand(environmentId: target.environmentId, taskId: target.taskId))
+      }
+      .taskWord(.ryco.accent)
+      .accessibilityLabel("Edit assignee")
+      .accessibilityIdentifier("task.assignee.edit")
+    }
   }
 }
 
