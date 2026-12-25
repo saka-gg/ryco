@@ -45,6 +45,17 @@ import Testing
     ThreadRoute(environmentId: "1", threadId: id)
   }
 
+  @Test func aTabsLinkIsFollowedOnce() {
+    let usage = router.stage(of: .usage)
+    #expect(usage.takeLink() == nil)
+    router.openTab(.usage, parameters: ["tab": "limits"])
+    #expect(usage.takeLink() == ["tab": "limits"])
+    #expect(usage.takeLink() == nil)
+    // The same link again.
+    router.openTab(.usage, parameters: ["tab": "limits"])
+    #expect(usage.takeLink() == ["tab": "limits"])
+  }
+
   @Test func aSheetHasItsOwnStack() {
     router.open(thread("a"))
     router.open(NewTaskRoute())

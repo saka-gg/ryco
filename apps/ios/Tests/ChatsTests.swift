@@ -10,6 +10,11 @@ import Testing
     #expect(RycoMachineKind(rawValue: kind.rawValue) != nil)
   }
 
+  @Test(arguments: UsageMachineKind.allCases)
+  func theDesignKnowsEveryKind(kind: UsageMachineKind) {
+    #expect(RycoMachineKind(rawValue: kind.rawValue) != nil)
+  }
+
   @Test(arguments: NewTaskMachineKind.allCases)
   func theDesignKnowsEveryKind(kind: NewTaskMachineKind) {
     #expect(RycoMachineKind(rawValue: kind.rawValue) != nil)

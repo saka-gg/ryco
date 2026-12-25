@@ -30,6 +30,15 @@ import XCTest
     app.launch()
   }
 
+  /// Starts the app again at the largest text size.
+  func useLargestText() {
+    app.terminate()
+    app.launchArguments += [
+      "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+    ]
+    app.launch()
+  }
+
   /// As from another app; `app.open` would start the app again.
   func openLink(_ path: String) {
     XCUIDevice.shared.system.open(URL(string: "ryco-native://\(path)")!)

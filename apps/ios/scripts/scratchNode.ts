@@ -11,6 +11,8 @@ import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
+import { startUsageHub, writeTranscripts } from "./scratchUsage.ts";
+
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../../..");
 const cli = path.join(repo, "apps/server/src/bin.ts");
@@ -178,13 +180,21 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   fs.writeFileSync(path.join(project, ".gitignore"), ".env\n");
   fs.writeFileSync(path.join(project, "favicon.svg"), PROJECT_ICON);
   fs.writeFileSync(agent, agentScript(), { mode: 0o755 });
-  fs.writeFileSync(path.join(home, "userdata/settings.json"), JSON.stringify(settings(agent)));
+  const usageHub = await startUsageHub();
+  fs.writeFileSync(
+    path.join(home, "userdata/settings.json"),
+    JSON.stringify({ ...settings(agent), ...usageHub.settings }),
+  );
+  writeTranscripts(path.join(root, ".claude"));
   if (hub !== undefined) writeHubIdentity(path.join(home, "userdata/hub-identity.json"));
 
   // The server also reads what the person at this Mac set up for the agents' own CLIs.
   const env = {
     ...cleanEnvironment(),
     HOME: root,
+    // These would win over it.
+    CLAUDE_CONFIG_DIR: undefined,
+    CODEX_HOME: undefined,
     ...(hub?.certificate === undefined ? {} : { NODE_EXTRA_CA_CERTS: hub.certificate }),
   };
   const port = await freePort();
@@ -227,6 +237,7 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   };
   const stop = async () => {
     await pause();
+    usageHub.close();
     fs.rmSync(root, { recursive: true, force: true });
   };
   const command = async (...args: ReadonlyArray<string>) => {
