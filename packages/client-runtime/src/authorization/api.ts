@@ -188,6 +188,13 @@ const TOTP_PROVISIONING_URI_SCHEME = "otpauth://";
  */
 const REQUEST_DEADLINE_MS = 30_000;
 
+/**
+ * What a relay attempt asks the Hub for. A session has 30 seconds to get ready
+ * and then fails for good, so a request that hangs, as one does on a network
+ * path that is gone, has to end early enough for another attempt inside them.
+ */
+export const RELAY_ATTEMPT_REQUEST_DEADLINE_MS = 10_000;
+
 /** Per-call options for an idempotent Hub read. */
 export interface HostedHubReadOptions {
   /**
@@ -3021,6 +3028,7 @@ export class HostedHubApi {
         method: "POST",
         body: { nodeId: validatedNodeId, capability: "ryco.rpc", protocolMajor: 1, protocolMinor },
         csrf: true,
+        deadlineMs: RELAY_ATTEMPT_REQUEST_DEADLINE_MS,
         ...(signal ? { signal } : {}),
       });
     // A Hub that has recently refused minor 3 for this session is offered
@@ -3098,7 +3106,10 @@ export class HostedHubApi {
     this.#requireBearerTransport();
     return decodeContract(
       HubGrantVerificationKeysetResponse,
-      await this.#request(NATIVE_E2EE_GRANT_KEYS_PATH, signal ? { signal } : {}),
+      await this.#request(NATIVE_E2EE_GRANT_KEYS_PATH, {
+        deadlineMs: RELAY_ATTEMPT_REQUEST_DEADLINE_MS,
+        ...(signal ? { signal } : {}),
+      }),
       "invalid_response",
     );
   }
@@ -3115,6 +3126,7 @@ export class HostedHubApi {
       await this.#request(NATIVE_ACCOUNT_GRANT_RELAY_TICKET_PATH, {
         method: "POST",
         body,
+        deadlineMs: RELAY_ATTEMPT_REQUEST_DEADLINE_MS,
         ...(signal ? { signal } : {}),
       }),
       "invalid_response",

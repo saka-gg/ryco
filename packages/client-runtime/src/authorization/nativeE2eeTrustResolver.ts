@@ -436,10 +436,12 @@ export function createNativeE2eeTrustResolver(input: NativeE2eeTrustResolverInpu
     };
     try {
       await input.platform.writeAccountTrustedNode(trusted);
-    } catch {
+    } catch (cause) {
       zero(grantEnvelope);
       zero(statementBytes);
-      return invalid();
+      // Everything verified; only this device's store failed, which says
+      // nothing about the node. The next attempt verifies all of it anew.
+      return unavailable(cause);
     }
 
     let disposed = false;

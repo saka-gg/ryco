@@ -346,6 +346,16 @@ describe("native E2EE trust resolver", () => {
     expect(platform.writeAccountTrustedNode).not.toHaveBeenCalled();
   });
 
+  it("asks to try again when only this device's store failed", async () => {
+    const { platform, resolve, request } = harness();
+    vi.mocked(platform.writeAccountTrustedNode).mockRejectedValueOnce(new Error("locked"));
+    await expect(resolve(request)).resolves.toEqual({
+      kind: "recovery-required",
+      reason: "account-authorization-unavailable",
+    });
+    await expect(resolve(request)).resolves.toMatchObject({ kind: "authorized" });
+  });
+
   it("disposes transient grant material idempotently", async () => {
     const { resolve, request } = harness();
     const result = await resolve(request);
