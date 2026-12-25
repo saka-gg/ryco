@@ -107,21 +107,32 @@ export function InboxWorkGroupBlock(props: {
   const settleable = [host, ...host.delegatedChildren].filter(
     (row) => !row.settled && row.settlementActionEnabled && !group.unfinishedKeys.includes(row.key),
   );
-  const hostRef = scopeThreadRef(host.environmentId, host.threadId);
+  const titledRows = group.customTitleKeys.flatMap(
+    (key) => [host, ...host.delegatedChildren].find((row) => row.key === key) ?? [],
+  );
+  // The thread whose title shows keeps the new one too, even when an older thread now leads.
+  const titleRow = titledRows[0] ?? host;
+  const refOf = (row: InboxSidebarRow) => scopeThreadRef(row.environmentId, row.threadId);
   const menuItems = () => (
     <>
       <MenuItem
-        disabled={!host.mutationEnabled || !environmentSupportsWorkGroups(host.environmentId)}
-        onClick={() => openWorkGroupRename(hostRef, group.title)}
+        disabled={
+          !titleRow.mutationEnabled || !environmentSupportsWorkGroups(titleRow.environmentId)
+        }
+        onClick={() =>
+          openWorkGroupRename({
+            target: refOf(titleRow),
+            titled: titledRows.map(refOf),
+            currentTitle: group.title,
+          })
+        }
       >
         <PencilIcon aria-hidden />
         Rename group…
       </MenuItem>
       <MenuItem
         disabled={settleable.length === 0}
-        onClick={() =>
-          props.onSettle(settleable.map((row) => scopeThreadRef(row.environmentId, row.threadId)))
-        }
+        onClick={() => props.onSettle(settleable.map(refOf))}
       >
         <CheckIcon aria-hidden />
         {settleable.length > 0

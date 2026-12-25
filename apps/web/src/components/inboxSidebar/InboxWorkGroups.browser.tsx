@@ -23,6 +23,7 @@ import {
 } from "../../environmentApi";
 import { selectProjectsAcrossEnvironments, syncServerShellSnapshot, useStore } from "../../store";
 import { useUiStateStore } from "../../uiStateStore";
+import { WorkGroupRenameDialog } from "../WorkGroupRenameDialog";
 import { InboxSidebar } from "./InboxSidebar";
 import type { InboxSidebarEnvironment } from "./inboxSidebarModel";
 
@@ -295,6 +296,31 @@ describe("Inbox work groups across machines", () => {
       expect(onOpenThread).not.toHaveBeenCalled();
     } finally {
       await mounted.unmount();
+    }
+  });
+
+  it("clears every title of the user's when a group returns to its generated one", async () => {
+    const onClose = vi.fn();
+    const other = { environmentId: STUDIO, threadId: ThreadId.make("other") };
+    const screen = await render(
+      <WorkGroupRenameDialog
+        group={{
+          target: { environmentId: LAPTOP, threadId: root },
+          titled: [{ environmentId: LAPTOP, threadId: root }, other],
+          currentTitle: "Mine",
+        }}
+        onClose={onClose}
+      />,
+    );
+    try {
+      await page.getByRole("button", { name: "Use generated title" }).click();
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(dispatchCommand.mock.calls.map(([command]) => command)).toMatchObject([
+        { type: "thread.work-group.rename", threadId: root, title: null },
+        { type: "thread.work-group.rename", threadId: other.threadId, title: null },
+      ]);
+    } finally {
+      await screen.unmount();
     }
   });
 

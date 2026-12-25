@@ -24,7 +24,7 @@ own choice to open or close it stands until that changes.
 When an agent first starts or messages another thread, the node writes a short title for the whole
 group with its text generation model. Until then the group has the title of its first thread.
 **Rename group…** in the group's menu replaces it; "Use generated title" brings it back. The first
-thread's node keeps the title.
+thread's node keeps the generated title. A renamed group keeps yours when an older thread joins it.
 
 ## Needs you
 

@@ -41,6 +41,11 @@ export interface WorkGroup {
   readonly members: ReadonlyArray<WorkGroupMember>;
   /** The user's title, else the generated one; null when no thread has either yet. */
   readonly title: string | null;
+  /**
+   * Its threads that keep a title of the user's; the first one's is shown. More than one when
+   * renamed groups became one, and not the first thread when an older one joined later.
+   */
+  readonly customTitleKeys: ReadonlyArray<string>;
 }
 
 export interface WorkGroupPlan {
@@ -227,9 +232,15 @@ export function planWorkGroups(
       for (const child of childrenByKey.get(item.key) ?? []) add(child, depth + 1);
     };
     for (const top of groupTops) add(top, 0);
-    const titleOf = (field: "customTitle" | "title") =>
-      groupTops.map((top) => top.workGroup?.[field]?.trim()).find(Boolean) ?? null;
-    return { members, title: titleOf("customTitle") ?? titleOf("title") };
+    const customTitled = groupTops.filter((top) => top.workGroup?.customTitle?.trim());
+    const title =
+      customTitled[0]?.workGroup?.customTitle ??
+      groupTops.map((top) => top.workGroup?.title).find((generated) => generated?.trim());
+    return {
+      members,
+      title: title?.trim() ?? null,
+      customTitleKeys: customTitled.map((top) => top.key),
+    };
   });
 
   return { groups, startedByKey, messagesByKey };

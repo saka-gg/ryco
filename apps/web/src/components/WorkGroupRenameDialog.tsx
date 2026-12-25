@@ -1,9 +1,7 @@
 import { WORK_GROUP_TITLE_MAX_LENGTH } from "@ryco/contracts/thread-work-group";
-import type { ScopedThreadRef } from "@ryco/contracts";
 import { useState } from "react";
 
-import { selectSidebarThreadSummaryByRef, useStore } from "../store";
-import { renameWorkGroup } from "../workGroupTitle";
+import { renameWorkGroup, type WorkGroupRenameTarget } from "../workGroupTitle";
 import { mountDialog } from "./chat/mountDialog";
 import { Button } from "./ui/button";
 import {
@@ -17,30 +15,23 @@ import {
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 
-export function openWorkGroupRenameDialog(target: ScopedThreadRef, currentTitle: string): void {
-  mountDialog((close) => (
-    <WorkGroupRenameDialog target={target} currentTitle={currentTitle} onClose={close} />
-  ));
+export function openWorkGroupRenameDialog(group: WorkGroupRenameTarget): void {
+  mountDialog((close) => <WorkGroupRenameDialog group={group} onClose={close} />);
 }
 
-/** Renames a work group; its first thread keeps the title. */
 export function WorkGroupRenameDialog(props: {
-  readonly target: ScopedThreadRef;
-  readonly currentTitle: string;
+  readonly group: WorkGroupRenameTarget;
   readonly onClose: () => void;
 }) {
-  const [title, setTitle] = useState(props.currentTitle);
+  const { group } = props;
+  const [title, setTitle] = useState(group.currentTitle);
   const [saving, setSaving] = useState(false);
-  const renamed = useStore(
-    (state) =>
-      selectSidebarThreadSummaryByRef(state, props.target)?.workGroup?.customTitle !== undefined,
-  );
   const next = title.trim();
-  const save = async (value: string | null) => {
+  const run = async (saves: ReadonlyArray<Promise<boolean>>) => {
     setSaving(true);
-    const ok = await renameWorkGroup(props.target, value);
+    const saved = await Promise.all(saves);
     setSaving(false);
-    if (ok) props.onClose();
+    if (saved.every(Boolean)) props.onClose();
   };
   return (
     <Dialog
@@ -55,7 +46,7 @@ export function WorkGroupRenameDialog(props: {
           className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
-            if (next && !saving) void save(next);
+            if (next && !saving) void run([renameWorkGroup(group.target, next)]);
           }}
         >
           <DialogHeader>
@@ -75,13 +66,13 @@ export function WorkGroupRenameDialog(props: {
             />
           </DialogPanel>
           <DialogFooter>
-            {renamed ? (
+            {group.titled.length > 0 ? (
               <Button
                 type="button"
                 variant="ghost"
                 className="sm:mr-auto"
                 disabled={saving}
-                onClick={() => void save(null)}
+                onClick={() => void run(group.titled.map((ref) => renameWorkGroup(ref, null)))}
               >
                 Use generated title
               </Button>

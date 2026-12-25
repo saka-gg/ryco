@@ -163,4 +163,18 @@ describe("planWorkGroups", () => {
     expect(titled({ title: "Generated" }, { customTitle: "Mine" })).toBe("Mine");
     expect(titled({}, {})).toBeNull();
   });
+
+  it("names the threads that keep the user's title, also once an older thread joined", () => {
+    const older = item("older");
+    const renamed = item("renamed", { workGroup: { ...peers("older"), customTitle: "Mine" } });
+    const other = item("other", { workGroup: { ...peers("renamed"), customTitle: "Other" } });
+    expect(planWorkGroups([older, renamed]).groups[0]).toMatchObject({
+      title: "Mine",
+      customTitleKeys: ["node-a:renamed"],
+    });
+    expect(planWorkGroups([older, renamed, other]).groups[0]).toMatchObject({
+      title: "Mine",
+      customTitleKeys: ["node-a:renamed", "node-a:other"],
+    });
+  });
 });

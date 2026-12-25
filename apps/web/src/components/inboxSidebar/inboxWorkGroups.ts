@@ -44,6 +44,8 @@ export interface InboxWorkGroupMember {
 export interface InboxWorkGroup {
   /** The user's title, the generated one, or the first thread's. */
   readonly title: string;
+  /** Threads that keep a title of the user's; the first one's is shown. See `WorkGroup`. */
+  readonly customTitleKeys: ReadonlyArray<string>;
   /** The most pressing state of its unfinished threads; "idle" when they only wait, or none is left. */
   readonly state: InboxSidebarThreadState;
   readonly finished: number;
@@ -86,6 +88,7 @@ function earliest(values: ReadonlyArray<string | null>): string | null {
 function summarizeGroup(input: {
   readonly rows: ReadonlyArray<InboxSidebarRow>;
   readonly title: string | null;
+  readonly customTitleKeys: ReadonlyArray<string>;
   readonly members: InboxWorkGroup["members"];
   readonly isFinished: (row: InboxSidebarRow) => boolean;
 }): InboxWorkGroup {
@@ -99,6 +102,7 @@ function summarizeGroup(input: {
   }
   return {
     title: input.title ?? rows[0]!.title,
+    customTitleKeys: input.customTitleKeys,
     state: STATE_ORDER.find((state) => unfinished.some((row) => row.state === state)) ?? "idle",
     finished: rows.length - unfinished.length,
     total: rows.length,
@@ -203,6 +207,7 @@ export function groupInboxRows(input: {
       workGroup: summarizeGroup({
         rows,
         title: group.title,
+        customTitleKeys: group.customTitleKeys,
         members: Object.fromEntries(
           group.members.map((member) => [
             member.key,

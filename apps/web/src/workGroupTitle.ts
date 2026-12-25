@@ -15,9 +15,17 @@ export function environmentSupportsWorkGroups(environmentId: EnvironmentId): boo
   );
 }
 
+export interface WorkGroupRenameTarget {
+  /** The thread that takes a new title. */
+  readonly target: ScopedThreadRef;
+  /** The group's threads that keep a title of the user's; all are cleared to drop it. */
+  readonly titled: ReadonlyArray<ScopedThreadRef>;
+  readonly currentTitle: string;
+}
+
 /**
- * Titles the work group that starts from `target`; null returns to the generated title. Resolves
- * whether the node took it; failures are shown here.
+ * Sets the group title a thread keeps; null returns to the generated one. Resolves whether the
+ * node took it; failures are shown here.
  */
 export async function renameWorkGroup(
   target: ScopedThreadRef,
@@ -51,9 +59,9 @@ export async function renameWorkGroup(
 }
 
 /** Opens "Rename group…". The dialog loads on first use, so the menu adds nothing to boot. */
-export function openWorkGroupRename(target: ScopedThreadRef, currentTitle: string): void {
+export function openWorkGroupRename(group: WorkGroupRenameTarget): void {
   void import("./components/WorkGroupRenameDialog")
-    .then((dialog) => dialog.openWorkGroupRenameDialog(target, currentTitle))
+    .then((dialog) => dialog.openWorkGroupRenameDialog(group))
     .catch((error: unknown) => {
       toastManager.add({
         type: "error",
