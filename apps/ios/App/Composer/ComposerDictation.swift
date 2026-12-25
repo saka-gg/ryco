@@ -331,7 +331,7 @@ struct ComposerDictationNotice: View {
     _ title: String, id: String, _ action: @escaping () -> Void
   ) -> some View {
     Button(action: action) {
-      Text(title).rycoFont(.label, .semibold).foregroundStyle(.ryco.mdLink)
+      Text(title).rycoFont(.label, .medium).foregroundStyle(.ryco.mdLink)
         .frame(minHeight: .ryco.touchTarget)
         .contentShape(.rect)
     }

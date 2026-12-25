@@ -674,6 +674,20 @@ tapping through a simulator. Give views an `accessibilityIdentifier` of the form
 
 CI does not build the app yet.
 
+## Voice
+
+`features/voice` in the core has three topics, and `App/Voice` and `App/Composer/ComposerDictation.swift` show them.
+
+- **Dictation** (`voice.dictation`): the core owns the phase, where the words go in the draft and what a failure
+  says; Swift owns the microphone (`RycoPlatform/Dictation`). `SFSpeechRecognizer` runs with
+  `requiresOnDeviceRecognition`, so a language the phone cannot recognize by itself is refused rather than sent to
+  Apple. Sound is never written to a file. Typing, sending or leaving the app ends it and keeps the words.
+- **Read aloud** (`voice.reader`): the core turns the reply into speakable pieces, and Swift speaks one at a time and
+  reports how it ended. One reply is read at a time; leaving its chat stops it, and the background or a call pauses
+  it. The app has no background audio mode.
+- **Haptics while a reply streams** (`voice.streamTicks`): the core counts ticks, already limited in rate; Swift plays
+  them, but not in Low Power Mode.
+
 ## Open
 
 - **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
@@ -714,14 +728,12 @@ CI does not build the app yet.
   (`share`), a task of the Tasks page (`localTaskId`) and the Home Screen quick actions. The route parses
   `share` and `localTaskId`, and nothing reads them. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.
-- **Thread**: forks, side chats, subagents, artifacts, find in chat, read aloud and pull request watches are
+- **Thread**: forks, side chats, subagents, artifacts, find in chat and pull request watches are
   not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
-- **Settings**: statistics and a machine's own settings are placeholders. The appearance page
-  offers choices nothing in this app follows yet: wrapped code, haptics while a reply streams, and the
-  voice and speed of read aloud. The workspace page misses Expo's "Update everything".
-- **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and
+- **Settings**: statistics and a machine's own settings are placeholders. The workspace page misses Expo's "Update everything".
+- **Composer** (`App/Composer`): a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
