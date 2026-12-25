@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileVoiceMessages } from "@ryco/client-runtime/i18n/messages/mobileVoice";
 import { listThreadLifecycleActions } from "@ryco/client-runtime/state/lifecycle";
 import {
   deriveUsageLimitBanner,
@@ -10,6 +12,7 @@ import {
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
+import { latestReply } from "../voice/model/latestReply.ts";
 import type { threadContract, ThreadParams, WireBanner, WireMenuSection } from "./contract.ts";
 import { displayedThreadTitle } from "./model/optimisticThreadActionsModel.ts";
 import { chatFolderForThreadDelete, threadDeleteConfirmation } from "./model/threadDeleteModel.ts";
@@ -105,6 +108,21 @@ function menuItems(
           },
         ];
   });
+}
+
+/** Reading aloud needs no machine: the reply is here. */
+function readAloudItems({ thread }: ThreadView): ReadonlyArray<MenuItem> {
+  if (!thread || latestReply(thread.messages) === null) return [];
+  return [
+    {
+      id: "read-aloud",
+      title: i18n.translator(i18n.getSnapshot(), mobileVoiceMessages)("read.startLatest"),
+      subtitle: null,
+      icon: "speaker.wave.2",
+      destructive: false,
+      enabled: true,
+    },
+  ];
 }
 
 export const bannerKey = (threadKey: string, banner: "failed-turn" | "usage-limit") =>
@@ -355,7 +373,13 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
     const menu = sections.flatMap(({ id, actions, more }): WireMenuSection[] =>
       id === "workspace" || model === null
         ? []
-        : [{ id, items: menuItems(actions, model), more: menuItems(more ?? [], model) }],
+        : [
+            {
+              id,
+              items: [...menuItems(actions, model), ...(id === "chat" ? readAloudItems(view) : [])],
+              more: menuItems(more ?? [], model),
+            },
+          ],
     );
     const evaluations = [settlement?.nextSettlementEvaluationAtMs, usageLimit?.refreshAtMs].filter(
       (at): at is number => typeof at === "number",

@@ -7,6 +7,14 @@ struct ComposerFooter: View {
   let model: ComposerModel
 
   var body: some View {
+    if let dictation = model.dictation.store.state, model.dictation.isActive {
+      ComposerDictationBar(dictation: model.dictation, state: dictation)
+    } else {
+      controls
+    }
+  }
+
+  @ViewBuilder private var controls: some View {
     let state = model.chat.state
     HStack(alignment: .bottom, spacing: .ryco.x1_5) {
       HStack(spacing: .ryco.x0_5) {
@@ -19,6 +27,7 @@ struct ComposerFooter: View {
       .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
       HStack(spacing: .ryco.x2) {
         if !model.startsChat { ComposerContextRing(percent: state?.contextPercent ?? 0) }
+        ComposerDictateButton(dictation: model.dictation)
         ComposerRoundButton(model: model)
       }
     }

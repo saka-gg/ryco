@@ -33,9 +33,11 @@ struct ThreadText: View {
   }
 
   /// Lays out replies that will be scrolled to soon. `width` is the list's.
-  static func prepare(_ texts: [String], width: CGFloat, typography: RycoTypography) async {
+  static func prepare(
+    _ texts: [String], width: CGFloat, typography: RycoTypography, wrapsCode: Bool
+  ) async {
     await MarkdownView.prepare(
       texts, width: width - 2 * (MessageRow.inset + MessageRow.replyInset), typography: typography,
-      preservesLineBreaks: true)
+      preservesLineBreaks: true, wrapsCode: wrapsCode)
   }
 }

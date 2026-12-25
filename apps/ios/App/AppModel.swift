@@ -14,6 +14,8 @@ import SwiftUI
   /// Colors and text sizes, as chosen in Settings.
   let look: AppLook
   let reports: PhoneReports
+  /// Reads replies aloud, one at a time.
+  let reader: ReplyReader
   #if DEBUG
     var showsDesignGallery = false
   #endif
@@ -50,6 +52,7 @@ import SwiftUI
     self.launch = launch
     look = AppLook(core: core)
     reports = PhoneReports(core: core)
+    reader = ReplyReader(core: core)
     let inbox = NotificationInbox.shared
     inbox.shows = { [weak core] question in
       // iOS waits for the answer, so not for a core that is still starting.

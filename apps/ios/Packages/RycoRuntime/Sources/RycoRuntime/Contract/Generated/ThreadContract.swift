@@ -2955,6 +2955,7 @@ public enum ThreadMenuItemKind: String, Codable, Hashable, Sendable, CaseIterabl
   case archive
   case unarchive
   case delete
+  case readAloud = "read-aloud"
 }
 
 public struct ThreadMenuItem: Codable, Hashable, Sendable {
@@ -3162,5 +3163,5 @@ public struct ThreadRevertNotice: Codable, Hashable, Sendable {
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "e950243e837105e3"
+  public static let fingerprint = "27acc782b9b3ae9b"
 }

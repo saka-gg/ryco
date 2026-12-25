@@ -11,7 +11,7 @@ import {
   type NativeReadAloudVoice,
   type NativeUtteranceEvent,
   type RycoReadAloudNativeModule,
-} from "./nativeReadAloud";
+} from "./nativeReadAloud.ts";
 
 /** The native module as JavaScript sees it, with the events iOS would send. */
 function fakeNative() {

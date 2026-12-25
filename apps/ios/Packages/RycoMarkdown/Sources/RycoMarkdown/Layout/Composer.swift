@@ -227,7 +227,11 @@ final class Composer: @unchecked Sendable {
         entry.text = text
         content = .text(TextBlock(text, width: width))
       case .code(let code):
-        let composer = CodeComposer()
+        // A code block starts over when the width changes, as everything does.
+        let composer = CodeComposer(
+          wrapWidth: sheet.wrapsCode
+            ? max(
+              40, width - Self.placement(elements).leading - 2 * CodeBlock.padding.width) : nil)
         let change = composer.update(code, sheet, until: deadline)
         entry.code = composer
         content = .code(CodeBlock(id: id, code: code, parts: change?.added ?? [], sheet: sheet))

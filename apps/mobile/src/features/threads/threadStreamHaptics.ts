@@ -1,15 +1,11 @@
 import type { TimelineEntry } from "@ryco/client-runtime/state/session";
+import {
+  shouldTickStreamHaptic,
+  type StreamingMessageMark,
+} from "@ryco/mobile-core/features/voice/model/streamHaptics";
 import { useIsFocused } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef } from "react";
-
-export interface StreamingMessageMark {
-  readonly id: string;
-  readonly textLength: number;
-}
-
-/** Growth of one reply ticks at most this often, so a fast stream reads as texture, not a buzz. */
-const STREAM_HAPTIC_THROTTLE_MS = 320;
 
 /** The newest assistant message still streaming, with how much text it has. */
 export function latestStreamingAssistantMessage(
@@ -24,23 +20,6 @@ export function latestStreamingAssistantMessage(
     }
   }
   return null;
-}
-
-/**
- * A new stream always ticks; growth of the same stream ticks at most once per
- * throttle window.
- */
-export function shouldTickStreamHaptic(input: {
-  readonly previous: StreamingMessageMark | null;
-  readonly latest: StreamingMessageMark | null;
-  readonly lastTickAt: number;
-  readonly now: number;
-}): boolean {
-  const { previous, latest } = input;
-  if (latest === null) return false;
-  if (previous?.id !== latest.id) return true;
-  if (latest.textLength <= previous.textLength) return false;
-  return input.now - input.lastTickAt >= STREAM_HAPTIC_THROTTLE_MS;
 }
 
 /**

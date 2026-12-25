@@ -2,7 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Covers the packages under Packages/ too: they are linked into the app, not frameworks of their
      own. NSPrivacyCollectedDataTypes is left out on purpose until the owner has said what the Hub
-     keeps about an account; an empty list would claim that it keeps nothing. -->
+     keeps about an account; an empty list would claim that it keeps nothing.
+     Dictation needs no entry there: recognition is required to run on the device, and the sound is
+     neither stored nor sent (DictationRecorder.swift). Its text is a message like a typed one. -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>

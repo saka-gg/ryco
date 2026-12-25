@@ -195,7 +195,10 @@ private struct ReplyFooter: View {
 
   var body: some View {
     HStack(spacing: .ryco.x1) {
-      if message.canCopy { MessageCopyButton(messageId: message.messageId) }
+      if message.canCopy {
+        MessageCopyButton(messageId: message.messageId)
+        ReplyReadButton(messageId: message.messageId)
+      }
       if message.canUndoFiles {
         Button {
           isAsking = true

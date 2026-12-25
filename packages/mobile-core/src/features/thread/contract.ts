@@ -388,6 +388,7 @@ const MenuItem = Schema.Struct({
     "archive",
     "unarchive",
     "delete",
+    "read-aloud",
   ]).annotate({ identifier: "MenuItemKind" }),
   title: Schema.String,
   /** Why it is disabled. */

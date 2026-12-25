@@ -12,7 +12,7 @@ import {
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
-import type { NativeReadAloudVoice } from "./nativeReadAloud";
+import type { NativeReadAloudVoice } from "@ryco/mobile-core/features/voice/model/nativeReadAloud";
 import { readAloudSupported, useReadAloudVoices } from "./readAloud";
 
 const SYSTEM_VOICE_LABEL = "System default";

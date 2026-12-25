@@ -22,6 +22,7 @@ struct RycoApp: App {
         .environment(model)
         .environment(model.core)
         .environment(model.router)
+        .replyReader(model.reader)
         .onOpenURL { url in Task { await model.open(url) } }
     }
   }

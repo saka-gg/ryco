@@ -10,6 +10,8 @@ final class StyleSheet: @unchecked Sendable {
   typealias Attributes = [NSAttributedString.Key: Any]
 
   let typography: RycoTypography
+  /// Whether long lines of code are broken at the block's width.
+  let wrapsCode: Bool
   /// The factor text has grown by, for measures that hold text.
   let scale: CGFloat
   let codeLineHeight: CGFloat
@@ -43,23 +45,30 @@ final class StyleSheet: @unchecked Sendable {
     var head: CGFloat
   }
 
-  private static let shared = OSAllocatedUnfairLock<[RycoTypography: StyleSheet]>(
+  private struct Key: Hashable {
+    var typography: RycoTypography
+    var wrapsCode: Bool
+  }
+
+  private static let shared = OSAllocatedUnfairLock<[Key: StyleSheet]>(
     uncheckedState: [:])
 
-  static func of(_ typography: RycoTypography) -> StyleSheet {
-    shared.withLock { sheets in
-      if let sheet = sheets[typography] { return sheet }
+  static func of(_ typography: RycoTypography, wrapsCode: Bool = false) -> StyleSheet {
+    let key = Key(typography: typography, wrapsCode: wrapsCode)
+    return shared.withLock { sheets in
+      if let sheet = sheets[key] { return sheet }
       // The reader changes text sizes rarely; old sheets are only worth keeping for a moment.
       if sheets.count > 4 { sheets.removeAll() }
-      let sheet = StyleSheet(typography)
-      sheets[typography] = sheet
+      let sheet = StyleSheet(typography, wrapsCode: wrapsCode)
+      sheets[key] = sheet
       return sheet
     }
   }
 
-  private init(_ typography: RycoTypography) {
+  private init(_ typography: RycoTypography, wrapsCode: Bool) {
     RycoFonts.register()
     self.typography = typography
+    self.wrapsCode = wrapsCode
     sizes = typography.markdown
     let dynamicType = typography.fontSize(.body) / typography.baseFontSize(.body)
     self.dynamicType = dynamicType
@@ -69,7 +78,7 @@ final class StyleSheet: @unchecked Sendable {
     let paragraph = NSMutableParagraphStyle()
     paragraph.minimumLineHeight = codeLineHeight
     paragraph.maximumLineHeight = codeLineHeight
-    paragraph.lineBreakMode = .byClipping
+    paragraph.lineBreakMode = wrapsCode ? .byWordWrapping : .byClipping
     paragraph.defaultTabInterval = codeFont.pointSize * 0.6 * 4
     paragraph.tabStops = []
     codeParagraph = paragraph

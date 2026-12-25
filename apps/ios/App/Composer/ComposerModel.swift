@@ -17,6 +17,8 @@ import SwiftUI
   let queue: TopicStore<ComposerQueueTopic>
   let suggestions: TopicStore<ComposerSuggestionsTopic>
 
+  let dictation: ComposerDictation
+
   var showsModels = false
   /// The reader sent something: the conversation goes to its end.
   @ObservationIgnored var onSend: () -> Void = {}
@@ -41,6 +43,8 @@ import SwiftUI
     chat = core.subscribe(to: .init(environmentId: environmentId, threadId: threadId))
     queue = core.subscribe(to: .init(environmentId: environmentId, threadId: threadId))
     suggestions = core.subscribe(to: .init(environmentId: environmentId, threadId: threadId))
+    dictation = ComposerDictation(
+      core: core, field: field, environmentId: environmentId, threadId: threadId)
     sync = ComposerDraftSync(core: core, store: draft, field: field)
     field.onEdit = { [weak self] in self?.fieldDidChange(text: $0) }
     field.onFocus = { [weak self] in self?.warmUp() }
@@ -66,7 +70,7 @@ import SwiftUI
   }
 
   /// Something in it that the reader would not want to scroll away from.
-  var isInUse: Bool { field.isFocused || hasContent || suggestions.state?.open == true }
+  var isInUse: Bool { field.isFocused || hasContent || dictation.isActive || suggestions.state?.open == true }
 
   func draftDidChange() { sync.draftDidChange() }
 
@@ -75,6 +79,7 @@ import SwiftUI
 
   private func fieldDidChange(text changed: Bool) {
     if changed {
+      dictation.fieldDidChange()
       sync.didType()
       if (field.text as NSString).length == 1 { warmUp() }
     }
@@ -171,6 +176,7 @@ import SwiftUI
     guard hasContent, button != .stop, canPress, let revision = sync.revision else { return }
     // Otherwise the sent text would stay in the field until the input method is done with it.
     field.endComposing()
+    dictation.keep()
     let text = field.text
     sync.willSend(text)
     isSending = true

@@ -25,7 +25,7 @@ import {
   type AppStateStatusLike,
   type NativeReadAloudVoice,
   type RycoReadAloudNativeModule,
-} from "./nativeReadAloud";
+} from "@ryco/mobile-core/features/voice/model/nativeReadAloud";
 
 let resolvedNative: RycoReadAloudNativeModule | null | undefined;
 

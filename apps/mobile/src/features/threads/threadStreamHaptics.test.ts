@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn(async () => {}) }));
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
 
-import { latestStreamingAssistantMessage, shouldTickStreamHaptic } from "./threadStreamHaptics";
+import { latestStreamingAssistantMessage } from "./threadStreamHaptics";
 
 function message(id: string, role: "user" | "assistant", text: string, streaming: boolean) {
   return {
@@ -25,24 +25,5 @@ describe("thread stream haptics", () => {
       ]),
     ).toEqual({ id: "b", textLength: 6 });
     expect(latestStreamingAssistantMessage([message("a", "assistant", "x", false)])).toBeNull();
-  });
-
-  it("ticks on a new stream and throttles growth of the same one", () => {
-    const at = (textLength: number, id = "m") => ({ id, textLength });
-    expect(shouldTickStreamHaptic({ previous: null, latest: at(1), lastTickAt: 0, now: 0 })).toBe(
-      true,
-    );
-    expect(
-      shouldTickStreamHaptic({ previous: at(1), latest: at(5), lastTickAt: 1_000, now: 1_100 }),
-    ).toBe(false);
-    expect(
-      shouldTickStreamHaptic({ previous: at(1), latest: at(5), lastTickAt: 1_000, now: 1_320 }),
-    ).toBe(true);
-    expect(
-      shouldTickStreamHaptic({ previous: at(5), latest: at(5), lastTickAt: 0, now: 9_999 }),
-    ).toBe(false);
-    expect(shouldTickStreamHaptic({ previous: at(5), latest: null, lastTickAt: 0, now: 0 })).toBe(
-      false,
-    );
   });
 });

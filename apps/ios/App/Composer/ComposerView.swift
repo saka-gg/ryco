@@ -66,9 +66,18 @@ struct ComposerView: View {
     }
     .onChange(of: model.isInUse, initial: true) { shrink.isHeld = model.isInUse }
     .onChange(of: model.draft.state, initial: true) { model.draftDidChange() }
-    .onChange(of: scenePhase) { if scenePhase != .active { model.handOver() } }
+    .onChange(of: model.dictation.store.state, initial: true) { model.dictation.follow() }
+    .sensoryFeedback(.impact(weight: .light), trigger: model.dictation.since == nil)
+    .onChange(of: scenePhase) {
+      if scenePhase != .active { model.handOver() }
+      // Not for a permission question, which also covers the app.
+      if scenePhase == .background { model.dictation.keep() }
+    }
     .onAppear { model.onSend = onJumpToLatest }
-    .onDisappear { model.handOver() }
+    .onDisappear {
+      model.dictation.keep()
+      model.handOver()
+    }
   }
 }
 
@@ -82,6 +91,7 @@ private struct ComposerStack: View {
       ComposerQueueList(model: model)
       VStack(alignment: .leading, spacing: 0) {
         ComposerNotices(model: model)
+        ComposerDictationNotice(dictation: model.dictation)
         if let handoff = model.chat.state?.handoff { ComposerHandoffChip(handoff: handoff) }
         ComposerCard(model: model)
           .overlay(alignment: .top) { suggestions }
