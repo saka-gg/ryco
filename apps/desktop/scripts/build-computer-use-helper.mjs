@@ -19,8 +19,7 @@ const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // cannot establish the architecture of the native artifact.
 export function windowsPeMatchesArch(bytes, arch) {
   const machine = arch === "x64" ? 0x8664 : arch === "arm64" ? 0xaa64 : null;
-  if (machine === null || bytes.length < 64 || bytes[0] !== 0x4d || bytes[1] !== 0x5a)
-    return false;
+  if (machine === null || bytes.length < 64 || bytes[0] !== 0x4d || bytes[1] !== 0x5a) return false;
   const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const pe = header.getUint32(0x3c, true);
   if (pe < 64 || pe > bytes.length - 26) return false;
