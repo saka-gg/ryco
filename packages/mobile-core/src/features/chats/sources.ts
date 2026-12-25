@@ -8,6 +8,7 @@ import {
   wsConnectionStatusAtom,
   wsConnectionStatusesForEnvironmentsAtom,
 } from "@ryco/client-runtime/rpc";
+import { getQueuedThreadKeys } from "@ryco/client-runtime/state/message-queue";
 import {
   selectProjectsAcrossEnvironments,
   selectSidebarThreadsAcrossEnvironments,
@@ -94,6 +95,19 @@ export function workspaceSource(core: Pick<PhoneCore, "hub" | "registry" | "sett
         [environments.subscribe, (changed) => useStore.subscribe(changed), sharingMode.subscribe],
         listener,
       ),
+  };
+}
+
+/** The chats with a message of theirs waiting on this phone, by scoped key. */
+export function queuedThreadsSource(core: Pick<PhoneCore, "composer">) {
+  const { queueStore } = core.composer.services;
+  const keysOf = derived(
+    ({ queues }: { readonly queues: Parameters<typeof getQueuedThreadKeys>[0] }) =>
+      getQueuedThreadKeys(queues),
+  );
+  return {
+    read: () => keysOf({ queues: queueStore.getState().queuesByThreadKey }),
+    subscribe: (listener: () => void) => queueStore.subscribe(listener),
   };
 }
 

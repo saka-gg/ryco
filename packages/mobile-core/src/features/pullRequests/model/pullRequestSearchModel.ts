@@ -1,5 +1,6 @@
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
-import type { PullRequestListItemModel } from "./pullRequestListModel.ts";
+import type { PullRequestListItemModel, PullRequestListScreen } from "./pullRequestListModel.ts";
+import type { PullRequestRepositoryChoice } from "./pullRequestRepositoriesModel.ts";
 
 /**
  * The PRs scope of the app's global search: pull requests of the repository
@@ -79,4 +80,39 @@ export function pullRequestSearchResults(
     if (results.length >= PULL_REQUEST_SEARCH_LIMIT) break;
   }
   return results;
+}
+
+/** The answer for a trimmed query, from the list of the repository the PRs tab shows. */
+export function pullRequestSearchOf(input: {
+  readonly query: string;
+  readonly choice: PullRequestRepositoryChoice | null;
+  readonly list: {
+    readonly screen: Pick<PullRequestListScreen, "items" | "status" | "error">;
+    readonly savedAt: number | null;
+    readonly refreshNotice: string | null;
+    readonly refreshing: boolean;
+    readonly refresh: () => void;
+  };
+}): PullRequestSearch {
+  const { query, choice, list } = input;
+  if (choice === null) {
+    return { results: [], loading: false, unavailable: "No repository with pull requests." };
+  }
+  if (query.length === 0) return { results: [], loading: false, unavailable: null };
+  return {
+    results: pullRequestSearchResults(list.screen.items, {
+      label:
+        choice.machines > 1 && choice.environmentLabel !== null
+          ? `${choice.label} · ${choice.environmentLabel}`
+          : choice.label,
+      environmentId: choice.environmentId,
+      projectId: choice.projectId,
+    }),
+    savedAt: list.savedAt,
+    loading: list.screen.status === "loading",
+    ...(choice.connected && !list.refreshing ? { refresh: list.refresh } : {}),
+    unavailable: choice.connected
+      ? (list.refreshNotice ?? list.screen.error)
+      : `${choice.environmentLabel ?? "The machine with this repository"} is offline.`,
+  };
 }

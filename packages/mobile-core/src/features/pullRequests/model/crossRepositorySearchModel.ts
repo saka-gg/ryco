@@ -9,7 +9,7 @@ import {
   type CrossRepositoryReadTarget,
   type CrossRepositoryRowBase,
 } from "@ryco/client-runtime/state/pull-request-review";
-import type { EnvironmentId, ProjectId } from "@ryco/contracts";
+import type { EnvironmentId, ProjectId, ServerConfig } from "@ryco/contracts";
 import { WS_METHODS } from "@ryco/contracts/rpc";
 import {
   changeRequestRepositoryKey,
@@ -87,6 +87,27 @@ export function planPullRequestSearch(
     excluded: [...excluded].map((id) => machines.get(id)?.label ?? id),
   };
 }
+
+/** The machines whose node can list pull requests across repositories. */
+export function crossRepositoryMachines(
+  environments: ReadonlyArray<InboxEnvironment>,
+  configs: ReadonlyMap<EnvironmentId, ServerConfig>,
+): ReadonlySet<EnvironmentId> {
+  return new Set(
+    environments
+      .map((machine) => machine.environmentId)
+      .filter(
+        (id) => configs.get(id)?.environment.capabilities.crossRepositoryChangeRequests === true,
+      ),
+  );
+}
+
+/** An unfinished answer is asked for again after these waits, then left alone. */
+export const CROSS_REPOSITORY_RETRY_AFTER_MS = [5_000, 10_000, 20_000] as const;
+
+/** Whether a node still asks one of its hosts. */
+export const isUnfinishedInvolvedPage = (page: InvolvedPullRequestPage | null): boolean =>
+  page?.sources.some((source) => source.status === "loading") === true;
 
 export interface CrossRepositorySearchRead {
   /** Only a response for this shell. A failed refresh can still leave earlier results. */
@@ -232,5 +253,39 @@ export function searchCrossRepositoryIndex(
     unavailable,
     notices,
     partial: loading || notices.length > 0 || unavailable !== null,
+  };
+}
+
+/** One node's answer as the index takes it, `attempt` being the retries it has had. */
+export function crossRepositorySearchRead(
+  read: {
+    readonly data: InvolvedPullRequestPage | null;
+    readonly fromCurrentSession: boolean;
+    readonly isFetching: boolean;
+    readonly error: Error | null;
+  },
+  attempt: number,
+): CrossRepositorySearchRead {
+  const data = read.fromCurrentSession ? read.data : null;
+  return {
+    data,
+    fetching: read.isFetching || (!data && !read.error),
+    failed: !!read.error,
+    exhausted: attempt >= CROSS_REPOSITORY_RETRY_AFTER_MS.length && !read.isFetching,
+  };
+}
+
+/** What the scope says over its results, and whether they can be asked for again now. */
+export function crossRepositorySearchNotice(
+  answer: CrossRepositorySearch,
+  hasTargets: boolean,
+): { readonly message: string; readonly actionLabel: string | null } {
+  return {
+    message: [
+      answer.unavailable ??
+        "Pull requests you wrote or were asked to review on connected machines.",
+      ...answer.notices,
+    ].join(" "),
+    actionLabel: hasTargets && !answer.loading ? "Refresh" : null,
   };
 }

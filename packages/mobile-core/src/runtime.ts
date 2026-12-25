@@ -34,6 +34,10 @@ import type { NotificationDevice } from "./host/notificationDevice.ts";
 import { createPhoneHub, type PhoneHub } from "./hostedHub/phoneHub.ts";
 import type { AttachmentFilesService } from "./features/composer/attachmentFiles.ts";
 import { createComposer, type Composer } from "./features/composer/composer.ts";
+import {
+  createDeviceThreadPinStore,
+  type DeviceThreadPinStore,
+} from "./features/chats/model/threadPinStore.ts";
 import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen.ts";
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
@@ -80,6 +84,8 @@ export interface PhoneCore {
   readonly savedContent: SavedContent;
   /** What the settings screens change beside the preferences, and what runs because of it. */
   readonly settings: PhoneSettings;
+  /** The chats pinned on this phone. */
+  readonly threadPins: DeviceThreadPinStore;
   /** When this phone last saw each chat that woke from snooze. */
   readonly wokeSeen: ReturnType<typeof createSnoozeWokeSeenStore>;
   /** Drafts, sends and the offline outbox, for every chat. */
@@ -194,6 +200,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     preferences,
     savedContent,
     settings,
+    threadPins: createDeviceThreadPinStore(platform.kv),
     wokeSeen: createSnoozeWokeSeenStore(platform.kv),
     composer,
     tasks,
