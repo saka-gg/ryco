@@ -27,6 +27,7 @@ import {
 } from "@ryco/contracts";
 
 import { openFixtureEngine, type FixtureEngine } from "./fixtureEngine.ts";
+import { planWork, workGap } from "./reconnectWorkHistory.ts";
 
 const PROJECT_ID = ProjectId.make("bench-project");
 export const LONG_THREAD_ID = ThreadId.make("bench-long-thread");
@@ -60,7 +61,7 @@ export function readFixtureCorpus(): FixtureCorpus {
   };
 }
 
-function makeRandom(seed: number) {
+export function makeRandom(seed: number) {
   let state = seed >>> 0;
   const next = () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -72,6 +73,16 @@ function makeRandom(seed: number) {
   return { int: (min: number, max: number) => min + Math.floor(next() * (max - min + 1)) };
 }
 type Random = ReturnType<typeof makeRandom>;
+
+/** A slice of the corpus from a random place: real prose, code and paths. */
+export function corpusSlice(corpus: string, random: Random, length: number): string {
+  let text = "";
+  while (text.length < length) {
+    const start = random.int(0, corpus.length - 1);
+    text += corpus.slice(start, start + length - text.length);
+  }
+  return text;
+}
 
 /** Writes history into a home through the engine, with its own clock and ids. */
 export class HistoryWriter {
@@ -97,14 +108,8 @@ export class HistoryWriter {
     return `bench-${kind}-${this.clockMs}-${this.serial}`;
   }
 
-  /** A slice of the corpus from a random place: real prose, code and paths. */
   private text(length: number): string {
-    let text = "";
-    while (text.length < length) {
-      const start = this.random.int(0, this.corpus.length - 1);
-      text += this.corpus.slice(start, start + length - text.length);
-    }
-    return text;
+    return corpusSlice(this.corpus, this.random, length);
   }
 
   async createProject(workspaceRoot: string) {
@@ -219,6 +224,65 @@ export class HistoryWriter {
     });
   }
 
+  /**
+   * A turn as long as one measured gap of an agent at work (`reconnectWorkHistory.ts`). It is
+   * settled at the end, so that a starting node has nothing to repair in it.
+   */
+  async work(threadId: ThreadId, minutes: number) {
+    const turnId = TurnId.make(this.nextId("turn"));
+    await this.engine.dispatch({
+      type: "thread.turn.start",
+      threadId,
+      message: {
+        messageId: MessageId.make(this.nextId("user")),
+        role: "user",
+        text: this.text(this.random.int(80, 600)),
+        attachments: [],
+      },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdAt: this.tick(),
+    });
+    const setSession = (status: "running" | "ready") =>
+      this.engine.dispatch({
+        type: "thread.session.set",
+        threadId,
+        session: this.session(threadId, status, status === "running" ? turnId : null),
+        createdAt: this.tick(),
+      });
+    await setSession("running");
+    const items = planWork(workGap(minutes), {
+      threadId,
+      int: this.random.int,
+      text: (length) => this.text(length),
+      id: (kind) => this.nextId(kind),
+    });
+    for (const item of items) {
+      const createdAt = this.tick(500);
+      if (item.type === "session") {
+        await setSession("running");
+      } else if (item.type === "activity") {
+        await this.engine.dispatch({
+          type: "thread.activity.append",
+          threadId,
+          activity: { ...item.activity, id: EventId.make(item.activity.id), turnId, createdAt },
+          createdAt,
+        });
+      } else {
+        await this.engine.dispatch({
+          ...(item.type === "reply"
+            ? { type: "thread.message.assistant.delta", delta: item.text }
+            : { type: "thread.message.assistant.complete" }),
+          threadId,
+          messageId: MessageId.make(item.messageId),
+          turnId,
+          createdAt,
+        });
+      }
+    }
+    await setSession("ready");
+  }
+
   async activity(
     threadId: ThreadId,
     turnId: TurnId | null,
@@ -272,6 +336,8 @@ export type AppendSpec =
   | { readonly kind: "activities"; readonly count: number; readonly bytes: number }
   /** Ordinary turns of about 12 to 20 events. */
   | { readonly kind: "turns"; readonly count: number }
+  /** What an agent at work writes in that many minutes. */
+  | { readonly kind: "work"; readonly minutes: number }
   /** One turn in every child, then one in the long thread. */
   | { readonly kind: "children-turns"; readonly children: number };
 
@@ -281,6 +347,8 @@ export async function buildFixtureHome(input: {
   readonly corpus: FixtureCorpus;
   readonly turns: number;
   readonly children: number;
+  /** Hours of an agent at work after the turns: the history a client catching up on work has. */
+  readonly workHours: number;
 }) {
   mkdirSync(input.workspace, { recursive: true });
   const engine = await openFixtureEngine(input.home, {
@@ -292,6 +360,7 @@ export async function buildFixtureHome(input: {
     await writer.createProject(input.workspace);
     await writer.createThread(LONG_THREAD_ID, "Long mobile thread");
     for (let turn = 0; turn < input.turns; turn += 1) await writer.turn(LONG_THREAD_ID);
+    for (let hour = 0; hour < input.workHours; hour += 1) await writer.work(LONG_THREAD_ID, 60);
     for (let child = 0; child < input.children; child += 1) {
       await writer.createThread(childThreadId(child), `Child ${child + 1}`, LONG_THREAD_ID);
       await writer.turn(childThreadId(child), 1_000);
@@ -315,6 +384,11 @@ export async function appendWhileAway(input: {
   readonly corpus: FixtureCorpus;
   readonly spec: AppendSpec;
   readonly cycle: number;
+  /**
+   * Which draw of `work` to append. A window's size depends on the events a gap happens to end
+   * with, so repetitions differ in it; the arms of one repetition must not.
+   */
+  readonly draw: number;
 }): Promise<AppendedHistory> {
   const { spec, cycle } = input;
   const engine = await openFixtureEngine(input.home, {
@@ -323,7 +397,8 @@ export async function appendWhileAway(input: {
   });
   try {
     const before = await threadLogState(engine);
-    const writer = new HistoryWriter(engine, input.corpus.text, 100 + cycle, cycle * 86_400_000);
+    const seed = 100 + cycle + (spec.kind === "work" ? 1_000 * input.draw : 0);
+    const writer = new HistoryWriter(engine, input.corpus.text, seed, cycle * 86_400_000);
     if (spec.kind === "messages") {
       for (let index = 0; index < spec.count; index += 1) {
         await writer.assistantMessage(LONG_THREAD_ID, null, spec.bytes);
@@ -334,6 +409,8 @@ export async function appendWhileAway(input: {
       }
     } else if (spec.kind === "turns") {
       for (let index = 0; index < spec.count; index += 1) await writer.turn(LONG_THREAD_ID);
+    } else if (spec.kind === "work") {
+      await writer.work(LONG_THREAD_ID, spec.minutes);
     } else if (spec.kind === "children-turns") {
       for (let child = 0; child < spec.children; child += 1) {
         await writer.turn(childThreadId(child), 1_000);
