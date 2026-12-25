@@ -46,8 +46,17 @@ export function fitThreadWindowToByteBudget(
   const droppable = activities.filter(
     (activity) => !openRequests.has(activity.id) && activity.kind !== BACKGROUND_WORK_CHECKPOINT,
   );
+  // Ordinary work may have been locale-sorted for display. Trim its storage-order
+  // prefix instead, so the SQL (created_at, activity_id) cursor can reach it again.
+  const workInStorageOrder = droppable
+    .filter((activity) => activity.sequence === undefined)
+    .toSorted(
+      (left, right) =>
+        Buffer.compare(Buffer.from(left.createdAt), Buffer.from(right.createdAt)) ||
+        Buffer.compare(Buffer.from(left.id), Buffer.from(right.id)),
+    );
   const activitiesByAge = newestActivitiesFirst(
-    droppable.filter((activity) => activity.sequence === undefined),
+    workInStorageOrder,
     droppable.filter((activity) => activity.sequence !== undefined),
     droppable.length,
   ).toReversed();
