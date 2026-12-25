@@ -197,6 +197,25 @@ export function usageContentState(input: {
   return { kind: "empty", ...EMPTY[input.view] };
 }
 
+export const USAGE_MACHINES_TITLE = "Show usage from";
+export const UPDATING_USAGE_LABEL = "Updating…";
+export const RETRY_USAGE_LABEL = "Try again";
+
+/** The empty state in place of a view no device could answer. */
+export function failedUsageState(
+  view: UsageView,
+  notices: readonly UsageDeviceNotice[],
+): { readonly title: string; readonly detail: string } {
+  const [only] = notices;
+  return {
+    title: view === "limits" ? "Limits unavailable" : "Usage unavailable",
+    detail:
+      notices.length === 1 && only !== undefined
+        ? only.message
+        : notices.map((notice) => `${notice.label}: ${notice.message}`).join("\n"),
+  };
+}
+
 /** Route params a link gives the Usage tab (`usage?tab=limits`). */
 export type UsageLinkParams = { readonly tab?: string | string[] } | undefined;
 

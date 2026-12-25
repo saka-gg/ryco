@@ -19,6 +19,7 @@ import {
   createStatisticsData,
   deriveStatisticsView,
   nodeAnswer,
+  type LoadNodeStatistics,
   type NodeAnswer,
 } from "./statisticsLoader.ts";
 
@@ -271,11 +272,11 @@ describe("asking the devices", () => {
   const other = { ...environment, environmentId: EnvironmentId.make("other"), label: "Mini" };
 
   it("asks again only for what changed, and past the caches when a person refreshes", async () => {
-    const load = vi.fn(async (asked: typeof environment) => ({
+    const load = vi.fn<LoadNodeStatistics>(async (asked) => ({
       environment: asked,
       providers: [],
     }));
-    const data = createStatisticsData(load as never);
+    const data = createStatisticsData(load);
     data.ask([environment], "limits", "30d");
     // The same devices as new objects, as after an unrelated config push.
     data.ask([{ ...environment }], "limits", "30d");
@@ -288,7 +289,7 @@ describe("asking the devices", () => {
 
     data.reload();
     data.refresh();
-    expect(load.mock.calls.slice(2).map((call) => (call as unknown[])[3])).toEqual([
+    expect(load.mock.calls.slice(2).map(([, , , options]) => options)).toEqual([
       expect.objectContaining({ fresh: false }),
       expect.objectContaining({ fresh: false }),
       expect.objectContaining({ fresh: true }),

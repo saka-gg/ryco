@@ -226,14 +226,14 @@ export function deriveStatisticsView(
 }
 
 /** What the devices answered so far, for `deriveStatisticsView`. */
-export interface StatisticsData {
+export type StatisticsData = {
   /** Counts the refreshes: a device's answer to an earlier one stays until it answers again. */
   readonly revision: number;
   /** The latest answer per device, tagged with the request it answered. */
   readonly answers: ReadonlyMap<EnvironmentId, NodeAnswer>;
   /** Each device's answer saved on this phone. */
   readonly saved: ReadonlyMap<EnvironmentId, SavedNodeAnswer>;
-}
+};
 
 /**
  * Asks the devices a view shows, and keeps what they answered. Devices answer one by one (a slow

@@ -16,6 +16,7 @@ public enum BridgeContracts {
     "notifications": NotificationsContract.fingerprint,
     "settings": SettingsContract.fingerprint,
     "thread": ThreadContract.fingerprint,
+    "usage": UsageContract.fingerprint,
     "host": HostContract.fingerprint,
   ]
 }

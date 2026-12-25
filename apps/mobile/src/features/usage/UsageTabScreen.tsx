@@ -38,7 +38,11 @@ import {
   ALL_DEVICES,
   DEFAULT_USAGE_RANGE,
   DEFAULT_USAGE_VIEW,
+  failedUsageState,
   linkedUsageViewToOpen,
+  RETRY_USAGE_LABEL,
+  UPDATING_USAGE_LABEL,
+  USAGE_MACHINES_TITLE,
   USAGE_RANGE_OPTIONS,
   USAGE_VIEW_OPTIONS,
   scopeUsageEnvironments,
@@ -113,7 +117,7 @@ export function UsageTabScreen(
             environments={environments}
             selected={pick.selected}
             allowAll={pick.allowAll}
-            title="Show usage from"
+            title={USAGE_MACHINES_TITLE}
             onSelect={(environmentId) => setDevice(environmentId ?? ALL_DEVICES)}
             onManage={() => navigation.navigate("Connections")}
           />
@@ -183,9 +187,8 @@ export function UsageTabScreen(
             {state.kind === "failed" ? (
               <EmptyState
                 variant="plain"
-                title={view === "limits" ? "Limits unavailable" : "Usage unavailable"}
-                detail={failedDetail(state.notices)}
-                actionLabel="Try again"
+                {...failedUsageState(view, state.notices)}
+                actionLabel={RETRY_USAGE_LABEL}
                 onAction={refresh}
               />
             ) : null}
@@ -220,12 +223,6 @@ export function UsageTabScreen(
       </View>
     </ScrollView>
   );
-}
-
-function failedDetail(notices: readonly UsageDeviceNotice[]): string {
-  const [only] = notices;
-  if (notices.length === 1 && only !== undefined) return only.message;
-  return notices.map((notice) => `${notice.label}: ${notice.message}`).join("\n");
 }
 
 function LoadingState(props: { readonly label: string }) {
@@ -294,7 +291,7 @@ function UpdatingLabel() {
       className="flex-row items-center gap-1.5"
     >
       <ActivityIndicator size="small" />
-      <Text className="text-xs text-foreground-muted">Updating…</Text>
+      <Text className="text-xs text-foreground-muted">{UPDATING_USAGE_LABEL}</Text>
     </Animated.View>
   );
 }
