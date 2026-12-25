@@ -357,6 +357,17 @@ Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Wai
 while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
 machine sent its projects again.
 
+### Files and projects
+
+`App/Files/` draws the `files` feature, `App/Projects/` the `projects` feature. A folder is that of a chat or
+of a project (`FilePlace`, `places.ts` in the core). Its list, the texts that were read and the recent files
+stay in memory only; nothing of a file is saved on the phone, except in the protected temporary folder that
+the share sheet and the system's preview read from, which goes with the screen (`FileExports`).
+
+A text comes as parts of 500 lines. `CodeTextView` puts them into one TextKit 2 text view and colors it with
+`CodeColors` of `RycoMarkdown` while it is on screen. A project's file has no link, so `ProjectFileRoute` is
+not in the route table and comes up as `ThreadFileRoute` does.
+
 ### Notifications
 
 [push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
@@ -719,8 +730,13 @@ CI does not build the app yet.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
 - **Settings**: statistics and a machine's own settings are placeholders. The appearance page
-  offers choices nothing in this app follows yet: wrapped code, haptics while a reply streams, and the
+  offers choices this app does not follow everywhere yet: wrapped code (only the file viewer), haptics while a reply streams, and the
   voice and speed of read aloud. The workspace page misses Expo's "Update everything".
+- **Files** (`App/Files`): editing a file, find in all files (`ThreadFileSearchRoute`), and SVG and HTML as
+  they look instead of as source. A machine reads out texts up to 512 KB; larger ones say so.
+- **Projects** (`App/Projects`): a project's settings, its scripts, cloning a repository and copying a project
+  to another machine. `ProjectExplorerRoute` shows the files; its issues, workflow runs and work items are
+  missing.
 - **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so

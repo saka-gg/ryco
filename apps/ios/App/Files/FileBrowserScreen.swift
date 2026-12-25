@@ -80,9 +80,8 @@ struct FileBrowserScreen: View {
     .screenBackground()
     // The core drops the answers of a query that is no longer the last one.
     .onChange(of: query) { search(query) }
-    // Another screen may open this folder next, and it starts without a search.
-    .onDisappear { if !query.isEmpty { search("") } }
-    .onAppear { if !query.isEmpty { search(query) } }
+    // The core keeps one search per folder: another screen's may still be there.
+    .onAppear { search(query) }
   }
 
   private func search(_ query: String) {

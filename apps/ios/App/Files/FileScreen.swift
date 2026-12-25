@@ -1,6 +1,7 @@
 import QuickLook
 import RycoDesign
 import RycoMarkdown
+import RycoPlatform
 import RycoRuntime
 import SwiftUI
 import UIKit
@@ -36,7 +37,8 @@ private struct FileContentView: View {
   @State private var control = CodeTextControl()
   /// nil follows the appearance settings.
   @State private var wraps: Bool?
-  @State private var showsRaw = false
+  /// nil until the reader chooses: a link to a line shows the text with its lines.
+  @State private var choosesRaw: Bool?
   @State private var preview: URL?
   @State private var shared: SharedFile?
   @State private var isFetching = false
@@ -46,6 +48,8 @@ private struct FileContentView: View {
   private var text: FilesContentText? {
     if case .text(let text) = state.content { text } else { nil }
   }
+
+  private var showsRaw: Bool { choosesRaw ?? (text?.line != nil) }
 
   private var isRendered: Bool { text?.canRender == true && !showsRaw }
 
@@ -84,7 +88,7 @@ private struct FileContentView: View {
       if text?.canRender == true {
         RycoSegmentedControl(
           [RycoChoice(texts.rendered, value: false), RycoChoice(texts.raw, value: true)],
-          selection: $showsRaw
+          selection: Binding { showsRaw } set: { choosesRaw = $0 }
         )
         .accessibilityIdentifier("files.rendered")
       }
@@ -105,9 +109,8 @@ private struct FileContentView: View {
         actionTitle: content.message.retry, action: refresh
       )
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-    case .text(let text) where isRendered:
-      RenderedFile(place: place, folder: state.folder, path: state.path, pages: pages)
-        .id(text.lineCount)
+    case .text where isRendered:
+      RenderedFile(place: place, path: state.path, pages: pages)
     case .text(let text):
       CodeTextView(
         pages: pages, language: text.language, lineCount: text.lineCount, wraps: wraps,
@@ -185,7 +188,7 @@ private struct FileContentView: View {
   private func find() {
     guard isRendered else { return control.find() }
     // Find looks through the text itself.
-    showsRaw = true
+    choosesRaw = true
     Task {
       try? await Task.sleep(for: .milliseconds(350))  // Cancelled only with the screen.
       control.find()
@@ -259,7 +262,6 @@ private struct FileImage: View {
 /// Markdown as it is meant to look. Links to other files open them here.
 private struct RenderedFile: View {
   let place: FilePlace
-  let folder: String
   let path: String
   let pages: [FilesPage]
 

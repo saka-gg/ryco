@@ -86,7 +86,11 @@ export function createOpenFiles() {
         stop = () => {};
         api = next;
         if (place === null || next === null) return;
-        if (readsText) void load(place, path);
+        if (readsText) {
+          // One over the connection before may still fail.
+          const running = reads.get(keyOf(place, path));
+          void (running?.then(() => load(place, path)) ?? load(place, path));
+        }
         const watch = next.projects.subscribeFileChanges;
         if (!place.watchesFiles || watch === undefined) return;
         const key = keyOf(place, path);

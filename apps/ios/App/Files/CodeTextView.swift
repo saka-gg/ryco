@@ -50,6 +50,8 @@ final class CodeCanvas: UIView, UITextViewDelegate {
     var surface: RycoCodeSurface
   }
 
+  private static let widest: CGFloat = 16_000
+
   let textView = CodeInnerTextView(usingTextLayoutManager: true)
   private let sideways = UIScrollView()
   private let gutter = LineNumberView()
@@ -100,7 +102,7 @@ final class CodeCanvas: UIView, UITextViewDelegate {
     {
       setText(next)
     }
-    if previous?.line != next.line || previous == nil { lineToShow = next.line }
+    if previous?.line != next.line { lineToShow = next.line }
     gutter.surface = next.surface
     setNeedsLayout()
   }
@@ -145,6 +147,7 @@ final class CodeCanvas: UIView, UITextViewDelegate {
         .baselineOffset: max(0, (content.surface.rowHeight - font.lineHeight) / 2),
       ])
     textView.contentOffset = offset
+    if let line = content.line { mark(line: line) }
     color(text, content.language)
   }
 
@@ -176,18 +179,20 @@ final class CodeCanvas: UIView, UITextViewDelegate {
     gutter.frame = CGRect(x: 0, y: 0, width: gutterWidth, height: bounds.height)
     sideways.frame = CGRect(x: gutterWidth, y: 0, width: room, height: bounds.height)
     let needed = CGFloat(longestLine) * characterWidth + surface.codePadding * 2 + 16
-    let width = content.wraps ? room : max(room, needed)
+    // A view cannot draw any width: a minified file's lines wrap all the same.
+    let wraps = content.wraps || needed > Self.widest
+    let width = wraps ? room : max(room, needed)
     sideways.contentSize = CGSize(width: width, height: bounds.height)
     sideways.alwaysBounceHorizontal = width > room
     let frame = CGRect(x: 0, y: 0, width: width, height: bounds.height)
     if textView.frame != frame { textView.frame = frame }
-    if content.wraps { sideways.contentOffset.x = 0 }
+    if wraps { sideways.contentOffset.x = 0 }
     // The last lines end above the home indicator, and the find bar and keyboard.
     let inset = UIEdgeInsets(
       top: 8, left: surface.codePadding, bottom: 24 + safeAreaInsets.bottom,
       right: surface.codePadding)
     if textView.textContainerInset != inset { textView.textContainerInset = inset }
-    textView.showsVerticalScrollIndicator = content.wraps
+    textView.showsVerticalScrollIndicator = wraps
     gutter.setNeedsDisplay()
     if let line = lineToShow {
       lineToShow = nil
@@ -200,16 +205,21 @@ final class CodeCanvas: UIView, UITextViewDelegate {
     setNeedsLayout()
   }
 
+  private func mark(line: Int) {
+    guard line > 0, line <= lineStarts.count else { return }
+    let start = lineStarts[line - 1]
+    let end = line < lineStarts.count ? lineStarts[line] : textView.textStorage.length
+    textView.textStorage.addAttribute(
+      .backgroundColor, value: RycoColorToken.subtleStrong.platformColor,
+      range: NSRange(location: start, length: end - start))
+  }
+
   private func scroll(toLine line: Int) {
     guard line > 0, line <= lineStarts.count, let layout = textView.textLayoutManager,
       let manager = layout.textContentManager,
       let start = manager.location(manager.documentRange.location, offsetBy: lineStarts[line - 1]),
       let range = NSTextRange(location: manager.documentRange.location, end: start)
     else { return }
-    let end = line < lineStarts.count ? lineStarts[line] : textView.textStorage.length
-    textView.textStorage.addAttribute(
-      .backgroundColor, value: RycoColorToken.subtleStrong.platformColor,
-      range: NSRange(location: lineStarts[line - 1], length: end - lineStarts[line - 1]))
     layout.ensureLayout(for: range)
     guard let fragment = layout.textLayoutFragment(for: start) else { return }
     textView.layoutIfNeeded()

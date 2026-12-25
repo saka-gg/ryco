@@ -153,6 +153,13 @@ export function createFolders() {
     }, WORKSPACE_FILE_SEARCH_DEBOUNCE_MS);
   }
 
+  function searchAgain(place: FilesPlace, folder: Folder): void {
+    const query = folder.search?.query;
+    if (query === undefined) return;
+    folder.search = null;
+    search(place, query);
+  }
+
   return {
     read: (key: string): Folder => folderAt(key),
     subscribe: (listener: () => void) => {
@@ -169,17 +176,15 @@ export function createFolders() {
     },
     refresh: async (place: FilesPlace): Promise<void> => {
       const folder = folderAt(place.key);
-      const query = folder.search?.query;
-      if (query !== undefined) {
-        folder.search = null;
-        search(place, query);
-      }
+      searchAgain(place, folder);
       await load(place);
     },
     /** Another connection: the list may have changed while there was none. */
     reconnected: (place: FilesPlace): void => {
       const folder = folderAt(place.key);
-      if (folder.loading === null) void load(place);
+      if (folder.search?.failed) searchAgain(place, folder);
+      // A read over the connection before may still fail.
+      void (folder.loading?.then(() => load(place)) ?? load(place));
     },
     toggle: (key: string, path: string): void => {
       const folder = folderAt(key);
