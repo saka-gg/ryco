@@ -4,6 +4,8 @@ import {
   type LegendListRef,
   type LegendListRenderItemProps,
 } from "@legendapp/list/react-native";
+import { isWorkGroupDone } from "@ryco/client-runtime/state/threads";
+import { WORK_GROUP_TITLE_MAX_LENGTH } from "@ryco/contracts/thread-work-group";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   Pressable,
@@ -16,13 +18,23 @@ import {
 import { AppText as Text } from "../../components/AppText";
 import { SymbolView } from "../../components/AppSymbol";
 import { EmptyState } from "../../components/EmptyState";
-import type { InboxEmptyState, InboxSection, InboxThreadRow } from "./inboxModel";
+import type { InboxEmptyState, InboxSection, InboxThreadRow, InboxWorkGroup } from "./inboxModel";
 import {
   flattenInboxSections,
   inboxThreadAtPosition,
   MOBILE_SETTLED_PAGE_SIZE,
+  type InboxGroupChoice,
+  type InboxGroupMember,
   type InboxListItem,
 } from "./inboxListModel";
+import { InboxApproval } from "./InboxApproval";
+import { InboxGroupMemberRow, InboxWorkGroupHeader } from "./InboxWorkGroupRows";
+import {
+  restoreGeneratedGroupTitle,
+  saveWorkGroupTitle,
+  settleFinishedGroupThreads,
+  type WorkGroupMenuAction,
+} from "./inboxWorkGroupActions";
 import { InboxThreadRow as ThreadRow } from "./InboxThreadRow";
 import {
   buildInboxRowMenuActions,
@@ -40,6 +52,7 @@ import {
   useHardwareKeyboardCommand,
   type HardwareKeyboardCommand,
 } from "../keyboard/hardwareKeyboardCommands";
+import { DeviceRenameSheet } from "../nodes/DeviceRenameSheet";
 import { WorkspaceConnectionStatus } from "../home/WorkspaceConnectionStatus";
 import { useThemeColor } from "../../lib/useThemeColor";
 import {
@@ -94,8 +107,10 @@ export const InboxThreadMenuRow = memo(function InboxThreadMenuRow(props: {
   readonly onPressInThread?: ((row: InboxThreadRow) => void) | undefined;
   /** A delegated child inside its parent's open group: indented, and no "from" line. */
   readonly nested?: boolean;
+  /** Set inside an open work group, where the row takes less room. */
+  readonly member?: InboxGroupMember | undefined;
 }) {
-  const { row, snoozeMenuPresets, onOpenThread, onPressInThread } = props;
+  const { member, row, snoozeMenuPresets, onOpenThread, onPressInThread } = props;
   const { width } = useWindowDimensions();
   const background = useThemeColor("--color-screen");
   const actions = useMemo(
@@ -115,7 +130,15 @@ export const InboxThreadMenuRow = memo(function InboxThreadMenuRow(props: {
   return (
     <ThreadSwipeable
       backgroundColor={background}
-      containerStyle={props.nested ? INBOX_NESTED_ROW_CONTAINER_STYLE : INBOX_ROW_CONTAINER_STYLE}
+      containerStyle={
+        member
+          ? member.nested
+            ? INBOX_NESTED_MEMBER_CONTAINER_STYLE
+            : INBOX_MEMBER_CONTAINER_STYLE
+          : props.nested
+            ? INBOX_NESTED_ROW_CONTAINER_STYLE
+            : INBOX_ROW_CONTAINER_STYLE
+      }
       fullSwipeWidth={width - 32}
       threadKey={row.key}
       resetKey={inboxRowResetKey(row)}
@@ -124,12 +147,23 @@ export const InboxThreadMenuRow = memo(function InboxThreadMenuRow(props: {
       secondaryAction={swipe.secondary}
     >
       <MenuView shouldOpenOnLongPress actions={actions} onPressAction={onPressAction}>
-        <ThreadRow
-          row={row}
-          onPress={onPress}
-          onPressIn={onPressIn}
-          showParent={props.nested !== true}
-        />
+        {member ? (
+          <InboxGroupMemberRow
+            row={row}
+            linked={member.linked}
+            namesProject={member.namesProject}
+            namesMachine={member.namesMachine}
+            onPress={onPress}
+            onPressIn={onPressIn}
+          />
+        ) : (
+          <ThreadRow
+            row={row}
+            onPress={onPress}
+            onPressIn={onPressIn}
+            showParent={props.nested !== true}
+          />
+        )}
       </MenuView>
     </ThreadSwipeable>
   );
@@ -137,6 +171,13 @@ export const InboxThreadMenuRow = memo(function InboxThreadMenuRow(props: {
 
 const INBOX_ROW_CONTAINER_STYLE = { marginHorizontal: 16, marginBottom: 8, borderRadius: 16 };
 const INBOX_NESTED_ROW_CONTAINER_STYLE = { ...INBOX_ROW_CONTAINER_STYLE, marginLeft: 36 };
+const INBOX_MEMBER_CONTAINER_STYLE = {
+  marginLeft: 28,
+  marginRight: 16,
+  marginBottom: 4,
+  borderRadius: 12,
+};
+const INBOX_NESTED_MEMBER_CONTAINER_STYLE = { ...INBOX_MEMBER_CONTAINER_STYLE, marginLeft: 44 };
 
 /** What a row's swipes offer: Pin or Unpin, Archive, and Snooze's presets. */
 export function buildInboxSwipeActions(
@@ -241,6 +282,29 @@ export const InboxScreen = memo(function InboxScreen(props: {
       }),
     [],
   );
+  const [groupChoices, setGroupChoices] = useState<ReadonlyMap<string, InboxGroupChoice>>(
+    () => new Map(),
+  );
+  const [uncappedGroupKeys, setUncappedGroupKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [renamingGroup, setRenamingGroup] = useState<InboxWorkGroup | null>(null);
+  const toggleGroup = useCallback((hostKey: string, group: InboxWorkGroup, open: boolean) => {
+    const choice = { open, done: isWorkGroupDone(group) };
+    setGroupChoices((choices) => new Map(choices).set(hostKey, choice));
+  }, []);
+  const toggleGroupCap = useCallback(
+    (hostKey: string) =>
+      setUncappedGroupKeys((keys) => {
+        const next = new Set(keys);
+        if (!next.delete(hostKey)) next.add(hostKey);
+        return next;
+      }),
+    [],
+  );
+  const runGroupAction = useCallback((group: InboxWorkGroup, action: WorkGroupMenuAction) => {
+    if (action === "rename") setRenamingGroup(group);
+    else if (action === "generated-title") restoreGeneratedGroupTitle(group);
+    else void settleFinishedGroupThreads(group);
+  }, []);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [settledVisibleCount, setSettledVisibleCount] = useState(MOBILE_SETTLED_PAGE_SIZE);
   const data = useMemo(
@@ -252,6 +316,8 @@ export const InboxScreen = memo(function InboxScreen(props: {
         hiddenOpen,
         settledVisibleCount,
         openDelegatedHostKeys,
+        groupChoices,
+        uncappedGroupKeys,
       }),
     [
       props.sections,
@@ -260,6 +326,8 @@ export const InboxScreen = memo(function InboxScreen(props: {
       snoozedOpen,
       hiddenOpen,
       openDelegatedHostKeys,
+      groupChoices,
+      uncappedGroupKeys,
     ],
   );
   // Command-1…9 open the first nine thread rows as this list shows them now.
@@ -329,6 +397,29 @@ export const InboxScreen = memo(function InboxScreen(props: {
           </View>
         );
       }
+      if (item.kind === "work-group") {
+        return (
+          <InboxWorkGroupHeader
+            group={item.group}
+            expanded={item.expanded}
+            onToggle={() => toggleGroup(item.hostKey, item.group, !item.expanded)}
+            onAction={(action) => runGroupAction(item.group, action)}
+          />
+        );
+      }
+      if (item.kind === "work-group-more") {
+        return (
+          <Pressable
+            accessibilityRole="button"
+            className="mb-2 ml-7 mr-4 min-h-11 justify-center rounded-xl px-3 active:bg-subtle"
+            onPress={() => toggleGroupCap(item.hostKey)}
+          >
+            <Text className="text-xs text-foreground-muted">
+              {item.remaining > 0 ? `Show ${item.remaining} more` : "Show fewer"}
+            </Text>
+          </Pressable>
+        );
+      }
       if (item.kind === "delegated-group") {
         return (
           <Pressable
@@ -370,17 +461,34 @@ export const InboxScreen = memo(function InboxScreen(props: {
           </Pressable>
         );
       }
-      return (
+      const row = (
         <InboxThreadMenuRow
           row={item.row}
           snoozeMenuPresets={snoozeMenuPresets}
           onOpenThread={onOpenThread}
           onPressInThread={onPressInThread}
           nested={item.nested}
+          member={item.member}
         />
       );
+      if (item.answersHere !== true) return row;
+      return (
+        <View>
+          {row}
+          <InboxApproval row={item.row} />
+        </View>
+      );
     },
-    [mutedColor, onOpenThread, onPressInThread, snoozeMenuPresets, toggleDelegatedGroup],
+    [
+      mutedColor,
+      onOpenThread,
+      onPressInThread,
+      runGroupAction,
+      snoozeMenuPresets,
+      toggleDelegatedGroup,
+      toggleGroup,
+      toggleGroupCap,
+    ],
   );
   const listRef = useRef<LegendListRef>(null);
   const offsetRef = useRef(props.initialScrollOffset ?? 0);
@@ -406,6 +514,18 @@ export const InboxScreen = memo(function InboxScreen(props: {
 
   return (
     <SwipeableScrollGateProvider enabled={swipeEnabled}>
+      {renamingGroup ? (
+        <DeviceRenameSheet
+          label={renamingGroup.title}
+          title="Rename group"
+          description="The threads in it keep their own titles."
+          fieldLabel="Group title"
+          failureMessage="Could not rename the group. Check your connection, then try again."
+          maxLength={WORK_GROUP_TITLE_MAX_LENGTH}
+          onClose={() => setRenamingGroup(null)}
+          onSave={(title) => saveWorkGroupTitle(renamingGroup, title)}
+        />
+      ) : null}
       <LegendList
         ref={listRef}
         key={props.filterKey}

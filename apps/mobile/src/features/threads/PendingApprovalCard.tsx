@@ -10,7 +10,6 @@ import {
 } from "@ryco/client-runtime/state/session";
 
 import { AppText as Text } from "../../components/AppText";
-import { setPendingNotificationAction } from "../../notifications/pendingNotificationAction";
 import { answerThreadApproval } from "./threadRequestAnswers";
 
 /** The answer as the card shows it the moment it is chosen. */
@@ -27,6 +26,14 @@ const REQUEST_KIND_LABEL: Record<PendingApproval["requestKind"], string> = {
   "file-change": "Change file",
 };
 
+/** Longer than this may not fit the card's first lines. */
+const LONG_DETAIL_LENGTH = 80;
+const DETAIL_LINES = 4;
+
+function isLongDetail(detail: string): boolean {
+  return detail.length > LONG_DETAIL_LENGTH || detail.split("\n").length > DETAIL_LINES;
+}
+
 export function PendingApprovalCard(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -34,33 +41,25 @@ export function PendingApprovalCard(props: {
   /** Cached/degraded threads render the prompt but cannot answer it. */
   readonly disabled?: boolean;
   /**
-   * An approval a background alert described, until the thread's live detail loads
-   * (`alertExcerpts.ts`): Allow and Deny become the same pending action as the alert's own
-   * buttons, carried out for this request once the thread is live, or refused there when it was
-   * answered meanwhile.
+   * Set for an approval a background alert described, until the thread's live detail loads
+   * (`alertExcerpts.ts`): keeps the answer until the machine is reached. A prop, so the thread
+   * list shows this card without loading the alerts' code at launch.
    */
-  readonly fromAlert?: boolean;
+  readonly onAlertAnswer?: ((decision: ProviderApprovalDecision) => void) | undefined;
 }) {
   // The chosen answer shows at once and stays until the node settles the request (the card
   // leaves); a failed delivery takes it back and says so.
   const [chosen, setChosen] = useState<ProviderApprovalDecision | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reasonOpen, setReasonOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const reason = pendingApprovalReason(props.approval);
 
   const respond = async (decision: ProviderApprovalDecision) => {
     setChosen(decision);
     setError(null);
-    if (props.fromAlert === true) {
-      setPendingNotificationAction(
-        { environmentId: props.environmentId, threadId: props.threadId },
-        {
-          kind: decision === "accept" ? "approve" : "deny",
-          turnId: props.approval.turnId ?? null,
-          requestId: props.approval.requestId,
-        },
-        Date.now(),
-      );
+    if (props.onAlertAnswer) {
+      props.onAlertAnswer(decision);
       return;
     }
     try {
@@ -79,7 +78,7 @@ export function PendingApprovalCard(props: {
     }
   };
   const answerLocked =
-    (props.disabled === true && props.fromAlert !== true) ||
+    (props.disabled === true && props.onAlertAnswer === undefined) ||
     (props.approval.responseState !== undefined && props.approval.responseState !== "retryable");
 
   return (
@@ -96,9 +95,25 @@ export function PendingApprovalCard(props: {
         </Text>
       ) : null}
       {props.approval.detail ? (
-        <Text className="mt-1 font-mono text-sm text-foreground-muted" numberOfLines={4}>
+        <Text
+          className="mt-1 font-mono text-sm text-foreground-muted"
+          numberOfLines={detailOpen ? undefined : DETAIL_LINES}
+        >
           {props.approval.detail}
         </Text>
+      ) : null}
+      {props.approval.detail && isLongDetail(props.approval.detail) ? (
+        // What is allowed must be readable here.
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: detailOpen }}
+          onPress={() => setDetailOpen((open) => !open)}
+          className="mt-2 active:opacity-70"
+        >
+          <Text className="text-xs font-ryco-medium text-foreground-muted underline">
+            {detailOpen ? "Show less" : "Show all"}
+          </Text>
+        </Pressable>
       ) : null}
       {reason ? (
         <Pressable
@@ -123,7 +138,7 @@ export function PendingApprovalCard(props: {
         </Text>
       ) : null}
       {error ? <Text className="mt-2 font-sans text-sm text-danger">{error}</Text> : null}
-      {props.fromAlert === true ? (
+      {props.onAlertAnswer ? (
         <Text className="mt-2 text-xs text-foreground-muted">
           {chosen === null
             ? "From the alert. Ryco is reaching this machine."
