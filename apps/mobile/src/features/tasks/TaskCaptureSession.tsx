@@ -6,7 +6,11 @@ import { useShallow } from "zustand/react/shallow";
 
 import { selectProjectsAcrossEnvironments, useStore } from "../../state/threadsRuntime";
 import { addTasks } from "./taskActions";
-import { TaskCaptureSheet, type TaskCaptureInput } from "./TaskCaptureSheet";
+import { TaskCaptureSheet } from "./TaskCaptureSheet";
+import {
+  noCaptureMachine,
+  type TaskCaptureInput,
+} from "@ryco/mobile-core/features/tasks/model/taskCaptureModel";
 import { closeTaskCapture, type TaskCaptureRequest } from "./taskCaptureStore";
 import {
   rememberCapture,
@@ -70,17 +74,8 @@ export function CaptureSession(props: { readonly request: TaskCaptureRequest }) 
   useEffect(() => {
     if (!noMachine) return;
     closeTaskCapture();
-    if (initial === "unavailable") {
-      Alert.alert(
-        `${requiredLabel} can't take tasks right now`,
-        "A task made here belongs on the chat's machine, which is offline or isn't yours. Try again once it's connected.",
-      );
-      return;
-    }
-    Alert.alert(
-      "No machine to add it to",
-      "Tasks live on your machines. Connect one you own to add a task.",
-    );
+    const { title, message } = noCaptureMachine(initial === "unavailable" ? requiredLabel : null);
+    Alert.alert(title, message);
   }, [initial, noMachine, requiredLabel]);
   if (environmentId === null) return null;
 

@@ -21,6 +21,11 @@ import {
   useStore,
 } from "../../state/threadsRuntime";
 import { editTaskGroup, type TaskGroupEdit } from "./taskActions";
+import {
+  groupChatText,
+  groupSuggestionsNote,
+  TASK_DETAIL_TEXT,
+} from "@ryco/mobile-core/features/tasks/model/taskDetailText";
 import type { TaskMachine } from "@ryco/mobile-core/features/tasks/model/tasksMachinesModel";
 
 interface Props {
@@ -31,15 +36,14 @@ interface Props {
 }
 
 function ChatLabel({ chat }: { readonly chat: GroupChat | null }) {
+  const { title, detail } = groupChatText(chat);
   return (
     <View className="flex-1 gap-0.5">
       <Text className="text-sm text-foreground" numberOfLines={2}>
-        {chat?.title ?? "Unavailable thread"}
+        {title}
       </Text>
       <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-        {chat
-          ? [chat.machine, chat.project].filter(Boolean).join(" · ")
-          : "Offline, hidden or removed"}
+        {detail}
       </Text>
     </View>
   );
@@ -93,9 +97,7 @@ function GroupMembers({ task, owner, machines, editable }: Props) {
   return (
     <View className="gap-2">
       {linked.length < members.length ? (
-        <Text className="text-xs text-foreground-muted">
-          Chats started from this task stay at the top. You can reorder or unlink other threads.
-        </Text>
+        <Text className="text-xs text-foreground-muted">{TASK_DETAIL_TEXT.startedChatsStay}</Text>
       ) : null}
       {linked.map(({ key, chat }, position) => (
         <View key={key} className="flex-row items-center border-t border-border-subtle py-1">
@@ -132,9 +134,7 @@ function GroupMembers({ task, owner, machines, editable }: Props) {
         </View>
       ))}
       {full ? (
-        <Text className="text-xs text-foreground-muted">
-          Remove a link to add another. A task can hold {LOCAL_TASK_MAX_LINKS} links.
-        </Text>
+        <Text className="text-xs text-foreground-muted">{TASK_DETAIL_TEXT.linksFull}</Text>
       ) : (
         <>
           <TextInput
@@ -148,9 +148,7 @@ function GroupMembers({ task, owner, machines, editable }: Props) {
             className="h-11 rounded-xl bg-subtle px-3 text-sm"
             style={{ color: foreground }}
           />
-          <Text className="text-xs text-foreground-muted">
-            From connected machines. Adding a thread saves its link on {owner.label}.
-          </Text>
+          <Text className="text-xs text-foreground-muted">{groupSuggestionsNote(owner.label)}</Text>
           {suggestions.map((chat) => (
             <Pressable
               key={scopedThreadKey(chat.ref)}
@@ -165,7 +163,9 @@ function GroupMembers({ task, owner, machines, editable }: Props) {
             </Pressable>
           ))}
           {!suggestions.length ? (
-            <Text className="text-sm text-foreground-muted">No other matching threads.</Text>
+            <Text className="text-sm text-foreground-muted">
+              {TASK_DETAIL_TEXT.noMatchingThreads}
+            </Text>
           ) : null}
         </>
       )}

@@ -1,5 +1,12 @@
 import { dueAtForDay, type LocalTaskView } from "@ryco/client-runtime/state/tasks";
-import { CommandId, EnvironmentId, MessageId, ProjectId, ThreadId } from "@ryco/contracts";
+import {
+  ChatAttachmentId,
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+} from "@ryco/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -217,7 +224,7 @@ describe("taskChips", () => {
         ],
         files: [
           {
-            fileId: "f1" as never,
+            fileId: ChatAttachmentId.make("f1"),
             type: "file",
             name: "spec.pdf",
             mimeType: "application/pdf",
@@ -349,8 +356,8 @@ describe("countTasksDueToday", () => {
 });
 
 describe("taskSearchResults", () => {
-  const MAC = "env-mac" as never;
-  const MINI = "env-mini" as never;
+  const MAC = EnvironmentId.make("env-mac");
+  const MINI = EnvironmentId.make("env-mini");
   it("finds tasks on every machine, open title matches first, with their route", () => {
     const results = taskSearchResults(
       [

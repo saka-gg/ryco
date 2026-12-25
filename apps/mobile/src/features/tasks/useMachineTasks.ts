@@ -7,7 +7,7 @@ import {
   type LocalTaskView,
   type LocalTasksEnvironmentState,
 } from "@ryco/client-runtime/state/tasks";
-import type { EnvironmentId, ThreadId } from "@ryco/contracts";
+import type { EnvironmentId } from "@ryco/contracts";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -21,7 +21,6 @@ import {
   selectProjectsAcrossEnvironments,
   useStore,
   type Project,
-  type SidebarThreadSummary,
 } from "../../state/threadsRuntime";
 import { machinePickerEnvironmentsAmong } from "@ryco/mobile-core/features/chats/model/machinePickerModel";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
@@ -35,6 +34,7 @@ import {
   deriveTaskMachines,
   type TaskMachine,
 } from "@ryco/mobile-core/features/tasks/model/tasksMachinesModel";
+import type { TaskListSlice } from "@ryco/mobile-core/features/tasks/model/tasksListView";
 import { retainMobileLocalTasks } from "./tasksRuntime";
 
 /** The machines whose tasks this phone may show (`deriveTaskMachines`). */
@@ -158,12 +158,8 @@ export function useMachineTasks(environmentId: EnvironmentId | null): MachineTas
 }
 
 /** One machine's part of the merged list. */
-export interface MachineTaskSlice {
-  readonly machine: TaskMachine;
-  readonly environment: LocalTasksEnvironmentState;
-  readonly tasks: ReadonlyArray<LocalTaskView>;
+export interface MachineTaskSlice extends TaskListSlice {
   readonly projects: ReadonlyArray<Project>;
-  readonly getSummary: (threadId: ThreadId) => SidebarThreadSummary | undefined;
 }
 
 /**

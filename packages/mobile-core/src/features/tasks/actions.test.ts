@@ -5,6 +5,7 @@ import {
 } from "@ryco/client-runtime/state/tasks";
 import { scopedThreadKey } from "@ryco/client-runtime/scoped";
 import {
+  ChatAttachmentId,
   CommandId,
   EnvironmentId,
   LocalTaskError,
@@ -29,37 +30,11 @@ const runtime = vi.hoisted(() => ({
   writer: vi.fn(),
   summaries: new Map<string, Record<string, object>>(),
 }));
-vi.mock("@react-navigation/native", () => ({ StackActions: {} }));
-vi.mock("react-native", () => ({ Alert: { alert: runtime.alert } }));
-vi.mock("../../connection/environmentApi", () => ({
-  readEnvironmentSession: (id: string) =>
-    id === "studio" ? runtime.memberSession : runtime.session,
-}));
-vi.mock("../../lib/uuid", () => ({ uuidv4: vi.fn() }));
-vi.mock("../../connection/nodeMethodCapability", () => ({
-  mobileNodeMethodCapability: (id: string) => ({ allowed: !runtime.denied.has(id) }),
-}));
-vi.mock("../../state/sharingMode", () => ({
-  readSharingPrivacy: () => ({ active: runtime.sharing, privateTagKeys: new Set(["private"]) }),
-}));
-vi.mock("@ryco/mobile-core/features/tasks/model/taskUndo", () => ({ offerTaskUndo: vi.fn() }));
-vi.mock("./tasksRuntime", () => ({
-  mobileLocalTaskWriter: runtime.writer,
-}));
-vi.mock("@ryco/mobile-core/connection/environmentMutationReady", () => ({
+vi.mock("../../connection/environmentMutationReady.ts", () => ({
   readEnvironmentMutationReady: () => runtime.ready,
 }));
-vi.mock("../../state/environmentServerConfigs", () => ({
-  readEnvironmentServerConfig: () => ({
-    environment: {
-      capabilities: {
-        localTaskThreadGroups: runtime.supports,
-        localTaskAssignees: runtime.assignees,
-      },
-    },
-  }),
-}));
-vi.mock("../../state/threadsRuntime", () => ({
+vi.mock("@ryco/client-runtime/state/threads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@ryco/client-runtime/state/threads")>()),
   useStore: { getState: () => runtime.summaries },
   selectEnvironmentState: (_state: unknown, id: string) => ({
     sidebarThreadSummaryById: runtime.summaries.get(id) ?? {},
@@ -67,12 +42,33 @@ vi.mock("../../state/threadsRuntime", () => ({
   fullThreadEntry: (entry: object | undefined) => entry,
 }));
 
-import {
+import { createTaskActions } from "./actions.ts";
+
+const confirm = vi.fn(async () => false);
+const {
+  confirmDeleteTask,
+  confirmRemoveTaskFile,
+  currentGroupMember,
   editTaskGroup,
-  openTaskGroupMember,
   setTaskAssignee,
   setTaskGroupVisibility,
-} from "./taskActions";
+} = createTaskActions({
+  runtime: { mobileLocalTaskWriter: runtime.writer },
+  newId: () => "task",
+  readSession: (id) => (id === "studio" ? runtime.memberSession : runtime.session),
+  readMethodCapability: (id) => ({ allowed: !runtime.denied.has(id) }),
+  readServerConfig: () => ({
+    environment: {
+      capabilities: {
+        localTaskThreadGroups: runtime.supports,
+        localTaskAssignees: runtime.assignees,
+      },
+    },
+  }),
+  readSharingPrivacy: () => ({ active: runtime.sharing, privateTagKeys: new Set(["private"]) }),
+  reportFailure: runtime.alert,
+  confirm,
+});
 
 const laptop = EnvironmentId.make("laptop");
 const studio = EnvironmentId.make("studio");
@@ -383,24 +379,33 @@ describe("phone group interactions", () => {
     setTaskGroupVisibility(studio, group, "pinned");
     expect(runtime.writer).not.toHaveBeenCalled();
   });
-  it("navigates only to the scoped member and rechecks visibility at press time", () => {
-    const navigation = { navigate: vi.fn(), dispatch: vi.fn() };
-    openTaskGroupMember(navigation, chat);
-    expect(navigation.navigate).toHaveBeenCalledExactlyOnceWith("Thread", {
-      environmentId: studio,
-      threadId,
-    });
+  it("opens only a member that is still visible at press time", () => {
+    expect(currentGroupMember(chat.ref)).toBe(true);
     runtime.ready = false;
-    openTaskGroupMember(navigation, chat);
+    expect(currentGroupMember(chat.ref)).toBe(false);
     runtime.ready = true;
     runtime.summaries.set(studio, { [threadId]: { ...summary, hiddenAt: group.updatedAt } });
-    openTaskGroupMember(navigation, chat);
+    expect(currentGroupMember(chat.ref)).toBe(false);
     runtime.sharing = true;
     runtime.summaries.set(studio, { [threadId]: { ...summary, tags: ["Private"] } });
-    openTaskGroupMember(navigation, chat);
+    expect(currentGroupMember(chat.ref)).toBe(false);
     runtime.summaries.delete(studio);
-    openTaskGroupMember(navigation, chat);
-    expect(navigation.navigate).toHaveBeenCalledTimes(1);
+    expect(currentGroupMember(chat.ref)).toBe(false);
     expect(runtime.writer).not.toHaveBeenCalled();
+  });
+  it("deletes a task or a file only once confirmed", async () => {
+    const remove = vi.fn(async () => undefined);
+    const removeFile = vi.fn(async () => undefined);
+    runtime.writer.mockReturnValue({ remove, removeFile });
+    const file = { fileId: ChatAttachmentId.make("file"), name: "plan.pdf" };
+    expect(await confirmDeleteTask(laptop, group)).toBe(false);
+    await confirmRemoveTaskFile(laptop, group.taskId, file);
+    expect(remove).not.toHaveBeenCalled();
+    expect(removeFile).not.toHaveBeenCalled();
+    confirm.mockResolvedValue(true);
+    expect(await confirmDeleteTask(laptop, group)).toBe(true);
+    await confirmRemoveTaskFile(laptop, group.taskId, file);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(group.taskId);
+    expect(removeFile).toHaveBeenCalledExactlyOnceWith(group.taskId, "file");
   });
 });

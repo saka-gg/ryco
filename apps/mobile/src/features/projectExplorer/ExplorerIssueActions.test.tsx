@@ -111,14 +111,13 @@ vi.mock("@ryco/client-runtime/state/tasks", async (importOriginal) => {
 });
 vi.mock("../tasks/tasksRuntime", async () => {
   const { createLocalTaskWriter } = await import("@ryco/client-runtime/state/tasks");
-  return {
-    mobileLocalTaskWriter: (environmentId: EnvironmentId) =>
-      createLocalTaskWriter({
-        environmentId,
-        api: { createLocalTask: runtime.create, updateLocalTask: runtime.update },
-        onError: runtime.failure,
-      }),
-  };
+  const mobileLocalTaskWriter = (environmentId: EnvironmentId) =>
+    createLocalTaskWriter({
+      environmentId,
+      api: { createLocalTask: runtime.create, updateLocalTask: runtime.update },
+      onError: runtime.failure,
+    });
+  return { mobileLocalTaskWriter, taskRuntime: { mobileLocalTaskWriter } };
 });
 
 const environmentId = EnvironmentId.make("phone");
