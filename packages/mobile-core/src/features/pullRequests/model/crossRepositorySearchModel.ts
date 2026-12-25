@@ -18,16 +18,16 @@ import {
 } from "@ryco/shared/git";
 import { isChatProject } from "@ryco/shared/projectKind";
 
-import { nodeRoleAllows } from "@ryco/mobile-core/connection/nodeRoleAccess";
-import type { InvolvedPullRequestPage } from "../../rpc/pullRequestAtoms";
-import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
-import type { PullRequestRepositoryProject } from "@ryco/mobile-core/features/pullRequests/model/pullRequestRepositoriesModel";
+import { nodeRoleAllows } from "../../../connection/nodeRoleAccess.ts";
+import type { InvolvedPullRequestPage } from "../pullRequestReads.ts";
+import type { InboxEnvironment } from "../../chats/model/inboxModel.ts";
+import type { PullRequestRepositoryProject } from "./pullRequestRepositoriesModel.ts";
 import {
   PULL_REQUEST_SEARCH_LIMIT,
   pullRequestSearchResult,
   type PullRequestSearch,
   type PullRequestSearchResult,
-} from "./pullRequestSearchModel";
+} from "./pullRequestSearchModel.ts";
 
 interface SearchCheckout extends CrossRepositoryCheckout {
   readonly repositoryKey: string;

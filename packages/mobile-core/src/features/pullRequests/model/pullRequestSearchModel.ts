@@ -1,5 +1,5 @@
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
-import type { PullRequestListItemModel } from "@ryco/mobile-core/features/pullRequests/model/pullRequestListModel";
+import type { PullRequestListItemModel } from "./pullRequestListModel.ts";
 
 /**
  * The PRs scope of the app's global search: pull requests of the repository

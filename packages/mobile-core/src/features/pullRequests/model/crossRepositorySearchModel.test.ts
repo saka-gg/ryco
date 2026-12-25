@@ -7,14 +7,14 @@ import type {
 } from "@ryco/contracts";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vitest";
-import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
-import type { PullRequestRepositoryProject } from "@ryco/mobile-core/features/pullRequests/model/pullRequestRepositoriesModel";
+import type { InboxEnvironment } from "../../chats/model/inboxModel.ts";
+import type { PullRequestRepositoryProject } from "./pullRequestRepositoriesModel.ts";
 import {
   indexCrossRepositorySearch,
   searchCrossRepositoryIndex,
   planPullRequestSearch,
   type CrossRepositorySearchRead,
-} from "./crossRepositorySearchModel";
+} from "./crossRepositorySearchModel.ts";
 
 function deriveCrossRepositorySearch(
   query: string,

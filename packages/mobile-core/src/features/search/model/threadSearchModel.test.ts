@@ -1,10 +1,13 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { MessageId } from "@ryco/contracts/base-schemas";
+import { describe, expect, it } from "vite-plus/test";
 
-import type { InboxThreadRow } from "@ryco/mobile-core/features/chats/model/inboxModel";
-import { chatSearchResult, inboxRowsOf, messageSearchResult } from "./threadSearchModel";
+import type { InboxThreadRow } from "../../chats/model/inboxModel.ts";
+import { chatSearchResult, inboxRowsOf, messageSearchResult } from "./threadSearchModel.ts";
 
 const ROW = {
   key: "env:thread",
+  environmentId: "env",
+  threadId: "thread",
   title: "Fix login redirect loop",
   projectLabel: "web",
   statusLabel: "Needs input",
@@ -13,8 +16,7 @@ const ROW = {
 
 describe("thread search results", () => {
   it("describes a matched chat by project and status", () => {
-    const open = vi.fn();
-    const result = chatSearchResult({ row: ROW, age: "3d", open });
+    const result = chatSearchResult({ row: { ...ROW, wokeAt: "2026-01-14" }, age: "3d" });
     expect(result).toMatchObject({
       key: "env:thread",
       scope: "chats",
@@ -23,9 +25,9 @@ describe("thread search results", () => {
       detail: "web · Needs input",
       trailing: "3d",
       accessibilityLabel: "Fix login redirect loop, web · Needs input, 3d",
+      route: { name: "Thread", params: { environmentId: "env", threadId: "thread" } },
+      wokeAt: "2026-01-14",
     });
-    result.open();
-    expect(open).toHaveBeenCalledOnce();
   });
 
   it("carries the matched message as the snippet", () => {
@@ -33,7 +35,7 @@ describe("thread search results", () => {
       row: { ...ROW, state: "idle" } as InboxThreadRow,
       snippet: "the redirect URI must match exactly",
       age: "1w",
-      open: () => undefined,
+      messageId: MessageId.make("m1"),
     });
     expect(result).toMatchObject({
       scope: "messages",
@@ -41,12 +43,13 @@ describe("thread search results", () => {
       detail: "web",
       snippet: "the redirect URI must match exactly",
       trailing: "1w",
+      route: { name: "Thread", params: { messageId: "m1" } },
     });
   });
 
   it("names the delegating chat on a delegated task", () => {
     const child = { ...ROW, parentTitle: "Plan billing page" } as InboxThreadRow;
-    expect(chatSearchResult({ row: child, age: "1h", open: () => undefined }).detail).toBe(
+    expect(chatSearchResult({ row: child, age: "1h" }).detail).toBe(
       "web · from Plan billing page · Needs input",
     );
   });

@@ -1,17 +1,26 @@
+import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildSearchSections,
   searchEmptyState,
+  searchNoResultsCopy,
+  searchNotice,
   searchQueryOf,
   searchScopeChips,
+  searchShowAllLabel,
   searchSourcesLive,
   scopesForFilter,
   SEARCH_EVERYTHING_RESULTS_PER_SCOPE,
   type SearchGroup,
   type SearchResult,
   type SearchScope,
-} from "./searchModel";
+} from "./searchModel.ts";
+
+const TASK = {
+  name: "TaskDetail",
+  params: { environmentId: EnvironmentId.make("env"), taskId: "t" },
+} as const;
 
 function results(scope: SearchScope, count: number): SearchResult[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -20,7 +29,7 @@ function results(scope: SearchScope, count: number): SearchResult[] {
     icon: "bubble.left",
     title: `${scope} ${index}`,
     accessibilityLabel: `${scope} ${index}`,
-    open: () => undefined,
+    route: TASK,
   }));
 }
 
@@ -62,6 +71,7 @@ describe("buildSearchSections", () => {
       ["tasks", 0, 0],
     ]);
     expect(sections[1]?.title).toBe("In messages");
+    expect(sections.map(searchShowAllLabel)).toEqual([null, "Show all 5", null]);
   });
 
   it("lists one scope in full under its chip", () => {
@@ -97,5 +107,35 @@ describe("searchEmptyState", () => {
       "everything",
     );
     expect(searchEmptyState({ query: "x", sections: found })).toBeNull();
+  });
+});
+
+describe("searchNoResultsCopy", () => {
+  it("names the scope, and admits what was not searched", () => {
+    expect(searchNoResultsCopy({ query: "x", filter: "everything", partial: false }).detail).toBe(
+      "Nothing matches “x”.",
+    );
+    expect(searchNoResultsCopy({ query: "x", filter: "pullRequests", partial: false })).toEqual({
+      title: "No results",
+      detail: "Nothing matches “x” in PRs.",
+    });
+    expect(searchNoResultsCopy({ query: "x", filter: "pullRequests", partial: true }).title).toBe(
+      "No matches in available results",
+    );
+  });
+});
+
+describe("searchNotice", () => {
+  const notice = { savedAt: null, message: "Mac is offline." };
+  const empty: SearchGroup = { scope: "pullRequests", results: [], loading: false, notice };
+  const found: SearchGroup = { ...empty, results: results("pullRequests", 1) };
+
+  it("speaks for the PRs scope alone, and under Everything only beside its results", () => {
+    expect(searchNotice({ query: "x", filter: "pullRequests", groups: [empty] })).toBe(notice);
+    expect(searchNotice({ query: "x", filter: "everything", groups: [empty] })).toBeUndefined();
+    expect(searchNotice({ query: "x", filter: "everything", groups: [found] })?.message).toBe(
+      "Pull requests · Mac is offline.",
+    );
+    expect(searchNotice({ query: null, filter: "pullRequests", groups: [found] })).toBeUndefined();
   });
 });

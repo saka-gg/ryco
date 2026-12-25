@@ -1,7 +1,7 @@
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
 import { describe, expect, it } from "vitest";
 
-import { pullRequestSearchResults } from "./pullRequestSearchModel";
+import { pullRequestSearchResults } from "./pullRequestSearchModel.ts";
 
 const row = (number: number, extra: Record<string, unknown> = {}) =>
   ({

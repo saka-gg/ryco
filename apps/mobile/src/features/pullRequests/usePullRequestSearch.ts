@@ -1,9 +1,10 @@
 import { pullRequestTabListFilters } from "@ryco/mobile-core/features/pullRequests/model/pullRequestListModel";
 import { usePullRequestList, useSourceControlProvider } from "./usePullRequestData";
 import { usePullRequestTabChoice } from "./usePullRequestRepositoryChoices";
-import { pullRequestSearchResults, type PullRequestSearch } from "./pullRequestSearchModel";
-
-export type { PullRequestSearchResult } from "./pullRequestSearchModel";
+import {
+  pullRequestSearchResults,
+  type PullRequestSearch,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestSearchModel";
 
 export function usePullRequestSearch(query: string): PullRequestSearch {
   const { choice } = usePullRequestTabChoice();

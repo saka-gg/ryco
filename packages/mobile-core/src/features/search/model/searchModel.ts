@@ -1,8 +1,8 @@
-import type { AppSymbolName } from "../../components/AppSymbol";
+import type { EnvironmentId, MessageId, ProjectId, ThreadId } from "@ryco/contracts";
 
 // Global search: one field across chats, message text, pull requests and
 // tasks. Each kind of thing is a scope, served by a search source
-// (`searchSources.ts`). Pure, so scopes, grouping and limits are testable.
+// (`../sources.ts`). Pure, so scopes, grouping and limits are testable.
 
 /** Everything a source can find, in the order Search lists them. */
 export const SEARCH_SCOPES = ["chats", "messages", "pullRequests", "tasks"] as const;
@@ -28,15 +28,51 @@ export const SEARCH_SCOPE_TITLES: Readonly<Record<SearchScope, string>> = {
   tasks: "Tasks",
 };
 
+/** The scopes some source serves. Search shows a chip for each. */
+export const AVAILABLE_SEARCH_SCOPES: ReadonlySet<SearchScope> = new Set(SEARCH_SCOPES);
+
 /** Under Everything each scope shows its first few results and offers the rest. */
 export const SEARCH_EVERYTHING_RESULTS_PER_SCOPE = 3;
 
-/** One thing a search found. Opening it is the source's business. */
+/** Where a result leads, as the app's links name it. */
+export type SearchResultRoute =
+  | {
+      readonly name: "Thread";
+      readonly params: {
+        readonly environmentId: EnvironmentId;
+        readonly threadId: ThreadId;
+        /** The matched message, which the chat opens at. */
+        readonly messageId?: MessageId;
+      };
+    }
+  | {
+      readonly name: "TaskDetail";
+      readonly params: { readonly environmentId: EnvironmentId; readonly taskId: string };
+    }
+  | {
+      readonly name: "ProjectPullRequest";
+      readonly params: {
+        readonly environmentId: EnvironmentId;
+        readonly projectId: ProjectId;
+        readonly number: string;
+      };
+    };
+
+/** SF Symbols. */
+export type SearchIcon =
+  | "arrow.triangle.pull"
+  | "bubble.left"
+  | "checklist"
+  | "checkmark.circle"
+  | "exclamationmark.bubble"
+  | "text.bubble";
+
+/** One thing a search found. */
 export interface SearchResult {
   /** Unique within its scope. */
   readonly key: string;
   readonly scope: SearchScope;
-  readonly icon: AppSymbolName;
+  readonly icon: SearchIcon;
   /** The query's words are highlighted in the title and the snippet. */
   readonly title: string;
   /** Where it lives: "web · needs approval", "saka-gg/ryco · merged". */
@@ -46,7 +82,9 @@ export interface SearchResult {
   /** A short trailing note: an age, a due day. */
   readonly trailing?: string;
   readonly accessibilityLabel: string;
-  readonly open: () => void;
+  readonly route: SearchResultRoute;
+  /** The thread woke from snooze then: opening it counts as having seen that. */
+  readonly wokeAt?: string;
 }
 
 /** What one scope found for the current query. */
@@ -140,4 +178,70 @@ export function searchEmptyState(input: {
   if (input.query === null) return "prompt";
   if (input.sections.some((section) => section.results.length > 0)) return null;
   return input.sections.some((section) => section.loading) ? "searching" : "no-results";
+}
+
+export const SEARCH_COPY = {
+  placeholder: "Search",
+  fieldLabel: "Search chats, messages, pull requests and tasks",
+  scopesLabel: "Search in",
+  repositoriesLabel: "PR repositories",
+  searching: "Searching",
+  retry: "Retry",
+  prompt: {
+    title: "Search Ryco",
+    detail: "Find chats, words inside their messages, pull requests and tasks.",
+  },
+} as const;
+
+/** Which repositories the PRs scope searches once it is chosen. */
+export const SEARCH_REPOSITORY_CHIPS = [
+  { key: "selected", label: "Selected repository" },
+  { key: "all", label: "All repositories" },
+] as const;
+
+/** The button under a section Everything trimmed; null when it lists all it has. */
+export function searchShowAllLabel(section: SearchSection): string | null {
+  return section.hiddenCount > 0
+    ? `Show all ${section.results.length + section.hiddenCount}`
+    : null;
+}
+
+/** A matched message as a result shows it. */
+export const searchSnippetText = (snippet: string) => `\u201c${snippet}\u201d`;
+
+/** The words for "no-results". `partial`: some repositories may not have been searched. */
+export function searchNoResultsCopy(input: {
+  readonly query: string | null;
+  readonly filter: SearchScopeFilter;
+  readonly partial: boolean;
+}): { readonly title: string; readonly detail: string } {
+  if (input.partial) {
+    return {
+      title: "No matches in available results",
+      detail: "Some repositories may still have matching pull requests.",
+    };
+  }
+  const scope =
+    input.filter === "everything" ? "" : ` in ${SEARCH_SCOPE_CHIP_LABELS[input.filter]}`;
+  return { title: "No results", detail: `Nothing matches \u201c${input.query}\u201d${scope}.` };
+}
+
+/**
+ * What the PRs scope says of its answer, over the results: under Everything only
+ * beside pull requests that were found, and naming the scope.
+ */
+export function searchNotice(input: {
+  readonly query: string | null;
+  readonly filter: SearchScopeFilter;
+  readonly groups: ReadonlyArray<SearchGroup>;
+}): SearchGroup["notice"] {
+  const { query, filter, groups } = input;
+  if (query === null) return undefined;
+  const notice = groups.find(
+    (group) =>
+      group.scope === "pullRequests" && (filter === "pullRequests" || group.results.length > 0),
+  )?.notice;
+  return notice && filter === "everything"
+    ? { ...notice, message: `Pull requests · ${notice.message}` }
+    : notice;
 }

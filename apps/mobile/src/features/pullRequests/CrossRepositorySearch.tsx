@@ -15,7 +15,7 @@ import {
   planPullRequestSearch,
   type CrossRepositorySearchRead,
   type CrossRepositorySearch as Answer,
-} from "./crossRepositorySearchModel";
+} from "@ryco/mobile-core/features/pullRequests/model/crossRepositorySearchModel";
 
 type Report = (key: string, read: CrossRepositorySearchRead | null) => void;
 const RETRY_AFTER_MS = [5_000, 10_000, 20_000];
