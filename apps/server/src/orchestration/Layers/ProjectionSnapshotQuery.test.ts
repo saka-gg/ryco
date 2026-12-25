@@ -2697,6 +2697,78 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
     }),
   );
 
+  it.effect("rejects a mixed activity cursor when its secondary history row is gone", () =>
+    Effect.gen(function* () {
+      const query = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread-mixed-history");
+      const at = (second: number) => `2026-05-01T00:00:0${second}.000Z`;
+      yield* sql`
+        INSERT INTO projection_projects (
+          project_id, title, workspace_root, default_model_selection_json, scripts_json,
+          created_at, updated_at, deleted_at
+        ) VALUES ('project-mixed-history', 'History', '/tmp/history', NULL, '[]', ${at(0)}, ${at(0)}, NULL)
+      `;
+      yield* sql`
+        INSERT INTO projection_threads (
+          thread_id, project_id, title, model_selection_json, runtime_mode, interaction_mode,
+          branch, worktree_path, latest_turn_id, created_at, updated_at, deleted_at
+        ) VALUES (${threadId}, 'project-mixed-history', 'History', '{"provider":"codex","model":"gpt-5-codex"}',
+          'full-access', 'default', NULL, NULL, NULL, ${at(0)}, ${at(0)}, NULL)
+      `;
+      // Synthetic ordinary work rows, with and without a sequence.
+      for (const row of [
+        { id: "history-old-work", sequence: null, second: 1 },
+        { id: "history-old-sequenced", sequence: 10, second: 2 },
+        { id: "history-new-work", sequence: null, second: 3 },
+        { id: "history-new-sequenced", sequence: 11, second: 4 },
+      ]) {
+        yield* sql`
+          INSERT INTO projection_thread_activities (
+            activity_id, thread_id, turn_id, tone, kind, summary, payload_json, sequence, created_at
+          ) VALUES (${row.id}, ${threadId}, NULL, 'tool', 'tool.completed', 'Synthetic work',
+            '{}', ${row.sequence}, ${at(row.second)})
+        `;
+      }
+      const window = yield* query.getThreadWindow!({
+        threadId,
+        limits: { messages: 1, proposedPlans: 1, activities: 2, checkpoints: 1 },
+      });
+      assert.deepEqual(window.thread.activities.map((activity) => activity.id), [
+        "history-new-work",
+        "history-new-sequenced",
+      ]);
+      const cursor = window.history.activities.oldestCursor!;
+      const older = () =>
+        query.getThreadHistoryPage!({
+          threadId,
+          collection: "activities",
+          mode: { kind: "before", cursor },
+          limit: 10,
+        });
+      const page = yield* older();
+      assert.equal(page.collection, "activities");
+      if (page.collection === "activities") {
+        assert.deepEqual(page.items.map((activity) => activity.id), [
+          "history-old-work",
+          "history-old-sequenced",
+        ]);
+      }
+
+      yield* sql`DELETE FROM projection_thread_activities
+        WHERE thread_id = ${threadId} AND activity_id = 'history-new-sequenced'`;
+      const stale = yield* Effect.flip(older());
+      assert.equal(stale._tag, "OrchestrationThreadHistoryError");
+      if (stale._tag === "OrchestrationThreadHistoryError") {
+        assert.equal(stale.reason, "stale-cursor");
+      }
+
+      yield* sql`DELETE FROM projection_thread_activities WHERE thread_id = ${threadId}`;
+      yield* sql`DELETE FROM projection_threads WHERE thread_id = ${threadId}`;
+      yield* sql`DELETE FROM projection_projects WHERE project_id = 'project-mixed-history'`;
+    }),
+  );
+
   it.effect("bounds a window's activities by payload bytes and pages the rest", () =>
     Effect.gen(function* () {
       const snapshotQuery = yield* ProjectionSnapshotQuery;
