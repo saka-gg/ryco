@@ -389,18 +389,4 @@ import XCTest
   /// Asks the agent for a reply that no chat starts with.
   private let askForStream = " [stream 3]"
   private var streamEnd: XCUIElement { replies(containing: "End of the stream").firstMatch }
-
-  private func waitUntil(
-    _ element: XCUIElement, _ problem: String, within limit: TimeInterval = 20,
-    _ condition: @escaping (XCUIElement) -> Bool
-  ) throws {
-    let deadline = Date.now.addingTimeInterval(limit)
-    while !condition(element) {
-      if Date.now > deadline {
-        screenshot("failure")
-        throw Missing(errorDescription: "\(element) \(problem).")
-      }
-      RunLoop.current.run(until: .now.addingTimeInterval(0.2))
-    }
-  }
 }

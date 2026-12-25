@@ -45,6 +45,8 @@ private struct ThreadConversation: View {
   @State private var actions: ThreadActions
   @State private var feed = ThreadFeedModel()
   @State private var requests: TopicStore<ThreadRequestsTopic>?
+  /// A task that is still on its way to this chat, or never got there.
+  @State private var launch: TopicStore<NewTaskLaunchTopic>?
   @State private var screenHeight: CGFloat = 0
   @State private var bannersHeight: CGFloat = 0
   @State private var shownMessageId: String?
@@ -61,19 +63,26 @@ private struct ThreadConversation: View {
   var body: some View {
     // Read here and not in the closures below: only a body's own reads bring it up to date.
     let (requests, screenHeight, bannersHeight) = (requests, screenHeight, bannersHeight)
+    let card = launch?.state?.card
     TopicReader(
       ThreadHeaderTopic(environmentId: topic.environmentId, threadId: topic.threadId)
     ) { headerStore, header in
-      conversation(headerStore, requests: requests, bannersHeight: bannersHeight)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-          VStack(spacing: 0) {
-            ThreadBanners(store: headerStore, placement: .composer)
-            if let requests { RequestCards(store: requests, screenHeight: screenHeight) }
-            ThreadComposerSlot(core: core)
-          }
+      Group {
+        if let card {
+          TaskLaunchCard(environmentId: topic.environmentId, threadId: topic.threadId, card: card)
+        } else {
+          conversation(headerStore, requests: requests, bannersHeight: bannersHeight)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+              VStack(spacing: 0) {
+                ThreadBanners(store: headerStore, placement: .composer)
+                if let requests { RequestCards(store: requests, screenHeight: screenHeight) }
+                ThreadComposerSlot(core: core)
+              }
+            }
         }
-        .threadHeader(header)
+      }
+      .threadHeader(header, of: card)
     }
     .background {
       Color.clear.ignoresSafeArea()
@@ -87,6 +96,8 @@ private struct ThreadConversation: View {
       // was typed into them.
       self.requests = self.requests ?? core.subscribe(
         to: ThreadRequestsTopic(environmentId: topic.environmentId, threadId: topic.threadId))
+      self.launch = self.launch ?? core.subscribe(
+        to: NewTaskLaunchTopic(environmentId: topic.environmentId, threadId: topic.threadId))
     }
   }
 

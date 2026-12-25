@@ -108,6 +108,21 @@ import XCTest
     throw Missing(errorDescription: message)
   }
 
+  /// The same for anything about the element that takes a moment.
+  func waitUntil(
+    _ element: XCUIElement, _ problem: String, within limit: TimeInterval = 20,
+    _ condition: @escaping (XCUIElement) -> Bool
+  ) throws {
+    let deadline = Date.now.addingTimeInterval(limit)
+    while !condition(element) {
+      if Date.now > deadline {
+        screenshot("failure")
+        throw Missing(errorDescription: "\(element) \(problem).")
+      }
+      RunLoop.current.run(until: .now.addingTimeInterval(0.2))
+    }
+  }
+
   func screenshot(_ name: String) {
     let attachment = XCTAttachment(screenshot: app.screenshot())
     attachment.name = name

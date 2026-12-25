@@ -340,6 +340,20 @@ the machine's shell live, and, through the Hub, does its session allow the comma
 (`readNodeMethodCapability`)? A session that is not ready keeps the message until it is. A viewer's message
 is refused, never kept.
 
+### A new task
+
+`App/Tasks/` draws the `newTask` feature. The form lives in the core under an id the screen makes up
+(`formId`), which becomes the id of the chat. Its composer is the ordinary `ComposerView`, addressed with
+that id: `unstartedChats.ts` gives the composer a seat for a chat no machine knows yet, so text, attachments,
+model and access work as in a chat. Send starts the task through the form; the screen goes to the chat when
+`form.started` is set.
+
+Until the chat has messages, the `launch` topic has a card and `ThreadScreen` shows `TaskLaunchCard` in place
+of the conversation. A machine that is away takes the task once it is back: it waits in the outbox the
+Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Waiting to start", and it is held
+while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
+machine sent its projects again.
+
 ### The Hub
 
 `hostedHub/` signs in, keeps the relay connections and owns their recovery, for this app and for
@@ -582,9 +596,14 @@ CI does not build the app yet.
 - **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
   account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
-- **Chats list**: "Waiting to start" (tasks queued on this phone) is not wired in. The rows last seen are
-  not kept for the next start. The undo notice belongs to the Chats tab and
+- **Chats list**: the rows last seen are not kept for the next start, so after a start without a connection
+  a new task has no project to choose. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it.
+- **New task** (`App/Tasks`): starting from a branch, pull request, issue or work item (`NewTaskSourcePicker` in
+  `apps/mobile`), the device menu (`NewTaskDeviceMenu`), dictation, what the share extension hands over
+  (`share`), a task of the Tasks page (`localTaskId`) and the Home Screen quick actions. The route parses
+  `share` and `localTaskId`, and nothing reads them. A default model whose agent is turned off on the machine is
+  offered all the same, as in the Expo app.
 - **Thread**: forks, side chats, subagents, artifacts, find in chat, read aloud and pull request watches are
   not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
@@ -616,6 +635,7 @@ CI does not build the app yet.
   nobody lists), `App/NodeSecurity/NodeVerificationScreen.swift` (no camera),
   the titles of failures on the Hub and Access screens, `App/Support/TopicReader.swift`,
   `App/RootView.swift`, `App/AppModel.swift`, `App/Navigation/StageView.swift`, `App/Chats/ChatsScreen.swift`,
+  `App/Tasks/NewTaskScreen.swift` and `NewTaskPickers.swift` (no machine),
   `App/Settings/ProviderSignInView.swift`, `App/Settings/SettingsPageView.swift`. They stay English when the
   person chooses another language.
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is

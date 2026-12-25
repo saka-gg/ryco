@@ -18,7 +18,7 @@ struct ComposerFooter: View {
       }
       .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
       HStack(spacing: .ryco.x2) {
-        ComposerContextRing(percent: state?.contextPercent ?? 0)
+        if !model.startsChat { ComposerContextRing(percent: state?.contextPercent ?? 0) }
         ComposerRoundButton(model: model)
       }
     }
