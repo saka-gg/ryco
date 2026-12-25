@@ -99,6 +99,8 @@ struct ChatsList: View {
     if let line = state.line { ChatsSlimLine(line: line).transition(.identity) }
     if let waiting = state.needsVerification { NeedsVerificationCard(waiting: waiting) }
     WaitingTasks()
+    // Without a heading the card keeps a little off the chips.
+    if state.filter == .needsYou { Color.clear.frame(height: 4) }
   }
 }
 

@@ -187,7 +187,7 @@ public struct RycoInboxGroup: View {
     .foregroundStyle(.ryco.foregroundSecondary)
     .padding(.bottom, .ryco.x2)
     .padding(.horizontal, isInCard ? .ryco.x3 : .ryco.x5)
-    .frame(minHeight: 28)
+    .frame(minHeight: 24, alignment: .top)
     .background(isInCard ? Color.ryco.card : .ryco.screen)
     // It belongs to the row above, so it stays close to it; a finger reaches a little around it.
     .contentShape(Rectangle().inset(by: -.ryco.x2))
