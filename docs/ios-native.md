@@ -274,6 +274,14 @@ row does (a switch, a choice, a step, a menu, a target to open). `SettingsPageVi
 sends back what the person did with `settings.change` and the row's id. To add a row, build it in
 `features/settings/pages/<page>.ts` with a function of `page.ts`, which takes the row and its action together;
 no Swift is needed. The Notifications page is one of them (`pages/notifications.ts`). A new page is a line in `SETTINGS_PAGES`, a file there, an entry in `pages.ts` and a route.
+
+A machine's own settings are such pages too (`pages/machine*.ts`): the topic names the machine, and a provider's
+page the instance. `machineSettings.ts` reads what the machine last said, says when it is offline or this phone may
+only look, and is the only way to write: the shared permission checks run there. "Update everything"
+(`updates.ts`, `pages/updates.ts`) keeps running when its sheet closes. Two more things a page can do: a row with a
+`prompt` asks for texts in a sheet that stays open until the core took them (a secret goes in and never comes
+back), and a page with `refresh` can be pulled down.
+
 A page's own state (a search, an open choice) lives as long as somebody looks at it.
 
 - **The look.** `settings.look` has the theme, the text sizes and the language. `App/Support/AppLook.swift`
@@ -434,10 +442,16 @@ The `hub` feature is what the screens show:
 | Topic              | Screen                                                                     |
 | ------------------ | -------------------------------------------------------------------------- |
 | `hub.session`      | Sign-in and the account: what to show, the buttons, why it failed          |
+| `hub.account`      | The ways to sign in, the devices, and the question open about one of them  |
 | `hub.machines`     | The Hub's machines, each with its trust and why it cannot be used          |
 | `hub.machine`      | One machine's page, with the actions it offers                             |
 | `hub.security`     | What protects the connection to it, and what to do when something is off   |
 | `hub.verification` | Verifying it: by an approval code, or by its fingerprint and safety number |
+
+Every change to the account is a question of `hostedAccountModel.ts`, shared with the Expo app: a row opens it with
+`openAccountPrompt`, the app hands over what is typed, and only the core says whether it may start and what came of
+it. What was typed is never in the state; new recovery codes and an authenticator's key are, so never log it. The Hub
+itself is chosen on the settings page `hub`; `model/changeHub.ts` checks it and forgets the old one, for both apps.
 
 A machine is always named by its node id and its environment id together. Safety numbers are shown and
 never logged. `test/hubPlane.test.ts` runs all of it against a Hub and nodes inside the process.
@@ -676,8 +690,8 @@ CI does not build the app yet.
 
 ## Open
 
-- **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
-  account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
+- **Hub**: email and password sign-in without the browser, the sheet that revokes a machine on the Hub, and the QR
+  code of an authenticator's key (the key itself is shown) are only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
 - **Live Activity and widgets** are only in `apps/mobile` (`src/liveActivity`, `src/widgets`,
   `modules/ryco-widgets`, `plugins/withIosWidgetExtension.cjs`; the protocol is
@@ -718,9 +732,11 @@ CI does not build the app yet.
   not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
-- **Settings**: statistics and a machine's own settings are placeholders. The appearance page
+- **A machine's settings**: adding or changing an MCP server, the registry of ACP agents and signing in to one, usage
+  prices, and importing conversations are only in `apps/mobile`.
+- **Settings**: statistics is a placeholder. The appearance page
   offers choices nothing in this app follows yet: wrapped code, haptics while a reply streams, and the
-  voice and speed of read aloud. The workspace page misses Expo's "Update everything".
+  voice and speed of read aloud.
 - **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so

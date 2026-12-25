@@ -12,15 +12,30 @@ struct HubAccountScreen: View {
 
   var body: some View {
     TopicReader(HubSessionTopic()) { _, state in
-      if state.account == nil {
-        page(state, details: nil)
-      } else {
-        TopicReader(HubAccountTopic()) { _, details in
-          page(state, details: details)
-            .refreshable { _ = try? await core.run(HubRefreshAccountCommand()) }
-            .sheet(item: prompt(details)) { prompt in
-              NavigationStack { HubAccountPromptView(prompt: prompt) }
-            }
+      // A stack, so that leaving a Hub does not close the sheet it is left in.
+      ZStack {
+        if state.account == nil {
+          page(state, details: nil)
+        } else {
+          TopicReader(HubAccountTopic()) { _, details in
+            page(state, details: details)
+              .refreshable { _ = try? await core.run(HubRefreshAccountCommand()) }
+              .sheet(item: prompt(details)) { prompt in
+                NavigationStack {
+                  HubAccountPromptView(prompt: prompt)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .screenBackground()
+                }
+              }
+          }
+        }
+      }
+      .sheet(isPresented: $choosesHub) {
+        NavigationStack {
+          SettingsPageView(.hub)
+            .toolbar { RycoDismissButton(.done) { choosesHub = false } }
+            .navigationBarTitleDisplayMode(.inline)
+            .screenBackground()
         }
       }
     }
@@ -81,6 +96,10 @@ struct HubAccountScreen: View {
           .disabled(!state.canSignOut)
           .accessibilityIdentifier("account.sign-out")
         }
+      }
+      MachineGroup(title: "Hub") {
+        MachinePageRow(title: "Hub domain") { choosesHub = true }
+          .accessibilityIdentifier("account.hub")
       }
       if let delete = details?.deleteAccount { HubAccountGroup(section: delete) }
     }

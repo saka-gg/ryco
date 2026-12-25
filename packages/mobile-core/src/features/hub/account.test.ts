@@ -3,29 +3,17 @@ import {
   hostedHubController,
   hostedHubStore,
 } from "@ryco/client-runtime/authorization";
+import { NativeE2eeEnrollmentId, NativeE2eeEnrollmentRevision } from "@ryco/contracts/native-e2ee";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { eventually } from "../../../test/support/eventually.ts";
 import { startFakeHost } from "../../../test/support/fakeHost.ts";
 import { hubAccount, hubSession } from "../../../test/support/hubFixtures.ts";
 import type { hubContract } from "./contract.ts";
+import { device } from "./model/encryptedDevices.testSupport.ts";
 
 type Topics = (typeof hubContract)["topics"];
 const PASSWORD = "correct horse battery staple";
-const DEVICE = {
-  enrollmentId: "enrollment-1",
-  enrollmentRevision: 3,
-  deviceLabel: "Old phone",
-  status: "active",
-  platform: "ios",
-  appVersion: "0.1.67",
-  reportedKeyBacking: "secure-enclave",
-  identityFingerprint: "AAAA",
-  agreementFingerprint: "BBBB",
-  createdAt: 1_800_000_000_000,
-  lastUsedAt: null,
-  revokedAt: null,
-} as never;
 
 let host: ReturnType<typeof startFakeHost>;
 let initial: [
@@ -49,8 +37,8 @@ beforeEach(() => {
       email: null,
       emailDeliveryConfigured: false,
       externalIdentities: [],
-    } as never,
-    e2eeDevices: [DEVICE],
+    },
+    e2eeDevices: [device],
     e2eeDevicesStatus: "ready",
   });
 });
@@ -86,7 +74,7 @@ describe("the account's page", () => {
   it("sets a password without ever sending what was typed back to the app", async () => {
     const setPassword = vi
       .spyOn(hostedHubController, "setPassword")
-      .mockResolvedValue({ status: "committed" } as never);
+      .mockResolvedValue({ status: "committed" });
     const page = await openPage();
     await host.run("hub.openAccountPrompt", { row: "set-password" });
     await vi.waitFor(() => expect(page.read().prompt?.id).toBe("set-password"));
@@ -108,7 +96,7 @@ describe("the account's page", () => {
   it("does not start what is not complete, nor a question that is not open", async () => {
     const setPassword = vi
       .spyOn(hostedHubController, "setPassword")
-      .mockResolvedValue({ status: "committed" } as never);
+      .mockResolvedValue({ status: "committed" });
     await openPage();
     const texts = [
       { id: "text", text: PASSWORD },
@@ -139,13 +127,13 @@ describe("the account's page", () => {
   it("asks before it revokes a device, and names the enrollment it showed", async () => {
     const revoke = vi
       .spyOn(hostedHubController, "revokeE2eeDevice")
-      .mockResolvedValue({ status: "committed" } as never);
+      .mockResolvedValue({ status: "committed" });
     const page = await openPage();
-    const device = page.read().sections.at(-1)!.items[0]!;
-    expect(device.remove?.confirm?.title).toBe("Revoke this encrypted device?");
-    await host.run("hub.removeAccountItem", { item: device.id });
-    expect(revoke).toHaveBeenCalledExactlyOnceWith("enrollment-1", {
-      expectedEnrollmentRevision: 3,
+    const item = page.read().sections.at(-1)!.items[0]!;
+    expect(item.remove?.confirm?.title).toBe("Revoke this encrypted device?");
+    await host.run("hub.removeAccountItem", { item: item.id });
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(device.enrollmentId, {
+      expectedEnrollmentRevision: device.enrollmentRevision,
       reasonCode: "owner_requested",
     });
     await expect(host.run("hub.removeAccountItem", { item: "other" })).resolves.toMatchObject({

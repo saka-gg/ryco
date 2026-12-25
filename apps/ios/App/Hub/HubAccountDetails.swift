@@ -112,7 +112,11 @@ struct HubAccountGroup: View {
     }
     .sheet(item: $renaming) { item in
       if let rename = item.rename {
-        NavigationStack { HubDeviceRename(item: item, rename: rename) }
+        NavigationStack {
+          HubDeviceRename(item: item, rename: rename)
+            .navigationBarTitleDisplayMode(.inline)
+            .screenBackground()
+        }
       }
     }
   }

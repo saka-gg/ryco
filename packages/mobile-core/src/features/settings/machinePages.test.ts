@@ -111,3 +111,15 @@ describe("Update everything", () => {
     expect(page.ids().some((id) => id.endsWith(".update"))).toBe(false);
   });
 });
+
+describe("the Hub's page", () => {
+  const HUB = pageOf("hub");
+  it("keeps an address that is no Hub's out, and says why", async () => {
+    const page = host.openPage(HUB);
+    expect(page.row("domain").value).toBe("Not configured");
+    await expect(
+      host.change(HUB, "domain", prompt(["http://hub.example.test/path"])),
+    ).resolves.toMatchObject({ error: { code: "failed" } });
+    expect(page.row("domain").value).toBe("Not configured");
+  });
+});
