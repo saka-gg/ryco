@@ -184,6 +184,15 @@ export function createListTopic(
             action: "refresh",
             actionLabel: own("empty.retry"),
           };
+        if (newIn === null && !isConnected && snapshot.switchedOff.length > 0)
+          return {
+            title: own("empty.offTitle"),
+            detail: own("empty.offDetail", {
+              machines: snapshot.switchedOff.map((node) => node.label).join(", "),
+            }),
+            action: "machines",
+            actionLabel: own("empty.machines"),
+          };
         if (newIn === null)
           return {
             title: own("empty.offlineTitle"),

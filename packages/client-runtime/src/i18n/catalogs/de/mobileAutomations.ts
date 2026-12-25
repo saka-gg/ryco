@@ -41,6 +41,9 @@ export default {
   "empty.offlineTitle": "Kein Rechner ist verbunden",
   "empty.offlineDetail":
     "Verbinde einen Rechner, um seine Automationen zu sehen und neue anzulegen.",
+  "empty.offTitle": "Agent Control ist ausgeschaltet",
+  "empty.offDetail":
+    "Automatisierungen brauchen es. Schalte Agent Control in den Einstellungen von {machines} ein.",
   "empty.machines": "Rechner öffnen",
   "empty.unavailableTitle": "Die Automationen konnten nicht gelesen werden",
   "empty.unavailableDetail":

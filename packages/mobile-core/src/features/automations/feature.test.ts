@@ -1,0 +1,418 @@
+import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
+import { ProviderInstanceId, type ServerProvider } from "@ryco/contracts";
+import { ProviderDriverKind } from "@ryco/contracts/provider-instance";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import {
+  LAPTOP,
+  minutesAgo,
+  NOW,
+  project,
+  startMachinesHost,
+  STUDIO,
+  thread,
+} from "../../../test/support/chatsHost.ts";
+import { automationsContract } from "./contract.ts";
+import { steppedInterval } from "./editor.ts";
+import { automationsFeature } from "./feature.ts";
+
+const DAY = 24 * 60 * 60_000;
+const inMinutes = (minutes: number) => minutesAgo(-minutes);
+
+const provider: Partial<ServerProvider> = {
+  instanceId: ProviderInstanceId.make("codex"),
+  driver: ProviderDriverKind.make("codex"),
+  displayName: "Codex",
+  enabled: true,
+  installed: true,
+  version: "1.0.0",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: minutesAgo(1),
+  models: [{ slug: "gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
+  slashCommands: [],
+  skills: [],
+};
+
+const definition = (enabled = true) => ({
+  execution: {
+    projectId: "ryco",
+    title: "Morning review",
+    prompt: "Review what changed.",
+    modelSelection: { instanceId: "codex", model: "gpt-5" },
+    runtimeMode: "approval-required",
+    envMode: "worktree",
+  },
+  schedule: {
+    kind: "fixed-interval",
+    startsAt: inMinutes(60),
+    intervalMs: 2 * 60 * 60_000,
+    endsAt: new Date(NOW + 20 * DAY).toISOString(),
+  },
+  enabled,
+});
+
+const run = (id: string, status: string, fields: Record<string, unknown> = {}) => ({
+  run: {
+    runId: id,
+    automationId: "morning",
+    automationRevision: 3,
+    projectId: "ryco",
+    scheduledFor: minutesAgo(5),
+    coalescedOccurrences: 0,
+    status,
+    proposalId: `proposal-${id}`,
+    createdAt: minutesAgo(5),
+    updatedAt: minutesAgo(5),
+  },
+  execution: null,
+  threadIds: [],
+  unread: false,
+  retryOfRunId: null,
+  ...fields,
+});
+
+async function start() {
+  const machine = {
+    runs: [] as unknown[],
+    snapshot: vi.fn(async (): Promise<unknown> => ({
+      automations: [
+        {
+          automationId: "morning",
+          projectId: "ryco",
+          definition: definition(),
+          revision: 3,
+          enabled: true,
+          cancelled: false,
+          cancelledAt: null,
+          nextRunAt: inMinutes(60),
+          createdAt: minutesAgo(600),
+          updatedAt: minutesAgo(600),
+        },
+      ],
+      runs: machine.runs,
+      proposals: [],
+      unavailableRecords: 0,
+      historyLimit: 50,
+    })),
+    command: vi.fn(async (_command: Record<string, unknown>): Promise<unknown> => ({})),
+    acceptProposal: vi.fn(async () => ({})),
+    rejectProposal: vi.fn(async () => ({})),
+  };
+  const host = await startMachinesHost(automationsContract, automationsFeature, {
+    api: {
+      automationCentre: { snapshot: machine.snapshot, command: machine.command },
+      agentControl: {
+        acceptProposal: machine.acceptProposal,
+        rejectProposal: machine.rejectProposal,
+        subscribeProposals: () => () => undefined,
+      },
+    },
+  });
+  const add = (
+    id: typeof STUDIO,
+    label: string,
+    role: "owner" | "client" = "owner",
+    isOn = true,
+  ) => {
+    host.addMachine(id, label, role, (config) => ({
+      ...config,
+      providers: [provider as ServerProvider],
+      settings: {
+        ...config.settings,
+        agentControl: { ...config.settings.agentControl, enabled: isOn },
+      },
+    }));
+    host.sync([thread("t1", { title: "Fix CI" })], {
+      environmentId: id,
+      projects: [project("ryco", "ryco")],
+    });
+  };
+  return { host, machine, add };
+}
+
+let current: Awaited<ReturnType<typeof start>>;
+const everywhere = { environmentId: null, projectId: null };
+const morning = { environmentId: STUDIO, projectId: "ryco", automationId: "morning" };
+const settle = () => vi.advanceTimersByTimeAsync(50);
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: NOW });
+  current = await start();
+});
+
+afterEach(() => {
+  current.host.dispose();
+  useAgentControlStore.setState(useAgentControlStore.getInitialState(), true);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("the list", () => {
+  it("says what each one does, when next, whether it is on and how the last run went", async () => {
+    const { host, machine, add } = current;
+    machine.runs = [run("r1", "completed", { threadIds: ["t1"] })];
+    add(STUDIO, "Studio");
+    const list = host.open("list", everywhere);
+    await settle();
+    expect(list.read().state.empty).toBeNull();
+    expect(list.read().lists.rows).toMatchObject([
+      {
+        heading: "ryco",
+        title: "Morning review",
+        cadence: "Every 2 hours",
+        next: expect.stringMatching(/^Next: .*in 1h$/),
+        last: expect.stringMatching(/^Last run 5m ago: /),
+        hasSwitch: true,
+        isOn: true,
+        canSwitch: true,
+      },
+    ]);
+  });
+
+  it("offers the first one where there is none, on a machine that takes it", async () => {
+    const { host, machine, add } = current;
+    machine.snapshot.mockResolvedValue({
+      automations: [],
+      runs: [],
+      proposals: [],
+      unavailableRecords: 0,
+      historyLimit: 50,
+    });
+    add(STUDIO, "Studio");
+    const list = host.open("list", everywhere);
+    await settle();
+    expect(list.read().state.empty?.action).toBe("new");
+    expect(list.read().state.newIn).toEqual({ environmentId: STUDIO, projectId: "ryco" });
+  });
+
+  it("asks only the machines the person owns", async () => {
+    const { host, machine, add } = current;
+    add(LAPTOP, "Laptop", "client");
+    const list = host.open("list", everywhere);
+    await settle();
+    expect(machine.snapshot).not.toHaveBeenCalled();
+    expect(list.read().state.empty?.action).toBe("machines");
+  });
+
+  it("says so where a machine has Agent Control off", async () => {
+    const { host, add } = current;
+    add(STUDIO, "Studio", "owner", false);
+    const list = host.open("list", everywhere);
+    await settle();
+    expect(list.read().state.empty?.title).toBe("Agent Control is off");
+  });
+
+  it("keeps showing what it read while the machine is away, and changes nothing then", async () => {
+    const { host, add } = current;
+    add(STUDIO, "Studio");
+    const list = host.open("list", everywhere);
+    await settle();
+    host.goOffline(STUDIO);
+    await settle();
+    expect(list.read().state.notice).toContain("Studio is not connected");
+    expect(list.read().lists.rows).toMatchObject([{ canSwitch: false }]);
+    const { error } = await host.run("setOn", { reference: morning, isOn: false });
+    expect(error?.code).toBe("refused");
+  });
+});
+
+describe("the switch", () => {
+  it("moves at once, proposes the change, and goes back when the machine refuses", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    const list = host.open("list", everywhere);
+    await settle();
+    let refuse = (_error: Error) => {};
+    machine.command.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const answer = host.run("setOn", { reference: morning, isOn: false });
+    await settle();
+    expect(list.read().lists.rows).toMatchObject([{ isOn: false, canSwitch: false }]);
+    expect(machine.command.mock.calls[0]?.[0]).toMatchObject({
+      kind: "save",
+      automationId: "morning",
+      expectedRevision: 3,
+      definition: { enabled: false },
+    });
+    refuse(new Error("The project has too many automations."));
+    expect((await answer).error).toMatchObject({
+      code: "refused",
+      message: "The project has too many automations.",
+    });
+    await settle();
+    expect(list.read().lists.rows).toMatchObject([{ isOn: true }]);
+  });
+});
+
+describe("a run that waits", () => {
+  it("is on top of the list and starts once it is approved", async () => {
+    const { host, machine, add } = current;
+    machine.runs = [run("due", "pending-approval")];
+    add(STUDIO, "Studio");
+    const list = host.open("list", everywhere);
+    await settle();
+    expect(list.read().state.waiting).toMatchObject([
+      { id: "proposal-due", title: "Morning review", approve: "Run now", isEnabled: true },
+    ]);
+    const { error } = await host.run("decide", {
+      reference: morning,
+      proposalId: "proposal-due",
+      isApproved: true,
+    });
+    expect(error).toBeUndefined();
+    expect(machine.acceptProposal).toHaveBeenCalledWith({ proposalId: "proposal-due" });
+  });
+
+  it("is not answered twice, nor when it is not that automation's", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    host.open("list", everywhere);
+    await settle();
+    const { error } = await host.run("decide", {
+      reference: morning,
+      proposalId: "another",
+      isApproved: true,
+    });
+    expect(error?.code).toBe("refused");
+    expect(machine.acceptProposal).not.toHaveBeenCalled();
+  });
+});
+
+describe("the detail", () => {
+  it("says what each run does and leads to the chats they started", async () => {
+    const { host, machine, add } = current;
+    machine.runs = [
+      run("r1", "completed", { threadIds: ["t1"], unread: true }),
+      run("r2", "rejected"),
+    ];
+    add(STUDIO, "Studio");
+    const topic = host.open("detail", morning);
+    await settle();
+    const { state, lists } = topic.read();
+    expect(state.detail).toMatchObject({
+      title: "Morning review",
+      place: "ryco · Studio",
+      prompt: "Review what changed.",
+      canChange: true,
+    });
+    expect(state.detail?.facts.find((fact) => fact.id === "model")?.value).toContain("GPT-5");
+    expect(lists.runs.find((entry) => entry.id === "r1")).toMatchObject({
+      chat: { environmentId: STUDIO, threadId: "t1" },
+      detail: "Fix CI",
+      isUnread: true,
+    });
+    await host.run("openedRun", { reference: morning, runId: "r1" });
+    expect(machine.command.mock.calls[0]?.[0]).toMatchObject({ kind: "read", unread: false });
+  });
+
+  it("says that it is gone where there is none", async () => {
+    const { host, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("detail", { ...morning, automationId: "none" });
+    await settle();
+    expect(topic.read().state.missing).not.toBeNull();
+  });
+
+  it("proposes to cancel it", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    host.open("detail", morning);
+    await settle();
+    await host.run("cancel", { reference: morning });
+    expect(machine.command.mock.calls[0]?.[0]).toMatchObject({
+      kind: "cancel",
+      expectedRevision: 3,
+    });
+  });
+});
+
+describe("the form", () => {
+  const formOf = (mode: "new" | "edit") => ({
+    formId: "form",
+    environmentId: STUDIO,
+    projectId: "ryco",
+    mode,
+    automationId: mode === "edit" ? "morning" : null,
+  });
+  const edit = (change: Record<string, unknown>) =>
+    current.host.run("edit", { formId: "form", edit: change });
+
+  it("starts with every day at nine, says what is missing, and saves the rest", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("editor", formOf("new"));
+    await settle();
+    expect(topic.read().state.form).toMatchObject({ repeat: "days", isDirty: false });
+    expect((await host.run("save", { formId: "form" })).value).toEqual({ saved: false });
+    await settle();
+    expect(topic.read().state.form?.problems.map((problem) => problem.field)).toEqual(
+      expect.arrayContaining(["title", "prompt"]),
+    );
+
+    await edit({ kind: "text", field: "title", text: "Weekly notes" });
+    await edit({ kind: "text", field: "prompt", text: "Write them." });
+    for (const day of [0, 2, 3, 4, 5, 6]) await edit({ kind: "weekday", day });
+    // The last day stays: an automation runs on one at least.
+    await edit({ kind: "weekday", day: 1 });
+    await settle();
+    expect(topic.read().state.form?.weekdays.filter((day) => day.isOn)).toHaveLength(1);
+    expect((await host.run("save", { formId: "form" })).value).toEqual({ saved: true });
+    expect(machine.command.mock.calls[0]?.[0]).toMatchObject({
+      kind: "save",
+      expectedRevision: null,
+      definition: {
+        execution: { title: "Weekly notes", prompt: "Write them." },
+        schedule: { kind: "calendar", weekdays: [1] },
+      },
+    });
+  });
+
+  it("shows the machine's refusal as a sentence and keeps what was written", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("editor", formOf("edit"));
+    host.open("list", everywhere);
+    await settle();
+    expect((await host.run("save", { formId: "form" })).value).toEqual({ saved: false });
+    expect(machine.command).not.toHaveBeenCalled();
+    await edit({ kind: "text", field: "title", text: "Evening review" });
+    machine.command.mockRejectedValue(new Error("This automation changed on another device."));
+    expect((await host.run("save", { formId: "form" })).value).toEqual({ saved: false });
+    await settle();
+    expect(topic.read().state.form).toMatchObject({
+      title: "Evening review",
+      refused: "This automation changed on another device.",
+      isSaving: false,
+    });
+  });
+
+  it("continues an open chat of the project", async () => {
+    const { host, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("editor", formOf("new"));
+    await settle();
+    await edit({ kind: "place", id: "chat" });
+    await settle();
+    expect(topic.read().lists.chats).toMatchObject([{ id: "t1", label: "Fix CI" }]);
+    await edit({ kind: "chat", id: "t1" });
+    await settle();
+    expect(topic.read().state.form).toMatchObject({ chatLabel: "Fix CI", hasModel: false });
+  });
+});
+
+describe("the interval's steps", () => {
+  it("goes by quarters, then hours, then days, both ways", () => {
+    const minutes = (value: number) => value * 60_000;
+    expect(steppedInterval(minutes(45), true)).toBe(minutes(60));
+    expect(steppedInterval(minutes(60), true)).toBe(minutes(120));
+    expect(steppedInterval(minutes(60), false)).toBe(minutes(45));
+    expect(steppedInterval(DAY, false)).toBe(23 * minutes(60));
+    expect(steppedInterval(DAY, true)).toBe(2 * DAY);
+    expect(steppedInterval(minutes(15), false)).toBe(minutes(15));
+    expect(steppedInterval(minutes(20), true)).toBe(minutes(30));
+  });
+});

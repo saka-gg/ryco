@@ -81,6 +81,11 @@ export function createAutomationsData(core: PhoneCore) {
       );
       return {
         nodes: owned,
+        /** Machines of the person's own that could have automations, but not as they are set. */
+        switchedOff: input.nodes.filter(
+          (node) =>
+            nodeSettingsRoleAllows(node.role) && nodeConnected(node) && !owned.includes(node),
+        ),
         checkouts: owned.flatMap((node): ScheduledCheckoutRef[] => {
           const place = { environmentId: node.environmentId, machineLabel: node.label };
           const projects = excludeChatProjects(

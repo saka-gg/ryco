@@ -35,6 +35,8 @@ export const mobileAutomationsMessages = defineMessages("mobileAutomations", {
   "empty.new": "New automation",
   "empty.offlineTitle": "No machine is connected",
   "empty.offlineDetail": "Connect a machine to see and create its automations.",
+  "empty.offTitle": "Agent Control is off",
+  "empty.offDetail": "Automations need it. Turn on Agent Control in the settings of {machines}.",
   "empty.machines": "Open Machines",
   "empty.unavailableTitle": "The automations could not be read",
   "empty.unavailableDetail": "Your machine did not answer. Check that it is awake, then try again.",
