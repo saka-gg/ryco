@@ -5,7 +5,9 @@ import {
   type CatchUpCost,
   type ReconnectMeasurement,
   type WireFrame,
+  classifyReconnectOutcome,
   costUntil,
+  countFailedReconnects,
   findCrossovers,
   formatCrossoverTable,
   formatSummaryTable,
@@ -186,7 +188,51 @@ const measurement = (
   settled: currentMs === null ? null : cost(bytes),
   shellPayloadBytes: 0,
   cutAfterMs: null,
-  error: currentMs === null ? "ping timeout" : null,
+  ...classifyReconnectOutcome({
+    error: currentMs === null ? "ping timeout" : null,
+    intentionallyInterrupted: false,
+    currentMs,
+    settledMs: currentMs,
+  }),
+});
+
+describe("classifyReconnectOutcome", () => {
+  const complete = {
+    error: null,
+    intentionallyInterrupted: false,
+    currentMs: 100,
+    settledMs: 150,
+  };
+
+  it("counts a reconnect only after both required milestones", () => {
+    expect(classifyReconnectOutcome(complete)).toEqual({ outcome: "completed", error: null });
+    for (const milestones of [
+      { currentMs: null, settledMs: null },
+      { currentMs: 100, settledMs: null },
+      { currentMs: null, settledMs: 150 },
+    ]) {
+      expect(classifyReconnectOutcome({ ...complete, ...milestones })).toMatchObject({
+        outcome: "failed",
+        error: expect.stringContaining("before catch-up and backfill completed"),
+      });
+    }
+  });
+
+  it("separates deliberate cuts from unexpected failures", () => {
+    const cut = { ...complete, intentionallyInterrupted: true, currentMs: null, settledMs: null };
+    expect(classifyReconnectOutcome(cut)).toEqual({ outcome: "interrupted", error: null });
+    expect(classifyReconnectOutcome({ ...cut, error: "stream ended early" })).toEqual({
+      outcome: "failed",
+      error: "stream ended early",
+    });
+    expect(
+      countFailedReconnects([
+        classifyReconnectOutcome(complete),
+        classifyReconnectOutcome(cut),
+        classifyReconnectOutcome({ ...complete, settledMs: null }),
+      ]),
+    ).toBe(1);
+  });
 });
 
 describe("summarize", () => {
@@ -209,6 +255,21 @@ describe("summarize", () => {
       currentWithinWindow: 1,
     });
     expect(formatSummaryTable([summary!])).toContain("1 / 3: ping timeout");
+  });
+
+  it("reports intentional interruption separately from failure", () => {
+    const cut = {
+      ...measurement("cut", "replay", 1, null, 20),
+      cutAfterMs: 4_000,
+      ...classifyReconnectOutcome({
+        error: null,
+        intentionallyInterrupted: true,
+        currentMs: null,
+        settledMs: null,
+      }),
+    };
+    const [summary] = summarize([cut], 30_000);
+    expect(summary).toMatchObject({ failedRuns: 0, interruptedRuns: 1, currentWithinWindow: 0 });
   });
 
   it("has no median of nothing", () => {
