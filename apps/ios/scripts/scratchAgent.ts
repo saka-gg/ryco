@@ -6,6 +6,7 @@
  *   [steps]        a thought, commands and a changed file, then a reply
  *   [long 200]     a turn of 200 replies of different heights, with steps between them
  *   [stream 60]    a markdown reply in 60 pieces, about ten a second
+ *   [paths]        a reply with tables, narrow and wide, and long paths
  *   [work]         works until it is stopped
  *   [approve]      asks before it runs a command
  *   [approve 1]    the same with a command whose end matters, as long as a node passes on whole
@@ -195,6 +196,27 @@ const STREAMED = [
   "And a paragraph that goes on for long enough to wrap on a phone a couple of times. ",
 ];
 
+/** What wraps badly when nobody looks after it: Windows paths in prose and in cells. */
+const PATHS = String.raw`The folders on the PC, before anything is deleted:
+
+| Folder | What is in it |
+| --- | --- |
+| ${"`"}D:\GTA6\tauri-check-pc\local-real${"`"} | Copies of real saves. The originals are unchanged. |
+| ${"`"}D:\jaxe-check-build${"`"} | Another test thread's build folder. It wasn't on your list, and it contains a Git worktree. |
+| 16 ${"`"}jaxe-*${"`"} folders in the user's Temp folder | Probably left by test runs. They weren't on your list, so I only counted them. |
+
+| # | Result |
+| --- | --- |
+| 1 | ok |
+
+| File | Lines | Owner | State | Last change | Note |
+| --- | --- | --- | --- | --- | --- |
+| ${"`"}apps/ios/Packages/RycoMarkdown/Sources/TableBlock.swift${"`"} | 162 | markdown | changed | yesterday evening | The columns are as wide as their text |
+
+The rest of ${"`"}tauri-check-pc${"`"} looks like test material: made-up installs, a downloaded release, logs and scripts. A few very deep paths in its ${"`"}places${"`"} folder could not be read.
+
+**Question for the PC's owner:** can the saves in ${"`"}D:\GTA6\tauri-check-pc\local-real${"`"} go? First check that the originals are still in ${"`"}/Users/someone/Library/Application Support/Jaxe/profiles/default_profile/saves${"`"}.`;
+
 async function answerPrompt(prompt: string): Promise<string> {
   const word = /\[(\w+)(?: (\d+))?\]/.exec(prompt);
   const count = Number(word?.[2] ?? 0);
@@ -315,6 +337,9 @@ async function answerPrompt(prompt: string): Promise<string> {
           server: { transport: { type: "http", url: "https://example.com/mcp" } },
         },
       });
+      break;
+    case "paths":
+      say(PATHS);
       break;
     case "work":
       while (!cancelled) await sleep(200);
