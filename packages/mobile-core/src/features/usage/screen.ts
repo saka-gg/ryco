@@ -136,6 +136,7 @@ function writeRecordedUsage(summary: MergedUsageSummary, choices: RecordedUsageC
               chart: {
                 ...chart,
                 metric: choices.metric,
+                metricsLabel: "Usage metric",
                 metrics: choicesOf(USAGE_METRIC_OPTIONS),
               },
               metrics: usage.metrics,
@@ -324,6 +325,7 @@ export function createUsageScreen(
           view,
           views: choicesOf(USAGE_VIEW_OPTIONS),
           range,
+          rangesLabel: "Date range",
           ranges: usageViewHasRange(view)
             ? USAGE_RANGE_OPTIONS.map(({ value, label, accessibilityLabel }) => ({
                 id: value,

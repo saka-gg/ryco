@@ -187,7 +187,9 @@ function describeImports(summary: MergedUsageSummary, choices: RecordedUsageChoi
       pages > 1
         ? {
             label: `${page + 1} / ${pages}`,
+            previousLabel: "Previous",
             previous: page > 0 ? page - 1 : null,
+            nextLabel: "Next",
             next: page < pages - 1 ? page + 1 : null,
           }
         : null,

@@ -131,7 +131,7 @@ private struct UsagePage: View {
 
   private var ranges: some View {
     UsageSwitch(
-      "Date range",
+      state.rangesLabel,
       choices: state.ranges.map {
         RycoChoice($0.label, value: $0.id, accessibilityLabel: $0.accessibilityLabel)
       },

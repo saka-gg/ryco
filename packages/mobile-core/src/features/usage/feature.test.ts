@@ -409,6 +409,21 @@ describe("the Usage tab", () => {
         content: { kind: "activity", selectedProjectId: "all" },
       }),
     );
+    // Also when the machine in view leaves, and the view goes on with another.
+    await host.run("selectMachine", { machineId: null });
+    await host.run("selectProject", { projectId: "site" });
+    const shown = screen.read().state.selectedMachineId!;
+    await host.until(() =>
+      expect(screen.read().state.content).toMatchObject({ selectedProjectId: "site" }),
+    );
+    host.setConnected(shown === STUDIO ? STUDIO : LAPTOP, false);
+    await host.until(() => {
+      expect(screen.read().state.selectedMachineId).not.toBe(shown);
+      expect(screen.read().state.content).toMatchObject({
+        selectedProjectId: "all",
+        facts: [{ value: "3h 0m" }, { value: "5" }, {}, {}, {}],
+      });
+    });
   });
 
   it("spends a banked reset only after it was confirmed", async () => {

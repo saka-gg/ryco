@@ -14,13 +14,14 @@ public struct UsageScreenTopic: BridgeTopic, Codable, Hashable {
     public var view: UsageView
     public var views: [UsageViewChoice]
     public var range: UsageRange
+    public var rangesLabel: String
     public var ranges: [UsageRangeChoice]
     public var isRefreshing: Bool
     public var updating: String?
     public var notices: [UsageNotice]
     public var content: UsageContent
 
-    public init(machines: [UsageMachine], selectedMachineId: String?, allowsAllMachines: Bool, machinesTitle: String, view: UsageView, views: [UsageViewChoice], range: UsageRange, ranges: [UsageRangeChoice], isRefreshing: Bool, updating: String?, notices: [UsageNotice], content: UsageContent) {
+    public init(machines: [UsageMachine], selectedMachineId: String?, allowsAllMachines: Bool, machinesTitle: String, view: UsageView, views: [UsageViewChoice], range: UsageRange, rangesLabel: String, ranges: [UsageRangeChoice], isRefreshing: Bool, updating: String?, notices: [UsageNotice], content: UsageContent) {
       self.machines = machines
       self.selectedMachineId = selectedMachineId
       self.allowsAllMachines = allowsAllMachines
@@ -28,6 +29,7 @@ public struct UsageScreenTopic: BridgeTopic, Codable, Hashable {
       self.view = view
       self.views = views
       self.range = range
+      self.rangesLabel = rangesLabel
       self.ranges = ranges
       self.isRefreshing = isRefreshing
       self.updating = updating
@@ -43,6 +45,7 @@ public struct UsageScreenTopic: BridgeTopic, Codable, Hashable {
       case view
       case views
       case range
+      case rangesLabel
       case ranges
       case isRefreshing
       case updating
@@ -59,6 +62,7 @@ public struct UsageScreenTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.view, forKey: .view)
       try container.encode(self.views, forKey: .views)
       try container.encode(self.range, forKey: .range)
+      try container.encode(self.rangesLabel, forKey: .rangesLabel)
       try container.encode(self.ranges, forKey: .ranges)
       try container.encode(self.isRefreshing, forKey: .isRefreshing)
       try container.encode(self.updating, forKey: .updating)
@@ -74,6 +78,7 @@ public struct UsageScreenTopic: BridgeTopic, Codable, Hashable {
       guard left.view == right.view else { return false }
       guard left.views == right.views else { return false }
       guard left.range == right.range else { return false }
+      guard ExactText.equal(left.rangesLabel, right.rangesLabel) else { return false }
       guard left.ranges == right.ranges else { return false }
       guard left.isRefreshing == right.isRefreshing else { return false }
       guard ExactText.equal(left.updating, right.updating) else { return false }
@@ -1013,31 +1018,41 @@ public struct UsageImportRow: Codable, Hashable, Sendable {
 
 public struct UsagePaging: Codable, Hashable, Sendable {
   public var label: String
+  public var previousLabel: String
   public var previous: Int?
+  public var nextLabel: String
   public var next: Int?
 
-  public init(label: String, previous: Int?, next: Int?) {
+  public init(label: String, previousLabel: String, previous: Int?, nextLabel: String, next: Int?) {
     self.label = label
+    self.previousLabel = previousLabel
     self.previous = previous
+    self.nextLabel = nextLabel
     self.next = next
   }
 
   private enum CodingKeys: String, CodingKey {
     case label
+    case previousLabel
     case previous
+    case nextLabel
     case next
   }
 
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.label, forKey: .label)
+    try container.encode(self.previousLabel, forKey: .previousLabel)
     try container.encode(self.previous, forKey: .previous)
+    try container.encode(self.nextLabel, forKey: .nextLabel)
     try container.encode(self.next, forKey: .next)
   }
 
   public static func == (left: UsagePaging, right: UsagePaging) -> Bool {
     guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.previousLabel, right.previousLabel) else { return false }
     guard left.previous == right.previous else { return false }
+    guard ExactText.equal(left.nextLabel, right.nextLabel) else { return false }
     guard left.next == right.next else { return false }
     return true
   }
@@ -1284,6 +1299,7 @@ public struct UsageChart: Codable, Hashable, Sendable {
   public var title: String
   public var detail: String
   public var metric: UsageChartMetric
+  public var metricsLabel: String
   public var metrics: [UsageChartMetricChoice]
   public var maximum: Double
   public var ticks: [UsageChartTick]
@@ -1291,10 +1307,11 @@ public struct UsageChart: Codable, Hashable, Sendable {
   public var series: [UsageChartSeries]
   public var prompt: String
 
-  public init(title: String, detail: String, metric: UsageChartMetric, metrics: [UsageChartMetricChoice], maximum: Double, ticks: [UsageChartTick], dates: [UsageChartDate], series: [UsageChartSeries], prompt: String) {
+  public init(title: String, detail: String, metric: UsageChartMetric, metricsLabel: String, metrics: [UsageChartMetricChoice], maximum: Double, ticks: [UsageChartTick], dates: [UsageChartDate], series: [UsageChartSeries], prompt: String) {
     self.title = title
     self.detail = detail
     self.metric = metric
+    self.metricsLabel = metricsLabel
     self.metrics = metrics
     self.maximum = maximum
     self.ticks = ticks
@@ -1307,6 +1324,7 @@ public struct UsageChart: Codable, Hashable, Sendable {
     guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.detail, right.detail) else { return false }
     guard left.metric == right.metric else { return false }
+    guard ExactText.equal(left.metricsLabel, right.metricsLabel) else { return false }
     guard left.metrics == right.metrics else { return false }
     guard left.maximum == right.maximum else { return false }
     guard left.ticks == right.ticks else { return false }
@@ -1830,5 +1848,5 @@ public enum UsageContent: Codable, Hashable, Sendable {
 }
 
 public enum UsageContract {
-  public static let fingerprint = "59ff9e6b68ab0809"
+  public static let fingerprint = "b028dd600ea30d90"
 }

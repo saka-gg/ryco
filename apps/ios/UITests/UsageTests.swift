@@ -9,7 +9,8 @@ import XCTest
     try showChatRow(node)
     app.tabBars.buttons["Usage"].tap()
 
-    try require(text(containing: "nearly-out@example.test"), "The limits never came.", within: 60)
+    try require(app.staticTexts["Account 2"], "The limits never came.", within: 60)
+    XCTAssertFalse(text(containing: "@example.test").exists, "An account shows its address.")
     XCTAssertTrue(text(containing: "8% left").exists)
     XCTAssertTrue(text(containing: "60% left").exists)
     XCTAssertTrue(text(containing: "Pooled").exists)
@@ -58,7 +59,7 @@ import XCTest
     try waitUntil(try view("Activity"), "was not opened by the same link again") { $0.isSelected }
   }
 
-  func testSaysThatNoMachineIsConnected() async throws {
+  func testKeepsTheLimitsOfAMachineThatIsAway() async throws {
     let node = try ScratchNode()
     launchFresh(pairingLink: try await node.pairingLink())
     try showChatRow(node)
@@ -67,12 +68,13 @@ import XCTest
 
     try await node.setOnline(false)
     addTeardownBlock { try? await node.setOnline(true) }
-    try require(
-      app.staticTexts["No device connected"], "The tab does not say that it is offline.",
-      within: 60)
+    let away = text(containing: "Connect this device to load current data.")
+    try require(away, "The tab does not say that the machine is away.", within: 60)
+    XCTAssertTrue(text(containing: "8% left").exists, "The last limits are gone.")
     screenshotInBothAppearances("usage offline")
     try await node.setOnline(true)
-    try require(text(containing: "8% left"), "The limits did not come back.", within: 90)
+    XCTAssertTrue(away.waitForNonExistence(timeout: 90), "The machine never came back.")
+    XCTAssertTrue(text(containing: "8% left").exists)
   }
 
   func testFitsTheLargestText() async throws {
@@ -81,7 +83,7 @@ import XCTest
     try showChatRow(node)
     useLargestText()
     app.tabBars.buttons["Usage"].tap()
-    try require(text(containing: "nearly-out@example.test"), "The limits never came.", within: 60)
+    try require(app.staticTexts["Account 2"], "The limits never came.", within: 60)
     screenshot("limits largest text")
     app.swipeUp()
     screenshot("limits largest text further down")

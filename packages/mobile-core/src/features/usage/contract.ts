@@ -158,7 +158,9 @@ const Recorded = Schema.Struct({
       paging: Schema.NullOr(
         Schema.Struct({
           label: Schema.String,
+          previousLabel: Schema.String,
           previous: Schema.NullOr(Schema.Int),
+          nextLabel: Schema.String,
           next: Schema.NullOr(Schema.Int),
         }).annotate({ identifier: "Paging" }),
       ),
@@ -201,6 +203,7 @@ const Recorded = Schema.Struct({
         title: Schema.String,
         detail: Schema.String,
         metric: ChartMetric,
+        metricsLabel: Schema.String,
         metrics: Schema.Array(
           Schema.Struct({ id: ChartMetric, label: Schema.String }).annotate({
             identifier: "ChartMetricChoice",
@@ -348,6 +351,7 @@ export const usageContract = defineFeature("usage", {
           Schema.Struct({ id: View, label: Schema.String }).annotate({ identifier: "ViewChoice" }),
         ),
         range: Range,
+        rangesLabel: Schema.String,
         /** Empty for a view without a date window. */
         ranges: Schema.Array(
           Schema.Struct({

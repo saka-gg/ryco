@@ -181,8 +181,10 @@ struct UsageSwitch<Value: Hashable>: View {
             .padding(.horizontal, .ryco.x2_5)
             .frame(maxWidth: fills ? .infinity : nil, minHeight: 30)
             .background { if isSelected { Capsule().fill(.ryco.card) } }
-            // 34 pt high with its frame; a finger gets 44.
-            .contentShape(Rectangle().inset(by: -7))
+            // 34 pt high with its frame; a finger gets 44, and never its neighbour.
+            .padding(.vertical, 7)
+            .contentShape(.rect)
+            .padding(.vertical, -7)
         }
         .buttonStyle(.rycoPress)
         .accessibilityLabel(choice.accessibilityLabel ?? choice.title)

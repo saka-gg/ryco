@@ -39,7 +39,8 @@ struct UsageRecordedView: View {
 
   /// Which providers count; the last one stays.
   private var providers: some View {
-    RycoFlow(spacing: .ryco.x2) {
+    // Room between the lines, so that no chip takes the taps of another.
+    RycoFlow(spacing: .ryco.x2, lineSpacing: .ryco.x3) {
       ForEach(usage.providers, id: \.id) { provider in
         Button {
           core.send(UsageToggleProviderCommand(provider: provider.id))
@@ -55,7 +56,9 @@ struct UsageRecordedView: View {
           .rycoSurface(
             provider.isShown ? .ryco.subtleStrong : .clear, border: .ryco.border, in: .capsule
           )
-          .contentShape(Rectangle().inset(by: -5))
+          .padding(.vertical, 6)
+          .contentShape(.rect)
+          .padding(.vertical, -6)
         }
         .buttonStyle(.rycoPress)
         .accessibilityAddTraits(provider.isShown ? .isSelected : [])
@@ -80,9 +83,9 @@ private struct ImportsPanel: View {
       ForEach(imports.rows, id: \.id) { UsageRow(label: $0.label, value: $0.value, isQuiet: true) }
       if let paging = imports.paging {
         HStack(spacing: .ryco.x4) {
-          pageButton("Previous", page: paging.previous)
+          pageButton(paging.previousLabel, page: paging.previous)
           Text(paging.label).rycoFont(.footnote).foregroundStyle(.ryco.foreground)
-          pageButton("Next", page: paging.next)
+          pageButton(paging.nextLabel, page: paging.next)
         }
       }
     }
@@ -147,7 +150,7 @@ private struct CostCard: View {
           }
         } trailing: {
           UsageSwitch(
-            "Usage metric", choices: chart.metrics.map { RycoChoice($0.label, value: $0.id) },
+            chart.metricsLabel, choices: chart.metrics.map { RycoChoice($0.label, value: $0.id) },
             selection: Binding {
               chart.metric
             } set: {

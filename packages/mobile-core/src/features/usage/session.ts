@@ -141,11 +141,22 @@ export function createUsageSession(core: PhoneCore) {
     if (!wasInView && isLimitsInView()) checkLimits();
   };
 
+  /** The machine whose work is filtered; away, it keeps its filters. */
+  let workedOn: string | undefined;
+  /** Projects and models are a machine's own. */
+  const followWorkDevice = () => {
+    const device = read().scope.activityDevice?.environmentId;
+    if (device === undefined || device === workedOn) return;
+    if (workedOn !== undefined) workChoices.write(DEFAULT_WORK_ACTIVITY_CHOICES);
+    workedOn = device;
+  };
+
   let judgedNodes: ReadonlyArray<ProviderLimitsNode> = [];
   let stopTimer = () => {};
   /** Asks the machines in view, and follows what they answered. */
   const follow = () => {
     const { view, range } = choice.read();
+    followWorkDevice();
     data.ask(read().scope.scoped, view, range);
     let now = read();
     if (now.isPulled && !now.answers.loading) pulled.write(false);
@@ -234,12 +245,7 @@ export function createUsageSession(core: PhoneCore) {
       checkingLimits(() => choice.write(next));
     },
     selectMachine: (machineId: string | null) => {
-      const before = read().scope.activityDevice?.environmentId;
       choice.write({ ...choice.read(), device: machineId ?? ALL_DEVICES });
-      // Projects and models are a machine's own.
-      if (read().scope.activityDevice?.environmentId !== before) {
-        workChoices.write(DEFAULT_WORK_ACTIVITY_CHOICES);
-      }
     },
     setFocused: (focused: boolean) => checkingLimits(() => (isFocused = focused)),
     narrowUsage: (change: (choices: RecordedUsageChoices) => Partial<RecordedUsageChoices>) =>
