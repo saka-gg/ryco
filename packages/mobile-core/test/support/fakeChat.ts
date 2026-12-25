@@ -33,7 +33,12 @@ const select = (id: string, options: ReadonlyArray<string>, isDefault: string) =
   })),
 });
 
-const provider = (instanceId: string, driver: string, models: ReadonlyArray<string>) => ({
+const provider = (
+  instanceId: string,
+  driver: string,
+  models: ReadonlyArray<string>,
+  more: ReadonlyArray<ReturnType<typeof select>> = [],
+) => ({
   instanceId,
   driver,
   enabled: true,
@@ -47,7 +52,7 @@ const provider = (instanceId: string, driver: string, models: ReadonlyArray<stri
     slug,
     name: slug.toUpperCase(),
     capabilities: {
-      optionDescriptors: [select("reasoningEffort", ["low", "medium", "high"], "medium")],
+      optionDescriptors: [select("reasoningEffort", ["low", "medium", "high"], "medium"), ...more],
     },
   })),
 });
@@ -139,7 +144,12 @@ export function createFakeChat() {
       settings: {},
       providers: [
         provider("codex-1", "codex", ["gpt-a", "gpt-b"]),
-        provider("claude-1", "claudeAgent", ["opus"]),
+        provider(
+          "claude-1",
+          "claudeAgent",
+          ["opus"],
+          [select("contextWindow", ["200k", "1m"], "1m")],
+        ),
       ],
     } as unknown as ServerConfig);
 

@@ -29,12 +29,13 @@ import type { ComposerCommandItem } from "./model/composerCommandMenuModel.ts";
 import { composerPlaceholder, type ComposerTuningChange } from "./model/composerFooterModel.ts";
 import { composerButtons, composerDelivery, composerNotices } from "./model/composerGate.ts";
 import type { ModelPickerRow } from "./model/modelPickerTabsModel.ts";
-import { accessControlOf, modelControlOf, modelListOf } from "./modelControl.ts";
 import {
-  contextWindowModelLimitOf,
-  contextWindowOptionOf,
-  summarizeContextWindow,
-} from "./model/contextWindowSummary.ts";
+  accessControlOf,
+  contextWindowSizeOf,
+  modelControlOf,
+  modelListOf,
+} from "./modelControl.ts";
+import { contextWindowModelLimitOf, summarizeContextWindow } from "./model/contextWindowSummary.ts";
 import { queueRowOffers } from "./queueActions.ts";
 import { createThreadComposerPort } from "./threadPort.ts";
 import { isUnstartedRef } from "./unstartedChats.ts";
@@ -76,16 +77,22 @@ function handoffOf(chat: ChatFacts) {
   };
 }
 
-function contextPercentOf({ activities, providers, selectedModel }: ChatFacts): number {
-  const option = contextWindowOptionOf(selectedModel);
+function contextUseOf(chat: ChatFacts) {
+  const { activities, providers, selectedModel } = chat;
+  // Claude names the size of its window only when a turn has ended. Until then it is the one the
+  // model pill shows, chosen or the model's default.
   const usage = summarizeContextWindow(
     deriveContextWindowUsage(
       activities,
-      typeof option === "string" ? option : null,
+      contextWindowSizeOf(chat),
       contextWindowModelLimitOf(providers, selectedModel),
     ),
   );
-  return Math.round(Math.max(0, Math.min(1, usage?.fraction ?? 0)) * 100);
+  return {
+    percent: usage === null || usage.fraction === null ? null : Math.round(usage.fraction * 100),
+    accessibilityLabel:
+      usage === null ? "Context window use not known yet" : `Context window ${usage.label}`,
+  };
 }
 
 function chatState(chat: ChatFacts, warningsEnabled: boolean) {
@@ -128,7 +135,7 @@ function chatState(chat: ChatFacts, warningsEnabled: boolean) {
     handoff: handoffOf(chat),
     model: modelControlOf(chat),
     access: accessControlOf(chat),
-    contextPercent: contextPercentOf(chat),
+    contextUse: contextUseOf(chat),
     controlsEnabled: !chat.policyBlocked && !session.changingPolicy,
     usageLimit: usageLimitOf(chat, warningsEnabled),
   };

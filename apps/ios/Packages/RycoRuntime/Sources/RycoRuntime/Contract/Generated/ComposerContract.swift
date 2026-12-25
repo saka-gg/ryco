@@ -95,11 +95,11 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
     public var handoff: ComposerHandoff?
     public var model: ComposerModelControl?
     public var access: ComposerAccessControl?
-    public var contextPercent: Int
+    public var contextUse: ComposerContextUse
     public var controlsEnabled: Bool
     public var usageLimit: ComposerUsageLimit?
 
-    public init(phase: ComposerPhase, placeholder: String, buttons: ComposerButtons, notices: [ComposerNotice], delivery: ComposerDelivery, sending: Bool, running: Bool, editingQueued: Bool, handoff: ComposerHandoff?, model: ComposerModelControl?, access: ComposerAccessControl?, contextPercent: Int, controlsEnabled: Bool, usageLimit: ComposerUsageLimit?) {
+    public init(phase: ComposerPhase, placeholder: String, buttons: ComposerButtons, notices: [ComposerNotice], delivery: ComposerDelivery, sending: Bool, running: Bool, editingQueued: Bool, handoff: ComposerHandoff?, model: ComposerModelControl?, access: ComposerAccessControl?, contextUse: ComposerContextUse, controlsEnabled: Bool, usageLimit: ComposerUsageLimit?) {
       self.phase = phase
       self.placeholder = placeholder
       self.buttons = buttons
@@ -111,7 +111,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       self.handoff = handoff
       self.model = model
       self.access = access
-      self.contextPercent = contextPercent
+      self.contextUse = contextUse
       self.controlsEnabled = controlsEnabled
       self.usageLimit = usageLimit
     }
@@ -128,7 +128,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       case handoff
       case model
       case access
-      case contextPercent
+      case contextUse
       case controlsEnabled
       case usageLimit
     }
@@ -146,7 +146,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.handoff, forKey: .handoff)
       try container.encode(self.model, forKey: .model)
       try container.encode(self.access, forKey: .access)
-      try container.encode(self.contextPercent, forKey: .contextPercent)
+      try container.encode(self.contextUse, forKey: .contextUse)
       try container.encode(self.controlsEnabled, forKey: .controlsEnabled)
       try container.encode(self.usageLimit, forKey: .usageLimit)
     }
@@ -163,7 +163,7 @@ public struct ComposerChatTopic: BridgeTopic, Codable, Hashable {
       guard left.handoff == right.handoff else { return false }
       guard left.model == right.model else { return false }
       guard left.access == right.access else { return false }
-      guard left.contextPercent == right.contextPercent else { return false }
+      guard left.contextUse == right.contextUse else { return false }
       guard left.controlsEnabled == right.controlsEnabled else { return false }
       guard left.usageLimit == right.usageLimit else { return false }
       return true
@@ -1799,6 +1799,33 @@ public struct ComposerAccessControl: Codable, Hashable, Sendable {
   }
 }
 
+public struct ComposerContextUse: Codable, Hashable, Sendable {
+  public var percent: Int?
+  public var accessibilityLabel: String
+
+  public init(percent: Int?, accessibilityLabel: String) {
+    self.percent = percent
+    self.accessibilityLabel = accessibilityLabel
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case percent
+    case accessibilityLabel
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.percent, forKey: .percent)
+    try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
+  }
+
+  public static func == (left: ComposerContextUse, right: ComposerContextUse) -> Bool {
+    guard left.percent == right.percent else { return false }
+    guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    return true
+  }
+}
+
 public enum ComposerUsageLimitAction: String, Codable, Hashable, Sendable, CaseIterable {
   case handoff
   case resume
@@ -2294,5 +2321,5 @@ public enum ComposerCopyOutcome: Codable, Hashable, Sendable {
 }
 
 public enum ComposerContract {
-  public static let fingerprint = "bbc1f216f3614ffe"
+  public static let fingerprint = "ab35b54dadeb2e2b"
 }

@@ -198,8 +198,12 @@ const ChatState = Schema.Struct({
   /** Null while the machine's models have not arrived. */
   model: Schema.NullOr(ModelControl),
   access: Schema.NullOr(AccessControl),
-  /** How full the context window is, 0 to 100. */
-  contextPercent: Schema.Int,
+  /** How full the context window is. */
+  contextUse: Schema.Struct({
+    /** 0 to 100; null while nobody knows it, which is not 0. */
+    percent: Schema.NullOr(Schema.Int),
+    accessibilityLabel: Schema.String,
+  }).annotate({ identifier: "ContextUse" }),
   /** Model and access can be changed now. */
   controlsEnabled: Schema.Boolean,
   usageLimit: Schema.NullOr(

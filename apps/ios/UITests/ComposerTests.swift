@@ -55,6 +55,22 @@ import XCTest
     try require(app.buttons["composer.send"], "There is no send button after the stop.")
   }
 
+  func testTheContextRingShowsANumberOnlyOnceItIsKnown() async throws {
+    let node = try await openChat("Context")
+    let ring = app.descendants(matching: .any)["composer.context"].firstMatch
+    try require(ring, "The composer has no context ring.")
+    XCTAssertEqual(ring.label, "Context window use not known yet")
+    screenshotInBothAppearances("context unknown")
+    try await node.send("[usage 35]", to: chat)
+    try waitUntil(ring, "does not show the use") { $0.label == "Context window 35% used" }
+    screenshotInBothAppearances("context known")
+    // It stays while the next turn runs.
+    try await node.send("[work]", to: chat)
+    try require(app.buttons["composer.stop"], "The turn never started.")
+    XCTAssertEqual(ring.label, "Context window 35% used")
+    app.buttons["composer.stop"].tap()
+  }
+
   func testSteersAQueuedMessage() async throws {
     let node = try await openChat("Steer")
     try await node.send("[stream 600]", to: chat)

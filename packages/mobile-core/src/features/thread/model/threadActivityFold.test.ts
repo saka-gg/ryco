@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildThreadTimelineRows,
+  foldLabelsToFit,
   toggleFold,
   type ActivityFold,
   type TimelineEntryRow,
@@ -137,6 +138,65 @@ describe("thread activity folds", () => {
     ]);
     expect(folds(rows)[0]?.label).toBe("Ran 1 command · read 2 files");
     expect(folds(rows)[0]?.durationLabel).toBe("12s");
+  });
+
+  it("shortens a recap by whole parts from its end, never within a word", () => {
+    const [fold] = folds(
+      build([
+        work("a", { itemType: "command_execution", command: "bun run test" }),
+        work("b", { itemType: "file_change", changedFiles: ["a.ts"] }),
+        work("c", { itemType: "collab_agent_tool_call" }),
+        work("d", { itemType: "mcp_tool_call" }),
+        work("n", { tone: "info", label: "Runtime warning" }),
+      ]),
+    );
+    expect(foldLabelsToFit(fold!)).toEqual([
+      "Ran 1 command · edited 1 file · ran 1 agent task · used 1 tool · 1 note",
+      "Ran 1 command · edited 1 file · ran 1 agent task · used 1 tool",
+      "Ran 1 command · edited 1 file · ran 1 agent task",
+      "Ran 1 command · edited 1 file",
+      "Ran 1 command",
+    ]);
+    expect(foldLabelsToFit(fold!)[0]).toBe(fold!.label);
+  });
+
+  it("shortens a lone command by whole words, to nothing that dangles", () => {
+    const labels = (command: string, ...more: ReadonlyArray<TimelineEntry>) =>
+      foldLabelsToFit(
+        folds(build([work("a", { itemType: "command_execution", command }), ...more]))[0]!,
+      );
+    expect(
+      labels(
+        "cd launcher && python3 - <<'EOF'\np='src-tauri/src/main.rs'\ns=open(p).read()\nprint(s.count('window'))\nEOF",
+      ),
+    ).toEqual([
+      "Ran cd launcher && python3 - <<'EOF' p='src-tauri/src/main.rs'…",
+      "Ran cd launcher && python3 - <<'EOF' p='src-tauri/src/…",
+      "Ran cd launcher && python3 - <<'EOF' p='src-tauri/…",
+      "Ran cd launcher && python3…",
+      "Ran cd launcher…",
+      "Ran cd…",
+      "Ran…",
+    ]);
+    expect(labels("npm test", work("n", { tone: "info", label: "Runtime warning" }))).toEqual([
+      "Ran npm test · 1 note",
+      "Ran npm test",
+      "Ran npm…",
+      "Ran…",
+    ]);
+    expect(labels("make all; ls lib 2> /dev/null")).toEqual([
+      "Ran make all; ls lib 2> /dev/null",
+      "Ran make all; ls lib 2> /dev/…",
+      "Ran make all; ls lib…",
+      "Ran make all; ls…",
+      "Ran make all…",
+      "Ran make…",
+      "Ran…",
+    ]);
+    // The shared label cuts a long command within a word; that one is never offered.
+    expect(
+      labels(`echo ${"word ".repeat(60)}`).every((label) => /(echo|word|Ran)…$/.test(label)),
+    ).toBe(true);
   });
 
   it("names a lone step and counts the notes beside the work", () => {

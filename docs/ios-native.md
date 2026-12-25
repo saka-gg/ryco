@@ -343,6 +343,15 @@ the machine's shell live, and, through the Hub, does its session allow the comma
 (`readNodeMethodCapability`)? A session that is not ready keeps the message until it is. A viewer's message
 is refused, never kept.
 
+`contextUse` says how full the context window is, or that nobody knows it yet. Claude reports how large its
+window is only when a turn ends; until then the window on the model pill counts.
+
+A reply has a copy button only when it is the last one with text of a turn that has ended
+(`features/thread/model/copyableReplies.ts`). Any other is copied by selecting its text.
+
+The line that sums up an agent's work comes in several lengths (`foldLabelsToFit`), and the row shows the
+longest that fits. Never let a line of text the core wrote be cut where it happens to end: send shorter ones.
+
 ### A new task
 
 `App/Tasks/` draws the `newTask` feature. The form lives in the core under an id the screen makes up
@@ -676,6 +685,8 @@ CI does not build the app yet.
 
 ## Open
 
+- **How full the context window is** comes from an activity of the chat. After a long stretch of subagent work it
+  can lie outside the activities the phone holds, and the ring is empty until the agent reports again.
 - **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
   account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.

@@ -1,10 +1,14 @@
+import { useStore } from "@ryco/client-runtime/state/threads";
 import {
   AgentControlProposalId,
   AgentControlRequestId,
+  MessageId,
   ProviderInstanceId,
   THREAD_FILES_ARRIVING_ACTIVITY_KIND,
   ThreadId,
+  TurnId,
   type AgentControlProposalView,
+  type OrchestrationEvent,
 } from "@ryco/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -164,6 +168,94 @@ describe("the conversation", () => {
       streaming: false,
     });
     expect(timeline.read().state.live).toMatchObject({ working: false, arriving: false });
+  });
+
+  it("offers to copy the last reply of a turn, once the turn has ended", async () => {
+    const note = (id: string, second: number) =>
+      message(id, "assistant", id, { createdAt: at(second) });
+    const messages = [message("user-1", "user", "Go"), note("note-1", 2), note("note-2", 4)];
+    const step = activity("step", "tool.completed", COMMAND, { tone: "tool", createdAt: at(8) });
+    const running = { latestTurn: turn("running"), session: session("running") };
+    host.sync({ ...running, messages });
+    const timeline = host.open("timeline");
+    const copyable = () =>
+      timeline
+        .read()
+        .lists.rows.filter((row) => row.message?.canCopy)
+        .map(({ text }) => text);
+    expect(copyable()).toEqual(["Go"]);
+    // A finished reply marks the turn as completed while the session still works on it.
+    useStore.getState().applyOrchestrationEvents(
+      [
+        {
+          type: "thread.message-sent",
+          payload: {
+            threadId: ThreadId.make(THREAD),
+            messageId: MessageId.make("note-3"),
+            role: "assistant",
+            text: "note-3",
+            turnId: TurnId.make("turn-1"),
+            streaming: false,
+            createdAt: at(5),
+            updatedAt: at(5),
+          },
+        } as OrchestrationEvent,
+      ],
+      HERE.environmentId,
+    );
+    await host.settle();
+    expect(timeline.read().lists.rows.at(-1)?.text).toBe("note-3");
+    expect(copyable()).toEqual(["Go"]);
+    host.sync({ messages: [...messages, note("final", 6)], activities: [step] });
+    await host.settle();
+    expect(copyable()).toEqual(["Go"]);
+
+    // The turn ends with a step after its last words.
+    host.sync({ latestTurn: turn("completed"), session: session("ready") });
+    await host.settle();
+    expect(timeline.read().lists.rows.at(-1)?.kind).toBe("work");
+    expect(copyable()).toEqual(["Go", "final"]);
+  });
+
+  it("does not offer it in a saved copy of a chat whose turn ran", () => {
+    host.sync({
+      latestTurn: turn("running"),
+      session: session("running"),
+      messages: [message("user-1", "user", "Go"), message("note", "assistant", "A note")],
+    });
+    host.goOffline();
+    const { rows } = host.open("timeline").read().lists;
+    expect(rows.map((row) => row.message?.canCopy)).toEqual([true, false]);
+  });
+
+  it("offers to undo a turn's files on its reply, whether that one can be copied or not", () => {
+    host.sync({
+      latestTurn: turn("completed"),
+      session: session("ready"),
+      messages: [
+        message("user-1", "user", "Go"),
+        message("note", "assistant", "A note", { createdAt: at(2) }),
+        message("final", "assistant", "Done", { createdAt: at(6) }),
+      ],
+      checkpoints: [
+        {
+          turnId: "turn-1",
+          checkpointTurnCount: 1,
+          checkpointRef: "refs/ryco/1",
+          status: "ready",
+          files: [{ path: "a.ts", kind: "modified", additions: 1, deletions: 0 }],
+          assistantMessageId: "note",
+          completedAt: at(9),
+        },
+      ],
+    });
+    host.connectComposer({});
+    const { rows } = host.open("timeline").read().lists;
+    expect(rows.map(({ message: shown }) => [shown?.canCopy, shown?.canUndoFiles])).toEqual([
+      [true, false],
+      [false, true],
+      [true, false],
+    ]);
   });
 
   it("folds the agent's steps into one row and lists them apart", () => {

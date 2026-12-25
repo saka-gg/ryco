@@ -5,6 +5,10 @@
  *
  *   [steps]        a thought, commands and a changed file, then a reply
  *   [long 200]     a turn of 200 replies of different heights, with steps between them
+ *   [notes 3]      3 short notes between steps, four seconds apart, then the final reply
+ *   [recap]        steps of many kinds, whose summary is too long for a line, then a reply
+ *   [script]       one long command, then a reply
+ *   [usage 35]     a reply, and 35% of the context window used
  *   [stream 60]    a markdown reply in 60 pieces, about ten a second
  *   [paths]        a reply with tables, narrow and wide, and long paths
  *   [work]         works until it is stopped
@@ -239,6 +243,37 @@ async function answerPrompt(prompt: string): Promise<string> {
         say(PARTS[index % PARTS.length]!(index));
         if (index < count) await command(`echo ${index}`, String(index));
       }
+      break;
+    case "notes":
+      for (let index = 1; index <= count && !cancelled; index += 1) {
+        say(`Note ${index}. Looking at the next part before I go on.`);
+        await command(`echo ${index}`, String(index));
+        await sleep(4000);
+      }
+      say("All of it is **done**, and the tests pass.");
+      break;
+    case "recap":
+      await command("npm test", "13 passing");
+      await command("cat README.md", "# Demo");
+      await command("grep -rn setting src", "src/a.ts:1: setting");
+      for (const kind of ["edit", "think"]) {
+        const call = { toolCallId: `call-${++toolCalls}`, title: `A step to ${kind}`, kind };
+        update({ ...call, sessionUpdate: "tool_call", status: "in_progress", rawInput: {} });
+        update({ ...call, sessionUpdate: "tool_call_update", status: "completed" });
+        await sleep(3);
+      }
+      say("I looked at everything.");
+      break;
+    case "script":
+      await command(
+        "cd launcher && python3 - <<'EOF'\np='src-tauri/src/main.rs'\nprint(p)\nEOF",
+        "ok",
+      );
+      say("The script ran.");
+      break;
+    case "usage":
+      say(AGENT_REPLY);
+      update({ sessionUpdate: "usage_update", used: count * 2000, size: 200_000 });
       break;
     case "stream":
       for (let index = 0; index < count && !cancelled; index += 1) {
