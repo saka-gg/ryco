@@ -50,6 +50,8 @@ interface DayChat {
   readonly day?: readonly [daysAgo: number, time: string];
   /** Minutes since its last change on a quiet day, when nothing works and nothing waits. */
   readonly quiet?: number;
+  /** The title of the chat on the same machine that delegated it. */
+  readonly parent?: string;
 }
 
 const pr = (
@@ -58,7 +60,28 @@ const pr = (
   more: { draft?: true; failing?: true } = {},
 ) => ({ number, state, ...more }) as const;
 
+const COORDINATOR = "Coordinate the settings redesign over web, desktop and phone";
 const CHATS: ReadonlyArray<DayChat> = [
+  {
+    ...{ title: COORDINATOR, project: "storefront", machine: "m5", asks: "[work]", ago: 95 },
+    branch: "feature/settings-redesign-with-search-and-deep-links-for-every-section",
+  },
+  {
+    ...{ title: "Settings redesign: web", project: "storefront", branch: "settings/web" },
+    ...{ machine: "m5", asks: "[work]", ago: 60, parent: COORDINATOR },
+  },
+  {
+    ...{ title: "Settings redesign: phone", project: "storefront", branch: "settings/phone" },
+    ...{ machine: "m5", ago: 30, parent: COORDINATOR, pullRequest: pr(94, "open") },
+  },
+  {
+    ...{ title: "Settings redesign: copy", project: "storefront", branch: "settings/copy" },
+    ...{ machine: "m5", ago: 50, parent: COORDINATOR },
+  },
+  {
+    ...{ title: "Compare the importer's options", project: "data-tools", branch: "main" },
+    ...{ machine: "m4", ago: 25, parent: "Which database for the importer?" },
+  },
   {
     ...{ title: "Fix flaky checkout test", project: "storefront", branch: "fix/checkout-flake" },
     ...{ machine: "m5", asks: "[approve: Run the checkout test 20 times]", ago: 3, quiet: 75 },
@@ -319,7 +342,16 @@ async function fill(node: ScratchNode, chats: ReadonlyArray<DayChat>, scene: Sce
   // What the agent asks for arrives a moment after its turn began.
   await new Promise((resolve) => setTimeout(resolve, 5_000));
   await node.changeData((database) => {
-    for (const [threadId, chat] of started) writeChat(database, threadId, chat, scene);
+    for (const [threadId, chat] of started) {
+      writeChat(database, threadId, chat, scene);
+      const parent = started.find(([, { title }]) => title === chat.parent)?.[0];
+      if (parent === undefined) continue;
+      database
+        .prepare(
+          "UPDATE projection_threads SET lineage_parent_thread_id = ?, lineage_root_thread_id = ?, lineage_relationship = 'delegated' WHERE thread_id = ?",
+        )
+        .run(parent, parent, threadId);
+    }
     const done = started.filter(([, chat]) => chat.asks === undefined && !chat.snoozed);
     const [first] = done;
     if (first === undefined || first[1].machine !== "m5") return;

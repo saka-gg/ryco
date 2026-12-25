@@ -54,15 +54,20 @@ private struct ChatsRowView: View {
       .accessibilityIdentifier("chats.working")
     case .chat(let chat): ChatRow(row: row, chat: chat, actions: actions, words: words)
     case .delegated(let group):
-      Button {
+      let button = Button {
         core.send(ChatsToggleGroupCommand(hostId: group.hostId))
       } label: {
-        RycoInboxGroup(group.summary, isExpanded: group.expanded)
+        RycoInboxGroup(group.summary, isExpanded: group.expanded, isInCard: row.card)
       }
       .buttonStyle(.rycoPress)
       .accessibilityLabel(group.accessibilityLabel)
       .accessibilityValue(folded(group.expanded))
       .accessibilityIdentifier("chats.delegated")
+      if row.card {
+        button.rycoInboxCard(isFirst: row.first, isLast: row.last)
+      } else {
+        button
+      }
     case .outside(let outside):
       Button {
         core.send(ChatsClearScopeCommand())

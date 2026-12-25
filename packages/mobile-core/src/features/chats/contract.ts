@@ -130,7 +130,7 @@ const NeedsVerification = Schema.Struct({
 
 const EmptyState = Schema.Struct({
   /** What its button does. */
-  action: Schema.Literals(["connect-node", "add-project", "new-chat"]).annotate({
+  action: Schema.Literals(["connect-node", "add-project", "new-chat", "retry"]).annotate({
     identifier: "EmptyAction",
   }),
   title: Schema.String,

@@ -79,6 +79,19 @@ const NO_CHATS = {
     "Tap + to start a task in one of your projects. It runs on your machine, and what it needs from you shows up here.",
   actionLabel: "Chat without a project",
 } as const;
+const MACHINE_AWAY = {
+  action: "retry",
+  title: "Your machine is offline",
+  detail:
+    "Its chats show up here as soon as this phone reaches it. Check that it is awake and Ryco runs on it.",
+  actionLabel: "Try again",
+} as const;
+const MACHINES_AWAY = {
+  ...MACHINE_AWAY,
+  title: "Your machines are offline",
+  detail:
+    "Their chats show up here as soon as this phone reaches one. Check that they are awake and Ryco runs on them.",
+} as const;
 const WORDS: ListState["words"] = {
   filters: "Show chats",
   search: "Search",
@@ -130,6 +143,31 @@ export function createChatsList(session: ChatsSession) {
       machines.byId.get(id)?.state === "online" &&
       configs.get(EnvironmentId.make(id))?.environment.capabilities.projectIcons === true;
 
+  /** The choices that still name something: a machine or project that is gone must not empty the list. */
+  const scopeOf = derived(
+    (input: {
+      readonly chats: ChatsView["chats"];
+      readonly environments: ReadonlyArray<{ readonly environmentId: EnvironmentId }>;
+      readonly listed: ReadonlyArray<HomeChat>;
+    }): ChatsView["chats"] => {
+      const { chats } = input;
+      const hasMachine = input.environments.some(
+        ({ environmentId }) => environmentId === chats.nodeScope,
+      );
+      const hasProject = input.listed.some(({ projectKey }) => projectKey === chats.projectScope);
+      return (chats.nodeScope === null || hasMachine) && (chats.projectScope === null || hasProject)
+        ? chats
+        : {
+            ...chats,
+            nodeScope: hasMachine ? chats.nodeScope : null,
+            projectScope: hasProject ? chats.projectScope : null,
+          };
+    },
+  );
+  const viewOf = derived(
+    ({ view, chats }: { readonly view: ChatsView; readonly chats: ChatsView["chats"] }) =>
+      view.chats === chats ? view : { ...view, chats },
+  );
   const sectionsOf = derived(
     (input: {
       readonly home: HomeChats;
@@ -283,6 +321,10 @@ export function createChatsList(session: ChatsSession) {
         if (machines.all.length === 0) {
           return { action: "connect-node", ...INBOX_EMPTY_COPY["connect-node"] };
         }
+        // What an unreached machine has nobody knows, so nothing is said to be missing.
+        if (machines.all.every(({ state }) => state === "offline")) {
+          return machines.all.length === 1 ? MACHINE_AWAY : MACHINES_AWAY;
+        }
         return excludeChatProjects(workspace.projects).length === 0
           ? {
               action: "add-project",
@@ -388,8 +430,10 @@ export function createChatsList(session: ChatsSession) {
     const { machines, notice } = reached;
     const trust = core.hub.trust.read();
     const configs = getEnvironmentServerConfigsSnapshot();
-    const current = view.read();
-    const { nodeScope, projectScope } = current.chats;
+    const chosen = view.read();
+    const scope = scopeOf({ chats: chosen.chats, environments, listed: listed.chats });
+    const current = viewOf({ view: chosen, chats: scope });
+    const { nodeScope, projectScope } = scope;
     const nowMs = home.now();
     const { onMachine, shown } = sectionsOf({ home: listed, nodeScope, projectScope });
     const items = itemsOf({

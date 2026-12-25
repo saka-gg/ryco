@@ -1912,6 +1912,7 @@ public enum ChatsEmptyAction: String, Codable, Hashable, Sendable, CaseIterable 
   case connectNode = "connect-node"
   case addProject = "add-project"
   case newChat = "new-chat"
+  case retry
 }
 
 public struct ChatsEmptyState: Codable, Hashable, Sendable {
@@ -2304,5 +2305,5 @@ public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ChatsContract {
-  public static let fingerprint = "90b7825c37a73b31"
+  public static let fingerprint = "6975a1e9d08b7f17"
 }

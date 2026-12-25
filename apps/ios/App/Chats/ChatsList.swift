@@ -131,6 +131,7 @@ private struct EmptyChats: View {
   let state: ChatsEmptyState
 
   @Environment(Router.self) private var router
+  @Environment(ChatActions.self) private var actions
 
   var body: some View {
     VStack(spacing: .ryco.x2) {
@@ -167,6 +168,7 @@ private struct EmptyChats: View {
     case .connectNode: router.open(ConnectionsRoute())
     case .addProject: router.open(AddProjectRoute())
     case .newChat: router.open(NewTaskRoute(chat: "1"))
+    case .retry: actions.retryConnections()
     }
   }
 }

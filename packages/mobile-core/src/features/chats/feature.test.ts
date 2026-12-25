@@ -395,6 +395,31 @@ describe("the list", () => {
     expect(lines(list)).toEqual(["Archived 1"]);
   });
 
+  it("does not say that a machine it never reached is empty", async () => {
+    host.sync([], { projects: [] });
+    const list = openList();
+    host.goOffline(STUDIO);
+    await eventually(() =>
+      expect(list.read().state).toMatchObject({
+        loading: false,
+        emptyState: { action: "retry", title: "Your machine is offline" },
+      }),
+    );
+  });
+
+  it("shows all chats again when the chosen project is gone", async () => {
+    host.sync([thread("a"), thread("b", { projectId: "site" })], {
+      projects: [project("ryco", "ryco"), project("site", "site")],
+    });
+    const list = openList();
+    const { choices } = list.read().state.projectMenu;
+    await host.run("selectProject", { projectId: choices.find(({ title }) => title === "site")!.id });
+    expect(lines(list)).toEqual(["Recent", "b"]);
+    host.sync([thread("a")], { projects: [project("ryco", "ryco")] });
+    await eventually(() => expect(lines(list)).toEqual(["Recent", "a"]));
+    expect(list.read().state).toMatchObject({ projectChip: null, selectedProjectId: null });
+  });
+
   it("keeps the last list of a machine that went away, read only", async () => {
     host.sync([thread("a", running("a"))]);
     const list = openList();

@@ -164,10 +164,13 @@ public struct RycoInboxGroup: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private let title: String
   private let isExpanded: Bool
+  private let isInCard: Bool
 
-  public init(_ title: String, isExpanded: Bool) {
+  /// - Parameter isInCard: the row above is one of the card at the top.
+  public init(_ title: String, isExpanded: Bool, isInCard: Bool = false) {
     self.title = title
     self.isExpanded = isExpanded
+    self.isInCard = isInCard
   }
 
   public var body: some View {
@@ -183,8 +186,9 @@ public struct RycoInboxGroup: View {
     }
     .foregroundStyle(.ryco.foregroundSecondary)
     .padding(.bottom, .ryco.x2)
-    .padding(.horizontal, .ryco.x5)
+    .padding(.horizontal, isInCard ? .ryco.x3 : .ryco.x5)
     .frame(minHeight: 28)
+    .background(isInCard ? Color.ryco.card : .ryco.screen)
     // It belongs to the row above, so it stays close to it; a finger reaches a little around it.
     .contentShape(Rectangle().inset(by: -.ryco.x2))
   }
