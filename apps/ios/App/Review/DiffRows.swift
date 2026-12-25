@@ -39,7 +39,9 @@ struct DiffRows: Sendable {
     var sections = diff.sections[...]
     var (old, new) = (0, 0)
     var widest = 0
-    let lines = diff.text.split(separator: "\n", omittingEmptySubsequences: false)
+    // By bytes: with Windows line ends, "\r\n" is one character that is not "\n".
+    let lines = diff.text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+      .map { Substring($0) }
     let rows = zip(diff.kinds, lines).enumerated().map { index, line in
       let kind = Kind(rawValue: line.0) ?? .remark
       var section: ReviewSection?
@@ -76,6 +78,9 @@ struct DiffRows: Sendable {
   }
 
   private static func shown(_ line: Substring) -> (text: String, isWhole: Bool) {
+    if line.utf8.last == UInt8(ascii: "\r") {
+      return (shown(Substring(line.unicodeScalars.dropLast())).text, false)
+    }
     let hasTabs = line.utf8.contains(UInt8(ascii: "\t"))
     let isLong = line.utf8.count > longestLine
     guard hasTabs || isLong else { return (String(line), true) }

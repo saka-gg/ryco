@@ -76,8 +76,6 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     table.backgroundColor = .clear
     table.contentInsetAdjustmentBehavior = .never
     table.showsHorizontalScrollIndicator = false
-    // The table is wider than the screen; its indicator would be out of sight.
-    table.showsVerticalScrollIndicator = false
     table.register(DiffCell.self, forCellReuseIdentifier: "line")
     table.accessibilityIdentifier = "diff.lines"
     sideways.addSubview(table)
@@ -100,7 +98,6 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     if style?.surface != surface { style = DiffStyle(surface) }
     if self.wraps != wraps { sideways.contentOffset.x = 0 }
     self.wraps = wraps
-    table.showsVerticalScrollIndicator = wraps
     layoutTable()
     table.reloadData()
   }
@@ -120,10 +117,18 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     sideways.contentSize = table.frame.size
     table.rowHeight = style.surface.rowHeight
     table.estimatedRowHeight = wraps ? style.surface.rowHeight : 0
+    pinIndicator()
+  }
+
+  /// The table's own edge is out of sight when it is wider than the screen.
+  private func pinIndicator() {
+    table.verticalScrollIndicatorInsets.right = max(
+      0, table.frame.width - bounds.width - max(0, sideways.contentOffset.x))
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     guard scrollView === sideways else { return }
+    pinIndicator()
     for case let cell as DiffCell in table.visibleCells { pin(cell) }
   }
 
@@ -182,7 +187,9 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
   ) -> UIContextMenuConfiguration? {
     let index = indexPath.row
     guard let labels, rows.rows[index].kind != .separator else { return nil }
-    return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+    return UIContextMenuConfiguration(
+      identifier: index as NSNumber, previewProvider: nil,
+      actionProvider: { [weak self] _ in
       UIMenu(children: [
         UIAction(title: labels.copyLine, image: UIImage(systemName: "doc.on.doc")) { _ in
           self?.copyLine(index)
@@ -194,11 +201,20 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     })
   }
 
-  /// The whole table is wider than the screen, and so is a row: the preview is what is seen of it.
+  /// A row is as wide as the longest line, so the preview is what is seen of it.
   func tableView(
     _ tableView: UITableView,
     previewForHighlightingContextMenuWithConfiguration configuration: UIContextMenuConfiguration
-  ) -> UITargetedPreview? { nil }
+  ) -> UITargetedPreview? {
+    guard let index = configuration.identifier as? NSNumber,
+      let cell = tableView.cellForRow(at: IndexPath(row: index.intValue, section: 0)) as? DiffCell
+    else { return nil }
+    let parameters = UIPreviewParameters()
+    parameters.visiblePath = UIBezierPath(
+      rect: CGRect(
+        x: cell.pinned.minX, y: 0, width: cell.pinned.width, height: cell.bounds.height))
+    return UITargetedPreview(view: cell, parameters: parameters)
+  }
 
   @discardableResult private func copyLine(_ index: Int) -> Bool {
     guard rows.rows.indices.contains(index) else { return false }

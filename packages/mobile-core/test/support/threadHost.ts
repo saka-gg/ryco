@@ -33,6 +33,8 @@ import {
   type ThreadComposerPort,
 } from "../../src/features/thread/composerPort.ts";
 import type { threadContract } from "../../src/features/thread/contract.ts";
+import { reviewFeature } from "../../src/features/review/feature.ts";
+import { sourceControlFeature } from "../../src/features/sourceControl/feature.ts";
 import { threadFeature } from "../../src/features/thread/feature.ts";
 import type { NotificationDevice } from "../../src/host/notificationDevice.ts";
 import { createPhoneCore } from "../../src/runtime.ts";
@@ -260,7 +262,7 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
   const bridge = createBridgeClient();
   const logged: unknown[] = [];
   const server = createBridgeServer({
-    features: [threadFeature(core)],
+    features: [threadFeature(core), reviewFeature(core), sourceControlFeature(core)],
     send: bridge.send,
     scheduleFrame,
     onSignal: () => undefined,
@@ -362,6 +364,8 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
 
   return {
     core,
+    /** For the features around the chat. */
+    bridge,
     machine,
     supervised,
     logged,
