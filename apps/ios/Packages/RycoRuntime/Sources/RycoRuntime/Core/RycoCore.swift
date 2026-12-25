@@ -278,6 +278,7 @@ public struct CoreConfiguration: Sendable {
     let phases = services.appPhase.phases()
     let paths = services.networkPath.paths()
     let tokenChanges = services.notifications.deviceTokenChanges()
+    let activityEvents = services.liveActivities.events()
     signalTasks = [
       Task { [weak self] in
         for await phase in phases { self?.send(HostAppPhaseSignal(phase: phase)) }
@@ -289,11 +290,25 @@ public struct CoreConfiguration: Sendable {
         // An event and no state: a core that starts later asks for the token itself.
         for await _ in tokenChanges { self?.tell(HostDeviceTokenChangedSignal()) }
       },
+      Task { [weak self] in
+        for await event in activityEvents { self?.send(event) }
+      },
     ]
   }
 
   private func send<Signal: HostSignal>(_ signal: Signal) {
     signals[Signal.name] = tell(signal)
+  }
+
+  private func send(_ event: LiveActivityEvent) {
+    switch event {
+    case .permission(let signal): send(signal)
+    case .startToken(let signal): send(signal)
+    case .token(let signal):
+      // A core that starts later hears the token of every card that is still there.
+      let message = tell(signal)
+      signals["\(type(of: signal).name)/\(signal.activityId)"] = signal.token == nil ? nil : message
+    }
   }
 
   /// To the running core only.

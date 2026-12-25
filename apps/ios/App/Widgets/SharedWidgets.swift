@@ -1,0 +1,38 @@
+import Foundation
+import RycoGlance
+import RycoRuntime
+import WidgetKit
+
+/// The files behind the widgets, as the core writes and clears them.
+struct SharedWidgets: WidgetTimelines {
+  private struct Unavailable: LocalizedError {
+    var errorDescription: String? { "This build has no widgets." }
+  }
+
+  func installedKinds() async -> [String] {
+    await withCheckedContinuation { continuation in
+      WidgetCenter.shared.getCurrentConfigurations { result in
+        let kinds = Set((try? result.get())?.map(\.kind) ?? [])
+        continuation.resume(returning: kinds.sorted())
+      }
+    }
+  }
+
+  func write(_ timeline: String, kind: String) async throws {
+    guard let store = GlanceStore.fromMainBundle() else { throw Unavailable() }
+    try store.write(Data(timeline.utf8), kind: kind)
+    WidgetCenter.shared.reloadTimelines(ofKind: kind)
+  }
+
+  func clear(kind: String?) async throws {
+    // A build without the group never wrote anything.
+    guard let store = GlanceStore.fromMainBundle() else { return }
+    if let kind {
+      try store.remove(kind: kind)
+      WidgetCenter.shared.reloadTimelines(ofKind: kind)
+    } else {
+      try store.removeAll()
+      WidgetCenter.shared.reloadAllTimelines()
+    }
+  }
+}

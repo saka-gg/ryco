@@ -24,6 +24,8 @@ extension PlatformServices {
       attachments: InMemoryAttachmentFiles(),
       notifications: NoNotifications(),
       pushKeys: UnavailablePushKeys(),
+      liveActivities: NoLiveActivities(),
+      widgets: NoWidgets(),
       appPhase: appPhase,
       networkPath: networkPath
     )
@@ -151,6 +153,35 @@ public struct UnavailablePushKeys: PushKeys {
     throw Unavailable()
   }
   public func clearBadge() throws { throw Unavailable() }
+}
+
+/// A phone whose owner allows no Live Activities.
+public struct NoLiveActivities: LiveActivities {
+  public init() {}
+
+  public func cards() -> [HostLiveActivityCard] { [] }
+  public func start(_ card: HostLiveActivityStartCall) throws -> String {
+    throw CocoaError(.featureUnsupported)
+  }
+  public func update(_ card: HostLiveActivityUpdateCall) throws {
+    throw CocoaError(.featureUnsupported)
+  }
+  public func end(_ card: HostLiveActivityEndCall) {}
+  public func dismissAll(endedOnly: Bool) {}
+  public func events() -> AsyncStream<LiveActivityEvent> {
+    AsyncStream {
+      $0.yield(.permission(.init(allowed: false)))
+      $0.finish()
+    }
+  }
+}
+
+public struct NoWidgets: WidgetTimelines {
+  public init() {}
+
+  public func installedKinds() -> [String] { [] }
+  public func write(_ timeline: String, kind: String) {}
+  public func clear(kind: String?) {}
 }
 
 /// Answers every request as a person who closed the sheet would.
