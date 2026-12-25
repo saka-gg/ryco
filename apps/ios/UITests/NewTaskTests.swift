@@ -28,7 +28,7 @@ import XCTest
     try require(replies(containing: "Hello from").firstMatch, "The agent never replied.", within: 60)
     screenshot("new task started")
     app.navigationBars.buttons.firstMatch.tap()
-    try require(chatRow(titled: String(task.prefix(9))), "The list does not show the task.")
+    try require(chatRow(titled: task), "The list does not show the task.")
   }
 
   func testStartsAChatWithoutAProject() async throws {
@@ -233,7 +233,9 @@ import XCTest
     let node = try ScratchNode()
     launchFresh(pairingLink: try await node.pairingLink())
     try require(app.buttons["chats.new"], "The chats list never appeared.", within: 30)
-    try showChatRow(node)
+    // Not scrolled to: a new chat appears at the top.
+    let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chats.row.'"))
+    try require(row.firstMatch, "The list shows no chats.", within: 30)
     return node
   }
 

@@ -310,19 +310,18 @@ export function newTaskPlaceOf(
     project.kind === "existing" || (project.kind === "new" && attempt.projectReady);
   return {
     chat: project.kind === "chat",
-    project:
-      hasProject && project.kind !== "chat"
-        ? {
-            id: attempt.projectId,
-            environmentId,
-            name:
-              (project.kind === "new" && project.title) ||
-              inferNodeProjectTitle(project.workspaceRoot),
-            cwd: project.workspaceRoot,
-            defaultModelSelection: null,
-            scripts: [],
-          }
-        : null,
+    project: hasProject
+      ? {
+          id: attempt.projectId,
+          environmentId,
+          name:
+            (project.kind === "new" && project.title) ||
+            inferNodeProjectTitle(project.workspaceRoot),
+          cwd: project.workspaceRoot,
+          defaultModelSelection: null,
+          scripts: [],
+        }
+      : null,
     worktree:
       worktree.kind === "existing"
         ? { id: worktree.worktreeId, branch: worktree.branch, worktreePath: worktree.worktreePath }
