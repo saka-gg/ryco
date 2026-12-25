@@ -13,6 +13,7 @@ import { machineFactsSource, type MachineFactsOf } from "../chats/sources.ts";
 import type { tasksContract } from "./contract.ts";
 import { createSettlingChecks } from "./model/settlingChecks.ts";
 import { dueAtOfChoice } from "./model/taskCaptureModel.ts";
+import { DETAIL_PRIORITIES } from "./model/taskDetailText.ts";
 import { buildTaskGroups, taskGroupItems } from "./model/taskGroupsModel.ts";
 import type { TaskRowModel } from "./model/tasksListModel.ts";
 import {
@@ -37,6 +38,7 @@ import {
 } from "./model/tasksMachinesModel.ts";
 import { wireRow, type ListItem } from "./rows.ts";
 import { createTaskSlices } from "./slices.ts";
+import { taskTexts, type TaskTexts } from "./texts.ts";
 
 type ListTopic = (typeof tasksContract)["topics"]["list"];
 type ListValue = TopicValue<ListTopic>;
@@ -63,6 +65,7 @@ interface ListInput extends Record<string, unknown> {
   readonly factsOf: MachineFactsOf;
   readonly privacy: SharingPrivacy;
   readonly nowMs: number;
+  readonly t: TaskTexts;
 }
 
 /** The machine and the project the list is narrowed to. */
@@ -122,6 +125,7 @@ export function createTasksList(
   );
 
   const build = derived((input: ListInput): ListValue => {
+    const { t } = input;
     const { mode, query } = input.view;
     const filter = filterOf(input);
     const items = itemsOf({
@@ -154,6 +158,10 @@ export function createTasksList(
       projectFiltered: filter.projectId !== null,
       tabStateLoaded: input.tabStateLoaded,
     });
+    // Of the machines shown: nothing of them is there to show, not even a saved copy.
+    const neverRead = (filter.slice === null ? input.slices : [filter.slice]).every(
+      (slice) => slice.environment.readAt === null,
+    );
     return {
       state: {
         listKey: JSON.stringify([mode, filter.machine?.environmentId ?? null, filter.projectId]),
@@ -161,7 +169,7 @@ export function createTasksList(
         modes:
           input.machines.length === 0
             ? []
-            : TASK_LIST_MODES.map(({ value, label }) => ({ mode: value, label })),
+            : TASK_LIST_MODES.map(({ value }) => ({ mode: value, label: t(`mode.${value}`) })),
         machines: picker.rows.map((row) => ({
           id: row.environmentId,
           label: row.label,
@@ -193,11 +201,24 @@ export function createTasksList(
                 title: empty.title,
                 detail: empty.detail,
                 isProblem: empty.variant === "card",
-                actionLabel: empty.actionLabel,
+                action:
+                  empty.actionLabel !== null
+                    ? { kind: "add", label: t("words.addTask") }
+                    : input.machines.length === 0
+                      ? input.tabStateLoaded
+                        ? { kind: "connect", label: t("list.connect") }
+                        : null
+                      : status.readError !== null || neverRead
+                        ? { kind: "retry", label: t("list.retry") }
+                        : null,
               },
         dueChoices: taskDueChoices(input.nowMs).map((choice) => ({ ...choice, selected: false })),
+        priorities: DETAIL_PRIORITIES.map((priority) => ({
+          priority,
+          label: t(`priority.${priority}`),
+        })),
       },
-      lists: { rows: items.map((item) => wireRow(item, input.settling)) },
+      lists: { rows: items.map((item) => wireRow(item, input.settling, t)) },
     };
   });
 
@@ -222,6 +243,7 @@ export function createTasksList(
         factsOf: facts.read(),
         privacy: sharingMode.privacy(),
         nowMs,
+        t: taskTexts.read(),
       });
     },
     subscribe: (onChange) => {
@@ -255,7 +277,7 @@ export function createTasksList(
       };
       const stop = subscribeAll([machines.subscribe, view.subscribe, tabState.subscribe], follow);
       const stopRest = subscribeAll(
-        [facts.subscribe, checks.subscribe, sharingMode.subscribe],
+        [facts.subscribe, checks.subscribe, sharingMode.subscribe, taskTexts.subscribe],
         onChange,
       );
       const stopFocus = focused.subscribe(onFocus);

@@ -2,6 +2,7 @@ import { ENVIRONMENT_MACHINE_KINDS } from "@ryco/contracts/environment";
 import * as Schema from "effect/Schema";
 
 import { command, defineFeature, Empty, list, topic } from "../../bridge/define.ts";
+import { TASKS_WORDS } from "./words.ts";
 
 /** One task, on the machine that keeps it. */
 const Task = { environmentId: Schema.String, taskId: Schema.String };
@@ -79,6 +80,8 @@ const TaskRow = Schema.Struct({
   /** The section it is in. */
   done: Schema.Boolean,
   readOnly: Schema.Boolean,
+  /** Its real priority, for the menu; `priority` is what the row marks. */
+  priorityLevel: Priority,
   priority: Schema.NullOr(
     Schema.Struct({
       /** "!!" beside the title. */
@@ -120,6 +123,8 @@ const TaskRow = Schema.Struct({
       starts: Schema.NullOr(Start),
     }).annotate({ identifier: "ChatButton" }),
   ),
+  /** A new chat for the task, the first or another; null while none can start. */
+  start: Schema.NullOr(Start),
   checkLabel: Schema.String,
   accessibilityLabel: Schema.String,
   isFirst: Schema.Boolean,
@@ -184,6 +189,7 @@ const Link = Schema.Struct({
   /** What a tap opens: a page, a chat, or neither. */
   url: Schema.NullOr(Schema.String),
   chat: Schema.NullOr(Chat),
+  removeLabel: Schema.String,
 }).annotate({ identifier: "Link" });
 
 const File = Schema.Struct({
@@ -203,6 +209,9 @@ const GroupMember = Schema.Struct({
   detail: Schema.String,
   canMoveUp: Schema.Boolean,
   canMoveDown: Schema.Boolean,
+  moveUpLabel: Schema.String,
+  moveDownLabel: Schema.String,
+  unlinkLabel: Schema.String,
 }).annotate({ identifier: "GroupMember" });
 
 const GroupSuggestion = Schema.Struct({
@@ -325,12 +334,21 @@ const PickedFile = Schema.Struct({
   sizeBytes: Schema.Int,
 }).annotate({ identifier: "PickedFile" });
 
+const Words = Schema.Struct(
+  Object.fromEntries(TASKS_WORDS.map((word) => [word, Schema.String])) as Record<
+    (typeof TASKS_WORDS)[number],
+    typeof Schema.String
+  >,
+);
+
 /**
  * The person's own tasks, which their machines keep: the Tasks tab, one task's sheet and the
  * quick "New task" capture. An agent's runs are not these.
  */
 export const tasksContract = defineFeature("tasks", {
   topics: {
+    /** The fixed labels of the feature's screens, in the person's language. */
+    words: topic({ params: Empty, state: Words, lists: {} }),
     list: topic({
       params: Empty,
       state: Schema.Struct({
@@ -363,12 +381,21 @@ export const tasksContract = defineFeature("tasks", {
             detail: Schema.String,
             /** Something went wrong, rather than there being nothing. */
             isProblem: Schema.Boolean,
-            /** Opens the capture. */
-            actionLabel: Schema.NullOr(Schema.String),
+            /** Its one button: opens the capture, the machines, or reads again. */
+            action: Schema.NullOr(
+              Schema.Struct({
+                kind: Schema.Literals(["add", "connect", "retry"]).annotate({
+                  identifier: "EmptyActionKind",
+                }),
+                label: Schema.String,
+              }).annotate({ identifier: "EmptyAction" }),
+            ),
           }).annotate({ identifier: "EmptyState" }),
         ),
         /** The days a row's Due menu offers, for `setDue`. */
         dueChoices: Schema.Array(Choice),
+        /** Those a row's menu offers, for `setPriority`. */
+        priorities: Schema.Array(PriorityChoice),
       }),
       lists: { rows: list(Row) },
     }),

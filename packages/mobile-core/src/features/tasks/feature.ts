@@ -4,6 +4,7 @@ import { createTaskCaptures } from "./capture.ts";
 import { tasksContract } from "./contract.ts";
 import { createTaskSheets } from "./detail.ts";
 import { createTasksList } from "./list.ts";
+import { taskTexts, taskWords } from "./texts.ts";
 import { dismissTaskUndo, runTaskUndo, taskUndoNotices } from "./model/taskUndo.ts";
 
 /** Runs it for a command that answers nothing. */
@@ -17,6 +18,10 @@ export function tasksFeature(core: PhoneCore): Feature {
 
   return implementFeature(tasksContract, {
     topics: {
+      words: () => ({
+        read: () => ({ state: taskWords(taskTexts.read()), lists: {} }),
+        subscribe: taskTexts.subscribe,
+      }),
       list: () => list.source,
       detail: sheets.source,
       capture: ({ captureId }) => captures.source(captureId),
@@ -28,7 +33,7 @@ export function tasksFeature(core: PhoneCore): Feature {
               notice:
                 notice === null
                   ? null
-                  : { id: notice.id, message: notice.message, undoLabel: "Undo" },
+                  : { id: notice.id, message: notice.message, undoLabel: taskTexts.read()("undo") },
             },
             lists: {},
           };

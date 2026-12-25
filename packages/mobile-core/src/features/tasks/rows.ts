@@ -16,6 +16,7 @@ import {
   taskSavedLabel,
   type TaskListItem,
 } from "./model/tasksListView.ts";
+import type { TaskTexts } from "./texts.ts";
 
 type WireRow = TopicValue<(typeof tasksContract)["topics"]["list"]>["lists"]["rows"][number];
 export type ListItem = TaskListItem | TaskGroupItem;
@@ -26,6 +27,7 @@ function taskContent(
   row: TaskRowModel,
   checked: boolean,
   place: { readonly first: boolean; readonly last: boolean },
+  t: TaskTexts,
 ): WireRow["content"] {
   const { environmentId, taskId } = row;
   const meta = taskRowMeta(row);
@@ -39,6 +41,7 @@ function taskContent(
     checked,
     done: row.done,
     readOnly: row.readOnly,
+    priorityLevel: row.priority,
     priority:
       row.priorityMark === null
         ? null
@@ -54,7 +57,8 @@ function taskContent(
       button === null || row.chatAction === null
         ? null
         : {
-            ...button,
+            label: t(row.chatAction.kind === "open" ? "words.chat" : "words.start"),
+            accessibilityLabel: button.accessibilityLabel,
             opens:
               row.chatAction.kind === "open"
                 ? { environmentId, threadId: row.chatAction.threadId }
@@ -64,6 +68,10 @@ function taskContent(
                 ? { environmentId, taskId, projectId: row.projectId }
                 : null,
           },
+    start:
+      row.done || row.readOnly || row.chatAction === null
+        ? null
+        : { environmentId, taskId, projectId: row.projectId },
     checkLabel: taskCheckLabel(row.title, checked),
     accessibilityLabel: taskRowAccessibilityLabel(row),
     isFirst: place.first,
@@ -75,6 +83,7 @@ function rowContent(
   item: ListItem,
   /** Rows just checked, which stay in place for a moment. */
   settling: ReadonlyMap<string, boolean>,
+  t: TaskTexts,
 ): WireRow["content"] {
   switch (item.kind) {
     case "heading":
@@ -85,7 +94,7 @@ function rowContent(
         isToday: item.section === "today",
       };
     case "row":
-      return taskContent(item.row, settling.get(item.row.key) ?? item.row.done, item);
+      return taskContent(item.row, settling.get(item.row.key) ?? item.row.done, item, t);
     case "more":
       return { kind: "more", label: item.label };
     case "group": {
@@ -118,7 +127,11 @@ function rowContent(
   }
 }
 
-export const wireRow = (item: ListItem, settling: ReadonlyMap<string, boolean>): WireRow => ({
+export const wireRow = (
+  item: ListItem,
+  settling: ReadonlyMap<string, boolean>,
+  t: TaskTexts,
+): WireRow => ({
   id: item.key,
-  content: rowContent(item, settling),
+  content: rowContent(item, settling, t),
 });

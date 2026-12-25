@@ -70,15 +70,12 @@ import {
   uploadingFileDetail,
 } from "./model/taskDetailText.ts";
 import { canEditTaskGroup, isCurrentGroupTask } from "./model/taskGroupsModel.ts";
-import {
-  TASK_CHAT_WORDS,
-  TASK_PRIORITY_LABELS,
-  type TaskPriority,
-} from "./model/tasksListModel.ts";
+import { TASK_CHAT_WORDS, type TaskPriority } from "./model/tasksListModel.ts";
 import { taskCheckLabel, taskDueChoices } from "./model/tasksListView.ts";
 import type { TaskMachine } from "./model/tasksMachinesModel.ts";
 import type { TaskGroupEdit } from "./actions.ts";
 import { createTaskProjects } from "./slices.ts";
+import { taskTexts, type TaskTexts } from "./texts.ts";
 
 type DetailTopic = (typeof tasksContract)["topics"]["detail"];
 type DetailValue = TopicValue<DetailTopic>;
@@ -127,6 +124,7 @@ interface SheetInput extends Record<string, unknown> {
   readonly view: SheetView;
   readonly privacy: SharingPrivacy;
   readonly nowMs: number;
+  readonly t: TaskTexts;
 }
 
 /** One task's sheet: what it shows, what was typed on it, and what its controls do. */
@@ -232,14 +230,15 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     machine: TaskMachine | undefined,
     editable: boolean,
     { assignee: draft, assigneeResult: result }: SheetView,
+    t: TaskTexts,
   ): Detail["assignee"] => {
     if (!task.assignee && (!machine || (!draft && !editable))) return null;
     const saving = result === "saving";
     const stale = result === "changed" || (draft !== null && draft.revision !== task.revision);
     const canSave = editable && !stale && !saving && result !== "unconfirmed";
     return {
-      label: task.assignee ?? "Unassigned",
-      detail: TASK_DETAIL_TEXT.assignee,
+      label: task.assignee ?? t("unassigned"),
+      detail: t("detail.assignee"),
       canEdit: editable,
       edit:
         draft === null
@@ -255,12 +254,12 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     };
   };
 
-  const dueOf = (task: LocalTaskView, nowMs: number): Detail["due"] => {
+  const dueOf = (task: LocalTaskView, nowMs: number, t: TaskTexts): Detail["due"] => {
     const dayMs = dueAtDayStart(task.dueAt);
     const day = dayMs === null ? null : new Date(dayMs);
     const dueAt = dayMs === null ? null : dueAtForDay(dayMs);
     return {
-      label: task.dueAt === null ? "None" : (dueLabel(task.dueAt, nowMs) ?? "None"),
+      label: (task.dueAt === null ? null : dueLabel(task.dueAt, nowMs)) ?? t("none"),
       choices: taskDueChoices(nowMs)
         .filter((choice) => choice.id !== "none" || task.dueAt !== null)
         .map((choice) => ({
@@ -275,7 +274,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
   };
 
   const build = derived((input: SheetInput): DetailValue => {
-    const { task, environment, projects, summaries, privacy, view: sheet } = input;
+    const { task, environment, projects, summaries, privacy, view: sheet, t } = input;
     if (!task)
       return {
         state: { task: null, missing: missingTaskText(environment.readAt !== null) },
@@ -316,7 +315,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
         task: {
           title: task.title,
           notes: task.notes,
-          notesPlaceholder: TASK_DETAIL_TEXT.notesPlaceholder,
+          notesPlaceholder: t("detail.notesPlaceholder"),
           notesMaxLength: LOCAL_TASK_NOTES_MAX_LENGTH,
           done,
           checkLabel: taskCheckLabel(task.title, done),
@@ -328,19 +327,20 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           priority: task.priority,
           priorities: DETAIL_PRIORITIES.map((priority) => ({
             priority,
-            label: TASK_PRIORITY_LABELS[priority],
+            label: t(`priority.${priority}`),
           })),
           assignee: assigneeOf(
             task,
             machine,
             !!machine?.assignees && readOnly === null && isCurrentGroupTask(environment, task),
             sheet,
+            t,
           ),
-          due: dueOf(task, input.nowMs),
+          due: dueOf(task, input.nowMs, t),
           project: {
-            label: project?.name ?? "None",
+            label: project?.name ?? t("none"),
             choices: [
-              { id: "", title: "No project", selected: task.projectId === null },
+              { id: "", title: t("noProject"), selected: task.projectId === null },
               ...projects.map((candidate) => ({
                 id: candidate.id,
                 title: candidate.name,
@@ -348,45 +348,41 @@ function createSheet(core: TasksCore, target: TaskTarget) {
               })),
             ],
             locked: taskProjectLocked(task, (threadId) => summaries[threadId] !== undefined)
-              ? TASK_DETAIL_TEXT.projectLocked
+              ? t("detail.projectLocked")
               : null,
           },
           group:
             machine?.groupAccess === "write" && !environment.saved && !environment.truncated
               ? {
                   choice: task.threadGroup ?? "off",
-                  choices: THREAD_GROUP_CHOICES.map(({ value, label }) => ({
+                  choices: THREAD_GROUP_CHOICES.map(({ value }) => ({
                     choice: value,
-                    label,
+                    label: t(`group.${value}`),
                   })),
-                  detail: TASK_DETAIL_TEXT.threadGroup,
+                  detail: t("detail.threadGroup"),
                   canEdit: canEditGroup,
                   editorLabel: !grouped
                     ? null
                     : sheet.groupEditor
-                      ? TASK_DETAIL_TEXT.hideGroupEditor
-                      : TASK_DETAIL_TEXT.showGroupEditor,
+                      ? t("detail.hideGroupEditor")
+                      : t("detail.showGroupEditor"),
                   editor:
                     members === null
                       ? null
                       : {
                           note:
-                            linked.length < members.length
-                              ? TASK_DETAIL_TEXT.startedChatsStay
-                              : null,
+                            linked.length < members.length ? t("detail.startedChatsStay") : null,
                           full,
                           searchNote: full
                             ? TASK_DETAIL_TEXT.linksFull
                             : groupSuggestionsNote(machine.label),
                           emptyNote:
-                            full || suggestions.length > 0
-                              ? null
-                              : TASK_DETAIL_TEXT.noMatchingThreads,
+                            full || suggestions.length > 0 ? null : t("detail.noMatchingThreads"),
                         },
                 }
               : null,
           chatsTitle: taskChatsTitle(chats.length),
-          linksNote: TASK_DETAIL_TEXT.noLinks,
+          linksNote: t("detail.noLinks"),
           linkPrompts: (["paste", "branch"] as const).map((kind) => ({
             kind,
             ...LINK_PROMPTS[kind],
@@ -397,7 +393,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
               entry ? (readThread(entry.id) ?? []) : [],
             ),
           ).map(({ id, title }) => ({ id, title })),
-          filesNote: TASK_DETAIL_TEXT.noFiles,
+          filesNote: t("detail.noFiles"),
           freeFileSlots: Math.max(
             0,
             LOCAL_TASK_MAX_FILES - task.files.length - input.pending.length,
@@ -427,6 +423,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
                   environmentId: opens.kind === "elsewhere" ? opens.environmentId : environmentId,
                   threadId: opens.threadId,
                 },
+          removeLabel: t("removeLink", { name: label }),
         })),
         files: [
           ...task.files.map((file) => ({
@@ -434,14 +431,14 @@ function createSheet(core: TasksCore, target: TaskTarget) {
             name: file.name,
             detail: formatTaskFileSize(file.sizeBytes),
             state: file.type,
-            removeLabel: `Remove ${file.name}`,
+            removeLabel: t("removeLink", { name: file.name }),
           })),
           ...input.pending.map((file) => ({
             id: file.key,
             name: file.name,
             detail: file.error ?? uploadingFileDetail(file.progress),
             state: file.error === null ? ("uploading" as const) : ("failed" as const),
-            removeLabel: file.error === null ? null : `Dismiss ${file.name}`,
+            removeLabel: file.error === null ? null : t("dismissFile", { name: file.name }),
           })),
         ],
         groupMembers: linked.map(({ key, chat }, position) => ({
@@ -449,6 +446,9 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           ...groupChatText(chat),
           canMoveUp: canEditGroup && position > 0,
           canMoveDown: canEditGroup && position < linked.length - 1,
+          moveUpLabel: t("moveUp", { name: groupChatText(chat).title }),
+          moveDownLabel: t("moveDown", { name: groupChatText(chat).title }),
+          unlinkLabel: t("unlink", { name: groupChatText(chat).title }),
         })),
         groupSuggestions: suggestions.map((chat) => ({
           id: scopedThreadKey(chat.ref),
@@ -478,6 +478,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
         view: sheet,
         privacy,
         nowMs,
+        t: taskTexts.read(),
       });
     },
     subscribe: (onChange) => {
@@ -493,6 +494,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           machines.subscribe,
           view.subscribe,
           sharingMode.subscribe,
+          taskTexts.subscribe,
           (changed) => files.pendingFiles.subscribe(changed),
         ],
         onChange,

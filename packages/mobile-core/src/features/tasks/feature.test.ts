@@ -1,3 +1,4 @@
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
 import { useLocalTasksStore } from "@ryco/client-runtime/state/tasks";
 import type { EnvironmentId, LocalTask } from "@ryco/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -144,6 +145,17 @@ async function answer(choice: string) {
 
 const notice = () => host.open("undo", {}).read().state.notice;
 
+describe("the words", () => {
+  it("follow the language", async () => {
+    await begin([]);
+    const words = host.open("words", {});
+    expect(words.read().state).toMatchObject({ newTask: "New task", due: "Due" });
+    await i18n.select(resolveLocaleSelection("de", []));
+    await eventually(() => expect(words.read().state).toMatchObject({ newTask: "Neue Aufgabe" }));
+    await i18n.select(resolveLocaleSelection("en", []));
+  });
+});
+
 describe("the list", () => {
   it("files every machine's tasks by due day, most pressing first", async () => {
     await begin(
@@ -246,7 +258,7 @@ describe("the list", () => {
     await eventually(() => expect(list.outline()).toEqual(["# No date 1", "  New page"]));
     await run("search", { query: "nothing like it" });
     await eventually(() =>
-      expect(list.state().empty).toMatchObject({ title: "No results", actionLabel: null }),
+      expect(list.state().empty).toMatchObject({ title: "No results", action: null }),
     );
     await run("search", { query: null });
     await run("selectMachine", { machineId: null });
@@ -318,7 +330,7 @@ describe("the list", () => {
     await eventually(() =>
       expect(list.state().empty).toMatchObject({
         title: "No tasks yet",
-        actionLabel: "Add a task",
+        action: { kind: "add", label: "Add task" },
       }),
     );
   });
@@ -456,6 +468,28 @@ describe("a task's sheet", () => {
     await eventually(() => expect(sheet.task()).toMatchObject({ notes: "Old", saving: false }));
     expect(await sheet.run("endEditing", { field: "notes" })).toEqual({ text: "New" });
     await eventually(() => expect(node.read("a").notes).toBe("New"));
+  });
+
+  it("keeps a priority chosen while the notes are on their way", async () => {
+    await begin([localTask("a", { notes: "Old" })]);
+    const sheet = await openTask("a");
+    const save = node.server.updateLocalTask.getMockImplementation()!;
+    let arrive = () => {};
+    const road = new Promise<void>((resolve) => (arrive = resolve));
+    node.server.updateLocalTask.mockImplementationOnce(async (input) => {
+      await road;
+      return save(input);
+    });
+    await sheet.run("write", { field: "notes", text: "New" });
+    await eventually(() => expect(node.server.updateLocalTask).toHaveBeenCalledTimes(1));
+    await sheet.run("setPriority", { priority: "urgent" });
+    await eventually(() => expect(sheet.task()).toMatchObject({ priority: "urgent", notes: "New" }));
+    arrive();
+    await eventually(() =>
+      expect(node.read("a")).toMatchObject({ priority: "urgent", notes: "New" }),
+    );
+    await eventually(() => expect(sheet.task().saving).toBe(false));
+    expect(sheet.task().priority).toBe("urgent");
   });
 
   it("saves what is being typed when it closes", async () => {

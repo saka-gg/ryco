@@ -16,13 +16,14 @@ import {
   taskCapturePlaceholder,
   tasksAddedLabel,
 } from "./model/taskCaptureModel.ts";
-import { TASK_PRIORITY_LABELS, type TaskPriority } from "./model/tasksListModel.ts";
+import type { TaskPriority } from "./model/tasksListModel.ts";
 import {
   rememberCapture,
   resolveCaptureMachine,
   resolveCaptureProject,
 } from "./model/tasksMachinesModel.ts";
 import { createTaskProjects } from "./slices.ts";
+import { taskTexts, type TaskTexts } from "./texts.ts";
 
 type CaptureTopic = (typeof tasksContract)["topics"]["capture"];
 type CaptureValue = TopicValue<CaptureTopic>;
@@ -81,7 +82,9 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
       readonly draft: Draft;
       readonly projects: ReturnType<typeof projectsOf>;
       readonly machines: ReturnType<typeof machines.read>;
+      readonly t: TaskTexts;
     }): CaptureValue => {
+      const { t } = input;
       const current = captureDraft(input.draft);
       const choices = taskCaptureChoices(current, Date.now());
       const reachable = input.machines.filter((machine) => machine.reachable);
@@ -93,7 +96,7 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
           canAdd: choices.canAdd,
           machine:
             input.machines.find((machine) => machine.environmentId === current.environmentId)
-              ?.label ?? "Machine",
+              ?.label ?? t("words.machine"),
           machines:
             reachable.length > 1
               ? reachable.map((machine) => ({
@@ -107,21 +110,22 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
             current.projects.length === 0
               ? []
               : [
-                  { id: "", title: "No project", selected: choices.projectId === null },
+                  { id: "", title: t("noProject"), selected: choices.projectId === null },
                   ...current.projects.map((project) => ({
                     id: project.projectId,
                     title: project.name,
                     selected: project.projectId === choices.projectId,
                   })),
                 ],
-          due: choices.dueLabel,
+          due: choices.dueAt === null ? t("words.due") : choices.dueLabel,
           hasDue: choices.dueAt !== null,
           dueChoices: choices.dueChoices,
           priority: current.priority,
-          priorityLabel: choices.priorityLabel,
+          priorityLabel:
+            current.priority === "normal" ? t("words.priority") : t(`priority.${current.priority}`),
           priorities: CAPTURE_PRIORITIES.map((priority) => ({
             priority,
-            label: TASK_PRIORITY_LABELS[priority],
+            label: t(`priority.${priority}`),
           })),
           added: tasksAddedLabel(current.added),
         },
@@ -137,6 +141,7 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
         draft: current,
         projects: projectsOf(current.environmentId),
         machines: machines.read(),
+        t: taskTexts.read(),
       });
     },
     subscribe: (onChange) => {
@@ -155,7 +160,7 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
         });
         onChange();
       };
-      const stop = subscribeAll([machines.subscribe, draft.subscribe], follow);
+      const stop = subscribeAll([machines.subscribe, draft.subscribe, taskTexts.subscribe], follow);
       follow();
       return () => {
         stop();
