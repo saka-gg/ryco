@@ -154,8 +154,6 @@ export interface InboxThreadRow {
   readonly runningSince?: string | null;
   /** Done for its work group: settled, or at rest with nothing queued, whatever its connection. */
   readonly finished?: boolean;
-  /** Waits for an approval, which Needs you answers in place. */
-  readonly needsApproval?: boolean;
   /** This row stands for its whole work group (`inboxWorkGroupModel.ts`). */
   readonly workGroup?: InboxWorkGroup;
   /** Delegated children folded under this row in Chats (`nestDelegatedInboxRows`). */
@@ -453,7 +451,6 @@ export function buildInboxSections(input: BuildInboxInput): ReadonlyArray<InboxS
       finished:
         entry.lifecycle.classification === "settled" ||
         (followUpQueue === null && liveThreadRowState(thread) === "idle"),
-      needsApproval: thread.hasPendingApprovals,
       // Archive's own rule: the shared connection rule plus a conversation and no running turn.
       canArchive:
         environment?.stale !== true && resolveThreadLifecycleAvailability(entry).archive.enabled,
