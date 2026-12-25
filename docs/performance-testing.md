@@ -430,8 +430,12 @@ and `direct-deflate` (the desktop and browser socket). The script's header lists
 ### Harness results (2026-12-25)
 
 These are harness-only numbers from a Node client on loopback, not from a phone. Medians of three
-runs, replay / snapshot, at commit `47caf4949`. All 456 measured reconnects succeeded. The compact data
+runs, replay / snapshot, at commit `47caf4949`. The historical data contains 456 observations:
+432 uncut reconnects and 24 deliberate interruptions, with zero recorded errors under the original
+accounting. Nine cut observations had not caught up and 18 had not settled when cut. The compact data
 with ranges is in [measurements/reconnect-catch-up.json](measurements/reconnect-catch-up.json).
+The revised harness reports intentional cuts separately and fails on unexpected errors or uncut
+reconnects that fail to reach the measured milestones.
 "40 × 120" is 40 finished assistant replies of 120 characters, one event each.
 
 Direct route:
@@ -520,6 +524,8 @@ The measured interval is in parentheses.
   transfer. Every replay with events pays one, because the `resumed` head is a chunk of its own.
 - A second disconnect costs the same again. When the connection dropped 4 s in, the replay had applied
   nothing and started over. So had the direct snapshot; the relay one had arrived at 3.1 s and resumed.
+  A resumed connection after an interrupted snapshot backfill measures catch-up to the sequence
+  already seen; it does not demonstrate that canceled older-history pages were retrieved.
 - Tool output is bounded in both arms (`liveActivityPayloads: "preview"`).
 
 Limits: the link has no loss or jitter, and the sizes between the measured points are interpolated.
