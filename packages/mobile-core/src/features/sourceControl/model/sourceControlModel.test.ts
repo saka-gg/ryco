@@ -6,7 +6,7 @@ import {
   sourceControlActionAvailability,
   sourceControlStatusLine,
   sourceControlSyncLine,
-} from "./sourceControlModel";
+} from "./sourceControlModel.ts";
 
 const status = {
   isRepo: true,

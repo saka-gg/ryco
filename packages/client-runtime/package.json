@@ -715,6 +715,10 @@
       "types": "./src/i18n/catalogs/en/automations.ts",
       "import": "./src/i18n/catalogs/en/automations.ts"
     },
+    "./i18n/messages/mobileGit": {
+      "types": "./src/i18n/catalogs/en/mobileGit.ts",
+      "import": "./src/i18n/catalogs/en/mobileGit.ts"
+    },
     "./i18n/messages/mobileMachine": {
       "types": "./src/i18n/catalogs/en/mobileMachine.ts",
       "import": "./src/i18n/catalogs/en/mobileMachine.ts"
