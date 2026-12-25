@@ -266,7 +266,7 @@ public struct RycoNoticeButtonStyle: ButtonStyle {
       .rycoSurface(
         isPrimary ? .ryco.foreground : .clear, border: isPrimary ? nil : .ryco.border, in: .capsule
       )
-      .contentShape(Rectangle().inset(by: -8))
+      .contentShape(RycoTouchShape(.rect))
       .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
   }
 }

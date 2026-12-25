@@ -35,8 +35,10 @@ public struct RycoChipBar<Value: Hashable>: View {
   }
 
   public var body: some View {
-    ScrollView(.horizontal) { row }
+    // The scroll view takes no touch outside itself, so it is as high as a chip's touch area.
+    ScrollView(.horizontal) { row.padding(.vertical, .ryco.x1) }
       .scrollIndicators(.hidden)
+      .padding(.vertical, -.ryco.x1)
       .accessibilityElement(children: .contain)
   }
 
@@ -83,7 +85,7 @@ private struct Chip<Value: Hashable>: View {
     .padding(.horizontal, .ryco.x3_5)
     .frame(minHeight: 32)
     .background(isSelected ? .ryco.primary : .ryco.subtleStrong, in: .capsule)
-    .contentShape(Capsule().inset(by: -4))
+    .contentShape(RycoTouchShape(.capsule))
   }
 }
 

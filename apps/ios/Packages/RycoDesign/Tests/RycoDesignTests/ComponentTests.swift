@@ -183,3 +183,47 @@ import Testing
     #expect(Path(svg: data) == nil)
   }
 }
+
+/// How large a control looks may change with the text; how large it is to a finger may not go
+/// below 44 pt.
+@MainActor @Suite struct TouchTargetTests {
+  nonisolated static let sizes = DynamicTypeSize.allCases
+
+  private func size(_ view: some View, _ typeSize: DynamicTypeSize) -> CGSize {
+    NSHostingView(rootView: view.rycoRoot().dynamicTypeSize(typeSize)).fittingSize
+  }
+
+  private func touches(_ size: CGSize, _ shape: some Shape) -> CGRect {
+    RycoTouchShape(shape).path(in: CGRect(origin: .zero, size: size)).boundingRect
+  }
+
+  @Test func growsOnlyWhatIsTooSmall() {
+    #expect(
+      touches(CGSize(width: 100, height: 38), .rect) == CGRect(x: 0, y: -3, width: 100, height: 44))
+    #expect(
+      touches(CGSize(width: 30, height: 60), .rect) == CGRect(x: -7, y: 0, width: 44, height: 60))
+    #expect(
+      touches(CGSize(width: 90, height: 50), .capsule) == CGRect(x: 0, y: 0, width: 90, height: 50))
+  }
+
+  @Test(arguments: sizes) func holdsForEveryTextSize(typeSize: DynamicTypeSize) {
+    for size in [
+      size(Button("Go") {}.buttonStyle(.rycoPrimary), typeSize),
+      size(Button("Go") {}.buttonStyle(.rycoPrimary(.compact)), typeSize),
+    ] {
+      let area = touches(size, .capsule)
+      #expect(area.width >= 44 && area.height >= 44, "\(size)")
+      // Around the middle, so it reaches as far above the button as below it.
+      #expect(abs(area.midY - size.height / 2) < 0.01)
+    }
+    #expect(size(Button("Go") {}.buttonStyle(.rycoPrimary(.large)), typeSize).height >= 54)
+    #expect(size(Button("Go") {}.buttonStyle(.rycoQuiet), typeSize).height >= 54)
+  }
+
+  /// The looks: the padding around one line of text, as before.
+  @Test func leavesTheLooks() {
+    #expect(size(Button("Go") {}.buttonStyle(.rycoPrimary), .large).height == 43)
+    #expect(size(Button("Go") {}.buttonStyle(.rycoPrimary(.compact)), .large).height == 39)
+    #expect(size(Button("Go") {}.buttonStyle(.rycoPrimary), .xSmall).height < 43)
+  }
+}
