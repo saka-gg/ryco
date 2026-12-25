@@ -24,7 +24,6 @@ import XCTest
     try view("Usage").tap()
     let cost = app.staticTexts["usage.cost"]
     try require(cost, "What the providers recorded never came.", within: 60)
-    XCTAssertTrue(text(containing: "Total tokens").exists)
     screenshotInBothAppearances("usage")
     scroll(to: app.otherElements["usage.chart"].firstMatch)
     app.otherElements["usage.chart"].firstMatch.tap()
@@ -34,6 +33,8 @@ import XCTest
     scroll(to: day)
     day.tap()
     try waitUntil(day, "is not selected") { $0.isSelected }
+    let total = text(containing: "Total tokens")
+    XCTAssertTrue(total.waitForExistence(timeout: 5), "The totals are missing.")
     app.swipeUp()
     screenshotInBothAppearances("usage breakdown")
 
@@ -83,10 +84,12 @@ import XCTest
     try showChatRow(node)
     useLargestText()
     app.tabBars.buttons["Usage"].tap()
-    try require(app.staticTexts["Account 2"], "The limits never came.", within: 60)
-    screenshot("limits largest text")
-    app.swipeUp()
-    screenshot("limits largest text further down")
+    // The accounts are too far down to be there yet.
+    try require(text(containing: "Account limits reported"), "The limits never came.", within: 60)
+    for page in 1...5 {
+      screenshot("limits largest text \(page)")
+      app.swipeUp()
+    }
     app.tabBars.buttons["Usage"].tap()
     for name in ["Usage", "Activity"] {
       try view(name).tap()

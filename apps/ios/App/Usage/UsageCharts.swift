@@ -47,17 +47,12 @@ struct UsageDaysChart: View {
         ForEach(Array(chart.series.enumerated()), id: \.element.id) { index, series in
           UsageLegend(
             color: Color(usage: series.color),
-            text: [series.label, amount(index)].compactMap(\.self).joined(separator: " "))
+            // The days may be older than the series.
+            text: [series.label, day?.texts.dropFirst(index).first].compactMap(\.self).joined(separator: " "))
         }
       }
       if let day { UsageNote(day.label).accessibilityIdentifier("usage.chart.day") }
     }
-  }
-
-  /// What a provider has on the selected day. The days may be older than the series.
-  private func amount(_ series: Int) -> String? {
-    guard let texts = day?.texts, texts.indices.contains(series) else { return nil }
-    return texts[series]
   }
 
   private struct Run {

@@ -105,6 +105,8 @@ private struct UsagePage: View {
         position.scrollTo(edge: .top)
       }
     }
+    // A link's view starts at its top, wherever the last one was left.
+    .onChange(of: stage.linksOpened) { position.scrollTo(edge: .top) }
     .accessibilityIdentifier("usage.screen")
   }
 
