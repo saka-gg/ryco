@@ -154,4 +154,32 @@ export default {
   "empty.noneDetail":
     "Schreib auf, was zu tun ist, und starte aus jeder Aufgabe einen Chat, wenn du so weit bist.",
   "capture.added": { one: "{count} Aufgabe hinzugefügt", other: "{count} Aufgaben hinzugefügt" },
+
+  "list.offline": { one: "{names} ist offline.", other: "{names} sind offline." },
+  "list.offlineRead":
+    "Die Aufgaben zeigen den letzten Stand und lassen sich erst wieder ändern, wenn die Verbindung steht.",
+  "list.offlineUnread": "Die Aufgaben erscheinen, sobald die Verbindung wieder steht.",
+  "list.groupNotice":
+    "Einige Rechner oder Aufgaben sind nicht verfügbar. Nur verbundene Rechner zeigen die Titel der Chats.",
+  "detail.offline": "{machine} ist offline. Ändern geht wieder, sobald er verbunden ist.",
+  "detail.itsMachine": "Der Rechner",
+  "detail.saved": "Stand vom {when}. Lade die Aufgabe neu, bevor du sie änderst.",
+  "detail.hintDone": "Öffne die Aufgabe wieder, um einen Chat zu starten.",
+  "detail.hint": "Der Chat startet mit den Notizen und Links der Aufgabe.",
+  "detail.hintFiles":
+    "Der Chat startet mit den Notizen und Links der Aufgabe und bekommt ihre Dateien.",
+  "detail.linksFull":
+    "Entferne einen Link, um einen neuen hinzuzufügen. Eine Aufgabe fasst {count} Links.",
+  "detail.uploading": "Wird hochgeladen … {percent} %",
+  "detail.suggestions": "Von verbundenen Rechnern. Der Link wird auf {machine} gespeichert.",
+  "missing.title": "Aufgabe nicht gefunden",
+  "missing.detail":
+    "Vielleicht wurde sie auf einem anderen Gerät gelöscht. Schließe das Blatt, um zurückzugehen.",
+  "link.paste.menu": "URL oder Schlüssel einfügen",
+  "link.paste.title": "Link hinzufügen",
+  "link.paste.message":
+    "Füge die URL eines Pull Requests, Issues oder Jira-Eintrags, einen Jira-Schlüssel oder eine Webadresse ein.",
+  "link.branch.menu": "Ein Branch",
+  "link.branch.title": "Branch verknüpfen",
+  "link.branch.message": "Sein Name, wie git ihn kennt.",
 } as const satisfies TranslationCatalog<typeof mobileTasksMessages.source>;

@@ -55,17 +55,11 @@ import {
   FILES_NOT_ADDED_TITLE,
   formatTaskFileSize,
   groupChatText,
-  groupSuggestionsNote,
-  LINK_PROMPTS,
+  type LINK_PROMPTS,
   linkFromPrompt,
-  missingTaskText,
   NOTES_SAVE_DELAY_MS,
-  TASK_DETAIL_TEXT,
-  taskChatHint,
-  taskReadOnlyReason,
   THREAD_GROUP_CHOICES,
   TOO_MANY_LINKS,
-  uploadingFileDetail,
 } from "./model/taskDetailText.ts";
 import { canEditTaskGroup, isCurrentGroupTask } from "./model/taskGroupsModel.ts";
 import { TASK_CHAT_WORDS, type TaskPriority } from "./model/tasksListModel.ts";
@@ -276,14 +270,23 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     const { task, environment, projects, summaries, privacy, view: sheet, t } = input;
     if (!task)
       return {
-        state: { task: null, missing: missingTaskText(environment.readAt !== null) },
+        state: {
+          task: null,
+          missing:
+            environment.readAt === null
+              ? { title: t("empty.loading"), detail: "" }
+              : { title: t("missing.title"), detail: t("missing.detail") },
+        },
         lists: EMPTY_LISTS,
       };
     const machine = machineOf(input.machines);
-    const readOnly = taskReadOnlyReason({
-      savedReadAt: environment.saved?.ids.has(taskId) ? environment.saved.readAt : null,
-      machine,
-    });
+    const savedReadAt = environment.saved?.ids.has(taskId) ? environment.saved.readAt : null;
+    const readOnly =
+      savedReadAt !== null
+        ? t("detail.saved", { when: new Date(savedReadAt).toLocaleString() })
+        : machine?.reachable
+          ? null
+          : t("detail.offline", { machine: machine?.label ?? t("detail.itsMachine") });
     const readThread = threadReader(summaries, privacy);
     const done = task.state === "done";
     const chats = taskChatRows(task, readThread, readThread, privacy);
@@ -322,7 +325,16 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           readOnly,
           opens: latest ? { environmentId, threadId: latest.threadId } : null,
           canStart: !done && readOnly === null,
-          hint: readOnly === null ? taskChatHint(task) : null,
+          hint:
+            readOnly !== null
+              ? null
+              : done
+                ? t("detail.hintDone")
+                : task.files.length > 0
+                  ? t("detail.hintFiles")
+                  : task.links.length > 0
+                    ? t("detail.hint")
+                    : null,
           priority: task.priority,
           priorities: DETAIL_PRIORITIES.map((priority) => ({
             priority,
@@ -373,18 +385,21 @@ function createSheet(core: TasksCore, target: TaskTarget) {
                             linked.length < members.length ? t("detail.startedChatsStay") : null,
                           full,
                           searchNote: full
-                            ? TASK_DETAIL_TEXT.linksFull
-                            : groupSuggestionsNote(machine.label),
+                            ? t("detail.linksFull", { count: LOCAL_TASK_MAX_LINKS })
+                            : t("detail.suggestions", { machine: machine.label }),
                           emptyNote:
                             full || suggestions.length > 0 ? null : t("detail.noMatchingThreads"),
                         },
                 }
               : null,
-          chatsTitle: chats.length === 1 ? t("words.chat") : t("detail.chats", { count: chats.length }),
+          chatsTitle:
+            chats.length === 1 ? t("words.chat") : t("detail.chats", { count: chats.length }),
           linksNote: t("detail.noLinks"),
           linkPrompts: (["paste", "branch"] as const).map((kind) => ({
             kind,
-            ...LINK_PROMPTS[kind],
+            menu: t(`link.${kind}.menu`),
+            title: t(`link.${kind}.title`),
+            message: t(`link.${kind}.message`),
           })),
           linkableChats: linkableTaskChats(
             task,
@@ -438,7 +453,8 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           ...input.pending.map((file) => ({
             id: file.key,
             name: file.name,
-            detail: file.error ?? uploadingFileDetail(file.progress),
+            detail:
+              file.error ?? t("detail.uploading", { percent: Math.round(file.progress * 100) }),
             state: file.error === null ? ("uploading" as const) : ("failed" as const),
             removeLabel: file.error === null ? null : t("dismissFile", { name: file.name }),
           })),

@@ -150,4 +150,27 @@ export const mobileTasksMessages = defineMessages("mobileTasks", {
   "empty.noneDetail":
     "Jot down what needs doing; start an agent chat from any task when you are ready.",
   "capture.added": { one: "{count} task added", other: "{count} tasks added" },
+
+  "list.offline": { one: "{names} is offline.", other: "{names} are offline." },
+  "list.offlineRead": "Their tasks show as last read and can't change until they're back.",
+  "list.offlineUnread": "Their tasks show once they're back.",
+  "list.groupNotice":
+    "Some machines or tasks are unavailable. Only connected machines show thread titles.",
+  "detail.offline": "{machine} is offline. Changes are available when it reconnects.",
+  "detail.itsMachine": "Its machine",
+  "detail.saved": "Saved {when}. Refresh the task before editing it.",
+  "detail.hintDone": "Reopen the task to start a chat for it.",
+  "detail.hint": "The chat starts with the task’s notes and links.",
+  "detail.hintFiles": "The chat starts with the task’s notes and links and gets its files.",
+  "detail.linksFull": "Remove a link to add another. A task can hold {count} links.",
+  "detail.uploading": "Uploading… {percent}%",
+  "detail.suggestions": "From connected machines. Adding a thread saves its link on {machine}.",
+  "missing.title": "Task not found",
+  "missing.detail": "It may have been deleted on another device. Close this sheet to go back.",
+  "link.paste.menu": "Paste a URL or key",
+  "link.paste.title": "Add a link",
+  "link.paste.message": "Paste a pull request, issue or Jira URL, a Jira key, or any web address.",
+  "link.branch.menu": "A branch",
+  "link.branch.title": "Link a branch",
+  "link.branch.message": "Its name, as git knows it.",
 });

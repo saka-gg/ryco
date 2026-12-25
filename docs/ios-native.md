@@ -380,7 +380,7 @@ services under them (`model/`, `service.ts`), so a rule has one home.
 - **Its texts are in the `mobileTasks` catalog**, English and German. The fixed labels come as one topic,
   `tasks.words`; `TaskWordsReader` puts them into the environment as `TaskWords`. A new label is a line in
   `words.ts`, one in each catalog, and `generate:swift`. Still English only: what Undo and the questions say,
-  offline and read-only notices, and the hints under the chat button.
+  what went wrong with a link, a file or an assignee, and the summary of a thread group.
 - **A row** swipes right to complete and left to start or open its chat; its Due menu is beside that. A long
   press has all of it, the priority and Delete.
 

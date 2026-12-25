@@ -92,6 +92,16 @@ function emptyText(empty: TasksEmptyText, t: TaskTexts) {
   }
 }
 
+/** Which machines are away, and what that means for their tasks. */
+function offlineText(slices: ReadonlyArray<TaskListSlice>, t: TaskTexts): string {
+  const offline = slices.filter((slice) => !slice.machine.reachable);
+  const names = offline.map((slice) => slice.machine.label).join(", ");
+  const wasRead = offline.some((slice) => slice.environment.readAt !== null);
+  return `${t("list.offline", { count: offline.length, names })} ${t(
+    wasRead ? "list.offlineRead" : "list.offlineUnread",
+  )}`;
+}
+
 /** The Tasks tab: every machine's tasks by due day, or the groups of their chats. */
 export function createTasksList(
   core: Pick<PhoneCore, "platform" | "registry" | "settings" | "tasks">,
@@ -171,9 +181,8 @@ export function createTasksList(
       tabStateLoaded: input.tabStateLoaded,
     });
     // Of the machines shown: nothing of them is there to show, not even a saved copy.
-    const neverRead = (filter.slice === null ? input.slices : [filter.slice]).every(
-      (slice) => slice.environment.readAt === null,
-    );
+    const shown = filter.slice === null ? input.slices : [filter.slice];
+    const neverRead = shown.every((slice) => slice.environment.readAt === null);
     const filteredProject = projects.find((project) => project.id === filter.projectId);
     return {
       state: {
@@ -208,6 +217,8 @@ export function createTasksList(
             : t("list.filtered", { name: filteredProject.name }),
         searchPlaceholder: t(mode === "groups" ? "list.searchGroups" : "list.search"),
         ...status,
+        offlineNotice: status.offlineNotice === null ? null : offlineText(shown, t),
+        groupNotice: status.groupNotice === null ? null : t("list.groupNotice"),
         empty:
           status.loading || items.length > 0
             ? null
