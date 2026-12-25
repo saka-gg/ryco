@@ -54,7 +54,7 @@ const { values } = parseArgs({
     credentials: { type: "string", default: process.env.RYCO_HUB_CREDENTIALS },
     "approve-command": { type: "string", default: process.env.RYCO_HUB_APPROVE_COMMAND },
     simulator: { type: "string" },
-    only: { type: "string", default: "RycoUITests/HubLiveTests" },
+    only: { type: "string", multiple: true, default: ["RycoUITests/HubLiveTests"] },
   },
 });
 

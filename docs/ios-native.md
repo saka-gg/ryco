@@ -612,7 +612,8 @@ written yet. `RYCO_PAIRING_URL` pairs at the start. Preview and Production ignor
 
 Prefer the first that can fail for the bug you have in mind. `e2e.ts` starts a scratch node with its own
 data and an agent that answers without a model, creates chats, runs the app's unit and UI tests and stops
-the node; `--only RycoUITests/ShellTests` runs a part. Checkouts can run it at the same time. A UI test
+the node; `--only RycoUITests/ShellTests` runs a part; repeat the flag
+or separate names with commas for more. Checkouts can run it at the same time. A UI test
 starts with `launchFresh()`. For what no node can bring about, such as a storage that does not answer,
 `changeCore(of:with:)` puts a script behind the core that changes what it hears or says.
 A test asks `ScratchNode` for a pairing link, a chat of its own, a second node with the

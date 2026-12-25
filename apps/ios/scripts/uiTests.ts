@@ -7,6 +7,7 @@ import * as http from "node:http";
 import * as net from "node:net";
 import * as path from "node:path";
 
+import { onlyTestingArguments } from "./onlyTests.ts";
 import { AGENT_REPLY, AGENT_REPLY_END } from "./scratchAgent.ts";
 import type { ScratchNode } from "./scratchNode.ts";
 import { takeSimulator } from "./simulator.ts";
@@ -91,7 +92,7 @@ let running: ChildProcess | undefined;
 
 async function xcodebuild(
   simulator: string,
-  only: string | undefined,
+  onlyTesting: ReadonlyArray<string>,
   environment: Record<string, string>,
 ): Promise<number> {
   const bundle = path.join(results, "Result.xcresult");
@@ -106,7 +107,7 @@ async function xcodebuild(
       ...["-derivedDataPath", derivedData, "-resultBundlePath", bundle],
       // Clones of the simulator would be other devices than the one asked for.
       ...["-parallel-testing-enabled", "NO"],
-      ...(only === undefined ? [] : [`-only-testing:${only}`]),
+      ...onlyTesting,
       // No test may reach the public Hub. One that wants a Hub names it when it starts the app.
       ...["RYCO_HUB_URL=", "RYCO_HUB_RELYING_PARTY="],
     ],
@@ -137,8 +138,8 @@ async function xcodebuild(
 export interface UITestRun {
   /** The one to use; without it, whichever shared one is free. */
   readonly simulator?: string | undefined;
-  /** `<Target/Class/test>`; everything without it. */
-  readonly only?: string | undefined;
+  /** What `--only` was given: `<Target/Class/test>`, or several; everything without it. */
+  readonly only?: ReadonlyArray<string> | undefined;
   readonly startNode: () => Promise<ScratchNode>;
   /** Runs once the node has its chats, before the tests; `cleanUp` undoes what it did. */
   readonly prepare?: (
@@ -155,6 +156,8 @@ export interface UITestRun {
 
 /** Sets this process's exit code to that of the tests. */
 export async function runUITests(run: UITestRun): Promise<void> {
+  // First, so that a wrong name ends the run before it takes anything.
+  const onlyTesting = onlyTestingArguments(run.only);
   execFileSync(path.join(ios, "scripts/generate.sh"), { stdio: "inherit" });
   const nodes: Array<Promise<ScratchNode>> = [];
   const startNode = () => {
@@ -205,7 +208,7 @@ export async function runUITests(run: UITestRun): Promise<void> {
       prepared?.requests ?? {},
     );
     try {
-      process.exitCode = await xcodebuild(simulator.udid, run.only, {
+      process.exitCode = await xcodebuild(simulator.udid, onlyTesting, {
         RYCO_E2E_CONTROL_URL: control.url,
         RYCO_E2E_THREAD_ID: threadId,
         RYCO_E2E_ENVIRONMENT_ID: node.environmentId,
