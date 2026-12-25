@@ -1,4 +1,5 @@
 import Foundation
+import RycoDesign
 
 /// The syntax colors of a whole file, for a view that lays out its text itself.
 public enum CodeColors {
