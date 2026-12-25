@@ -127,6 +127,9 @@ function control(overrides: Partial<PullRequestActionsControl> = {}): PullReques
     edits: { edit: false, reviewers: false, labels: false, comment: false },
     runUpdate: () => undefined,
     addComment: () => undefined,
+    replyToThread: () => undefined,
+    setThreadResolved: () => undefined,
+    rerunFailedChecks: () => undefined,
     ...overrides,
   };
 }

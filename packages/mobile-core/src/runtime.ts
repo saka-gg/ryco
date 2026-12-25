@@ -38,6 +38,7 @@ import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
 import { createPhoneTasks, type PhoneTasks } from "./features/tasks/service.ts";
+import { createPullRequests, type PullRequests } from "./features/pullRequests/pullRequests.ts";
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
 import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
@@ -87,6 +88,8 @@ export interface PhoneCore {
   readonly tasks: PhoneTasks;
   /** The tasks this phone sent, and those it keeps for a machine that is away. */
   readonly newTaskLaunches: NewTaskLaunches;
+  /** What the hosts said of pull requests, and the reviews being written here. */
+  readonly pullRequests: PullRequests;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
   readonly start: () => () => void;
 }
@@ -160,6 +163,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     appLifecycle,
   });
   const composer = createComposer({ platform, registry, hub, preferences });
+  const pullRequests = createPullRequests({ kv: platform.kv, registry });
   const settings = createPhoneSettings({ platform, registry, hub, preferences });
   const tasks = createPhoneTasks({
     platform,
@@ -181,6 +185,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     composer.forgetEnvironment(environmentId);
     newTaskLaunches.forgetEnvironment(environmentId);
     tasks.forgetEnvironment(environmentId);
+    pullRequests.forgetEnvironment(environmentId);
   };
 
   return {
@@ -193,6 +198,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     composer,
     tasks,
     newTaskLaunches,
+    pullRequests,
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),
@@ -213,6 +219,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
         composer.start(),
         tasks.start(),
         newTaskLaunches.run(),
+        pullRequests.start(),
         settings.start(),
         on("foreground", preferences.retryStoredRead),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),

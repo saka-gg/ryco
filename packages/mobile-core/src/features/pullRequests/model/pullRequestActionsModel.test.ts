@@ -2,6 +2,7 @@ import type {
   ChangeRequestViewerCapabilities,
   SourceControlChangeRequestDetail,
 } from "@ryco/contracts";
+import type { ChangeRequestCheckState } from "@ryco/shared/changeRequestChecks";
 import type { ChangeRequestNextAction } from "@ryco/client-runtime/state/pull-request-review";
 import { getChangeRequestHostCapabilities } from "@ryco/shared/changeRequestHostCapabilities";
 import * as Option from "effect/Option";
@@ -9,6 +10,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildPullRequestMergeInput,
+  canRerunPullRequestChecks,
+  pullRequestThreadActions,
+  rerunnablePullRequestRuns,
   canMarkPullRequestFilesViewed,
   pullRequestReviewedHead,
   buildPullRequestUpdateBranchInput,
@@ -75,6 +79,63 @@ const base = {
   role: "owner" as const,
   chosenMethod: null,
 };
+
+describe("running failed checks again", () => {
+  const check = (state: ChangeRequestCheckState, run: string | null) => ({
+    state,
+    url: run === null ? null : `https://github.com/acme/app/actions/runs/${run}/job/1`,
+  });
+
+  it("names each finished run with a failed job once", () => {
+    expect(
+      rerunnablePullRequestRuns({
+        checks: [
+          check("failure", "1"),
+          check("cancelled", "1"),
+          check("success", "2"),
+          check("failure", "3"),
+          check("running", "3"),
+          check("failure", null),
+        ],
+      }),
+    ).toEqual(["1"]);
+  });
+
+  it("needs an open pull request, a host that takes it and a role that may", () => {
+    const input = { detail: detail(), capabilities: GITHUB, role: "owner" as const };
+    expect(canRerunPullRequestChecks(input)).toBe(true);
+    expect(canRerunPullRequestChecks({ ...input, detail: detail({ state: "merged" }) })).toBe(
+      false,
+    );
+    expect(canRerunPullRequestChecks({ ...input, capabilities: UNKNOWN })).toBe(false);
+    expect(canRerunPullRequestChecks({ ...input, role: "viewer" })).toBe(false);
+  });
+});
+
+describe("review thread actions", () => {
+  const thread = {
+    isResolved: false,
+    viewerCanReply: true,
+    viewerCanResolve: true,
+    viewerCanUnresolve: false,
+  };
+
+  it("follows the host's word on this thread, and the node's on the role", () => {
+    const input = { thread, capabilities: GITHUB, role: "owner" as const };
+    expect(pullRequestThreadActions(input)).toEqual({ reply: true, resolve: true });
+    expect(pullRequestThreadActions({ ...input, thread: { ...thread, isResolved: true } })).toEqual(
+      { reply: true, resolve: false },
+    );
+    expect(pullRequestThreadActions({ ...input, role: "viewer" })).toEqual({
+      reply: false,
+      resolve: false,
+    });
+    expect(pullRequestThreadActions({ ...input, capabilities: UNKNOWN })).toEqual({
+      reply: false,
+      resolve: false,
+    });
+  });
+});
 
 describe("derivePullRequestActions", () => {
   it("offers review and merge on a mergeable pull request, with the repository's methods", () => {

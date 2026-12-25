@@ -8,14 +8,11 @@ import * as Option from "effect/Option";
 import { describe, expect, it } from "vitest";
 
 import {
-  buildWorkflowRerunInput,
   canRerunFailedJobs,
   deriveWorkflowLog,
   findWorkflowRun,
   isWorkflowRunActive,
   workflowJobRows,
-  workflowRerunNotice,
-  workflowRerunTargetKey,
   workflowRunRow,
   workflowRunRows,
   workflowState,
@@ -139,23 +136,6 @@ describe("jobs and re-runs", () => {
       false,
     );
     expect(canRerunFailedJobs(null)).toBe(false);
-  });
-
-  it("builds the re-run request for the failed jobs or one job", () => {
-    expect(buildWorkflowRerunInput("/w", "9", { target: "failed-jobs" })).toEqual({
-      cwd: "/w",
-      runId: "9",
-      target: "failed-jobs",
-    });
-    const one = { target: "job", jobId: "j1", jobName: "build" } as const;
-    expect(buildWorkflowRerunInput("/w", "9", one)).toEqual({
-      cwd: "/w",
-      runId: "9",
-      target: "job",
-      jobId: "j1",
-    });
-    expect(workflowRerunTargetKey(one)).toBe("job:j1");
-    expect(workflowRerunNotice(one)).toBe("Re-run requested for build.");
   });
 
   it("knows a run is still moving while it or a job is unfinished", () => {

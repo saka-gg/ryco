@@ -8,6 +8,12 @@ import { ErrorBanner } from "../../components/ErrorBanner";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
 import {
+  legacyReviewDraftNote,
+  REVIEW_DRAFT_HIDDEN,
+  reviewCommentsNote,
+  updateBranchConfirmation,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestConfirmations";
+import {
   shownPullRequestActionSheet,
   type PullRequestActionSheet,
 } from "@ryco/mobile-core/features/pullRequests/model/pullRequestActionsModel";
@@ -93,6 +99,7 @@ export function ReviewSheet(props: {
   const busy = control.pending === "review";
   const editable = !busy && control.blockedReason === null && draft.access === "ready";
   const { discardLocal } = draft;
+  const commentsNote = reviewCommentsNote(draft.comments);
   const messages = pullRequestsChangesMessages.source;
   return (
     <ScrollView
@@ -112,16 +119,12 @@ export function ReviewSheet(props: {
       ) : null}
       {control.error ? <ErrorBanner message={control.error} /> : null}
       {draft.access === "hidden" && !control.blockedReason ? (
-        <Text className="text-sm text-foreground-muted">
-          This device has no verified draft for this reviewer and repository. Check the active
-          account and refresh.
-        </Text>
+        <Text className="text-sm text-foreground-muted">{REVIEW_DRAFT_HIDDEN}</Text>
       ) : null}
       {draft.access === "legacy" && control.draftTarget ? (
         <View className="gap-1">
           <Text className="text-sm text-foreground-muted">
-            This older draft has no saved account. Check the text before using it as @
-            {control.draftTarget.viewer} on {control.draftTarget.url}.
+            {legacyReviewDraftNote(control.draftTarget)}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -168,11 +171,8 @@ export function ReviewSheet(props: {
           />
         ))}
       </View>
-      {draft.comments > 0 ? (
-        <Text className="text-sm text-foreground-muted">
-          {draft.comments} line {draft.comments === 1 ? "comment" : "comments"} will be sent with
-          this review.
-        </Text>
+      {commentsNote !== null ? (
+        <Text className="text-sm text-foreground-muted">{commentsNote}</Text>
       ) : null}
       {draft.outdatedNote !== null ? (
         <Text className="text-sm text-foreground-muted">{draft.outdatedNote}</Text>
@@ -289,17 +289,13 @@ export function PullRequestActionsPanel(props: { readonly control: PullRequestAc
     ) : null;
   }
   const blocked = control.blockedReason !== null;
-  const confirmUpdate = () =>
-    Alert.alert(
-      "Update the branch?",
-      control.updateBranch?.method === "rebase"
-        ? "Rebases the branch onto its base. Anyone else working on it will need to pull."
-        : "Merges the base branch into this branch.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Update", onPress: control.runUpdateBranch },
-      ],
-    );
+  const confirmUpdate = () => {
+    const { title, message, confirm } = updateBranchConfirmation(control.updateBranch?.method);
+    Alert.alert(title, message, [
+      { text: "Cancel", style: "cancel" },
+      { text: confirm, onPress: control.runUpdateBranch },
+    ]);
+  };
   return (
     <View className="gap-2 px-4">
       {control.notice ? (
