@@ -13,8 +13,8 @@ import {
   serverFixture,
   serversFixture,
   workspaceFixture,
-} from "./agents.testSupport";
-import { createMachineAgentsController, type MachineAgentsApi } from "./machineAgentsController";
+} from "./agents.testSupport.ts";
+import { createMachineAgentsController, type MachineAgentsApi } from "./machineAgentsController.ts";
 
 const workspace = workspaceFixture();
 const claude = workspaceFixture({

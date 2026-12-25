@@ -23,6 +23,7 @@ import { homeNodeSettingsTargets } from "./model/nodeSettingsTargets.ts";
 import { runSettingsSharingInForeground } from "./model/settingsSharingForeground.ts";
 import { createSharedSettings } from "./sharedSettings.ts";
 import { createSharingMode } from "./sharingMode.ts";
+import { createPhoneUpdates } from "./updates.ts";
 
 export interface DeviceVoice {
   readonly id: string;
@@ -96,6 +97,12 @@ export function createPhoneSettings(
     }),
   };
 
+  const updates = createPhoneUpdates({
+    supervisor,
+    machines,
+    randomUUID: core.platform.randomUUID,
+  });
+
   const shared = createSharedSettings({
     kv,
     generateId: core.platform.randomUUID,
@@ -135,6 +142,7 @@ export function createPhoneSettings(
     crashLog,
     machines,
     writeMachine,
+    updates,
     clientOf: (environmentId: EnvironmentId) => supervisor.read(environmentId)?.client ?? null,
     apiOf: apis.read,
     /** Connections that came or went. */

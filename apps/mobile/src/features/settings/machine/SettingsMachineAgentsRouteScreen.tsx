@@ -1,6 +1,7 @@
 import { MenuView, type MenuAction, type NativeActionEvent } from "@react-native-menu/menu";
 import type { StaticScreenProps } from "@react-navigation/native";
 import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
+import type { SettingsStatusTone } from "@ryco/client-runtime/state/settings/mcpServers";
 import type { EnvironmentId, McpServer } from "@ryco/contracts";
 import { useState, type ReactNode } from "react";
 import { Alert, Linking, RefreshControl, ScrollView, Switch, View } from "react-native";
@@ -16,16 +17,23 @@ import {
   buildPluginsSectionView,
   PLUGIN_DOCS_ACTION,
   pluginStatusForAction,
-  STATUS_TONE_CLASS,
   type AgentControlRowView,
   type AgentsMenuAction,
   type McpServerRowView,
   type PluginRowView,
-} from "./agents/agentsModel";
-import type { AgentsActionResult } from "./agents/machineAgentsController";
+} from "@ryco/mobile-core/features/settings/model/agentsModel";
+import type { AgentsActionResult } from "@ryco/mobile-core/features/settings/model/machineAgentsController";
 import { McpServerEditorSheet } from "./agents/McpServerEditorSheet";
 import { useMachineAgents } from "./agents/useMachineAgents";
 import { useMachineSettings } from "./useMachineSettings";
+
+/** The tone's text color class on the phone's dark grouped lists. */
+const STATUS_TONE_CLASS: Readonly<Record<SettingsStatusTone, string>> = {
+  success: "text-success",
+  warning: "text-warning",
+  error: "text-danger-foreground",
+  outline: "text-foreground-muted",
+};
 
 type Props = StaticScreenProps<{ readonly environmentId: string }>;
 

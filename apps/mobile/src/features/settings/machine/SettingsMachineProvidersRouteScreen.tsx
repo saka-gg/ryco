@@ -24,7 +24,7 @@ import {
   buildAddProviderInstance,
   buildProviderInstancesList,
   type AddProviderChoice,
-} from "./providerInstancesModel";
+} from "@ryco/mobile-core/features/settings/model/providerInstancesModel";
 import { useMachineSettings } from "./useMachineSettings";
 
 type Props = StaticScreenProps<{ readonly environmentId: string }>;

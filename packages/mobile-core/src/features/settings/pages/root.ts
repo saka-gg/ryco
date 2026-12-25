@@ -6,6 +6,7 @@ import {
   readCachedMobileHubProfile,
   subscribeMobileHubProfile,
 } from "../../../hostedHub/hubProfile.ts";
+import { machineText } from "../machineSettings.ts";
 import {
   buildSettingsSections,
   buildSettingsSummary,
@@ -69,6 +70,12 @@ export function rootPage({ platform, settings }: SettingsCore): SettingsPage {
                 symbol: "desktopcomputer",
                 label: t("list.machines"),
                 value: summary.machinesValue,
+              }),
+              openRow({
+                id: "updates",
+                symbol: "arrow.down.circle",
+                label: machineText()("updates.title"),
+                target: { kind: "sheet", page: "updates", environmentId: null, projectId: null },
               }),
             ],
           },

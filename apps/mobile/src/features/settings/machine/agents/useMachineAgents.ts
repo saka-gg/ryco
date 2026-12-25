@@ -5,7 +5,7 @@ import {
   type MachineAgentsApi,
   type MachineAgentsController,
   type MachineAgentsState,
-} from "./machineAgentsController";
+} from "@ryco/mobile-core/features/settings/model/machineAgentsController";
 
 /**
  * One machine's Agents state, read once its api is there and again whenever its connection

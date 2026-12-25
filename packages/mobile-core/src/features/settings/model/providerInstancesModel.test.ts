@@ -15,7 +15,7 @@ import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ProviderAccountsEnvironment } from "@ryco/mobile-core/features/settings/model/providerAccountsModel";
+import type { ProviderAccountsEnvironment } from "./providerAccountsModel.ts";
 import {
   acpAuthMethodRow,
   buildAddProviderInstance,
@@ -30,7 +30,7 @@ import {
   providerEnvironmentRows,
   providerFieldRow,
   providerInstanceEditPatch,
-} from "./providerInstancesModel";
+} from "./providerInstancesModel.ts";
 
 const t = i18n.translator(i18n.getSnapshot(), mobileMachineMessages);
 

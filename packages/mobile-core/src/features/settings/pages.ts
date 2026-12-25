@@ -17,16 +17,22 @@ import { accountsPage } from "./pages/accounts.ts";
 import { appearancePage } from "./pages/appearance.ts";
 import { diagnosticsPage } from "./pages/diagnostics.ts";
 import { inboxPage } from "./pages/inbox.ts";
+import { machineAgentsPage } from "./pages/machineAgents.ts";
+import { machineProviderPage } from "./pages/machineProvider.ts";
+import { machineProvidersPage } from "./pages/machineProviders.ts";
+import { machineSystemPage } from "./pages/machineSystem.ts";
+import { machineWorkPage } from "./pages/machineWork.ts";
 import { notificationsPage } from "./pages/notifications.ts";
 import { voicesPage } from "./pages/readAloud.ts";
 import { rootPage } from "./pages/root.ts";
 import { storagePage } from "./pages/storage.ts";
+import { updatesPage } from "./pages/updates.ts";
 import { workspacePages } from "./pages/workspace.ts";
 
 type PageTopic = (typeof settingsContract)["topics"]["page"];
 
-const keyOf = ({ page, environmentId, projectId }: PageReference) =>
-  JSON.stringify([page, environmentId, projectId]);
+const keyOf = ({ page, environmentId, projectId, instanceId }: PageReference) =>
+  JSON.stringify([page, environmentId, projectId, instanceId ?? null]);
 
 /** The settings pages that are open now. A page and what it remembers end with its last screen. */
 export function createSettingsPages(core: PhoneCore) {
@@ -45,6 +51,12 @@ export function createSettingsPages(core: PhoneCore) {
     about: () => aboutPage(core),
     diagnostics: () => diagnosticsPage(core),
     accounts: () => accountsPage(core),
+    "machine-providers": (reference) => machineProvidersPage(core, reference),
+    "machine-provider": (reference) => machineProviderPage(core, reference),
+    "machine-agents": (reference) => machineAgentsPage(core, reference),
+    "machine-work": (reference) => machineWorkPage(core, reference),
+    "machine-system": (reference) => machineSystemPage(core, reference),
+    updates: () => updatesPage(core),
   };
   const open = new Map<string, { readonly page: SettingsPage; screens: number }>();
 
@@ -57,10 +69,11 @@ export function createSettingsPages(core: PhoneCore) {
       return {
         read: () => {
           const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
-          return wirePage(entry.page.read(), {
-            cancelLabel: t("confirm.cancel"),
-            changeFailed: t("change.failed"),
-          });
+          return wirePage(
+            entry.page.read(),
+            { cancelLabel: t("confirm.cancel"), changeFailed: t("change.failed") },
+            entry.page.refresh !== undefined,
+          );
         },
         subscribe: (changed) => {
           open.set(key, entry);
@@ -88,6 +101,7 @@ export function createSettingsPages(core: PhoneCore) {
         .sections.flatMap(({ rows }) => rows)
         .find(({ wire }) => wire.id === rowId)
         ?.run(change) ?? null,
+    refresh: async (reference: PageReference) => pageOf(reference)?.refresh?.(),
     search: (reference: PageReference, text: string) => pageOf(reference)?.search?.(text),
   };
 }

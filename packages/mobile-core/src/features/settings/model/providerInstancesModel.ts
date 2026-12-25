@@ -53,7 +53,7 @@ import {
   buildProviderAccounts,
   type ProviderAccountRow,
   type ProviderAccountsEnvironment,
-} from "@ryco/mobile-core/features/settings/model/providerAccountsModel";
+} from "./providerAccountsModel.ts";
 
 type MachineConfig = Pick<ServerConfig, "settings" | "providers">;
 

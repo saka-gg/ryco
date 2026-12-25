@@ -34,12 +34,12 @@ import type {
 import type { Translator } from "@ryco/client-runtime/i18n";
 import type { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 
-import { providerDisplayLabel } from "@ryco/mobile-core/features/chats/model/providerDisplay";
+import { providerDisplayLabel } from "../../chats/model/providerDisplay.ts";
 import type {
   AgentControlSectionState,
   McpSectionState,
   PluginsSectionState,
-} from "./machineAgentsController";
+} from "./machineAgentsController.ts";
 
 /** Rows the Agents screen draws, worked out from the controller state with no React. */
 
@@ -48,14 +48,6 @@ export interface AgentsMenuAction {
   readonly title: string;
   readonly destructive?: boolean;
 }
-
-/** The tone's text color class on the phone's dark grouped lists. */
-export const STATUS_TONE_CLASS: Readonly<Record<SettingsStatusTone, string>> = {
-  success: "text-success",
-  warning: "text-warning",
-  error: "text-danger-foreground",
-  outline: "text-foreground-muted",
-};
 
 type AgentsTranslator = Translator<typeof mobileMachineMessages.source>;
 
