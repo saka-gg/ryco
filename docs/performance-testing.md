@@ -524,8 +524,9 @@ The measured interval is in parentheses.
 
 Limits: the link has no loss or jitter, and the sizes between the measured points are interpolated.
 Load on the machine reached 47 during this run. An earlier full run at a load of 3 to 9 gave the same
-medians within 2 % for bytes and 8 % for times. The relay snapshot of `children-50` is the one unsteady
-cell (1.1 to 2.3 s): the thread list and the thread share the link in either order.
+medians within 2 % for bytes and 8 % for times. On the relay,
+`children-50` (1 turn, plus 50 child threads) is unsteady in both arms: the thread list and the thread
+share the link in either order, so its times and ACK waits jump by about a second between runs.
 
 ### Native-device results
 

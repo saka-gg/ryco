@@ -101,6 +101,29 @@ describe("costUntil", () => {
     });
   });
 
+  it("finds the first byte of a chunk that came in one read with another stream's message", () => {
+    const cost = costUntil({
+      frames: [
+        frame(10, "down", [chunk("1")]),
+        frame(100, "up", [ack("1")]),
+        frame(200, "down", [chunk("9")]),
+        frame(201, "down", [chunk("1")]),
+        frame(8_001, "down", [chunk("9")]),
+      ],
+      // The meter samples a read before its messages are handled.
+      samples: [
+        { atMs: 9, read: 100, written: 10 },
+        { atMs: 101, read: 100, written: 20 },
+        { atMs: 199, read: 500, written: 20 },
+        { atMs: 8_000, read: 900, written: 20 },
+      ],
+      startedAt: 0,
+      untilMs: 9_000,
+      subscriptionId: "1",
+    });
+    expect(cost).toMatchObject({ ackRoundTrips: 1, ackWaitMs: 101, ackFirstByteMs: 99 });
+  });
+
   it("costs nothing before any byte arrived", () => {
     expect(at(50)).toMatchObject({ downWireBytes: 0, chunks: 0, ackRoundTrips: 0 });
   });

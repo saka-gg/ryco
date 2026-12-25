@@ -122,7 +122,7 @@ export function costUntil(input: {
   let pendingAckAt: number | null = null;
   /** Since the pending ack, when the last message that was not the awaited chunk completed. */
   let otherAt = 0;
-  const waits: Array<{ readonly ackAt: number; readonly otherAt: number }> = [];
+  const waits: AckWait[] = [];
   const historyRequestAt = new Map<string, number>();
   let historyRequests = 0;
   let historyPages = 0;
@@ -148,7 +148,7 @@ export function costUntil(input: {
         if (pendingAckAt !== null) {
           ackRoundTrips += 1;
           ackWaitMs += frame.atMs - pendingAckAt;
-          waits.push({ ackAt: pendingAckAt, otherAt });
+          waits.push({ ackAt: pendingAckAt, otherAt, chunkAt: frame.atMs });
           pendingAckAt = null;
         }
         continue;
@@ -178,18 +178,34 @@ export function costUntil(input: {
   };
 }
 
-/** Per wait, the time from the ack to the first bytes that arrived after `otherAt`, summed. */
-function firstByteWaits(
-  waits: ReadonlyArray<{ readonly ackAt: number; readonly otherAt: number }>,
-  samples: ReadonlyArray<WireSample>,
-): number {
+interface AckWait {
+  readonly ackAt: number;
+  /** The last message before the awaited chunk completed, or the ack. */
+  readonly otherAt: number;
+  /** The awaited chunk completed. */
+  readonly chunkAt: number;
+}
+
+/**
+ * Per wait, the time from the ack to the first bytes that arrived after `otherAt`, summed. A read
+ * is sampled before its messages are handled, so when the other message and the whole chunk came
+ * in one read, no read follows `otherAt` before the chunk: that last read was its first byte.
+ */
+function firstByteWaits(waits: ReadonlyArray<AckWait>, samples: ReadonlyArray<WireSample>): number {
   let total = 0;
   let index = 0;
-  for (const { ackAt, otherAt } of waits) {
-    while (index < samples.length && samples[index]!.atMs <= otherAt) index += 1;
-    const read = samples[index - 1]?.read ?? 0;
-    const next = samples.slice(index).find((sample) => sample.read > read);
-    if (next !== undefined) total += next.atMs - ackAt;
+  let read = 0;
+  for (const { ackAt, otherAt, chunkAt } of waits) {
+    let firstByteAt: number | null = null;
+    for (; index < samples.length && samples[index]!.atMs <= chunkAt; index += 1) {
+      const sample = samples[index]!;
+      // Only a write moved the other counter.
+      if (sample.read <= read) continue;
+      read = sample.read;
+      if (sample.atMs <= ackAt) continue;
+      if (firstByteAt === null || firstByteAt <= otherAt) firstByteAt = sample.atMs;
+    }
+    total += (firstByteAt ?? chunkAt) - ackAt;
   }
   return total;
 }
