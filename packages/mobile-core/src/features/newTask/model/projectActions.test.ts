@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   CommandId,
@@ -22,7 +22,7 @@ import {
   runWorkspaceMutation,
   validateNodeWorkspacePath,
   workspaceActionErrorMessage,
-} from "./projectActions";
+} from "./projectActions.ts";
 
 const commandId = CommandId.make("command-1");
 const projectId = ProjectId.make("project-1");

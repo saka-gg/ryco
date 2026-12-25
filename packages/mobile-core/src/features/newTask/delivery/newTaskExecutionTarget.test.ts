@@ -2,7 +2,7 @@ import type { Project, SidebarThreadSummary } from "@ryco/client-runtime/state/t
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveMobileNewTaskTarget, retargetNewTaskDraft } from "./newTaskController";
+import { resolveMobileNewTaskTarget, retargetNewTaskDraft } from "./newTaskController.ts";
 
 function project(environment: string): Project {
   return {

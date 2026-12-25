@@ -1,7 +1,7 @@
 // A new task's attachments: photos go inline with the first message like in a
 // thread, and other files stream to the node ahead of it. The upload is scoped
 // to the thread the task will create, so the draft picks that thread's id up
-// front (`NewTaskRouteScreen`) and the attempt reuses it.
+// front (the New Task screen) and the attempt reuses it.
 import {
   deriveChatFileUploadSendBlock,
   isFileUploadTokenUsable,
@@ -9,9 +9,12 @@ import {
   type SendTurnDispatchAttachment,
 } from "@ryco/client-runtime/state/composer";
 
-import type { DraftComposerAttachment, DraftComposerFileAttachment } from "../../lib/composerFiles";
-import type { DraftComposerImageAttachment } from "../../lib/composerImages";
-import { composerAttachmentBudgetError } from "@ryco/mobile-core/features/composer/model/composerAttachmentBudget";
+import type {
+  DraftComposerAttachment,
+  DraftComposerFileAttachment,
+  DraftComposerImageAttachment,
+} from "../../composer/model/draftAttachments.ts";
+import { composerAttachmentBudgetError } from "../../composer/model/composerAttachmentBudget.ts";
 
 export const NEW_TASK_QUEUED_FILES_BLOCK =
   "Files can only go with a task its machine takes now. Remove them, or start the task once the machine is back.";

@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { CommandId, EnvironmentId, MessageId, ProjectId, ThreadId } from "@ryco/contracts";
 
-import { createNewTaskAttempt } from "./newTaskController";
-import { newTaskSourceAttempt, startNewTaskFromSource } from "./newTaskSourceStart";
+import { createNewTaskAttempt } from "./newTaskController.ts";
+import { newTaskSourceAttempt, startNewTaskFromSource } from "./newTaskSourceStart.ts";
 
 const draftThreadId = ThreadId.make("thread-source");
 const nodeThreadId = ThreadId.make("thread-node");

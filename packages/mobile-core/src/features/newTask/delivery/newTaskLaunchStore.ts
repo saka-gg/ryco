@@ -8,11 +8,11 @@ import type {
   ThreadId,
   WorktreeId,
 } from "@ryco/contracts";
-import { create } from "zustand";
+import { createStore } from "zustand/vanilla";
 
-import type { DraftComposerImageAttachment } from "../../lib/composerImages";
-import type { NewTaskAttempt, NewTaskFailureStep } from "./newTaskController";
-import { inferTaskTitle } from "./newTaskModel";
+import type { DraftComposerImageAttachment } from "../../composer/model/draftAttachments.ts";
+import type { NewTaskAttempt, NewTaskFailureStep } from "./newTaskController.ts";
+import { inferTaskTitle } from "../model/newTaskModel.ts";
 
 /**
  * The New Task launches this device holds, and what Home lists of them. Kept
@@ -89,14 +89,14 @@ interface NewTaskLaunchStore {
   readonly launchesByKey: Readonly<Record<string, NewTaskLaunch>>;
 }
 
-export const useNewTaskLaunchStore = create<NewTaskLaunchStore>(() => ({ launchesByKey: {} }));
+export const newTaskLaunchStore = createStore<NewTaskLaunchStore>()(() => ({ launchesByKey: {} }));
 
 export function newTaskLaunchKey(environmentId: EnvironmentId, threadId: ThreadId): string {
   return scopedThreadKey(scopeThreadRef(environmentId, threadId));
 }
 
 export function readNewTaskLaunch(key: string): NewTaskLaunch | null {
-  return useNewTaskLaunchStore.getState().launchesByKey[key] ?? null;
+  return newTaskLaunchStore.getState().launchesByKey[key] ?? null;
 }
 
 /** Queued and failed launches waiting on this device, oldest first. */

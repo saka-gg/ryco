@@ -11,7 +11,7 @@ import {
   UNKNOWN_REPOSITORY_STATUS,
   type RepositoryStatusRead,
   type RepositoryStatusSnapshot,
-} from "./repositoryStatus";
+} from "@ryco/mobile-core/features/newTask/model/repositoryStatus";
 const noEnvironmentAtom = Atom.make(null);
 
 /**

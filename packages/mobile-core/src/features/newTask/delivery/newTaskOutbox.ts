@@ -6,8 +6,8 @@ import {
   markNewTaskLaunchStarted,
   startQueuedNewTaskLaunch,
   type NewTaskLaunchDeps,
-} from "./newTaskLaunch";
-import { newTaskLaunchKey, useNewTaskLaunchStore, type NewTaskLaunch } from "./newTaskLaunchStore";
+} from "./newTaskLaunch.ts";
+import { newTaskLaunchKey, newTaskLaunchStore, type NewTaskLaunch } from "./newTaskLaunchStore.ts";
 
 /**
  * The New Task outbox: tasks written while their machine is offline, and
@@ -166,7 +166,7 @@ export function createNewTaskOutboxPersistence(
 
   const write = () => {
     if (!hydrated || disposed) return;
-    const launches = persistable(useNewTaskLaunchStore.getState().launchesByKey);
+    const launches = persistable(newTaskLaunchStore.getState().launchesByKey);
     if (lastLaunches !== null && sameLaunches(lastLaunches, launches)) return;
     lastLaunches = launches;
     const serialized =
@@ -186,7 +186,7 @@ export function createNewTaskOutboxPersistence(
       });
   };
 
-  const unsubscribe = useNewTaskLaunchStore.subscribe(write);
+  const unsubscribe = newTaskLaunchStore.subscribe(write);
 
   const read = async (): Promise<NewTaskLaunch[] | null> => {
     try {
@@ -214,7 +214,7 @@ export function createNewTaskOutboxPersistence(
       }
       hydrated = true;
       if (disposed) return;
-      useNewTaskLaunchStore.setState((state) => {
+      newTaskLaunchStore.setState((state) => {
         const launchesByKey = { ...state.launchesByKey };
         for (const launch of stored ?? []) launchesByKey[launch.key] ??= launch;
         return { launchesByKey };
@@ -228,19 +228,19 @@ export function createNewTaskOutboxPersistence(
   };
 }
 
-/**
- * Start every queued launch whose machine may be written to now. The caller's
- * gate is the message outbox's: the machine is connected and its shell
- * snapshot is current, not a cached one. Returns how many it started.
- */
 /** Whether a launch is waiting for the drain (queued or failed, not being edited). */
 export function hasDrainableNewTaskLaunch(): boolean {
-  return Object.values(useNewTaskLaunchStore.getState().launchesByKey).some(
+  return Object.values(newTaskLaunchStore.getState().launchesByKey).some(
     (launch) =>
       launch.editing !== true && (launch.status === "queued" || launch.status === "failed"),
   );
 }
 
+/**
+ * Start every queued launch whose machine may be written to now. The caller's
+ * gate is the message outbox's: the machine is connected and its shell
+ * snapshot is current, not a cached one. Returns how many it started.
+ */
 export function drainNewTaskOutbox(input: {
   readonly isEnvironmentReady: (environmentId: EnvironmentId) => boolean;
   readonly depsFor: (environmentId: EnvironmentId) => NewTaskLaunchDeps;
@@ -248,7 +248,7 @@ export function drainNewTaskOutbox(input: {
   readonly isThreadStarted: (environmentId: EnvironmentId, threadId: ThreadId) => boolean;
 }): number {
   let started = 0;
-  for (const launch of Object.values(useNewTaskLaunchStore.getState().launchesByKey)) {
+  for (const launch of Object.values(newTaskLaunchStore.getState().launchesByKey)) {
     if (launch.editing === true) continue;
     const { environmentId, threadId } = launch.attempt;
     if (launch.status !== "queued" && launch.status !== "failed") continue;

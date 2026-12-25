@@ -6,7 +6,7 @@ import {
   recordRepositoryFailure,
   recordRepositoryStatus,
   UNKNOWN_REPOSITORY_STATUS,
-} from "./repositoryStatus";
+} from "./repositoryStatus.ts";
 
 // The repository status read behind the new-task and fork sheets: a failed refresh must end the
 // "still checking" state instead of leaving callers waiting for as long as they are open.

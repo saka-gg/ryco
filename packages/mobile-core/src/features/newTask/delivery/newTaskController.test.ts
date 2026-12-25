@@ -16,8 +16,8 @@ import {
   runNewTaskAttempt,
   type NewTaskControllerDeps,
   type NewTaskStableIds,
-} from "./newTaskController";
-import { TaskChatStartError } from "../tasks/taskChatStartError";
+} from "./newTaskController.ts";
+import { TaskChatStartError } from "../model/taskChatStartError.ts";
 
 const ids: NewTaskStableIds = {
   projectId: ProjectId.make("project-new"),

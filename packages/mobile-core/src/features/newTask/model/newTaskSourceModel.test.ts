@@ -8,7 +8,7 @@ import {
   pullRequestSourceRows,
   sourceLocationLabel,
   workItemSourceRows,
-} from "./newTaskSourceModel";
+} from "./newTaskSourceModel.ts";
 
 describe("New Task sources", () => {
   it("lists local branches first, then remote ones no local branch tracks", () => {

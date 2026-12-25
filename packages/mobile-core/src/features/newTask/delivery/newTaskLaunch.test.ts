@@ -15,7 +15,7 @@ import {
   type NewTaskProjectContext,
   type NewTaskStableIds,
   type NewTaskWorktreeContext,
-} from "./newTaskController";
+} from "./newTaskController.ts";
 import {
   deriveNewTaskLaunchView,
   discardNewTaskLaunch,
@@ -24,10 +24,10 @@ import {
   readNewTaskLaunchDraftForEdit,
   retryNewTaskLaunch,
   startNewTaskLaunch,
-  useNewTaskLaunchStore,
+  newTaskLaunchStore,
   type NewTaskLaunchDeps,
   type NewTaskLaunchDraft,
-} from "./newTaskLaunch";
+} from "./newTaskLaunch.ts";
 
 /** The node's typed refusal, as the RPC client decodes it: a definite answer. */
 function nodeRefusal(message: string): Error {
@@ -153,7 +153,7 @@ function view(threadHasMessages = false) {
 
 afterEach(() => {
   discardNewTaskLaunch(key);
-  useNewTaskLaunchStore.setState({ launchesByKey: {} });
+  newTaskLaunchStore.setState({ launchesByKey: {} });
   useWorktreeLaunchStore.setState({ launchesByKey: {} });
 });
 

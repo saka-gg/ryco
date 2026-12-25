@@ -14,25 +14,25 @@ import {
   type NewTaskAttempt,
   type NewTaskControllerDeps,
   type NewTaskFailureStep,
-} from "./newTaskController";
-import { inferTaskTitle } from "./newTaskModel";
+} from "./newTaskController.ts";
+import { inferTaskTitle } from "../model/newTaskModel.ts";
 import {
   newTaskLaunchKey,
   readNewTaskLaunch,
-  useNewTaskLaunchStore,
+  newTaskLaunchStore,
   type NewTaskLaunch,
   type NewTaskLaunchDraft,
-} from "./newTaskLaunchStore";
+} from "./newTaskLaunchStore.ts";
 
 export {
   newTaskLaunchKey,
   readNewTaskLaunch,
-  useNewTaskLaunchStore,
+  newTaskLaunchStore,
   type NewTaskLaunch,
   type NewTaskLaunchDraft,
   type NewTaskLaunchFailure,
   type NewTaskLaunchStatus,
-} from "./newTaskLaunchStore";
+} from "./newTaskLaunchStore.ts";
 
 /**
  * A New Task the phone has handed to its thread screen before the node
@@ -51,7 +51,7 @@ export {
 const MAX_STARTED_LAUNCHES = 8;
 
 function patchLaunch(key: string, change: (launch: NewTaskLaunch) => NewTaskLaunch | null): void {
-  useNewTaskLaunchStore.setState((state) => {
+  newTaskLaunchStore.setState((state) => {
     const current = state.launchesByKey[key];
     if (!current) return state;
     const next = change(current);
@@ -172,7 +172,7 @@ function addLaunch(
     queuedAt: attempt.createdAt,
     ...(status === "queued" ? { fromOutbox: true } : {}),
   };
-  useNewTaskLaunchStore.setState((state) => ({
+  newTaskLaunchStore.setState((state) => ({
     launchesByKey: pruneStarted({ ...state.launchesByKey, [key]: launch }),
   }));
   return key;

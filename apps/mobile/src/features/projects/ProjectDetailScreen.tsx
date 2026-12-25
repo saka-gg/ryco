@@ -30,7 +30,7 @@ import {
   workspaceActionErrorMessage,
   type PendingWorktreeRow,
   type WorkspaceMutationReadiness,
-} from "./projectActions";
+} from "@ryco/mobile-core/features/newTask/model/projectActions";
 import { projectSettingsAccess } from "./projectSettingsModel";
 import { buildProjectDetail } from "@ryco/mobile-core/features/chats/model/projectsModel";
 import { ProjectThreadRow } from "./ProjectThreadRow";

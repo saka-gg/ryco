@@ -10,7 +10,7 @@ import {
 } from "@ryco/contracts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { createNewTaskAttempt, type NewTaskStableIds } from "./newTaskController";
+import { createNewTaskAttempt, type NewTaskStableIds } from "./newTaskController.ts";
 import {
   deriveNewTaskLaunchView,
   discardNewTaskLaunch,
@@ -21,17 +21,17 @@ import {
   requeueNewTaskLaunch,
   setNewTaskLaunchEditing,
   startNewTaskLaunch,
-  useNewTaskLaunchStore,
+  newTaskLaunchStore,
   type NewTaskLaunch,
   type NewTaskLaunchDeps,
   type NewTaskLaunchDraft,
-} from "./newTaskLaunch";
-import { buildWaitingTaskRows } from "./newTaskLaunchStore";
+} from "./newTaskLaunch.ts";
+import { buildWaitingTaskRows } from "./newTaskLaunchStore.ts";
 import {
   createNewTaskOutboxPersistence,
   drainNewTaskOutbox,
   hasDrainableNewTaskLaunch,
-} from "./newTaskOutbox";
+} from "./newTaskOutbox.ts";
 
 const STORAGE_KEY = "ryco.newTaskOutbox.v1";
 const away = EnvironmentId.make("environment-away");
@@ -119,7 +119,7 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const disposers: Array<() => void> = [];
 afterEach(() => {
   for (const dispose of disposers.splice(0)) dispose();
-  useNewTaskLaunchStore.setState({ launchesByKey: {} });
+  newTaskLaunchStore.setState({ launchesByKey: {} });
   useWorktreeLaunchStore.setState({ launchesByKey: {} });
 });
 
@@ -205,7 +205,7 @@ describe("New Task outbox", () => {
 
     // The app restarts.
     first.dispose();
-    useNewTaskLaunchStore.setState({ launchesByKey: {} });
+    newTaskLaunchStore.setState({ launchesByKey: {} });
     const second = createNewTaskOutboxPersistence(storage.kv);
     disposers.push(second.dispose);
     await second.hydrate();
@@ -263,7 +263,7 @@ describe("New Task outbox", () => {
     disposers.push(persistence.dispose);
     await persistence.hydrate();
 
-    expect(Object.keys(useNewTaskLaunchStore.getState().launchesByKey)).toEqual([inMemory]);
+    expect(Object.keys(newTaskLaunchStore.getState().launchesByKey)).toEqual([inMemory]);
     expect(readNewTaskLaunch(inMemory)?.attempt.prompt).toBe("Task a");
   });
 
@@ -289,7 +289,7 @@ describe("New Task outbox", () => {
     disposers.push(persistence.dispose);
     await persistence.hydrate();
 
-    expect(Object.keys(useNewTaskLaunchStore.getState().launchesByKey)).toEqual([key]);
+    expect(Object.keys(newTaskLaunchStore.getState().launchesByKey)).toEqual([key]);
     expect(readNewTaskLaunch(key)?.attempt.localTaskId).toBe("task-1");
   });
 
@@ -300,14 +300,14 @@ describe("New Task outbox", () => {
     const persistence = createNewTaskOutboxPersistence(storage.kv);
     disposers.push(persistence.dispose);
     await persistence.hydrate();
-    expect(useNewTaskLaunchStore.getState().launchesByKey).toEqual({});
+    expect(newTaskLaunchStore.getState().launchesByKey).toEqual({});
   });
 
   it("lists waiting tasks for Home, oldest first, with their machine", () => {
     queue(other, "b", "2026-10-30T08:01:00.000Z");
     queue(away, "a", "2026-10-30T08:00:00.000Z");
     const rows = buildWaitingTaskRows({
-      launches: useNewTaskLaunchStore.getState().launchesByKey,
+      launches: newTaskLaunchStore.getState().launchesByKey,
       machineLabel: (environmentId) => (environmentId === away ? "Studio Mac" : null),
     });
     expect(rows.map((row) => [row.title, row.detail, row.failed])).toEqual([
@@ -328,7 +328,7 @@ describe("New Task outbox", () => {
     expect(remote.commands).toEqual([]);
     expect(
       buildWaitingTaskRows({
-        launches: useNewTaskLaunchStore.getState().launchesByKey,
+        launches: newTaskLaunchStore.getState().launchesByKey,
         machineLabel: () => null,
       }),
     ).toEqual([]);
@@ -443,7 +443,7 @@ describe("New Task outbox", () => {
 
     // Restored, the draft shows the image again from the one stored copy.
     persistence.dispose();
-    useNewTaskLaunchStore.setState({ launchesByKey: {} });
+    newTaskLaunchStore.setState({ launchesByKey: {} });
     const restarted = createNewTaskOutboxPersistence(storage.kv);
     disposers.push(restarted.dispose);
     await restarted.hydrate();

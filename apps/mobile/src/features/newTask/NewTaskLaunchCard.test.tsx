@@ -10,7 +10,7 @@ vi.mock("../../components/AppText", () => ({ AppText: "Text" }));
 vi.mock("../../components/AppSymbol", () => ({ SymbolView: "SymbolView" }));
 vi.mock("../../lib/useThemeColor", () => ({ useThemeColor: () => "#000" }));
 import { NewTaskLaunchCard } from "./NewTaskLaunchCard";
-import type { NewTaskLaunchView } from "./newTaskLaunch";
+import type { NewTaskLaunchView } from "@ryco/mobile-core/features/newTask/delivery/newTaskLaunch";
 
 type Element = ReactElement<Record<string, unknown>>;
 

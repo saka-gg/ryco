@@ -73,14 +73,17 @@ import { useStore } from "../../state/threadsRuntime";
 import { ensureEnvironmentApi, readEnvironmentApi } from "../../connection/environmentApi";
 import { nodeMethodBlockReason } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
-import { inferNodeProjectTitle, validateNodeWorkspacePath } from "../projects/projectActions";
+import {
+  inferNodeProjectTitle,
+  validateNodeWorkspacePath,
+} from "@ryco/mobile-core/features/newTask/model/projectActions";
 import {
   createNewTaskAttempt,
   resolveMobileNewTaskTarget,
   type NewTaskAttempt,
   type NewTaskProjectContext,
   type NewTaskWorktreeContext,
-} from "./newTaskController";
+} from "@ryco/mobile-core/features/newTask/delivery/newTaskController";
 import {
   discardNewTaskLaunch,
   queueNewTaskLaunch,
@@ -88,9 +91,9 @@ import {
   setNewTaskLaunchEditing,
   startNewTaskLaunch,
   type NewTaskLaunchDraft,
-} from "./newTaskLaunch";
+} from "@ryco/mobile-core/features/newTask/delivery/newTaskLaunch";
 import { createNewTaskLaunchDeps } from "./newTaskLaunchRuntime";
-import { startNewTaskFromSource } from "./newTaskSourceStart";
+import { startNewTaskFromSource } from "@ryco/mobile-core/features/newTask/delivery/newTaskSourceStart";
 import { NewTaskComposer } from "./NewTaskComposer";
 import { NewTaskUsageFallbackNotice } from "./NewTaskUsageFallbackNotice";
 import { NewTaskContextSheet, type NewTaskWorktreeSelection } from "./NewTaskContextSheet";
@@ -98,15 +101,15 @@ import {
   canQueueNewTaskFor,
   deriveNewTaskDefaults,
   resolveNewTaskProjectChoice,
-} from "./newTaskModel";
+} from "@ryco/mobile-core/features/newTask/model/newTaskModel";
 import {
   CLEARED_PROMPT_LINK_PARAMS,
   isMobilePromptLinkLookupSettled,
   mobilePromptLinkDraftAction,
   planMobilePromptLink,
-} from "./promptLinkModel";
+} from "@ryco/mobile-core/features/newTask/model/promptLinkModel";
 import { useNewTaskRepository } from "./useNewTaskRepository";
-import { sourceLocationLabel } from "./newTaskSourceModel";
+import { sourceLocationLabel } from "@ryco/mobile-core/features/newTask/model/newTaskSourceModel";
 import {
   keepsTaskLink,
   nextFreeTaskChatBranch,
@@ -120,7 +123,7 @@ import {
   newTaskAttachmentSendBlock,
   newTaskDraftImages,
   toNewTaskDispatchAttachments,
-} from "./newTaskAttachments";
+} from "@ryco/mobile-core/features/newTask/model/newTaskAttachments";
 
 type NewTaskRouteScreenProps = StaticScreenProps<{
   readonly environmentId?: string;

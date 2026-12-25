@@ -3,7 +3,10 @@ import { ActivityIndicator, Pressable, View } from "react-native";
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { NewTaskLaunchStepView, NewTaskLaunchView } from "./newTaskLaunch";
+import type {
+  NewTaskLaunchStepView,
+  NewTaskLaunchView,
+} from "@ryco/mobile-core/features/newTask/delivery/newTaskLaunch";
 
 function StepGlyph(props: { readonly status: NewTaskLaunchStepView["status"] }) {
   const iconColor = String(useThemeColor("--color-icon"));
