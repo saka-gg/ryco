@@ -167,9 +167,13 @@ it("shows only platform-accurate status and helper diagnostics on Windows", asyn
   });
   const checkPermissions = vi.fn(async () => state);
   const requestPermission = vi.fn(async () => {});
-  const betaGetState = vi.fn();
-  const betaCheckPermissions = vi.fn();
-  window.desktopBridge = {
+  const betaGetState = vi.fn(async () => {
+    throw new Error("The unqualified Windows beta must not request state.");
+  });
+  const betaCheckPermissions = vi.fn(async () => {
+    throw new Error("The unqualified Windows beta must not check permissions.");
+  });
+  const bridge = {
     computerBeta: { getState: betaGetState, checkPermissions: betaCheckPermissions },
     computerUse: {
       getState: async () => state,
@@ -178,7 +182,18 @@ it("shows only platform-accurate status and helper diagnostics on Windows", asyn
       checkPermissions,
       requestPermission,
     },
-  } as unknown as DesktopBridge;
+  } satisfies {
+    computerBeta: Pick<NonNullable<DesktopBridge["computerBeta"]>, "getState" | "checkPermissions">;
+    computerUse: Pick<
+      NonNullable<DesktopBridge["computerUse"]>,
+      "getState" | "onState" | "setPolicy" | "checkPermissions" | "requestPermission"
+    >;
+  };
+  Object.defineProperty(window, "desktopBridge", {
+    configurable: true,
+    writable: true,
+    value: bridge,
+  });
   const view = await render(<ComputerUseSettings />);
   await expect.element(view.getByText("Computer Use beta is unavailable on Windows")).toBeVisible();
   const toggle = view.getByRole("switch", { name: "Enable computer use on this computer" });
