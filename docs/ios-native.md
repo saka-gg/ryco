@@ -403,6 +403,16 @@ are drawn from them. The core asks the machines once the tab was opened, and kee
 while they answer again. Coming back to Limits asks again after a while (`usage.setFocused`). A link may name the view:
 `ryco-native://usage?tab=activity`.
 
+### Automations
+
+`App/Schedules/` draws the `automations` feature: the list over all machines, one automation with its runs,
+and the form. They are reached from Settings and from the menu of the "+" on Chats. The reads, the saved copies and
+the commands are one runtime (`features/automations/runtime.ts`) that `apps/mobile` uses too; `data.ts` keeps it
+up to date only while a screen is open. The form lives in the core (`editor.ts`) under the id the screen
+makes: Swift sends each edit and draws what comes back. Every change is a proposal the machine applies once the
+owner approves it, and so is every run. The switch therefore shows where it was put while the change waits, and
+putting it back rejects the change.
+
 ### Search
 
 `App/Search/` draws the `search` feature, one search across chats, messages, pull requests and tasks. The
@@ -691,6 +701,10 @@ CI does not build the app yet.
   (`share`), a task of the Tasks page (`localTaskId`) and the Home Screen quick actions. The route parses
   `share` and `localTaskId`, and nothing reads them. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.
+- **Automations** (`App/Schedules`): starting one from a webhook, its secret, letting runs start without asking,
+  naming a branch, and the notice of runs missed while a machine was off are missing; one set up elsewhere keeps
+  its values. A machine on the Hub that is asleep is not woken up to be asked. What the form says of a missing prompt, a
+  model or too many automations is English, as are the names of permissions.
 - **Thread**: forks, side chats, subagents, artifacts, find in chat, read aloud and pull request watches are
   not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why

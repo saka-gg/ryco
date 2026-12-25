@@ -326,7 +326,8 @@ export function createAutomationsData(core: PhoneCore) {
           await settled(() => {
             const queue = read().queues.get(environmentId) ?? [];
             const known = queue.find((each) => each.proposalId === proposalId);
-            return known === undefined || known.status !== "pending-user-approval";
+            const isOpen = known?.status === "pending-user-approval";
+            return !isOpen && !runtime.entries.read().loading;
           });
         }
         return result;

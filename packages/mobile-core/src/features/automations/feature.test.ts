@@ -75,6 +75,7 @@ const run = (id: string, status: string, fields: Record<string, unknown> = {}) =
 async function start() {
   const machine = {
     runs: [] as unknown[],
+    proposals: [] as unknown[],
     snapshot: vi.fn(async (): Promise<unknown> => ({
       automations: [
         {
@@ -91,7 +92,7 @@ async function start() {
         },
       ],
       runs: machine.runs,
-      proposals: [],
+      proposals: machine.proposals,
       unavailableRecords: 0,
       historyLimit: 50,
     })),
@@ -245,6 +246,46 @@ describe("the switch", () => {
     });
     await settle();
     expect(list.read().lists.rows).toMatchObject([{ isOn: true }]);
+  });
+});
+
+describe("a change that waits", () => {
+  const pause = () => ({
+    proposalId: "pause-1",
+    requestId: "request-1",
+    status: "pending-user-approval",
+    createdAt: minutesAgo(1),
+    updatedAt: minutesAgo(1),
+    expiresAt: inMinutes(10),
+    plan: {
+      kind: "updateAutomation",
+      automationId: "morning",
+      before: { definition: definition(), revision: 3 },
+      after: definition(false),
+    },
+  });
+
+  it("shows the switch where it will be, with both answers", async () => {
+    const { host, machine, add } = current;
+    machine.proposals = [pause()];
+    add(STUDIO, "Studio");
+    const list = host.open("list", everywhere);
+    await settle();
+    expect(list.read().lists.rows).toMatchObject([
+      { isOn: false, canSwitch: true, decision: { proposalId: "pause-1", isEnabled: true } },
+    ]);
+  });
+
+  it("is taken back by the switch, without another change", async () => {
+    const { host, machine, add } = current;
+    machine.proposals = [pause()];
+    add(STUDIO, "Studio");
+    host.open("list", everywhere);
+    await settle();
+    const { error } = await host.run("setOn", { reference: morning, isOn: true });
+    expect(error).toBeUndefined();
+    expect(machine.rejectProposal).toHaveBeenCalledWith({ proposalId: "pause-1" });
+    expect(machine.command).not.toHaveBeenCalled();
   });
 });
 
