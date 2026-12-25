@@ -717,7 +717,9 @@ CI does not build the app yet.
 - **Notifications**: whether an alert that arrives in front shows is asked of the running core; while it still
   starts, every one shows. Approve needs previews to be shown always, and iPhones with Face ID come set to
   "When Unlocked"; most people therefore get Open and Deny.
-- **Chats list**: the rows last seen are not kept for the next start, so after a start without a connection
+- **Chats list**: the rows last seen are not kept for the next start (`environmentSnapshotPersistence.ts` is only
+  in `apps/mobile`): every start begins empty until the machines answer, a machine that is off lists nothing,
+  and after a start without a connection
   a new task has no project to choose. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it.
 - **New task** (`App/Tasks`): starting from a branch, pull request, issue or work item (`NewTaskSourcePicker` in

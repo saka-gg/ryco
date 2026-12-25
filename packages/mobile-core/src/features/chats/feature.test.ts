@@ -413,7 +413,9 @@ describe("the list", () => {
     });
     const list = openList();
     const { choices } = list.read().state.projectMenu;
-    await host.run("selectProject", { projectId: choices.find(({ title }) => title === "site")!.id });
+    await host.run("selectProject", {
+      projectId: choices.find(({ title }) => title === "site")!.id,
+    });
     expect(lines(list)).toEqual(["Recent", "b"]);
     host.sync([thread("a")], { projects: [project("ryco", "ryco")] });
     await eventually(() => expect(lines(list)).toEqual(["Recent", "a"]));
