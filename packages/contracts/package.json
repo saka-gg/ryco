@@ -386,6 +386,11 @@
       "import": "./src/threadTags.ts",
       "require": "./src/threadTags.ts"
     },
+    "./thread-work-group": {
+      "types": "./src/threadWorkGroup.ts",
+      "import": "./src/threadWorkGroup.ts",
+      "require": "./src/threadWorkGroup.ts"
+    },
     "./thread-fork": {
       "types": "./src/threadFork.ts",
       "import": "./src/threadFork.ts",

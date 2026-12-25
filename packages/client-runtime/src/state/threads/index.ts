@@ -9,6 +9,8 @@ export * from "./threadDerivation.ts";
 export * from "./threadInbox.ts";
 export * from "./threadSort.ts";
 export * from "./threadLineage.ts";
+export * from "./workGroups.ts";
+export * from "./workGroupRows.ts";
 export * from "./threadFork.ts";
 export * from "./threadProjectMove.ts";
 export * from "./threadForkAttempt.ts";

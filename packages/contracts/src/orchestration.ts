@@ -34,6 +34,12 @@ import { WorkItemProviderKind, WorkItemState } from "./workItems.ts";
 import { ThreadGoal, ThreadGoalEventOrigin, ThreadGoalUpdate } from "./threadGoal.ts";
 import { ThreadContinuedElsewherePayload, ThreadForkedActivityPayload } from "./threadFork.ts";
 import { StoredThreadTags, THREAD_TAGS_MAX_PER_THREAD, ThreadTag } from "./threadTags.ts";
+import {
+  StoredThreadWorkGroup,
+  WorkGroupPeer,
+  WorkGroupStartedBy,
+  WorkGroupTitle,
+} from "./threadWorkGroup.ts";
 import { SidebarAutoSettleAfterDays } from "./threadAutoSettlement.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./runtimeMode.ts";
 import {
@@ -1470,6 +1476,11 @@ export const OrchestrationThread = Schema.Struct({
    * threads do not grow. Absent from older servers; older clients strip it.
    */
   tags: Schema.optionalKey(StoredThreadTags),
+  /**
+   * What the thread records about its work group (`threadWorkGroup.ts`), present only while it
+   * records something. Absent from older servers; older clients strip it.
+   */
+  workGroup: Schema.optionalKey(StoredThreadWorkGroup),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   /**
@@ -1589,6 +1600,11 @@ export const OrchestrationThreadShell = Schema.Struct({
    * threads do not grow. Absent from older servers; older clients strip it.
    */
   tags: Schema.optionalKey(StoredThreadTags),
+  /**
+   * What the thread records about its work group (`threadWorkGroup.ts`), present only while it
+   * records something. Absent from older servers; older clients strip it.
+   */
+  workGroup: Schema.optionalKey(StoredThreadWorkGroup),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   session: Schema.NullOr(OrchestrationSession),
@@ -1652,6 +1668,8 @@ export const OrchestrationArchivedThreadStub = Schema.Struct({
   latestUserMessageAt: Schema.NullOr(IsoDateTime),
   /** Server-owned provenance; absent on root threads. */
   lineage: Schema.optional(Schema.NullOr(ThreadLineage)),
+  /** As on the full shell, so a group holds together through an archived thread. */
+  workGroup: Schema.optionalKey(StoredThreadWorkGroup),
 });
 export type OrchestrationArchivedThreadStub = typeof OrchestrationArchivedThreadStub.Type;
 
@@ -2386,6 +2404,31 @@ const ThreadTagSetCommand = Schema.Struct({
   tagged: Schema.Boolean,
 });
 
+/**
+ * The user's own title for the work group that starts from this thread, or null for the generated
+ * one again. Not thread activity: `updatedAt` stays.
+ */
+const ThreadWorkGroupRenameCommand = Schema.Struct({
+  type: Schema.Literal("thread.work-group.rename"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  title: Schema.NullOr(WorkGroupTitle),
+});
+
+/**
+ * Server-only: what the node learned about the thread's work group. Records what is missing and
+ * nothing else: a thread keeps the first `startedBy` and the first generated `title` it got.
+ */
+const ThreadWorkGroupRecordCommand = Schema.Struct({
+  type: Schema.Literal("thread.work-group.record"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  startedBy: Schema.optionalKey(WorkGroupStartedBy),
+  peer: Schema.optionalKey(WorkGroupPeer),
+  title: Schema.optionalKey(WorkGroupTitle),
+});
+export type ThreadWorkGroupRecordCommand = typeof ThreadWorkGroupRecordCommand.Type;
+
 /** Per-thread auto-resume override for the thread's current usage limit. */
 const ThreadUsageLimitConfigureCommand = Schema.Struct({
   type: Schema.Literal("thread.usage-limit.configure"),
@@ -2746,12 +2789,19 @@ export const ThreadTurnStartCommand = Schema.Struct({
   keepBackgroundWork: KeepBackgroundWork,
   stopBackgroundWork: StopBackgroundWork,
   origin: Schema.optional(TurnOrigin),
+  /**
+   * Server-only: the thread on a linked node that starts this one (`linkedAgentThreadId` on the
+   * client command), recorded with the thread the bootstrap creates.
+   */
+  startedBy: Schema.optional(WorkGroupStartedBy),
   createdAt: IsoDateTime,
 });
 /** A turn start as dispatched: its attachments are already stored. */
 export type ThreadTurnStartCommand = typeof ThreadTurnStartCommand.Type;
 
 export const ClientThreadTurnStartCommand = Schema.Struct({
+  /** Only a node link can name the chat on that link whose agent starts the thread. */
+  linkedAgentThreadId: Schema.optional(ThreadId),
   claudeResumeGuard: Schema.optional(ClaudeResumeGuard),
   computerUse: Schema.optionalKey(ComputerTurnIntent),
   // Reject retired recall requests instead of silently stripping their context.
@@ -2802,6 +2852,8 @@ export const ThreadTurnSteerCommand = Schema.Struct({
 export type ThreadTurnSteerCommand = typeof ThreadTurnSteerCommand.Type;
 
 const ClientThreadTurnSteerCommand = Schema.Struct({
+  /** Only a node link can attribute its agent's message to a chat on that link. */
+  linkedAgentThreadId: Schema.optional(ThreadId),
   type: Schema.Literal("thread.turn.steer"),
   commandId: CommandId,
   threadId: ThreadId,
@@ -3270,6 +3322,7 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ThreadHideCommand,
   ThreadUnhideCommand,
   ThreadTagSetCommand,
+  ThreadWorkGroupRenameCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3331,6 +3384,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadHideCommand,
   ThreadUnhideCommand,
   ThreadTagSetCommand,
+  ThreadWorkGroupRenameCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3748,6 +3802,7 @@ const InternalOrchestrationCommand = Schema.Union([
   ThreadPullRequestWatchUpdateCommand,
   ThreadCommandWatchUpdateCommand,
   ThreadQueueHoldRecordCommand,
+  ThreadWorkGroupRecordCommand,
 ]);
 export type InternalOrchestrationCommand = typeof InternalOrchestrationCommand.Type;
 
@@ -3776,6 +3831,7 @@ export const OrchestrationEventType = /* @__PURE__ */ Schema.Literals([
   "thread.hidden",
   "thread.unhidden",
   "thread.tags-updated",
+  "thread.work-group-updated",
   "thread.usage-limit-set",
   "thread.usage-limit-cleared",
   "thread.meta-updated",
@@ -3981,6 +4037,12 @@ export const ThreadUnhiddenPayload = Schema.Struct({
 export const ThreadTagsUpdatedPayload = Schema.Struct({
   threadId: ThreadId,
   tags: StoredThreadTags,
+});
+
+/** What the thread records about its work group, whole. */
+export const ThreadWorkGroupUpdatedPayload = Schema.Struct({
+  threadId: ThreadId,
+  workGroup: StoredThreadWorkGroup,
 });
 
 export const ThreadUsageLimitSetPayload = Schema.Struct({
@@ -4544,6 +4606,11 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.tags-updated"),
     payload: ThreadTagsUpdatedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.work-group-updated"),
+    payload: ThreadWorkGroupUpdatedPayload,
   }),
   Schema.Struct({
     ...EventBaseFields,

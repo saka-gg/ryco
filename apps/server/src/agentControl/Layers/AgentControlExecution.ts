@@ -47,6 +47,8 @@ import { DeviceService } from "../../device/Services/DeviceService.ts";
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
 import { findThreadInArray } from "../../orchestration/threadIndex.ts";
 import { delegationSlotHold } from "../../orchestration/delegationSlotHold.ts";
+import { ThreadTitleRegeneration } from "../../orchestration/Services/ThreadTitleRegeneration.ts";
+import type { WorkGroupTitleThread } from "../../orchestration/threadTitleGeneration.ts";
 import { isThreadSessionWakeEvent } from "../../orchestration/threadWaitWakeEvents.ts";
 import {
   ProjectionSnapshotQuery,
@@ -367,6 +369,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
     const sourceControlRegistry = yield* Effect.serviceOption(SourceControlProviderRegistry);
     const config = yield* ServerConfig;
     const nodeLinks = yield* Effect.serviceOption(NodeLinks);
+    const threadTitles = yield* Effect.serviceOption(ThreadTitleRegeneration);
     /** Thread plans on linked nodes (`linkedNodeExecution.ts`), on first use. */
     const linkedNodeRuns = Effect.promise(() => import("../linkedNodeExecution.ts"));
 
@@ -390,6 +393,14 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
     const startup = yield* ServerRuntimeStartup;
     // Import followers outlive the execution that started them, never the layer.
     const followerScope = yield* Effect.scope;
+
+    /** Names the caller's work group in the background; the operation never waits for it. */
+    const nameWorkGroup = (threadId: ThreadId, others: ReadonlyArray<WorkGroupTitleThread>) =>
+      Option.isNone(threadTitles)
+        ? Effect.void
+        : threadTitles.value
+            .nameWorkGroup({ threadId, others })
+            .pipe(Effect.forkIn(followerScope), Effect.asVoid);
 
     /** A heartbeat's run logic, loaded on its first run or recovery (`heartbeatRuns.ts`). */
     const heartbeatRuns = Effect.promise(() => import("../heartbeatRuns.ts"));
@@ -1506,6 +1517,16 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             },
             plan,
           );
+          if (plan.kind === "createThreads") {
+            yield* nameWorkGroup(
+              caller.threadId,
+              plan.entries.map((entry) => ({ title: entry.title, text: entry.prompt })),
+            );
+          } else if (plan.kind === "sendMessage") {
+            yield* nameWorkGroup(caller.threadId, [
+              { title: `A thread on ${plan.node.label}`, text: plan.text },
+            ]);
+          }
           return operation;
         }
 
@@ -1897,6 +1918,12 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             }
             yield* sendFirstMessage(handedOver);
           }
+          if (delegatedParentThreadId !== null) {
+            yield* nameWorkGroup(
+              delegatedParentThreadId,
+              entries.map((entry) => ({ title: entry.title, text: entry.prompt })),
+            );
+          }
           return operation;
         }
 
@@ -2020,6 +2047,22 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             });
           }
           yield* checkpoint({ ...operation.state, delivery });
+          if (
+            proposal.principal.kind === "provider-session" &&
+            proposal.principal.threadId !== plan.threadId
+          ) {
+            const sender = proposal.principal.threadId;
+            // Display only: the message is delivered, whatever becomes of this note.
+            yield* Effect.suspend(() =>
+              engine.dispatch({
+                type: "thread.work-group.record",
+                commandId: commandIdFor(operation.operationId, "work-group-peer"),
+                threadId: plan.threadId,
+                peer: { threadId: sender },
+              }),
+            ).pipe(Effect.ignoreCause({ log: true }));
+            yield* nameWorkGroup(sender, [{ title: target.title, text: plan.text }]);
+          }
           return operation;
         }
 

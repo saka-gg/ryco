@@ -1,10 +1,5 @@
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
-import {
-  derivePendingApprovals,
-  derivePendingUserInputs,
-  type PendingApproval,
-  type PendingUserInput,
-} from "@ryco/client-runtime/state/session";
+import type { PendingUserInput } from "@ryco/client-runtime/state/session";
 import {
   selectThreadDetailLoaded,
   threadForkReplyExcerpt,
@@ -15,28 +10,21 @@ import {
   togglePendingUserInputOptionSelection,
   type PendingUserInputDraftAnswer,
 } from "@ryco/client-runtime/state/user-input";
-import {
-  ORCHESTRATION_WS_METHODS,
-  type ApprovalRequestId,
-  type ApprovalResponseIdentity,
-  type EnvironmentId,
-  type MessageId,
-  type ThreadId,
+import type {
+  ApprovalRequestId,
+  ApprovalResponseIdentity,
+  EnvironmentId,
+  MessageId,
+  ThreadId,
 } from "@ryco/contracts";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
-import { retainThreadDetailSubscription } from "../../environments/runtime/service";
-import { useHostedRpcCapability } from "../../hostedHub/capabilities";
-import { useChatSessionActions } from "../../hooks/useChatSessionActions";
+import { useThreadPendingRequests } from "../../hooks/useThreadPendingRequests";
 import { useStore, type AppState } from "../../store";
 import { ApprovalCard } from "../chat/ApprovalCard";
 import type { DelegationDockChild } from "./delegationDock.logic";
 
 const PREVIEW_MAX_CHARS = 220;
-const NO_PENDING: {
-  readonly approvals: ReadonlyArray<PendingApproval>;
-  readonly inputs: ReadonlyArray<PendingUserInput>;
-} = { approvals: [], inputs: [] };
 
 /** The child's latest reply: its latest turn's message, else the newest assistant message loaded. */
 function selectLatestReplyText(
@@ -61,7 +49,7 @@ function selectLatestReplyText(
 /**
  * The expanded child row: its latest reply, or the question or approval it
  * waits on, answered here for the child's own thread. The child's detail is
- * retained only while this is open (no `view`, so no history recovery).
+ * retained only while this is open.
  */
 export function DelegationDockChildPeek(props: {
   readonly environmentId: EnvironmentId;
@@ -73,10 +61,12 @@ export function DelegationDockChildPeek(props: {
   const { environmentId } = props;
   const thread = props.child.thread;
   const threadId = thread.id;
-  useEffect(() => {
-    const release = retainThreadDetailSubscription(environmentId, threadId);
-    return () => release({ immediately: true });
-  }, [environmentId, threadId]);
+  const pending = useThreadPendingRequests({
+    environmentId,
+    threadId,
+    waiting: thread.hasPendingApprovals || thread.hasPendingUserInput,
+  });
+  const { actions, error } = pending;
 
   const threadRef = useMemo(
     () => scopeThreadRef(environmentId, threadId),
@@ -86,38 +76,6 @@ export function DelegationDockChildPeek(props: {
   const assistantMessageId = thread.latestTurn?.assistantMessageId ?? null;
   const reply = useStore((state) =>
     selectLatestReplyText(state, environmentId, threadId, assistantMessageId),
-  );
-  const activityIds = useStore(
-    (state) => state.environmentStateById[environmentId]?.activityIdsByThreadId[threadId],
-  );
-  const activityById = useStore(
-    (state) => state.environmentStateById[environmentId]?.activityByThreadId[threadId],
-  );
-  const waiting = thread.hasPendingApprovals || thread.hasPendingUserInput;
-  const pending = useMemo(() => {
-    if (!waiting || !activityIds || !activityById) return NO_PENDING;
-    const activities = activityIds.flatMap((id) => {
-      const activity = activityById[id];
-      return activity ? [activity] : [];
-    });
-    return {
-      approvals: derivePendingApprovals(activities),
-      inputs: derivePendingUserInputs(activities),
-    };
-  }, [activityById, activityIds, waiting]);
-
-  const [error, setError] = useState<string | null>(null);
-  const setThreadError = useCallback((_target: ThreadId | null, message: string | null) => {
-    setError(message);
-  }, []);
-  const actions = useChatSessionActions({
-    environmentId,
-    activeThreadId: threadId,
-    setThreadError,
-  });
-  const dispatchCapability = useHostedRpcCapability(
-    ORCHESTRATION_WS_METHODS.dispatchCommand,
-    environmentId,
   );
 
   const input = pending.inputs[0];
@@ -132,8 +90,7 @@ export function DelegationDockChildPeek(props: {
           key={input.requestId}
           input={input}
           disabled={
-            !dispatchCapability.allowed ||
-            actions.respondingUserInputRequestIds.includes(input.requestId)
+            !pending.canRespond || actions.respondingUserInputRequestIds.includes(input.requestId)
           }
           onRespond={actions.respondToUserInput}
         />

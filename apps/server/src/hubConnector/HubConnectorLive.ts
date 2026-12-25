@@ -911,6 +911,7 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
                 channelId,
                 linkId: linkChannel.linkId,
                 peerLabel: linkInbound.peerLabel,
+                peerEnvironmentId: linkInbound.peerEnvironmentId,
                 effectiveRole,
                 inbound: () => readInboundLink(linkChannel.linkId),
                 verified: () => linkVerified && e2ee.mode() === "e2ee",

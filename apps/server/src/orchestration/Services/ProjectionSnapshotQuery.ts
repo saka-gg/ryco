@@ -66,6 +66,7 @@ export const toArchivedThreadStub = (
   archivedAt: thread.archivedAt,
   latestUserMessageAt: thread.latestUserMessageAt,
   lineage: thread.lineage ?? null,
+  ...(thread.workGroup ? { workGroup: thread.workGroup } : {}),
 });
 
 /** Splits a full shell snapshot into the stubbed form; the fallback for test doubles. */

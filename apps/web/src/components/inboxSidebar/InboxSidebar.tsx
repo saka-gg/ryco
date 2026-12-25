@@ -1,9 +1,11 @@
 import { scopedProjectKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   isUnarchivedThreadEntry,
+  isWorkGroupDone,
   type Project,
   type SidebarThreadOrStub,
   type SidebarWorktreeSummary,
+  visibleWorkGroupRows,
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 import type { DraftId } from "../../composerDraftStore";
@@ -25,7 +27,7 @@ import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { useProjectGroupingSettings } from "../../hooks/useProjectGroupingSettings";
 import { useIdleLazyComponentReady } from "../../lib/idleLazyComponent";
 import { PREFERS_REDUCED_MOTION_QUERY, shouldEnableAutoAnimate } from "../../lib/perf/motion";
-import { preloadableLazy } from "../../lib/preloadableLazy";
+import { preloadableLazy, useLazyComponentReady } from "../../lib/preloadableLazy";
 import { deriveLogicalProjectKeyFromSettings } from "../../logicalProject";
 import { dispatchThreadSettlementBatch } from "../../threadLifecycleCommands";
 import { registerNextThreadPlanner } from "../../sidebarNextThread";
@@ -41,7 +43,7 @@ import type { InboxSidebarDraft } from "./inboxDrafts";
 import { useInboxFilterStore } from "./inboxFilterStore";
 import { InboxHoverLayer } from "./InboxHoverLayer";
 import type { InboxOrderSnapshot } from "./inboxOrderHold";
-import type { InboxRowPreviewPayload } from "./InboxRowPreview";
+import type { InboxPreviewPayload } from "./InboxRowPreview";
 import type { InboxSettleFinishedProps } from "./InboxSettleFinished";
 import { InboxSourceControlPause } from "./InboxSourceControlPause";
 import {
@@ -50,8 +52,9 @@ import {
   isNextThreadInboxRow,
   type InboxSidebarEnvironment,
   type InboxSidebarRow,
-  type InboxSidebarSectionKey,
 } from "./inboxSidebarModel";
+import { countInboxSections, selectNeedsYouRows } from "./inboxWorkGroups";
+import { InboxWorkGroupBlock } from "./InboxWorkGroupBlock";
 import { PendingInboxSettlement } from "./PendingInboxSettlement";
 import { InboxThreadRow, type InboxThreadActions } from "./InboxThreadRow";
 import { InboxMotionContext, useInboxListMotion } from "./useInboxListMotion";
@@ -66,6 +69,11 @@ const LazyInboxSettleFinished = preloadableLazy(() =>
 
 /** Loads Settle finished's chunk now; once it has, Recent shows it on its first render. */
 export const preloadInboxSettleFinished = LazyInboxSettleFinished.preload;
+
+// Nothing waits for the person most of the time: the cards load with the first question.
+const LazyInboxNeedsYou = preloadableLazy(() =>
+  import("./InboxNeedsYou").then((module) => module.InboxNeedsYou),
+);
 
 const settleFinishedThreads = (targets: readonly ScopedThreadRef[]) =>
   dispatchThreadSettlementBatch(targets, true);
@@ -141,6 +149,8 @@ export function InboxSidebar(props: InboxSidebarProps) {
   // or Settle finished there.
   const isPhone = usePresentationTier() === "phone";
   const nestDelegated = !isPhone;
+  // A search or a status filter lists threads, not the groups they work in.
+  const showsWorkGroups = !isPhone && status === "all" && query.trim() === "";
   const [expandedHostKeys, setExpandedHostKeys] = useState<ReadonlySet<string>>(() => new Set());
   const toggleHost = useCallback((hostKey: string) => {
     setExpandedHostKeys((previous) => {
@@ -150,6 +160,11 @@ export function InboxSidebar(props: InboxSidebarProps) {
       return next;
     });
   }, []);
+  // A group is open while it has work left. The person's own choice stands until that changes.
+  const [groupChoices, setGroupChoices] = useState<
+    ReadonlyMap<string, { readonly open: boolean; readonly done: boolean }>
+  >(() => new Map());
+  const [uncappedGroupKeys, setUncappedGroupKeys] = useState<ReadonlySet<string>>(() => new Set());
   // Keeps rows that did not change identical across model runs, so memoized
   // rows skip rendering when only a few threads moved.
   const [modelSharing] = useState(() => createInboxSidebarModelSharing());
@@ -172,6 +187,7 @@ export function InboxSidebar(props: InboxSidebarProps) {
           pinnedThreadKeys: props.pinnedThreadKeys,
           primaryEnvironmentId: props.primaryEnvironmentId ?? null,
           nestDelegated,
+          workGroups: showsWorkGroups,
           ...(drafts ? { drafts } : {}),
           nowMs: Math.max(settlementNowMs, Date.now()),
         }),
@@ -194,6 +210,7 @@ export function InboxSidebar(props: InboxSidebarProps) {
       props.worktrees,
       query,
       settlementNowMs,
+      showsWorkGroups,
       tag,
     ],
   );
@@ -209,7 +226,7 @@ export function InboxSidebar(props: InboxSidebarProps) {
   // data; once the pointer leaves, they glide to their live order. Changing
   // what the list shows starts a new hold.
   const [holdElement, setHoldElement] = useState<HTMLElement | null>(null);
-  const [previewHandle] = useState(() => TooltipCreateHandle<InboxRowPreviewPayload>());
+  const [previewHandle] = useState(() => TooltipCreateHandle<InboxPreviewPayload>());
   const [hintHandle] = useState(() => TooltipCreateHandle<ReactNode>());
   // Rows that move as a hold ends drop the card's pending close, so the card
   // would stay open after the pointer left. The user stopped aiming: close it.
@@ -224,6 +241,7 @@ export function InboxSidebar(props: InboxSidebarProps) {
     project?.logicalKey ?? null,
     tag,
     nestDelegated,
+    showsWorkGroups,
   ]);
   const [heldOrder, setHeldOrder] = useState<InboxOrderSnapshot | null>(null);
   if (holdLogic ? heldOrder?.holdKey !== holdKey : heldOrder !== null) {
@@ -263,13 +281,8 @@ export function InboxSidebar(props: InboxSidebarProps) {
     };
   }, []);
   useEffect(() => {
-    const counts: Partial<Record<InboxSidebarSectionKey, number>> = {};
-    let total = 0;
-    for (const section of sections) {
-      counts[section.key] = section.rows.length;
-      total += section.rows.length;
-    }
-    publishCounts(total, status === "all" ? counts : null);
+    const total = sections.reduce((count, section) => count + section.rows.length, 0);
+    publishCounts(total, status === "all" ? countInboxSections(sections) : null);
   }, [publishCounts, sections, status]);
   const hasFilters =
     query.trim().length > 0 ||
@@ -290,11 +303,45 @@ export function InboxSidebar(props: InboxSidebarProps) {
     row.delegatedChildren.some(
       (child) => child.key === props.activeThreadKey || child.state === "needs-input",
     );
-  const visibleRows = (row: InboxSidebarRow) =>
-    isHostExpanded(row) && row.delegatedChildren.length > 0
-      ? [row, ...row.delegatedChildren]
-      : [row];
-  const visibleRowKeys = (row: InboxSidebarRow) => visibleRows(row).map((visible) => visible.key);
+  const isGroupDone = (row: InboxSidebarRow) =>
+    row.workGroup !== undefined && isWorkGroupDone(row.workGroup);
+  const isGroupExpanded = (row: InboxSidebarRow) => {
+    const done = isGroupDone(row);
+    const choice = groupChoices.get(row.key);
+    if (choice?.done === done) return choice.open;
+    return (
+      !done ||
+      [row, ...row.delegatedChildren].some((member) => member.key === props.activeThreadKey)
+    );
+  };
+  const toggleGroup = (row: InboxSidebarRow) => {
+    const choice = { open: !isGroupExpanded(row), done: isGroupDone(row) };
+    setGroupChoices((previous) => new Map(previous).set(row.key, choice));
+  };
+  const toggleGroupCap = (key: string) =>
+    setUncappedGroupKeys((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const groupRows = (row: InboxSidebarRow) =>
+    visibleWorkGroupRows([row, ...row.delegatedChildren], {
+      unfinishedKeys: row.workGroup?.unfinishedKeys ?? [],
+      showAll: uncappedGroupKeys.has(row.key),
+      activeThreadKey: props.activeThreadKey,
+    });
+  const visibleRows = (row: InboxSidebarRow): ReadonlyArray<InboxSidebarRow> =>
+    row.workGroup
+      ? isGroupExpanded(row)
+        ? groupRows(row)
+        : []
+      : isHostExpanded(row) && row.delegatedChildren.length > 0
+        ? [row, ...row.delegatedChildren]
+        : [row];
+  const visibleRowKeys = (row: InboxSidebarRow) => [
+    ...(row.workGroup ? [`group:${row.key}`] : []),
+    ...visibleRows(row).map((visible) => visible.key),
+  ];
   const displayedRows = sections.flatMap((section) =>
     isExpanded(section.key) ? section.rows.flatMap(visibleRows) : [],
   );
@@ -345,7 +392,11 @@ export function InboxSidebar(props: InboxSidebarProps) {
   // Send and go to the next thread while the inbox is on screen: the next row it shows, in its
   // order, sections it folds included, skipping drafts and the rows at rest.
   const planNextThread = useEffectEvent((threadKey: string) => {
-    const rows = sections.flatMap((section) => section.rows.flatMap(visibleRows));
+    const rows = sections.flatMap((section) =>
+      section.rows.flatMap((row) =>
+        row.workGroup ? [row, ...row.delegatedChildren] : visibleRows(row),
+      ),
+    );
     const nextKey = resolveNextThreadKey({
       rows,
       currentKey: threadKey,
@@ -357,7 +408,15 @@ export function InboxSidebar(props: InboxSidebarProps) {
     return () => onOpenThread(scopeThreadRef(next.environmentId, next.threadId));
   });
   useEffect(() => registerNextThreadPlanner((threadKey) => planNextThread(threadKey)), []);
-  const renderRow = (row: InboxSidebarRow) => (
+  const needsYouRows = useMemo(
+    () => (showsWorkGroups ? selectNeedsYouRows(liveModel.sections) : []),
+    [liveModel.sections, showsWorkGroups],
+  );
+  const needsYouReady = useLazyComponentReady(LazyInboxNeedsYou, needsYouRows.length > 0, {
+    // The rows below still say which threads wait.
+    onLoadError: (error) => console.warn("Inbox questions failed to load.", error),
+  });
+  const renderRow = (row: InboxSidebarRow, host?: InboxSidebarRow) => (
     <InboxThreadRow
       threadActions={props.threadActions}
       active={props.activeThreadKey === row.key}
@@ -367,9 +426,40 @@ export function InboxSidebar(props: InboxSidebarProps) {
       connectingForSettlement={connecting.some((request) => request.key === row.key)}
       onConnectForSettlement={connectForSettlement}
       row={row}
+      groupMember={
+        host?.workGroup &&
+        (row.showMachine || host.workGroup.machines.length > 1 ? "names-machine" : "own-machine")
+      }
+      messagesOthers={host?.workGroup?.members[row.key]?.linked}
       selection={isPhone ? undefined : selection}
     />
   );
+  const renderWorkGroup = (
+    host: InboxSidebarRow,
+    group: NonNullable<InboxSidebarRow["workGroup"]>,
+  ) => {
+    const rows = groupRows(host);
+    return (
+      <InboxWorkGroupBlock
+        host={host}
+        group={group}
+        expanded={isGroupExpanded(host)}
+        foldedCount={group.total - rows.length}
+        showsAll={uncappedGroupKeys.has(host.key)}
+        previewHandle={previewHandle}
+        onToggle={() => toggleGroup(host)}
+        onToggleAll={() => toggleGroupCap(host.key)}
+        onSettle={(targets) => void settleFinishedThreads(targets)}
+      >
+        {rows.map((row) => (
+          // Deeper levels stay flat: a narrow sidebar has room for one step.
+          <div key={row.key} className={group.members[row.key]?.depth ? "pl-3" : undefined}>
+            {renderRow(row, host)}
+          </div>
+        ))}
+      </InboxWorkGroupBlock>
+    );
+  };
 
   return (
     <InboxMotionContext value={gateRef}>
@@ -392,6 +482,9 @@ export function InboxSidebar(props: InboxSidebarProps) {
       >
         {isPhone ? null : <InboxSourceControlPause />}
         <InboxHoverLayer hintHandle={hintHandle} previewHandle={previewHandle}>
+          {needsYouReady && needsYouRows.length > 0 ? (
+            <LazyInboxNeedsYou rows={needsYouRows} onOpenRow={openRow} />
+          ) : null}
           {sections.length === 0 ? (
             <div className="flex min-h-36 flex-col items-center justify-center gap-2 px-4 text-center">
               <p className="text-xs font-medium text-sidebar-foreground">
@@ -493,7 +586,7 @@ export function InboxSidebar(props: InboxSidebarProps) {
                         <span className="text-[10px] tabular-nums text-muted-foreground/45">
                           {section.rows.length}
                         </span>
-                        {section.key === "recent" && !isPhone ? (
+                        {(section.key === "recent" || section.key === "groups") && !isPhone ? (
                           <DeferredInboxSettleFinished
                             activeThreadKey={props.activeThreadKey}
                             rows={section.rows}
@@ -505,8 +598,8 @@ export function InboxSidebar(props: InboxSidebarProps) {
                       <div className="space-y-px">
                         {section.rows.map((row) => (
                           <Fragment key={row.key}>
-                            {renderRow(row)}
-                            {row.delegatedChildren.length > 0 ? (
+                            {row.workGroup ? renderWorkGroup(row, row.workGroup) : renderRow(row)}
+                            {row.delegatedChildren.length > 0 && !row.workGroup ? (
                               <InboxDelegatedGroup
                                 count={row.delegatedChildren.length}
                                 expanded={isHostExpanded(row)}

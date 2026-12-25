@@ -12,11 +12,13 @@ import {
 import type { WorkspaceMachineCatalogEntry } from "@ryco/client-runtime/state/workspace";
 import { ServerProvider, type ServerConfig } from "@ryco/contracts";
 import { resolveThreadStatusPill } from "../Sidebar.logic";
-import type {
-  Project,
-  SidebarThreadSummary,
-  SidebarWorktreeSummary,
-  ThreadLifecycleAction,
+import {
+  type Project,
+  type SidebarThreadSummary,
+  type SidebarWorktreeSummary,
+  type ThreadLifecycleAction,
+  visibleWorkGroupRows,
+  WORK_GROUP_ROW_LIMIT,
 } from "@ryco/client-runtime/state/threads";
 import {
   EnvironmentId,
@@ -46,6 +48,7 @@ import {
   type InboxSidebarFilters,
 } from "./inboxSidebarModel";
 import type { InboxSidebarDraft } from "./inboxDrafts";
+import { countInboxSections, selectNeedsYouRows } from "./inboxWorkGroups";
 import { DraftId } from "../../composerDraftStore";
 
 const ENV_A = EnvironmentId.make("machine-a");
@@ -1611,6 +1614,213 @@ describe("usage-limited rows", () => {
         }),
       })?.label,
     ).toBe("Working");
+  });
+});
+
+describe("work groups", () => {
+  const startedBy = (parent: string, environmentId = ENV_A) => ({
+    workGroup: {
+      startedBy: { environmentId, threadId: ThreadId.make(parent), nodeLabel: "Studio" },
+    },
+  });
+  const delegatedFrom = (parent: string) => ({
+    lineage: {
+      parentThreadId: ThreadId.make(parent),
+      rootThreadId: ThreadId.make(parent),
+      relationship: "delegated",
+    },
+  });
+  const settled = {
+    settledOverride: "settled" as const,
+    settledAt: "2026-08-23T11:00:00.000Z",
+  };
+  const build = (input: {
+    threads: ReadonlyArray<SidebarThreadSummary>;
+    pinned?: ReadonlyArray<string>;
+    environments?: ReadonlyArray<InboxSidebarEnvironment>;
+  }) =>
+    buildInboxSidebarModel({
+      projects: [project(), project(ENV_B)],
+      worktrees: [],
+      threads: input.threads,
+      environments: input.environments ?? [environment(ENV_A), environment(ENV_B)],
+      filters: ALL_FILTERS,
+      pinnedThreadKeys: new Set(input.pinned),
+      workGroups: true,
+      nowMs: Date.parse("2026-08-23T12:00:00.000Z"),
+    }).sections;
+  const outline = (sections: ReturnType<typeof build>) =>
+    Object.fromEntries(
+      sections.map((section) => [
+        section.key,
+        section.rows.map((row) =>
+          row.workGroup ? [row, ...row.delegatedChildren].map((member) => member.title) : row.title,
+        ),
+      ]),
+    );
+  const remote = (id: string, overrides: Partial<SidebarThreadSummary>) =>
+    thread(id, { environmentId: ENV_B, createdAt: "2026-08-23T10:01:00.000Z", ...overrides });
+
+  it("lists a thread started on another machine in the group of the thread that started it", () => {
+    const sections = build({
+      threads: [
+        thread("root", { workGroup: { title: "Ship the release" } }),
+        remote("remote", { ...startedBy("root"), hasPendingApprovals: true }),
+        thread("local", {
+          ...delegatedFrom("root"),
+          ...settled,
+          createdAt: "2026-08-23T10:02:00.000Z",
+        }),
+        thread("other"),
+      ],
+    });
+    expect(outline(sections)).toEqual({ groups: [["root", "remote", "local"]], recent: ["other"] });
+    const host = sections[0]!.rows[0]!;
+    expect(host).toMatchObject({ state: "idle", delegatedState: false });
+    expect(host.workGroup).toMatchObject({
+      title: "Ship the release",
+      state: "needs-input",
+      finished: 2,
+      total: 3,
+      projects: ["Ryco"],
+      machines: [
+        { environmentId: ENV_A, count: 2 },
+        { environmentId: ENV_B, count: 1 },
+      ],
+      unfinishedKeys: [`${ENV_B}:remote`],
+    });
+    expect(host.delegatedChildren[0]?.origin?.startedBy).toEqual({
+      title: "root",
+      machineLabel: ENV_A,
+      otherMachine: true,
+      outsideGroup: false,
+    });
+    expect(selectNeedsYouRows(sections).map((row) => row.title)).toEqual(["remote"]);
+  });
+
+  it("names the machine a thread came from while its parent is not listed", () => {
+    const sections = build({
+      threads: [remote("remote", startedBy("root"))],
+      environments: [environment(ENV_B)],
+    });
+    expect(outline(sections)).toEqual({ recent: ["remote"] });
+    expect(sections[0]!.rows[0]!.origin?.startedBy).toEqual({
+      title: null,
+      machineLabel: "Studio",
+      otherMachine: true,
+      outsideGroup: true,
+    });
+  });
+
+  it("groups under a parent whose machine is listed under another id, as through the Hub", () => {
+    const sections = build({
+      threads: [
+        thread("root"),
+        remote("remote", startedBy("root", EnvironmentId.make("own-id-of-a"))),
+      ],
+    });
+    expect(outline(sections)).toEqual({ groups: [["root", "remote"]] });
+    expect(sections[0]!.rows[0]!.delegatedChildren[0]!.origin?.startedBy).toMatchObject({
+      title: "root",
+      otherMachine: true,
+      outsideGroup: false,
+    });
+  });
+
+  it("rests a group in Settled once every thread is settled, and keeps a pinned one in Pinned", () => {
+    const pair = [
+      thread("root", settled),
+      thread("child", { ...delegatedFrom("root"), ...settled }),
+    ];
+    expect(outline(build({ threads: pair }))).toEqual({ settled: [["root", "child"]] });
+    expect(outline(build({ threads: pair, pinned: [`${ENV_A}:root`] }))).toEqual({
+      pinned: [["root", "child"]],
+    });
+    expect(outline(build({ threads: pair, pinned: [`${ENV_A}:child`] }))).toEqual({
+      pinned: ["child"],
+      settled: ["root"],
+    });
+  });
+
+  it("marks threads that message others, but not a parent and its child", () => {
+    const peers = (...ids: string[]) => ({
+      peers: ids.map((id) => ({ threadId: ThreadId.make(id) })),
+    });
+    const [section] = build({
+      threads: [
+        thread("root"),
+        thread("a", { ...delegatedFrom("root"), workGroup: peers("root") }),
+        thread("b", { ...delegatedFrom("root"), workGroup: peers("c") }),
+        thread("c", delegatedFrom("root")),
+      ],
+    });
+    const members = section!.rows[0]!.workGroup!.members;
+    expect(
+      Object.entries(members).flatMap(([key, member]) => (member.linked ? [key] : [])),
+    ).toEqual([`${ENV_A}:b`, `${ENV_A}:c`]);
+  });
+
+  it("leaves snoozed threads out and leads Active now with ungrouped questions", () => {
+    const sections = build({
+      threads: [
+        thread("root"),
+        thread("snoozed", {
+          ...delegatedFrom("root"),
+          snoozedUntil: "2026-08-24T10:00:00.000Z",
+          snoozedAt: "2026-08-23T11:00:00.000Z",
+        }),
+        thread("busy", { backgroundLiveness: "working" }),
+        thread("asks", { hasPendingUserInput: true }),
+      ],
+      environments: [environment(ENV_A, { threadSnoozeSupported: true })],
+    });
+    expect(outline(sections)).toEqual({
+      active: ["asks", "busy"],
+      recent: ["root"],
+      snoozed: ["snoozed"],
+    });
+    expect(countInboxSections(sections)).toEqual({
+      "needs-input": 1,
+      active: 1,
+      recent: 1,
+      snoozed: 1,
+    });
+  });
+
+  it("keeps a large group's unfinished, first and open threads within the row limit", () => {
+    const [section] = build({
+      threads: [
+        thread("root"),
+        ...Array.from({ length: 20 }, (_, index) =>
+          thread(`t${String(index).padStart(2, "0")}`, {
+            ...delegatedFrom("root"),
+            ...(index === 18 ? { backgroundLiveness: "working" as const } : {}),
+          }),
+        ),
+      ],
+    });
+    const host = section!.rows[0]!;
+    const rows = [host, ...host.delegatedChildren];
+    const { unfinishedKeys } = host.workGroup!;
+    const shown = visibleWorkGroupRows(rows, {
+      unfinishedKeys,
+      showAll: false,
+      activeThreadKey: `${ENV_A}:t19`,
+    }).map((row) => row.title);
+    expect(shown).toHaveLength(WORK_GROUP_ROW_LIMIT);
+    expect(shown.slice(0, 2)).toEqual(["root", "t00"]);
+    expect(shown.slice(-2)).toEqual(["t18", "t19"]);
+    expect(
+      visibleWorkGroupRows(rows, { unfinishedKeys, showAll: true, activeThreadKey: null }),
+    ).toHaveLength(21);
+  });
+
+  it("keeps an unchanged group's rows identical across runs", () => {
+    const threads = [thread("root"), thread("child", delegatedFrom("root"))];
+    const sharing = createInboxSidebarModelSharing();
+    const run = () =>
+      sharing.share({ sections: build({ threads }), nextSettlementEvaluationAtMs: null });
+    expect(run()).toBe(run());
   });
 });
 

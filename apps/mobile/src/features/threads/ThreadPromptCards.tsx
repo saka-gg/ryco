@@ -4,6 +4,7 @@ import type { AgentControlProposalView } from "@ryco/contracts";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
 import { ScrollView } from "react-native";
 
+import { setPendingNotificationAction } from "../../notifications/pendingNotificationAction";
 import { AgentControlProposalCard } from "./AgentControlProposalCard";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { PendingUserInputCard } from "./PendingUserInputCard";
@@ -66,7 +67,19 @@ export function ThreadPromptCards(props: {
           environmentId={environmentId}
           threadId={threadId}
           approval={approval}
-          fromAlert
+          // The same pending action as the alert's own buttons, carried out for this request once
+          // the thread is live, or refused there when it was answered meanwhile.
+          onAlertAnswer={(decision) =>
+            setPendingNotificationAction(
+              { environmentId, threadId },
+              {
+                kind: decision === "accept" ? "approve" : "deny",
+                turnId: approval.turnId ?? null,
+                requestId: approval.requestId,
+              },
+              Date.now(),
+            )
+          }
         />
       ))}
       {props.alertUserInputs.map((userInput) => (

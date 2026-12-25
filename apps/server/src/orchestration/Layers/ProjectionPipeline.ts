@@ -154,6 +154,8 @@ export const ORCHESTRATION_EVENT_PROJECTORS = {
   "thread.unhidden": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   // Only `tags_json`: tags are not thread activity, so `updated_at` stays.
   "thread.tags-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
+  // Only `work_group_json`, for the same reason.
+  "thread.work-group-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-set": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.usage-limit-cleared": [ORCHESTRATION_PROJECTOR_NAMES.threads],
   "thread.goal-updated": [ORCHESTRATION_PROJECTOR_NAMES.threads],
@@ -1074,6 +1076,14 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
           yield* projectionThreadRepository.setTags({
             threadId: event.payload.threadId,
             tags: event.payload.tags,
+          });
+          return;
+        }
+
+        case "thread.work-group-updated": {
+          yield* projectionThreadRepository.setWorkGroup({
+            threadId: event.payload.threadId,
+            workGroup: event.payload.workGroup,
           });
           return;
         }

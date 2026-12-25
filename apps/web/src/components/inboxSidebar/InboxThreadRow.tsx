@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { isThreadWokeUnseen, resolveSnoozePresets } from "@ryco/shared/threadSnooze";
 import {
+  ArrowLeftRightIcon,
   CheckIcon,
   ClockIcon,
   GitBranchIcon,
@@ -157,6 +158,13 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
   readonly onConnectForSettlement: (row: InboxSidebarRow) => void;
   readonly previewHandle: InboxPreviewHandle;
   readonly onOpenRow: (row: InboxSidebarRow) => void;
+  /**
+   * The row is a thread of an open work group: one line, whatever its state. The group says
+   * where the work lives; the row adds its machine when the group spans several.
+   */
+  readonly groupMember?: "own-machine" | "names-machine" | undefined;
+  /** It exchanges messages with a thread other than the ones it started or was started by. */
+  readonly messagesOthers?: boolean | undefined;
   /** Absent where rows cannot be selected (the frozen phone tier). */
   readonly selection?: InboxRowSelection | undefined;
 }) {
@@ -251,6 +259,8 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
   const sourceControlName = getSourceControlPresentation(sourceControlProvider).providerName;
   const lastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[row.key]);
   const resting = row.settled || row.snoozedUntil !== null;
+  const inGroup = props.groupMember !== undefined;
+  const oneLine = resting || inGroup;
   const unseen =
     row.state === "idle" &&
     !resting &&
@@ -263,6 +273,8 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
     isThreadWokeUnseen({ wokeAt: row.wokeAt, lastVisitedAt });
   const glyph = settling ? "completed" : resolveInboxGlyph(row, unseen, woke);
   const glyphLabel = inboxGlyphLabel(row, unseen, woke);
+  // A group's finished thread keeps a check mark, so its count can be read off the rows.
+  const groupDone = inGroup && (row.settled || glyph === "idle");
   const line = resolveInboxStateLine(row, woke);
   const terminalStatus = useThreadTerminalStatus(threadRef);
   const terminalIndicator = terminalStatus ? (
@@ -420,7 +432,7 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
       aria-description={selected ? "Selected" : undefined}
       className={cn(
         "relative grid w-full min-w-0 grid-cols-[1.375rem_minmax(0,1fr)_auto] rounded-lg px-2 text-left outline-hidden ring-ring focus-visible:ring-2",
-        resting ? "items-center py-1" : "py-1.5",
+        oneLine ? "items-center py-1" : "py-1.5",
         // Shift-click selects rows, not text (the phone tier selects no rows).
         props.selection && "select-none",
         // The project sidebar's selection tints, its open-and-selected one included.
@@ -461,7 +473,14 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
       onDragEnd={endPaneDrag}
     >
       <span className="flex h-[18px] items-center">
-        {resting ? (
+        {groupDone ? (
+          <InboxHint
+            className="flex size-3.5 items-center justify-center"
+            label={row.settled ? "Finished · settled" : "Finished"}
+          >
+            <CheckIcon aria-label="Finished" className="size-3 text-muted-foreground/60" />
+          </InboxHint>
+        ) : resting ? (
           <InboxHint className="flex" label={row.projectLabel}>
             <InboxProjectIcon row={row} />
           </InboxHint>
@@ -477,10 +496,12 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
           // Size before leading: tailwind-merge drops a leading that precedes a size.
           resting
             ? "text-xs leading-[18px] text-muted-foreground group-hover/inbox-row:pr-3 group-focus-within/inbox-row:pr-3"
-            : isDraft
-              ? // Only the actions menu shows on a draft.
-                "text-[13px] leading-[18px] group-hover/inbox-row:pr-6 group-focus-within/inbox-row:pr-6"
-              : "text-[13px] leading-[18px] group-hover/inbox-row:pr-11 group-focus-within/inbox-row:pr-11",
+            : inGroup
+              ? "text-xs leading-[18px] group-hover/inbox-row:pr-3 group-focus-within/inbox-row:pr-3"
+              : isDraft
+                ? // Only the actions menu shows on a draft.
+                  "text-[13px] leading-[18px] group-hover/inbox-row:pr-6 group-focus-within/inbox-row:pr-6"
+                : "text-[13px] leading-[18px] group-hover/inbox-row:pr-11 group-focus-within/inbox-row:pr-11",
           !resting &&
             (unseen || woke
               ? "font-semibold text-sidebar-foreground"
@@ -493,9 +514,23 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
       >
         {row.title}
       </span>
-      {resting ? (
+      {oneLine ? (
         <span className="flex min-w-0 items-center gap-1 pl-2 text-[11px] tabular-nums text-muted-foreground/70 transition-opacity duration-(--app-motion-duration-chip) motion-reduce:transition-none group-hover/inbox-row:opacity-0 group-focus-within/inbox-row:opacity-0">
-          {row.showProject ? (
+          {props.messagesOthers ? (
+            <InboxHint className="flex" label={`Messages ${row.origin?.messagesWith.join(", ")}`}>
+              <ArrowLeftRightIcon aria-label="Exchanges messages" className="size-3" />
+            </InboxHint>
+          ) : null}
+          {props.groupMember === "names-machine" ? (
+            <InboxHint className="flex" label={`On ${row.machineLabel}`}>
+              <DeviceIcon
+                environmentId={row.environmentId}
+                label={row.machineLabel}
+                className="size-3"
+              />
+            </InboxHint>
+          ) : null}
+          {row.showProject && !inGroup ? (
             <span className="max-w-20 truncate text-muted-foreground/60">{row.projectLabel}</span>
           ) : null}
           {queueMark}
@@ -506,6 +541,8 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
                 <ClockIcon aria-label="Snoozed until" className="size-3" />
                 {formatInboxDayTime(row.snoozedUntil)}
               </>
+            ) : row.runningSince ? (
+              <RunningClock since={row.runningSince} />
             ) : (
               formatInboxAge(timestamp)
             )}
@@ -542,6 +579,14 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
                       : "text-warning-foreground",
                   )}
                 />
+              </InboxHint>
+            ) : null}
+            {row.origin?.startedBy?.outsideGroup && row.origin.startedBy.otherMachine ? (
+              <InboxHint
+                className="max-w-[45%] shrink-0 truncate"
+                label={`Started by ${row.origin.startedBy.title ?? "a thread"} on ${row.origin.startedBy.machineLabel}`}
+              >
+                {`from ${row.origin.startedBy.machineLabel}`}
               </InboxHint>
             ) : null}
             <StateLine
@@ -587,7 +632,7 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
         render={<div />}
         className={cn(
           "group/inbox-row relative [content-visibility:auto]",
-          resting
+          oneLine
             ? "[contain-intrinsic-block-size:auto_1.75rem]"
             : "[contain-intrinsic-block-size:auto_3.25rem]",
         )}

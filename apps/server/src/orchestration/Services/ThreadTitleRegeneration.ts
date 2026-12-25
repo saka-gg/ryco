@@ -13,6 +13,8 @@ import type {
 import { Context } from "effect";
 import type { Effect } from "effect";
 
+import type { WorkGroupTitleThread } from "../threadTitleGeneration.ts";
+
 export interface ThreadTitleRegenerationShape {
   /**
    * Generates a title from the thread's first and latest user messages, with the text
@@ -23,6 +25,16 @@ export interface ThreadTitleRegenerationShape {
   readonly regenerate: (
     threadId: ThreadId,
   ) => Effect.Effect<ThreadTitleRegenerateResult, ThreadTitleRegenerationError>;
+  /**
+   * Names the work group `threadId` works in, once: after its first other threads (`others`)
+   * started or were written to. The thread the group starts from keeps the title. Does nothing
+   * when it has one, or when the group starts on another node, which names it. Never fails: a
+   * group without a title shows the title of the thread it starts from.
+   */
+  readonly nameWorkGroup: (input: {
+    readonly threadId: ThreadId;
+    readonly others: ReadonlyArray<WorkGroupTitleThread>;
+  }) => Effect.Effect<void>;
 }
 
 export class ThreadTitleRegeneration extends Context.Service<
