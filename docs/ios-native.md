@@ -361,6 +361,18 @@ The `hub` feature is what the screens show:
 A machine is always named by its node id and its environment id together. Safety numbers are shown and
 never logged. `test/hubPlane.test.ts` runs all of it against a Hub and nodes inside the process.
 
+**Coming back.** iOS suspends an app in the background: nothing runs, the sockets die, and the phone may
+sleep, which stops the host's timers as well (`JSEngine` makes up for it on the first thing that reaches the
+core). When the app is back, the Hub's one owner checks the access again, and every machine somebody wants
+gets a fresh relay attempt. An attempt that fails is not the end: `hostedConnectionCoordinator` starts the
+machine over after 2 seconds, then later and later, up to a minute, for as long as a screen wants it. Only
+an answer that says no (access revoked, a machine that is too old) stops that. Meanwhile the header says
+"Reconnecting…" instead of "0 online", and the line over the chats does too; when it goes wrong, the line
+offers "Try again" (`chats.retryConnections`, `hostedHub/workspaceRecovery.ts`). The pill beside "Hub nodes"
+speaks of the relay connection to the one machine whose settings are chosen; with none chosen it speaks of
+the account, and it is gone while the machine list is current. `test/hubSuspension.test.ts` suspends
+the core in every way we know of.
+
 **Relay encryption runs in JavaScript.** `docs/relay-e2ee-protocol.md`, 14.7, lets only the server and the
 desktop app install native primitives, so the core does not call `installE2eeNativePrimitives` and the host
 offers it no cryptography. RycoPlatform's `RelayCrypto` is unused until the specification says otherwise.
@@ -470,6 +482,24 @@ where to get it at that moment.
 
 `ryco-native://debug/design`, or the palette in Settings, opens RycoDesign's gallery in a Development build.
 
+### When a connection misbehaves
+
+The core keeps the last 600 things that happened to its connections in memory: phases of the app, network
+changes, sockets with their close codes, each attempt and what became of it. No address, name, id, token,
+safety number or text is in it; machines are `m1`, `m2` (`diagnostics/connectionLog.ts`). In a Development
+build `ryco-native://debug/connection-log` writes it to a file. Read it before you start the app again,
+because a new start begins a new log. On a phone, with the app still running:
+
+```sh
+xcrun devicectl device process launch --device <name> --payload-url 'ryco-native://debug/connection-log' \
+  dev.ryco.app.native
+xcrun devicectl device copy from --device <name> --domain-type appDataContainer \
+  --domain-identifier dev.ryco.app.native --source Library/Caches/connection-log.txt --destination .
+```
+
+Opening the link on the phone itself, from Notes for example, does the same as the first command. Leave out
+`--terminate-existing`: it would end the app, and the log with it.
+
 ## Working on it
 
 Once: `bun install --frozen-lockfile`, `brew install xcodegen`, Xcode 26 or newer. For a phone, copy
@@ -544,6 +574,12 @@ address, an account with a password and a command that approves the node, as arg
 environment; the top of the file lists them. Without it those tests are skipped. For a Hub on your Mac it
 makes the certificate too (`--create-certificate`): the simulator trusts that one, and only during the run;
 the script takes no other.
+
+A simulator never suspends an app. `leaveAndComeBack` in `UITestCase` does what iOS does: it goes to the home
+screen, stops the app's process from outside, waits, lets it go on and opens the app, for a few lengths of
+time. `TEST_RUNNER_RYCO_E2E_AWAY=26:1200` in the environment of either script replaces them, in seconds in
+the background and frozen. The connection log of each return is attached to the results. A stopped process
+still has the Mac's clock, so a phone that sleeps is only covered by the core's and `RycoRuntime`'s tests.
 
 Screenshots are attachments; the script exports them and prints where. Look at them there, not by
 tapping through a simulator. Give views an `accessibilityIdentifier` of the form `<feature>.<thing>`.
