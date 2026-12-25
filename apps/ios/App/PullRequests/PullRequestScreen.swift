@@ -53,6 +53,11 @@ private struct PullRequestDetail: View {
       }
     }
     .navigationTitle(state.title)
+    .toolbar {
+      if state.blocked == nil, let header = state.header {
+        PullRequestMenu(header: header, viewId: viewId)
+      }
+    }
     .sheet(
       isPresented: Binding {
         state.sheet != nil
@@ -76,9 +81,14 @@ private struct PullRequestDetail: View {
               core.send(PullRequestsAnswerNoticeCommand(viewId: viewId))
             }
           }
-          if let header = state.header { PullRequestHeaderView(header: header, viewId: viewId) }
+          if let header = state.header {
+            PullRequestHeaderView(header: header, viewId: viewId, route: route)
+          }
           if let error = state.loadError { RycoErrorBanner(error) }
-          if let checks = state.checks { ChecksCard(checks: checks, viewId: viewId) }
+          if let checks = state.checks {
+            ChecksCard(
+              checks: checks, rerun: state.tab == .checks ? nil : state.rerun, viewId: viewId)
+          }
           if let people = state.people { PeopleCard(people: people, viewId: viewId) }
           if !state.chats.isEmpty { LinkedChats(chats: state.chats) }
         }
@@ -91,7 +101,9 @@ private struct PullRequestDetail: View {
         VStack(alignment: .leading, spacing: .ryco.x3) {
           if let prompt = state.commentPrompt { commentButton(prompt) }
           if let note = state.filesNote { PullRequestNoticeRow(text: note, symbol: "doc.text") }
-          if let rerun = state.rerun { rerunButton(rerun) }
+          if state.tab == .checks, let rerun = state.rerun {
+            PullRequestRerunButton(rerun: rerun, viewId: viewId)
+          }
           if state.loading { RycoLoadingStrip() }
         }
         .padding(.horizontal, .ryco.listInset)
@@ -131,23 +143,6 @@ private struct PullRequestDetail: View {
     }
     .buttonStyle(.rycoCard)
     .accessibilityIdentifier("pullrequest.comment")
-  }
-
-  private func rerunButton(_ rerun: PullRequestsRerun) -> some View {
-    Button {
-      core.send(PullRequestsRerunFailedChecksCommand(viewId: viewId))
-    } label: {
-      Label(rerun.label, systemImage: "arrow.clockwise")
-        .rycoFont(.footnote, .bold)
-        .foregroundStyle(.ryco.foreground)
-        .padding(.horizontal, .ryco.x4)
-        .frame(minHeight: .ryco.touchTarget)
-        .rycoSurface(.ryco.card, border: .ryco.border, in: .capsule)
-    }
-    .buttonStyle(.rycoPress)
-    .disabled(!rerun.enabled)
-    .opacity(rerun.enabled ? 1 : 0.4)
-    .accessibilityIdentifier("pullrequest.rerun")
   }
 }
 

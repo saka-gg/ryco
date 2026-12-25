@@ -183,8 +183,8 @@ extension OpenURLAction {
 }
 
 /// Copies and says so with a tap of the phone.
-@MainActor func copyPullRequestText(_ text: String) {
+@MainActor func copyPullRequestText(_ text: String, said: String = "Copied") {
   UIPasteboard.general.string = text
   UINotificationFeedbackGenerator().notificationOccurred(.success)
-  AccessibilityNotification.Announcement("Copied").post()
+  AccessibilityNotification.Announcement(said).post()
 }

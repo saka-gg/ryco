@@ -80,6 +80,14 @@ private struct PullRequestRow: View {
     .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
     .contextMenu {
       Section(pullRequest.reference) {
+        if let startChat = pullRequest.startChatLabel {
+          Button(startChat, systemImage: "bubble.left.and.text.bubble.right") {
+            router.open(
+              NewTaskRoute(
+                environmentId: project.environmentId, projectId: project.projectId,
+                sourcePullRequest: pullRequest.number, sourceTitle: pullRequest.title))
+          }
+        }
         Button("Open on the host", systemImage: "safari") { openURL.web(pullRequest.url) }
         Button("Copy link", systemImage: "link") { copyPullRequestText(pullRequest.url) }
         Button("Copy branch name", systemImage: "arrow.triangle.branch") {

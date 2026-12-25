@@ -4,7 +4,14 @@ import {
   readEnvironmentServerConfig,
   subscribeEnvironmentServerConfigs,
 } from "@ryco/client-runtime/rpc";
-import { resolveChatsAvailability } from "@ryco/client-runtime/state/composer";
+import { mobileTaskSourceMessages } from "@ryco/client-runtime/i18n/messages/mobileTaskSource";
+import { i18n } from "@ryco/client-runtime/i18n";
+import {
+  pullRequestWorktreeSource,
+  resolveChatsAvailability,
+  worktreeSourceIntent,
+  type DraftWorktreeSource,
+} from "@ryco/client-runtime/state/composer";
 import {
   initialDraftModelSelection,
   readEffectiveProjectPreferences,
@@ -25,11 +32,13 @@ import type {
   ServerConfig,
 } from "@ryco/contracts";
 import { ProjectId, ThreadId } from "@ryco/contracts/base-schemas";
+import { WS_METHODS } from "@ryco/contracts/rpc";
 import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
 import { buildTemporaryWorktreeBranchName } from "@ryco/shared/git";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 
 import { derived, subscribeAll } from "../../bridge/source.ts";
+import { nodeMethodBlockReason } from "../../connection/nodeRoleAccess.ts";
 import type { PreferencesStore } from "../../preferences/preferences.ts";
 import type { ProjectEnvironment } from "../chats/model/projectsModel.ts";
 import type { workspaceSource } from "../chats/sources.ts";
@@ -40,8 +49,9 @@ import {
   unstartedChatRef,
   type UnstartedChat,
 } from "../composer/unstartedChats.ts";
-import { resolveMobileNewTaskTarget } from "./delivery/newTaskController.ts";
+import { resolveMobileNewTaskTarget, type NewTaskAttempt } from "./delivery/newTaskController.ts";
 import { readNewTaskLaunch, readNewTaskLaunchDraftForEdit } from "./delivery/newTaskLaunch.ts";
+import { newTaskSourceAttempt } from "./delivery/newTaskSourceStart.ts";
 import type { NewTaskLaunches } from "./launches.ts";
 import { newTaskDraftImages, toNewTaskDispatchAttachments } from "./model/newTaskAttachments.ts";
 import {
@@ -88,6 +98,8 @@ export interface NewTaskFormParams {
   readonly editLaunchKey: string | null;
   /** What a prompt link asks for, as its query. */
   readonly link: URLSearchParams | null;
+  /** The pull request of `launch`'s project to start from. */
+  readonly pullRequest?: { readonly number: number; readonly title: string | null } | null;
 }
 
 interface FormState extends NewTaskChoices {
@@ -99,6 +111,10 @@ interface FormState extends NewTaskChoices {
   readonly linkNotice: string | null;
   /** The task on the Tasks page this starts a chat for; only an edited one has it. */
   readonly task: NewTaskTaskLink | null;
+  /** The pull request, issue or work item it starts from; its worktree is made when it is sent. */
+  readonly source: DraftWorktreeSource | null;
+  /** That worktree is being made. */
+  readonly starting: boolean;
   readonly started: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null;
 }
 
@@ -154,13 +170,17 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     usageFallback: null,
     linkNotice: null,
     task: editedDraft?.task ?? null,
+    source: params.pullRequest
+      ? pullRequestWorktreeSource(params.pullRequest.number, params.pullRequest.title)
+      : null,
+    starting: false,
     started: null,
   };
   let closed = false;
   let initialized = editedDraft !== null;
   /** Picked by hand: the project's defaults do not change it any more. */
   let modelEdited = editedDraft !== null;
-  let locationEdited = editedDraft !== null;
+  let locationEdited = editedDraft !== null || state.source !== null;
   let dismissedFallback: string | null = null;
 
   /** The branch of the chosen project's checkout, followed while the machine answers. */
@@ -271,8 +291,28 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
   const tokenModeOf = ({ config }: Form) =>
     state.tokenMode ?? config?.settings.defaultAgentTokenMode ?? DEFAULT_AGENT_TOKEN_MODE;
 
+  /** Why a task cannot start from its pull request, issue or work item now. */
+  function sourceBlock({ environment, chat }: Form): ComposerBlock | null {
+    if (state.source === null || chat) return null;
+    const t = i18n.translator(i18n.getSnapshot(), mobileTaskSourceMessages);
+    if (state.starting) return incomplete(t("creating"));
+    if (!environment) return incomplete("Choose a machine.");
+    const blocked = nodeMethodBlockReason(
+      environment,
+      WS_METHODS.gitCreateWorktreeForProject,
+      t("blocked.action"),
+    );
+    if (blocked !== null) return incomplete(blocked);
+    // Files upload for the chat this phone names; the machine's own one takes them once it is there.
+    return drafts.read(key).attachments.some((attachment) => attachment.type === "file")
+      ? incomplete(t("blocked.files"))
+      : null;
+  }
+
   function blockOf(form: Form): ComposerBlock | null {
     const { readiness, chat, chatsAvailable, project } = form;
+    const blockedSource = sourceBlock(form);
+    if (blockedSource !== null) return blockedSource;
     if (readiness.blockedReason !== null) {
       return {
         reason: readiness.connected ? "settings" : "no-machine",
@@ -359,7 +399,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
       if (settings.modelSelection) modelEdited = true;
       update(settings);
     },
-    start: ({ text, attachments }) => {
+    start: async ({ text, attachments }) => {
       if (closed) throw new Error("The task was not started: its screen was closed.");
       const form = read();
       const { environment, project, worktree, readiness } = form;
@@ -378,6 +418,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
       }
       const { environmentId } = environment;
       const { task } = state;
+      const source = form.chat ? null : state.source;
       const launched = {
         attempt: newTaskAttemptOf({
           environmentId,
@@ -397,7 +438,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
           ids: {
             projectId: ProjectId.make(newId()),
             projectCommandId: newCommandId(),
-            threadId,
+            threadId: source ? sourceThreadId(source, form) : threadId,
             threadCommandId: newCommandId(),
             attachCommandId: newCommandId(),
             turnCommandId: newCommandId(),
@@ -410,14 +451,75 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
           ...(task ? { task } : {}),
         }),
       };
-      if (readiness.queueing) launches.queue(launched);
+      let { attempt } = launched;
+      if (source && project) {
+        attempt = await startFrom(source, project, launched);
+      } else if (readiness.queueing) launches.queue(launched);
       else launches.start(launched);
       // The edited task replaces the one it came from, now that it is on its way.
       if (editedDraft && editLaunchKey) launches.remove(editLaunchKey);
+      if (closed) return;
       useStore.getState().setActiveEnvironmentId(environmentId);
-      update({ started: { environmentId, threadId } });
+      update({ started: { environmentId, threadId: attempt.ids.threadId } });
     },
   };
+
+  /**
+   * One chat per source: a second try for the same one finds what the machine already made. Never
+   * the form's own id, which a task without a source would take after a lost answer.
+   */
+  const sourceThreads = new Map<string, ThreadId>();
+  function sourceThreadId(source: DraftWorktreeSource, { project }: Form): ThreadId {
+    const wanted = JSON.stringify([state.environmentId, project?.id, worktreeSourceIntent(source)]);
+    const chosen = sourceThreads.get(wanted) ?? ThreadId.make(newId());
+    sourceThreads.set(wanted, chosen);
+    return chosen;
+  }
+
+  /**
+   * Has the machine make the source's worktree and the chat in it, then sends the first turn into
+   * that chat. It goes on when the screen is closed meanwhile; a failure then asks, since the
+   * draft went with the screen.
+   */
+  async function startFrom(
+    source: DraftWorktreeSource,
+    project: Project,
+    launched: Parameters<NewTaskLaunches["start"]>[0],
+  ): Promise<NewTaskAttempt> {
+    const t = i18n.translator(i18n.getSnapshot(), mobileTaskSourceMessages);
+    const { environmentId, ids } = launched.attempt;
+    update({ starting: true });
+    try {
+      for (;;) {
+        try {
+          const create = apis.ensure(environmentId).git.createWorktreeForProject;
+          if (!create) throw new Error(t("blocked.unavailable"));
+          const created = await create({
+            projectId: project.id,
+            intent: worktreeSourceIntent(source),
+            threadId: ids.threadId,
+            fetchOrigin: true,
+          });
+          const attempt = newTaskSourceAttempt(launched.attempt, created.sessionId);
+          launches.start({ ...launched, attempt });
+          return attempt;
+        } catch (error) {
+          if (!closed) throw error;
+          const answer = await questions.ask({
+            title: t("lost.title", { source: source.label }),
+            message: error instanceof Error ? error.message : t("failedDetail"),
+            choices: [
+              { id: "retry", label: t("retry"), role: "default" },
+              { id: "discard", label: t("lost.discard"), role: "cancel" },
+            ],
+          });
+          if (answer !== "retry") throw error;
+        }
+      }
+    } finally {
+      update({ starting: false });
+    }
+  }
 
   /* -------------------------- what follows from a change -------------------------- */
 
@@ -436,8 +538,11 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
         overrideEnvironmentId: launch.environmentId ?? null,
       });
     const target = resolved?.status === "resolved" ? resolved.target : null;
+    // A number says nothing in another repository.
+    const keepsSource = (target?.projectId ?? project?.id) === launch.projectId;
     state = {
       ...state,
+      source: keepsSource ? state.source : null,
       environmentId: target?.environmentId ?? environment.environmentId,
       projectId: target?.projectId ?? project?.id ?? null,
       worktree: worktree ? { kind: "existing", worktreeId: worktree.id } : { kind: "local" },
@@ -660,6 +765,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
         effective: null,
         fallback: read().defaults.modelSelection,
       }),
+      source: null,
       worktree: { kind: "local" },
       newBranch: "",
       baseBranch: "",
@@ -693,7 +799,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
   function selectChat(): boolean {
     if (!read().chatsAvailable) return false;
     locationEdited = true;
-    update({ chat: true, task: null, worktree: { kind: "local" } });
+    update({ chat: true, task: null, source: null, worktree: { kind: "local" } });
     return true;
   }
 
@@ -706,12 +812,27 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     }
     locationEdited = true;
     update({
+      source: null,
       worktree: selection,
       // Without the machine's settings there is no name of its own to propose.
       ...(selection.kind === "new" && state.newBranch.trim() === ""
         ? { newBranch: buildTemporaryWorktreeBranchName() }
         : {}),
     });
+    return true;
+  }
+
+  function chooseSource(source: DraftWorktreeSource): boolean {
+    if (!read().project) return false;
+    locationEdited = true;
+    update({ source, worktree: { kind: "local" } });
+    return true;
+  }
+
+  /** A new worktree from this branch. */
+  function chooseBranch(baseBranch: string): boolean {
+    if (!read().project || !chooseLocation({ kind: "new" })) return false;
+    update({ baseBranch });
     return true;
   }
 
@@ -745,6 +866,8 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     selectProject,
     selectChat,
     chooseLocation,
+    chooseSource,
+    chooseBranch,
     write: (
       field: "newBranch" | "baseBranch" | "newProjectPath" | "newProjectTitle",
       text: string,

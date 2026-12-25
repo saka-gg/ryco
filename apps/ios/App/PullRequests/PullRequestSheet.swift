@@ -9,6 +9,7 @@ struct PullRequestSheet: View {
   let viewId: String
 
   @Environment(RycoCore.self) private var core
+  @Environment(\.dynamicTypeSize) private var textSize
   /// The form stays as it was while the sheet slides away.
   @State private var last: PullRequestsSheet?
   @State private var title = PullRequestWriting()
@@ -88,7 +89,9 @@ struct PullRequestSheet: View {
           .disabled(!sheet.editable)
           .onChange(of: text.text) { edit() }
         }
-        if let search = sheet.search { PullRequestPicker(store: store, search: search, viewId: viewId) }
+        if let search = sheet.search {
+          PullRequestPicker(store: store, search: search, viewId: viewId)
+        }
         if let discard = sheet.discardLabel {
           Button(role: .destructive) {
             core.send(PullRequestsAskCommand(viewId: viewId, about: .discardDraft))
@@ -108,18 +111,39 @@ struct PullRequestSheet: View {
     .scrollDismissesKeyboard(.interactively)
     .navigationTitle(sheet.title)
     .toolbar {
-      ToolbarItem(placement: .topBarTrailing) {
-        Button {
-          submit(sheet)
-        } label: {
-          Text(sheet.submitLabel).fontWeight(.semibold)
-            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+      if !sendsBelow {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button {
+            submit(sheet)
+          } label: {
+            Text(sheet.submitLabel).fontWeight(.semibold)
+          }
+          .disabled(!sheet.canSubmit)
+          .accessibilityIdentifier("pullrequest.sheet.submit")
         }
-        .disabled(!sheet.canSubmit)
-        .accessibilityIdentifier("pullrequest.sheet.submit")
       }
     }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      if sendsBelow, sheet.confirmLabel == nil { sendBelow(sheet) }
+    }
     .accessibilityIdentifier("pullrequest.sheet")
+  }
+
+  /// The bar has no room for the word at the largest text sizes.
+  private var sendsBelow: Bool { textSize.isAccessibilitySize }
+
+  private func sendBelow(_ sheet: PullRequestsSheet) -> some View {
+    Button {
+      submit(sheet)
+    } label: {
+      Text(sheet.submitLabel).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+    }
+    .buttonStyle(.rycoPrimary(.large))
+    .disabled(!sheet.canSubmit)
+    .accessibilityIdentifier("pullrequest.sheet.submit")
+    .padding(.horizontal, .ryco.listInset)
+    .padding(.vertical, .ryco.x2)
+    .background(.ryco.screen)
   }
 
   private func edit() {

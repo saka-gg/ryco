@@ -72,18 +72,24 @@ struct RycoDismissControl: View {
   let label: RycoDismissButton.Label
   let action: @MainActor () -> Void
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
   var body: some View {
     Group {
       switch label {
       case .close:
         Button("Close", systemImage: "xmark", action: action)
           .accessibilityIdentifier("shell.close")
+      // The bar does not grow with the text and cuts a word at the largest sizes; a symbol fits.
+      case .cancel where textSize.isAccessibilitySize:
+        Button("Cancel", systemImage: "xmark", action: action).labelStyle(.iconOnly)
       case .cancel: Button("Cancel", action: action)
+      case .done where textSize.isAccessibilitySize:
+        Button("Done", systemImage: "checkmark", action: action).labelStyle(.iconOnly)
+          .accessibilityIdentifier("shell.done")
       case .done: Button("Done", action: action).accessibilityIdentifier("shell.done")
       }
     }
-    // The bar does not grow with the text, so a larger label would be cut.
-    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .tint(.ryco.foreground)
   }
 }

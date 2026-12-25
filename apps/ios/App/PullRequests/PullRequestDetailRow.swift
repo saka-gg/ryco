@@ -70,6 +70,7 @@ struct PullRequestDetailRowView: View {
       .padding(.horizontal, .ryco.x4)
       .padding(.vertical, .ryco.x3)
       .background(.ryco.card, in: .ryco(.card))
+      .contextMenu { copyButton(commit.copyLabel, commit.id) }
       .accessibilityElement(children: .combine)
     case .file(let file): fileView(file)
     case .note(let note):
@@ -79,6 +80,10 @@ struct PullRequestDetailRowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, .ryco.x1)
     }
+  }
+
+  private func copyButton(_ title: String, _ text: String) -> some View {
+    Button(title, systemImage: "doc.on.doc") { copyPullRequestText(text) }
   }
 
   private func lines(_ title: String, detail: String) -> some View {
@@ -130,6 +135,7 @@ struct PullRequestDetailRowView: View {
       }
     }
     .buttonStyle(.rycoCard)
+    .contextMenu { copyButton(file.copyLabel, file.path) }
     .accessibilityElement(children: .combine)
     .accessibilityIdentifier("pullrequest.file.\(file.path)")
   }
@@ -178,48 +184,33 @@ private struct ReviewThread: View {
   let viewId: String
 
   @Environment(RycoCore.self) private var core
+  /// A resolved one is folded until it is asked for; one resolved here stays as it is read.
+  @State private var isUnfolded = false
+
+  private var isFolded: Bool { thread.resolved != nil && !isUnfolded }
 
   var body: some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
-      RycoFlow(spacing: .ryco.x2, lineSpacing: .ryco.x0_5) {
-        Text(thread.location).rycoMono(.caption).foregroundStyle(.ryco.foregroundMuted)
-          .lineLimit(2)
-        if let resolved = thread.resolved {
-          Text(resolved).rycoFont(.caption, .medium).foregroundStyle(.ryco.success)
-        }
-        if let outdated = thread.outdated {
-          Text(outdated).rycoFont(.caption).foregroundStyle(.ryco.foregroundTertiary)
-        }
-      }
-      ForEach(thread.comments, id: \.id) { comment in
-        VStack(alignment: .leading, spacing: .ryco.x1) {
-          ActorLine(
-            actor: .init(author: comment.author, text: "", tone: .neutral, time: comment.time))
-          PullRequestText(comment.body)
-        }
-      }
-      if let more = thread.more {
-        Text(more).rycoFont(.caption).foregroundStyle(.ryco.foregroundTertiary)
-      }
-      if thread.canReply || thread.resolve != nil {
-        RycoFlow(spacing: .ryco.x5, lineSpacing: 0) {
-          if thread.canReply {
-            action("Reply") {
-              core.send(
-                PullRequestsOpenSheetCommand(viewId: viewId, kind: .reply, threadId: thread.id))
-            }
-            .accessibilityIdentifier("pullrequest.thread.reply")
+      if thread.resolved == nil {
+        head
+      } else {
+        Button {
+          withAnimation(.snappy(duration: 0.2)) { isUnfolded.toggle() }
+        } label: {
+          HStack(spacing: .ryco.x2) {
+            head.frame(maxWidth: .infinity, alignment: .leading)
+            RycoSymbol("chevron.down", size: 11)
+              .foregroundStyle(.ryco.iconSubtle)
+              .rotationEffect(.degrees(isFolded ? 0 : 180))
           }
-          if let resolve = thread.resolve {
-            action(resolve.label) {
-              core.send(
-                PullRequestsResolveThreadCommand(
-                  viewId: viewId, threadId: thread.id, resolved: resolve.resolves))
-            }
-            .accessibilityIdentifier("pullrequest.thread.resolve")
-          }
+          .frame(minHeight: .ryco.touchTarget)
+          .contentShape(.rect)
         }
+        .buttonStyle(.rycoPress)
+        .accessibilityIdentifier("pullrequest.thread.fold")
       }
+      if !isFolded { conversation }
+      if thread.canReply || thread.resolve != nil { actions }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, .ryco.x3)
@@ -228,6 +219,55 @@ private struct ReviewThread: View {
     .padding(.top, .ryco.x0_5)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("pullrequest.thread")
+  }
+
+  private var head: some View {
+    RycoFlow(spacing: .ryco.x2, lineSpacing: .ryco.x0_5) {
+      Text(thread.location).rycoMono(.caption).foregroundStyle(.ryco.foregroundMuted)
+        .lineLimit(2)
+      if let resolved = thread.resolved {
+        Text(resolved).rycoFont(.caption, .medium).foregroundStyle(.ryco.success)
+      }
+      if let outdated = thread.outdated {
+        Text(outdated).rycoFont(.caption).foregroundStyle(.ryco.foregroundTertiary)
+      }
+    }
+  }
+
+  @ViewBuilder private var conversation: some View {
+    ForEach(thread.comments, id: \.id) { comment in
+      VStack(alignment: .leading, spacing: .ryco.x1) {
+        ActorLine(
+          actor: .init(author: comment.author, text: "", tone: .neutral, time: comment.time))
+        PullRequestText(comment.body)
+      }
+    }
+    if let more = thread.more {
+      Text(more).rycoFont(.caption).foregroundStyle(.ryco.foregroundTertiary)
+    }
+  }
+
+  private var actions: some View {
+    RycoFlow(spacing: .ryco.x5, lineSpacing: 0) {
+      if thread.canReply {
+        action("Reply") {
+          core.send(
+            PullRequestsOpenSheetCommand(viewId: viewId, kind: .reply, threadId: thread.id))
+        }
+        .accessibilityIdentifier("pullrequest.thread.reply")
+      }
+      if let resolve = thread.resolve {
+        action(resolve.label) {
+          isUnfolded = !isFolded
+          core.send(
+            PullRequestsResolveThreadCommand(
+              viewId: viewId, threadId: thread.id, resolved: resolve.resolves))
+        }
+        .disabled(!resolve.enabled)
+        .sensoryFeedback(.impact, trigger: resolve.resolves)
+        .accessibilityIdentifier("pullrequest.thread.resolve")
+      }
+    }
   }
 
   private func action(_ title: String, run: @escaping () -> Void) -> some View {

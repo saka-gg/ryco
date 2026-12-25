@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { scopedThreadKey } from "@ryco/client-runtime/scoped";
 import { useStore } from "@ryco/client-runtime/state/threads";
 
 import {
@@ -12,6 +13,7 @@ import {
 import { eventually, settle } from "../../../test/support/eventually.ts";
 import type { composerContract } from "../composer/contract.ts";
 import { composerFeature } from "../composer/feature.ts";
+import { unstartedChatRef } from "../composer/unstartedChats.ts";
 import { newTaskContract } from "./contract.ts";
 import { newTaskLaunchStore } from "./delivery/newTaskLaunchStore.ts";
 import { newTaskFeature } from "./feature.ts";
@@ -42,6 +44,19 @@ const projectPreferences = async () => ({
   worktreeBranchPrefix: { value: "ryco", source: "server" },
 });
 const preferences = vi.fn(projectPreferences);
+const issue = (number: number, title: string) => ({
+  provider: "github",
+  number,
+  title,
+  url: `https://github.com/acme/ryco/issues/${number}`,
+  state: "open",
+  author: "octocat",
+  updatedAt: null,
+  labels: [],
+});
+const listIssues = vi.fn();
+const searchIssues = vi.fn();
+const createWorktree = vi.fn();
 let host: Host;
 let forms = 0;
 
@@ -70,7 +85,19 @@ const boot = (storage?: Map<string, string>) =>
       vcs: {
         refreshStatus: async () => ({ refName: "main" }),
         onStatus: () => () => undefined,
+        listRefs: async () => ({
+          refs: [
+            { name: "main", current: true, isDefault: true, worktreePath: null },
+            { name: "feat/login", current: false, isDefault: false, worktreePath: null },
+          ],
+          isRepo: true,
+          hasPrimaryRemote: true,
+          nextCursor: null,
+          totalCount: 2,
+        }),
       },
+      sourceControl: { listIssues, searchIssues },
+      git: { createWorktreeForProject: createWorktree },
     },
   });
 
@@ -110,6 +137,11 @@ beforeEach(async () => {
   envMode = "local";
   preferences.mockReset().mockImplementation(projectPreferences);
   newTaskLaunchStore.setState({ launchesByKey: {} });
+  listIssues.mockReset().mockResolvedValue([issue(42, "Fix the login"), issue(43, "Dark icons")]);
+  searchIssues.mockReset().mockResolvedValue([issue(7, "An old crash")]);
+  createWorktree
+    .mockReset()
+    .mockImplementation(async ({ threadId }) => ({ worktreeId: "wt-new", sessionId: threadId }));
   host = await start();
 });
 afterEach(() => host.dispose());
@@ -130,6 +162,8 @@ async function open(params: Partial<FormParams> = {}, on: Host = host) {
     pr: null,
     provider: null,
     model: null,
+    sourcePullRequest: null,
+    sourceTitle: null,
     ...params,
   });
   const chat = { environmentId: form.read().state.composerEnvironmentId, threadId: formId };
@@ -645,4 +679,153 @@ it("leaves nothing of a closed screen behind", async () => {
   await eventually(async () => expect(await screen.run("selectChat")).toEqual({ done: false }));
   expect(host.storage.get("ryco.composer.drafts.v1") ?? "").not.toContain("Half a thought");
   expect(useStore.getState().activeEnvironmentId).toBe(STUDIO);
+});
+
+describe("a task from a branch, pull request or issue", () => {
+  const sourcesOf = async (screen: Screen, kind: string) => {
+    const sources = host.open("sources", { formId: screen.formId });
+    await screen.run("showSourceKind", { kind });
+    return sources;
+  };
+  const titles = (sources: Awaited<ReturnType<typeof sourcesOf>>) =>
+    sources.read().lists.rows.map((row) => row.title);
+
+  it("lists the issues, narrows them, and asks the host for what is not among them", async () => {
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    const sources = await sourcesOf(screen, "issue");
+    await eventually(() =>
+      expect(titles(sources)).toEqual(["#42 Fix the login", "#43 Dark icons"]),
+    );
+    await screen.run("searchSources", { query: "dark" });
+    expect(titles(sources)).toEqual(["#43 Dark icons"]);
+    expect(searchIssues).not.toHaveBeenCalled();
+    await screen.run("searchSources", { query: "crash" });
+    expect(sources.read().state).toMatchObject({ loading: true, empty: null });
+    await eventually(() => expect(titles(sources)).toEqual(["#7 An old crash"]));
+    sources.close();
+  });
+
+  it("says when the list cannot be read, and reads it again", async () => {
+    listIssues.mockRejectedValue(new Error("gh is not signed in."));
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    const sources = await sourcesOf(screen, "issue");
+    await eventually(() =>
+      expect(sources.read().state.empty).toMatchObject({
+        title: "The list could not be read",
+        detail: "gh is not signed in.",
+        retry: "Try again",
+      }),
+    );
+    listIssues.mockResolvedValue([issue(42, "Fix the login")]);
+    await screen.run("refreshSources");
+    await eventually(() => expect(titles(sources)).toEqual(["#42 Fix the login"]));
+    sources.close();
+  });
+
+  it("starts a new worktree from a branch", async () => {
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    const sources = await sourcesOf(screen, "branch");
+    await eventually(() => expect(titles(sources)).toEqual(["main", "feat/login"]));
+    expect(await screen.run("pickSource", { id: "branch:feat/login" })).toEqual({ done: true });
+    expect(screen.form().location).toMatchObject({
+      kind: "new-worktree",
+      baseBranch: "feat/login",
+      source: null,
+    });
+    expect(sources.read().lists.rows.find((row) => row.selected)?.title).toBe("feat/login");
+    sources.close();
+  });
+
+  it("has the machine make the issue's worktree, and sends the task into its chat", async () => {
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    const sources = await sourcesOf(screen, "issue");
+    await eventually(() => expect(titles(sources)).toHaveLength(2));
+    await screen.run("pickSource", { id: "issue:42" });
+    expect(screen.form().location).toMatchObject({
+      label: "Worktree for #42 Fix the login",
+      source: { label: "#42 Fix the login", busy: false },
+    });
+    // An older machine names the chat itself.
+    createWorktree.mockResolvedValueOnce({ worktreeId: "wt-new", sessionId: "thread-of-node" });
+    expect(await screen.send("Fix it")).toEqual({ outcome: "sent" });
+    expect(createWorktree).toHaveBeenCalledWith({
+      projectId: "ryco",
+      intent: { kind: "issue", number: 42, title: "Fix the login" },
+      threadId: expect.any(String),
+      fetchOrigin: true,
+    });
+    expect(await turn()).toMatchObject({ threadId: "thread-of-node", message: { text: "Fix it" } });
+    expect(types()).not.toContain("thread.create");
+    expect(screen.form().started).toEqual({ environmentId: STUDIO, threadId: "thread-of-node" });
+    sources.close();
+  });
+
+  it("opens with a pull request chosen, and keeps the draft when its worktree fails", async () => {
+    const screen = await open({
+      environmentId: STUDIO,
+      projectId: "ryco",
+      sourcePullRequest: "12",
+      sourceTitle: "Add tabs",
+    });
+    await screen.ready();
+    expect(screen.form().location?.source?.label).toBe("#12 Add tabs");
+    createWorktree.mockRejectedValueOnce(new Error("The branch is gone."));
+    expect(await screen.send("Review it")).toEqual({ outcome: "kept" });
+    expect(JSON.stringify(screen.composer())).toContain("The branch is gone.");
+    expect(screen.form()).toMatchObject({ started: null, location: { source: { busy: false } } });
+    expect(await screen.send("Review it")).toEqual({ outcome: "sent" });
+    // The second try asks for the same chat, and never for the one a plain task would take.
+    const [first, second] = createWorktree.mock.calls.map(([input]) => input.threadId);
+    expect(second).toBe(first);
+    expect(first).not.toBe(screen.formId);
+    await turn();
+  });
+
+  it("asks before it loses a task whose screen was closed while its worktree was made", async () => {
+    let fail = () => {};
+    createWorktree.mockImplementationOnce(
+      () => new Promise((_, reject) => (fail = () => reject(new Error("No connection.")))),
+    );
+    const screen = await open({
+      environmentId: STUDIO,
+      projectId: "ryco",
+      sourcePullRequest: "12",
+    });
+    await screen.ready();
+    const questions = host.openTopic<Composer["questions"]>("composer.questions", {});
+    const seat = scopedThreadKey(unstartedChatRef(screen.formId));
+    expect(host.core.composer.services.unstartedChats.get(seat)).toBeDefined();
+    const sending = screen.send("Review it");
+    await eventually(() => expect(screen.form().location?.source?.busy).toBe(true));
+    screen.close();
+    await eventually(() =>
+      expect(host.core.composer.services.unstartedChats.get(seat)).toBeUndefined(),
+    );
+    fail();
+    await eventually(() => expect(questions.read().lists.open).toHaveLength(1));
+    const [question] = questions.read().lists.open;
+    expect(question).toMatchObject({ title: "“#12” was not started", message: "No connection." });
+    await host.runCommand("composer.answerQuestion", { id: question?.id, choice: "retry" });
+    expect(await sending).toEqual({ outcome: "sent" });
+    expect(await turn()).toMatchObject({ message: { text: "Review it" } });
+    questions.close();
+  });
+
+  it("drops the source with its project, and starts without it again", async () => {
+    const params = { environmentId: STUDIO, projectId: "ryco", sourcePullRequest: "12" };
+    const screen = await open(params);
+    await screen.ready();
+    await screen.run("selectLocation", { kind: "root", worktreeId: null });
+    expect(screen.form().location).toMatchObject({ kind: "root", source: null });
+    const other = await open(params);
+    await other.ready();
+    await other.run("selectProject", {
+      project: { environmentId: STUDIO, projectId: "site" },
+    });
+    expect(other.form().location?.source).toBeNull();
+  });
 });

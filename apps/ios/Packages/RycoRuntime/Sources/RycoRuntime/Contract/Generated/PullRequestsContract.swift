@@ -1244,9 +1244,10 @@ public struct PullRequestsListContentPullRequest: Codable, Hashable, Sendable {
   public var spine: PullRequestsSpine?
   public var url: String
   public var branch: String
+  public var startChatLabel: String?
   public var accessibilityLabel: String
 
-  public init(number: String, reference: String, author: String?, time: String?, title: String, glyph: PullRequestsGlyph, conflict: Bool, stack: String?, readiness: PullRequestsReadiness, labels: [PullRequestsLabel], moreLabels: String?, comments: String?, checks: PullRequestsCheckCounts?, review: PullRequestsGlyph?, diff: PullRequestsDiffStats?, spine: PullRequestsSpine?, url: String, branch: String, accessibilityLabel: String) {
+  public init(number: String, reference: String, author: String?, time: String?, title: String, glyph: PullRequestsGlyph, conflict: Bool, stack: String?, readiness: PullRequestsReadiness, labels: [PullRequestsLabel], moreLabels: String?, comments: String?, checks: PullRequestsCheckCounts?, review: PullRequestsGlyph?, diff: PullRequestsDiffStats?, spine: PullRequestsSpine?, url: String, branch: String, startChatLabel: String?, accessibilityLabel: String) {
     self.number = number
     self.reference = reference
     self.author = author
@@ -1265,6 +1266,7 @@ public struct PullRequestsListContentPullRequest: Codable, Hashable, Sendable {
     self.spine = spine
     self.url = url
     self.branch = branch
+    self.startChatLabel = startChatLabel
     self.accessibilityLabel = accessibilityLabel
   }
 
@@ -1287,6 +1289,7 @@ public struct PullRequestsListContentPullRequest: Codable, Hashable, Sendable {
     case spine
     case url
     case branch
+    case startChatLabel
     case accessibilityLabel
   }
 
@@ -1310,6 +1313,7 @@ public struct PullRequestsListContentPullRequest: Codable, Hashable, Sendable {
     try container.encode(self.spine, forKey: .spine)
     try container.encode(self.url, forKey: .url)
     try container.encode(self.branch, forKey: .branch)
+    try container.encode(self.startChatLabel, forKey: .startChatLabel)
     try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
   }
 
@@ -1332,6 +1336,7 @@ public struct PullRequestsListContentPullRequest: Codable, Hashable, Sendable {
     guard left.spine == right.spine else { return false }
     guard ExactText.equal(left.url, right.url) else { return false }
     guard ExactText.equal(left.branch, right.branch) else { return false }
+    guard ExactText.equal(left.startChatLabel, right.startChatLabel) else { return false }
     guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
     return true
   }
@@ -1868,15 +1873,18 @@ public struct PullRequestsComment: Codable, Hashable, Sendable {
 public struct PullRequestsResolveAction: Codable, Hashable, Sendable {
   public var label: String
   public var resolves: Bool
+  public var enabled: Bool
 
-  public init(label: String, resolves: Bool) {
+  public init(label: String, resolves: Bool, enabled: Bool) {
     self.label = label
     self.resolves = resolves
+    self.enabled = enabled
   }
 
   public static func == (left: PullRequestsResolveAction, right: PullRequestsResolveAction) -> Bool {
     guard ExactText.equal(left.label, right.label) else { return false }
     guard left.resolves == right.resolves else { return false }
+    guard left.enabled == right.enabled else { return false }
     return true
   }
 }
@@ -2058,17 +2066,23 @@ public struct PullRequestsDetailContentCommit: Codable, Hashable, Sendable {
   public var title: String
   public var shortId: String
   public var author: String?
+  public var id: String
+  public var copyLabel: String
 
-  public init(title: String, shortId: String, author: String?) {
+  public init(title: String, shortId: String, author: String?, id: String, copyLabel: String) {
     self.title = title
     self.shortId = shortId
     self.author = author
+    self.id = id
+    self.copyLabel = copyLabel
   }
 
   private enum CodingKeys: String, CodingKey {
     case title
     case shortId
     case author
+    case id
+    case copyLabel
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -2076,12 +2090,16 @@ public struct PullRequestsDetailContentCommit: Codable, Hashable, Sendable {
     try container.encode(self.title, forKey: .title)
     try container.encode(self.shortId, forKey: .shortId)
     try container.encode(self.author, forKey: .author)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.copyLabel, forKey: .copyLabel)
   }
 
   public static func == (left: PullRequestsDetailContentCommit, right: PullRequestsDetailContentCommit) -> Bool {
     guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.shortId, right.shortId) else { return false }
     guard ExactText.equal(left.author, right.author) else { return false }
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.copyLabel, right.copyLabel) else { return false }
     return true
   }
 }
@@ -2091,12 +2109,14 @@ public struct PullRequestsDetailContentFile: Codable, Hashable, Sendable {
   public var directory: String?
   public var changes: String
   public var path: String
+  public var copyLabel: String
 
-  public init(name: String, directory: String?, changes: String, path: String) {
+  public init(name: String, directory: String?, changes: String, path: String, copyLabel: String) {
     self.name = name
     self.directory = directory
     self.changes = changes
     self.path = path
+    self.copyLabel = copyLabel
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -2104,6 +2124,7 @@ public struct PullRequestsDetailContentFile: Codable, Hashable, Sendable {
     case directory
     case changes
     case path
+    case copyLabel
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -2112,6 +2133,7 @@ public struct PullRequestsDetailContentFile: Codable, Hashable, Sendable {
     try container.encode(self.directory, forKey: .directory)
     try container.encode(self.changes, forKey: .changes)
     try container.encode(self.path, forKey: .path)
+    try container.encode(self.copyLabel, forKey: .copyLabel)
   }
 
   public static func == (left: PullRequestsDetailContentFile, right: PullRequestsDetailContentFile) -> Bool {
@@ -2119,6 +2141,7 @@ public struct PullRequestsDetailContentFile: Codable, Hashable, Sendable {
     guard ExactText.equal(left.directory, right.directory) else { return false }
     guard ExactText.equal(left.changes, right.changes) else { return false }
     guard ExactText.equal(left.path, right.path) else { return false }
+    guard ExactText.equal(left.copyLabel, right.copyLabel) else { return false }
     return true
   }
 }
@@ -2347,27 +2370,39 @@ public struct PullRequestsHeader: Codable, Hashable, Sendable {
   public var title: String
   public var glyph: PullRequestsGlyph
   public var branches: String
+  public var headBranch: String
+  public var baseBranch: String
   public var diff: PullRequestsDiffStats?
   public var files: String?
   public var author: String?
   public var url: String?
   public var openLabel: String
   public var canCopyWebLink: Bool
+  public var startChatLabel: String?
+  public var copyBranchLabel: String
+  public var copyLinkLabel: String
+  public var copiedLabel: String
   public var canEdit: Bool
   public var nextStep: PullRequestsNextStep?
 
-  public init(repository: String?, reference: String, title: String, glyph: PullRequestsGlyph, branches: String, diff: PullRequestsDiffStats?, files: String?, author: String?, url: String?, openLabel: String, canCopyWebLink: Bool, canEdit: Bool, nextStep: PullRequestsNextStep?) {
+  public init(repository: String?, reference: String, title: String, glyph: PullRequestsGlyph, branches: String, headBranch: String, baseBranch: String, diff: PullRequestsDiffStats?, files: String?, author: String?, url: String?, openLabel: String, canCopyWebLink: Bool, startChatLabel: String?, copyBranchLabel: String, copyLinkLabel: String, copiedLabel: String, canEdit: Bool, nextStep: PullRequestsNextStep?) {
     self.repository = repository
     self.reference = reference
     self.title = title
     self.glyph = glyph
     self.branches = branches
+    self.headBranch = headBranch
+    self.baseBranch = baseBranch
     self.diff = diff
     self.files = files
     self.author = author
     self.url = url
     self.openLabel = openLabel
     self.canCopyWebLink = canCopyWebLink
+    self.startChatLabel = startChatLabel
+    self.copyBranchLabel = copyBranchLabel
+    self.copyLinkLabel = copyLinkLabel
+    self.copiedLabel = copiedLabel
     self.canEdit = canEdit
     self.nextStep = nextStep
   }
@@ -2378,12 +2413,18 @@ public struct PullRequestsHeader: Codable, Hashable, Sendable {
     case title
     case glyph
     case branches
+    case headBranch
+    case baseBranch
     case diff
     case files
     case author
     case url
     case openLabel
     case canCopyWebLink
+    case startChatLabel
+    case copyBranchLabel
+    case copyLinkLabel
+    case copiedLabel
     case canEdit
     case nextStep
   }
@@ -2395,12 +2436,18 @@ public struct PullRequestsHeader: Codable, Hashable, Sendable {
     try container.encode(self.title, forKey: .title)
     try container.encode(self.glyph, forKey: .glyph)
     try container.encode(self.branches, forKey: .branches)
+    try container.encode(self.headBranch, forKey: .headBranch)
+    try container.encode(self.baseBranch, forKey: .baseBranch)
     try container.encode(self.diff, forKey: .diff)
     try container.encode(self.files, forKey: .files)
     try container.encode(self.author, forKey: .author)
     try container.encode(self.url, forKey: .url)
     try container.encode(self.openLabel, forKey: .openLabel)
     try container.encode(self.canCopyWebLink, forKey: .canCopyWebLink)
+    try container.encode(self.startChatLabel, forKey: .startChatLabel)
+    try container.encode(self.copyBranchLabel, forKey: .copyBranchLabel)
+    try container.encode(self.copyLinkLabel, forKey: .copyLinkLabel)
+    try container.encode(self.copiedLabel, forKey: .copiedLabel)
     try container.encode(self.canEdit, forKey: .canEdit)
     try container.encode(self.nextStep, forKey: .nextStep)
   }
@@ -2411,14 +2458,62 @@ public struct PullRequestsHeader: Codable, Hashable, Sendable {
     guard ExactText.equal(left.title, right.title) else { return false }
     guard left.glyph == right.glyph else { return false }
     guard ExactText.equal(left.branches, right.branches) else { return false }
+    guard ExactText.equal(left.headBranch, right.headBranch) else { return false }
+    guard ExactText.equal(left.baseBranch, right.baseBranch) else { return false }
     guard left.diff == right.diff else { return false }
     guard ExactText.equal(left.files, right.files) else { return false }
     guard ExactText.equal(left.author, right.author) else { return false }
     guard ExactText.equal(left.url, right.url) else { return false }
     guard ExactText.equal(left.openLabel, right.openLabel) else { return false }
     guard left.canCopyWebLink == right.canCopyWebLink else { return false }
+    guard ExactText.equal(left.startChatLabel, right.startChatLabel) else { return false }
+    guard ExactText.equal(left.copyBranchLabel, right.copyBranchLabel) else { return false }
+    guard ExactText.equal(left.copyLinkLabel, right.copyLinkLabel) else { return false }
+    guard ExactText.equal(left.copiedLabel, right.copiedLabel) else { return false }
     guard left.canEdit == right.canEdit else { return false }
     guard left.nextStep == right.nextStep else { return false }
+    return true
+  }
+}
+
+public struct PullRequestsFailingCheck: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var detail: String
+  public var state: PullRequestsGlyph
+  public var url: String?
+
+  public init(id: String, title: String, detail: String, state: PullRequestsGlyph, url: String?) {
+    self.id = id
+    self.title = title
+    self.detail = detail
+    self.state = state
+    self.url = url
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case detail
+    case state
+    case url
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.state, forKey: .state)
+    try container.encode(self.url, forKey: .url)
+  }
+
+  public static func == (left: PullRequestsFailingCheck, right: PullRequestsFailingCheck) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard left.state == right.state else { return false }
+    guard ExactText.equal(left.url, right.url) else { return false }
     return true
   }
 }
@@ -2428,12 +2523,14 @@ public struct PullRequestsChecksSummary: Codable, Hashable, Sendable {
   public var counts: PullRequestsCheckCounts?
   public var summary: String
   public var accessibilityLabel: String
+  public var failing: [PullRequestsFailingCheck]
 
-  public init(title: String, counts: PullRequestsCheckCounts?, summary: String, accessibilityLabel: String) {
+  public init(title: String, counts: PullRequestsCheckCounts?, summary: String, accessibilityLabel: String, failing: [PullRequestsFailingCheck]) {
     self.title = title
     self.counts = counts
     self.summary = summary
     self.accessibilityLabel = accessibilityLabel
+    self.failing = failing
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -2441,6 +2538,7 @@ public struct PullRequestsChecksSummary: Codable, Hashable, Sendable {
     case counts
     case summary
     case accessibilityLabel
+    case failing
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -2449,6 +2547,7 @@ public struct PullRequestsChecksSummary: Codable, Hashable, Sendable {
     try container.encode(self.counts, forKey: .counts)
     try container.encode(self.summary, forKey: .summary)
     try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
+    try container.encode(self.failing, forKey: .failing)
   }
 
   public static func == (left: PullRequestsChecksSummary, right: PullRequestsChecksSummary) -> Bool {
@@ -2456,6 +2555,7 @@ public struct PullRequestsChecksSummary: Codable, Hashable, Sendable {
     guard left.counts == right.counts else { return false }
     guard ExactText.equal(left.summary, right.summary) else { return false }
     guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
+    guard left.failing == right.failing else { return false }
     return true
   }
 }
@@ -3179,5 +3279,5 @@ public struct PullRequestsSuggestion: Codable, Hashable, Sendable {
 }
 
 public enum PullRequestsContract {
-  public static let fingerprint = "48870d3c372d2808"
+  public static let fingerprint = "f641db043824302c"
 }

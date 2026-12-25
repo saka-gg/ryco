@@ -357,6 +357,14 @@ Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Wai
 while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
 machine sent its projects again.
 
+A task can start from one of the project's branches, open pull requests, issues or work items: the `sources`
+topic (`sourceBrowser.ts`) is the picker in the workspace sheet, and the route's `sourcePullRequest` opens the
+form with one chosen ("Start a chat" on a pull request). The last known list shows at once and is read again
+behind it; typing narrows it on the phone and asks the host when nothing there matches. A branch becomes the
+base of a new worktree. For anything else the machine first makes the worktree and its chat
+(`git.createWorktreeForProject`), and the task's first message goes into that chat; when that fails, the
+draft stays. It needs the machine connected, so such a task never waits in the outbox.
+
 ### Pull requests
 
 `App/PullRequests/` draws the `pullRequests` feature: `list` is the tab, `detail` one pull request with its
@@ -369,7 +377,8 @@ from `detail.sheet`, approving and updating a branch from `detail.confirmation`.
 checks the connection, the role and that the revision on screen is still the current one, once when offered and
 again when sent. While the same revision is only read again, what is on screen stays, and nothing can be sent.
 
-Resolving a thread, reopening one and running failed checks again have no question, as on the web. They, replies and
+Resolving a thread, reopening one and running failed checks again have no question, as on the web: a thread's row
+changes at the tap and goes back with a sentence when the host refuses. They, replies and
 the linked chats are not on the Expo app's screen.
 
 ### Notifications
@@ -688,8 +697,7 @@ CI does not build the app yet.
 - **Chats list**: the rows last seen are not kept for the next start, so after a start without a connection
   a new task has no project to choose. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it.
-- **New task** (`App/Tasks`): starting from a branch, pull request, issue or work item (`NewTaskSourcePicker` in
-  `apps/mobile`), the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
+- **New task** (`App/Tasks`): the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
   (`share`), a task of the Tasks page (`localTaskId`) and the Home Screen quick actions. The route parses
   `share` and `localTaskId`, and nothing reads them. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.

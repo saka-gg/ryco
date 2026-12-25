@@ -7,8 +7,10 @@ import SwiftUI
 struct PullRequestHeaderView: View {
   let header: PullRequestsHeader
   let viewId: String
+  let route: ProjectPullRequestRoute
 
   @Environment(RycoCore.self) private var core
+  @Environment(Router.self) private var router
   @Environment(\.openURL) private var openURL
 
   var body: some View {
@@ -43,8 +45,8 @@ struct PullRequestHeaderView: View {
           .accessibilityIdentifier("pullrequest.edit")
         }
       }
+      branches
       RycoFlow(spacing: .ryco.x2, lineSpacing: .ryco.x1) {
-        Text(header.branches).rycoMono(.label).foregroundStyle(.ryco.foregroundMuted).lineLimit(2)
         if let diff = header.diff { PullRequestDiffStats(diff: diff, style: .label) }
         if let files = header.files {
           Text(files).rycoFont(.label).foregroundStyle(.ryco.foregroundTertiary)
@@ -56,12 +58,48 @@ struct PullRequestHeaderView: View {
             .rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
         }
         if let url = header.url { link(header.openLabel) { openURL.web(url) } }
-        if header.canCopyWebLink {
-          link("Copy web link", action: copyWebLink).accessibilityLabel("Copy Ryco web review link")
+      }
+      if let startChat = header.startChatLabel {
+        Button {
+          router.open(
+            NewTaskRoute(
+              environmentId: route.environmentId, projectId: route.projectId,
+              sourcePullRequest: route.number, sourceTitle: header.title))
+        } label: {
+          Label(startChat, systemImage: "bubble.left.and.text.bubble.right")
+            .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.rycoPrimary(.compact))
+        .accessibilityIdentifier("pullrequest.start-chat")
       }
       if let next = header.nextStep { nextStep(next) }
     }
+  }
+
+  /// On one line where both names fit, otherwise below each other and as long as they are.
+  private var branches: some View {
+    ViewThatFits(in: .horizontal) {
+      Text(header.branches).lineLimit(1).fixedSize()
+      VStack(alignment: .leading, spacing: .ryco.x0_5) {
+        Text(header.headBranch)
+        Text("→ \(header.baseBranch)").foregroundStyle(.ryco.foregroundTertiary)
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .rycoMono(.label)
+    .foregroundStyle(.ryco.foregroundMuted)
+    .contentShape(.rect)
+    .contextMenu {
+      Button(header.copyBranchLabel, systemImage: "doc.on.doc") {
+        copyPullRequestText(header.headBranch, said: header.copiedLabel)
+      }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(header.branches)
+    .accessibilityAction(named: header.copyBranchLabel) {
+      copyPullRequestText(header.headBranch, said: header.copiedLabel)
+    }
+    .accessibilityIdentifier("pullrequest.branches")
   }
 
   private var state: some View {
@@ -113,23 +151,104 @@ struct PullRequestHeaderView: View {
   private func open(_ kind: PullRequestsSheetKind) {
     core.send(PullRequestsOpenSheetCommand(viewId: viewId, kind: kind, threadId: nil))
   }
+}
+
+/// Everything to take from a pull request, in reach however far it is scrolled.
+struct PullRequestMenu: ToolbarContent {
+  let header: PullRequestsHeader
+  let viewId: String
+
+  @Environment(RycoCore.self) private var core
+  @Environment(\.openURL) private var openURL
+
+  var body: some ToolbarContent {
+    ToolbarItem(placement: .topBarTrailing) {
+      Menu {
+        if let url = header.url {
+          Button(header.openLabel, systemImage: "safari") { openURL.web(url) }
+          if let link = URL(string: url) { ShareLink(item: link) }
+          Button(header.copyLinkLabel, systemImage: "link") { copy(url) }
+        }
+        Button(header.copyBranchLabel, systemImage: "arrow.triangle.branch") {
+          copy(header.headBranch)
+        }
+        if header.canCopyWebLink {
+          Button("Copy web link", systemImage: "globe", action: copyWebLink)
+            .accessibilityLabel("Copy Ryco web review link")
+        }
+      } label: {
+        Image(systemName: "ellipsis")
+      }
+      .tint(.ryco.foreground)
+      .accessibilityLabel(header.reference)
+      .accessibilityIdentifier("pullrequest.menu")
+    }
+  }
+
+  private func copy(_ text: String) { copyPullRequestText(text, said: header.copiedLabel) }
 
   private func copyWebLink() {
     Task {
       let answer = await core.attempt(PullRequestsWebLinkCommand(viewId: viewId))
-      if let url = answer?.url { copyPullRequestText(url) }
+      if let url = answer?.url { copy(url) }
     }
   }
 }
 
-/// The checks at a glance, and the way to all of them.
+/// The checks at a glance with the ones that failed, and the way to all of them.
 struct ChecksCard: View {
   let checks: PullRequestsChecksSummary
+  /// Runs the failed ones again; nil where the Checks tab offers it.
+  let rerun: PullRequestsRerun?
   let viewId: String
 
   @Environment(RycoCore.self) private var core
+  @Environment(\.openURL) private var openURL
 
   var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      summary
+      ForEach(checks.failing, id: \.id) { check in
+        Rectangle().fill(.ryco.borderSubtle).frame(height: 1).padding(.leading, .ryco.x4)
+        failed(check)
+      }
+      if let rerun {
+        PullRequestRerunButton(rerun: rerun, viewId: viewId)
+          .padding(.horizontal, .ryco.x3_5)
+          .padding(.top, checks.failing.isEmpty ? 0 : .ryco.x1)
+          .padding(.bottom, .ryco.x3)
+      }
+    }
+    .background(.ryco.card, in: .ryco(.card))
+  }
+
+  private func failed(_ check: PullRequestsFailingCheck) -> some View {
+    Button {
+      if let url = check.url { openURL.web(url) }
+    } label: {
+      HStack(spacing: .ryco.x3) {
+        PullRequestSymbol(glyph: check.state, size: 16).frame(width: 26)
+        VStack(alignment: .leading, spacing: .ryco.x0_5) {
+          Text(check.title).rycoFont(.footnote, .medium).foregroundStyle(.ryco.foreground)
+            .lineLimit(3)
+          Text(check.detail).rycoFont(.caption).foregroundStyle(.ryco.foregroundMuted)
+            .lineLimit(2)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if check.url != nil {
+          RycoSymbol("arrow.up.right", size: 12).foregroundStyle(.ryco.iconSubtle)
+        }
+      }
+    }
+    .buttonStyle(.rycoCard)
+    .allowsHitTesting(check.url != nil)
+    .accessibilityElement(children: .combine)
+    .accessibilityRemoveTraits(check.url == nil ? .isButton : [])
+    .accessibilityIdentifier("pullrequest.checks.failed")
+  }
+
+  private var summary: some View {
     Button {
       core.send(PullRequestsSelectTabCommand(viewId: viewId, tab: .checks))
     } label: {
@@ -149,6 +268,34 @@ struct ChecksCard: View {
     .accessibilityLabel(checks.accessibilityLabel)
     .accessibilityAddTraits(.isButton)
     .accessibilityIdentifier("pullrequest.checks")
+  }
+}
+
+/// Runs the checks that failed again. The core's label says when it is on its way.
+struct PullRequestRerunButton: View {
+  let rerun: PullRequestsRerun
+  let viewId: String
+
+  @Environment(RycoCore.self) private var core
+  @State private var taps = 0
+
+  var body: some View {
+    Button {
+      taps += 1
+      core.send(PullRequestsRerunFailedChecksCommand(viewId: viewId))
+    } label: {
+      Label(rerun.label, systemImage: "arrow.clockwise")
+        .rycoFont(.footnote, .bold)
+        .foregroundStyle(.ryco.foreground)
+        .padding(.horizontal, .ryco.x4)
+        .frame(minHeight: .ryco.touchTarget)
+        .rycoSurface(.ryco.card, border: .ryco.border, in: .capsule)
+    }
+    .buttonStyle(.rycoPress)
+    .disabled(!rerun.enabled)
+    .opacity(rerun.enabled ? 1 : 0.4)
+    .sensoryFeedback(.impact, trigger: taps)
+    .accessibilityIdentifier("pullrequest.rerun")
   }
 }
 

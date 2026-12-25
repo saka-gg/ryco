@@ -17,15 +17,21 @@ struct NewTaskLocationButton: View {
     } label: {
       VStack(spacing: .ryco.x0_5) {
         HStack(spacing: .ryco.x1_5) {
-          RycoSymbol(location.kind == .root ? "folder" : "arrow.triangle.branch", size: 14)
-            .foregroundStyle(.ryco.icon)
+          if location.source?.busy == true {
+            ProgressView().controlSize(.small).tint(.ryco.spinner)
+          } else {
+            let isRoot = location.kind == .root && location.source == nil
+            RycoSymbol(isRoot ? "folder" : "arrow.triangle.branch", size: 14)
+              .foregroundStyle(.ryco.icon)
+          }
           // Side by side both would be cut at the largest sizes.
           let layout =
             textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(spacing: .ryco.x1_5))
           layout {
-            Text(location.label).foregroundStyle(.ryco.foreground).lineLimit(1).layoutPriority(1)
+            Text(location.label).foregroundStyle(.ryco.foreground)
+              .lineLimit(textSize.isAccessibilitySize ? 3 : 1).layoutPriority(1)
             if let branch = location.branch {
               Text(location.kind == .newWorktree ? "from \(branch)" : branch)
                 .foregroundStyle(.ryco.foregroundMuted)
@@ -36,6 +42,12 @@ struct NewTaskLocationButton: View {
           RycoSymbol("chevron.down", size: 10).foregroundStyle(.ryco.iconSubtle)
         }
         .rycoFont(.footnote, .medium)
+        if let source = location.source {
+          Text(source.detail)
+            .rycoFont(.caption)
+            .foregroundStyle(.ryco.foregroundMuted)
+            .multilineTextAlignment(.center)
+        }
         if let newBranch {
           Text(newBranch)
             .rycoMono(.caption)
@@ -51,8 +63,12 @@ struct NewTaskLocationButton: View {
     }
     .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .ryco(.card)))
     .padding(.horizontal, .ryco.x4)
+    .disabled(location.source?.busy == true)
     .accessibilityLabel("Workspace: \(location.label)")
-    .accessibilityValue([newBranch, location.branch].compactMap(\.self).joined(separator: ", from "))
+    .accessibilityValue(
+      location.source?.detail
+        ?? [newBranch, location.branch].compactMap(\.self).joined(separator: ", from ")
+    )
     .accessibilityIdentifier("newtask.location")
     .sheet(isPresented: $isOpen) {
       NewTaskWorkspaceSheet(formId: formId, location: location, worktrees: worktrees)
@@ -88,7 +104,8 @@ private struct NewTaskWorkspaceSheet: View {
       ScrollView {
         VStack(alignment: .leading, spacing: .ryco.x2) {
           RycoOptionRow(
-            "Project root", detail: location.rootDetail, isSelected: location.kind == .root,
+            "Project root", detail: location.rootDetail,
+            isSelected: location.kind == .root && location.source == nil,
             action: { select(.root) }
           ) { icon("folder") }
           .accessibilityIdentifier("newtask.location.root")
@@ -98,6 +115,7 @@ private struct NewTaskWorkspaceSheet: View {
           ) { icon("plus.square.on.square") }
           .accessibilityIdentifier("newtask.location.new-worktree")
           if location.kind == .newWorktree { newWorktree }
+          if let entry = location.sourceEntry { sourceEntry(entry) }
           if !worktrees.isEmpty {
             Text("Worktrees")
               .rycoFont(.label, .medium)
@@ -125,6 +143,38 @@ private struct NewTaskWorkspaceSheet: View {
     }
     .presentationDetents([.medium, .large], selection: $detent)
     .presentationDragIndicator(.visible)
+  }
+
+  /// The pull request, issue or work item it starts from, and the way to another one.
+  private func sourceEntry(_ entry: NewTaskSourceEntry) -> some View {
+    NavigationLink {
+      NewTaskSourcePicker(formId: formId) { dismiss() }
+    } label: {
+      HStack(spacing: .ryco.x3) {
+        icon("arrow.triangle.pull")
+        VStack(alignment: .leading, spacing: .ryco.x0_5) {
+          Text(location.source?.label ?? entry.title)
+            .rycoFont(.body, .bold)
+            .foregroundStyle(.ryco.foreground)
+          Text(location.source == nil ? entry.detail : entry.title)
+            .rycoFont(.label, .medium)
+            .foregroundStyle(.ryco.foregroundMuted)
+        }
+        .lineLimit(3)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if location.source != nil {
+          RycoSymbol("checkmark", size: 16).foregroundStyle(.ryco.icon)
+        }
+        RycoRowChevron()
+      }
+      .padding(.horizontal, .ryco.x4)
+      .padding(.vertical, .ryco.x3)
+      .contentShape(.ryco(.card))
+    }
+    .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .ryco(.card)))
+    .accessibilityAddTraits(location.source == nil ? [] : .isSelected)
+    .accessibilityIdentifier("newtask.location.source")
   }
 
   private var newWorktree: some View {

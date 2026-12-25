@@ -1,3 +1,4 @@
+import { i18n } from "@ryco/client-runtime/i18n";
 import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import {
   buildWebReviewLink,
@@ -182,6 +183,8 @@ export function openPullRequestDetail(
   const memory = createCell(UNTOUCHED);
   const sheet = createCell<OpenSheet | null>(null);
   const asked = createCell<Asked | null>(null);
+  /** Threads the reader just resolved or reopened, until the host's own answer says the same. */
+  const chosenThreads = createCell<ReadonlyMap<string, boolean>>(new Map());
   let opened = 0;
   let onScreen = true;
   let nowMs = Date.now();
@@ -284,7 +287,6 @@ export function openPullRequestDetail(
         readClient: (id) => supervisor.read(id)?.client ?? null,
         readConnection: (id) => supervisor.read(id),
         refreshReads: reads.refreshPullRequestReads,
-        rereadsEditedDetail: true,
       },
     );
     // Reading again what is already on screen from this connection. Nothing is
@@ -350,6 +352,20 @@ export function openPullRequestDetail(
     if (before !== null && before.draftTarget.viewer !== draftTarget.viewer) {
       if (sheet.read()?.kind === "review") restartSheet();
     }
+  }
+
+  function followChosenThreads(now: Snapshot) {
+    const chosen = chosenThreads.read();
+    if (chosen.size === 0) return;
+    const { pending, error } = memory.read();
+    const left = [...chosen].filter(([id, resolved]) => {
+      if (pending === "thread-resolve") return true;
+      // It did not go out: the row says again what is true, and the message why.
+      if (error !== null) return false;
+      const thread = now.activity.data?.reviewThreads?.find((entry) => entry.id === id);
+      return thread !== undefined && thread.isResolved !== resolved;
+    });
+    if (left.length !== chosen.size) chosenThreads.write(new Map(left));
   }
 
   function linkKey(cwd: string | null, invalid: boolean): string | null {
@@ -436,6 +452,7 @@ export function openPullRequestDetail(
     }
     followLink(now);
     followDraftOwner(now);
+    followChosenThreads(now);
     // A form whose action went away (the pull request was merged) closes, and stays closed.
     if (
       (kind === "review" || kind === "merge") &&
@@ -549,6 +566,8 @@ export function openPullRequestDetail(
       capabilities: now.capabilities,
       role: now.environment?.role,
       blocked: !now.offering,
+      chosen: chosenThreads.read(),
+      busy: memory.read().pending !== null,
     };
   }
   const mayWith = (now: Snapshot, threadId: string | null) => {
@@ -725,18 +744,11 @@ export function openPullRequestDetail(
             : commit
               ? `The changes of commit ${commit.slice(0, 8)} are not in this app yet. Open them on ${hostName}.`
               : `Reading the changes is not in this app yet. Open them on ${hostName}.`,
-        rerun:
-          shownTab === "checks"
-            ? detailRerun(
-                control,
-                canRerunPullRequestChecks({
-                  detail: data,
-                  capabilities,
-                  role: now.environment?.role,
-                }),
-                checks,
-              )
-            : null,
+        rerun: detailRerun(
+          control,
+          canRerunPullRequestChecks({ detail: data, capabilities, role: now.environment?.role }),
+          checks,
+        ),
         loading: detail.isLoading || (shownTab === "conversation" && activity.isLoading),
         message: messageOf(now, bar, form),
         bar,
@@ -851,6 +863,8 @@ export function openPullRequestDetail(
       memory.subscribe,
       sheet.subscribe,
       asked.subscribe,
+      chosenThreads.subscribe,
+      i18n.subscribe,
       (listener) => drafts.subscribe(listener),
       (listener) => mobileHostedConnectionsStore.subscribe(listener),
     ],
@@ -1048,7 +1062,12 @@ export function openPullRequestDetail(
         control.setMethod(method);
       }
     },
-    resolveThread: (threadId, resolved) => snapshot().control.setThreadResolved(threadId, resolved),
+    resolveThread: (threadId, resolved) => {
+      if (memory.read().pending !== null) return;
+      snapshot().control.setThreadResolved(threadId, resolved);
+      if (memory.read().pending !== "thread-resolve") return;
+      chosenThreads.write(new Map(chosenThreads.read()).set(threadId, resolved));
+    },
     rerunFailedChecks: () => {
       const { control, checks } = snapshot();
       control.rerunFailedChecks(rerunnablePullRequestRuns(checks));

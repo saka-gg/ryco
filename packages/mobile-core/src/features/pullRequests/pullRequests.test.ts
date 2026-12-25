@@ -560,7 +560,17 @@ describe("changes", () => {
 
     await ready(topic);
     activity = activityOf({ reviewThreads: [reviewThread({ isResolved: true })] });
+    let answer = () => {};
+    host.setReviewThreadResolved.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve({}))),
+    );
     await act("resolveThread", { threadId: "t1", resolved: true });
+    // The row says so at once, and offers the way back once the host has answered.
+    expect(threadIn(topic)).toMatchObject({
+      resolved: "Resolved",
+      resolve: { label: "Unresolve", enabled: false },
+    });
+    answer();
     await eventually(() => expect(message(topic)).toBe("Conversation resolved."));
     await eventually(() =>
       expect(threadIn(topic)).toMatchObject({
@@ -568,6 +578,18 @@ describe("changes", () => {
         resolve: { label: "Unresolve", resolves: false },
       }),
     );
+  });
+
+  it("shows a thread as open again when it could not be resolved, and says why", async () => {
+    const topic = openDetail();
+    await ready(topic);
+    host.setReviewThreadResolved.mockRejectedValueOnce(new Error("The host said no."));
+    await act("resolveThread", { threadId: "t1", resolved: true });
+    await eventually(() => expect(message(topic)).toContain("The host said no."));
+    expect(threadIn(topic)).toMatchObject({
+      resolved: null,
+      resolve: { label: "Resolve", resolves: true, enabled: true },
+    });
   });
 
   it("offers nothing on a thread the host keeps to others", async () => {

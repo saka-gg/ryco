@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileTaskSourceMessages } from "@ryco/client-runtime/i18n/messages/mobileTaskSource";
 import {
   derivePullRequestsCapabilities,
   PULL_REQUEST_SORT_OPTIONS,
@@ -87,6 +89,8 @@ const FOOT_TONE: Readonly<Record<StackFootPartTone, Tone>> = {
   blocked: "warning",
 };
 
+const shortcutText = () => i18n.translator(i18n.getSnapshot(), mobileTaskSourceMessages);
+
 function rowOf(item: PullRequestListItemModel): ListRow {
   switch (item.kind) {
     case "heading":
@@ -128,6 +132,7 @@ function rowOf(item: PullRequestListItemModel): ListRow {
           },
           url: row.url,
           branch: row.headRefName,
+          startChatLabel: row.state === "open" ? shortcutText()("pull.startChat") : null,
           accessibilityLabel: `Pull request ${row.number}, ${row.title}, ${row.readinessLabel}${layer}`,
         },
       };

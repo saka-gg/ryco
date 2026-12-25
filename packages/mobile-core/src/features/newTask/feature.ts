@@ -1,3 +1,4 @@
+import { i18n } from "@ryco/client-runtime/i18n";
 import { CHAT_PROJECT_LABEL } from "@ryco/client-runtime/state/composer";
 import { useStore, type Project } from "@ryco/client-runtime/state/threads";
 import { EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts/base-schemas";
@@ -18,7 +19,10 @@ import {
   launchStepLabel,
   newTaskLaunchKey,
 } from "./delivery/newTaskLaunch.ts";
+import { createScreenViews } from "../pullRequests/view.ts";
 import { createNewTaskForm, isTakenBy, type NewTaskForm } from "./form.ts";
+import { openTaskSourceBrowser, taskSourceText, type TaskSourceBrowser } from "./sourceBrowser.ts";
+import { createTaskSourceReads } from "./sourceReads.ts";
 import {
   NEW_TASK_PREFERENCES_ERROR,
   newProjectDisplayTitle,
@@ -37,6 +41,11 @@ const FORM_GRACE_MS = 1_000;
 
 const refOf = ({ environmentId, threadId }: LaunchParams) =>
   [EnvironmentId.make(environmentId), ThreadId.make(threadId)] as const;
+
+const pullRequestOf = ({ sourcePullRequest, sourceTitle }: FormParams) =>
+  sourcePullRequest !== null && /^[1-9]\d*$/.test(sourcePullRequest)
+    ? { number: Number(sourcePullRequest), title: sourceTitle }
+    : null;
 
 /** The link's parts as the shared parser reads them; null when the screen came from no link. */
 const linkOf = ({ prompt, repo, pr, provider, model }: FormParams) =>
@@ -100,9 +109,10 @@ function projectOf(form: Reading): FormState["project"] {
 }
 
 function locationOf(form: Reading): FormState["location"] {
-  const { state, chat, worktree, currentBranch } = form;
-  const { worktree: selection, newBranch, baseBranch } = state;
+  const { state, chat, project, worktree, currentBranch } = form;
+  const { worktree: selection, newBranch, baseBranch, source } = state;
   if (chat) return null;
+  const t = taskSourceText();
   const { location: label, branch } = newTaskLocationLabels({
     selection,
     worktree,
@@ -113,12 +123,20 @@ function locationOf(form: Reading): FormState["location"] {
   return {
     kind: kinds[selection.kind],
     worktreeId: selection.kind === "existing" ? selection.worktreeId : null,
-    label,
-    branch,
+    label: source ? t("location", { source: source.label }) : label,
+    branch: source ? null : branch,
     newBranch,
     baseBranch,
     basePlaceholder: currentBranch ?? "Current branch (HEAD)",
     rootDetail: currentBranch ? `On ${currentBranch}` : "Use the current checkout",
+    source: source && {
+      label: source.label,
+      detail: t(state.starting ? "creating" : "locationDetail"),
+      busy: state.starting,
+    },
+    sourceEntry: project
+      ? { title: t(source ? "change" : "entry"), detail: t("entryDetail") }
+      : null,
   };
 }
 
@@ -210,6 +228,10 @@ export function newTaskFeature(core: PhoneCore): Feature {
     closing: ReturnType<typeof setTimeout> | null;
   }
   const forms = new Map<string, Open>();
+  const browsers = createScreenViews<TaskSourceBrowser>();
+  const sourceReads = createTaskSourceReads(
+    (environmentId) => core.pullRequests.supervisor.read(environmentId)?.client ?? null,
+  );
 
   /** The screen's form, opened with its first subscription. */
   function open(params: FormParams): Open {
@@ -229,6 +251,7 @@ export function newTaskFeature(core: PhoneCore): Feature {
         chat,
         editLaunchKey,
         link: linkOf(params),
+        pullRequest: pullRequestOf(params),
       },
     );
     const opened: Open = { form, views: 0, closing: null };
@@ -245,10 +268,16 @@ export function newTaskFeature(core: PhoneCore): Feature {
     }, FORM_GRACE_MS);
   }
 
+  /** Nothing about a task changes once it is on its way. */
+  const isOpen = (form: NewTaskForm) => {
+    const { started, starting } = form.read().state;
+    return started === null && !starting;
+  };
+
   /** A command for a form that is gone changes nothing. */
   const onForm = (formId: string, act: (form: NewTaskForm) => boolean) => {
     const form = forms.get(formId)?.form;
-    return { done: form !== undefined && form.read().state.started === null && act(form) };
+    return { done: form !== undefined && isOpen(form) && act(form) };
   };
 
   return implementFeature(newTaskContract, {
@@ -262,7 +291,10 @@ export function newTaskFeature(core: PhoneCore): Feature {
             opened.views += 1;
             if (opened.closing !== null) clearTimeout(opened.closing);
             opened.closing = null;
-            const stop = subscribeAll([opened.form.subscribe, facts.subscribe], onChange);
+            const stop = subscribeAll(
+              [opened.form.subscribe, facts.subscribe, i18n.subscribe],
+              onChange,
+            );
             return () => {
               stop();
               leave(params.formId, opened);
@@ -270,6 +302,23 @@ export function newTaskFeature(core: PhoneCore): Feature {
           },
         };
       },
+      sources: ({ formId }) => ({
+        read: () => {
+          const browser = browsers.get(formId);
+          if (browser === undefined) throw new Error("The source picker is not open.");
+          return browser.read();
+        },
+        subscribe: (onChange) =>
+          browsers.hold(
+            formId,
+            () => {
+              const form = forms.get(formId)?.form;
+              if (form === undefined) throw new Error("The New Task form is not open.");
+              return openTaskSourceBrowser(core, sourceReads, form);
+            },
+            onChange,
+          ),
+      }),
       launch: (params) => ({
         read: () => {
           const ref = refOf(params);
@@ -334,6 +383,20 @@ export function newTaskFeature(core: PhoneCore): Feature {
               );
           }
         }),
+      showSourceKind: async ({ formId, kind }) => {
+        browsers.get(formId)?.showKind(kind);
+        return {};
+      },
+      searchSources: async ({ formId, query }) => {
+        browsers.get(formId)?.search(query);
+        return {};
+      },
+      refreshSources: async ({ formId }) => {
+        await browsers.get(formId)?.refresh();
+        return {};
+      },
+      pickSource: async ({ formId, id }) =>
+        onForm(formId, () => browsers.get(formId)?.pick(id) ?? false),
       setField: async ({ formId, field, text }) => {
         onForm(formId, (form) => {
           form.write(FIELDS[field], text);

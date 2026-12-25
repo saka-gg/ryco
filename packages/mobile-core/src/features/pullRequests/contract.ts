@@ -115,6 +115,8 @@ const ListRow = Schema.Struct({
       ),
       url: Schema.String,
       branch: Schema.String,
+      /** Opens New task with it chosen; null when it is not open any more. */
+      startChatLabel: Text,
       accessibilityLabel: Schema.String,
     }),
     /** The branch a stack lands on. */
@@ -189,7 +191,11 @@ const Thread = Schema.Struct({
   canReply: Schema.Boolean,
   /** The button that resolves or reopens it; null when the reader may not. */
   resolve: Schema.NullOr(
-    Schema.Struct({ label: Schema.String, resolves: Schema.Boolean }).annotate({
+    Schema.Struct({
+      label: Schema.String,
+      resolves: Schema.Boolean,
+      enabled: Schema.Boolean,
+    }).annotate({
       identifier: "ResolveAction",
     }),
   ),
@@ -239,6 +245,8 @@ const DetailRow = Schema.Struct({
       title: Schema.String,
       shortId: Schema.String,
       author: Text,
+      id: Schema.String,
+      copyLabel: Schema.String,
     }),
     Schema.Struct({
       kind: Schema.Literal("file"),
@@ -246,6 +254,7 @@ const DetailRow = Schema.Struct({
       directory: Text,
       changes: Schema.String,
       path: Schema.String,
+      copyLabel: Schema.String,
     }),
     Schema.Struct({ kind: Schema.Literal("note"), text: Schema.String }),
   ]).annotate({ identifier: "DetailContent" }),
@@ -259,6 +268,8 @@ const Header = Schema.Struct({
   glyph: Glyph,
   /** "feature → main". */
   branches: Schema.String,
+  headBranch: Schema.String,
+  baseBranch: Schema.String,
   diff: Schema.NullOr(DiffStats),
   /** "4 files". */
   files: Text,
@@ -267,6 +278,11 @@ const Header = Schema.Struct({
   /** "Open on GitHub". */
   openLabel: Schema.String,
   canCopyWebLink: Schema.Boolean,
+  /** Opens New task with this pull request chosen; null when it is not open any more. */
+  startChatLabel: Text,
+  copyBranchLabel: Schema.String,
+  copyLinkLabel: Schema.String,
+  copiedLabel: Schema.String,
   canEdit: Schema.Boolean,
   nextStep: Schema.NullOr(
     Schema.Struct({ label: Schema.String, reason: Text, tone: Tone }).annotate({
@@ -403,6 +419,16 @@ const DetailState = Schema.Struct({
       counts: Schema.NullOr(CheckCounts),
       summary: Schema.String,
       accessibilityLabel: Schema.String,
+      /** The first ones that failed, to read without opening the tab. */
+      failing: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          title: Schema.String,
+          detail: Schema.String,
+          state: Glyph,
+          url: Text,
+        }).annotate({ identifier: "FailingCheck" }),
+      ),
     }).annotate({ identifier: "ChecksSummary" }),
   ),
   people: Schema.NullOr(

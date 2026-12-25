@@ -17,6 +17,9 @@ struct NewTaskRoute: AppRoute {
   var share: String?
   var localTaskId: String?
   var chat: String?
+  /// A pull request of the project to start from.
+  var sourcePullRequest: String?
+  var sourceTitle: String?
 
   var screen: some View { NewTaskScreen(self) }
 }

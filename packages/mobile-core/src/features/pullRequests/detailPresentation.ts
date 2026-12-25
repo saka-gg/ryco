@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileTaskSourceMessages } from "@ryco/client-runtime/i18n/messages/mobileTaskSource";
 import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import {
   splitFilePath,
@@ -29,6 +31,7 @@ import {
   REVIEWER_STATE_WORD,
   reviewButtonLabel,
 } from "./model/pullRequestConfirmations.ts";
+import { derivePullRequestCheckSections } from "./model/pullRequestDetailModel.ts";
 import type {
   PullRequestConversationRow,
   PullRequestDetailItem,
@@ -64,6 +67,7 @@ type DetailRow = DetailValue["lists"]["rows"][number];
 type Thread = Extract<DetailRow["content"], { readonly kind: "post" }>["threads"][number];
 
 const words = pullRequestsReviewMessages.source;
+const shortcutText = () => i18n.translator(i18n.getSnapshot(), mobileTaskSourceMessages);
 
 const VERDICT_TONE: Readonly<Record<PullRequestReviewVerdict, Tone>> = {
   approved: "success",
@@ -86,10 +90,16 @@ export interface ThreadRules {
   readonly role: NodeSessionRole | undefined;
   /** Why nothing can be sent now; null when it can. */
   readonly blocked: boolean;
+  /** What the reader just chose per thread, before the host has said so. */
+  readonly chosen: ReadonlyMap<string, boolean>;
+  /** Another change is on its way; one goes out at a time. */
+  readonly busy: boolean;
 }
 
 function threadOf(thread: PullRequestThreadModel, rules: ThreadRules): Thread {
   const source = rules.threads.find((entry) => entry.id === thread.id);
+  const chosen = rules.chosen.get(thread.id);
+  const resolved = chosen ?? thread.resolved;
   const offered =
     source === undefined || rules.blocked
       ? { reply: false, resolve: false }
@@ -97,7 +107,7 @@ function threadOf(thread: PullRequestThreadModel, rules: ThreadRules): Thread {
   return {
     id: thread.id,
     location: thread.location,
-    resolved: thread.resolved ? words["thread.resolved"] : null,
+    resolved: resolved ? words["thread.resolved"] : null,
     outdated: thread.outdated ? words["thread.outdated"] : null,
     comments: thread.comments.map((comment) => ({
       id: comment.id,
@@ -107,12 +117,15 @@ function threadOf(thread: PullRequestThreadModel, rules: ThreadRules): Thread {
     })),
     more: moreRepliesNote(thread.moreComments),
     canReply: offered.reply,
-    resolve: offered.resolve
-      ? {
-          label: words[thread.resolved ? "thread.unresolve" : "thread.resolve"],
-          resolves: !thread.resolved,
-        }
-      : null,
+    // The other way stays in the same place while the first one is on its way.
+    resolve:
+      offered.resolve || chosen !== undefined
+        ? {
+            label: words[resolved ? "thread.unresolve" : "thread.resolve"],
+            resolves: !resolved,
+            enabled: !rules.busy,
+          }
+        : null,
   };
 }
 
@@ -185,6 +198,8 @@ export function detailRowOf(item: PullRequestDetailItem, rules: ThreadRules): De
           title: item.row.messageHeadline || item.row.shortOid,
           shortId: item.row.shortOid,
           author: item.row.author || null,
+          id: item.row.oid,
+          copyLabel: shortcutText()("pull.copyCommit"),
         },
       };
     case "file": {
@@ -197,6 +212,7 @@ export function detailRowOf(item: PullRequestDetailItem, rules: ThreadRules): De
           directory: directory || null,
           changes: item.row.binary ? "binary" : item.row.diffStat,
           path: item.row.path,
+          copyLabel: shortcutText()("pull.copyPath"),
         },
       };
     }
@@ -217,6 +233,7 @@ export function detailHeader(input: {
   const { header, detail, project, nextStep } = input;
   const identity = project?.repositoryIdentity;
   const files = detail?.changedFiles;
+  const t = shortcutText();
   return {
     repository: identity?.owner && identity.name ? `${identity.owner}/${identity.name}` : null,
     reference: `#${header.number}`,
@@ -228,16 +245,25 @@ export function detailHeader(input: {
       }),
     ),
     branches: `${header.headRefName} → ${header.baseRefName}`,
+    headBranch: header.headRefName,
+    baseBranch: header.baseRefName,
     diff: diffStats(detail?.additions ?? null, detail?.deletions ?? null),
     files: files === undefined ? null : `${files} ${files === 1 ? "file" : "files"}`,
     author: mention(header.author),
     url: header.url,
     openLabel: `Open on ${input.hostName}`,
     canCopyWebLink: input.canCopyWebLink,
+    startChatLabel: detail?.state === "open" ? t("pull.startChat") : null,
+    copyBranchLabel: t("pull.copyBranch"),
+    copyLinkLabel: t("pull.copyLink"),
+    copiedLabel: t("pull.copied"),
     canEdit: input.canEdit,
     nextStep: nextStep && { label: nextStep.label, reason: nextStep.reason, tone: nextStep.tone },
   };
 }
+
+/** More than these are one tap away, in the Checks tab. */
+const FAILING_CHECKS_SHOWN = 3;
 
 export function detailChecks(checks: ChangeRequestChecksSummary): DetailState["checks"] {
   const counts = pullRequestCheckCounts(checks);
@@ -246,6 +272,17 @@ export function detailChecks(checks: ChangeRequestChecksSummary): DetailState["c
     counts: counts && checkCounts(counts),
     summary: counts ? shortCheckCounts(counts) : checks.description,
     accessibilityLabel: `Checks: ${counts ? describeCheckCounts(counts) : checks.description}`,
+    failing: derivePullRequestCheckSections(checks)
+      .flatMap((section) => section.rows)
+      .filter((row) => row.overall === "failing")
+      .slice(0, FAILING_CHECKS_SHOWN)
+      .map((row) => ({
+        id: row.id,
+        title: row.label,
+        detail: checkRowDetail(row),
+        state: checkGlyph(row.overall),
+        url: row.url,
+      })),
   };
 }
 

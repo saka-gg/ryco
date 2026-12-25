@@ -47,11 +47,11 @@ export interface UnstartedChat {
     readonly interactionMode?: ProviderInteractionMode;
     readonly tokenMode?: AgentTokenMode;
   }) => void;
-  /** Starts it with this first message, or keeps it for its machine. Throws when it cannot. */
+  /** Starts it with this first message, or keeps it for its machine. Throws, or rejects, when it cannot. */
   readonly start: (message: {
     readonly text: string;
     readonly attachments: ReadonlyArray<DraftComposerAttachment>;
-  }) => void;
+  }) => void | Promise<void>;
 }
 
 /**
