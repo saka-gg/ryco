@@ -8,11 +8,12 @@ import type {
   ThreadId,
   WorktreeId,
 } from "@ryco/contracts";
-import { create } from "zustand";
+import { createStore } from "zustand/vanilla";
 
-import type { DraftComposerImageAttachment } from "../../lib/composerImages";
-import type { NewTaskAttempt, NewTaskFailureStep } from "./newTaskController";
-import { inferTaskTitle } from "./newTaskModel";
+import type { DraftComposerImageAttachment } from "../../composer/model/draftAttachments.ts";
+import type { NewTaskTaskLink } from "../model/newTaskTaskLink.ts";
+import type { NewTaskAttempt, NewTaskFailureStep } from "./newTaskController.ts";
+import { inferTaskTitle } from "../model/newTaskModel.ts";
 
 /**
  * The New Task launches this device holds, and what Home lists of them. Kept
@@ -40,12 +41,7 @@ export interface NewTaskLaunchDraft {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   /** The task this chat is started for (`NewTaskAttempt.localTaskId`); absent for a plain chat. */
-  readonly task?: {
-    readonly environmentId: EnvironmentId;
-    readonly taskId: string;
-    readonly title: string;
-    readonly projectId: ProjectId | null;
-  };
+  readonly task?: NewTaskTaskLink;
 }
 
 export interface NewTaskLaunchFailure {
@@ -89,14 +85,14 @@ interface NewTaskLaunchStore {
   readonly launchesByKey: Readonly<Record<string, NewTaskLaunch>>;
 }
 
-export const useNewTaskLaunchStore = create<NewTaskLaunchStore>(() => ({ launchesByKey: {} }));
+export const newTaskLaunchStore = createStore<NewTaskLaunchStore>()(() => ({ launchesByKey: {} }));
 
 export function newTaskLaunchKey(environmentId: EnvironmentId, threadId: ThreadId): string {
   return scopedThreadKey(scopeThreadRef(environmentId, threadId));
 }
 
 export function readNewTaskLaunch(key: string): NewTaskLaunch | null {
-  return useNewTaskLaunchStore.getState().launchesByKey[key] ?? null;
+  return newTaskLaunchStore.getState().launchesByKey[key] ?? null;
 }
 
 /** Queued and failed launches waiting on this device, oldest first. */

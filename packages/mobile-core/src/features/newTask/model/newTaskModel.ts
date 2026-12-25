@@ -9,7 +9,7 @@ import {
 import { ProviderInstanceId } from "@ryco/contracts/provider-instance";
 import { quoteCitationsToInlineText } from "@ryco/shared/quoteCitations";
 
-import type { ProjectEnvironment } from "@ryco/mobile-core/features/chats/model/projectsModel";
+import type { ProjectEnvironment } from "../../chats/model/projectsModel.ts";
 
 const LEGACY_INITIAL_MODEL: ModelSelection = {
   instanceId: ProviderInstanceId.make("codex"),

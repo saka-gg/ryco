@@ -123,19 +123,23 @@ import XCTest
     }
   }
 
-  /// Sends what the composer holds, and waits until it is empty.
-  func tapSend() throws {
-    let field = app.textViews["composer.text"]
-    let button = app.buttons["composer.send"]
-    try waitUntil(button, "is not enabled") { $0.exists && $0.isEnabled }
+  /// Sends what the composer holds, and waits until it is empty or has left with its screen.
+  func tapSend(within limit: TimeInterval = 20) throws {
+    // The first of them: a new task's screen gives way to its chat, which has a composer too.
+    let field = app.textViews["composer.text"].firstMatch
+    let button = app.buttons["composer.send"].firstMatch
+    try waitUntil(button, "is not enabled", within: limit) { $0.exists && $0.isEnabled }
     let frame = button.frame
     button.tap()
     // Typed text hides the simulator's keyboard, and the next touch brings it back: the button may
     // move out from under that touch.
     var mayHaveMissed = true
     try waitUntil(field, "still holds the message") {
-      if self.text(of: $0).isEmpty { return true }
-      if mayHaveMissed, button.exists, button.isEnabled, button.frame != frame {
+      // Snapshots, because either may leave between two questions.
+      guard let held = try? $0.snapshot() else { return true }
+      let text = held.value as? String ?? ""
+      if text.isEmpty || text == held.placeholderValue { return true }
+      if mayHaveMissed, let now = try? button.snapshot(), now.isEnabled, now.frame != frame {
         mayHaveMissed = false
         button.tap()
       }

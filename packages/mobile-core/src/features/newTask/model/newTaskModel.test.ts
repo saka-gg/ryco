@@ -18,7 +18,7 @@ import {
   inferTaskTitle,
   newTaskContextLabel,
   resolveNewTaskProjectChoice,
-} from "./newTaskModel";
+} from "./newTaskModel.ts";
 
 const readyEnvironment = {
   environmentId: EnvironmentId.make("ready"),

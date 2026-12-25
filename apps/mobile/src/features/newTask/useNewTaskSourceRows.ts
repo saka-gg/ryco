@@ -17,7 +17,7 @@ import {
   workItemSourceRows,
   type NewTaskSourceKind,
   type NewTaskSourceRow,
-} from "./newTaskSourceModel";
+} from "@ryco/mobile-core/features/newTask/model/newTaskSourceModel";
 
 const LIST_LIMIT = 50;
 const SEARCH_DELAY_MS = 250;

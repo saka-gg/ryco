@@ -304,9 +304,11 @@ export async function startMachinesHost<Contract extends FeatureContract>(
     {
       environmentId = STUDIO,
       projects = [project("ryco", "ryco")],
+      worktrees = [],
     }: {
       readonly environmentId?: EnvironmentIdType;
       readonly projects?: ReadonlyArray<Fields>;
+      readonly worktrees?: ReadonlyArray<Fields>;
     } = {},
   ) => {
     sequence += 1;
@@ -314,6 +316,7 @@ export async function startMachinesHost<Contract extends FeatureContract>(
       snapshotSequence: sequence,
       updatedAt: minutesAgo(0),
       projects,
+      worktrees,
       threads,
     });
     useStore.setState((state) => syncServerShellSnapshot(state, shell, environmentId));

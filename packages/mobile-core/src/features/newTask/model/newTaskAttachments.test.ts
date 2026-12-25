@@ -3,14 +3,14 @@ import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ChatFileUploadRecord } from "@ryco/client-runtime/state/composer";
-import type { DraftComposerAttachment } from "../../lib/composerFiles";
+import type { DraftComposerAttachment } from "../../composer/model/draftAttachments.ts";
 import {
   admitDraftAttachments,
   NEW_TASK_QUEUED_FILES_BLOCK,
   newTaskAttachmentSendBlock,
   newTaskDraftImages,
   toNewTaskDispatchAttachments,
-} from "./newTaskAttachments";
+} from "./newTaskAttachments.ts";
 
 const NOW = Date.parse("2026-11-07T12:00:00Z");
 const image: DraftComposerAttachment = {

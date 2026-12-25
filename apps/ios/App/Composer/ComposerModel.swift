@@ -8,6 +8,8 @@ import SwiftUI
 @MainActor @Observable final class ComposerModel {
   let environmentId: String
   let threadId: String
+  /// It writes the first message of a chat that does not exist yet.
+  let startsChat: Bool
   let field = ComposerField()
 
   let draft: TopicStore<ComposerDraftTopic>
@@ -30,10 +32,11 @@ import SwiftUI
   /// The text is a goal, as the core reads it.
   private var isGoal = false
 
-  init(core: RycoCore, environmentId: String, threadId: String) {
+  init(core: RycoCore, environmentId: String, threadId: String, startsChat: Bool = false) {
     self.core = core
     self.environmentId = environmentId
     self.threadId = threadId
+    self.startsChat = startsChat
     draft = core.subscribe(to: .init(environmentId: environmentId, threadId: threadId))
     chat = core.subscribe(to: .init(environmentId: environmentId, threadId: threadId))
     queue = core.subscribe(to: .init(environmentId: environmentId, threadId: threadId))

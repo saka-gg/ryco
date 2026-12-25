@@ -14,25 +14,25 @@ import {
   type NewTaskAttempt,
   type NewTaskControllerDeps,
   type NewTaskFailureStep,
-} from "./newTaskController";
-import { inferTaskTitle } from "./newTaskModel";
+} from "./newTaskController.ts";
+import { inferTaskTitle } from "../model/newTaskModel.ts";
 import {
   newTaskLaunchKey,
   readNewTaskLaunch,
-  useNewTaskLaunchStore,
+  newTaskLaunchStore,
   type NewTaskLaunch,
   type NewTaskLaunchDraft,
-} from "./newTaskLaunchStore";
+} from "./newTaskLaunchStore.ts";
 
 export {
   newTaskLaunchKey,
   readNewTaskLaunch,
-  useNewTaskLaunchStore,
+  newTaskLaunchStore,
   type NewTaskLaunch,
   type NewTaskLaunchDraft,
   type NewTaskLaunchFailure,
   type NewTaskLaunchStatus,
-} from "./newTaskLaunchStore";
+} from "./newTaskLaunchStore.ts";
 
 /**
  * A New Task the phone has handed to its thread screen before the node
@@ -51,7 +51,7 @@ export {
 const MAX_STARTED_LAUNCHES = 8;
 
 function patchLaunch(key: string, change: (launch: NewTaskLaunch) => NewTaskLaunch | null): void {
-  useNewTaskLaunchStore.setState((state) => {
+  newTaskLaunchStore.setState((state) => {
     const current = state.launchesByKey[key];
     if (!current) return state;
     const next = change(current);
@@ -172,7 +172,7 @@ function addLaunch(
     queuedAt: attempt.createdAt,
     ...(status === "queued" ? { fromOutbox: true } : {}),
   };
-  useNewTaskLaunchStore.setState((state) => ({
+  newTaskLaunchStore.setState((state) => ({
     launchesByKey: pruneStarted({ ...state.launchesByKey, [key]: launch }),
   }));
   return key;
@@ -333,6 +333,18 @@ export interface NewTaskLaunchView {
   /** Drop the task: only while the node holds nothing for it (as for Edit task). */
   readonly canRemove: boolean;
 }
+
+/** "2 images", under the task as it was sent. */
+export const launchAttachmentsLabel = ({
+  attachmentCount: count,
+}: Pick<NewTaskLaunchView, "attachmentCount">): string | null =>
+  count === 0 ? null : count === 1 ? "1 image" : `${count} images`;
+
+/** A step with how far it is, while that is known. */
+export const launchStepLabel = (step: NewTaskLaunchStepView): string =>
+  step.status === "running" && step.percent !== null
+    ? `${step.label} · ${step.percent}%`
+    : step.label;
 
 /**
  * The thread screen's view of a launch: the task as sent, the steps the node

@@ -42,7 +42,7 @@ import {
   dispatchWorkspaceCommand,
   validateNodeWorkspacePath,
   workspaceActionErrorMessage,
-} from "./projectActions";
+} from "@ryco/mobile-core/features/newTask/model/projectActions";
 
 type Stage =
   | { readonly kind: "start" }

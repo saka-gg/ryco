@@ -39,7 +39,7 @@ function canSnooze(chat: ChatFacts, nowMs: number): boolean {
 
 function bannerOf(chat: ChatFacts, nowMs: number) {
   const { thread, config, capabilities } = chat;
-  if (!thread) return null;
+  if (!thread || chat.unstarted) return null;
   return deriveUsageLimitBanner({
     thread,
     nodeAutoResume: config?.settings.autoResumeLimitedThreads ?? null,

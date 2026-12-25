@@ -2,16 +2,7 @@ import {
   initialDraftModelSelection,
   readEffectiveProjectPreferences,
 } from "@ryco/client-runtime/state/settings";
-import {
-  describeNewDraftUsageFallback,
-  resolveNodeNewDraftUsageFallback,
-  type NewDraftUsageFallbackCopy,
-} from "@ryco/client-runtime/state/settings/usageFallback";
-import {
-  newThreadUsageFallbackNotice,
-  usageLimitNoticePresentation,
-  type UsageLimitNotice,
-} from "@ryco/client-runtime/state/threads";
+import { usageLimitNoticePresentation } from "@ryco/client-runtime/state/threads";
 import { buildTemporaryWorktreeBranchName } from "@ryco/shared/git";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
@@ -26,10 +17,8 @@ import {
   worktreeSourceIntent,
   type DraftWorktreeSource,
   getAutoRuntimeModeUnavailableReason,
-  normalizeInteractionModeForProviderTarget,
   resolveChatsAvailability,
 } from "@ryco/client-runtime/state/composer";
-import { newWorktreeBaseBranch } from "@ryco/client-runtime/state/worktree-setup";
 import { draftProjectCopiesByEnvironment } from "@ryco/client-runtime/state/workspace";
 import { EnvironmentId, ProjectId, type ThreadId } from "@ryco/contracts/base-schemas";
 import type { EffectiveProjectPreferences, ServerConfig } from "@ryco/contracts";
@@ -73,14 +62,26 @@ import { useStore } from "../../state/threadsRuntime";
 import { ensureEnvironmentApi, readEnvironmentApi } from "../../connection/environmentApi";
 import { nodeMethodBlockReason } from "@ryco/mobile-core/connection/nodeRoleAccess";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
-import { inferNodeProjectTitle, validateNodeWorkspacePath } from "../projects/projectActions";
 import {
-  createNewTaskAttempt,
+  NEW_TASK_PREFERENCES_ERROR,
+  newProjectDisplayTitle,
+  newTaskAttemptOf,
+  newTaskChoicesComplete,
+  newTaskDefaultModel,
+  newTaskInteractionMode,
+  newTaskLaunchDraftOf,
+  newTaskLocationLabels,
+  newTaskReadiness,
+  promptLinkQuestion,
+  type NewTaskChoices,
+  type NewTaskUsageFallback,
+  type NewTaskWorktreeSelection,
+} from "@ryco/mobile-core/features/newTask/model/newTaskFormModel";
+import { validateNodeWorkspacePath } from "@ryco/mobile-core/features/newTask/model/projectActions";
+import {
   resolveMobileNewTaskTarget,
   type NewTaskAttempt,
-  type NewTaskProjectContext,
-  type NewTaskWorktreeContext,
-} from "./newTaskController";
+} from "@ryco/mobile-core/features/newTask/delivery/newTaskController";
 import {
   discardNewTaskLaunch,
   queueNewTaskLaunch,
@@ -88,31 +89,30 @@ import {
   setNewTaskLaunchEditing,
   startNewTaskLaunch,
   type NewTaskLaunchDraft,
-} from "./newTaskLaunch";
+} from "@ryco/mobile-core/features/newTask/delivery/newTaskLaunch";
 import { createNewTaskLaunchDeps } from "./newTaskLaunchRuntime";
-import { startNewTaskFromSource } from "./newTaskSourceStart";
+import { startNewTaskFromSource } from "@ryco/mobile-core/features/newTask/delivery/newTaskSourceStart";
 import { NewTaskComposer } from "./NewTaskComposer";
 import { NewTaskUsageFallbackNotice } from "./NewTaskUsageFallbackNotice";
-import { NewTaskContextSheet, type NewTaskWorktreeSelection } from "./NewTaskContextSheet";
+import { NewTaskContextSheet } from "./NewTaskContextSheet";
 import {
   canQueueNewTaskFor,
   deriveNewTaskDefaults,
   resolveNewTaskProjectChoice,
-} from "./newTaskModel";
+} from "@ryco/mobile-core/features/newTask/model/newTaskModel";
 import {
   CLEARED_PROMPT_LINK_PARAMS,
   isMobilePromptLinkLookupSettled,
   mobilePromptLinkDraftAction,
   planMobilePromptLink,
-} from "./promptLinkModel";
+} from "@ryco/mobile-core/features/newTask/model/promptLinkModel";
 import { useNewTaskRepository } from "./useNewTaskRepository";
-import { sourceLocationLabel } from "./newTaskSourceModel";
+import { sourceLocationLabel } from "@ryco/mobile-core/features/newTask/model/newTaskSourceModel";
 import {
   keepsTaskLink,
-  nextFreeTaskChatBranch,
-  useTaskChatSeed,
   type NewTaskTaskLink,
-} from "../tasks/useTaskChatSeed";
+} from "@ryco/mobile-core/features/newTask/model/newTaskTaskLink";
+import { nextFreeTaskChatBranch, useTaskChatSeed } from "../tasks/useTaskChatSeed";
 import { releaseIncomingShareCopy, takeIncomingShare } from "../sharing/incomingShare";
 import { mergeIncomingShareText } from "../sharing/incomingShareModel";
 import {
@@ -120,7 +120,7 @@ import {
   newTaskAttachmentSendBlock,
   newTaskDraftImages,
   toNewTaskDispatchAttachments,
-} from "./newTaskAttachments";
+} from "@ryco/mobile-core/features/newTask/model/newTaskAttachments";
 
 type NewTaskRouteScreenProps = StaticScreenProps<{
   readonly environmentId?: string;
@@ -314,11 +314,7 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
   const [linkNotice, setLinkNotice] = useState<string | null>(null);
   // The default's account is out of usage (`resolveNodeNewDraftUsageFallback`): what the task
   // switched to or is offered, until dismissed. A dismissal holds for that default on that node.
-  const [usageFallback, setUsageFallback] = useState<{
-    readonly key: string;
-    readonly notice: UsageLimitNotice;
-    readonly copy: NewDraftUsageFallbackCopy;
-  } | null>(null);
+  const [usageFallback, setUsageFallback] = useState<NewTaskUsageFallback | null>(null);
   // With usage-limit warnings off only an offer of another provider shows
   // (`usageLimitNoticePresentation`).
   const usageLimitWarnings = isUsageLimitWarningsEnabled(usePreferences());
@@ -412,30 +408,21 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
             candidate.archivedAt === null,
         )
       : null;
-  // The model a task opens on: the node's default, unless its account is out of usage.
   const seedDefaultModel = useEffectEvent(
-    (effective: EffectiveProjectPreferences | null, config: ServerConfig) => {
-      const initial = initialDraftModelSelection({ effective, fallback: defaults.modelSelection });
-      const fallback = resolveNodeNewDraftUsageFallback({
+    (effective: EffectiveProjectPreferences | null, config: ServerConfig, on: EnvironmentId) => {
+      const seeded = newTaskDefaultModel({
+        environmentId: on,
         config,
-        selection: initial,
-        // This app keeps no last-used model; favorites still count.
-        sticky: { stickyActiveProvider: null, stickyModelSelectionByProvider: {} },
+        effective,
+        fallback: defaults.modelSelection,
         favorites: getPreferencesSnapshot().favorites ?? [],
         runtimeMode,
         interactionMode: selectedInteractionMode,
         nowMs: Date.now(),
       });
-      setModelSelection(fallback?.action === "switched" ? fallback.to : initial);
-      const key = fallback ? `${environmentId}:${fallback.from.instanceId}` : null;
+      setModelSelection(seeded.selection);
       setUsageFallback(
-        fallback && key !== null && usageFallbackDismissed.current !== key
-          ? {
-              key,
-              notice: newThreadUsageFallbackNotice(fallback.action),
-              copy: describeNewDraftUsageFallback(fallback, config.providers),
-            }
-          : null,
+        usageFallbackDismissed.current === seeded.usageFallback?.key ? null : seeded.usageFallback,
       );
     },
   );
@@ -454,7 +441,7 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
       )
       .then((effective) => {
         if (!current) return;
-        if (!modelEdited.current) seedDefaultModel(effective, serverConfig);
+        if (!modelEdited.current) seedDefaultModel(effective, serverConfig, environmentId);
         if (effective) {
           if (
             !locationEdited.current &&
@@ -473,10 +460,7 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
         setPreferencesReady(true);
       })
       .catch(() => {
-        if (current)
-          setPreferencesError(
-            "Could not load this node's project defaults. Reconnect and try again.",
-          );
+        if (current) setPreferencesError(NEW_TASK_PREFERENCES_ERROR);
       });
     return () => {
       current = false;
@@ -502,16 +486,15 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
   const selectedProvider = serverConfig?.providers.find(
     (provider) => provider.instanceId === modelSelection.instanceId,
   );
-  const interactionModeSupported = selectedProvider?.showInteractionModeToggle ?? true;
-  const askModeSupported = selectedProvider?.supportsAskMode ?? false;
+  const {
+    supported: interactionModeSupported,
+    askSupported: askModeSupported,
+    mode: interactionMode,
+  } = newTaskInteractionMode(selectedProvider, selectedInteractionMode);
   const autoModeUnavailableReason = getAutoRuntimeModeUnavailableReason(
     selectedProvider?.models ?? [],
     modelSelection.model,
   );
-  const interactionMode = interactionModeSupported
-    ? normalizeInteractionModeForProviderTarget(selectedInteractionMode, askModeSupported)
-    : "default";
-
   const repository = useNewTaskRepository(environmentId, project?.cwd ?? null);
 
   // A task's branch may exist in the project already (an earlier chat, a manual
@@ -532,32 +515,20 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
     });
   }, [environmentId, newBranch, taskCwd, taskSeed]);
 
-  let draftProjectTitle = newProjectTitle.trim() || "New project";
-  try {
-    if (!newProjectTitle.trim()) {
-      draftProjectTitle = inferNodeProjectTitle(validateNodeWorkspacePath(newProjectPath));
-    }
-  } catch {
-    // Keep the neutral label until the user enters a complete node path.
-  }
+  const draftProjectTitle = newProjectDisplayTitle({
+    title: newProjectTitle,
+    path: newProjectPath,
+  });
+  const locationLabels = newTaskLocationLabels({
+    selection: worktreeSelection,
+    worktree,
+    baseBranch,
+    currentBranch: repository?.refName ?? null,
+  });
   const locationLabel = worktreeSource
     ? sourceLocationLabel(worktreeSource)
-    : worktreeSelection.kind === "existing"
-      ? worktree
-        ? worktree.title?.trim() && worktree.title.trim() !== worktree.branch
-          ? worktree.title.trim()
-          : "Worktree"
-        : "Choose worktree"
-      : worktreeSelection.kind === "new"
-        ? "New worktree"
-        : "Project root";
-  const branchLabel = worktreeSource
-    ? null
-    : worktreeSelection.kind === "existing"
-      ? (worktree?.branch ?? null)
-      : worktreeSelection.kind === "new"
-        ? baseBranch.trim() || repository?.refName || "current branch"
-        : (repository?.refName ?? null);
+    : locationLabels.location;
+  const branchLabel = worktreeSource ? null : locationLabels.branch;
 
   const resetAttempt = () => {
     setFailure(null);
@@ -694,15 +665,11 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
       apply();
       return;
     }
-    const linkedPrompt = plan.prompt.length > 0;
-    Alert.alert(
-      "Linked prompt ready",
-      `${linkedPrompt ? "Your task holds your own text, attachments or choices. Replace its text with the linked prompt?" : "Your task holds your own text, attachments or choices. Start it where the link says?"} ${plan.notice}`,
-      [
-        { text: "Keep mine", style: "cancel" },
-        { text: linkedPrompt ? "Replace" : "Use the link", onPress: apply },
-      ],
-    );
+    const question = promptLinkQuestion(plan);
+    Alert.alert(question.title, question.message, [
+      { text: question.keepLabel, style: "cancel" },
+      { text: question.useLabel, onPress: apply },
+    ]);
   });
 
   useEffect(() => {
@@ -716,16 +683,27 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
     openPromptLink(linkSearch);
   }, [defaults.environment, linkKey, linkLookupSettled, linkSearch, linkWaitedOut]);
 
-  const connected = environment?.connectionState === "connected";
-  // A machine that is away takes the task once it is back: it waits in this
-  // device's outbox, written with the settings shown here.
-  const queueing = environment !== undefined && !connected && canQueueNewTaskFor(environment);
+  const readiness = newTaskReadiness({
+    environment,
+    environments,
+    settingsReady: tokenModeReady && preferencesReady,
+  });
+  const { queueing, queueNotice } = readiness;
+  const choices: NewTaskChoices = {
+    projectId,
+    chat: chatDraft,
+    newProjectPath,
+    newProjectTitle,
+    worktree: worktreeSelection,
+    newBranch,
+    baseBranch,
+    modelSelection,
+    runtimeMode,
+    interactionMode: selectedInteractionMode,
+  };
   const draftComplete =
     prompt.trim().length > 0 &&
-    (chatDraft
-      ? chatsAvailable
-      : (project !== undefined || newProjectPath.trim().length > 0) &&
-        (worktreeSelection.kind !== "new" || newBranch.trim().length > 0));
+    newTaskChoicesComplete({ ...choices, chatsAvailable, hasProject: project !== undefined });
   const attachmentSendBlock = newTaskAttachmentSendBlock({
     attachments,
     getRecord: (id) => fileUploadRecords.get(id) ?? null,
@@ -744,66 +722,25 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
     !startingFromSource &&
     attachmentSendBlock === null &&
     sourceSendBlock === null &&
-    (connected ? tokenModeReady && preferencesReady : queueing);
-  const sendDisabledReason = sourceSendBlock
-    ? sourceSendBlock
-    : attachmentSendBlock
-      ? attachmentSendBlock
-      : connected
-        ? !tokenModeReady || !preferencesReady
-          ? "Loading node settings"
-          : null
-        : queueing || environments.some((candidate) => candidate.connectionState === "connected")
-          ? null
-          : "No verified machine available";
-  const queueNotice = queueing
-    ? `${environment.label} is not connected. The task starts when it is back.`
-    : null;
+    (readiness.connected || queueing) &&
+    readiness.blockedReason === null;
+  const sendDisabledReason = sourceSendBlock ?? attachmentSendBlock ?? readiness.blockedReason;
 
   const createAttempt = (threadId: ThreadId = draftThreadId): NewTaskAttempt => {
     if (!environment) throw new Error("Choose a connected node.");
-    const projectContext: NewTaskProjectContext = chatDraft
-      ? { kind: "chat" }
-      : project
-        ? { kind: "existing", projectId: project.id, workspaceRoot: project.cwd }
-        : {
-            kind: "new",
-            workspaceRoot: newProjectPath,
-            title: newProjectTitle.trim() || undefined,
-          };
-    const worktreeContext: NewTaskWorktreeContext = chatDraft
-      ? { kind: "local" }
-      : worktreeSelection.kind === "existing" && worktree
-        ? {
-            kind: "existing",
-            worktreeId: worktree.id,
-            branch: worktree.branch,
-            worktreePath: worktree.worktreePath,
-          }
-        : worktreeSelection.kind === "new"
-          ? {
-              kind: "new",
-              branch: newBranch,
-              // The phone branches from the node's checkout as it always has: the
-              // typed base, else the project's current HEAD, without fetching.
-              baseBranch: newWorktreeBaseBranch(baseBranch, false),
-              fetchOrigin: false,
-            }
-          : { kind: "local" };
-    return createNewTaskAttempt({
+    return newTaskAttemptOf({
       environmentId: environment.environmentId,
+      choices,
+      project,
+      worktree,
+      provider: selectedProvider,
+      tokenMode,
       prompt,
       attachments: toNewTaskDispatchAttachments({
         attachments,
         getRecord: composerFileUploadEngine.get,
         nowMs: Date.now(),
       }),
-      project: projectContext,
-      worktree: worktreeContext,
-      modelSelection,
-      runtimeMode,
-      interactionMode,
-      tokenMode,
       createdAt: new Date().toISOString(),
       localTaskId: taskLink?.taskId ?? null,
       ids: {
@@ -920,22 +857,11 @@ function NewTaskContent(props: NewTaskRouteScreenProps) {
       });
       return;
     }
-    const draft: NewTaskLaunchDraft = {
-      environmentId: attempt.environmentId,
-      projectId,
-      ...(chatDraft ? { chat: true } : {}),
-      newProjectPath,
-      newProjectTitle,
-      worktree: worktreeSelection,
-      newBranch,
-      baseBranch,
+    const draft = newTaskLaunchDraftOf(attempt.environmentId, choices, {
       prompt,
       attachments: newTaskDraftImages(attachments),
-      modelSelection,
-      runtimeMode,
-      interactionMode: selectedInteractionMode,
       ...(taskLink ? { task: taskLink } : {}),
-    };
+    });
     if (queueing) queueNewTaskLaunch({ attempt, draft });
     else
       startNewTaskLaunch({ attempt, draft, deps: createNewTaskLaunchDeps(attempt.environmentId) });

@@ -22,7 +22,7 @@ import {
   mobilePromptLinkDraftAction,
   planMobilePromptLink,
   type MobilePromptLinkSheet,
-} from "./promptLinkModel";
+} from "./promptLinkModel.ts";
 
 const ENV = EnvironmentId.make("env-phone");
 const OTHER = EnvironmentId.make("env-other");

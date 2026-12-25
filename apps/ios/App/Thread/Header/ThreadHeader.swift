@@ -4,8 +4,14 @@ import SwiftUI
 
 extension View {
   /// The floating title pill, the menu and what they open.
-  func threadHeader(_ header: ThreadHeaderTopic.State) -> some View {
-    modifier(ThreadHeader(header: header))
+  /// Until the chat of a new task exists, the task's title stands in.
+  func threadHeader(_ header: ThreadHeaderTopic.State, of launch: NewTaskLaunchCard?) -> some View {
+    var header = header
+    if header.title.isEmpty, let launch {
+      header.title = launch.title
+      header.accessibilityLabel = launch.title
+    }
+    return modifier(ThreadHeader(header: header))
   }
 }
 
@@ -30,7 +36,7 @@ private struct ThreadHeader: ViewModifier {
         } else {
           ToolbarItem(placement: .principal) { pill }
         }
-        ToolbarItem(placement: .primaryAction) { menu }
+        if !header.menu.isEmpty { ToolbarItem(placement: .primaryAction) { menu } }
       }
       .sensoryFeedback(.success, trigger: copies)
       .rycoSheet(isPresented: $renames, label: "Rename chat") {
@@ -54,6 +60,8 @@ private struct ThreadHeader: ViewModifier {
         projectID: header.projectId)
     }
     .buttonStyle(.rycoPress)
+    // A task on its way has no details yet.
+    .allowsHitTesting(!header.menu.isEmpty)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(header.accessibilityLabel)
     .accessibilityAddTraits(.isButton)

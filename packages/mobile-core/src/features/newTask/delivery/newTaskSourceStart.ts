@@ -3,7 +3,7 @@
 // through the same launch as any other task.
 import type { ThreadId } from "@ryco/contracts/base-schemas";
 
-import type { NewTaskAttempt } from "./newTaskController";
+import type { NewTaskAttempt } from "./newTaskController.ts";
 
 /** The attempt for the thread the node made: its turn goes into that thread, in its worktree. */
 export function newTaskSourceAttempt(base: NewTaskAttempt, threadId: ThreadId): NewTaskAttempt {

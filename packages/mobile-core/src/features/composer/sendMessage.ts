@@ -43,6 +43,7 @@ import {
 import { resolveThreadSendAction, sendThreadTurn } from "./model/sendThreadTurn.ts";
 import type { QueuedThreadMessage } from "./model/threadOutboxModel.ts";
 import type { QueueActions } from "./queueActions.ts";
+import type { UnstartedChat } from "./unstartedChats.ts";
 
 /**
  * What became of a send. `kept`: nothing was sent and the text stays, with the reason in the
@@ -430,6 +431,31 @@ export function createMessageSender(
   }
 
   /**
+   * The first message of a chat that is not on a machine yet. Its text and attachments stay in the
+   * draft: its screen goes away with them, and emptying the field first would only flicker.
+   */
+  function startChat(chat: ChatFacts, unstarted: UnstartedChat): Promise<SendOutcome> | "kept" {
+    const { ref, draft } = chat;
+    if (unstarted.read().started) return "kept";
+    return sessions.busy(ref, "sending", async () => {
+      try {
+        const attachments = await withImageData(draft.attachments);
+        // The machine may have gone meanwhile, and not every attachment can wait for it.
+        const { block } = read(ref);
+        if (block !== null) return fail(ref, block.message);
+        const { queueing } = unstarted.read();
+        unstarted.start({ text: draft.text, attachments });
+        return queueing ? "saved" : "sent";
+      } catch (error) {
+        return fail(
+          ref,
+          errorMessage(error, "The task could not be started. Your draft is still here."),
+        );
+      }
+    });
+  }
+
+  /**
    * Sends what the field holds. Text typed on top of an older revision is only carried over: the
    * field shows something else than the draft by now (a second tap that raced the first, a failed
    * message that came back), and nothing goes out that the person has not seen.
@@ -449,13 +475,15 @@ export function createMessageSender(
       return "kept";
     }
     sessions.update(ref, { error: null });
-    const { block, thread, selectedModel } = chat;
-    const goal = parseThreadGoalSlashCommand(text);
+    const { block, thread, selectedModel, unstarted } = chat;
+    // The first message of a chat is only ever that: there is no goal to set yet.
+    const goal = unstarted ? null : parseThreadGoalSlashCommand(text);
     if (block !== null && (goal === null || blocksGoal(block))) {
       // The composer says that files are on their way; a tap too early is no failure.
       return block.reason === "adding" ? "kept" : fail(ref, block.message);
     }
     if (thread === undefined) return fail(ref, "Thread is not loaded yet.");
+    if (unstarted) return startChat(chat, unstarted);
     const open: OpenChat = { ...chat, thread };
     if (goal !== null) return changeGoal(open, text, goal);
     if (parseSideQuestionCommand(text) !== null) {

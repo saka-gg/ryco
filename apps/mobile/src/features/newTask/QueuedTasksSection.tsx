@@ -5,7 +5,8 @@ import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/AppText";
 import { useStore } from "../../state/threadsRuntime";
-import { buildWaitingTaskRows, useNewTaskLaunchStore } from "./newTaskLaunchStore";
+import { buildWaitingTaskRows } from "@ryco/mobile-core/features/newTask/delivery/newTaskLaunchStore";
+import { useNewTaskLaunches } from "../../state/newTaskLaunches";
 
 /**
  * Home's list of tasks still on this device: written while their machine was
@@ -19,7 +20,7 @@ export function QueuedTasksSection(props: {
   }>;
 }) {
   const navigation = useNavigation();
-  const launches = useNewTaskLaunchStore((state) => state.launchesByKey);
+  const launches = useNewTaskLaunches();
   const rows = useMemo(
     () =>
       buildWaitingTaskRows({

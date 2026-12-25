@@ -59,6 +59,7 @@ import {
   modelPickerSelectionAvailable,
   threadSessionPolicyModel,
 } from "./model/threadComposerModel.ts";
+import type { UnstartedChat } from "./unstartedChats.ts";
 
 const capabilitiesOf = ({ modelPicker, selectedModel }: ChatFacts) => {
   const key = `${selectedModel?.instanceId}:${selectedModel?.model}`;
@@ -259,6 +260,14 @@ export function createModelActions(
   const editable = (chat: ChatFacts): chat is OpenChat =>
     chat.thread !== undefined && !chat.policyBlocked && !chat.session.changingPolicy;
 
+  const changeUnstarted = (
+    unstarted: UnstartedChat,
+    settings: Parameters<UnstartedChat["change"]>[0],
+  ): true => {
+    unstarted.change(settings);
+    return true;
+  };
+
   /** One change of the chat's settings on the machine, with its failure shown. */
   const change = (
     chat: OpenChat,
@@ -279,7 +288,7 @@ export function createModelActions(
 
   /** Keeps the shared live-selection sync looking at what this composer shows. */
   function syncView(chat: ChatFacts): void {
-    if (!liveThreadModelSelectionSupported(chat.config)) return;
+    if (chat.unstarted || !liveThreadModelSelectionSupported(chat.config)) return;
     const { ref } = chat;
     mobileThreadModelSelectionSync.updateView(
       chat.key,
@@ -300,6 +309,9 @@ export function createModelActions(
   async function stage(chat: ChatFacts, selection: ModelSelection): Promise<boolean> {
     if (!editable(chat) || !modelPickerSelectionAvailable(chat.modelPicker, selection)) {
       return false;
+    }
+    if (chat.unstarted) {
+      return changeUnstarted(chat.unstarted, { modelSelection: selection });
     }
     const { ref, thread, providers } = chat;
     sessions.update(ref, { stagedModel: selection, error: null });
@@ -378,6 +390,7 @@ export function createModelActions(
       if (policy === "tokens") {
         const mode = tokenModeOptions.find((option) => option === value);
         if (!mode || mode === chat.tokenMode || chat.thread.archivedAt !== null) return false;
+        if (chat.unstarted) return changeUnstarted(chat.unstarted, { tokenMode: mode });
         return change(chat, (api) =>
           actions.setThreadTokenMode(api, threadId, mode satisfies AgentTokenMode),
         );
@@ -390,12 +403,18 @@ export function createModelActions(
       });
       if (policy === "access") {
         const mode = resolveSessionPolicySelection(model.access, value as RuntimeMode);
+        if (chat.unstarted) {
+          return mode !== null && changeUnstarted(chat.unstarted, { runtimeMode: mode });
+        }
         return (
           mode !== null && change(chat, (api) => actions.setThreadRuntimeMode(api, threadId, mode))
         );
       }
       const mode =
         model.mode && resolveSessionPolicySelection(model.mode, value as ProviderInteractionMode);
+      if (chat.unstarted) {
+        return mode !== null && changeUnstarted(chat.unstarted, { interactionMode: mode });
+      }
       return (
         mode !== null &&
         change(chat, (api) => actions.setThreadInteractionMode(api, threadId, mode))

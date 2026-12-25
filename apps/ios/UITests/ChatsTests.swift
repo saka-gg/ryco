@@ -242,7 +242,7 @@ import XCTest
     try require(newChat.firstMatch, "New task has no menu.")
     screenshotInBothAppearances("new task menu")
     newChat.firstMatch.tap()
-    try require(app.navigationBars["New Task"], "New chat did not open.")
+    try require(app.navigationBars["New Chat"], "New chat did not open.")
   }
 
   func testKeepsTheChatsOfAMachineThatIsOffline() async throws {

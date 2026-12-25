@@ -9,6 +9,9 @@ export type ComposerBlockReason =
   | "files-arriving"
   | "reverting"
   | "adding"
+  | "settings"
+  | "incomplete"
+  | "no-machine"
   | "attachments"
   | "no-model"
   | "handoff";
@@ -30,6 +33,8 @@ export interface ComposerGateInput {
   readonly adding: ReadonlyArray<string>;
   /** An upload that has to finish, be retried or be attached again. */
   readonly attachments: string | null;
+  /** What a chat nobody started yet still waits for. */
+  readonly start?: ComposerBlock | null;
   readonly hasModel: boolean;
   readonly handoffAllowed: boolean;
 }
@@ -62,6 +67,7 @@ export function composerBlock(input: ComposerGateInput): ComposerBlock | null {
     };
   }
   if (input.attachments !== null) return { reason: "attachments", message: input.attachments };
+  if (input.start) return input.start;
   if (!input.hasModel) {
     return { reason: "no-model", message: "No model is configured for this project." };
   }
@@ -148,7 +154,10 @@ export interface ComposerNotice {
   readonly text: string;
 }
 
-/** The lines over the composer. The conversation says by itself that it is loading or gone. */
+/** The screen shows by itself that it is loading or gone, and settings load in a moment. */
+const SILENT: ReadonlyArray<ComposerBlockReason> = ["missing", "loading", "settings"];
+
+/** The lines over the composer. */
 export function composerNotices(input: {
   /** `composerStorageProblem`. In nobody's way: a message goes out all the same. */
   readonly storage: string | null;
@@ -157,12 +166,15 @@ export function composerNotices(input: {
   readonly error: string | null;
 }): ReadonlyArray<ComposerNotice> {
   const { storage, block, delivery, error } = input;
-  const passes = block?.reason === "files-arriving" || block?.reason === "adding";
+  const passes =
+    block?.reason === "files-arriving" ||
+    block?.reason === "adding" ||
+    block?.reason === "incomplete";
   const note = passes ? block.message : delivery.note;
   const notices: ComposerNotice[] = storage === null ? [] : [{ kind: "storage", text: storage }];
   if (note !== null) notices.push({ kind: "note", text: note });
   if (error !== null) notices.push({ kind: "error", text: error });
-  else if (block !== null && !passes && block.reason !== "missing" && block.reason !== "loading") {
+  else if (block !== null && !passes && !SILENT.includes(block.reason)) {
     notices.push({ kind: "blocked", text: block.message });
   }
   return notices;

@@ -29,10 +29,10 @@ import {
 } from "@ryco/contracts/orchestration";
 import { ProviderInstanceId } from "@ryco/contracts/provider-instance";
 
-import { inferNodeProjectTitle, validateNodeWorkspacePath } from "../projects/projectActions";
-import type { ProjectEnvironment } from "@ryco/mobile-core/features/chats/model/projectsModel";
-import { isTaskChatStartError, TaskChatStartError } from "../tasks/taskChatStartError";
-import { inferTaskTitle } from "./newTaskModel";
+import { inferNodeProjectTitle, validateNodeWorkspacePath } from "../model/projectActions.ts";
+import type { ProjectEnvironment } from "../../chats/model/projectsModel.ts";
+import { isTaskChatStartError, TaskChatStartError } from "../model/taskChatStartError.ts";
+import { inferTaskTitle } from "../model/newTaskModel.ts";
 
 function projectLastUsedAt(
   project: Project,
