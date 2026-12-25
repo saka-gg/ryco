@@ -280,8 +280,11 @@ export function InboxSidebar(props: InboxSidebarProps) {
   }, []);
   useEffect(() => {
     const total = sections.reduce((count, section) => count + section.rows.length, 0);
-    publishCounts(total, status === "all" ? countInboxSections(sections) : null);
-  }, [publishCounts, sections, status]);
+    publishCounts(
+      total,
+      status === "all" ? (liveModel.statusFilterCounts ?? countInboxSections(sections)) : null,
+    );
+  }, [liveModel.statusFilterCounts, publishCounts, sections, status]);
   const hasFilters =
     query.trim().length > 0 ||
     environmentId !== null ||
