@@ -4,51 +4,34 @@ import SwiftUI
 
 /// Archived chats of every machine by project, newest first: search, restore, or open to read.
 struct ArchivedChatsScreen: View {
-  @Environment(RycoCore.self) private var core
   @State private var actions = ChatActions()
   @State private var query = ""
   @State private var machineId: String?
-  /// What is on screen. The next search replaces it once it has an answer.
-  @State private var shown: TopicStore<ChatsArchivedTopic>?
-  @State private var next: TopicStore<ChatsArchivedTopic>?
 
   var body: some View {
-    ScrollView {
-      LazyVStack(spacing: 0) {
-        header
-        if let shown { results(shown) } else { ProgressView().tint(.ryco.spinner).padding(48) }
+    LatestTopicReader(topic: ChatsArchivedTopic(query: query, machineId: machineId)) { shown in
+      ScrollView {
+        LazyVStack(spacing: 0) {
+          header(shown?.state?.machines ?? [])
+          if let shown { results(shown) } else { ProgressView().tint(.ryco.spinner).padding(48) }
+        }
+        .padding(.bottom, .ryco.x10)
       }
-      .padding(.bottom, .ryco.x10)
+      .scrollDismissesKeyboard(.immediately)
+      .accessibilityIdentifier("chats.archived.list")
+      .topicFailureBanner(shown)
     }
-    .scrollDismissesKeyboard(.immediately)
-    .accessibilityIdentifier("chats.archived.list")
-    .topicFailureBanner(shown)
-    .chatActions(actions)
     .chatUndoToast()
-    .onChange(of: ChatsArchivedTopic(query: query, machineId: machineId), initial: true) {
-      // Coming back to this screen asks nothing new.
-      if (next ?? shown)?.topic != $1 { next = core.subscribe(to: $1) }
-    }
-    .onChange(of: hasAnswer) {
-      guard hasAnswer, let next else { return }
-      shown = next
-      self.next = nil
-    }
-  }
-
-  private var hasAnswer: Bool {
-    guard let next else { return false }
-    if case .loading = next.status { return false }
-    return true
+    .chatActions(actions)
   }
 
   // MARK: Search and machines
 
-  private var header: some View {
+  private func header(_ machines: [ChatsArchivedMachine]) -> some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
       RycoSearchField("Search archived tasks", text: $query)
         .accessibilityIdentifier("chats.archived.search")
-      if let machines = shown?.state?.machines, !machines.isEmpty {
+      if !machines.isEmpty {
         ScrollView(.horizontal) {
           HStack(spacing: .ryco.x2) {
             machineChip("All machines", id: nil)

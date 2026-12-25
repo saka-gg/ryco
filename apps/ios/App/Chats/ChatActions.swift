@@ -12,11 +12,23 @@ import UIKit
     let swipe: RycoSwipeRowState
   }
 
+  /// What a long press shows of a chat.
+  struct Details: Identifiable {
+    let id = UUID()
+    let rowId: String
+    let details: ChatsDetails
+    let swipe: RycoSwipeRowState
+  }
+
   /// What went wrong, for an alert.
   var failure: ChatsFailure?
+  var details: Details?
+  /// Says for a moment that something was done.
+  fileprivate(set) var note: RycoToast?
   /// The chat to ask a snooze time for.
   var snoozing: SnoozeRequest?
   @ObservationIgnored fileprivate var core: RycoCore?
+  @ObservationIgnored private var forgetting: Task<Void, Never>?
 
   func run(_ action: ChatsRowAction, on rowId: String, swipe: RycoSwipeRowState) {
     Task {
@@ -24,9 +36,10 @@ import UIKit
         core throws(CommandError<NoFailure>) in
         let command = ChatsRunActionCommand(rowId: rowId, actionId: action.id)
         switch try await core.run(command).outcome {
-        case .done: break
-        case .pinChanged: UISelectionFeedbackGenerator().selectionChanged()
-        case .copy(let copy): Self.copy(copy.text)
+        case .done: if action.icon == .pin { UISelectionFeedbackGenerator().selectionChanged() }
+        case .copy(let copy):
+          Self.copy(copy.text)
+          say(copy.message)
         case .askSnoozeTime: snoozing = SnoozeRequest(rowId: rowId, swipe: swipe)
         case .failed(let failed): return failed.failure
         }
@@ -49,6 +62,35 @@ import UIKit
         try await core.run(ChatsRestoreCommand(rowId: rowId)).failure
       }
     }
+  }
+
+  func showDetails(of rowId: String, swipe: RycoSwipeRowState) {
+    Task {
+      guard let details = await core?.attempt(ChatsDetailsCommand(rowId: rowId))?.details
+      else { return }
+      self.details = Details(rowId: rowId, details: details, swipe: swipe)
+    }
+  }
+
+  func retryConnections() {
+    Task {
+      if let answer = await core?.attempt(ChatsRetryConnectionsCommand()) { say(answer.message) }
+    }
+  }
+
+  private func say(_ message: String) {
+    // Below the numbers of the core's notices, with which it shares its place.
+    note = RycoToast(id: (note?.id ?? 0) - 1, message: message)
+    forgetting?.cancel()
+    forgetting = Task {
+      try? await Task.sleep(for: .seconds(5))
+      if !Task.isCancelled { note = nil }
+    }
+  }
+
+  fileprivate func dismissNote() {
+    forgetting?.cancel()
+    note = nil
   }
 
   static func copy(_ text: String) {
@@ -84,8 +126,11 @@ extension View {
     modifier(ChatActionsModifier(actions: actions))
   }
 
-  /// The way back from the last action, above the floating button.
-  func chatUndoToast() -> some View { modifier(ChatUndoToast()) }
+  /// The way back from the last action, and what else is worth a word, above the bottom edge.
+  /// - Parameter trailingInset: the room of a button beside it.
+  func chatUndoToast(bottomInset: CGFloat = 76, trailingInset: CGFloat = 21) -> some View {
+    modifier(ChatUndoToast(bottomInset: bottomInset, trailingInset: trailingInset))
+  }
 }
 
 private struct ChatActionsModifier: ViewModifier {
@@ -107,6 +152,16 @@ private struct ChatActionsModifier: ViewModifier {
             actions.snooze(request, until: until)
           })
       }
+      .rycoPanel(item: $actions.details, place: { _ in .front }) { shown in
+        RycoDetailsPanel(
+          shown.details.title, facts: shown.details.facts.map { .init($0.label, $0.value) },
+          entries: shown.details.actions.map(RycoPanelEntry.init)
+        ) { id in
+          actions.details = nil
+          guard let action = shown.details.actions.first(where: { $0.id == id }) else { return }
+          actions.run(action, on: shown.rowId, swipe: shown.swipe)
+        }
+      }
       .rycoAlert(
         actions.failure?.title ?? "",
         isPresented: Binding { actions.failure != nil } set: { if !$0 { actions.failure = nil } },
@@ -119,13 +174,26 @@ private struct ChatActionsModifier: ViewModifier {
 }
 
 private struct ChatUndoToast: ViewModifier {
+  let bottomInset: CGFloat
+  let trailingInset: CGFloat
+
   @Environment(RycoCore.self) private var core
+  @Environment(ChatActions.self) private var actions
   @State private var store: TopicStore<ChatsUndoTopic>?
   @State private var failure: ChatsFailure?
 
   func body(content: Content) -> some View {
     content
-      .rycoToast(toast, onAction: undo) { core.send(ChatsDismissUndoCommand(noticeId: $0.id)) }
+      .rycoToast(
+        actions.note ?? toast, bottomInset: bottomInset, trailingInset: trailingInset,
+        onAction: undo
+      ) {
+        if $0.id < 0 {
+          actions.dismissNote()
+        } else {
+          core.send(ChatsDismissUndoCommand(noticeId: $0.id))
+        }
+      }
       .onChange(of: ObjectIdentifier(core), initial: true) {
         store = store ?? core.subscribe(to: ChatsUndoTopic())
       }

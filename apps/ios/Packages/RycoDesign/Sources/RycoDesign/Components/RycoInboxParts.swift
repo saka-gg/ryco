@@ -6,18 +6,22 @@ public struct RycoInboxHeading: View {
   private let title: String
   private let count: Int?
   private let isTop: Bool
+  private let isQuiet: Bool
 
-  /// - Parameter isTop: it is the list's first line and keeps less room above it.
-  public init(_ title: String, count: Int? = nil, isTop: Bool = false) {
+  /// - Parameters:
+  ///   - isTop: it is the list's first line and keeps less room above it.
+  ///   - isQuiet: a remark rather than a name, such as how many chats a search found.
+  public init(_ title: String, count: Int? = nil, isTop: Bool = false, isQuiet: Bool = false) {
     self.title = title
     self.count = count
     self.isTop = isTop
+    self.isQuiet = isQuiet
   }
 
   public var body: some View {
     let isLarge = dynamicTypeSize.isAccessibilitySize
     HStack(spacing: 7) {
-      InboxTitle(title)
+      InboxTitle(title, isQuiet: isQuiet)
       if let count {
         Text(count, format: .number.grouping(.never))
           .rycoFont(size: 13, lineHeight: 17, .medium)
@@ -36,13 +40,17 @@ public struct RycoInboxHeading: View {
 
 private struct InboxTitle: View {
   let title: String
+  let isQuiet: Bool
 
-  init(_ title: String) { self.title = title }
+  init(_ title: String, isQuiet: Bool = false) {
+    self.title = title
+    self.isQuiet = isQuiet
+  }
 
   var body: some View {
     Text(title)
-      .rycoFont(size: 13, lineHeight: 17, .bold)
-      .foregroundStyle(.ryco.foreground)
+      .rycoFont(size: 13, lineHeight: 17, isQuiet ? .medium : .bold)
+      .foregroundStyle(isQuiet ? .ryco.foregroundSecondary : .ryco.foreground)
       .multilineTextAlignment(.leading)
   }
 }
@@ -148,6 +156,37 @@ public struct RycoInboxFoot: View {
     .frame(minHeight: .ryco.touchTarget)
     .overlay(alignment: .top) { RycoInboxLine() }
     .contentShape(.rect)
+  }
+}
+
+/// The line under a row that folds the rows belonging to it: "3 delegated · 2 working".
+public struct RycoInboxGroup: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  private let title: String
+  private let isExpanded: Bool
+
+  public init(_ title: String, isExpanded: Bool) {
+    self.title = title
+    self.isExpanded = isExpanded
+  }
+
+  public var body: some View {
+    HStack(spacing: .ryco.x1) {
+      RycoLineIcon(.chevronDown, size: 13)
+        .rotationEffect(.degrees(isExpanded ? 0 : -90))
+        .animation(
+          reduceMotion ? nil : .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.22), value: isExpanded)
+      Text(title)
+        .rycoFont(size: 12, lineHeight: 16)
+        .multilineTextAlignment(.leading)
+      Spacer(minLength: 0)
+    }
+    .foregroundStyle(.ryco.foregroundSecondary)
+    .padding(.bottom, .ryco.x2)
+    .padding(.horizontal, .ryco.x5)
+    .frame(minHeight: 28)
+    // It belongs to the row above, so it stays close to it; a finger reaches a little around it.
+    .contentShape(Rectangle().inset(by: -.ryco.x2))
   }
 }
 
