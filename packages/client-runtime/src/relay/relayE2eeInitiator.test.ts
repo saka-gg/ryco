@@ -1439,6 +1439,78 @@ describe("§4.4 client transition table — rows K9–K12 (plaintext and stray c
   });
 });
 
+/**
+ * What the phone's connection owner goes by: it starts over after an attempt
+ * that only came to nothing, and never after a verdict.
+ */
+describe("whether a FATAL-PRE judged the machine", () => {
+  const verdictOf = (test: Harness) => {
+    const calls = vi.mocked(test.callbacks.onFailure).mock.calls;
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![0]).toMatchObject({ kind: "protocol", retryable: false });
+    return calls[0]![0].securityVerdict === true;
+  };
+
+  it("is so for evidence that failed a check, or came unasked", async () => {
+    const plaintext = harness({ selectionClass: "latched" });
+    deliver(plaintext.socket, LEGACY_RPC);
+    await flush();
+    expect(plaintext.diagnostics).toEqual(["P18"]);
+    expect(verdictOf(plaintext)).toBe(true);
+
+    const unusable = harness({ legacyPermitted: false });
+    deliver(unusable.socket, UNUSABLE_CARRIER);
+    await flush();
+    unusable.advance(T_ADV);
+    expect(unusable.diagnostics).toEqual(["K3", "P19"]);
+    expect(verdictOf(unusable)).toBe(true);
+
+    const unexpected = harness({ selectionClass: "unexpected" });
+    unexpected.advance(T_ADV);
+    expect(verdictOf(unexpected)).toBe(true);
+  });
+
+  it("is not for a missing answer, a stopped attempt or a failure of this device", async () => {
+    const silent = harness({ selectionClass: "latched" });
+    silent.advance(T_ADV);
+    expect(verdictOf(silent)).toBe(false);
+
+    const unanswered = harness();
+    deliver(unanswered.socket, CARRIER);
+    await flush();
+    unanswered.advance(T_HANDSHAKE);
+    expect(unanswered.diagnostics).toEqual(["P20"]);
+    expect(verdictOf(unanswered)).toBe(false);
+
+    const locked = harness({
+      credentials: BORROWED_CREDENTIALS,
+      withNativeAgreementSecretKey: async () => {
+        throw new Error("locked");
+      },
+    });
+    deliver(locked.socket, CARRIER);
+    await flush();
+    expect(verdictOf(locked)).toBe(false);
+
+    const stopped = harness({ pairingOnly: true });
+    expect(stopped.machine().pairingOnly).toBe(true);
+    stopped.machine().abort();
+    expect(verdictOf(stopped)).toBe(false);
+  });
+
+  it("is so for a pairing however it ends, since another one is the person's to start", async () => {
+    const unanswered = harness({ pairingOnly: true });
+    deliver(unanswered.socket, CARRIER);
+    await flush();
+    unanswered.advance(T_HANDSHAKE);
+    expect(verdictOf(unanswered)).toBe(true);
+
+    const legacy = harness({ pairingOnly: true });
+    legacy.advance(T_ADV);
+    expect(verdictOf(legacy)).toBe(true);
+  });
+});
+
 describe("§4.4 client transition table — rows K13–K15 (timers)", () => {
   it("K13: locks legacy at T_ADV when the selection is legacy-eligible", async () => {
     const test = harness();

@@ -1268,7 +1268,44 @@ describe("HostedRelayEngine E2EE seams", () => {
       kind: "protocol",
       retryable: false,
       closeReason: "channel_rejected",
+      securityVerdict: true,
     });
+  });
+
+  it("leaves a pairing the relay ended to the person, and no other channel", () => {
+    type End = (socket: ReturnType<typeof create>["socket"]) => void;
+    const ended = (end: End, pairingOnly: boolean) => {
+      const handlers = callbacks();
+      const provider: RelayE2eeProvider = () => ({
+        pairingOnly,
+        intercept: async () => ({ kind: "claimed" }),
+        submit: () => false,
+        beginClose: async () => "refused",
+        dispose: () => undefined,
+      });
+      const { socket } = create(handlers, realTimers(), provider);
+      authenticate(socket);
+      end(socket);
+      return vi.mocked(handlers.onFailure).mock.calls;
+    };
+
+    const rejected = { kind: "protocol", retryable: false, closeReason: "channel_rejected" };
+    const closes =
+      (reason: "channel_rejected" | "transfer_limit"): End =>
+      (socket) =>
+        socket.frame({ type: "channel.close", ...VERSION, channelId: CHANNEL_ID, reason });
+    for (const end of [
+      closes("channel_rejected"),
+      (socket) =>
+        socket.frame({ type: "error", ...VERSION, code: "channel_rejected", fatal: true }),
+      (socket) => socket.emitClose("channel_rejected"),
+    ] satisfies ReadonlyArray<End>) {
+      expect(ended(end, true)).toEqual([[{ ...rejected, securityVerdict: true }]]);
+      expect(ended(end, false)).toEqual([[rejected]]);
+    }
+    expect(ended(closes("transfer_limit"), true)).toEqual([
+      [{ kind: "budget", retryable: true, closeReason: "transfer_limit" }],
+    ]);
   });
 
   it("routes outbound RPC through the channel instead of framing it directly", () => {
@@ -1836,6 +1873,7 @@ describe("HostedRelayEngine E2EE seams", () => {
       kind: "protocol",
       retryable: false,
       closeReason: "channel_rejected",
+      securityVerdict: true,
     });
     // §11.1: the detecting endpoint emits the outer `channel.close` WITH
     // `channel_rejected` after completing the §11.3 procedure. The relay-level

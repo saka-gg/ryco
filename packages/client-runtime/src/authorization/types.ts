@@ -470,6 +470,14 @@ export interface HostedRelayFailure {
    * attempt runs without compression.
    */
   readonly compressionFailed?: true;
+  /**
+   * This client itself judged the machine or its channel untrustworthy: a
+   * check of the encryption or of the machine's authorization failed, or a
+   * pairing channel ended, as each does. Set where that is decided and never
+   * derived from `kind` or `closeReason`, which a lost request shares. No owner
+   * may try again by itself; only the person may ask for another attempt.
+   */
+  readonly securityVerdict?: true;
 }
 
 /**

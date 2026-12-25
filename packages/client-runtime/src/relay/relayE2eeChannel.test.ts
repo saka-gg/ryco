@@ -1369,7 +1369,7 @@ describe("relay E2EE client channel: §11.3 terminal E2EEError", () => {
     // `wire.sent` above proves this path does not discharge. A row naming an
     // obligation the same test proves unmet is a record that contradicts itself.
     expect(diagnostics).toEqual([{ phase: "post_key", row: "local", verdict: "failed" }]);
-    expect(wire.closes).toEqual([relayE2eeFailure("fatal_post_key")]);
+    expect(wire.closes).toEqual([relayE2eeFailure("peer_error")]);
   });
 
   it("supersedes a Clean verdict already recorded at exchange completion", async () => {
@@ -1402,7 +1402,7 @@ describe("relay E2EE client channel: §11.3 terminal E2EEError", () => {
     );
 
     expect(channel.verdict()).toBe("failed");
-    expect(wire.closes).toEqual([relayE2eeFailure("fatal_post_key")]);
+    expect(wire.closes).toEqual([relayE2eeFailure("peer_error")]);
     // Still nothing replied: two records went out, both of them this
     // endpoint's own close-machine records.
     expect(wire.sent).toHaveLength(2);
@@ -1515,20 +1515,23 @@ describe("relay E2EE client channel: §11.3 receive rows", () => {
     // `local`, not Q7 — see the §11.3 terminal-`E2EEError` case above for why
     // naming Q7 beside an empty `wire.sent` is a record that contradicts itself.
     expect(diagnostics).toEqual([{ phase: "post_key", row: "local", verdict: "failed" }]);
-    expect(wire.closes).toEqual([relayE2eeFailure("fatal_post_key")]);
+    expect(wire.closes).toEqual([relayE2eeFailure("peer_error")]);
   });
 });
 
 // ─── §11.1 the failure taxonomy ──────────────────────────────────────────────
 
 describe("relay E2EE failure taxonomy", () => {
-  const kinds: readonly RelayE2eeFailureKind[] = [
-    "fatal_pre_key",
-    "fatal_post_key",
-    "send_path_unusable",
-  ];
+  const kinds: ReadonlyArray<readonly [RelayE2eeFailureKind, { readonly securityVerdict?: true }]> =
+    [
+      ["fatal_pre_key", { securityVerdict: true }],
+      ["fatal_post_key", { securityVerdict: true }],
+      ["unfinished_pre_key", {}],
+      ["peer_error", {}],
+      ["send_path_unusable", {}],
+    ];
 
-  it.each(kinds)("maps %s onto a non-retryable relay failure", (kind) => {
+  it.each(kinds)("maps %s onto a non-retryable relay failure, with %o", (kind, verdict) => {
     const failure = relayE2eeFailure(kind);
 
     // §11.1: no new close reason, and never the retryable `internal` default —
@@ -1537,6 +1540,7 @@ describe("relay E2EE failure taxonomy", () => {
       kind: "protocol",
       retryable: false,
       closeReason: "channel_rejected",
+      ...verdict,
     });
     expect(failure.kind).not.toBe("internal");
   });

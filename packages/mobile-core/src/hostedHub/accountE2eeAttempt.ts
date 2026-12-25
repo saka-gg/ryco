@@ -338,7 +338,14 @@ export async function issueMobileRelayAttempt(input: {
               ? {}
               : { retryAfterMs: resolution.retryAfterMs }),
           }
-        : { kind: "protocol", retryable: false, closeReason: "channel_rejected" },
+        : {
+            kind: "protocol",
+            retryable: false,
+            closeReason: "channel_rejected",
+            // Its policy went back, its identity changed or its authorization is
+            // not valid. Anything else here is only a selection that moved on.
+            ...(resolution.kind === "blocked" ? { securityVerdict: true } : {}),
+          },
     );
   }
 

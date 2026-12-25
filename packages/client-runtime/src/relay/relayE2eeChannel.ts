@@ -732,7 +732,7 @@ export function makeRelayE2eeClientChannel(
             row: "local",
             verdict: machine.verdict,
           });
-          host.close(relayE2eeFailure("fatal_post_key"));
+          host.close(relayE2eeFailure("peer_error"));
         }
         return REJECTED;
       case "fatal":

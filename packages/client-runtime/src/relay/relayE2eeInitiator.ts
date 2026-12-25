@@ -358,6 +358,8 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
   let helloSent = false;
   /** §4.4 K4: one carrier per channel, whatever its content turned out to be. */
   let carrierConsumed = false;
+  /** For a deadline or a failure of this device. Another pairing needs the person either way. */
+  const unfinished = attempt.pairingOnly ? "fatal_pre_key" : "unfinished_pre_key";
   let handshake: E2eeClientHandshake | undefined;
   let nativeHandshakeHandle: string | undefined;
   let established: RelayE2eeChannel | undefined;
@@ -414,8 +416,14 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
    * single discard path, which `host.close` reaches through the channel's
    * teardown — no buffered byte is ever flushed as plaintext on a channel that
    * closed rather than locking `legacy`.
+   *
+   * `kind` tells the connection's owner whether anything was judged (see
+   * `RelayE2eeFailureKind`). It changes no byte on the wire.
    */
-  function fatalPre(row: string): RelayE2eeInboundDisposition {
+  function fatalPre(
+    row: string,
+    kind: "fatal_pre_key" | "unfinished_pre_key" = "fatal_pre_key",
+  ): RelayE2eeInboundDisposition {
     if (mode === "closed") return REJECTED;
     mode = "closed";
     clearTimers();
@@ -423,7 +431,7 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
     handshake = undefined;
     destroyNativeHandshake();
     diagnostic({ phase: "pre_key", row });
-    host.close(relayE2eeFailure("fatal_pre_key"));
+    host.close(relayE2eeFailure(kind));
     return REJECTED;
   }
 
@@ -574,7 +582,8 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
     // closes rather than releasing anything (§11.2 P19). "Absence of evidence"
     // can never by itself select the legacy branch.
     if (attempt.selectionClass === "latched" || !attempt.legacyPermitted) {
-      fatalPre("P19");
+      // Nothing came at all, or evidence did that could not be accepted.
+      fatalPre("P19", carrierConsumed ? "fatal_pre_key" : unfinished);
       return;
     }
     if (attempt.selectionClass === "unexpected") {
@@ -595,7 +604,7 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
       handshakeTimer = undefined;
       if (mode !== "negotiating" || !helloSent) return;
       // Row K15 / §11.2 P20: never a legacy fallback after a hello.
-      fatalPre("P20");
+      fatalPre("P20", unfinished);
     }, T_HANDSHAKE);
   }
 
@@ -719,7 +728,7 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
     if (boundedTrustCommit) {
       trustCommitTimer = host.setTimeout(() => {
         trustCommitTimer = undefined;
-        if (mode === "negotiating" && !helloSent) fatalPre("local");
+        if (mode === "negotiating" && !helloSent) fatalPre("local", unfinished);
         finish(false);
       }, T_TRUST_COMMIT);
     }
@@ -728,14 +737,14 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
     try {
       operation = notify(verification);
     } catch {
-      fatalPre("local");
+      fatalPre("local", unfinished);
       finish(false);
       return wait;
     }
     Promise.resolve(operation).then(
       () => finish(mode === "negotiating" && !helloSent),
       () => {
-        if (mode === "negotiating") fatalPre("local");
+        if (mode === "negotiating") fatalPre("local", unfinished);
         finish(false);
       },
     );
@@ -795,13 +804,13 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
 
     const remaining = localPreKeyDeadline - now();
     if (remaining <= 0) {
-      fatalPre("local");
+      fatalPre("local", unfinished);
       finish(REJECTED);
       return wait;
     }
     keyBorrowTimer = host.setTimeout(() => {
       keyBorrowTimer = undefined;
-      if (mode === "negotiating" && !helloSent) fatalPre("local");
+      if (mode === "negotiating" && !helloSent) fatalPre("local", unfinished);
       finish(REJECTED);
     }, remaining);
 
@@ -827,7 +836,7 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
         now: now(),
       });
     } catch {
-      fatalPre("local");
+      fatalPre("local", unfinished);
       finish(REJECTED);
       return wait;
     }
@@ -847,7 +856,7 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
         if (admission === undefined || !admission.send(started.result.record)) {
           admission?.release();
           void Promise.resolve(adapter.destroy(started.handle)).catch(() => undefined);
-          fatalPre("local");
+          fatalPre("local", unfinished);
           finish(REJECTED);
           return;
         }
@@ -859,7 +868,7 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
         finish(CLAIMED);
       },
       () => {
-        if (mode === "negotiating") fatalPre("local");
+        if (mode === "negotiating") fatalPre("local", unfinished);
         finish(REJECTED);
       },
     );
@@ -895,13 +904,13 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
 
     const remaining = localPreKeyDeadline - now();
     if (remaining <= 0) {
-      fatalPre("local");
+      fatalPre("local", unfinished);
       finish(REJECTED);
       return wait;
     }
     keyBorrowTimer = host.setTimeout(() => {
       keyBorrowTimer = undefined;
-      if (mode === "negotiating" && !helloSent) fatalPre("local");
+      if (mode === "negotiating" && !helloSent) fatalPre("local", unfinished);
       finish(REJECTED);
     }, remaining);
 
@@ -918,7 +927,7 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
         });
       });
     } catch {
-      fatalPre("local");
+      fatalPre("local", unfinished);
       finish(REJECTED);
       return wait;
     }
@@ -928,14 +937,14 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
         // implementation that never invoked it as local custody failure rather
         // than cancelling the only remaining deadline and idling forever.
         if (!finished && mode === "negotiating" && !helloSent) {
-          fatalPre("local");
+          fatalPre("local", unfinished);
           finish(REJECTED);
           return;
         }
         finish(disposition);
       },
       () => {
-        if (mode === "negotiating") fatalPre("local");
+        if (mode === "negotiating") fatalPre("local", unfinished);
         finish(REJECTED);
       },
     );
@@ -1001,7 +1010,7 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
     if (admission === undefined || !admission.send(hello.record)) {
       admission?.release();
       client.destroy();
-      return fatalPre("local");
+      return fatalPre("local", unfinished);
     }
     // §13.5's node half, taken from the statement this channel validated and
     // held only until the lock reads it. The web tier resolves to no pin, so
@@ -1038,7 +1047,9 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
     if (decoded.value.recordType === E2EE_NEGOTIATION_TYPE_HANDSHAKE_REJECT) {
       // Row K7 / §11.2 P17: the handshake failed and a retry requires a fresh
       // ticket, channel, and handshake. A reject with no hello matches no guard
-      // of K7 and falls to K8, which is P3.
+      // of K7 and falls to K8, which is P3. The reject names no cause on
+      // purpose (§11.5), and most are the machine refusing this device, so it
+      // counts as a verdict.
       return fatalPre(helloSent ? "P17" : "P3");
     }
     // `E2EEClientHello` is a client-to-node record (§3.4): misdirected here.
@@ -1204,6 +1215,7 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
   }
 
   return {
+    pairingOnly: attempt.pairingOnly,
     intercept,
     submit: (message) => (established === undefined ? false : established.submit(message)),
     beginClose: async (): Promise<RelayE2eeCloseAttempt> => {
@@ -1229,7 +1241,8 @@ export function makeRelayE2eeInitiator(sources: RelayE2eeInitiatorSources): Rela
     mode: () => mode,
     abort: () => {
       if (mode !== "negotiating") return;
-      fatalPre("local");
+      // The app stopped it, so even a pairing may begin anew once the app is back.
+      fatalPre("local", "unfinished_pre_key");
     },
   };
 }

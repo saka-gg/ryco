@@ -247,6 +247,8 @@ export interface RelayE2eeChannel {
   readonly beginClose: () => Promise<RelayE2eeCloseAttempt>;
   /** §9.5, §10.4: the channel ended. Idempotent. */
   readonly dispose: (options?: { readonly incompleteReassembly?: boolean }) => void;
+  /** §13.2: the channel carries a pairing and nothing else. */
+  readonly pairingOnly?: boolean;
 }
 
 /**
@@ -305,8 +307,21 @@ type RelayEngineMode = "negotiating" | RelayE2eeMode;
 export type RelayE2eeFailureKind =
   /** §11.2: a pre-key fatal condition, including §4.5's unestablishable channel. */
   | "fatal_pre_key"
+  /**
+   * §11.2 as well, but nothing was judged: no answer came in time, or this
+   * device could not read its key or send. A pairing-only attempt only ends
+   * this way when the app stopped it: any other is repeated by the person.
+   */
+  | "unfinished_pre_key"
   /** §11.3: a post-key fatal condition. */
   | "fatal_post_key"
+  /**
+   * §11.3: the peer ended the channel with its own error record. This device
+   * judged nothing, and the peer sends one for a slow first record or a failure
+   * of its own too. One that withdrew this device's authorization refuses the
+   * next handshake, and that is a verdict.
+   */
+  | "peer_error"
   /** §11.3 Q10: a local send failure no byte of which reached the relay. */
   | "send_path_unusable";
 
@@ -317,9 +332,17 @@ export type RelayE2eeFailureKind =
  */
 const RELAY_E2EE_CLOSE_REASONS: Readonly<Record<RelayE2eeFailureKind, RelayCloseReason>> = {
   fatal_pre_key: "channel_rejected",
+  unfinished_pre_key: "channel_rejected",
   fatal_post_key: "channel_rejected",
+  peer_error: "channel_rejected",
   send_path_unusable: "channel_rejected",
 };
+
+/** The kinds that judge the peer or its channel; the others only say this attempt came to nothing. */
+const RELAY_E2EE_VERDICTS: ReadonlySet<RelayE2eeFailureKind> = new Set([
+  "fatal_pre_key",
+  "fatal_post_key",
+]);
 
 /**
  * How a logical channel authenticates to the relay.
@@ -460,9 +483,17 @@ function remoteCloseFailure(reason: RelayCloseReason): HostedRelayFailure {
  * it routes through the `channel_rejected` row above, so no E2EE condition can
  * reach the retryable `internal` default and have the transport reconnect into
  * the same cryptographic failure.
+ *
+ * A session's owner may start over after a failure its transport does not
+ * retry, as the phone does. `securityVerdict` keeps it from doing so here: a
+ * failed check is only repeated when the person asks. The kinds that judged
+ * nothing go without it.
  */
 export function relayE2eeFailure(kind: RelayE2eeFailureKind): HostedRelayFailure {
-  return failure(RELAY_E2EE_CLOSE_REASONS[kind]);
+  return {
+    ...failure(RELAY_E2EE_CLOSE_REASONS[kind]),
+    ...(RELAY_E2EE_VERDICTS.has(kind) ? { securityVerdict: true } : {}),
+  };
 }
 
 /**
@@ -706,7 +737,7 @@ export class HostedRelayEngine {
       try {
         return channel.submit(bytes);
       } catch {
-        this.#failE2ee(relayE2eeFailure("fatal_post_key"));
+        this.#failE2ee(relayE2eeFailure("send_path_unusable"));
         return false;
       }
     };
@@ -755,7 +786,7 @@ export class HostedRelayEngine {
     try {
       admitted = channel.submit(payload);
     } catch (cause) {
-      this.#failE2ee(relayE2eeFailure("fatal_post_key"));
+      this.#failE2ee(relayE2eeFailure("send_path_unusable"));
       throw cause;
     }
     if (!admitted) throw new Error(RELAY_E2EE_SEND_UNAVAILABLE_MESSAGE);
@@ -1208,7 +1239,7 @@ export class HostedRelayEngine {
           // The send path reports its own failure through `#fail`; the entries
           // it did not reach are zeroed by the loop and dropped with the channel.
           if (mode === "e2ee" && !this.#closed) {
-            this.#failE2ee(relayE2eeFailure("fatal_post_key"));
+            this.#failE2ee(relayE2eeFailure("send_path_unusable"));
           }
         }
       }
@@ -1622,7 +1653,11 @@ export class HostedRelayEngine {
     if (this.#closed) return;
     if (!this.#reported) {
       this.#reported = true;
-      this.options.callbacks.onFailure(value);
+      // However a pairing ends for good, another one is the person's to start.
+      // One its own machine ended (`#failE2ee`) already says which it was.
+      const pairingEnded =
+        this.#e2ee?.pairingOnly === true && !value.retryable && !this.#e2eeClosing;
+      this.options.callbacks.onFailure(pairingEnded ? { ...value, securityVerdict: true } : value);
     }
     this.options.events.onError();
     this.#finish(4000, value.kind);

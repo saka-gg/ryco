@@ -64,6 +64,7 @@ vi.mock("./runtimeConfig.ts", () => ({
 }));
 
 import { hostedHubStore } from "@ryco/client-runtime/authorization";
+import type { HostedRelayPreparationError } from "@ryco/client-runtime/relay";
 import {
   disposeMobileRelaySocketContext,
   issueMobileRelayAttempt,
@@ -320,6 +321,22 @@ describe("mobile account E2EE relay attempt", () => {
     expect(hoisted.begin).not.toHaveBeenCalled();
   });
 
+  it.each(["policy-rollback", "account-authorization-invalid", "verified-pin-conflict"])(
+    "says that %s is a verdict on the machine, not a failed attempt",
+    async (reason) => {
+      hoisted.resolveTrust.mockResolvedValueOnce({ kind: "blocked", reason });
+      const prepared = await prepareMobileRelaySocketContext();
+      await expect(
+        issueMobileRelayAttempt({
+          nodeId: `node_${"n".repeat(22)}`,
+          preparedSocketContext: prepared,
+        }),
+      ).rejects.toMatchObject({
+        failure: { kind: "protocol", retryable: false, securityVerdict: true },
+      });
+    },
+  );
+
   it("carries Hub retry guidance into the relay reconnect policy", async () => {
     hoisted.resolveTrust.mockResolvedValueOnce({
       kind: "recovery-required",
@@ -365,9 +382,13 @@ describe("mobile account E2EE relay attempt", () => {
     } as never);
     resolveGrant(authorizedResolution());
 
-    await expect(issuing).rejects.toMatchObject({
-      failure: { kind: "protocol", retryable: false },
-    });
+    const failure = await issuing.then(
+      () => null,
+      (error: HostedRelayPreparationError) => error.failure,
+    );
+    expect(failure).toMatchObject({ kind: "protocol", retryable: false });
+    // The selection moved on, which says nothing about the machine.
+    expect(failure).not.toHaveProperty("securityVerdict");
     expect(hoisted.dispose).toHaveBeenCalledOnce();
     expect(hoisted.begin).not.toHaveBeenCalled();
   });
