@@ -4,10 +4,13 @@ import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { selectProjectsAcrossEnvironments, useStore } from "../../state/threadsRuntime";
-import { taskSearchResults, type TaskSearchResult } from "./taskSearchModel";
+import {
+  taskSearchResults,
+  type TaskSearchResult,
+} from "@ryco/mobile-core/features/tasks/model/taskSearchModel";
 import { taskViewsOf, useRetainLocalTasks, useTaskMachines } from "./useMachineTasks";
 
-export type { TaskSearchResult } from "./taskSearchModel";
+export type { TaskSearchResult } from "@ryco/mobile-core/features/tasks/model/taskSearchModel";
 
 export interface TaskSearch {
   readonly results: ReadonlyArray<TaskSearchResult>;

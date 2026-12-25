@@ -1,18 +1,16 @@
 import { UNIFIED_WORKSPACE_MAX_CONNECTIONS } from "@ryco/client-runtime/state/workspace";
 import { EnvironmentId } from "@ryco/contracts";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
-vi.mock("../../platform/appLifecycle", () => ({
-  mobileAppLifecycle: { isForeground: () => true, subscribe: () => () => undefined },
-}));
+import { mobileHostedConnectionScopes } from "../../connection/hostedConnectionScopes.ts";
+import { createTaskDemand } from "./connectionDemand.ts";
 
-import { mobileHostedConnectionScopes } from "@ryco/mobile-core/connection/hostedConnectionScopes";
-import {
+const {
   isTaskMachineReachable,
   promoteTaskMachine,
   registerTaskConnectionDemand,
   setTaskDemandHub,
-} from "./taskConnectionDemand";
+} = createTaskDemand({ isForeground: () => true, subscribe: () => () => undefined });
 
 const machines = ["a", "b", "c", "d", "e"].map((id) => EnvironmentId.make(`env-hub-${id}`));
 const OFFLINE = EnvironmentId.make("env-hub-offline");
@@ -45,7 +43,7 @@ afterEach(async () => {
   mobileHostedConnectionScopes.reset();
 });
 
-describe("taskConnectionDemand", () => {
+describe("createTaskDemand", () => {
   it("leases Hub machines within the warm set and never an offline one", async () => {
     setTaskDemandHub(hub());
     const release = registerTaskConnectionDemand([...machines, OFFLINE]);

@@ -12,7 +12,7 @@ import {
   resolveTaskProjectFilter,
   sanitizeTasksTabState,
   selectTaskMachine,
-} from "./tasksMachinesModel";
+} from "./tasksMachinesModel.ts";
 
 const MAC = EnvironmentId.make("env-mac");
 const MINI = EnvironmentId.make("env-mini");

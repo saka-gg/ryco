@@ -1,7 +1,7 @@
 import { EnvironmentId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createTaskConnectionDemand, type TaskDemandInput } from "./taskConnectionDemandModel";
+import { createTaskConnectionDemand, type TaskDemandInput } from "./taskConnectionDemandModel.ts";
 
 const ids = ["a", "b", "c", "d", "e"].map((id) => EnvironmentId.make(`env-${id}`));
 const [A, B, C, D, E] = ids as [

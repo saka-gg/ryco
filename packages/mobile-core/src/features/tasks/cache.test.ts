@@ -14,32 +14,30 @@ const db = vi.hoisted(() => {
   });
   return { values, getItem, setItem };
 });
-vi.mock("expo-sqlite/kv-store", () => ({
-  default: {
-    getItem: db.getItem,
-    setItem: db.setItem,
-    getAllKeys: async () => [...db.values.keys()],
-    multiRemove: async (keys: string[]) => {
-      for (const key of keys) db.values.delete(key);
-    },
-    removeItem: async (key: string) => {
-      db.values.delete(key);
-    },
-  },
-}));
+import { createPreferencesStore } from "../../preferences/preferences.ts";
+import { createTaskCache } from "./cache.ts";
+import { createTaskCacheStorage } from "./cacheStorage.ts";
 
-import {
-  resetPreferencesStoreForTests,
-  updatePreferences,
-  whenPreferencesHydrated,
-} from "../../state/preferencesStore";
-import { hydrateTaskCache, installTaskCache, isOfflineTaskCopy } from "./taskCache";
-import {
-  purgeTaskCache,
-  readTaskCache,
-  readTaskCacheBytes,
-  TASK_CACHE_KEY_PREFIX,
-} from "./taskCacheKeys";
+const kv = new Map<string, string>();
+const preferences = createPreferencesStore({
+  getItem: async (key) => kv.get(key) ?? null,
+  setItem: async (key, value) => void kv.set(key, value),
+  removeItem: async (key) => void kv.delete(key),
+});
+const { updatePreferences, resetPreferencesStoreForTests, whenPreferencesHydrated } = preferences;
+const storage = createTaskCacheStorage({
+  read: db.getItem,
+  write: async (id, copy) => {
+    if (copy === null) db.values.delete(id);
+    else await db.setItem(id, copy);
+  },
+  removeAll: async () => db.values.clear(),
+});
+const { purgeTaskCache, readTaskCache, readTaskCacheBytes } = storage;
+const { hydrateTaskCache, installTaskCache, isOfflineTaskCopy } = createTaskCache({
+  storage,
+  preferences,
+});
 
 const a = EnvironmentId.make("tasks-a");
 const b = EnvironmentId.make("tasks-b");
@@ -85,7 +83,7 @@ describe("mobile task copies", () => {
   });
 
   it("shares a pending read, shows it offline without rewriting it and measures actual bytes", async () => {
-    db.values.set(TASK_CACHE_KEY_PREFIX + a, saved);
+    db.values.set(a, saved);
     await Promise.all([hydrateTaskCache(a), hydrateTaskCache(a)]);
     expect(db.getItem).toHaveBeenCalledTimes(1);
     expect(isOfflineTaskCopy(a)).toBe(true);
@@ -99,7 +97,7 @@ describe("mobile task copies", () => {
   });
 
   it("recognizes a live answer even when its timestamp matches the copy", async () => {
-    db.values.set(TASK_CACHE_KEY_PREFIX + a, saved);
+    db.values.set(a, saved);
     await hydrateTaskCache(a);
     live(a, "live", 1);
     expect(isOfflineTaskCopy(a)).toBe(false);

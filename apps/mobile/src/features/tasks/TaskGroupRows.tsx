@@ -5,8 +5,14 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { TaskGroupRow } from "./taskGroupsModel";
-import { TASK_CHAT_WORDS } from "./tasksListModel";
+import type { TaskGroupRow } from "@ryco/mobile-core/features/tasks/model/taskGroupsModel";
+import { groupChatText } from "@ryco/mobile-core/features/tasks/model/taskDetailText";
+import {
+  taskGroupAttention,
+  taskGroupInfo,
+  taskSavedLabel,
+} from "@ryco/mobile-core/features/tasks/model/tasksListView";
+import { TASK_CHAT_WORDS } from "@ryco/mobile-core/features/tasks/model/tasksListModel";
 
 export function TaskGroupHeader({
   group,
@@ -24,15 +30,8 @@ export function TaskGroupHeader({
   const muted = useThemeColor("--color-icon-muted") as string;
   const pinned = group.task.threadGroup === "pinned";
   const count = group.members.length;
-  const info = [
-    pinned ? "Pinned" : null,
-    group.machine,
-    count === 1 ? "1 thread" : `${count} threads`,
-    group.missing ? `${group.missing} unavailable` : null,
-    group.task.state === "done" ? "Done" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const info = taskGroupInfo(group);
+  const attention = taskGroupAttention(group);
   return (
     <View className={cn("mx-4 mt-3 bg-card", expanded && count ? "rounded-t-2xl" : "rounded-2xl")}>
       <Pressable
@@ -46,16 +45,12 @@ export function TaskGroupHeader({
             {group.task.title}
           </Text>
           <Text className="text-[13px] text-foreground-muted">{info}</Text>
-          {group.attention > 0 ? (
-            <Text className="text-xs font-ryco-medium text-warning">
-              {group.attention === 1
-                ? "1 thread needs attention"
-                : `${group.attention} threads need attention`}
-            </Text>
+          {attention !== null ? (
+            <Text className="text-xs font-ryco-medium text-warning">{attention}</Text>
           ) : null}
           {group.savedAt !== null ? (
             <Text className="text-xs text-foreground-tertiary">
-              Saved {new Date(group.savedAt).toLocaleString()}
+              {taskSavedLabel(group.savedAt)}
             </Text>
           ) : null}
         </View>
@@ -109,7 +104,7 @@ export function TaskGroupMember({
   if (!chat || chat.status === "unavailable") {
     return (
       <View className={style}>
-        <Text className="text-sm text-foreground-tertiary">Unavailable thread</Text>
+        <Text className="text-sm text-foreground-tertiary">{groupChatText(null).title}</Text>
       </View>
     );
   }
@@ -124,7 +119,7 @@ export function TaskGroupMember({
           {chat.title}
         </Text>
         <Text className="text-[13px] text-foreground-muted" numberOfLines={1}>
-          {[chat.machine, chat.project].filter(Boolean).join(" · ")}
+          {groupChatText(chat).detail}
         </Text>
       </View>
       <Text

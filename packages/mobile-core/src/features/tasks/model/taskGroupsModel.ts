@@ -15,8 +15,8 @@ import {
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ProjectId, ScopedThreadRef, ThreadId } from "@ryco/contracts";
 
-import { taskMatchesQuery, type TaskListFilter } from "./tasksListModel";
-import type { TaskMachine } from "./tasksMachinesModel";
+import { taskMatchesQuery, type TaskListFilter } from "./tasksListModel.ts";
+import type { TaskMachine } from "./tasksMachinesModel.ts";
 
 type GroupRead = Pick<LocalTasksEnvironmentState, "saved" | "status" | "readAt" | "truncated">;
 

@@ -21,7 +21,14 @@ import {
   type TaskChipKind,
   type TaskDueTone,
   type TaskRowModel,
-} from "./tasksListModel";
+} from "@ryco/mobile-core/features/tasks/model/tasksListModel";
+import {
+  TASK_ROW_CHIP_LIMIT,
+  taskChatButton,
+  taskCheckLabel,
+  taskRowAccessibilityLabel,
+  taskRowMeta,
+} from "@ryco/mobile-core/features/tasks/model/tasksListView";
 
 /** The check pops a little past full size and settles, like the system's own checkmarks. */
 const CHECK_SPRING = {
@@ -67,7 +74,7 @@ export function TaskCheckbox(props: {
     <Pressable
       accessibilityRole="checkbox"
       accessibilityState={{ checked: props.checked, disabled: props.disabled === true }}
-      accessibilityLabel={props.checked ? `Reopen ${props.title}` : `Complete ${props.title}`}
+      accessibilityLabel={taskCheckLabel(props.title, props.checked)}
       hitSlop={10}
       disabled={props.disabled === true}
       onPress={toggle}
@@ -147,24 +154,11 @@ export function PriorityMark(props: { readonly mark: "urgent" | "high" }) {
 /** The row's meta line: the machine (when several show), the project, "Offline", then the due day in its tone. */
 function MetaLine(props: { readonly row: TaskRowModel }) {
   const { row } = props;
-  const place = [
-    row.machineLabel,
-    row.projectName,
-    row.assignee,
-    row.savedLabel ?? (row.offline ? "Offline" : null),
-  ].filter((part): part is string => part !== null);
-  const due =
-    row.dueLabel === null || row.done
-      ? null
-      : row.dueLabel === "Overdue"
-        ? "Overdue"
-        : row.dueLabel === "Today" || row.dueLabel === "Tomorrow"
-          ? `Due ${row.dueLabel.toLowerCase()}`
-          : `Due ${row.dueLabel}`;
+  const { place, due } = taskRowMeta(row);
   if (place.length === 0 && due === null) return null;
   return (
     <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-      {place.join(" · ")}
+      {place}
       {place.length > 0 && due !== null ? " · " : null}
       {due !== null && row.dueTone !== null ? (
         <Text className={DUE_TONE_CLASS[row.dueTone]}>{due}</Text>
@@ -187,15 +181,8 @@ export interface TaskRowProps {
 export function TaskRow(props: TaskRowProps) {
   const { row } = props;
   const chatWord = row.chatWord;
-  const label = [
-    row.title,
-    row.readOnly ? "read-only" : null,
-    row.priorityMark === "urgent" ? "urgent" : row.priorityMark === "high" ? "high priority" : null,
-    row.meta,
-    chatWord ? TASK_CHAT_WORDS[chatWord] : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const label = taskRowAccessibilityLabel(row);
+  const chatButton = taskChatButton(row);
   return (
     // An offline machine's task shows as last read, greyed, and can't change.
     <View className={cn("flex-row items-start gap-3 bg-card pl-4", row.readOnly && "opacity-50")}>
@@ -238,12 +225,12 @@ export function TaskRow(props: TaskRowProps) {
           {props.checked ? null : <MetaLine row={row} />}
           {row.chips.length > 0 && !props.checked ? (
             <View className="mt-0.5 flex-row flex-wrap gap-1">
-              {row.chips.slice(0, 4).map((chip) => (
+              {row.chips.slice(0, TASK_ROW_CHIP_LIMIT).map((chip) => (
                 <TaskChip key={chip.key} kind={chip.kind} label={chip.label} />
               ))}
-              {row.chips.length > 4 ? (
+              {row.chips.length > TASK_ROW_CHIP_LIMIT ? (
                 <Text className="self-center text-[11px] text-foreground-tertiary">
-                  +{row.chips.length - 4}
+                  +{row.chips.length - TASK_ROW_CHIP_LIMIT}
                 </Text>
               ) : null}
             </View>
@@ -256,21 +243,15 @@ export function TaskRow(props: TaskRowProps) {
             </Text>
           </View>
         ) : null}
-        {row.chatAction !== null && !props.checked ? (
+        {chatButton !== null && !props.checked ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={
-              row.chatAction.kind === "open"
-                ? `Open the chat of ${row.title}`
-                : `Start a chat for ${row.title}`
-            }
+            accessibilityLabel={chatButton.accessibilityLabel}
             hitSlop={6}
             onPress={() => props.onChat(row)}
             className="h-8 items-center justify-center rounded-full bg-subtle px-3 active:bg-subtle-strong"
           >
-            <Text className="text-[13px] font-ryco-bold text-foreground">
-              {row.chatAction.kind === "open" ? "Chat" : "Start"}
-            </Text>
+            <Text className="text-[13px] font-ryco-bold text-foreground">{chatButton.label}</Text>
           </Pressable>
         ) : null}
       </View>

@@ -12,7 +12,7 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { GlassSurface } from "../../components/GlassSurface";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { runTaskUndo, taskUndoNotices } from "./taskUndo";
+import { runTaskUndo, taskUndoNotices } from "@ryco/mobile-core/features/tasks/model/taskUndo";
 
 const ENTER_TIMING = {
   duration: 220,
