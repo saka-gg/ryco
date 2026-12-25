@@ -334,11 +334,7 @@ export function sourceControlFeature(core: PhoneCore): Feature {
     params: CheckoutParams,
     action: { readonly id: string; readonly label: string },
     failure: (code: "not-ready" | "failed", message: string, cause?: unknown) => Error,
-    work: (
-      api: EnvironmentApi,
-      cwd: string,
-      say: (label: string) => void,
-    ) => Promise<Result>,
+    work: (api: EnvironmentApi, cwd: string, say: (label: string) => void) => Promise<Result>,
   ): Promise<Result> {
     const t = words();
     const { environmentId, cwd, key, mutable, machineLabel } = shared.resolve(params);

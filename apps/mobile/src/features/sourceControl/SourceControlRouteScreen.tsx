@@ -14,7 +14,10 @@ import { useThemeColor } from "../../lib/useThemeColor";
 import { confirmDefaultBranchAction } from "./defaultBranchPrompt";
 import { repositorySetupStep } from "./gitToolsModel";
 import { GroupCard, PillButton, SectionTitle, ToolRow } from "./gitToolsParts";
-import { sourceControlActionAvailability, sourceControlSyncLine } from "@ryco/mobile-core/features/sourceControl/model/sourceControlModel";
+import {
+  sourceControlActionAvailability,
+  sourceControlSyncLine,
+} from "@ryco/mobile-core/features/sourceControl/model/sourceControlModel";
 import {
   useSourceControlTarget,
   useVcsStatus,

@@ -435,10 +435,7 @@ export function headerTopic(
                 sourceControl:
                   view.project && model.filesVisible
                     ? {
-                        label: i18n.translator(
-                          i18n.getSnapshot(),
-                          mobileGitMessages,
-                        )("git.title"),
+                        label: i18n.translator(i18n.getSnapshot(), mobileGitMessages)("git.title"),
                         projectId: view.project.id,
                         worktreeId: view.worktree?.id ?? null,
                       }

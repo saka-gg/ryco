@@ -7,7 +7,10 @@ import {
 } from "@ryco/client-runtime/rpc/checkpointDiffFiles";
 import { inferCheckpointTurnCountByTurnId } from "@ryco/client-runtime/state/session";
 import type { TurnDiffSummary } from "@ryco/client-runtime/state/threads";
-import { checkpointChangedFileCount, isMeaningfulCheckpointFile } from "@ryco/shared/checkpointFiles";
+import {
+  checkpointChangedFileCount,
+  isMeaningfulCheckpointFile,
+} from "@ryco/shared/checkpointFiles";
 import { readGitPatchFiles, type GitPatchFileStatus } from "@ryco/shared/gitPatchFiles";
 
 import { derived, subscribeAll } from "../../bridge/source.ts";
@@ -191,17 +194,15 @@ function chatSource(core: PhoneCore, target: ReviewTarget & { readonly threadId:
   const indexOf = derived(
     ({ data }: { readonly data: Parameters<typeof readCheckpointDiffFileIndex>[0] }) => {
       const index = readCheckpointDiffFileIndex(data);
-      const files = index.files.map(
-        (file): ReviewFile => ({
-          path: file.path,
-          previousPath: file.previousPath ?? null,
-          status: file.status,
-          binary: file.binary === true,
-          additions: file.additions,
-          deletions: file.deletions,
-          patchChars: file.patchChars,
-        }),
-      );
+      const files = index.files.map((file): ReviewFile => ({
+        path: file.path,
+        previousPath: file.previousPath ?? null,
+        status: file.status,
+        binary: file.binary === true,
+        additions: file.additions,
+        deletions: file.deletions,
+        patchChars: file.patchChars,
+      }));
       return {
         index,
         files,
@@ -248,7 +249,9 @@ function chatSource(core: PhoneCore, target: ReviewTarget & { readonly threadId:
   const sync = () => {
     const { input, connected, summaries } = view();
     if (summaries !== undefined) {
-      const now = JSON.stringify(summaries.map(({ turnId, checkpointRef }) => [turnId, checkpointRef]));
+      const now = JSON.stringify(
+        summaries.map(({ turnId, checkpointRef }) => [turnId, checkpointRef]),
+      );
       const before = checkpoints.get(reader.key);
       checkpoints.set(reader.key, now);
       if (before !== undefined && before !== now) store.invalidateCheckpointDiff(reader.threadId);
@@ -372,9 +375,10 @@ function checkoutSource(core: PhoneCore, target: ReviewTarget & { readonly proje
     const files = readGitPatchFiles(patch);
     return {
       patches: new Map(files.map((file) => [file.path, file.patch])),
-      files: files.map(
-        ({ patch: own, ...file }): ReviewFile => ({ ...file, patchChars: own.length }),
-      ),
+      files: files.map(({ patch: own, ...file }): ReviewFile => ({
+        ...file,
+        patchChars: own.length,
+      })),
     };
   });
   const otherOf = derived(
@@ -393,7 +397,9 @@ function checkoutSource(core: PhoneCore, target: ReviewTarget & { readonly proje
           : "unstaged";
     const side = changes === null ? null : sideOf({ patch: changes[id].patch });
     const others =
-      changes === null ? 0 : otherOf({ patch: changes[id === "staged" ? "unstaged" : "staged"].patch });
+      changes === null
+        ? 0
+        : otherOf({ patch: changes[id === "staged" ? "unstaged" : "staged"].patch });
     return { checkout, reading, changes, id, side, others };
   };
 

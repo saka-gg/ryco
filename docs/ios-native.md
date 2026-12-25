@@ -357,6 +357,19 @@ Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Wai
 while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
 machine sent its projects again.
 
+### Review and source control
+
+`features/review` serves two topics for a chat or for a workspace's uncommitted work: `review.changes`, the files,
+and `review.file`, one file's diff. `model/diffDocument.ts` reads the patch. The diff crosses the bridge as one text
+and one character per line that says what the line is, not as an object per line, so 5,000 lines cost one decode.
+`App/Review/DiffRows.swift` numbers the lines on a worker, and `DiffView.swift` shows them in a UIKit table with the
+colors of RycoMarkdown's highlighter. Lines between two hunks come from the file as it is now, and only when it still
+matches the patch; otherwise the reader is told that the file has moved on.
+
+`features/sourceControl` serves a checkout's status and its branches. `sourceControl.run` answers with a
+`confirmation` instead of acting when a push or a pull request would touch the default branch; the app asks, and runs
+it again with the choice. Nothing here is saved on the phone, neither patches nor status.
+
 ### Notifications
 
 [push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
@@ -719,7 +732,7 @@ CI does not build the app yet.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
 - **Settings**: statistics and a machine's own settings are placeholders. The appearance page
-  offers choices nothing in this app follows yet: wrapped code, haptics while a reply streams, and the
+  offers choices nothing in this app follows yet: wrapped code in a chat (diffs do), haptics while a reply streams, and the
   voice and speed of read aloud. The workspace page misses Expo's "Update everything".
 - **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing.
@@ -761,5 +774,7 @@ CI does not build the app yet.
   access, archived chats, a machine's own page, node verification and the title of the licenses. In Settings the
   defaults for new tasks (`newTaskDefaults.ts`), the provider sign-in sheet and what a machine itself says about its
   storage (what an entry is and why it stays, a refused or failed cleanup) are English too.
+- **Review and source control**: comments on lines, staging single files, comparing branches, publishing a repository
+  and notes have no screen yet. Whitespace changes cannot be hidden, and a diff has no search.
 - **Largest text sizes**: the title "Chats" is cut once the list is scrolled, and a chat row cuts the names of its
   machine and project.

@@ -59,7 +59,7 @@ export function readHunks(patch: string): ReadonlyArray<Hunk> {
   const hunks: Hunk[] = [];
   const lines = patch.split("\n");
   if (lines.at(-1) === "") lines.pop();
-  for (let index = 0; index < lines.length; ) {
+  for (let index = 0; index < lines.length;) {
     const header = HUNK_HEADER.exec(lines[index]!);
     index += 1;
     if (header === null) continue;
@@ -149,7 +149,8 @@ export function buildDiffDocument(
     const hidden = hunk.newStart - newLine;
     const gap = `${newLine}-${hunk.newStart}`;
     if (!whole && hidden > 0 && source !== null && expanded?.has(gap)) {
-      if (index === 0) sections.push({ line: 0, oldLine, newLine, heading: "", hidden: 0, gap: null });
+      if (index === 0)
+        sections.push({ line: 0, oldLine, newLine, heading: "", hidden: 0, gap: null });
       for (let line = newLine; line < hunk.newStart; line += 1) add(" ", source[line - 1] ?? "");
     } else {
       sections.push({

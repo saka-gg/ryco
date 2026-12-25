@@ -19,7 +19,8 @@ export const mobileGitMessages = defineMessages("mobileGit", {
   "review.missingDetail": "It was deleted, or its machine has not sent it yet.",
   "review.workspaceTitle": "Workspace unavailable",
   "review.workspaceDetail": "Its machine has not sent this workspace yet. Reconnect and try again.",
-  "review.savedNotice": "{machine} is offline. This is the last known list; diffs open once it is back.",
+  "review.savedNotice":
+    "{machine} is offline. This is the last known list; diffs open once it is back.",
   "review.offline": "{machine} is offline. The diff opens once it is back.",
   "review.tryAgain": "Try again",
   "review.binary": "Binary",
@@ -65,7 +66,8 @@ export const mobileGitMessages = defineMessages("mobileGit", {
   "git.notReady": "{machine} does not take changes right now.",
   "git.statusFailed": "The repository could not be read.",
   "git.noRepositoryTitle": "No Git repository",
-  "git.noRepositoryDetail": "Initialize Git in this folder to track changes, commit and publish them.",
+  "git.noRepositoryDetail":
+    "Initialize Git in this folder to track changes, commit and publish them.",
   "git.initialize": "Initialize Git",
   "git.detached": "Detached HEAD",
   "git.branchLabel": "Branch {branch}. Switch or create a branch",
@@ -120,9 +122,11 @@ export const mobileGitMessages = defineMessages("mobileGit", {
   "git.cancel": "Cancel",
   "git.featureBranch": "Create feature branch",
   "git.defaultPushTitle": "Push to {branch}?",
-  "git.defaultPushDetail": "“{branch}” is the default branch. You can push there, or move the work to a new feature branch first.",
+  "git.defaultPushDetail":
+    "“{branch}” is the default branch. You can push there, or move the work to a new feature branch first.",
   "git.defaultPullRequestTitle": "Open a pull request from {branch}?",
-  "git.defaultPullRequestDetail": "“{branch}” is the default branch. You can go on, or move the work to a new feature branch first.",
+  "git.defaultPullRequestDetail":
+    "“{branch}” is the default branch. You can go on, or move the work to a new feature branch first.",
   "git.continuePush": "Push to {branch}",
   "git.continuePullRequest": "Go on",
   "thread.changes": { one: "{count} file changed", other: "{count} files changed" },

@@ -330,13 +330,10 @@ export function reviewFeature(core: PhoneCore): Feature {
         };
       },
       subscribe: (onChange) => {
-        const stop = subscribeAll(
-          [source.subscribe, expansions.subscribe, i18n.subscribe],
-          () => {
-            load();
-            onChange();
-          },
-        );
+        const stop = subscribeAll([source.subscribe, expansions.subscribe, i18n.subscribe], () => {
+          load();
+          onChange();
+        });
         load();
         return stop;
       },

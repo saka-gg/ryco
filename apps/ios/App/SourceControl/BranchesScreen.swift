@@ -154,7 +154,7 @@ struct BranchesScreen: View {
     runner.run(
       SourceControlSwitchBranchCommand(
         environmentId: place.environmentId, projectId: place.projectId,
-        worktreeId: place.worktreeId, branch: branch.id), on: core,
+        worktreeId: place.worktreeId, branch: branch.name), on: core,
       then: { router.close(.projectBranches) })
   }
 
