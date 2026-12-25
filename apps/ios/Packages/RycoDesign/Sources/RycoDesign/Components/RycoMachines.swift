@@ -185,19 +185,19 @@ extension RycoMachine: Sendable where ID: Sendable {}
 /// What the picker's button shows.
 enum RycoMachinePickerFace<ID: Hashable>: Equatable {
   case machine(RycoMachine<ID>)
-  /// Every machine: the online ones stacked, at most three.
-  case all(stack: [RycoMachine<ID>], onlineCount: Int)
+  /// Every machine: the reachable ones stacked, at most three.
+  case all(stack: [RycoMachine<ID>], status: String)
 
   /// With `allowsAll` off the button always shows one machine: the selected one, else the first
   /// online one, else the first.
-  init(machines: [RycoMachine<ID>], selection: ID?, allowsAll: Bool) {
+  init(machines: [RycoMachine<ID>], selection: ID?, allowsAll: Bool, allStatus: String) {
     let online = machines.filter { $0.tone != .offline }
     if let selected = machines.first(where: { $0.id == selection }) {
       self = .machine(selected)
     } else if !allowsAll, let fallback = online.first ?? machines.first {
       self = .machine(fallback)
     } else {
-      self = .all(stack: Array(online.prefix(3)), onlineCount: online.count)
+      self = .all(stack: Array(online.prefix(3)), status: allStatus)
     }
   }
 
@@ -213,7 +213,7 @@ enum RycoMachinePickerFace<ID: Hashable>: Equatable {
   var status: String {
     switch self {
     case .machine(let machine): machine.status
-    case .all(_, let onlineCount): "\(onlineCount) online"
+    case .all(_, let status): status
     }
   }
 }
@@ -228,25 +228,33 @@ public struct RycoMachinePicker<ID: Hashable>: View {
   private let machines: [RycoMachine<ID>]
   private let title: String
   private let allowsAll: Bool
+  private let allStatus: String
+  private let allDetail: String
   private let onManage: () -> Void
 
   /// - Parameters:
   ///   - selection: nil is every machine.
   ///   - title: the list's heading, naming what the tab shows.
   ///   - allowsAll: offers "All machines"; off for a tab that reads one machine at a time.
+  ///   - allStatus: what the button says under "All machines", such as "2 online".
+  ///   - allDetail: what the list says under "All machines", such as "2 of 3 online".
   public init(
     _ machines: [RycoMachine<ID>], selection: Binding<ID?>, title: String = "Show work from",
-    allowsAll: Bool = true, onManage: @escaping () -> Void
+    allowsAll: Bool = true, allStatus: String, allDetail: String,
+    onManage: @escaping () -> Void
   ) {
     self.machines = machines
     _selection = selection
     self.title = title
     self.allowsAll = allowsAll
+    self.allStatus = allStatus
+    self.allDetail = allDetail
     self.onManage = onManage
   }
 
   private var face: RycoMachinePickerFace<ID> {
-    RycoMachinePickerFace(machines: machines, selection: selection, allowsAll: allowsAll)
+    RycoMachinePickerFace(
+      machines: machines, selection: selection, allowsAll: allowsAll, allStatus: allStatus)
   }
 
   public var body: some View {
@@ -263,6 +271,7 @@ public struct RycoMachinePicker<ID: Hashable>: View {
       ScrollView {
         RycoMachinePickerList(
           machines: machines, selected: face.key, title: title, allowsAll: allowsAll,
+          allDetail: allDetail,
           onSelect: { id in
             picks += 1
             isPresented = false
@@ -361,12 +370,12 @@ struct RycoMachinePickerList<ID: Hashable>: View {
   let selected: ID?
   let title: String
   let allowsAll: Bool
+  let allDetail: String
   var animates = true
   let onSelect: (ID?) -> Void
   let onManage: () -> Void
 
   var body: some View {
-    let onlineCount = machines.count { $0.tone != .offline }
     VStack(alignment: .leading, spacing: 0) {
       Text(title)
         .rycoFont(size: 12, lineHeight: 16)
@@ -375,7 +384,7 @@ struct RycoMachinePickerList<ID: Hashable>: View {
         .accessibilityAddTraits(.isHeader)
       if allowsAll {
         row(
-          "All machines", detail: "\(onlineCount) of \(machines.count) online", tone: nil,
+          "All machines", detail: allDetail, tone: nil,
           isSelected: selected == nil, index: 0, action: { onSelect(nil) }
         ) {
           RycoMachineAvatar(systemImage: "square.grid.2x2", tone: nil, size: 30, iconSize: 17)

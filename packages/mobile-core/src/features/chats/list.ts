@@ -42,7 +42,7 @@ import { buildProjectRows, projectsEmptyCopy } from "./model/projectsModel.ts";
 import { createRowWriter, wireProject, type RowContext } from "./rows.ts";
 import type { ChatsSession, ChatsView } from "./session.ts";
 import {
-  connectionNoticeSource,
+  connectionSource,
   machineFactsSource,
   workspaceSource,
   type MachineFactsOf,
@@ -55,7 +55,7 @@ type ListValue = TopicValue<ListTopic>;
 /** Snoozes end, threads auto-settle, limits lift and ages grow with time alone. */
 const CLOCK_MS = 30_000;
 
-const LOADING_MACHINES = { label: "Loading machines...", busy: true };
+const LOADING_MACHINES = { label: "Loading machines...", busy: true, canRetry: false };
 const EMPTY_ACTIONS = {
   "connect-node": "connect-node",
   "add-project": "show-projects",
@@ -76,8 +76,10 @@ interface ListInput extends Record<string, unknown> {
   readonly autoSettleAfterDays: Preferences["sidebarAutoSettleAfterDays"];
   readonly factsOf: MachineFactsOf;
   readonly configs: ReturnType<typeof getEnvironmentServerConfigsSnapshot>;
+  readonly reconnecting: ReadonlySet<EnvironmentId>;
   readonly noticeLabel: string | null;
   readonly noticeBusy: boolean;
+  readonly noticeCanRetry: boolean;
   readonly nowMs: number;
 }
 
@@ -89,7 +91,7 @@ export function createChatsList(session: ChatsSession) {
   const { preferences } = core;
   const workspace = workspaceSource(core);
   const facts = machineFactsSource(core);
-  const notice = connectionNoticeSource(core);
+  const connection = connectionSource(core);
   const stabilizeSections = createInboxSectionStabilizer();
   const writeRows = createRowWriter();
 
@@ -200,6 +202,7 @@ export function createChatsList(session: ChatsSession) {
       selected: chats.nodeScope,
       factsOf: input.factsOf,
       now: input.nowMs,
+      reconnecting: input.reconnecting,
     });
     // Machines at hand are listed; only a phone without one waits for the Hub's.
     const awaitingMachines = environments.length === 0 && input.awaitingHub;
@@ -254,6 +257,8 @@ export function createChatsList(session: ChatsSession) {
           status: row.status,
           detail: row.detail,
         })),
+        machinesStatus: picker.allStatus,
+        machinesDetail: picker.allDetail,
         selectedMachineId: chats.nodeScope,
         projectChoices: taskProjects
           .filter(
@@ -266,7 +271,11 @@ export function createChatsList(session: ChatsSession) {
         selectedProjectId: chats.projectScope,
         connection:
           input.noticeLabel !== null
-            ? { label: input.noticeLabel, busy: input.noticeBusy }
+            ? {
+                label: input.noticeLabel,
+                busy: input.noticeBusy,
+                canRetry: input.noticeCanRetry,
+              }
             : awaitingMachines
               ? LOADING_MACHINES
               : null,
@@ -307,12 +316,13 @@ export function createChatsList(session: ChatsSession) {
   let warmed = "";
 
   const read = (): ListValue => {
-    const connection = notice.read();
+    const listed = workspace.read();
+    const { notice, reconnecting } = connection.read(listed.environments);
     const { projectGroupingEnabled, sidebarAutoSettleAfterDays } =
       preferences.getPreferencesSnapshot();
     const trust = core.hub.trust.read();
     return build({
-      workspace: workspace.read(),
+      workspace: listed,
       awaitingHub: isAwaitingHubMachines(trust),
       needsVerification: needsVerificationOf({
         nodes: settledHubNodes(trust),
@@ -326,8 +336,10 @@ export function createChatsList(session: ChatsSession) {
       autoSettleAfterDays: sidebarAutoSettleAfterDays,
       factsOf: facts.read(),
       configs: getEnvironmentServerConfigsSnapshot(),
-      noticeLabel: connection?.label ?? null,
-      noticeBusy: connection?.busy ?? false,
+      reconnecting,
+      noticeLabel: notice?.label ?? null,
+      noticeBusy: notice?.busy ?? false,
+      noticeCanRetry: notice?.canRetry ?? false,
       nowMs,
     });
   };
@@ -386,7 +398,7 @@ export function createChatsList(session: ChatsSession) {
         [
           workspace.subscribe,
           facts.subscribe,
-          notice.subscribe,
+          connection.subscribe,
           catalog.subscribeHydration,
           (changed) => hostedHubStore.subscribe(changed),
           subscribeHubLaunchState,

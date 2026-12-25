@@ -5,6 +5,7 @@ import type {
   ServerConfig,
 } from "@ryco/contracts";
 import type { InboxEnvironment } from "./inboxModel.ts";
+import { RECONNECTING } from "./workspaceConnectionStatus.ts";
 import { MACHINE_KIND_SYMBOL, type MachineSymbol, resolveMachineKind } from "./machineKindModel.ts";
 
 // The machine picker at the top left of a tab: which machine the list is
@@ -56,9 +57,10 @@ export type MachinePickerButtonFace =
   | { readonly kind: "machine"; readonly machine: MachinePickerRow }
   | {
       readonly kind: "all";
-      /** The online machines the button stacks, at most `MACHINE_STACK_LIMIT`. */
+      /** The machines at hand or on their way, which the button stacks, at most `MACHINE_STACK_LIMIT`. */
       readonly stack: ReadonlyArray<MachinePickerRow>;
-      readonly onlineCount: number;
+      /** "2 online", or that they are on their way back. */
+      readonly status: string;
       readonly tone: MachineTone;
     };
 
@@ -73,6 +75,8 @@ export interface MachinePickerModel {
   readonly allSelected: boolean;
   /** "2 of 4 online", under "All machines" in the popover. */
   readonly allDetail: string;
+  /** Under "All machines" on the button: "2 online", "Reconnecting…". */
+  readonly allStatus: string;
   readonly rows: ReadonlyArray<MachinePickerRow>;
   readonly accessibilityLabel: string;
 }
@@ -116,6 +120,17 @@ export function combinedMachineTone(tones: ReadonlyArray<MachineTone>): MachineT
   return tones.some((tone) => tone !== "offline") ? "connecting" : "offline";
 }
 
+/** A machine on its way back: its rows are saved ones, yet it is not away. */
+function reconnectingRow(facts: MachinePickerFacts) {
+  return {
+    tone: "connecting",
+    status: RECONNECTING,
+    detail: `${reachWord(facts.reach)} · reconnecting`,
+  } as const;
+}
+
+const reachWord = (reach: MachineReach) => (reach === "direct" ? "Direct" : "Hub");
+
 function statusWord(environment: MachinePickerEnvironment, tone: MachineTone): string {
   if (tone === "connected") {
     return environment.connectionState === "read-only" ? "View only" : "Connected";
@@ -139,7 +154,7 @@ function detailLine(
   facts: MachinePickerFacts,
   now: number,
 ): string {
-  const via = facts.reach === "direct" ? "Direct" : "Hub";
+  const via = reachWord(facts.reach);
   if (tone === "offline") {
     return facts.lastSeenAt === null
       ? "Offline"
@@ -171,16 +186,26 @@ export function buildMachinePickerModel(input: {
   readonly factsOf: (environmentId: EnvironmentId, label: string) => MachinePickerFacts;
   readonly now: number;
   readonly allowAll?: boolean;
+  /** The machines on their way back after the app was away. None when a tab does not know. */
+  readonly reconnecting?: ReadonlySet<EnvironmentId>;
   /** The popover's heading, as the tab says it ("Show tasks from"). */
   readonly title?: string;
 }): MachinePickerModel {
   const allowAll = input.allowAll ?? true;
   const title = input.title ?? DEFAULT_MACHINE_PICKER_TITLE;
+  const isReconnecting = (environment: MachinePickerEnvironment) =>
+    input.reconnecting?.has(environment.environmentId) === true &&
+    machineTone(environment) !== "connected";
   const rows = input.environments.map((environment): MachinePickerRow => {
     const facts = input.factsOf(environment.environmentId, environment.label);
-    const tone = machineTone(environment);
-    const status = statusWord(environment, tone);
-    const detail = detailLine(environment, tone, facts, input.now);
+    const ownTone = machineTone(environment);
+    const { tone, status, detail } = isReconnecting(environment)
+      ? reconnectingRow(facts)
+      : {
+          tone: ownTone,
+          status: statusWord(environment, ownTone),
+          detail: detailLine(environment, ownTone, facts, input.now),
+        };
     return {
       environmentId: environment.environmentId,
       label: environment.label,
@@ -192,14 +217,17 @@ export function buildMachinePickerModel(input: {
       accessibilityLabel: `${environment.label}, ${detail}`,
     };
   });
-  const online = rows.filter((row) => row.tone !== "offline");
+  const reached = rows.filter((row) => row.tone !== "offline");
+  const onlineCount = reached.length - input.environments.filter(isReconnecting).length;
   let selected = rows.find((row) => row.selected);
-  const fallback = allowAll || selected ? undefined : (online[0] ?? rows[0]);
+  const fallback = allowAll || selected ? undefined : (reached[0] ?? rows[0]);
   if (fallback) {
     selected = { ...fallback, selected: true };
     rows[rows.indexOf(fallback)] = selected;
   }
-  const allDetail = `${online.length} of ${rows.length} online`;
+  const allDetail = `${onlineCount} of ${rows.length} online`;
+  const allStatus =
+    onlineCount === 0 && reached.length > 0 ? RECONNECTING : `${onlineCount} online`;
   if (selected) {
     return {
       face: { kind: "machine", machine: selected },
@@ -208,6 +236,7 @@ export function buildMachinePickerModel(input: {
       allowAll,
       allSelected: false,
       allDetail,
+      allStatus,
       rows,
       accessibilityLabel: `Machine: ${selected.label}, ${selected.status}. ${title}`,
     };
@@ -215,8 +244,8 @@ export function buildMachinePickerModel(input: {
   return {
     face: {
       kind: "all",
-      stack: online.slice(0, MACHINE_STACK_LIMIT),
-      onlineCount: online.length,
+      stack: reached.slice(0, MACHINE_STACK_LIMIT),
+      status: allStatus,
       tone: combinedMachineTone(rows.map((row) => row.tone)),
     },
     faceKey: "all",
@@ -224,8 +253,9 @@ export function buildMachinePickerModel(input: {
     allowAll,
     allSelected: true,
     allDetail,
+    allStatus,
     rows,
-    accessibilityLabel: `Machine: All machines, ${online.length} online. ${title}`,
+    accessibilityLabel: `Machine: All machines, ${allStatus}. ${title}`,
   };
 }
 

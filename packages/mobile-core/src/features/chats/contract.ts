@@ -44,6 +44,8 @@ const ProjectChoice = Schema.Struct({
 const ConnectionNotice = Schema.Struct({
   label: Schema.String,
   busy: Schema.Boolean,
+  /** It offers "Try again", which sends `retryConnections`. */
+  canRetry: Schema.Boolean,
 }).annotate({ identifier: "ConnectionNotice" });
 
 /** The Hub's machines whose chats stay away until they are verified. */
@@ -299,6 +301,10 @@ export const chatsContract = defineFeature("chats", {
         filter: Filter,
         chips: Schema.Array(Chip),
         machines: Schema.Array(Machine),
+        /** Under "All machines" on the button: "2 online", "Reconnecting…". */
+        machinesStatus: Schema.String,
+        /** Under it in the picker: "2 of 4 online". */
+        machinesDetail: Schema.String,
         /** Null for all machines. */
         selectedMachineId: Schema.NullOr(Schema.String),
         projectChoices: Schema.Array(ProjectChoice),
@@ -366,6 +372,8 @@ export const chatsContract = defineFeature("chats", {
     toggleShelf: command({ payload: Schema.Struct({ shelf: Shelf }), result: Empty }),
     toggleGroup: command({ payload: Schema.Struct({ hostId: Schema.String }), result: Empty }),
     showMore: command({ payload: Empty, result: Empty }),
+    /** Asks at once for every machine that is not connected. */
+    retryConnections: command({ payload: Empty, result: Empty }),
     /** The tab is in front, or not: only then its clock runs and the top chats are fetched. */
     setFocused: command({ payload: Schema.Struct({ focused: Schema.Boolean }), result: Empty }),
     /** A finger went down on a row: its chat may be about to open. */

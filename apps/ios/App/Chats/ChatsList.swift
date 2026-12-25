@@ -82,7 +82,7 @@ struct ChatsList: View {
       .accessibilityElement(children: .contain)
       .accessibilityLabel("Show chats")
       if let waiting = state.needsVerification { NeedsVerificationCard(waiting: waiting) }
-      if state.filter != .byProject, let connection = state.connection {
+      if let connection = state.connection, state.filter != .byProject || connection.canRetry {
         ConnectionNotice(notice: connection)
       }
     }
@@ -124,6 +124,8 @@ struct ChatsList: View {
 private struct ConnectionNotice: View {
   let notice: ChatsConnectionNotice
 
+  @Environment(RycoCore.self) private var core
+
   var body: some View {
     HStack(spacing: .ryco.x3) {
       if notice.busy { ProgressView().controlSize(.small).tint(.ryco.spinner) }
@@ -131,13 +133,18 @@ private struct ConnectionNotice: View {
         .rycoFont(.footnote)
         .foregroundStyle(.ryco.foregroundMuted)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("chats.connection")
+      if notice.canRetry {
+        Button("Try again") { core.send(ChatsRetryConnectionsCommand()) }
+          .buttonStyle(.rycoRowAction)
+          .accessibilityIdentifier("chats.connection.retry")
+      }
     }
     .padding(.horizontal, .ryco.x4)
     .padding(.vertical, .ryco.x3)
     .rycoSurface(.ryco.card, border: .ryco.border, radius: .card)
     .padding(.horizontal, .ryco.listInset)
     .padding(.vertical, .ryco.x2)
-    .accessibilityIdentifier("chats.connection")
   }
 }
 

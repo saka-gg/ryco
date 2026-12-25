@@ -139,7 +139,7 @@ function FaceAvatar(props: { readonly face: MachinePickerModel["face"] }) {
 function FaceText(props: { readonly face: MachinePickerModel["face"]; readonly palette: Palette }) {
   const { face, palette } = props;
   const title = face.kind === "machine" ? face.machine.label : "All machines";
-  const status = face.kind === "machine" ? face.machine.status : `${face.onlineCount} online`;
+  const status = face.kind === "machine" ? face.machine.status : face.status;
   const statusColor =
     face.kind === "machine" && face.machine.tone !== "connected"
       ? TONE_COLOR[face.machine.tone]

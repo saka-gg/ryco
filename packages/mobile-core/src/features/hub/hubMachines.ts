@@ -236,7 +236,10 @@ export function hubMachinesSource(core: PhoneCore) {
         state: {
           phase,
           title: "Hub nodes",
-          status: ready ? { ...model.statusTone, text: model.statusText } : null,
+          status:
+            ready && model.statusTone !== null
+              ? { ...model.statusTone, text: model.statusText }
+              : null,
           loading: isDirectoryPending(),
           empty: emptyMachines(section, phase),
           canRefresh: ready,

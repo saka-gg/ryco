@@ -165,6 +165,7 @@ export function hubFeature(core: PhoneCore): Feature {
       refreshMachines: async () => {
         if (hostedHubStore.getState().accountStatus === "authenticated") {
           await hostedHubController.refreshDirectory();
+          await core.hub.recovery.retry();
         }
         return {};
       },

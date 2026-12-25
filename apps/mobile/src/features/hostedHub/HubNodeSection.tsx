@@ -81,7 +81,7 @@ export function HubNodeSectionView(props: {
     <View>
       <View className="flex-row items-center gap-3 px-5 pt-[26px] pb-2">
         <Text className="flex-1 text-sm font-ryco-medium text-foreground-muted">Hub nodes</Text>
-        {model.kind === "ready" ? (
+        {model.kind === "ready" && model.statusTone !== null ? (
           <StatusPill size="compact" {...hostedStatusPill(model.statusTone)} />
         ) : null}
       </View>

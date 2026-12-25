@@ -66,7 +66,7 @@ describe("machine picker model", () => {
     expect(model.faceKey).toBe("all");
     expect(model.allSelected).toBe(true);
     expect(model.allDetail).toBe("3 of 4 online");
-    expect(model.face).toMatchObject({ kind: "all", onlineCount: 3, tone: "connecting" });
+    expect(model.face).toMatchObject({ kind: "all", status: "3 online", tone: "connecting" });
     if (model.face.kind !== "all") throw new Error("expected the All face");
     expect(model.face.stack.map((row) => row.symbol)).toEqual([
       "laptopcomputer",
@@ -74,6 +74,30 @@ describe("machine picker model", () => {
       "server.rack",
     ]);
     expect(model.accessibilityLabel).toBe("Machine: All machines, 3 online. Show work from");
+  });
+
+  it("says that machines come back instead of counting none", () => {
+    const saved = MACHINES.slice(0, 2).map((machine) => ({
+      ...machine,
+      connectionState: "offline" as const,
+      stale: true,
+    }));
+    const at = (reconnecting: ReadonlyArray<EnvironmentId>) =>
+      buildMachinePickerModel({
+        environments: saved,
+        selected: null,
+        factsOf,
+        now: NOW,
+        reconnecting: new Set(reconnecting),
+      });
+    expect(at([]).allStatus).toBe("0 online");
+    const back = at(saved.map((machine) => machine.environmentId));
+    expect(back.allStatus).toBe("Reconnecting…");
+    expect(back.allDetail).toBe("0 of 2 online");
+    expect(back.rows.map((row) => [row.tone, row.status])).toEqual([
+      ["connecting", "Reconnecting…"],
+      ["connecting", "Reconnecting…"],
+    ]);
   });
 
   it("stacks at most three machines", () => {
@@ -88,7 +112,7 @@ describe("machine picker model", () => {
       factsOf: (_id, label) => fallbackMachineFacts(label),
       now: NOW,
     });
-    expect(model.face).toMatchObject({ kind: "all", onlineCount: 5, tone: "connected" });
+    expect(model.face).toMatchObject({ kind: "all", status: "5 online", tone: "connected" });
     expect(model.face.kind === "all" ? model.face.stack : []).toHaveLength(3);
   });
 
@@ -203,7 +227,12 @@ describe("machine picker model", () => {
       now: NOW,
     });
     expect(model.rows[0]?.detail).toBe("Offline");
-    expect(model.face).toMatchObject({ kind: "all", onlineCount: 0, stack: [], tone: "offline" });
+    expect(model.face).toMatchObject({
+      kind: "all",
+      status: "0 online",
+      stack: [],
+      tone: "offline",
+    });
   });
 });
 

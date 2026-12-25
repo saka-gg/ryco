@@ -107,7 +107,8 @@ private struct ChatsToolbar: ToolbarContent {
         state.selectedMachineId
       } set: {
         core.send(ChatsSelectMachineCommand(machineId: $0))
-      }
+      },
+      allStatus: state.machinesStatus, allDetail: state.machinesDetail
     ) {
       router.open(ConnectionsRoute())
     }

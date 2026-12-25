@@ -101,16 +101,16 @@ import Testing
       machine("a", .offline), machine("b", .connected), machine("c", .connecting),
       machine("d", .connected), machine("e", .connected),
     ]
-    let face = RycoMachinePickerFace(machines: machines, selection: nil, allowsAll: true)
+    let face = RycoMachinePickerFace(machines: machines, selection: nil, allowsAll: true, allStatus: "Reconnecting…")
     #expect(
-      face == .all(stack: [machines[1], machines[2], machines[3]], onlineCount: 4))
-    #expect(face.status == "4 online")
+      face == .all(stack: [machines[1], machines[2], machines[3]], status: "Reconnecting…"))
+    #expect(face.status == "Reconnecting…")
   }
 
   @Test func showsOneMachineWhenItMust() {
     let machines = [machine("a", .offline), machine("b", .connected)]
     func face(_ machines: [RycoMachine<String>], _ selection: String?) -> String? {
-      RycoMachinePickerFace(machines: machines, selection: selection, allowsAll: false).key
+      RycoMachinePickerFace(machines: machines, selection: selection, allowsAll: false, allStatus: "").key
     }
     #expect(face(machines, "a") == "a")
     #expect(face(machines, nil) == "b")

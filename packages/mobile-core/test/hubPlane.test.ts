@@ -244,8 +244,9 @@ describe("the Hub plane in the phone core", () => {
     ).toMatchObject({ value: { outcome: { kind: "failed" } } });
     expect(archiveItem()?.enabled ?? false).toBe(false);
     expect(phone.list().state.connection).toEqual({
-      label: expect.any(String),
-      busy: expect.any(Boolean),
+      label: "Reconnecting…",
+      busy: true,
+      canRetry: false,
     });
 
     releaseShells();

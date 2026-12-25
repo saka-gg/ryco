@@ -18,7 +18,9 @@ import {
 } from "./model/customSnoozeDraft.ts";
 import { inboxRowRequest, snoozeRowCommand } from "./model/inboxRowCommand.ts";
 import { presentUndoNotice } from "./model/sidebarUndoNoticeModel.ts";
+import { connectionLog } from "../../diagnostics/connectionLog.ts";
 import { createChatsSession, newCommandId } from "./session.ts";
+import { retryConnections } from "./sources.ts";
 
 const iconFailure = failureOf(chatsContract.commands.projectIcon);
 
@@ -108,7 +110,13 @@ export function chatsFeature(core: PhoneCore): Feature {
         session.showMore();
         return {};
       },
+      retryConnections: async () => {
+        connectionLog.note("retry-asked");
+        await retryConnections(core);
+        return {};
+      },
       setFocused: ({ focused }) => {
+        connectionLog.note("chats", { focused });
         session.focused.write(focused);
         return {};
       },

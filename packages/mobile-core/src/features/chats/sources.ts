@@ -1,4 +1,5 @@
 import { hostedHubStore, type HostedHubNode } from "@ryco/client-runtime/authorization";
+import { isSavedEnvironmentSwitchedOff } from "@ryco/client-runtime/connection";
 import {
   appAtomRegistry,
   getEnvironmentServerConfigsSnapshot,
@@ -23,6 +24,7 @@ import {
   hubNodesLastSeen,
   subscribeCachedHubNodeRoster,
 } from "../../hostedHub/nodeRoster.ts";
+import type { WorkspaceRecovery } from "../../hostedHub/workspaceRecovery.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { connectionRowsSource } from "../connection/feature.ts";
 import { savedEnvironmentUiState } from "../connection/model/connectionRows.ts";
@@ -36,11 +38,7 @@ import {
   type MachinePickerFacts,
   type MachinePickerFactSources,
 } from "./model/machinePickerModel.ts";
-import {
-  isWorkspaceConnectionBusy,
-  shouldShowWorkspaceConnectionStatus,
-  workspaceConnectionStatusLabel,
-} from "./model/workspaceConnectionStatus.ts";
+import { workspaceConnectionNotice } from "./model/workspaceConnectionStatus.ts";
 import {
   deriveWorkspaceShellSummary,
   directWorkspaceEnvironment,
@@ -150,13 +148,36 @@ export function machineFactsSource(core: Pick<PhoneCore, "registry">) {
   };
 }
 
-/** The line over the list while the workspace is not live; null otherwise. */
-export function connectionNoticeSource(core: Pick<PhoneCore, "registry">) {
+/**
+ * The listed machines on their way back: the rows of one that was live before
+ * are still shown. A paired one says so itself, the Hub's plane for its own. A
+ * machine connecting for the first time is not among them.
+ */
+export function reconnectingMachines(
+  environments: ReadonlyArray<InboxEnvironment>,
+  hub: Pick<WorkspaceRecovery, "reconnecting">,
+): ReadonlySet<EnvironmentId> {
+  return new Set(
+    environments
+      .filter(
+        (machine) =>
+          (machine.connectionState === "reconnecting" ||
+            hub.reconnecting.has(machine.environmentId)) &&
+          (machine.stale === true || machine.shellCurrent === true),
+      )
+      .map((machine) => machine.environmentId),
+  );
+}
+
+/** How the workspace is connected: which machines come back, and the line over the list. */
+export function connectionSource(core: Pick<PhoneCore, "hub" | "registry">) {
   const { catalog } = core.registry;
   const rows = connectionRowsSource(core);
   return {
     /** The store's shell flags are read here; every caller listens to the threads store itself. */
-    read: () => {
+    read: (machines: ReadonlyArray<InboxEnvironment>) => {
+      const recovery = core.hub.recovery.read();
+      const reconnecting = reconnectingMachines(machines, recovery);
       const records = Object.values(catalog.registryStore.getState().byId);
       const runtimeById = catalog.runtimeStore.getState().byId;
       const statuses = appAtomRegistry.get(
@@ -183,12 +204,13 @@ export function connectionNoticeSource(core: Pick<PhoneCore, "registry">) {
           (environmentId) => shellCurrent[environmentId] === true,
         ),
       });
-      return shouldShowWorkspaceConnectionStatus(workspace)
-        ? {
-            label: workspaceConnectionStatusLabel(workspace),
-            busy: isWorkspaceConnectionBusy(workspace),
-          }
-        : null;
+      const notice = workspaceConnectionNotice({
+        workspace,
+        reconnecting: reconnecting.size > 0,
+        failing: recovery.failing,
+        stopped: recovery.stopped,
+      });
+      return { reconnecting, notice };
     },
     subscribe: (listener: () => void) =>
       subscribeAll(
@@ -196,8 +218,33 @@ export function connectionNoticeSource(core: Pick<PhoneCore, "registry">) {
           rows.subscribe,
           (changed) => appAtomRegistry.subscribe(wsConnectionStatusAtom, changed),
           (changed) => mobileHostedConnectionsStore.subscribe(changed),
+          core.hub.recovery.subscribe,
         ],
         listener,
       ),
   };
+}
+
+/**
+ * The person asks for every machine that is not connected, on both planes. The
+ * Hub's machines come back through their one owner, a paired one by its own socket.
+ */
+export async function retryConnections(
+  core: Pick<PhoneCore, "environmentActions" | "hub" | "registry">,
+): Promise<void> {
+  const { catalog } = core.registry;
+  const runtimeById = catalog.runtimeStore.getState().byId;
+  const down = Object.values(catalog.registryStore.getState().byId).filter((record) => {
+    const state = runtimeById[record.environmentId]?.connectionState;
+    return (
+      !isSavedEnvironmentSwitchedOff(record) && state !== "connected" && state !== "connecting"
+    );
+  });
+  // Each machine's own row says why it did not come back.
+  await Promise.allSettled([
+    core.hub.recovery.retry(),
+    ...down.map((record) =>
+      core.environmentActions.reconnectSavedEnvironment(record.environmentId),
+    ),
+  ]);
 }

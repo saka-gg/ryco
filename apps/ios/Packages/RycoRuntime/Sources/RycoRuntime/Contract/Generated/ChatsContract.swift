@@ -12,6 +12,8 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
     public var filter: ChatsFilter
     public var chips: [ChatsChip]
     public var machines: [ChatsMachine]
+    public var machinesStatus: String
+    public var machinesDetail: String
     public var selectedMachineId: String?
     public var projectChoices: [ChatsProjectChoice]
     public var selectedProjectId: String?
@@ -22,12 +24,14 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
     public var archivedCount: Int
     public var emptyState: ChatsEmptyState?
 
-    public init(loading: Bool, listKey: String, filter: ChatsFilter, chips: [ChatsChip], machines: [ChatsMachine], selectedMachineId: String?, projectChoices: [ChatsProjectChoice], selectedProjectId: String?, connection: ChatsConnectionNotice?, needsVerification: ChatsNeedsVerification?, actionSets: [ChatsRowActions], pinnedCount: Int, archivedCount: Int, emptyState: ChatsEmptyState?) {
+    public init(loading: Bool, listKey: String, filter: ChatsFilter, chips: [ChatsChip], machines: [ChatsMachine], machinesStatus: String, machinesDetail: String, selectedMachineId: String?, projectChoices: [ChatsProjectChoice], selectedProjectId: String?, connection: ChatsConnectionNotice?, needsVerification: ChatsNeedsVerification?, actionSets: [ChatsRowActions], pinnedCount: Int, archivedCount: Int, emptyState: ChatsEmptyState?) {
       self.loading = loading
       self.listKey = listKey
       self.filter = filter
       self.chips = chips
       self.machines = machines
+      self.machinesStatus = machinesStatus
+      self.machinesDetail = machinesDetail
       self.selectedMachineId = selectedMachineId
       self.projectChoices = projectChoices
       self.selectedProjectId = selectedProjectId
@@ -45,6 +49,8 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       case filter
       case chips
       case machines
+      case machinesStatus
+      case machinesDetail
       case selectedMachineId
       case projectChoices
       case selectedProjectId
@@ -63,6 +69,8 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.filter, forKey: .filter)
       try container.encode(self.chips, forKey: .chips)
       try container.encode(self.machines, forKey: .machines)
+      try container.encode(self.machinesStatus, forKey: .machinesStatus)
+      try container.encode(self.machinesDetail, forKey: .machinesDetail)
       try container.encode(self.selectedMachineId, forKey: .selectedMachineId)
       try container.encode(self.projectChoices, forKey: .projectChoices)
       try container.encode(self.selectedProjectId, forKey: .selectedProjectId)
@@ -80,6 +88,8 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       guard left.filter == right.filter else { return false }
       guard left.chips == right.chips else { return false }
       guard left.machines == right.machines else { return false }
+      guard ExactText.equal(left.machinesStatus, right.machinesStatus) else { return false }
+      guard ExactText.equal(left.machinesDetail, right.machinesDetail) else { return false }
       guard ExactText.equal(left.selectedMachineId, right.selectedMachineId) else { return false }
       guard left.projectChoices == right.projectChoices else { return false }
       guard ExactText.equal(left.selectedProjectId, right.selectedProjectId) else { return false }
@@ -349,6 +359,16 @@ public struct ChatsShowMoreCommand: BridgeCommand, Codable, Hashable {
   public init() {}
 
   public static let name = "chats.showMore"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct ChatsRetryConnectionsCommand: BridgeCommand, Codable, Hashable {
+  public init() {}
+
+  public static let name = "chats.retryConnections"
 
   public typealias Result = EmptyResult
 
@@ -1260,15 +1280,18 @@ public struct ChatsProjectChoice: Codable, Hashable, Sendable {
 public struct ChatsConnectionNotice: Codable, Hashable, Sendable {
   public var label: String
   public var busy: Bool
+  public var canRetry: Bool
 
-  public init(label: String, busy: Bool) {
+  public init(label: String, busy: Bool, canRetry: Bool) {
     self.label = label
     self.busy = busy
+    self.canRetry = canRetry
   }
 
   public static func == (left: ChatsConnectionNotice, right: ChatsConnectionNotice) -> Bool {
     guard ExactText.equal(left.label, right.label) else { return false }
     guard left.busy == right.busy else { return false }
+    guard left.canRetry == right.canRetry else { return false }
     return true
   }
 }
@@ -1774,5 +1797,5 @@ public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ChatsContract {
-  public static let fingerprint = "fc48b07b7b3456c3"
+  public static let fingerprint = "374aa59e622c16d0"
 }

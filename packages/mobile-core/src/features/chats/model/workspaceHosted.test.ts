@@ -11,6 +11,7 @@ import {
 } from "./workspaceModel.ts";
 import {
   shouldShowWorkspaceConnectionStatus,
+  workspaceConnectionNotice,
   workspaceConnectionStatusLabel,
 } from "./workspaceConnectionStatus.ts";
 
@@ -174,5 +175,75 @@ describe("the Not-connected regression", () => {
       },
     });
     expect(workspaceConnectionStatusLabel(state)).toBe("You are offline");
+  });
+});
+
+describe("the line over the list", () => {
+  const notice = (
+    states: ReadonlyArray<WorkspaceEnvironment["connectionState"]>,
+    recovery: { reconnecting?: boolean; failing?: boolean; stopped?: string } = {},
+    networkStatus: "online" | "offline" = "online",
+  ) => {
+    const environments = states.map((state, index) =>
+      environment(`env-${index}` as EnvironmentId, state),
+    );
+    return workspaceConnectionNotice({
+      workspace: projectWorkspaceState({
+        isReady: true,
+        networkStatus,
+        environments,
+        shellSummary: deriveWorkspaceShellSummary(environments, () => true),
+      }),
+      reconnecting: recovery.reconnecting ?? false,
+      failing: recovery.failing ?? false,
+      stopped: recovery.stopped ?? null,
+    });
+  };
+
+  it("says that machines come back, and offers to try again once it goes wrong", () => {
+    expect(notice([], { reconnecting: true })).toEqual({
+      label: "Reconnecting…",
+      busy: true,
+      canRetry: false,
+    });
+    expect(notice(["offline"], { reconnecting: true, failing: true })?.canRetry).toBe(true);
+    expect(notice([], { stopped: "Could not reach your Hub." })).toEqual({
+      label: "Could not reach your Hub.",
+      busy: false,
+      canRetry: true,
+    });
+  });
+
+  it("offers to try again when a paired machine that comes back says what went wrong", () => {
+    const [machine] = [environment("env-0" as EnvironmentId, "reconnecting")];
+    const workspace = projectWorkspaceState({
+      isReady: true,
+      networkStatus: "online",
+      environments: [{ ...machine!, connectionError: "It did not answer." }],
+      shellSummary: deriveWorkspaceShellSummary([machine!], () => true),
+    });
+    expect(
+      workspaceConnectionNotice({ workspace, reconnecting: true, failing: false, stopped: null }),
+    ).toEqual({ label: "Reconnecting…", busy: true, canRetry: true });
+  });
+
+  it("offers to try again whenever nothing is connected and nothing is on its way", () => {
+    expect(notice(["offline"])).toEqual({
+      label: "Saved view · Machines unavailable",
+      busy: false,
+      canRetry: true,
+    });
+  });
+
+  it("leaves a machine that comes back to its own row while another is connected", () => {
+    expect(notice(["connected", "offline"], { reconnecting: true, failing: true })).toBeNull();
+  });
+
+  it("offers nothing to a phone without a network", () => {
+    expect(notice(["offline"], { reconnecting: true }, "offline")).toEqual({
+      label: "You are offline",
+      busy: false,
+      canRetry: false,
+    });
   });
 });

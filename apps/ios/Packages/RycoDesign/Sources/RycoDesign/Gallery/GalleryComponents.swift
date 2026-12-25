@@ -365,17 +365,20 @@ struct GalleryMachines: View {
         }
       }
       GalleryItem("RycoMachinePicker") {
-        RycoMachinePicker(Self.machines, selection: $selection, onManage: {})
+        RycoMachinePicker(
+          Self.machines, selection: $selection, allStatus: "2 online", allDetail: "2 of 3 online",
+          onManage: {})
         ForEach([nil, "laptop", "box"], id: \.self) { selected in
           RycoMachinePickerLabel(
             face: RycoMachinePickerFace(
-              machines: Self.machines, selection: selected, allowsAll: true))
+              machines: Self.machines, selection: selected, allowsAll: true,
+              allStatus: "2 online"))
         }
       }
       GalleryItem("RycoMachinePicker, its list") {
         RycoMachinePickerList(
           machines: Self.machines, selected: "studio", title: "Show work from", allowsAll: true,
-          animates: false, onSelect: { _ in }, onManage: {}
+          allDetail: "2 of 3 online", animates: false, onSelect: { _ in }, onManage: {}
         )
         .frame(width: 290)
         .background(.ryco.popover, in: .ryco(.picker))

@@ -4,8 +4,10 @@ import {
   diagnoseNodeRoute,
 } from "@ryco/client-runtime/connection";
 import {
+  deriveHostedAccountStatusText,
   deriveHostedConnectionStatusIndicator,
   deriveHostedConnectionStatusText,
+  HOSTED_CONNECTION_STATUS_INDICATORS,
   resolveHostedRpcCapability,
   type HostedE2eeChannelStatus,
   type HostedHubNode,
@@ -103,7 +105,11 @@ export interface HubNodeSectionModel {
   readonly kind: HubNodeSectionKind;
   /** From `deriveHostedConnectionStatusIndicator` — never hand-written. */
   readonly statusLabel: string;
-  readonly statusTone: HostedStatusTone;
+  /**
+   * Null when there is nothing to say: no node is selected, and the account and
+   * its machine list are current. Each machine's row says how that one is.
+   */
+  readonly statusTone: HostedStatusTone | null;
   /** The full bounded status text, used as the pill's accessible name. */
   readonly statusText: string;
   readonly rows: ReadonlyArray<HubNodeRowModel>;
@@ -222,16 +228,29 @@ export function deriveHubNodeSectionModel(input: {
     e2eeStatus: input.e2eeStatus,
     nativeDeviceSecurityStatus: input.nativeDeviceSecurityStatus,
   };
-  const indicator =
-    input.settledStatus?.indicator ?? deriveHostedConnectionStatusIndicator(statusInput);
+  // Without a selected node no node's transport takes part: it is "idle" then,
+  // however many machines are connected. What counts is the account.
+  const accountText =
+    state.selectedNode === null
+      ? deriveHostedAccountStatusText({
+          browserStatus: state.browserStatus,
+          directoryStatus: state.directoryStatus,
+          nativeDeviceSecurityStatus: input.nativeDeviceSecurityStatus,
+        })
+      : null;
   const statusText =
-    input.settledStatus?.statusText ?? deriveHostedConnectionStatusText(statusInput);
+    accountText ?? input.settledStatus?.statusText ?? deriveHostedConnectionStatusText(statusInput);
+  const indicator =
+    accountText !== null
+      ? HOSTED_CONNECTION_STATUS_INDICATORS[accountText]
+      : (input.settledStatus?.indicator ?? deriveHostedConnectionStatusIndicator(statusInput));
   const base = {
     statusLabel: indicator.shortLabel,
     statusText,
     // Shared with every other hosted surface so a pill here can never contradict
     // the same state rendered on the sign-in or account screen.
-    statusTone: hostedStatusTone(indicator),
+    statusTone:
+      state.selectedNode === null && accountText === null ? null : hostedStatusTone(indicator),
     rows: [] as ReadonlyArray<HubNodeRowModel>,
     signIn: undefined,
     refresh: undefined,
@@ -429,7 +448,7 @@ export function deriveHubNodeSectionModel(input: {
         // row shows directory presence, which is all the directory knows.
         tone:
           state.selectedNode?.id === node.id && node.revokedAt === null
-            ? base.statusTone
+            ? (base.statusTone ?? rowTone(node))
             : rowTone(node),
         selected: state.selectedNode?.id === node.id,
         disabled: !selectable && !canVerify,

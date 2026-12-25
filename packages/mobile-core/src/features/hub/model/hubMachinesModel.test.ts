@@ -90,6 +90,7 @@ function model(
             sessionEstablished: true,
             sessionRecoveredAfterUnknown: false,
             errorMessage: null,
+            refused: false,
             outageFailure: null,
           },
         ]
@@ -150,6 +151,7 @@ describe("Hub node selection guard", () => {
             sessionEstablished: true,
             sessionRecoveredAfterUnknown: false,
             errorMessage: null,
+            refused: false,
             outageFailure,
           },
         ],
@@ -328,6 +330,16 @@ describe("Hub node section status text", () => {
     );
   });
 
+  it("speaks of the account, never of an idle transport, while no node is selected", () => {
+    const all = { selectedNode: null, transportStatus: "idle", directoryStatus: "ready" } as const;
+    expect(model({ ...all, browserStatus: "current" }).statusTone).toBeNull();
+    expect(model({ ...all, browserStatus: "checking-access" }).statusText).toBe("Checking access");
+    expect(model({ ...all, browserStatus: "stale" }).statusText).toBe("Stale");
+    expect(model({ ...all, browserStatus: "current", directoryStatus: "stale" }).statusText).toBe(
+      "Stale",
+    );
+  });
+
   /**
    * Settling is presentation only. Prevents the pill and the selected row from
    * being settled independently — or from disagreeing with the accessible name
@@ -358,7 +370,7 @@ describe("Hub node section status text", () => {
     expect(settled.statusText).toBe("connecting");
     expect(settled.statusLabel).toBe("Connecting");
     expect(settled.rows[0]?.tone).toBe(settled.statusTone);
-    expect(settled.statusTone.label).toBe("Connecting");
+    expect(settled.statusTone?.label).toBe("Connecting");
   });
 });
 
@@ -475,6 +487,7 @@ describe("node icon settings authorization", () => {
             sessionEstablished: true,
             sessionRecoveredAfterUnknown: false,
             errorMessage: null,
+            refused: false,
             outageFailure: null,
           },
         ],
@@ -522,6 +535,7 @@ describe("Hub node rows: linked direct access", () => {
     sessionEstablished: true,
     sessionRecoveredAfterUnknown: false,
     errorMessage: null,
+    refused: false,
     outageFailure: null,
   };
   const addDirectAccess = vi.fn();
