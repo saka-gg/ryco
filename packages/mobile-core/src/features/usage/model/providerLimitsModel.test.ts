@@ -10,8 +10,8 @@ import {
   deriveProviderLimitsView,
   providerLimitsNodes,
   type ProviderLimitsNode,
-} from "./providerLimitsModel";
-import type { NodeStatistics } from "./useStatisticsData";
+} from "./providerLimitsModel.ts";
+import type { NodeStatistics } from "../statisticsLoader.ts";
 
 const NOW = Date.parse("2026-10-31T10:00:00Z");
 

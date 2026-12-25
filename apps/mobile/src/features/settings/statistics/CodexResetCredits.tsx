@@ -2,11 +2,12 @@ import { mobileKV } from "../../../platform/kv";
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import type { EnvironmentId, ProviderInstanceId } from "@ryco/contracts";
+import { getResetCreditController } from "@ryco/client-runtime/usage";
 import {
-  getResetCreditController,
-  resetCreditDetailLines,
-  type ResetCreditApi,
-} from "@ryco/client-runtime/usage";
+  createResetCreditApi,
+  describeResetCredits,
+  type ResetCreditAction,
+} from "@ryco/mobile-core/features/usage/model/resetCreditsPresentation";
 import { readRpcClient } from "../../../connection/environmentApi";
 import { uuidv4 } from "../../../lib/uuid";
 import { AppText as Text } from "../../../components/AppText";
@@ -37,22 +38,10 @@ export function CodexResetCredits({
     };
   }, [allowed, controller]);
   const ready = () => current.current.allowed && current.current.controller === controller;
-  const api = useMemo<ResetCreditApi>(() => {
-    const server = () => {
-      const value = readRpcClient(environmentId)?.server;
-      if (!value) throw new Error("Device disconnected.");
-      return value;
-    };
-    return {
-      readCodexResetCredits: (input) => server().readCodexResetCredits(input),
-      consumeCodexResetCredit: (input) => server().consumeCodexResetCredit(input),
-      refreshProviders: async (input) => {
-        const result = await server().refreshProviders(input);
-        onRefresh?.();
-        return result;
-      },
-    };
-  }, [environmentId, onRefresh]);
+  const api = useMemo(
+    () => createResetCreditApi(() => readRpcClient(environmentId), onRefresh),
+    [environmentId, onRefresh],
+  );
   const apiRef = useRef(api);
   useLayoutEffect(() => {
     apiRef.current = api;
@@ -65,72 +54,33 @@ export function CodexResetCredits({
       );
     else controller.disconnect();
   }, [allowed, controller]);
-  const busy =
-    state.phase === "loading" || state.phase === "submitting" || state.phase === "refreshing";
-  const mismatched = Boolean(
-    state.attempt && state.account?.accountBinding !== state.attempt.accountBinding,
-  );
+  const credits = describeResetCredits(state, allowed);
+  const run = (action: ResetCreditAction) => {
+    if (action === "request") controller.requestConfirmation(allowed);
+    else if (action === "cancel") controller.cancel();
+    else if (action === "confirm") void controller.confirm(apiRef.current, ready);
+    else void controller.load(apiRef.current, ready);
+  };
+  const buttons = credits.buttons.map(({ action, label, isEnabled }) => (
+    <ResetCreditButton
+      key={label}
+      label={label}
+      disabled={!isEnabled}
+      onPress={() => run(action)}
+    />
+  ));
   return (
     <View className="gap-2">
-      <Text className="text-sm font-ryco-bold text-foreground">
-        Banked resets{state.account?.credits ? ` · ${state.account.credits.availableCount}` : ""}
-      </Text>
-      {!allowed ? (
-        <Note>Reconnect with account-change permission to use reset credits.</Note>
-      ) : null}
-      {busy ? (
-        <Note>
-          {state.phase === "refreshing"
-            ? "Refreshing account limits…"
-            : state.phase === "submitting"
-              ? "Checking account and redeeming…"
-              : "Loading reset credits…"}
-        </Note>
-      ) : null}
-      {state.account
-        ? resetCreditDetailLines(state.account).map((line) => <Note key={line}>{line}</Note>)
-        : null}
-      {state.account?.unavailableReason && state.account.credits ? (
-        <Note>{state.account.unavailableReason}</Note>
-      ) : null}
-      {state.account?.accountLabel ? <Note>Account: {state.account.accountLabel}</Note> : null}
-      {state.message ? <Note>{state.message}</Note> : null}
-      {state.phase === "confirming" ? (
-        <View accessibilityRole="alert" className="gap-2">
-          <Note>
-            Use one banked reset for {state.account?.accountLabel ?? "this Codex account"}? A credit
-            is spent only if Codex accepts the reset. This cannot be undone.
-          </Note>
-          <ResetCreditButton
-            label="Confirm redemption"
-            disabled={!allowed}
-            onPress={() => void controller.confirm(apiRef.current, ready)}
-          />
-          <ResetCreditButton label="Cancel" disabled={false} onPress={() => controller.cancel()} />
+      <Text className="text-sm font-ryco-bold text-foreground">{credits.title}</Text>
+      {credits.notes.map((note) => (
+        <Note key={note}>{note}</Note>
+      ))}
+      {credits.confirmation === null ? null : (
+        <View accessibilityRole="alert">
+          <Note>{credits.confirmation}</Note>
         </View>
-      ) : state.attempt ? (
-        <ResetCreditButton
-          label="Retry same reset attempt"
-          disabled={!allowed || busy || mismatched}
-          onPress={() => void controller.confirm(apiRef.current, ready)}
-        />
-      ) : (
-        <ResetCreditButton
-          label="Use one reset…"
-          disabled={
-            !allowed ||
-            busy ||
-            !state.account?.accountBinding ||
-            !(state.account.credits && state.account.credits.availableCount > 0)
-          }
-          onPress={() => controller.requestConfirmation(allowed)}
-        />
       )}
-      <ResetCreditButton
-        label="Refresh resets"
-        disabled={!allowed || busy}
-        onPress={() => void controller.load(apiRef.current, ready)}
-      />
+      {buttons}
     </View>
   );
 }

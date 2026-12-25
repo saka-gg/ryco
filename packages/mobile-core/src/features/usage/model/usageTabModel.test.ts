@@ -1,7 +1,7 @@
 import { EnvironmentId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
+import type { InboxEnvironment } from "../../chats/model/inboxModel.ts";
 import {
   ALL_DEVICES,
   LIMITS_AUTO_REFRESH_INTERVAL_MS,
@@ -11,7 +11,7 @@ import {
   usageMachinePick,
   usageViewHasRange,
   linkedUsageViewToOpen,
-} from "./usageTabModel";
+} from "./usageTabModel.ts";
 
 function device(
   id: string,

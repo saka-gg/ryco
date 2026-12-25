@@ -12,8 +12,15 @@ import Svg, {
 } from "react-native-svg";
 import { AppText as Text } from "../../../components/AppText";
 import { useFontFamily } from "../../../lib/useFontFamily";
-import { chartDomain, closestPoint, monotonePath } from "./chartGeometry";
-import { compact, dayLabel, useStatisticsPalette } from "./StatisticsParts";
+import {
+  chartDateIndices,
+  chartDomain,
+  chartTicks,
+  closestPoint,
+  monotonePath,
+} from "@ryco/mobile-core/features/usage/model/chartGeometry";
+import { compact, dayLabel } from "@ryco/mobile-core/features/usage/model/statisticsFormat";
+import { useStatisticsPalette } from "./StatisticsParts";
 
 export function StatisticsChart(props: {
   points: readonly { date: string; first: number; second: number }[];
@@ -52,15 +59,7 @@ export function StatisticsChart(props: {
   const second = props.points.map((point, index) => ({ x: x(index), y: y(point.second) }));
   const firstColor = props.kind === "usage" ? "#d97757" : colors.success;
   const secondColor = props.kind === "usage" ? colors.foreground : colors.danger;
-  const dateIndices = [
-    ...new Set(
-      Array.from({ length: Math.min(4, props.points.length) }, (_, index) =>
-        Math.round(
-          (index * (props.points.length - 1)) / Math.max(1, Math.min(4, props.points.length) - 1),
-        ),
-      ),
-    ),
-  ];
+  const dateIndices = chartDateIndices(props.points.length, 4);
   const selectedPoint = selected === null ? null : props.points[selected];
   const area = (points: typeof first) =>
     points.length
@@ -128,10 +127,7 @@ export function StatisticsChart(props: {
                 <Stop offset="95%" stopColor={secondColor} stopOpacity={0.01} />
               </LinearGradient>
             </Defs>
-            {Array.from(
-              { length: 5 },
-              (_, index) => positive - (index * (positive + negative)) / 4,
-            ).map((value) => (
+            {chartTicks(domain).map((value) => (
               <ViewlessGrid
                 fontFamily={fontFamily}
                 key={value}

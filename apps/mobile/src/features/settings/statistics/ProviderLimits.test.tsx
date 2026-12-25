@@ -31,7 +31,8 @@ vi.mock("./StatisticsParts", () => ({
     </p>
   ),
 }));
-import { ProviderLimits, type ProviderLimitsNode } from "./ProviderLimits";
+import type { ProviderLimitsNode } from "@ryco/mobile-core/features/usage/model/providerLimitsModel";
+import { ProviderLimits } from "./ProviderLimits";
 
 const now = Date.now();
 const provider = {

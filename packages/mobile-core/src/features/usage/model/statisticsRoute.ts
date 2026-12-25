@@ -1,4 +1,4 @@
-import { MAIN_TABS } from "@ryco/mobile-core/features/navigation/model/mainTabs";
+import { MAIN_TABS } from "../../navigation/model/mainTabs.ts";
 
 export type StatisticsTab = "usage" | "activity" | "limits";
 

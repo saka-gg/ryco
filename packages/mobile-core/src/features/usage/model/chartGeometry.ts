@@ -57,6 +57,24 @@ export function chartDomain(min: number, max: number): { min: number; max: numbe
 export function chartCeiling(value: number): number {
   return chartDomain(0, value).max;
 }
+/** The five values a chart draws a line at, from the lowest to the highest. */
+export function chartTicks(domain: { readonly min: number; readonly max: number }): number[] {
+  return Array.from(
+    { length: 5 },
+    (_, index) => domain.min + ((domain.max - domain.min) * index) / 4,
+  );
+}
+/** The days whose date is written under a chart: the first, the last and evenly between them. */
+export function chartDateIndices(count: number, labels: number): number[] {
+  const shown = Math.min(labels, count);
+  return [
+    ...new Set(
+      Array.from({ length: shown }, (_, index) =>
+        Math.round((index * (count - 1)) / Math.max(1, shown - 1)),
+      ),
+    ),
+  ];
+}
 export function closestPoint(x: number, left: number, width: number, count: number): number {
   return Math.max(0, Math.min(count - 1, Math.round(((x - left) / width) * (count - 1))));
 }

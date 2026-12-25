@@ -28,9 +28,9 @@ import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { canChangeNodeSettings } from "@ryco/mobile-core/features/settings/model/nodeSettingsTargets";
 import { ActivityStatistics } from "../settings/statistics/ActivityStatistics";
 import { ProviderLimits } from "../settings/statistics/ProviderLimits";
-import { providerLimitsNodes } from "../settings/statistics/providerLimitsModel";
+import { providerLimitsNodes } from "@ryco/mobile-core/features/usage/model/providerLimitsModel";
 import { Tabs } from "../settings/statistics/StatisticsParts";
-import { statisticsTabParam } from "../settings/statistics/statisticsRoute";
+import { statisticsTabParam } from "@ryco/mobile-core/features/usage/model/statisticsRoute";
 import { UsageStatistics } from "../settings/statistics/UsageStatistics";
 import { useStatisticsData } from "../settings/statistics/useStatisticsData";
 import { useLimitsFocusRefresh } from "./useLimitsFocusRefresh";
@@ -47,7 +47,7 @@ import {
   usageViewHasRange,
   type UsageDeviceNotice,
   type UsageView,
-} from "./usageTabModel";
+} from "@ryco/mobile-core/features/usage/model/usageTabModel";
 
 const TITLE = MAIN_TABS.Usage.title;
 // A quick refresh never flashes the content: dimming waits this long.

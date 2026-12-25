@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import { subscribeAppInFront } from "../../platform/appInFront";
-import { limitsFocusRefresh } from "./usageTabModel";
+import { limitsFocusRefresh } from "@ryco/mobile-core/features/usage/model/usageTabModel";
 
 /**
  * Ask the providers for their limits again when Limits come back into view:

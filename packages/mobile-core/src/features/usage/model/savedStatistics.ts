@@ -6,10 +6,10 @@ import { StatisticsSnapshot } from "@ryco/contracts/statistics";
 import { UsageSummary } from "@ryco/contracts/usage";
 import * as Schema from "effect/Schema";
 
-import { awaitSavedQueryStore } from "@ryco/mobile-core/persistence/savedQueries";
-import { schemaSavedQueryCodec } from "@ryco/mobile-core/persistence/savedQueryCodec";
-import type { InboxEnvironment } from "@ryco/mobile-core/features/chats/model/inboxModel";
-import type { StatisticsTab } from "./statisticsRoute";
+import { awaitSavedQueryStore } from "../../../persistence/savedQueries.ts";
+import { schemaSavedQueryCodec } from "../../../persistence/savedQueryCodec.ts";
+import type { InboxEnvironment } from "../../chats/model/inboxModel.ts";
+import type { StatisticsTab } from "./statisticsRoute.ts";
 
 /**
  * Each device's last usable Usage, Activity and Limits answer, kept on the

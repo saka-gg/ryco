@@ -21,7 +21,7 @@ import {
   type SubscriptionLimitsEnvironment,
 } from "@ryco/client-runtime/usage";
 
-import type { NodeStatistics } from "./useStatisticsData";
+import type { NodeStatistics } from "../statisticsLoader.ts";
 
 /**
  * One device's providers and hubs, as the Limits tab read them: the same shape every shared

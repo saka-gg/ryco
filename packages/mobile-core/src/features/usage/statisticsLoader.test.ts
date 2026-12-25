@@ -6,27 +6,33 @@ import {
   type ServerConfig,
 } from "@ryco/contracts";
 import { usageSummaryCache } from "@ryco/client-runtime/usage";
-import { mobileCliProxyHubReads } from "../../../state/cliProxyHubReads";
 import {
   resetEnvironmentServerConfigsForTests,
   writeEnvironmentServerConfig,
-} from "../../../state/environmentServerConfigs";
+  type WsRpcClient,
+} from "@ryco/client-runtime/rpc";
+
+import { createCliProxyHubReads } from "./cliProxyHubReads.ts";
 import {
   cachedNodeUsage,
+  createNodeStatisticsLoader,
+  createStatisticsData,
   deriveStatisticsView,
-  loadNodeStatistics,
   nodeAnswer,
   type NodeAnswer,
-} from "./useStatisticsData";
-const rpc = vi.hoisted(() => ({
+} from "./statisticsLoader.ts";
+
+const rpc = {
   server: {
     getStatistics: vi.fn(),
     getUsageSummary: vi.fn(),
     refreshProviders: vi.fn(),
     readCliProxyHubs: vi.fn(),
   },
-}));
-vi.mock("../../../connection/environmentApi", () => ({ readRpcClient: () => rpc }));
+};
+const readClient = () => rpc as unknown as WsRpcClient;
+const hubReads = createCliProxyHubReads(readClient);
+const loadNodeStatistics = createNodeStatisticsLoader({ readClient, hubReads });
 const environment = {
   environmentId: EnvironmentId.make("device"),
   label: "Mac",
@@ -36,10 +42,10 @@ const environment = {
 beforeEach(() => {
   vi.resetAllMocks();
   usageSummaryCache.clear();
-  mobileCliProxyHubReads.clear();
+  hubReads.clear();
   resetEnvironmentServerConfigsForTests();
 });
-describe("mobile statistics loading", () => {
+describe("statistics loading", () => {
   it("does not query offline devices or nodes without owner access", async () => {
     const offline = await loadNodeStatistics(
       { ...environment, connectionState: "offline" },
@@ -170,7 +176,7 @@ it("shows stale-contract update instructions returned by the shared transport", 
   expect(result.error).toContain("Update Ryco");
 });
 
-describe("progressive mobile statistics", () => {
+describe("progressive statistics", () => {
   const slow = { ...environment, environmentId: EnvironmentId.make("slow-device"), label: "Mini" };
 
   it("forwards the caller's signal so a superseded range scan is withdrawn", async () => {
@@ -258,5 +264,35 @@ describe("progressive mobile statistics", () => {
       nodes: [{ activity: { generatedAt: "saved" }, error: "This device is reconnecting." }],
       loading: false,
     });
+  });
+});
+
+describe("asking the devices", () => {
+  const other = { ...environment, environmentId: EnvironmentId.make("other"), label: "Mini" };
+
+  it("asks again only for what changed, and past the caches when a person refreshes", async () => {
+    const load = vi.fn(async (asked: typeof environment) => ({
+      environment: asked,
+      providers: [],
+    }));
+    const data = createStatisticsData(load as never);
+    data.ask([environment], "limits", "30d");
+    // The same devices as new objects, as after an unrelated config push.
+    data.ask([{ ...environment }], "limits", "30d");
+    await vi.waitFor(() => expect(data.read().answers.size).toBe(1));
+    expect(load).toHaveBeenCalledTimes(1);
+
+    data.ask([environment, other], "limits", "30d");
+    await vi.waitFor(() => expect(data.read().answers.size).toBe(2));
+    expect(load.mock.calls.map(([asked]) => asked.label)).toEqual(["Mac", "Mini"]);
+
+    data.reload();
+    data.refresh();
+    expect(load.mock.calls.slice(2).map((call) => (call as unknown[])[3])).toEqual([
+      expect.objectContaining({ fresh: false }),
+      expect.objectContaining({ fresh: false }),
+      expect.objectContaining({ fresh: true }),
+      expect.objectContaining({ fresh: true }),
+    ]);
   });
 });

@@ -37,7 +37,6 @@ export const MOBILE_PURE_TEST_FILES = [
   "src/features/identity/savedHubSessionModel.test.ts",
   "src/features/review/reviewHighlighterEngine.test.ts",
   "src/features/review/shikiReviewHighlighter.test.ts",
-  "src/features/settings/statistics/chartGeometry.test.ts",
   "src/features/sourceControl/sourceControlModel.test.ts",
   "src/features/threads/forkDestinationModel.test.ts",
   "src/features/threads/htmlRenderSourceLines.test.ts",

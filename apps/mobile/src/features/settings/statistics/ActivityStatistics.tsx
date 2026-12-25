@@ -11,26 +11,25 @@ import {
 } from "../../../components/icons";
 import { StatisticsChart } from "./StatisticsCharts";
 import type { StatisticsSnapshot } from "@ryco/contracts";
-import {
-  aggregateByProject,
-  buildProjectTitleMap,
-  buildTimeSeries,
-  filterBuckets,
-  sumTotals,
-  type StatRange,
-} from "@ryco/client-runtime/usage";
+import type { StatRange } from "@ryco/client-runtime/usage";
 import { ActivityHeatmap } from "./ActivityHeatmap";
+import { integer } from "@ryco/mobile-core/features/usage/model/statisticsFormat";
 import {
-  Choice,
-  MiniMetric,
-  Toggle,
-  integer,
-  useStatisticsPalette,
-  Note,
-  Panel,
-  compact,
-  duration,
-} from "./StatisticsParts";
+  DEFAULT_WORK_ACTIVITY_CHOICES,
+  describeWorkActivity,
+  WORK_ACTIVITY_METRIC_OPTIONS,
+  type WorkActivityChoices,
+  type WorkActivityFact,
+} from "@ryco/mobile-core/features/usage/model/workActivityPresentation";
+import { Choice, MiniMetric, Toggle, useStatisticsPalette, Note, Panel } from "./StatisticsParts";
+
+const FACT_ICONS = {
+  time: IconClock,
+  turns: IconActivity,
+  chats: IconMessages,
+  tools: IconTool,
+  files: IconFileDiff,
+} satisfies Record<WorkActivityFact, unknown>;
 
 export function ActivityStatistics({
   snapshot,
@@ -40,137 +39,69 @@ export function ActivityStatistics({
   range: StatRange;
 }) {
   const colors = useStatisticsPalette();
-  const [projectId, setProjectId] = useState("all");
-  const [modelKey, setModelKey] = useState("all");
-  const [metric, setMetric] = useState("turns");
-  const models = [
-    ...new Map(
-      snapshot.dailyBuckets.map((bucket) => [
-        JSON.stringify([bucket.model, bucket.provider ?? null]),
-        { model: bucket.model, provider: bucket.provider },
-      ]),
-    ).entries(),
-  ];
-  const selectedModel = models.find(([key]) => key === modelKey)?.[1];
-  const buckets = filterBuckets(snapshot, {
-    range,
-    projectId: projectId === "all" ? null : projectId,
-    model: selectedModel?.model ?? null,
-    provider: selectedModel?.provider ?? null,
-  });
-  const totals = sumTotals(buckets);
-  const days = buildTimeSeries(snapshot, buckets, range);
-  const projects = aggregateByProject(buckets, buildProjectTitleMap(snapshot)).toSorted(
-    (a, b) => b.activeMs - a.activeMs,
-  );
-  const valueForDay = (day: (typeof days)[number]) =>
-    metric === "turns" ? day.turns : metric === "files" ? day.filesChanged : day.activeMs;
-  const activeDays = days.filter((day) => valueForDay(day) > 0).length;
-  let streak = 0;
-  for (const day of days.toReversed()) {
-    if (valueForDay(day) > 0) streak++;
-    else break;
-  }
-  const busiest = days.toSorted((a, b) => valueForDay(b) - valueForDay(a))[0];
+  const [choices, setChoices] = useState(DEFAULT_WORK_ACTIVITY_CHOICES);
+  const choose = (change: Partial<WorkActivityChoices>) =>
+    setChoices((current) => ({ ...current, ...change }));
+  const activity = describeWorkActivity(snapshot, range, choices);
   return (
     <View style={{ gap: 32 }}>
       <View className="gap-2">
         <Choice
           label="Project"
-          value={projectId}
-          onChange={setProjectId}
-          options={[
-            { value: "all", label: "All projects" },
-            ...snapshot.projects.map((project) => ({ value: project.id, label: project.title })),
-          ]}
+          value={choices.projectId}
+          onChange={(projectId) => choose({ projectId })}
+          options={activity.projectChoices}
         />
         <Choice
           label="Model"
-          value={modelKey}
-          onChange={setModelKey}
-          options={[
-            { value: "all", label: "All models" },
-            ...models.map(([value, model]) => ({
-              value,
-              label: `${model.model}${model.provider ? ` · ${model.provider}` : ""}`,
-            })),
-          ]}
+          value={choices.modelKey}
+          onChange={(modelKey) => choose({ modelKey })}
+          options={activity.modelChoices}
         />
       </View>
-      <Note>
-        Work observed by Ryco on this device. Activity uses UTC days; external CLI sessions appear
-        in Usage.
-      </Note>
+      <Note>{activity.intro}</Note>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-        {[
-          {
-            label: "Active time",
-            value: duration(totals.activeMs),
-            sub: `${compact(totals.totalTokens)} observed tokens`,
-            icon: IconClock,
-          },
-          {
-            label: "Turns",
-            value: integer(totals.turns),
-            sub: "Completed agent turns",
-            icon: IconActivity,
-          },
-          {
-            label: "Chats",
-            value: integer(totals.threadsCreated),
-            sub: "Conversations started",
-            icon: IconMessages,
-          },
-          {
-            label: "Tool uses",
-            value: integer(totals.toolUses),
-            sub: "Observed invocations",
-            icon: IconTool,
-          },
-          {
-            label: "Files changed",
-            value: integer(totals.filesChanged),
-            sub: `+${integer(totals.additions)} / −${integer(totals.deletions)} lines`,
-            icon: IconFileDiff,
-          },
-        ].map((item) => (
-          <View
-            key={item.label}
-            style={{
-              width: "48%",
-              flexGrow: 1,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.card,
-              borderRadius: 12,
-              padding: 16,
-              gap: 8,
-            }}
-          >
-            <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
-              <item.icon size={14} color={colors.muted} />
-              <Text
-                style={{
-                  fontSize: 11,
-                  letterSpacing: 0.66,
-                  textTransform: "uppercase",
-                  color: colors.muted,
-                }}
-              >
-                {item.label}
-              </Text>
-            </View>
-            <Text
-              className="font-ryco-bold"
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={{ fontSize: 24 }}
+        {activity.facts.map((item) => {
+          const FactIcon = FACT_ICONS[item.id];
+          return (
+            <View
+              key={item.id}
+              style={{
+                width: "48%",
+                flexGrow: 1,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.card,
+                borderRadius: 12,
+                padding: 16,
+                gap: 8,
+              }}
             >
-              {item.value}
-            </Text>
-            <Note>{item.sub}</Note>
-          </View>
-        ))}
+              <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
+                <FactIcon size={14} color={colors.muted} />
+                <Text
+                  style={{
+                    fontSize: 11,
+                    letterSpacing: 0.66,
+                    textTransform: "uppercase",
+                    color: colors.muted,
+                  }}
+                >
+                  {item.label}
+                </Text>
+              </View>
+              <Text
+                className="font-ryco-bold"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={{ fontSize: 24 }}
+              >
+                {item.value}
+              </Text>
+              <Note>{item.detail}</Note>
+            </View>
+          );
+        })}
       </View>
       <Panel
         title="Activity rhythm"
@@ -178,20 +109,13 @@ export function ActivityStatistics({
         action={
           <Toggle
             label="Activity metric"
-            value={metric}
-            onChange={setMetric}
-            options={[
-              { value: "turns", label: "Turns" },
-              { value: "activeMs", label: "Time" },
-              { value: "files", label: "Files" },
-            ]}
+            value={choices.metric}
+            onChange={(metric) => choose({ metric })}
+            options={WORK_ACTIVITY_METRIC_OPTIONS}
           />
         }
       >
-        <ActivityHeatmap
-          points={days.map((day) => ({ date: day.date, first: valueForDay(day) }))}
-          format={metric === "activeMs" ? duration : integer}
-        />
+        <ActivityHeatmap points={activity.days} prompt={activity.rhythm.prompt} />
         <View
           style={{
             flexDirection: "row",
@@ -201,30 +125,28 @@ export function ActivityStatistics({
             paddingTop: 16,
           }}
         >
-          <MiniMetric label="Active days" value={integer(activeDays)} />
-          <MiniMetric label="Current streak" value={`${streak}d`} />
-          <MiniMetric
-            label="Busiest UTC day"
-            value={
-              busiest && valueForDay(busiest) > 0
-                ? `${busiest.date.slice(5)} · ${metric === "activeMs" ? duration(valueForDay(busiest)) : integer(valueForDay(busiest))}`
-                : "—"
-            }
-          />
+          {activity.rhythm.facts.map((fact) => (
+            <MiniMetric key={fact.label} label={fact.label} value={fact.value} />
+          ))}
         </View>
       </Panel>
       <Panel title="Projects" icon={<IconActivity size={14} color={colors.muted} />}>
-        <ProjectBars projects={projects} metric={metric} />
+        <ProjectBars projects={activity.projects} empty={activity.noProjects} />
       </Panel>
       <Panel title="Code changes" icon={<IconFileDiff size={14} color={colors.muted} />}>
         <View style={{ flexDirection: "row", gap: 16 }}>
-          <MiniMetric label="Files" value={integer(totals.filesChanged)} />
-          <MiniMetric label="Added" value={`+${integer(totals.additions)}`} tone="positive" />
-          <MiniMetric label="Removed" value={`−${integer(totals.deletions)}`} tone="negative" />
+          {activity.changes.facts.map((fact, index) => (
+            <MiniMetric
+              key={fact.label}
+              label={fact.label}
+              value={fact.value}
+              {...(index === 0 ? {} : { tone: index === 1 ? "positive" : "negative" })}
+            />
+          ))}
         </View>
         <StatisticsChart
           kind="changes"
-          points={days.map((day) => ({
+          points={activity.days.map((day) => ({
             date: day.date,
             first: day.additions,
             second: day.deletions,
@@ -246,23 +168,18 @@ export function ActivityStatistics({
             borderColor: colors.border,
           }}
         >
-          {[
-            ["Active", snapshot.worktrees.active],
-            ["Created", snapshot.worktrees.created],
-            ["Archived", snapshot.worktrees.archived],
-            ["Open PRs", snapshot.worktrees.openPrs],
-          ].map(([label, value]) => (
-            <MiniMetric key={label} label={String(label)} value={integer(Number(value))} />
+          {activity.sourceControl.facts.map((fact) => (
+            <MiniMetric key={fact.label} label={fact.label} value={fact.value} />
           ))}
         </View>
-        {!snapshot.recentPullRequests.length ? (
+        {activity.sourceControl.pullRequests.length === 0 ? (
           <View style={{ padding: 32, alignItems: "center" }}>
-            <Note>No projected pull requests yet.</Note>
+            <Note>{activity.sourceControl.empty}</Note>
           </View>
         ) : (
-          snapshot.recentPullRequests.slice(0, 6).map((pr) => (
+          activity.sourceControl.pullRequests.map((pr) => (
             <View
-              key={`${pr.worktreeId}:${pr.prNumber}`}
+              key={pr.id}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -275,10 +192,10 @@ export function ActivityStatistics({
               <IconGitPullRequest size={16} color={colors.muted} />
               <View style={{ flex: 1 }}>
                 <Text className="font-ryco-medium" numberOfLines={1} style={{ fontSize: 14 }}>
-                  {pr.prTitle || pr.worktreeTitle || pr.branch}
+                  {pr.title}
                 </Text>
                 <Text numberOfLines={1} style={{ fontSize: 11, color: colors.muted, marginTop: 2 }}>
-                  {pr.projectTitle} · #{pr.prNumber} · {new Date(pr.updatedAt).toLocaleDateString()}
+                  {pr.detail}
                 </Text>
               </View>
               <Text
@@ -288,10 +205,10 @@ export function ActivityStatistics({
                   paddingHorizontal: 6,
                   paddingVertical: 3,
                   backgroundColor: colors.accent,
-                  color: pr.prState === "merged" ? colors.success : colors.muted,
+                  color: pr.isMerged ? colors.success : colors.muted,
                 }}
               >
-                {pr.prIsDraft ? "Draft" : (pr.prState ?? (pr.active ? "Open" : "Archived"))}
+                {pr.state}
               </Text>
             </View>
           ))
@@ -302,55 +219,40 @@ export function ActivityStatistics({
 }
 function ProjectBars({
   projects,
-  metric,
+  empty,
 }: {
-  projects: ReturnType<typeof aggregateByProject>;
-  metric: string;
+  projects: ReturnType<typeof describeWorkActivity>["projects"];
+  empty: string;
 }) {
   const colors = useStatisticsPalette();
   const [selected, setSelected] = useState<string | null>(null);
-  const valueOf = (project: (typeof projects)[number]) =>
-    metric === "turns"
-      ? project.turns
-      : metric === "activeMs"
-        ? project.activeMs
-        : project.filesChanged;
-  const rows = projects.toSorted((a, b) => valueOf(b) - valueOf(a)).slice(0, 6);
-  const max = Math.max(1, ...rows.map(valueOf));
   return (
     <View style={{ height: 220, justifyContent: "space-evenly" }}>
-      {rows.length ? (
-        rows.map((project, index) => (
+      {projects.length ? (
+        projects.map((project) => (
           <Pressable
-            key={project.projectId}
-            accessibilityLabel={`${project.title}: ${metric === "activeMs" ? duration(valueOf(project)) : integer(valueOf(project))}`}
-            onPress={() => setSelected(project.projectId === selected ? null : project.projectId)}
+            key={project.id}
+            accessibilityLabel={`${project.title}: ${project.value}`}
+            onPress={() => setSelected(project.id === selected ? null : project.id)}
             style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 30 }}
           >
             <Text
               numberOfLines={1}
               style={{ width: 86, textAlign: "right", fontSize: 11, color: colors.muted }}
             >
-              {project.title.length > 14 ? `${project.title.slice(0, 13)}…` : project.title}
+              {project.label}
             </Text>
             <View style={{ flex: 1 }}>
               <View
                 style={{
                   height: 26,
-                  width: `${(valueOf(project) / max) * 100}%`,
-                  backgroundColor: [
-                    "#497ef7",
-                    "#00b5b5",
-                    "#e99b2a",
-                    "#f4455d",
-                    "#4ac06c",
-                    "#9b61ea",
-                  ][index],
+                  width: `${project.share * 100}%`,
+                  backgroundColor: project.color,
                   borderTopRightRadius: 4,
                   borderBottomRightRadius: 4,
                 }}
               />
-              {selected === project.projectId ? (
+              {selected === project.id ? (
                 <Text
                   style={{
                     position: "absolute",
@@ -361,14 +263,14 @@ function ProjectBars({
                     color: colors.foreground,
                   }}
                 >
-                  {metric === "activeMs" ? duration(valueOf(project)) : integer(valueOf(project))}
+                  {project.value}
                 </Text>
               ) : null}
             </View>
           </Pressable>
         ))
       ) : (
-        <Note>No project activity yet.</Note>
+        <Note>{empty}</Note>
       )}
     </View>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { chartCeiling, closestPoint, monotonePath } from "./chartGeometry";
+import { chartCeiling, closestPoint, monotonePath } from "./chartGeometry.ts";
 
 describe("native statistics chart geometry", () => {
   it("handles empty, one-day, and flat series without invalid paths", () => {
