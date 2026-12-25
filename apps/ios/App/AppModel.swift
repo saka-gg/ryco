@@ -56,6 +56,10 @@ import SwiftUI
         showsDesignGallery = true
         return
       }
+      if ConnectionLog.isLink(url) {
+        await ConnectionLog.save(from: core)
+        return
+      }
     #endif
     unreadLinks.append(url)
     await readLinks()

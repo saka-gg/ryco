@@ -12,6 +12,7 @@ import {
   EarlyRelaySocket,
 } from "@ryco/client-runtime/relay/earlyRelaySocket";
 
+import { watchSocket } from "../diagnostics/connectionLog.ts";
 import { createMobileDpopSigner } from "../platform/dpopSigner.ts";
 import { hubHost } from "../platform/hubHost.ts";
 import { mobileSessionCredentials } from "../platform/sessionCredentials.ts";
@@ -240,7 +241,10 @@ export function defaultCreateSocket(
     protocols: string[] | undefined,
     options: { headers: Readonly<Record<string, string>> },
   ) => NativeSocketLike;
-  return new constructor(url, protocols === undefined ? undefined : [...protocols], { headers });
+  return watchSocket(
+    url,
+    new constructor(url, protocols === undefined ? undefined : [...protocols], { headers }),
+  );
 }
 
 type InboundMessage =

@@ -10,6 +10,7 @@ public enum BridgeContracts {
     "chats": ChatsContract.fingerprint,
     "composer": ComposerContract.fingerprint,
     "connection": ConnectionContract.fingerprint,
+    "diagnostics": DiagnosticsContract.fingerprint,
     "hub": HubContract.fingerprint,
     "navigation": NavigationContract.fingerprint,
     "thread": ThreadContract.fingerprint,

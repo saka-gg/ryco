@@ -2,6 +2,8 @@ import * as Schema from "effect/Schema";
 
 import { createBridgeServer, type BridgeServer } from "./bridge/server.ts";
 import { wireDecoder } from "./bridge/unreadable.ts";
+import { watchSocket, type WatchedSocket } from "./diagnostics/connectionLog.ts";
+import { watchConnections } from "./diagnostics/watchConnections.ts";
 import { createFeatures } from "./features.ts";
 import { createHubDevice } from "./host/hubDevice.ts";
 import { createHostClientCache } from "./host/clientCache.ts";
@@ -77,9 +79,12 @@ export function startCore(
     socket: {
       webSocketConstructor: (url, protocols) => {
         const { WebSocket: Socket } = globalThis as unknown as {
-          readonly WebSocket: new (url: string, protocols?: unknown) => unknown;
+          readonly WebSocket: new (url: string, protocols?: unknown) => WatchedSocket;
         };
-        return new Socket(url, typeof protocols === "object" ? [...protocols] : protocols);
+        return watchSocket(
+          url,
+          new Socket(url, typeof protocols === "object" ? [...protocols] : protocols),
+        );
       },
     },
     appLifecycle: lifecycle,
@@ -114,12 +119,14 @@ export function startCore(
     ...(options.validateOutput === undefined ? {} : { validateOutput: options.validateOutput }),
   });
   server.start();
+  const stopWatching = watchConnections(core);
   const stop = core.start();
   return {
     receive: server.receive,
     dispose: () => {
       server.dispose();
       stop();
+      stopWatching();
     },
   };
 }

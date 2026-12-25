@@ -3,6 +3,7 @@ import type { AppLifecycleService } from "@ryco/client-runtime/platform";
 
 import type { WireSchema } from "../bridge/define.ts";
 import { wireDecoder } from "../bridge/unreadable.ts";
+import { connectionLog } from "../diagnostics/connectionLog.ts";
 import { createPhoneLifecycle } from "../platform/phoneLifecycle.ts";
 
 /** What the host tells the core without being asked. */
@@ -41,12 +42,18 @@ export function createHostAppLifecycle(): {
     lifecycle,
     receive: (name, payload) => {
       switch (name) {
-        case "app-phase":
-          lifecycle.reportPhase(readAppPhase(payload).phase);
+        case "app-phase": {
+          const { phase } = readAppPhase(payload);
+          connectionLog.note("phase", { phase });
+          lifecycle.reportPhase(phase);
           return;
-        case "network-path":
-          lifecycle.reportNetwork(readNetworkPath(payload));
+        }
+        case "network-path": {
+          const network = readNetworkPath(payload);
+          connectionLog.note("network", network);
+          lifecycle.reportNetwork(network);
           return;
+        }
         default:
           throw new Error(`Unknown host signal ${name}.`);
       }

@@ -6,10 +6,23 @@ import {
 import { bindConnectivityRecovery } from "@ryco/client-runtime/connection";
 
 import { getMobileHostedConnectionCoordinator } from "../connection/hostedConnectionCoordinator.ts";
+import { connectionLog } from "../diagnostics/connectionLog.ts";
 import { mobileAppLifecycle } from "../platform/appLifecycle.ts";
 import { hubHost } from "../platform/hubHost.ts";
 import { createMobileBackgroundStayPolicy } from "./backgroundStay.ts";
 import { createRetainedWake } from "./retainedWake.ts";
+
+/** Both ends of a step: one that never ends is what would hold every later one up. */
+async function logged(step: string, run: () => Promise<void>): Promise<void> {
+  connectionLog.note(step);
+  try {
+    await run();
+    connectionLog.note(`${step}-done`);
+  } catch (error) {
+    connectionLog.note(`${step}-failed`);
+    throw error;
+  }
+}
 
 function bindRecovery(): () => void {
   const retainedWake = createRetainedWake({
@@ -19,10 +32,15 @@ function bindRecovery(): () => void {
   });
   const stop = bindConnectivityRecovery({
     lifecycle: mobileAppLifecycle,
-    suspend: (reason) => hostedHubController.suspendBrowser(reason),
+    suspend: (reason) => {
+      connectionLog.note("hub-suspend", { reason });
+      hostedHubController.suspendBrowser(reason);
+    },
     releaseBackground: () =>
-      getMobileHostedConnectionCoordinator().releaseNonRetainedForBackground(),
-    recover: () => hostedHubController.recoverAfterConnectivity(),
+      logged("hub-release", () =>
+        getMobileHostedConnectionCoordinator().releaseNonRetainedForBackground(),
+      ),
+    recover: () => logged("hub-recover", () => hostedHubController.recoverAfterConnectivity()),
     beginWake: () => retainedWake.begin(),
     cancelWake: () => {
       retainedWake.cancel();
