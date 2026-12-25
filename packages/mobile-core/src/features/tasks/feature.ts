@@ -4,7 +4,7 @@ import { createTaskCaptures } from "./capture.ts";
 import { tasksContract } from "./contract.ts";
 import { createTaskSheets } from "./detail.ts";
 import { createTasksList } from "./list.ts";
-import { runTaskUndo, taskUndoNotices } from "./model/taskUndo.ts";
+import { dismissTaskUndo, runTaskUndo, taskUndoNotices } from "./model/taskUndo.ts";
 
 /** Runs it for a command that answers nothing. */
 const done = (_: unknown) => ({});
@@ -64,6 +64,7 @@ export function tasksFeature(core: PhoneCore): Feature {
       },
       setRowDue: ({ rowId, choice }) => done(list.setRowDue(rowId, choice)),
       undo: ({ noticeId }) => done(runTaskUndo(noticeId)),
+      dismissUndo: ({ noticeId }) => done(dismissTaskUndo(noticeId)),
       remove: async (target) => ({
         removed: await sheets.with(target, (sheet) => sheet.remove()),
       }),

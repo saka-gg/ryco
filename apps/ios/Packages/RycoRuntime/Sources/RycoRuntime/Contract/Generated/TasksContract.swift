@@ -633,6 +633,20 @@ public struct TasksUndoCommand: BridgeCommand, Codable, Hashable {
   public typealias Failure = NoFailure
 }
 
+public struct TasksDismissUndoCommand: BridgeCommand, Codable, Hashable {
+  public var noticeId: Int
+
+  public init(noticeId: Int) {
+    self.noticeId = noticeId
+  }
+
+  public static let name = "tasks.dismissUndo"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
 public struct TasksRemoveCommand: BridgeCommand, Codable, Hashable {
   public var environmentId: String
   public var taskId: String
@@ -2738,5 +2752,5 @@ public struct TasksTaskTarget: Codable, Hashable, Sendable {
 }
 
 public enum TasksContract {
-  public static let fingerprint = "7ab9dd1e5d1e0507"
+  public static let fingerprint = "b1b83aaaaf5b1b71"
 }

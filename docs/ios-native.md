@@ -357,6 +357,25 @@ Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Wai
 while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
 machine sent its projects again.
 
+### Tasks
+
+The Tasks tab is the person's own to-do list, which each machine keeps for itself; an agent's runs are
+not on it. The `tasks` feature in the core has four topics: `list` (every machine's tasks by due day, or the
+tasks whose chats show together), `detail` (one task's sheet), `capture` (the quick "New task") and `undo`.
+`App/Tasks/Tasks*.swift` and `App/Tasks/Task*.swift` draw them. The Expo app imports the models and the
+services under them (`model/`, `service.ts`), so a rule has one home.
+
+- **What was read is saved** and shows at once, greyed and unchangeable, while its machine is away. Whether a
+  machine takes a change is `readNodeMethodCapability`'s answer, never "connected".
+- **Text belongs to the field while it is typed.** Swift sends every change (`tasks.write`) and shows what
+  `tasks.endEditing` answers. The core saves notes a moment later, a title when its field is left, and
+  whatever is left when the sheet's topic ends.
+- **A checked task stays in place for a moment** before it moves to Done; the core times that, and the list
+  going away sends it at once.
+- **Starting a chat** opens the New Task screen with `localTaskId`. The core fills the form in from the task
+  and starts it through the machine's own task start, which links the chat and copies the task's files.
+- **Questions** (delete a task or a file) are the core's, and show over the sheet that asked.
+
 ### Notifications
 
 [push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
@@ -618,7 +637,7 @@ starts with `launchFresh()`. For what no node can bring about, such as a storage
 `changeCore(of:with:)` puts a script behind the core that changes what it hears or says.
 A test asks `ScratchNode` for a pairing link, a chat of its own, a second node with the
 same repository or a message "from another device". The
-words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …) are listed at the top of
+words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, `[todo]`, …) are listed at the top of
 `scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
 
 `e2e-hub.ts` does the same against a Hub you started for it: it enrolls the scratch node there, signs in on
@@ -670,9 +689,11 @@ CI does not build the app yet.
   the archive; other screens that archive or pin should share it.
 - **New task** (`App/Tasks`): starting from a branch, pull request, issue or work item (`NewTaskSourcePicker` in
   `apps/mobile`), the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
-  (`share`), a task of the Tasks page (`localTaskId`) and the Home Screen quick actions. The route parses
-  `share` and `localTaskId`, and nothing reads them. A default model whose agent is turned off on the machine is
+  (`share`) and the Home Screen quick actions. The route parses `share`, and nothing reads it. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.
+- **Tasks** (`App/Tasks`): the schedules over the list (`ScheduledSection` in `apps/mobile`), adding a task from
+  a chat or a pull request (`TaskCaptureHost`, with its link on the capture) and finding tasks from the search
+  screen (`taskSearchSource.ts`). A task's file only shows its name, as in the Expo app.
 - **Thread**: forks, side chats, subagents, artifacts, find in chat, read aloud and pull request watches are
   not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why

@@ -177,6 +177,11 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   });
   fs.writeFileSync(path.join(project, ".gitignore"), ".env\n");
   fs.writeFileSync(path.join(project, "favicon.svg"), PROJECT_ICON);
+  // A worktree needs a commit to start from.
+  await run("git", ["-C", project, "add", "--all"], { env: cleanEnvironment() });
+  const author = ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid"];
+  const commit = ["commit", "--quiet", "--no-gpg-sign", "--no-verify", "--message", "Demo"];
+  await run("git", ["-C", project, ...author, ...commit], { env: cleanEnvironment() });
   fs.writeFileSync(agent, agentScript(), { mode: 0o755 });
   fs.writeFileSync(path.join(home, "userdata/settings.json"), JSON.stringify(settings(agent)));
   if (hub !== undefined) writeHubIdentity(path.join(home, "userdata/hub-identity.json"));

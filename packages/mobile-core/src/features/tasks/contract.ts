@@ -468,6 +468,7 @@ export const tasksContract = defineFeature("tasks", {
       result: Empty,
     }),
     undo: command({ payload: Schema.Struct({ noticeId: Schema.Int }), result: Empty }),
+    dismissUndo: command({ payload: Schema.Struct({ noticeId: Schema.Int }), result: Empty }),
     /** Asks first. */
     remove: command({ payload: Target, result: Schema.Struct({ removed: Schema.Boolean }) }),
 

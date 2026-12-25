@@ -273,6 +273,19 @@ describe("the list", () => {
     expect(notice()).toBeNull();
   });
 
+  it("takes the Undo away unused, and never a newer one", async () => {
+    await begin([localTask("a", { title: "Fix the login" })]);
+    const list = await openList();
+    await run("toggleRow", { rowId: list.row("Fix the login").id });
+    await eventually(() => expect(notice()).not.toBeNull());
+    const id = notice()?.id ?? 0;
+    await run("dismissUndo", { noticeId: id - 1 });
+    expect(notice()?.id).toBe(id);
+    await run("dismissUndo", { noticeId: id });
+    expect(notice()).toBeNull();
+    expect(node.read("a").state).toBe("done");
+  });
+
   it("sends a check that is still settling when the list goes away", async () => {
     await begin([localTask("a", { title: "Fix the login" })]);
     const list = await openList();

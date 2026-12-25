@@ -147,6 +147,25 @@ import XCTest
     }
   }
 
+  /// A task opens on the node's default model, whose agent the scratch node does not have.
+  func chooseAgentOfTheNode() throws {
+    let pill = app.buttons["composer.model"]
+    try waitUntil(pill, "is not enabled", within: 40) { $0.exists && $0.isEnabled }
+    pill.tap()
+    let tab = app.buttons.matching(identifier: "composer.models.tab")
+      .matching(NSPredicate(format: "label CONTAINS 'Cursor'")).firstMatch
+    try require(tab, "The picker does not offer the node's agent.")
+    tab.tap()
+    let row = app.buttons.matching(identifier: "composer.models.row")
+      .matching(NSPredicate(format: "label CONTAINS 'GPT-5.4'")).firstMatch
+    try require(row, "The picker does not list the model.")
+    row.tap()
+    try waitUntil(pill, "does not show the model") { $0.label.contains("GPT-5.4") }
+    // The picker stays open while the model has a dial.
+    if row.exists { app.navigationBars.staticTexts.firstMatch.tap() }
+    XCTAssertTrue(row.waitForNonExistence(timeout: 10), "The picker stayed open.")
+  }
+
   /// An empty field answers with its placeholder.
   func text(of field: XCUIElement) -> String {
     let value = field.value as? String ?? ""

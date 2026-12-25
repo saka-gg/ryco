@@ -306,8 +306,7 @@ import SwiftUI
 
   private static func copy(_ file: Picked) async -> ComposerCopyOutcome {
     do {
-      try await LaunchOptions.current.waitBeforeCopying()
-      let copy = try await file.copy(.shared)
+      let copy = try await file.copied()
       return .copied(
         .init(
           file: ComposerCopiedFile(

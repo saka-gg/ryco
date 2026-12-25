@@ -68,6 +68,29 @@ struct ScratchNode {
     try await startChat(title, agent.rawValue, detached: agent != .replies)
   }
 
+  /// One of the person's own tasks, as an agent on the node adds it.
+  struct NewTask: Encodable {
+    struct Link: Encodable {
+      var kind = "url"
+      var url: String
+    }
+
+    var title: String
+    var notes: String?
+    var priority: String?
+    var dueAt: String?
+    var links: [Link]?
+    /// In the node's project.
+    var inProject: Bool?
+    /// So many of them, numbered.
+    var count: Int?
+  }
+
+  func addTask(_ task: NewTask) async throws {
+    let task = String(decoding: try JSONEncoder().encode(task), as: UTF8.self)
+    _ = try await startChat("Adds a task", "[todo] \(task)")
+  }
+
   /// Starts another node whose project is a checkout of the same repository, once per run.
   /// Returns a link to it.
   func secondNodePairingLink() async throws -> String {
