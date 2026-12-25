@@ -284,6 +284,7 @@ export function openPullRequestDetail(
         readClient: (id) => supervisor.read(id)?.client ?? null,
         readConnection: (id) => supervisor.read(id),
         refreshReads: reads.refreshPullRequestReads,
+        rereadsEditedDetail: true,
       },
     );
     // Reading again what is already on screen from this connection. Nothing is

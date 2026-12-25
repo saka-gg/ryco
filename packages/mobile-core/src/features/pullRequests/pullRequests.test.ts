@@ -743,6 +743,17 @@ describe("changes", () => {
     });
   });
 
+  it("shows the title it was given", async () => {
+    const topic = openDetail();
+    await ready(topic);
+    await act("openSheet", { kind: "edit", threadId: null });
+    await eventually(() => expect(topic.read().state.sheet?.titleText).toBeTruthy());
+    detail = detailOf({ title: "Renamed on the phone" });
+    await act("submitSheet", { title: "Renamed on the phone", body: null });
+    await eventually(() => expect(message(topic)).toBe("Saved."));
+    await eventually(() => expect(topic.read().state.header?.title).toBe("Renamed on the phone"));
+  });
+
   it("completes people and references", async () => {
     const topic = openDetail();
     await ready(topic);

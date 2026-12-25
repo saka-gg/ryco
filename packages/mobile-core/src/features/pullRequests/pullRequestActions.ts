@@ -155,6 +155,11 @@ export interface PullRequestActionsDeps {
   readonly readClient: (environmentId: EnvironmentId) => RpcClient | null;
   readonly readConnection: (environmentId: EnvironmentId) => EnvironmentConnection | null;
   readonly refreshReads: PullRequestReads["refreshPullRequestReads"];
+  /**
+   * Reads the detail again after an edit. The shared refresh scope leaves it out, as the web
+   * writes the returned detail; a phone that does neither keeps showing the old title and labels.
+   */
+  readonly rereadsEditedDetail?: boolean;
 }
 
 export interface PullRequestActionsInput {
@@ -424,13 +429,15 @@ export function pullRequestActionsControl(
     send(
       "update",
       (client) => client.sourceControl.updateChangeRequest(request),
-      (result) =>
-        resolveChangeRequestRefreshScope({
+      (result) => ({
+        ...resolveChangeRequestRefreshScope({
           kind: "update",
           action,
           previous: detail,
           next: result.detail,
         }),
+        ...(deps.rereadsEditedDetail ? { detail: true } : {}),
+      }),
       () => {
         set({ notice: done });
         onDone();
