@@ -128,9 +128,7 @@ export function machineWorkPage(core: SettingsCore, reference: PageReference): S
         value: excluded ? t("work.limits.leftOut") : t("provider.field.on"),
         isEnabled,
         choices: [
-          ...(index > 0
-            ? [{ id: "up", label: t("work.limits.moveUp"), isSelected: false }]
-            : []),
+          ...(index > 0 ? [{ id: "up", label: t("work.limits.moveUp"), isSelected: false }] : []),
           ...(index < rows.length - 1
             ? [{ id: "down", label: t("work.limits.moveDown"), isSelected: false }]
             : []),

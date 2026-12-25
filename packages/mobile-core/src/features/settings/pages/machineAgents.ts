@@ -96,8 +96,7 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
     const action = row.actions[0];
     if (action === undefined) return plainRow(base);
     const run = () => {
-      const { connectAgentControl, repairAgentControl, disconnectAgentControl } =
-        controller.read();
+      const { connectAgentControl, repairAgentControl, disconnectAgentControl } = controller.read();
       if (action.id === "connect") return must(connectAgentControl(workspaceId));
       if (installation === undefined) return;
       return must(

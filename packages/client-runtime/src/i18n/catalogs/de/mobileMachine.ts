@@ -392,7 +392,8 @@ export default {
   // The iPhone app's settings of a machine and its updates.
   "updates.title": "Alles aktualisieren",
   "updates.stopChats": "Laufende Chats stoppen?",
-  "updates.stopChatsDetail": "Die Aktualisierung startet {machines} neu und stoppt die Chats, die dort laufen.",
+  "updates.stopChatsDetail":
+    "Die Aktualisierung startet {machines} neu und stoppt die Chats, die dort laufen.",
   "updates.update": "Aktualisieren",
   "updates.updating": "Wird aktualisiert …",
   "updates.checking": "Suche nach Updates …",

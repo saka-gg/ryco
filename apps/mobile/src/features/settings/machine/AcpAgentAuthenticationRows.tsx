@@ -8,7 +8,10 @@ import { useEnvironmentApi } from "../../../connection/useEnvironmentApi";
 import { useTranslation } from "../../../i18n";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
-import { acpAuthMethodRow, type AcpAuthMethodRow } from "@ryco/mobile-core/features/settings/model/providerInstancesModel";
+import {
+  acpAuthMethodRow,
+  type AcpAuthMethodRow,
+} from "@ryco/mobile-core/features/settings/model/providerInstancesModel";
 
 type ServerApi = NonNullable<NonNullable<ReturnType<typeof useEnvironmentApi>>["server"]>;
 

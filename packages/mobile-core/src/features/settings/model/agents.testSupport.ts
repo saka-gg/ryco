@@ -77,7 +77,11 @@ export function serversFixture(
   return { workspace, servers, warnings: [] };
 }
 
-export function providerFixture(overrides: Partial<McpProviderSupport> = {}): McpProviderSupport {
+export function providerFixture(
+  overrides: {
+    readonly [Key in keyof McpProviderSupport]?: McpProviderSupport[Key] | undefined;
+  } = {},
+): McpProviderSupport {
   return {
     instanceId: "codex",
     driver: "codex",

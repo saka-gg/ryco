@@ -128,8 +128,7 @@ export function createPhoneUpdates(options: {
 
   return {
     runner,
-    plan: () =>
-      plan ?? buildUpdateEverythingPlan({ environments: inputs(), localApp: null }),
+    plan: () => plan ?? buildUpdateEverythingPlan({ environments: inputs(), localApp: null }),
     /** Follows the machines' update states while somebody looks, or a run needs them. */
     subscribe: (changed: () => void): (() => void) => {
       const stopWiring = wiring.start();

@@ -244,11 +244,7 @@ export const appIconsRow = (
 /** Words around the rows, the same on every page. */
 type PageWords = Pick<WirePage["state"], "cancelLabel" | "changeFailed">;
 
-export const wirePage = (
-  page: PageValue,
-  words: PageWords,
-  canRefresh: boolean,
-): WirePage => ({
+export const wirePage = (page: PageValue, words: PageWords, canRefresh: boolean): WirePage => ({
   state: {
     ...words,
     canRefresh,

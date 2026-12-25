@@ -277,9 +277,7 @@ export function machineProviderPage(core: SettingsCore, reference: PageReference
             : plainRow(status),
           ...(detail.version === undefined
             ? []
-            : [
-                plainRow({ id: "version", label: t("provider.version"), value: detail.version }),
-              ]),
+            : [plainRow({ id: "version", label: t("provider.version"), value: detail.version })]),
           promptRow({
             id: "name",
             label: t("provider.displayName"),

@@ -3,7 +3,10 @@ import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobile
 import type { ServerConfig } from "@ryco/contracts";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import type { ServerSettingsPatch } from "@ryco/contracts/settings";
-import type { ShareableServerSettingKey, ShareableSettingValue } from "@ryco/shared/settingsSharing";
+import type {
+  ShareableServerSettingKey,
+  ShareableSettingValue,
+} from "@ryco/shared/settingsSharing";
 
 import {
   canChangeNodeSettings,
