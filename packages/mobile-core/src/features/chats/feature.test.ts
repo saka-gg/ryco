@@ -180,6 +180,39 @@ describe("the list", () => {
     expect(chips(list)).toMatchObject({ "needs-you": 1, working: 3 });
   });
 
+  it("counts the same in chip, heading and rows with several delegating parents", async () => {
+    const parents = ["one", "two", "three"];
+    host.sync([
+      thread("alone", running("alone")),
+      ...parents.flatMap((parent, index) => [
+        thread(parent, running(parent)),
+        ...Array.from({ length: index + 1 }, (_, child) =>
+          thread(`${parent}-${child}`, {
+            lineage: { parentThreadId: parent, rootThreadId: parent, relationship: "delegated" },
+            ...running(`${parent}-${child}`),
+          }),
+        ),
+      ]),
+    ]);
+    const list = openList();
+    const standalone = () =>
+      list.read().lists.rows.filter(({ content }) => content.kind === "chat" && !content.nested)
+        .length;
+    const heading = () =>
+      list
+        .read()
+        .lists.rows.flatMap(({ content }) =>
+          content.kind === "working" ? [content.count] : [],
+        )[0];
+    // Ten chats work. Six of them are folded under the three that started them.
+    expect([chips(list).working, heading(), standalone()]).toEqual([4, 4, 4]);
+    for (const parent of parents) await host.run("toggleGroup", { hostId: rowId(parent) });
+    expect(lines(list).filter((line) => line.startsWith("  "))).toHaveLength(6);
+    expect([chips(list).working, heading(), standalone()]).toEqual([4, 4, 4]);
+    await host.run("selectFilter", { filter: "working" });
+    expect([chips(list).working, standalone()]).toEqual([4, 4]);
+  });
+
   it("filters, and unfolds shelves and a delegated group", async () => {
     host.sync([thread("host"), thread("child", lineage), thread("over", settled)]);
     const list = openList();

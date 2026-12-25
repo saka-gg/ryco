@@ -6,15 +6,28 @@ extension View {
   public func rycoDialog<Item: Identifiable>(
     item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> some View
   ) -> some View {
-    modifier(RycoDialogModifier(item: item, dialog: content))
+    modifier(
+      RycoOverlayModifier(item: item, opening: .fade, closing: .fade) { item, isShown in
+        ZStack {
+          Rectangle().fill(.ryco.backdrop).ignoresSafeArea()
+          RycoDialogCard { content(item) }
+            .padding(.horizontal, .ryco.x6)
+        }
+        .opacity(isShown ? 1 : 0)
+      })
   }
 }
 
-private struct RycoDialogModifier<Item: Identifiable, Dialog: View>: ViewModifier {
+/// Shows something over the whole screen, bars included. The cover itself comes and goes at once;
+/// what is in it moves by itself.
+struct RycoOverlayModifier<Item: Identifiable, Overlay: View>: ViewModifier {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Binding var item: Item?
-  @ViewBuilder let dialog: (Item) -> Dialog
-  /// Stays while the dialog fades out.
+  let opening: RycoMotion
+  /// Nil leaves at once.
+  let closing: RycoMotion?
+  @ViewBuilder let overlay: (_ item: Item, _ isShown: Bool) -> Overlay
+  /// Stays while the overlay moves out.
   @State private var presented: Item?
   @State private var isShown = false
 
@@ -22,29 +35,24 @@ private struct RycoDialogModifier<Item: Identifiable, Dialog: View>: ViewModifie
     content
       .onChange(of: item?.id) {
         if let item {
-          // The cover itself comes and goes at once; only the dialog fades.
           withoutAnimation { presented = item }
         } else {
-          withAnimation(fade) {
+          withAnimation(closing?.animation(reduceMotion: reduceMotion)) {
             isShown = false
           } completion: {
-            withoutAnimation { presented = nil }
+            // Another one may have opened meanwhile.
+            if item == nil { withoutAnimation { presented = nil } }
           }
         }
       }
       .cover(item: $presented) { presented in
-        ZStack {
-          Rectangle().fill(.ryco.backdrop).ignoresSafeArea()
-          RycoDialogCard { dialog(presented) }
-            .padding(.horizontal, .ryco.x6)
-        }
-        .opacity(isShown ? 1 : 0)
-        .onAppear { withAnimation(fade) { isShown = true } }
-        .presentationBackground(.clear)
+        overlay(presented, isShown)
+          .onAppear {
+            withAnimation(opening.animation(reduceMotion: reduceMotion)) { isShown = true }
+          }
+          .presentationBackground(.clear)
       }
   }
-
-  private var fade: Animation? { RycoMotion.fade.animation(reduceMotion: reduceMotion) }
 
   private func withoutAnimation(_ change: () -> Void) {
     var transaction = Transaction()

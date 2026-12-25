@@ -20,9 +20,10 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
     public var line: ChatsLine?
     public var needsVerification: ChatsNeedsVerification?
     public var actionSets: [ChatsRowActions]
+    public var words: ChatsWords
     public var emptyState: ChatsEmptyState?
 
-    public init(loading: Bool, listKey: String, filter: ChatsFilter, chips: [ChatsChip], machineControl: ChatsMachineControl?, machinePicker: ChatsMachinePicker, selectedMachineId: String?, projectMenu: ChatsProjectMenu, selectedProjectId: String?, projectChip: ChatsProjectChip?, line: ChatsLine?, needsVerification: ChatsNeedsVerification?, actionSets: [ChatsRowActions], emptyState: ChatsEmptyState?) {
+    public init(loading: Bool, listKey: String, filter: ChatsFilter, chips: [ChatsChip], machineControl: ChatsMachineControl?, machinePicker: ChatsMachinePicker, selectedMachineId: String?, projectMenu: ChatsProjectMenu, selectedProjectId: String?, projectChip: ChatsProjectChip?, line: ChatsLine?, needsVerification: ChatsNeedsVerification?, actionSets: [ChatsRowActions], words: ChatsWords, emptyState: ChatsEmptyState?) {
       self.loading = loading
       self.listKey = listKey
       self.filter = filter
@@ -36,6 +37,7 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       self.line = line
       self.needsVerification = needsVerification
       self.actionSets = actionSets
+      self.words = words
       self.emptyState = emptyState
     }
 
@@ -53,6 +55,7 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       case line
       case needsVerification
       case actionSets
+      case words
       case emptyState
     }
 
@@ -71,6 +74,7 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.line, forKey: .line)
       try container.encode(self.needsVerification, forKey: .needsVerification)
       try container.encode(self.actionSets, forKey: .actionSets)
+      try container.encode(self.words, forKey: .words)
       try container.encode(self.emptyState, forKey: .emptyState)
     }
 
@@ -88,6 +92,7 @@ public struct ChatsListTopic: BridgeTopic, Codable, Hashable {
       guard left.line == right.line else { return false }
       guard left.needsVerification == right.needsVerification else { return false }
       guard left.actionSets == right.actionSets else { return false }
+      guard left.words == right.words else { return false }
       guard left.emptyState == right.emptyState else { return false }
       return true
     }
@@ -1625,15 +1630,18 @@ public struct ChatsProjectChoice: Codable, Hashable, Sendable {
 
 public struct ChatsProjectMenu: Codable, Hashable, Sendable {
   public var title: String
+  public var buttonLabel: String
   public var choices: [ChatsProjectChoice]
 
-  public init(title: String, choices: [ChatsProjectChoice]) {
+  public init(title: String, buttonLabel: String, choices: [ChatsProjectChoice]) {
     self.title = title
+    self.buttonLabel = buttonLabel
     self.choices = choices
   }
 
   public static func == (left: ChatsProjectMenu, right: ChatsProjectMenu) -> Bool {
     guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.buttonLabel, right.buttonLabel) else { return false }
     guard left.choices == right.choices else { return false }
     return true
   }
@@ -1850,6 +1858,52 @@ public struct ChatsRowActions: Codable, Hashable, Sendable {
     guard left.snooze == right.snooze else { return false }
     guard left.snoozeTimes == right.snoozeTimes else { return false }
     guard left.archive == right.archive else { return false }
+    return true
+  }
+}
+
+public struct ChatsWords: Codable, Hashable, Sendable {
+  public var filters: String
+  public var search: String
+  public var searchPrompt: String
+  public var cancelSearch: String
+  public var newTask: String
+  public var newTaskDetail: String
+  public var newChat: String
+  public var newChatDetail: String
+  public var snoozeUntil: String
+  public var showDetails: String
+  public var expanded: String
+  public var collapsed: String
+
+  public init(filters: String, search: String, searchPrompt: String, cancelSearch: String, newTask: String, newTaskDetail: String, newChat: String, newChatDetail: String, snoozeUntil: String, showDetails: String, expanded: String, collapsed: String) {
+    self.filters = filters
+    self.search = search
+    self.searchPrompt = searchPrompt
+    self.cancelSearch = cancelSearch
+    self.newTask = newTask
+    self.newTaskDetail = newTaskDetail
+    self.newChat = newChat
+    self.newChatDetail = newChatDetail
+    self.snoozeUntil = snoozeUntil
+    self.showDetails = showDetails
+    self.expanded = expanded
+    self.collapsed = collapsed
+  }
+
+  public static func == (left: ChatsWords, right: ChatsWords) -> Bool {
+    guard ExactText.equal(left.filters, right.filters) else { return false }
+    guard ExactText.equal(left.search, right.search) else { return false }
+    guard ExactText.equal(left.searchPrompt, right.searchPrompt) else { return false }
+    guard ExactText.equal(left.cancelSearch, right.cancelSearch) else { return false }
+    guard ExactText.equal(left.newTask, right.newTask) else { return false }
+    guard ExactText.equal(left.newTaskDetail, right.newTaskDetail) else { return false }
+    guard ExactText.equal(left.newChat, right.newChat) else { return false }
+    guard ExactText.equal(left.newChatDetail, right.newChatDetail) else { return false }
+    guard ExactText.equal(left.snoozeUntil, right.snoozeUntil) else { return false }
+    guard ExactText.equal(left.showDetails, right.showDetails) else { return false }
+    guard ExactText.equal(left.expanded, right.expanded) else { return false }
+    guard ExactText.equal(left.collapsed, right.collapsed) else { return false }
     return true
   }
 }
@@ -2250,5 +2304,5 @@ public enum ChatsSnoozeEdit: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum ChatsContract {
-  public static let fingerprint = "6ee693c0e2a3d238"
+  public static let fingerprint = "90b7825c37a73b31"
 }

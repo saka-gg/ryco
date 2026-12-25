@@ -79,6 +79,20 @@ const NO_CHATS = {
     "Tap + to start a task in one of your projects. It runs on your machine, and what it needs from you shows up here.",
   actionLabel: "Chat without a project",
 } as const;
+const WORDS: ListState["words"] = {
+  filters: "Show chats",
+  search: "Search",
+  searchPrompt: "Search chats",
+  cancelSearch: "Cancel",
+  newTask: "New task",
+  newTaskDetail: "In a project",
+  newChat: "New chat",
+  newChatDetail: "No project",
+  snoozeUntil: "Snooze until",
+  showDetails: "Show details",
+  expanded: "Expanded",
+  collapsed: "Collapsed",
+};
 const SEARCH_HINT = "Titles, projects and branches";
 
 const chatCount = (count: number) => `${count} ${count === 1 ? "chat" : "chats"}`;
@@ -300,6 +314,7 @@ export function createChatsList(session: ChatsSession) {
           selectedMachineId: chats.nodeScope,
           projectMenu: {
             title: "Show chats of",
+            buttonLabel: chosen ? `Filter by project, ${chosen.title}` : "Filter by project",
             choices: [
               { id: null, title: "All projects", count: null, isChat: false },
               ...[...projects].map(([id, project]) => ({ id, ...project })),
@@ -315,6 +330,7 @@ export function createChatsList(session: ChatsSession) {
           line: input.line,
           needsVerification: input.needsVerification,
           actionSets,
+          words: WORDS,
           emptyState: emptyState(),
         },
         lists: { rows },

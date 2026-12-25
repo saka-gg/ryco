@@ -8,55 +8,168 @@ public struct RycoChoice<Value: Hashable>: Identifiable {
   public let count: Int?
   /// Read instead of the title and count.
   public let accessibilityLabel: String?
+  /// The count asks for something: it takes the warning color. Of the quiet chips only.
+  public let isUrgent: Bool
+  /// A line parts it from the choices before it. Of the quiet chips only.
+  public let startsGroup: Bool
 
   public var id: Value { value }
 
   public init(
-    _ title: String, value: Value, count: Int? = nil, accessibilityLabel: String? = nil
+    _ title: String, value: Value, count: Int? = nil, accessibilityLabel: String? = nil,
+    isUrgent: Bool = false, startsGroup: Bool = false
   ) {
     self.value = value
     self.title = title
     self.count = count
     self.accessibilityLabel = accessibilityLabel
+    self.isUrgent = isUrgent
+    self.startsGroup = startsGroup
   }
 }
 
 extension RycoChoice: Sendable where Value: Sendable {}
 
-/// A row of filter chips that scrolls sideways: the selected one is filled, the others are quiet.
-/// It brings its own 16 pt side margins, so place it edge to edge.
+/// How the chips of a ``RycoChipBar`` look.
+public enum RycoChipLook: Sendable {
+  /// The selected one is filled, the others are grey.
+  case filled
+  /// Words alone, the selected one on grey: the filters over a list that has the attention.
+  case quiet
+}
+
+/// A row of filter chips that scrolls sideways: the selected one stands out, the others are quiet.
+/// It brings its own side margins, so place it edge to edge.
 public struct RycoChipBar<Value: Hashable>: View {
+  /// A chip before the others that says what else narrows the list, and drops it.
+  public struct Removal {
+    let title: String
+    let accessibilityLabel: String
+    let action: () -> Void
+
+    public init(_ title: String, accessibilityLabel: String, action: @escaping () -> Void) {
+      self.title = title
+      self.accessibilityLabel = accessibilityLabel
+      self.action = action
+    }
+  }
+
   private let choices: [RycoChoice<Value>]
+  private let look: RycoChipLook
+  private let removal: Removal?
   @Binding private var selection: Value
 
-  public init(_ choices: [RycoChoice<Value>], selection: Binding<Value>) {
+  /// - Parameter removal: with the quiet look only.
+  public init(
+    _ choices: [RycoChoice<Value>], selection: Binding<Value>, look: RycoChipLook = .filled,
+    removal: Removal? = nil
+  ) {
     self.choices = choices
+    self.look = look
+    self.removal = removal
     _selection = selection
   }
 
   public var body: some View {
     // The scroll view takes no touch outside itself, so it is as high as a chip's touch area.
-    ScrollView(.horizontal) { row.padding(.vertical, .ryco.x1) }
+    ScrollView(.horizontal) { row.padding(.vertical, look == .filled ? .ryco.x1 : 0) }
       .scrollIndicators(.hidden)
-      .padding(.vertical, -.ryco.x1)
+      .padding(.vertical, look == .filled ? -.ryco.x1 : 0)
       .accessibilityElement(children: .contain)
   }
 
-  var row: some View {
+  @ViewBuilder var row: some View {
+    switch look {
+    case .filled: filledRow
+    case .quiet: quietRow
+    }
+  }
+
+  private var filledRow: some View {
     HStack(spacing: .ryco.x2) {
       ForEach(choices) { choice in
-        Button {
-          selection = choice.value
-        } label: {
-          Chip(choice: choice, isSelected: choice.value == selection)
-        }
-        .buttonStyle(.rycoPress(opacity: choice.value == selection ? 1 : 0.7))
-        .accessibilityLabel(choice.accessibilityLabel ?? choice.title)
-        .accessibilityAddTraits(choice.value == selection ? .isSelected : [])
+        button(choice) { Chip(choice: choice, isSelected: choice.value == selection) }
       }
     }
     .padding(.horizontal, .ryco.listInset)
     .padding(.vertical, .ryco.x0_5)
+  }
+
+  private var quietRow: some View {
+    HStack(spacing: .ryco.x0_5) {
+      if let removal {
+        Button(action: removal.action) {
+          QuietChip(fill: .ryco.primary, color: .ryco.primaryForeground) {
+            Text(removal.title)
+            RycoLineIcon(.cross, size: 12)
+          }
+        }
+        .buttonStyle(.rycoPress)
+        .accessibilityLabel(removal.accessibilityLabel)
+        .accessibilityIdentifier("chips.removal")
+        .padding(.trailing, .ryco.x1)
+      }
+      ForEach(choices) { choice in
+        let isSelected = choice.value == selection
+        if choice.startsGroup {
+          Rectangle().fill(.ryco.border).frame(width: 1, height: 16).padding(.horizontal, 5)
+        }
+        button(choice) {
+          QuietChip(
+            fill: isSelected ? .ryco.subtleStrong : .clear,
+            color: isSelected ? .ryco.foreground : .ryco.foregroundSecondary
+          ) {
+            Text(choice.title)
+            if let count = choice.count {
+              Text(count, format: .number.grouping(.never))
+                .monospacedDigit()
+                .rycoFont(size: 13, lineHeight: 17, choice.isUrgent ? .bold : .medium)
+                .foregroundStyle(
+                  choice.isUrgent ? .ryco.warning : isSelected ? .ryco.foreground : .ryco.foregroundSecondary)
+            }
+          }
+        }
+      }
+    }
+    .padding(.top, 6)
+    .padding(.bottom, .ryco.x2)
+    .padding(.horizontal, .ryco.x3)
+    // One line of them has to leave room for the list.
+    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+  }
+
+  private func button(
+    _ choice: RycoChoice<Value>, @ViewBuilder label: () -> some View
+  ) -> some View {
+    let isSelected = choice.value == selection
+    return Button {
+      selection = choice.value
+    } label: {
+      label()
+    }
+    .buttonStyle(.rycoPress(opacity: isSelected ? 1 : 0.7))
+    .accessibilityLabel(choice.accessibilityLabel ?? choice.title)
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+  }
+}
+
+private struct QuietChip<Content: View>: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  let fill: Color
+  let color: Color
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    HStack(spacing: 6) { content }
+      .rycoFont(size: 13, lineHeight: 17, .medium)
+      .lineLimit(1)
+      .fixedSize()
+      .foregroundStyle(color)
+      .padding(.horizontal, 10 * dynamicTypeSize.rycoScale)
+      .frame(minHeight: 30 * dynamicTypeSize.rycoScale)
+      .background(fill, in: .capsule)
+      // The bar's own margins belong to the finger too.
+      .contentShape(Rectangle().inset(by: -7))
   }
 }
 
@@ -273,69 +386,44 @@ private struct OptionRowStyle: ButtonStyle {
   }
 }
 
-/// The round button that floats over a list: "New task" in Chats. With menu content, touch and
-/// hold offers other ways to start while a tap still runs `action`.
+/// The round button that floats over a list: "New task" in Chats. Holding it can offer other ways
+/// to start while a tap still runs `action`.
 ///
 ///     list.overlay(alignment: .bottomTrailing) {
-///       RycoFloatingActionButton("New task", systemImage: "plus", action: newTask)
+///       RycoFloatingActionButton("New task", glyph: .plus, action: newTask)
 ///         .padding(.trailing, .ryco.x5)
 ///         .padding(.bottom, .ryco.x4)
 ///     }
-public struct RycoFloatingActionButton<MenuContent: View>: View {
+public struct RycoFloatingActionButton: View {
   private let title: String
-  private let systemImage: String
+  private let glyph: RycoLineGlyph
   private let action: () -> Void
-  private let menu: MenuContent?
+  private let onHold: (() -> Void)?
 
   public init(
-    _ title: String, systemImage: String, action: @escaping () -> Void,
-    @ViewBuilder menu: () -> MenuContent
+    _ title: String, glyph: RycoLineGlyph, action: @escaping () -> Void,
+    onHold: (() -> Void)? = nil
   ) {
     self.title = title
-    self.systemImage = systemImage
+    self.glyph = glyph
     self.action = action
-    self.menu = menu()
+    self.onHold = onHold
   }
 
   public var body: some View {
-    Group {
-      if let menu {
-        Menu {
-          menu
-        } label: {
-          label
-        } primaryAction: {
-          action()
+    RycoHoldButton(action: action, onHold: onHold) {
+      RycoLineIcon(glyph, size: 26)
+        .foregroundStyle(.ryco.primaryForeground)
+        .frame(width: 56, height: 56)
+        .background {
+          Circle()
+            .fill(.ryco.primary)
+            .shadow(color: RycoPanelColor.shadow, radius: 8, y: 4)
         }
-        .menuStyle(.button)
-        .accessibilityHint("Touch and hold for more.")
-      } else {
-        Button(action: action) { label }
-      }
+        .contentShape(.circle)
     }
     .buttonStyle(.rycoPress(opacity: 0.8, in: .circle))
     .accessibilityLabel(title)
-  }
-
-  private var label: some View {
-    RycoSymbol(systemImage, size: 22)
-      .foregroundStyle(.ryco.primaryForeground)
-      .frame(width: 56, height: 56)
-      .background {
-        Circle()
-          .fill(.ryco.primary)
-          .shadow(color: .black.opacity(0.45), radius: 14, y: 4)
-      }
-      .contentShape(.circle)
-  }
-}
-
-extension RycoFloatingActionButton where MenuContent == EmptyView {
-  public init(_ title: String, systemImage: String, action: @escaping () -> Void) {
-    self.title = title
-    self.systemImage = systemImage
-    self.action = action
-    menu = nil
   }
 }
 

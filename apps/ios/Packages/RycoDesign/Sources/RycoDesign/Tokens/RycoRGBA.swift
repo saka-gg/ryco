@@ -111,3 +111,13 @@ extension RycoColorToken {
     return value
   }
 }
+
+extension Color {
+  /// A color of one component that no token names, for each appearance in CSS notation.
+  init(light: String, dark: String) {
+    guard let light = RycoRGBA(css: light), let dark = RycoRGBA(css: dark) else {
+      preconditionFailure("\(light), \(dark) are not colors")
+    }
+    self.init(RycoRGBA.dynamicColor(light: light, dark: dark))
+  }
+}

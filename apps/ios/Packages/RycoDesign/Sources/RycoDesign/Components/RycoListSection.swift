@@ -331,20 +331,35 @@ extension Path {
 
 /// A page's search line, with a cross that empties it.
 public struct RycoSearchField: View {
+  public enum Look: Sendable {
+    /// A card among a page's cards.
+    case card
+    /// The grey capsule of a header.
+    case header
+  }
+
   private let prompt: String
+  private let look: Look
   private let clearLabel: String
   @Binding private var text: String
 
-  public init(_ prompt: String, text: Binding<String>, clearLabel: String = "Clear text") {
+  public init(
+    _ prompt: String, text: Binding<String>, look: Look = .card,
+    clearLabel: String = "Clear text"
+  ) {
     self.prompt = prompt
+    self.look = look
     self.clearLabel = clearLabel
     _text = text
   }
 
   public var body: some View {
     HStack(spacing: .ryco.x2) {
-      RycoSymbol("magnifyingglass", size: 15).foregroundStyle(.ryco.iconSubtle)
-      TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(.ryco.foregroundTertiary))
+      switch look {
+      case .card: RycoSymbol("magnifyingglass", size: 15).foregroundStyle(.ryco.iconSubtle)
+      case .header: RycoLineIcon(.search, size: 18).foregroundStyle(.ryco.foregroundSecondary)
+      }
+      TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(promptColor))
         .textFieldStyle(.plain)
         .rycoFont(size: 16)
         .foregroundStyle(.ryco.foreground)
@@ -366,8 +381,14 @@ public struct RycoSearchField: View {
         .accessibilityLabel(clearLabel)
       }
     }
-    .padding(.horizontal, .ryco.x3)
+    .padding(.horizontal, look == .card ? .ryco.x3 : .ryco.x3_5)
     .frame(height: 44)
-    .background(.ryco.card, in: .ryco(.control))
+    .background(
+      look == .card ? .ryco.card : .ryco.sidebarSearch,
+      in: .ryco(look == .card ? .control : .panel))
+  }
+
+  private var promptColor: Color {
+    look == .card ? .ryco.foregroundTertiary : .ryco.foregroundSecondary
   }
 }

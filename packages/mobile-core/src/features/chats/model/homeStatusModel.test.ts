@@ -1,4 +1,5 @@
 import type { EnvironmentId, ServerProvider } from "@ryco/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@ryco/contracts/provider-instance";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -83,15 +84,21 @@ describe("the machine control", () => {
 });
 
 describe("the slim line", () => {
-  const codex = (label: string, fields: object = {}): ReportedProviders => ({
+  const codex = (label: string, fields: Partial<ServerProvider> = {}): ReportedProviders => ({
     environmentId: id(label),
     label,
     connected: true,
     providers: [
       {
-        instanceId: "codex",
-        driver: "codex",
+        instanceId: ProviderInstanceId.make("codex"),
+        driver: ProviderDriverKind.make("codex"),
         enabled: true,
+        installed: true,
+        version: null,
+        status: "ready",
+        models: [],
+        slashCommands: [],
+        skills: [],
         auth: { status: "authenticated", email: "a@example.com" },
         checkedAt: new Date(NOW - 4 * 60_000).toISOString(),
         rateLimits: {
@@ -102,7 +109,7 @@ describe("the slim line", () => {
           },
         },
         ...fields,
-      } as unknown as ServerProvider,
+      },
     ],
   });
   const line = (input: Partial<Parameters<typeof homeLine>[0]> = {}) => {

@@ -1,7 +1,7 @@
-import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
-import { EnvironmentId, ThreadId } from "@ryco/contracts/base-schemas";
+import { ThreadId } from "@ryco/contracts/base-schemas";
 import { describe, expect, it } from "vite-plus/test";
 
+import { homeChat, homeChatKey } from "./homeChatFixture.ts";
 import {
   buildHomeSections,
   delegatedLine,
@@ -13,39 +13,22 @@ import {
   type HomeChat,
   type HomeItemsInput,
 } from "./homeListModel.ts";
+import type { InboxThreadRow } from "./inboxModel.ts";
 
-const keyOf = (id: string) =>
-  scopedThreadKey(scopeThreadRef(EnvironmentId.make("studio"), ThreadId.make(id)));
-const chat = (id: string, fields: Partial<HomeChat> = {}, row: object = {}): HomeChat => ({
-  key: keyOf(id),
-  row: {
-    key: keyOf(id),
-    environmentId: "studio",
-    threadId: id,
-    title: id,
-    pinned: false,
-    lineage: null,
-    ...row,
-  } as unknown as HomeChat["row"],
-  status: "done",
-  shelf: null,
-  changedAt: 0,
-  startedAt: null,
-  restedAt: 0,
-  failure: null,
-  limit: null,
-  queued: 0,
-  branch: null,
-  providerLabel: null,
-  pullRequest: null,
-  projectKey: "p",
-  projectLabel: "ryco",
-  children: [],
-  ...fields,
-});
-const delegated = (key: string, parent: string, fields: Partial<HomeChat> = {}, row: object = {}) =>
+const keyOf = homeChatKey;
+const chat = homeChat;
+const delegated = (
+  key: string,
+  parent: string,
+  fields: Partial<HomeChat> = {},
+  row: Partial<InboxThreadRow> = {},
+) =>
   chat(key, fields, {
-    lineage: { parentThreadId: parent, rootThreadId: parent, relationship: "delegated" },
+    lineage: {
+      parentThreadId: ThreadId.make(parent),
+      rootThreadId: ThreadId.make(parent),
+      relationship: "delegated",
+    },
     ...row,
   });
 const keys = (chats: ReadonlyArray<HomeChat>) => chats.map(({ row }) => row.title);

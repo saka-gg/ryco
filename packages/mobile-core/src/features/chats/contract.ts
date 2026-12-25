@@ -61,6 +61,8 @@ const MachinePicker = Schema.Struct({
 
 const ProjectMenu = Schema.Struct({
   title: Schema.String,
+  /** What VoiceOver reads for the button that opens it. */
+  buttonLabel: Schema.String,
   choices: Schema.Array(
     Schema.Struct({
       /** For `selectProject`; null for all projects. */
@@ -73,6 +75,25 @@ const ProjectMenu = Schema.Struct({
     }).annotate({ identifier: "ProjectChoice" }),
   ),
 }).annotate({ identifier: "ProjectMenu" });
+
+const Words = Schema.Struct({
+  /** What VoiceOver reads for the chips. */
+  filters: Schema.String,
+  search: Schema.String,
+  /** In the empty search field. */
+  searchPrompt: Schema.String,
+  cancelSearch: Schema.String,
+  newTask: Schema.String,
+  newTaskDetail: Schema.String,
+  newChat: Schema.String,
+  newChatDetail: Schema.String,
+  /** Over the times that holding Snooze offers. */
+  snoozeUntil: Schema.String,
+  /** What a long press does, for VoiceOver. */
+  showDetails: Schema.String,
+  expanded: Schema.String,
+  collapsed: Schema.String,
+}).annotate({ identifier: "Words" });
 
 /** The one slim line over the list, while something needs saying. */
 const Line = Schema.Struct({
@@ -380,6 +401,7 @@ export const chatsContract = defineFeature("chats", {
         needsVerification: Schema.NullOr(NeedsVerification),
         /** The menus and swipes the listed rows name. */
         actionSets: Schema.Array(RowActions),
+        words: Words,
         /** Null while there is something to list. */
         emptyState: Schema.NullOr(EmptyState),
       }),

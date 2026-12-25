@@ -54,6 +54,33 @@ import Testing
   }
 }
 
+@Suite struct SwipeBlockTests {
+  private let blocks = RycoSwipeBlocks(leading: 1, trailing: 2, hasFullSwipe: true)
+
+  @Test func opensPastAThresholdAndClosesBeforeIt() {
+    #expect(blocks.rest(start: 0, moved: -61) == -144)
+    #expect(blocks.rest(start: 0, moved: -60) == 0)
+    #expect(blocks.rest(start: 0, moved: 41) == 72)
+    #expect(blocks.rest(start: 0, moved: 40) == 0)
+    // Open, and pushed back.
+    #expect(blocks.rest(start: -144, moved: 50) == -144)
+    #expect(blocks.rest(start: -144, moved: 90) == 0)
+  }
+
+  @Test func onlyAFullSwipeLeftRuns() {
+    #expect(!blocks.isArmed(-250) && blocks.isArmed(-251))
+    #expect(blocks.offset(start: 0, wanted: 300) == 100)
+    #expect(blocks.offset(start: 0, wanted: -300) == -300)
+  }
+
+  @Test func movesNoFurtherThanItHasActions() {
+    let one = RycoSwipeBlocks(leading: 0, trailing: 1, hasFullSwipe: false)
+    #expect(one.offset(start: 0, wanted: -300) == -72 && one.offset(start: 0, wanted: 80) == 0)
+    #expect(!one.isArmed(-300))
+    #expect(blocks.offset(start: -144, wanted: 20) == 0)
+  }
+}
+
 @MainActor @Suite struct SwipeStateTests {
   @Test func aFailedCommandBringsTheRowBack() async {
     let row = RycoSwipeRowState()

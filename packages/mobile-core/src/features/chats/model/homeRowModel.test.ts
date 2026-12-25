@@ -1,40 +1,27 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import type { ChangeRequestTone } from "./changeRequestBadge.ts";
+import { homeChat } from "./homeChatFixture.ts";
 import type { HomeChat } from "./homeListModel.ts";
 import { chatFacts, rowNow, rowParts, rowSentence, type HomeRowFacts } from "./homeRowModel.ts";
+import type { InboxThreadRow } from "./inboxModel.ts";
 
 const MINUTE = 60_000;
 const NOW = new Date(2026, 9, 15, 14, 0).getTime();
 const ago = (minutes: number) => NOW - minutes * MINUTE;
 
-const chat = (fields: Partial<HomeChat> = {}, row: object = {}): HomeChat => ({
-  key: "a",
-  row: {
-    title: "Fix login",
-    nodeLabel: "Studio",
-    pinned: false,
-    isChat: false,
-    roleLabel: null,
-    followUpQueue: null,
-    snoozedUntil: null,
-    ...row,
-  } as unknown as HomeChat["row"],
-  status: "done",
-  shelf: null,
-  changedAt: ago(3),
-  startedAt: null,
-  restedAt: ago(3),
-  failure: null,
-  limit: null,
-  queued: 0,
-  branch: "fix/login",
-  providerLabel: "Claude",
-  pullRequest: null,
-  projectKey: "p",
-  projectLabel: "ryco",
-  children: [],
-  ...fields,
-});
+const chat = (fields: Partial<HomeChat> = {}, row: Partial<InboxThreadRow> = {}): HomeChat =>
+  homeChat(
+    "a",
+    {
+      changedAt: ago(3),
+      restedAt: ago(3),
+      branch: "fix/login",
+      providerLabel: "Claude",
+      ...fields,
+    },
+    { title: "Fix login", ...row },
+  );
 const facts = (fields: Partial<HomeRowFacts> = {}): HomeRowFacts => ({
   nowMs: NOW,
   layout: "section",
@@ -52,11 +39,10 @@ const line = (of: HomeChat, given = facts()) =>
       `${text}${text === "" ? "" : joined ? " " : " · "}${loading ? "…" : next}`,
     "",
   );
-const badge = (tone: string, label = "#662") =>
-  ({
-    badge: { kind: "pull-request", tone, label, accessibilityLabel: `Pull request ${label}.` },
-    failing: false,
-  }) as unknown as HomeChat["pullRequest"];
+const badge = (tone: ChangeRequestTone, label = "#662"): NonNullable<HomeChat["pullRequest"]> => ({
+  badge: { kind: "pull-request", tone, label, accessibilityLabel: `Pull request ${label}.` },
+  failing: false,
+});
 
 describe("a waiting row", () => {
   it("says the kind, how long it waits, and one line of the request", () => {
@@ -128,7 +114,7 @@ describe("a row at rest", () => {
   });
 
   it("says a pull request's last known state, and its checks only where they are watched", () => {
-    const failing = { ...badge("open")!, failing: true };
+    const failing = { ...badge("open"), failing: true };
     expect(line(chat({ pullRequest: failing }))).toBe("ryco · 3 min ago · #662 checks failing");
     expect(line(chat({ pullRequest: badge("open") }))).toBe("ryco · 3 min ago · #662 open");
   });

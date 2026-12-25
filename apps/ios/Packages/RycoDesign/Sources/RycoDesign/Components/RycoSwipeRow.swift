@@ -4,7 +4,8 @@ import SwiftUI
   import UIKit
 #endif
 
-/// A round button behind a row, revealed by a swipe.
+/// A button behind a row, revealed by a swipe: round, or as high as the row
+/// (``RycoSwipeStyle``).
 public struct RycoSwipeAction {
   public enum Tone: CaseIterable, Sendable {
     case primary
@@ -32,13 +33,22 @@ public struct RycoSwipeAction {
     }
   }
 
+  enum Icon {
+    case symbol(String)
+    case line(RycoLineGlyph)
+  }
+
   fileprivate enum Kind {
     case button(action: @MainActor () -> Void)
+    /// A button that opens a menu when it is held.
+    case heldButton(
+      action: @MainActor () -> Void, menu: [RycoMenuAction], title: String?,
+      onSelect: @MainActor (String) -> Void)
     case menu([RycoMenuAction], title: String?, onSelect: @MainActor (String) -> Void)
   }
 
   let title: String
-  let systemImage: String
+  let icon: Icon
   let tone: Tone
   let accessibilityLabel: String
   /// The action slides the row out itself (``RycoSwipeRowState/dismiss()``), so it must not close.
@@ -52,7 +62,7 @@ public struct RycoSwipeAction {
     dismissesRow: Bool = false, action: @escaping @MainActor () -> Void
   ) {
     self.title = title
-    self.systemImage = systemImage
+    icon = .symbol(systemImage)
     self.tone = tone
     self.accessibilityLabel = accessibilityLabel
     self.dismissesRow = dismissesRow
@@ -66,17 +76,47 @@ public struct RycoSwipeAction {
     onSelect: @escaping @MainActor (String) -> Void
   ) {
     self.title = title
-    self.systemImage = systemImage
+    icon = .symbol(systemImage)
     self.tone = tone
     self.accessibilityLabel = accessibilityLabel
     dismissesRow = false
     kind = .menu(menu, title: menuTitle, onSelect: onSelect)
   }
+
+  /// A button with a line mark, for ``RycoSwipeStyle/blocks``. Holding it opens `menu`, if there is
+  /// one.
+  public init(
+    _ title: String, glyph: RycoLineGlyph, tone: Tone, accessibilityLabel: String,
+    dismissesRow: Bool = false, menu: [RycoMenuAction] = [], menuTitle: String? = nil,
+    onSelect: @escaping @MainActor (String) -> Void = { _ in },
+    action: @escaping @MainActor () -> Void
+  ) {
+    self.title = title
+    icon = .line(glyph)
+    self.tone = tone
+    self.accessibilityLabel = accessibilityLabel
+    self.dismissesRow = dismissesRow
+    kind =
+      menu.isEmpty
+      ? .button(action: action)
+      : .heldButton(action: action, menu: menu, title: menuTitle, onSelect: onSelect)
+  }
+}
+
+/// How a ``RycoSwipeRow`` shows its actions.
+public enum RycoSwipeStyle: Sendable {
+  /// Round buttons beside a card. A full swipe to either side runs an action.
+  case round
+  /// Blocks as high as a row that reaches from edge to edge. Only a full swipe left runs one.
+  case blocks
 }
 
 /// Where a ``RycoSwipeRow`` stands. The row's owner keeps one per row, to slide the row out from
 /// a menu as well as from a swipe.
 @MainActor @Observable public final class RycoSwipeRowState {
+  /// The row that stands open: it closes when another one moves.
+  private static weak var open: RycoSwipeRowState?
+
   /// Sliding out, or gone until the list drops the row.
   public private(set) var isDismissing = false
 
@@ -87,6 +127,7 @@ public struct RycoSwipeAction {
   fileprivate private(set) var collapse: CGFloat = 0
   fileprivate private(set) var actionsOpacity: Double = 1
   @ObservationIgnored fileprivate var width: CGFloat = 0
+  @ObservationIgnored fileprivate var style = RycoSwipeStyle.round
   @ObservationIgnored fileprivate var reducesMotion = false
   @ObservationIgnored private var restoring: Task<Void, Never>?
 
@@ -103,9 +144,16 @@ public struct RycoSwipeAction {
   /// Hides the actions again.
   public func close() { settle(at: 0) }
 
+  fileprivate func began() {
+    if Self.open !== self { Self.open?.close() }
+    Self.open = self
+  }
+
   fileprivate func settle(at offset: CGFloat) {
     guard !isDismissing else { return }
-    withAnimation(reducesMotion ? nil : Self.settling) {
+    if offset == 0, Self.open === self { Self.open = nil }
+    let settling = style == .blocks ? RycoMotion.resize.animation : Self.settling
+    withAnimation(reducesMotion ? nil : settling) {
       self.offset = offset
     } completion: {
       // Another drag may have begun.
@@ -160,9 +208,9 @@ public struct RycoSwipeAction {
   }
 }
 
-/// A row in a scrolling list with round actions behind it: swipe left for up to two, right for
-/// one. A full swipe runs `primary` or `leading`. Use it where the system's `swipeActions` cannot
-/// be, outside a `List`.
+/// A row in a scrolling list with actions behind it: swipe left for up to two, right for one. A
+/// full swipe runs `primary`, or `leading` where the style has it. Use it where the system's
+/// `swipeActions` cannot be, outside a `List`.
 ///
 ///     RycoSwipeRow(state, primary: archive, secondary: snooze, leading: pin) { card }
 public struct RycoSwipeRow<Content: View>: View {
@@ -176,6 +224,7 @@ public struct RycoSwipeRow<Content: View>: View {
   private let leading: RycoSwipeAction?
   private let primary: RycoSwipeAction?
   private let secondary: RycoSwipeAction?
+  private let style: RycoSwipeStyle
   private let margins: EdgeInsets
   private let content: Content
 
@@ -185,10 +234,12 @@ public struct RycoSwipeRow<Content: View>: View {
   ///   - leading: revealed by swiping right; a full swipe runs it.
   ///   - primary: the inner action on the right; a full swipe left runs it.
   ///   - secondary: the outer action on the right; a full swipe never runs it.
-  ///   - margins: space around the row, which closes with it when the row is dismissed.
+  ///   - margins: space around the row, which closes with it when the row is dismissed. Rows with
+  ///     blocks have none.
   public init(
     _ state: RycoSwipeRowState, resetKey: String = "", leading: RycoSwipeAction? = nil,
     primary: RycoSwipeAction? = nil, secondary: RycoSwipeAction? = nil,
+    style: RycoSwipeStyle = .round,
     margins: EdgeInsets = EdgeInsets(
       top: 0, leading: .ryco.listInset, bottom: .ryco.x2, trailing: .ryco.listInset),
     @ViewBuilder content: () -> Content
@@ -198,7 +249,8 @@ public struct RycoSwipeRow<Content: View>: View {
     self.leading = leading
     self.primary = primary
     self.secondary = secondary
-    self.margins = margins
+    self.style = style
+    self.margins = style == .blocks ? EdgeInsets() : margins
     self.content = content()
   }
 
@@ -212,8 +264,12 @@ public struct RycoSwipeRow<Content: View>: View {
           }
         }
         .offset(x: state.offset)
-        .background { if state.showsActions { actions } }
-        .clipShape(.ryco(.card))
+        .background {
+          if state.showsActions {
+            if style == .blocks { blocks } else { actions }
+          }
+        }
+        .clipShape(style == .blocks ? AnyShape(.rect) : AnyShape(.ryco(.card)))
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { state.width = $0 }
         .padding(margins)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
@@ -228,6 +284,7 @@ public struct RycoSwipeRow<Content: View>: View {
     .sensoryFeedback(.impact(weight: .medium), trigger: armed) { _, armed in armed != nil }
     .onChange(of: resetKey) { state.restore() }
     .onChange(of: reduceMotion, initial: true) { state.reducesMotion = reduceMotion }
+    .onChange(of: style, initial: true) { state.style = style }
   }
 
   private var leadingGeometry: RycoSwipeGeometry {
@@ -265,6 +322,22 @@ public struct RycoSwipeRow<Content: View>: View {
     .opacity(state.actionsOpacity)
   }
 
+  private var blocks: some View {
+    HStack(spacing: 0) {
+      if let leading { SwipeBlock(action: leading) { run(leading, choice: $0) } }
+      Spacer(minLength: 0)
+      if let secondary { SwipeBlock(action: secondary) { run(secondary, choice: $0) } }
+      if let primary { SwipeBlock(action: primary) { run(primary, choice: $0) } }
+    }
+    .opacity(state.actionsOpacity)
+  }
+
+  private var blockGeometry: RycoSwipeBlocks {
+    RycoSwipeBlocks(
+      leading: leading == nil ? 0 : 1, trailing: [primary, secondary].count { $0 != nil },
+      hasFullSwipe: primary != nil)
+  }
+
   private func entry(
     _ action: RycoSwipeAction, _ position: RycoSwipeGeometry.Position, stretches: Bool
   ) -> SwipeEntry {
@@ -276,6 +349,7 @@ public struct RycoSwipeRow<Content: View>: View {
     if !action.dismissesRow { state.close() }
     switch action.kind {
     case .button(let run): run()
+    case .heldButton(let run, _, _, let onSelect): if let choice { onSelect(choice) } else { run() }
     case .menu(_, _, let onSelect): if let choice { onSelect(choice) }
     }
   }
@@ -284,9 +358,16 @@ public struct RycoSwipeRow<Content: View>: View {
 
   private func drag(_ translation: CGFloat) {
     guard !state.isDismissing else { return }
+    if start == nil { state.began() }
     let start = start ?? state.offset
     self.start = start
     let wanted = start + translation
+    if style == .blocks {
+      state.showsActions = true
+      state.offset = blockGeometry.offset(start: start, wanted: wanted)
+      armed = blockGeometry.isArmed(state.offset) ? .trailing : nil
+      return
+    }
     // A row open to one side only closes; it opens to the other with the next swipe.
     let offset =
       if wanted < 0 {
@@ -324,6 +405,9 @@ public struct RycoSwipeRow<Content: View>: View {
     if armed == .leading, let leading { return run(leading) }
     // A quick flick counts for a little more than the way it went.
     let moved = translation + 0.05 * velocity
+    if style == .blocks {
+      return state.settle(at: blockGeometry.rest(start: start, moved: moved))
+    }
     let trailing = trailingGeometry
     let leadingWidth = leadingGeometry.actionsWidth
     let isOpen =
@@ -396,7 +480,7 @@ private struct SwipeActionButton: View {
   var body: some View {
     Group {
       switch action.kind {
-      case .button:
+      case .button, .heldButton:
         Button {
           run(nil)
         } label: {
@@ -424,7 +508,7 @@ private struct SwipeActionButton: View {
             .frame(width: RycoSwipeGeometry.circleSize + look.stretch)
         }
         .overlay {
-          RycoSymbol(action.systemImage, size: RycoSwipeGeometry.iconSize)
+          SwipeIcon(icon: action.icon, size: RycoSwipeGeometry.iconSize)
             .foregroundStyle(action.tone.foreground)
             .offset(x: look.iconOffset * towardRow)
         }
@@ -440,6 +524,70 @@ private struct SwipeActionButton: View {
     }
     .frame(width: RycoSwipeGeometry.itemWidth)
     .frame(maxHeight: .infinity)
+    .contentShape(.rect)
+  }
+}
+
+private struct SwipeIcon: View {
+  let icon: RycoSwipeAction.Icon
+  let size: CGFloat
+
+  var body: some View {
+    switch icon {
+    case .symbol(let name): RycoSymbol(name, size: size)
+    case .line(let glyph): RycoLineIcon(glyph, size: size)
+    }
+  }
+}
+
+/// An action as high as its row.
+struct SwipeBlock: View {
+  let action: RycoSwipeAction
+  let run: (_ choice: String?) -> Void
+
+  var body: some View {
+    Group {
+      switch action.kind {
+      case .button:
+        Button {
+          run(nil)
+        } label: {
+          label
+        }
+      case .heldButton(_, let entries, let title, _):
+        Menu {
+          let heading = title.map { RycoMenuAction(id: "menu-title", title: $0, role: .heading) }
+          RycoMenuItems([heading].compactMap(\.self) + entries, onSelect: run)
+        } label: {
+          label
+        } primaryAction: {
+          run(nil)
+        }
+        .menuStyle(.button)
+        .accessibilityHint("Touch and hold for more.")
+      case .menu(let entries, let title, _):
+        RycoMenu(entries, title: title, onSelect: run) { label }.menuStyle(.button)
+      }
+    }
+    .buttonStyle(.rycoPress(in: .rect))
+    .accessibilityLabel(action.accessibilityLabel)
+  }
+
+  private var label: some View {
+    let isProminent = action.tone == .primary
+    return VStack(spacing: 0) {
+      SwipeIcon(icon: action.icon, size: 17)
+      Text(action.title)
+        .rycoFont(size: 11, lineHeight: 14, .medium)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        // The block keeps its width, so its word stops growing where it would no longer fit.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+    .foregroundStyle(isProminent ? .ryco.screen : .ryco.foreground)
+    .frame(width: RycoSwipeBlocks.width)
+    .frame(maxHeight: .infinity)
+    .background(isProminent ? .ryco.foregroundSecondary : .ryco.subtleStrong)
     .contentShape(.rect)
   }
 }

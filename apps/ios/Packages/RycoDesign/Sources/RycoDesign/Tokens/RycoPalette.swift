@@ -116,9 +116,7 @@ public struct RycoPalette: Sendable {
   public let machineAvatar = RycoColorToken.machineAvatar.color
   /// A machine's symbol.
   public let machineIcon = RycoColorToken.machineIcon.color
-  /// Quiet text in the machine picker.
-  public let machineMuted = RycoColorToken.machineMuted.color
-  /// "Manage machines…" in the machine picker.
+  /// The way to manage machines.
   public let machineManage = RycoColorToken.machineManage.color
   /// The activity indicator.
   public let spinner = RycoColorToken.spinner.color

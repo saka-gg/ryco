@@ -57,7 +57,7 @@ A color keeps its CSS name in camel case: `--color-foreground-muted` is `.ryco.f
 test compares every value with `apps/mobile/global.css` while that file exists. These colors were
 written in component files before and have no CSS name: `merged`, `machineConnected`,
 `machineConnecting`, `machineNotice`, `machineOffline`, `machineAvatar`, `machineIcon`,
-`machineMuted`, `machineManage`, `spinner`.
+`machineManage`, `spinner`.
 
 | Old                                   | New                                                       |
 | ------------------------------------- | --------------------------------------------------------- |
@@ -98,8 +98,9 @@ written in component files before and have no CSS name: `merged`, `machineConnec
 | `ProjectBadge`, `ProjectFavicon`          | `RycoProjectBadge`, `RycoProjectIcon` (the app loads the image) |
 | `ProviderIcon`, `SourceControlIcon`       | `RycoProviderIcon`, `RycoSourceControlIcon`                     |
 | `MachineAvatar`, `DeviceIcon`             | `RycoMachineAvatar`, `RycoMachineIcon`                          |
-| `MachinePickerButton`                     | `RycoMachinePicker`                                             |
+| `MachinePickerButton`                     | `RycoMachineControl`, with `RycoMachinePanel` in `.rycoPanel`   |
 | `ThreadSwipeable`                         | `RycoSwipeRow`; in a `List`, `.swipeActions`                    |
+| the rows of the home screen               | `RycoInboxRow`, `RycoInboxHeading`, `RycoSlimLine` and theirs   |
 | `TabLargeTitle`                           | `RycoLargeTitle`                                                |
 | a centered `Modal` form                   | `.rycoDialog`, `RycoChoiceRow`, `RycoStepperRow`                |
 | a pressable card row, a wrapping row      | `.buttonStyle(.rycoCard)`, `RycoFlow`                           |
@@ -134,4 +135,5 @@ surfaces show their opaque form. Check the real ones on a device.
 ## Licenses
 
 DM Sans is under the SIL Open Font License (`Resources/Fonts/OFL.txt`). The glyphs in
-`Marks.xcassets/Glyph` are from Tabler Icons, MIT (`Resources/TablerIcons-LICENSE.txt`).
+`Marks.xcassets/Glyph` are from Tabler Icons, MIT (`Resources/TablerIcons-LICENSE.txt`). Those in
+`Marks.xcassets/Line` are Ryco's own.

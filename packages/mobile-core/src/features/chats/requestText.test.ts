@@ -1,12 +1,17 @@
+import { EventId } from "@ryco/contracts/base-schemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { requestTextOf } from "./requestText.ts";
 
 type Conversation = Parameters<typeof requestTextOf>[0];
-const conversation = (fields: object = {}) =>
-  ({ activities: [], proposedPlans: [], latestTurn: null, ...fields }) as unknown as Conversation;
-const activity = (kind: string, payload: object) => ({
-  id: kind,
+const conversation = (fields: Partial<Conversation> = {}): Conversation => ({
+  activities: [],
+  proposedPlans: [],
+  latestTurn: null,
+  ...fields,
+});
+const activity = (kind: string, payload: object): Conversation["activities"][number] => ({
+  id: EventId.make(kind),
   kind,
   tone: "approval",
   summary: kind,

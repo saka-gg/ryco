@@ -49,8 +49,6 @@ public enum RycoRadius: CGFloat, CaseIterable, Sendable {
   case control = 12
   /// Cards, option rows, banners and inputs (`rounded-2xl`).
   case card = 16
-  /// The machine picker's popover.
-  case picker = 18
   /// Popovers and menus.
   case popover = 20
   /// Large cards, such as an empty state (`rounded-[22px]`).
