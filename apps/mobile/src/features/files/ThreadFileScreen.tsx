@@ -62,7 +62,10 @@ import {
   type ReviewHighlightedToken,
 } from "../review/shikiReviewHighlighter";
 import { findThreadWorktree } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
-import { buildSandboxedHtmlDocument, isAllowedHtmlPreviewNavigation } from "./htmlPreview";
+import {
+  buildSandboxedHtmlDocument,
+  isAllowedHtmlPreviewNavigation,
+} from "@ryco/mobile-core/features/thread/model/htmlPreview";
 import {
   buildThreadFileScreenModel,
   formatWorkspaceFileSize,

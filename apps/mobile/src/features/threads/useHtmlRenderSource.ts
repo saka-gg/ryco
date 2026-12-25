@@ -8,7 +8,7 @@ import {
   HTML_RENDER_AUTO_LOAD_MAX_BYTES,
   htmlRenderSourceKey,
   readCachedHtmlRenderSource,
-} from "./htmlRenderSource";
+} from "@ryco/mobile-core/features/thread/model/htmlRenderSource";
 
 export type HtmlRenderSource =
   /** Too large to load without the reader asking. */

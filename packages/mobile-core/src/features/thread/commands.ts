@@ -47,7 +47,15 @@ import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
 import { bytesToBase64 } from "@ryco/shared/voicePcm";
 
 import { CommandFailure, type FeatureHandlers } from "../../bridge/implement.ts";
+import {
+  earlierArtifactMessage,
+  pageLinkOf,
+  readOlderArtifacts,
+  readPageDocument,
+} from "./artifacts.ts";
 import type { threadContract, ThreadParams, WireBanner } from "./contract.ts";
+import { find, findStep } from "./find.ts";
+import { editFork, submitFork } from "./fork.ts";
 import { bannerKey, createThreadHeader, failedTurnSubject } from "./header.ts";
 import {
   acceptAgentControlProposal,
@@ -153,7 +161,9 @@ export function createThreadCommands(services: ThreadServices): Commands {
     payload: ThreadParams & { readonly messageId: string; readonly attachmentId: string },
   ) => {
     const { reader, view } = open(payload);
-    const message = messageOf(view, payload.messageId);
+    const message =
+      earlierArtifactMessage(services, reader, payload.messageId) ??
+      messageOf(view, payload.messageId);
     const attachment = message.attachments?.find(({ id }) => id === payload.attachmentId);
     const { sizeBytes } = attachment ?? {};
     if (attachment === undefined || sizeBytes === undefined) {
@@ -844,6 +854,38 @@ export function createThreadCommands(services: ThreadServices): Commands {
         const { contents } = planMarkdownExport(plan.planMarkdown);
         await requireApi(reader.environmentId).projects.writeFile({ cwd, relativePath, contents });
       });
+    },
+
+    find: (payload) => {
+      find(services, payload, payload.query);
+      return {};
+    },
+    findStep: (payload) => {
+      findStep(services, payload, payload.direction);
+      return {};
+    },
+    loadOlderArtifacts: (payload) => {
+      readOlderArtifacts(services, createThreadReader(services, payload), true);
+      return {};
+    },
+    readPage: async (payload) => {
+      const { attachment, read } = openAttachment(payload);
+      try {
+        const title = attachment.name ?? "Page";
+        const html = await readPageDocument(payload.environmentId, read, title, payload.dark);
+        return { html };
+      } catch (error) {
+        throw failed("This page could not be loaded.", error);
+      }
+    },
+    pageLink: (payload) => ({ url: pageLinkOf(payload.message) }),
+    editFork: (payload) => {
+      editFork(services, payload);
+      return {};
+    },
+    submitFork: (payload) => {
+      if (!submitFork(services, payload)) throw notReady("The chat cannot be forked right now.");
+      return {};
     },
 
     rename: async (payload) => {

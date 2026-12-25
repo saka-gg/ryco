@@ -13,6 +13,7 @@ public struct MarkdownView: View {
   @Environment(\.rycoTypography) private var typography
   @Environment(\.markdownLinkAction) private var linkAction
   @Environment(\.markdownImageLoader) private var imageLoader
+  @Environment(\.markdownHighlight) private var highlight
   @Environment(\.openURL) private var openURL
   @State private var revision = Revision()
 
@@ -43,6 +44,7 @@ public struct MarkdownView: View {
             openURL(url)
           }
         }, loadImage: imageLoader.load),
+      highlight: highlight,
       revision: revision, revisionNumber: revision.number)
   }
 
@@ -119,6 +121,7 @@ private struct ImageLoader: Sendable {
 extension EnvironmentValues {
   @Entry fileprivate var markdownLinkAction: LinkAction?
   @Entry fileprivate var markdownImageLoader = ImageLoader()
+  @Entry fileprivate var markdownHighlight: String?
 }
 
 extension View {
@@ -135,11 +138,17 @@ extension View {
   public func markdownImageLoader(_ loader: @escaping MarkdownImageLoader) -> some View {
     environment(\.markdownImageLoader, ImageLoader(load: loader))
   }
+
+  /// Marks what matches a regular expression, ignoring case, for a search in the text.
+  public func markdownHighlight(_ pattern: String?) -> some View {
+    environment(\.markdownHighlight, pattern)
+  }
 }
 
 private struct MarkdownRepresentable {
   let source: MarkdownSource
   let actions: MarkdownActions
+  let highlight: String?
   let revision: Revision
   /// Only here so that a new number makes SwiftUI ask for the size again.
   let revisionNumber: Int
@@ -154,6 +163,7 @@ private struct MarkdownRepresentable {
   @MainActor
   func update(_ view: MarkdownContainer) {
     view.actions = actions
+    view.highlight = highlight
     view.show(source)
   }
 }

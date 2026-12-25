@@ -50,14 +50,15 @@ export function mergeThreadFindHits(
   );
 }
 
-/** "3 / 12", "No results", or "" before anything is typed. */
+/** "3 / 12" (or "3 of 12" with that `separator`), "No results", or "" before anything is typed. */
 export function threadFindStatus(input: {
   readonly query: string;
   readonly hits: number;
   readonly index: number;
   readonly searching: boolean;
+  readonly separator?: string;
 }): string {
   if (input.query.trim().length === 0) return "";
   if (input.hits === 0) return input.searching ? "Searching…" : "No results";
-  return `${input.index + 1} / ${input.hits}`;
+  return `${input.index + 1}${input.separator ?? " / "}${input.hits}`;
 }

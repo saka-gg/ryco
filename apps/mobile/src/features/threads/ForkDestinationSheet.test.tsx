@@ -41,7 +41,10 @@ vi.mock("../../components/OptionRow", () => ({ OptionRow: "OptionRow" }));
 vi.mock("../../lib/useThemeColor", () => ({ useThemeColor: () => "#888888" }));
 
 import { ForkDestinationSheet, ForkSheetContent } from "./ForkDestinationSheet";
-import type { ForkSheetHandle, ForkSheetSource } from "./forkDestinationModel";
+import type {
+  ForkSheetHandle,
+  ForkSheetSource,
+} from "@ryco/mobile-core/features/thread/model/forkDestinationModel";
 
 function elements(node: unknown): ReactElement<Record<string, unknown>>[] {
   if (!node || typeof node !== "object" || !("props" in node)) return [];

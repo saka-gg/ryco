@@ -50,7 +50,7 @@ import {
   type ThreadAgentSection,
   type ThreadAgentsSheetInput,
   type ThreadAgentTone,
-} from "./threadAgentsSheetModel";
+} from "@ryco/mobile-core/features/thread/model/threadAgentsSheetModel";
 import {
   chooseThreadAgentsSheetTask,
   closeThreadAgentsSheet,

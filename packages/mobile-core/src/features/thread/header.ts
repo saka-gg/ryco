@@ -8,9 +8,14 @@ import {
   usageLimitBannerDescription,
 } from "@ryco/client-runtime/state/threads";
 
+import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
+
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
+import { createThreadAgents, parentOf } from "./agents.ts";
+import { createForkableReplies } from "./forkOffer.ts";
 import type { threadContract, ThreadParams, WireBanner, WireMenuSection } from "./contract.ts";
+import { buildThreadAgentsEntry } from "./model/threadAgentsSheetModel.ts";
 import { displayedThreadTitle } from "./model/optimisticThreadActionsModel.ts";
 import { chatFolderForThreadDelete, threadDeleteConfirmation } from "./model/threadDeleteModel.ts";
 import {
@@ -60,6 +65,9 @@ const EMPTY_HEADER = {
   filesAvailable: false,
   reviewAvailable: false,
   menu: [],
+  agents: null,
+  parent: null,
+  forkMessageId: null,
   copyReference: "",
   deleteConfirmation: { title: "", message: "" },
 } as const;
@@ -70,6 +78,9 @@ function menuItemId(
   model: ThreadHeaderModel,
 ): MenuItem["id"] | null {
   switch (action.id) {
+    case "find":
+    case "artifacts":
+    case "fork":
     case "rename":
     case "copy-reference":
     case "copy-task-id":
@@ -123,6 +134,7 @@ export const failedTurnSubject = (
 export function createThreadHeader(services: ThreadServices, reader: ThreadReader) {
   const buildTimeline = createThreadTimelineBuilder();
   const { overlays } = services;
+  const forkable = createForkableReplies(services, reader);
 
   const settlementOf = derived(
     (input: {
@@ -331,6 +343,8 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
           ...(entry ? { settlement: threadHeaderSettlement(entry) } : {}),
         })
       : null;
+    const replies = forkable(view);
+    const forkMessageId = thread?.messages.findLast(({ id }) => replies.has(id))?.id ?? null;
     const sections =
       model === null || !thread
         ? []
@@ -339,7 +353,8 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
             sourceControlAvailable: false,
             deviceAvailable: false,
             sideChatAvailable: false,
-            forkAvailable: false,
+            forkAvailable: forkMessageId !== null,
+            findAvailable: view.detailLoaded,
             addTaskAvailable: false,
             // The live thread, not its list row: the row's session lags a Stop.
             sessionStoppable:
@@ -363,6 +378,7 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
     return {
       model,
       menu,
+      forkMessageId,
       usageLimit,
       title: displayedThreadTitle(model?.title, overlays.renames.get(reader.key) ?? null) ?? "",
       banners: [...topBanners(view), ...(usageLimit ? [usageLimitBanner(usageLimit)] : [])],
@@ -394,12 +410,13 @@ export function headerTopic(
 ): TopicSource<HeaderTopic> {
   const reader = createThreadReader(services, params);
   const readHeader = createThreadHeader(services, reader);
+  const readAgents = createThreadAgents(reader);
   let wakeAt: ((atMs: number | null) => void) | null = null;
 
   return {
     read: (): TopicValue<HeaderTopic> => {
       const view = reader.read();
-      const { model, menu, title, banners, nextChangeAtMs } = readHeader(view);
+      const { model, menu, forkMessageId, title, banners, nextChangeAtMs } = readHeader(view);
       wakeAt?.(nextChangeAtMs);
       const machineLabel = view.environment?.label ?? "";
       const common = {
@@ -430,6 +447,9 @@ export function headerTopic(
                 filesAvailable: model.filesVisible,
                 reviewAvailable: model.reviewVisible,
                 menu,
+                agents: buildThreadAgentsEntry(readAgents(view)),
+                parent: parentOf(reader, view),
+                forkMessageId,
                 copyReference: model.copyReference.value,
                 deleteConfirmation: deleteConfirmationOf(view, reader, title),
               },
@@ -453,6 +473,7 @@ export function headerTopic(
       const stop = subscribeAll(
         [
           reader.subscribe,
+          (listener) => useAgentControlStore.subscribe(listener),
           ...[banners, busy, dismissedTurns, renames].map(({ subscribe }) => subscribe),
         ],
         onChange,

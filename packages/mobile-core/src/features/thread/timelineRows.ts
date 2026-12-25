@@ -42,7 +42,7 @@ import type { ContextHandoffEndpointSnapshot, ServerProvider } from "@ryco/contr
 import { formatAttachmentBytes } from "@ryco/shared/attachmentPreview";
 import { quoteCitationsToPlainText } from "@ryco/shared/quoteCitations";
 
-import type { WireRow, WireStep } from "./contract.ts";
+import type { WireAttachment, WireRow, WireStep } from "./contract.ts";
 import {
   CONTEXT_HANDOFF_ENDPOINT_LABELERS,
   contextHandoffMarkerAccessibilityLabel,
@@ -58,7 +58,6 @@ import { isVideoFileAttachment, readAttachmentDimensions } from "./model/threadA
 import type { ThreadListRow } from "./model/threadTimelineList.ts";
 
 type WireMessage = NonNullable<WireRow["message"]>;
-type WireAttachment = WireMessage["attachments"][number];
 type WireMarker = NonNullable<WireRow["marker"]>;
 
 /** What a row shows that is not in the row: it is rebuilt only when one of these changes. */
@@ -97,7 +96,7 @@ function attachmentKind(attachment: ChatAttachment): WireAttachment["kind"] {
   return mimeType.toLowerCase().startsWith("audio/") ? "audio" : "file";
 }
 
-function wireAttachment(attachment: ChatAttachment): WireAttachment {
+export function wireAttachment(attachment: ChatAttachment): WireAttachment {
   const kind = attachmentKind(attachment);
   if (!isChatImageAttachment(attachment) && !isChatFileAttachment(attachment)) {
     return {
@@ -191,6 +190,7 @@ function messageRow(
           : !message.streaming && message.text.trim().length > 0,
       canEdit: row.editable === true,
       canUndoFiles: row.undoable === true,
+      forkMessageId: row.forkable === true ? (row.forkReply?.id ?? message.id) : null,
     },
   };
 }
@@ -385,6 +385,7 @@ function wireFold(fold: ActivityFold, createdAt: string): Wired {
         labels: foldLabelsToFit(fold),
         trailingLabel: fold.durationLabel ?? count,
         accessibilityLabel: `${fold.label}. ${count}.`,
+        agentsLabel: fold.rows.some((step) => step.agentTask === true) ? "Agents" : null,
         thought:
           fold.liveThought === null
             ? null

@@ -2,7 +2,7 @@ import type { ThreadForkAttemptController } from "@ryco/client-runtime/state/thr
 import { EnvironmentId, MessageId, ThreadId, TurnId } from "@ryco/contracts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { ForkSheetHandle } from "./forkDestinationModel";
+import type { ForkSheetHandle } from "@ryco/mobile-core/features/thread/model/forkDestinationModel";
 
 // The hook called as a plain function across "renders" of one screen instance, with `useState`
 // kept the way React keeps it (no React renderer exists in this suite).

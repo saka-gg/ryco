@@ -1,7 +1,11 @@
 import { implementFeature, type Feature } from "../../bridge/implement.ts";
 import type { PhoneCore } from "../../runtime.ts";
+import { agentsTopic } from "./agents.ts";
+import { artifactsTopic } from "./artifacts.ts";
 import { createThreadCommands } from "./commands.ts";
 import { threadContract } from "./contract.ts";
+import { findTopic } from "./find.ts";
+import { forkTopic } from "./fork.ts";
 import { headerTopic } from "./header.ts";
 import { requestsTopic } from "./requests.ts";
 import { threadServices } from "./services.ts";
@@ -17,6 +21,10 @@ export function threadFeature(core: PhoneCore): Feature {
       step: (params) => stepTopic(services, params),
       requests: (params) => requestsTopic(services, params),
       header: (params) => headerTopic(services, params),
+      find: (params) => findTopic(services, params),
+      agents: (params) => agentsTopic(services, params),
+      artifacts: (params) => artifactsTopic(services, params),
+      fork: (params) => forkTopic(services, params),
     },
     commands: createThreadCommands(services),
   });

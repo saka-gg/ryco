@@ -71,7 +71,7 @@ import {
   clearHtmlRenderSourceCache,
   HTML_RENDER_AUTO_LOAD_MAX_BYTES,
   htmlRenderSourceKey,
-} from "./htmlRenderSource";
+} from "@ryco/mobile-core/features/thread/model/htmlRenderSource";
 import { useHtmlRenderSource, type HtmlRenderSource } from "./useHtmlRenderSource";
 
 const page = new TextEncoder().encode("<p>chart</p>");

@@ -22,7 +22,7 @@ import {
   type FloatingThreadAttention,
   type FloatingThreadStatus,
 } from "./floatingThreadControlModel";
-import type { ThreadAgentsEntry } from "./threadAgentsSheetModel";
+import type { ThreadAgentsEntry } from "@ryco/mobile-core/features/thread/model/threadAgentsSheetModel";
 
 // t3code's floating working control: one glass capsule and a round scroll button that slides
 // out from behind it, 240 ms ease-out, labels cross-fading 160 ms in (after 80) and 100 ms out.

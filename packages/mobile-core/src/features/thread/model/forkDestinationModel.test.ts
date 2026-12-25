@@ -28,7 +28,7 @@ import {
   isThreadForkOffered,
   type ForkSheetHandle,
   type ForkSheetSource,
-} from "./forkDestinationModel";
+} from "./forkDestinationModel.ts";
 
 const environmentId = EnvironmentId.make("env-fork");
 const sourceThreadId = ThreadId.make("source-thread");

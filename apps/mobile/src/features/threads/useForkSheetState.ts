@@ -1,7 +1,10 @@
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { useState, type Dispatch, type SetStateAction } from "react";
 
-import { forkSheetOnTarget, type ForkSheetHandle } from "./forkDestinationModel";
+import {
+  forkSheetOnTarget,
+  type ForkSheetHandle,
+} from "@ryco/mobile-core/features/thread/model/forkDestinationModel";
 
 /**
  * The thread screen's fork sheet. The screen instance is reused when `navigate` retargets it to

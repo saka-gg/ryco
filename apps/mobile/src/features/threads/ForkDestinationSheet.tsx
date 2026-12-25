@@ -18,7 +18,7 @@ import {
   type ForkSheetHandle,
   type ForkSheetRequest,
   type ForkSheetSource,
-} from "./forkDestinationModel";
+} from "@ryco/mobile-core/features/thread/model/forkDestinationModel";
 
 /**
  * "Fork from here": where the fork works and how a new worktree starts, driven by the sheet's

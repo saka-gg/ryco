@@ -8,7 +8,7 @@ import {
 } from "@ryco/shared/htmlRender";
 import { describe, expect, it } from "vite-plus/test";
 
-import { escapeHtmlAttributeValue } from "../files/htmlPreview";
+import { escapeHtmlAttributeValue } from "./htmlPreview.ts";
 import {
   buildHtmlRenderDocument,
   createHtmlRenderLinkGate,
@@ -20,7 +20,7 @@ import {
   htmlRenderPostScript,
   isAllowedHtmlRenderNavigation,
   parseHtmlRenderBridgeMessage,
-} from "./htmlRenderDocument";
+} from "./htmlRenderDocument.ts";
 
 const theme = defaultHtmlRenderTheme("dark");
 

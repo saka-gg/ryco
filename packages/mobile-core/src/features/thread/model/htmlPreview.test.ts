@@ -4,7 +4,7 @@ import {
   buildSandboxedHtmlDocument,
   escapeHtmlAttributeValue,
   isAllowedHtmlPreviewNavigation,
-} from "./htmlPreview";
+} from "./htmlPreview.ts";
 
 describe("escapeHtmlAttributeValue", () => {
   it("escapes every character that could end the attribute or start a tag", () => {

@@ -8,6 +8,18 @@ final class MarkdownContainer: PlatformView {
     didSet { for case let image as ImageSegmentView in views.values { image.retry() } }
   }
   var onResize: (() -> Void)?
+  /// A regular expression whose matches are marked, ignoring case.
+  var highlight: String? {
+    didSet {
+      guard highlight != oldValue else { return }
+      expression = highlight.flatMap {
+        try? NSRegularExpression(pattern: $0, options: .caseInsensitive)
+      }
+      applyHighlight()
+      redrawAll()
+    }
+  }
+  private var expression: NSRegularExpression?
 
   private var source: MarkdownSource?
   private(set) var document: MarkdownDocument?
@@ -62,14 +74,44 @@ final class MarkdownContainer: PlatformView {
     scrollObservation = nil
     for view in views.values { view.detach() }
     views = [:]
+    // Another view may show the document next.
+    expression = nil
+    applyHighlight()
     if let document { DocumentCache.shared.put(document) }
     document = nil
+  }
+
+  private func applyHighlight() {
+    for segment in document?.segments ?? [] {
+      switch segment.content {
+      case .text(let block): block.layoutManager.highlight = expression
+      case .code(let block):
+        for part in block.parts { part.layoutManager.highlight = expression }
+      case .table(let block):
+        for cell in block.rows.flatMap(\.cells) { cell.layoutManager.highlight = expression }
+      case .image, .rule: break
+      }
+    }
+  }
+
+  /// The text is drawn by views inside the text views.
+  private func redrawAll() {
+    func redraw(_ view: PlatformView) {
+      #if canImport(UIKit)
+        view.setNeedsDisplay()
+      #else
+        view.needsDisplay = true
+      #endif
+      for child in view.subviews { redraw(child) }
+    }
+    for view in views.values { redraw(view) }
   }
 
   // MARK: Views
 
   private func layOutSegments() {
     guard let document else { return }
+    applyHighlight()
     let ids = Set(document.segments.map(\.id))
     for (id, view) in views where !ids.contains(id) {
       view.detach()

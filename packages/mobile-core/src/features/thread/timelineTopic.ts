@@ -18,6 +18,7 @@ import {
   type OptimisticUserMessage,
 } from "../composer/model/optimisticUserMessagesModel.ts";
 import type { threadContract, ThreadParams, WireRow } from "./contract.ts";
+import { createForkableReplies } from "./forkOffer.ts";
 import { copyableReplyIds } from "./model/copyableReplies.ts";
 import { buildForkOriginRowModel } from "./model/forkOriginRowModel.ts";
 import {
@@ -106,6 +107,8 @@ export function timelineTopic(
     copyableReplyIds(input),
   );
 
+  const forkable = createForkableReplies(services, reader);
+
   const forkOrigin = (marker: ForkOriginTimelineEntry) =>
     buildForkOriginRowModel({
       marker,
@@ -128,7 +131,7 @@ export function timelineTopic(
       );
       const entries = built?.timeline ?? NO_ENTRIES;
       const flags = {
-        forkableMessageIds: NO_MESSAGES,
+        forkableMessageIds: forkable(view),
         highlightedMessageId: null,
         editableMessageIds: editable({
           offered: view.revertOffered && composer !== null,

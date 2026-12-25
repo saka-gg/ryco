@@ -20,7 +20,7 @@ import {
   htmlRenderPostScript,
   isAllowedHtmlRenderNavigation,
   parseHtmlRenderBridgeMessage,
-} from "./htmlRenderDocument";
+} from "@ryco/mobile-core/features/thread/model/htmlRenderDocument";
 
 /** A read that finishes this fast shows no spinner at all. */
 const LOADING_INDICATOR_DELAY_MS = 250;
