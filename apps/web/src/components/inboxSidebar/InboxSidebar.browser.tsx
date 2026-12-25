@@ -671,6 +671,8 @@ describe("Inbox sidebar rendering and settlement", () => {
   });
 
   it("says what each state needs on line 2 and keeps resting rows to one line", async () => {
+    // Desktop: the frozen phone tier has no "Needs you" cards.
+    await page.viewport(1_280, 800);
     const base = {
       environmentId: ENVIRONMENT_ID,
       projectId: PROJECT_ID,
@@ -747,7 +749,9 @@ describe("Inbox sidebar rendering and settlement", () => {
       expect(row("broken").textContent).toContain("Provider exited (code 1)");
       // Trust warnings stay on the row, not only in the card.
       expect(row("ask").querySelector('[aria-label="Not verified"]')).not.toBeNull();
-      // Blocked settlement still explains itself.
+      // Blocked settlement still explains itself. The card loads after the rows and moves them
+      // down, away from a pointer already on one.
+      await expect.element(page.getByTestId("inbox-needs-you-card")).toBeInTheDocument();
       await page.getByRole("button", { name: "Settle Ask task" }).hover();
       await expect
         .element(page.getByText("Resolve the pending approval first."))
