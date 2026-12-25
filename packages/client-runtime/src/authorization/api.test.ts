@@ -2498,8 +2498,10 @@ function createBearerApi(
   service: DpopSignerService,
   credentials: SessionCredentialsService,
   passkeyCeremony?: Partial<PasskeyCeremonyService>,
+  relayAttemptRequestDeadlineMs?: number,
 ): HostedHubApi {
   return new HostedHubApi({
+    relayAttemptRequestDeadlineMs,
     endpoint: fakeEndpoint,
     httpClient: fakeHttpClient,
     sessionCredentials: credentials,
@@ -2592,6 +2594,43 @@ const nativeE2eeTicket = {
 } as const;
 
 describe("HostedHubApi bearer (native/DPoP) transport", () => {
+  it.each([
+    [undefined, 30_000],
+    [10_000, 10_000],
+  ])(
+    "gives up on what a relay attempt asks for by the platform's limit of %s ms, after %i ms",
+    async (limit, expected) => {
+      vi.useFakeTimers();
+      try {
+        const { service } = recordingDpopSigner();
+        const credentials = inMemoryBearerCredentials();
+        credentials.writeBearerToken?.("native-token-canary");
+        globalThis.fetch = vi.fn(
+          async (_input: RequestInfo | URL, init?: RequestInit) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () =>
+                reject(new DOMException("deadline", "AbortError")),
+              );
+            }),
+        );
+        const api = createBearerApi(service, credentials, undefined, limit);
+        const ended: number[] = [];
+        const start = Date.now();
+        for (const request of [
+          api.issueRelayTicket("node_aaaaaaaaaaaaaaaaaaaaaa"),
+          api.issueAccountGrantRelayTicket(nativeE2eeTicketRequest),
+          api.getE2eeGrantVerificationKeys(),
+        ]) {
+          request.catch(() => ended.push(Date.now() - start));
+        }
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(ended).toEqual([expected, expected, expected]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("uses authenticated DPoP for strict enrollment, keyset, and account-grant tickets", async () => {
     const { calls, service } = recordingDpopSigner();
     const credentials = inMemoryBearerCredentials();

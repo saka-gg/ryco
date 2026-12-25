@@ -90,6 +90,8 @@ export interface HostedRuntimeConfiguration {
   readonly dpopSigner?: DpopSignerService;
   /** Preferred system-browser sign-in for bearer/native clients. */
   readonly nativeAuthorization?: NativeAuthorizationService;
+  /** See `HostedHubApiDependencies`; without it these requests have the default deadline. */
+  readonly relayAttemptRequestDeadlineMs?: number;
   readonly nodeLifecycle: HostedNodeLifecycle;
   /** Defaults to `single`. */
   readonly environmentSessions?: HostedEnvironmentSessionsMode;

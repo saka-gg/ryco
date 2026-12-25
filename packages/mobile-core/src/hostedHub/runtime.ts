@@ -74,6 +74,14 @@ import {
   subscribeMobileHostedModeAvailability,
 } from "./runtimeAvailability.ts";
 
+/**
+ * What a relay attempt asks the Hub for. A session has 30 seconds to get ready
+ * and then fails for good, so a request that hangs, as one does on a phone's
+ * network path that is gone, has to end early enough for another attempt
+ * inside them.
+ */
+export const RELAY_ATTEMPT_REQUEST_DEADLINE_MS = 10_000;
+
 configureAuthoritativeNodeTrustSource({
   hubOrigin: () => getMobileHostedEndpoint()?.origin() ?? null,
   classify: (selection) => mobileE2eeTrustStore.classify(selection),
@@ -254,6 +262,7 @@ export async function configureMobileHostedRuntime(
     sessionCredentials: mobileSessionCredentials,
     dpopSigner,
     nativeAuthorization: mobileNativeAuthorization,
+    relayAttemptRequestDeadlineMs: RELAY_ATTEMPT_REQUEST_DEADLINE_MS,
     // One session per environment: selection is a cursor, and the demand
     // executor connects environments through the controller.
     environmentSessions: "retained",

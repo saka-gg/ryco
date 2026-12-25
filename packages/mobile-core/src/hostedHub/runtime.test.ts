@@ -243,6 +243,8 @@ describe("hosted runtime configuration", () => {
     expect(configuration.sessionCredentials.mode).toBe("bearer");
     expect(configuration.dpopSigner).toBe(signer);
     expect(configuration.nativeAuthorization).toBe(hoisted.nativeAuthorization);
+    // Another attempt has to fit in the 30 seconds a session has to get ready.
+    expect(configuration.relayAttemptRequestDeadlineMs).toBe(10_000);
     expect(configuration.environmentSessions).toBe("retained");
     expect(typeof configuration.nodeLifecycle.connectEnvironment).toBe("function");
     expect(typeof configuration.nodeLifecycle.releaseEnvironment).toBe("function");

@@ -188,13 +188,6 @@ const TOTP_PROVISIONING_URI_SCHEME = "otpauth://";
  */
 const REQUEST_DEADLINE_MS = 30_000;
 
-/**
- * What a relay attempt asks the Hub for. A session has 30 seconds to get ready
- * and then fails for good, so a request that hangs, as one does on a network
- * path that is gone, has to end early enough for another attempt inside them.
- */
-export const RELAY_ATTEMPT_REQUEST_DEADLINE_MS = 10_000;
-
 /** Per-call options for an idempotent Hub read. */
 export interface HostedHubReadOptions {
   /**
@@ -928,6 +921,13 @@ export interface HostedHubApiDependencies {
   readonly dpopSigner?: DpopSignerService;
   /** Preferred bearer sign-in path for dynamic/self-hosted Hub domains. */
   readonly nativeAuthorization?: NativeAuthorizationService;
+  /**
+   * Give up sooner than the default 30 seconds on what a relay attempt asks the
+   * Hub for: its ticket and the keys that verify it. For a platform whose
+   * network path can be gone without a word, so another attempt still fits in
+   * the time a session has to get ready.
+   */
+  readonly relayAttemptRequestDeadlineMs?: number | undefined;
 }
 
 interface PendingNativeExternalIdentityConnection {
@@ -955,6 +955,7 @@ export class HostedHubApi {
   readonly #sessionCredentials: SessionCredentialsService;
   readonly #dpopSigner: DpopSignerService | undefined;
   readonly #nativeAuthorization: NativeAuthorizationService | undefined;
+  readonly #relayAttemptRequestDeadlineMs: number | undefined;
   #pendingNativeExternalIdentityConnection: PendingNativeExternalIdentityConnection | null = null;
   /**
    * Until this time, relay tickets offer minor 2 directly: the Hub refused a
@@ -972,6 +973,7 @@ export class HostedHubApi {
     this.#sessionCredentials = dependencies.sessionCredentials;
     this.#dpopSigner = dependencies.dpopSigner;
     this.#nativeAuthorization = dependencies.nativeAuthorization;
+    this.#relayAttemptRequestDeadlineMs = dependencies.relayAttemptRequestDeadlineMs;
     if (this.#sessionCredentials.mode === "bearer") {
       // Fail closed: a bearer (native) session cannot be presented without a
       // DPoP signer and a token holder, so a misconfigured adapter must not
@@ -3021,6 +3023,11 @@ export class HostedHubApi {
     }
   }
 
+  #relayAttemptDeadline(): { readonly deadlineMs?: number } {
+    const deadlineMs = this.#relayAttemptRequestDeadlineMs;
+    return deadlineMs === undefined ? {} : { deadlineMs };
+  }
+
   async issueRelayTicket(nodeId: string, signal?: AbortSignal): Promise<HostedRelayTicket> {
     const validatedNodeId = decodeContract(RelayNodeId, nodeId, "invalid_request");
     const request = (protocolMinor: 2 | 3) =>
@@ -3028,7 +3035,7 @@ export class HostedHubApi {
         method: "POST",
         body: { nodeId: validatedNodeId, capability: "ryco.rpc", protocolMajor: 1, protocolMinor },
         csrf: true,
-        deadlineMs: RELAY_ATTEMPT_REQUEST_DEADLINE_MS,
+        ...this.#relayAttemptDeadline(),
         ...(signal ? { signal } : {}),
       });
     // A Hub that has recently refused minor 3 for this session is offered
@@ -3107,7 +3114,7 @@ export class HostedHubApi {
     return decodeContract(
       HubGrantVerificationKeysetResponse,
       await this.#request(NATIVE_E2EE_GRANT_KEYS_PATH, {
-        deadlineMs: RELAY_ATTEMPT_REQUEST_DEADLINE_MS,
+        ...this.#relayAttemptDeadline(),
         ...(signal ? { signal } : {}),
       }),
       "invalid_response",
@@ -3126,7 +3133,7 @@ export class HostedHubApi {
       await this.#request(NATIVE_ACCOUNT_GRANT_RELAY_TICKET_PATH, {
         method: "POST",
         body,
-        deadlineMs: RELAY_ATTEMPT_REQUEST_DEADLINE_MS,
+        ...this.#relayAttemptDeadline(),
         ...(signal ? { signal } : {}),
       }),
       "invalid_response",
