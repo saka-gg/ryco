@@ -177,7 +177,7 @@ private struct AddProjectForm: View {
         .padding(.horizontal, .ryco.pageInset)
         .padding(.vertical, .ryco.x3)
         .frame(maxWidth: .infinity)
-        .background(.ryco.background)
+        .background(Color.ryco.screen.ignoresSafeArea(edges: .bottom))
         .accessibilityIdentifier("addProject.add")
     }
   }
