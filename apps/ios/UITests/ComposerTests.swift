@@ -11,9 +11,8 @@ import XCTest
     type(question)
     try waitUntil(app.buttons["composer.send"], "is not enabled") { $0.isEnabled }
     screenshotInBothAppearances("composer typed")
-    app.buttons["composer.send"].tap()
+    try tapSend()
     try require(sent(containing: question).firstMatch, "The message is not in the chat.")
-    try waitUntil(field, "still holds the message") { self.text(of: $0).isEmpty }
     try require(streamEnd, "The reply never ended.")
     screenshot("composer after a reply")
   }
@@ -37,8 +36,7 @@ import XCTest
     app.buttons.matching(identifier: "composer.queue.edit").firstMatch.tap()
     try waitUntil(field, "does not hold the queued message") { self.text(of: $0) == first }
     screenshot("composer editing a queued message")
-    type(" changed")
-    app.buttons["composer.send"].tap()
+    try send(" changed")
     let changed = queueRows.matching(NSPredicate(format: "label CONTAINS %@", first + " changed"))
     let changedText = app.staticTexts[first + " changed"]
     XCTAssertTrue(
@@ -359,6 +357,11 @@ import XCTest
 
   private func send(_ text: String) throws {
     type(text)
+    try tapSend()
+  }
+
+  /// Sends what the field holds, and waits until it is empty.
+  private func tapSend() throws {
     let button = app.buttons["composer.send"]
     try waitUntil(button, "is not enabled") { $0.exists && $0.isEnabled }
     let frame = button.frame
