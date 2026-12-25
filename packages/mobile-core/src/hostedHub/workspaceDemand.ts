@@ -60,6 +60,7 @@ export function createHostedWorkspaceDemand(input: {
       candidates: candidates({
         nodes: hub.nodes,
         connections: mobileHostedConnectionsStore.getState().selectedNodes,
+        refusedEnvironmentIds: mobileHostedConnectionsStore.getState().refusedEnvironmentIds,
         shellCurrentByEnvironmentId: selectShellCurrentByEnvironmentId(useStore.getState()),
         trustByEnvironmentId: trust.read(),
         directEnvironmentIds: new Set(Object.keys(registryStore.getState().byId)),

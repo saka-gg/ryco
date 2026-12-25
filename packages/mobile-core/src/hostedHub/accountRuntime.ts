@@ -7,6 +7,7 @@ import type { EnvironmentId } from "@ryco/contracts";
 import type { PhoneConnectionRegistry } from "../connection/environmentActions.ts";
 import { configureMobileHostedConnectionCoordinator } from "../connection/hostedConnectionCoordinator.ts";
 import { mobileHostedConnectionScopes } from "../connection/hostedConnectionScopes.ts";
+import { mobileAppLifecycle } from "../platform/appLifecycle.ts";
 import { watchHubSessionConfirmation } from "./retainedSessionAccess.ts";
 
 /** The account session ended; `unavailable` (the Hub could not be reached) is not an ending. */
@@ -47,6 +48,7 @@ export function startHubAccountRuntime(input: {
     clearTimeout: (timer) => globalThis.clearTimeout(timer as ReturnType<typeof setTimeout>),
     nodeForId: (nodeId) =>
       hostedHubStore.getState().nodes.find((node) => node.id === nodeId) ?? null,
+    isForeground: () => mobileAppLifecycle.isForeground(),
     isDirectEnvironment: (environmentId) => registry.catalog.get(environmentId) !== null,
   });
   // Each time the Hub confirms the session is stamped, which is what lets a

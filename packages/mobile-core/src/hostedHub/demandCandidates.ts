@@ -57,6 +57,8 @@ export function hostedDemandScope(
 export function hostedDemandCandidates(input: {
   readonly nodes: ReadonlyArray<HostedHubNode>;
   readonly connections: ReadonlyArray<MobileHostedConnectionState>;
+  /** Those whose refusal still stands, though the session that heard it may be gone. */
+  readonly refusedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly shellCurrentByEnvironmentId: Readonly<Record<string, boolean>>;
   readonly trustByEnvironmentId: NodeTrustByEnvironment;
   readonly directEnvironmentIds: ReadonlySet<string>;
@@ -79,7 +81,7 @@ export function hostedDemandCandidates(input: {
         session.sessionStatus === "ready" &&
         input.shellCurrentByEnvironmentId[node.environmentId] === true,
       failed: session?.transportStatus === "terminal-failure",
-      refused: session?.refused === true,
+      refused: session?.refused === true || input.refusedEnvironmentIds.has(node.environmentId),
     };
   });
 }

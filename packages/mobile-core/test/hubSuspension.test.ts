@@ -40,9 +40,17 @@ async function world() {
   cleanups.push(real.dispose);
   /** How many of the next ticket requests get no answer, as on a network path that is gone. */
   const lost = { tickets: 0 };
+  /** Ticket requests so far, and whether their answers fail this phone's checks. */
+  const tickets = { asked: 0, forged: false };
   const answer: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
-    if (url.pathname !== TICKET || lost.tickets === 0) return await real.fetch(input, init);
+    if (url.pathname !== TICKET) return await real.fetch(input, init);
+    tickets.asked += 1;
+    if (tickets.forged) {
+      const ticket = await (await real.fetch(input, init)).json();
+      return Response.json({ ...ticket, deviceGrantDigest: "A".repeat(43) });
+    }
+    if (lost.tickets === 0) return await real.fetch(input, init);
     lost.tickets -= 1;
     return await new Promise((_, reject) =>
       init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
@@ -85,7 +93,7 @@ async function world() {
     );
   };
   await comeBack();
-  return { clock, hub, phone, lost, keychain, areReady, comeBack, passUntil, leave };
+  return { clock, hub, phone, lost, tickets, keychain, areReady, comeBack, passUntil, leave };
 }
 
 describe("a phone that was suspended", () => {
@@ -166,6 +174,35 @@ describe("a phone that was suspended", () => {
     await passUntil(() => phone.list().state.connection?.canRetry === true);
     expect(phone.list().state.machinesStatus).toBe("Reconnecting…");
     lost.tickets = 0;
+    await phone.run("chats.retryConnections", {});
+    await comeBack();
+  });
+
+  it("asks a machine whose answer fails a check again only when the person does", async () => {
+    const { clock, phone, tickets, comeBack, passUntil, leave } = await world();
+    await leave("expired");
+    tickets.forged = true;
+    // One for each of the two machines, on the first return only.
+    for (const asked of [2, 0, 0]) {
+      const before = tickets.asked;
+      // The machines' grants outlast all of it.
+      clock.skip(5 * MINUTE);
+      phone.signal("app-phase", { phase: "active" });
+      await passUntil(() => phone.list().state.connection?.canRetry === true);
+      await passUntil(() => phone.list().state.machinesStatus !== "Reconnecting…");
+      const seconds = vi.fn(() => seconds.mock.calls.length > 30);
+      await passUntil(seconds);
+      expect(phone.list().state.connection).toEqual({
+        label: "Could not connect to your machines.",
+        busy: false,
+        canRetry: true,
+      });
+      expect(phone.list().state.machinesStatus).toBe("0 online");
+      expect(tickets.asked - before).toBe(asked);
+      phone.signal("app-phase", { phase: "background" });
+    }
+    phone.signal("app-phase", { phase: "active" });
+    tickets.forged = false;
     await phone.run("chats.retryConnections", {});
     await comeBack();
   });

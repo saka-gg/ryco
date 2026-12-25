@@ -58,6 +58,8 @@ export function deriveWorkspaceRecovery(input: {
   }
   if (hub.accountStatus !== "authenticated" || hub.browserStatus === "offline") return NOTHING;
   const away = input.candidates.filter((candidate) => candidate.eligible && !candidate.ready);
+  // One that refuses this phone is not on its way back.
+  const expected = away.filter((candidate) => !candidate.refused);
   const ids = (list: typeof away) => new Set(list.map(({ environmentId }) => environmentId));
   const uncheckable = hub.browserStatus === "stale";
   if (uncheckable && hub.accessRecoveryPending !== true) {
@@ -66,15 +68,12 @@ export function deriveWorkspaceRecovery(input: {
   // Access is checked first, and only then is any machine asked for.
   if (!hostedBrowserRevalidated(hub.browserStatus) || hub.directoryStatus !== "ready") {
     const failing = uncheckable || hub.directoryStatus === "stale";
-    const reconnecting = input.candidates.length > 0 ? ids(away) : new Set(input.savedOnline);
+    const reconnecting = input.candidates.length > 0 ? ids(expected) : new Set(input.savedOnline);
     return { reconnecting, failing, stopped: null };
   }
   const failed = away.filter((candidate) => input.isFailing(candidate.environmentId));
-  // Neither one that refuses this phone is on its way, nor, with more machines than
-  // connections, one that nobody asks for now.
-  const wanted = away.filter(
-    ({ environmentId, refused }) => !refused && input.isDemanded(environmentId),
-  );
+  // Nor, with more machines than connections, one that nobody asks for now.
+  const wanted = expected.filter(({ environmentId }) => input.isDemanded(environmentId));
   return {
     reconnecting: ids(wanted),
     failing: failed.length > 0,
@@ -109,6 +108,7 @@ export function createWorkspaceRecovery(input: {
         candidates: candidates({
           nodes: hub.nodes,
           connections: mobileHostedConnectionsStore.getState().selectedNodes,
+          refusedEnvironmentIds: mobileHostedConnectionsStore.getState().refusedEnvironmentIds,
           shellCurrentByEnvironmentId: selectShellCurrentByEnvironmentId(useStore.getState()),
           trustByEnvironmentId: trust.read(),
           directEnvironmentIds: new Set(Object.keys(direct)),

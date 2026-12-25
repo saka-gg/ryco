@@ -42,6 +42,10 @@ describe("how the Hub's machines come back", () => {
       isDemanded: () => false,
     } as const;
     expect(recovery({ candidates, ...checking }).reconnecting).toEqual([studio]);
+    const refused = { ...machine(laptop), failed: true, refused: true };
+    expect(recovery({ candidates: [machine(studio), refused], ...checking }).reconnecting).toEqual([
+      studio,
+    ]);
   });
 
   it("names the ones that are asked for once it was", () => {

@@ -153,22 +153,54 @@ describe("hosted Home workspace discovery", () => {
     expect([...f.retained]).toEqual([second.environmentId]);
     f.update([first, { ...second, ready: true }, { ...third, ready: true }]);
     expect([...f.retained]).toEqual([first.environmentId]);
-    // It fails once more and stays held: the connection plane decides when it is due.
+    // It fails once more and stays held, with nobody waiting: the connection plane decides when it is due.
     f.update([{ ...first, failed: true }, second, third]);
     expect([...f.retained]).toEqual([first.environmentId]);
     f.update([{ ...first, ready: true }, second, third]);
     expect(f.retained.size).toBe(0);
   });
 
-  it("asks for a machine that refused only when the person does", () => {
+  it("asks for a machine that refused only once its refusal is lifted", () => {
     const f = fixture();
     const node = candidates[0]!;
     f.update([{ ...node, failed: true, refused: true }]);
-    f.update([node]);
+    f.update([{ ...node, refused: true }]);
     expect(f.retained.size).toBe(0);
-    f.discovery.retry();
     f.update([node]);
     expect([...f.retained]).toEqual([node.environmentId]);
+  });
+
+  it("gives every machine its turn, round after round, while all of them fail", () => {
+    const f = fixture(3);
+    const turns = new Map(candidates.map((node) => [node.environmentId, 0]));
+    f.update();
+    for (let round = 1; round <= 40; round += 1) {
+      const holds = f.retain.mock.calls.length;
+      // The one held longest fails, and its next attempt starts.
+      const failed = [...f.retained][0]!;
+      turns.set(failed, turns.get(failed)! + 1);
+      f.update(candidates.map((node) => ({ ...node, failed: node.environmentId === failed })));
+      expect(f.retained.size).toBe(3);
+      expect(f.retained.has(failed)).toBe(false);
+      // One failure moves one hold, and the same failure seen again moves none.
+      f.update(candidates.map((node) => ({ ...node, failed: node.environmentId === failed })));
+      expect(f.retain.mock.calls.length).toBe(holds + 1);
+      f.update();
+    }
+    expect([...turns.values()]).toEqual([8, 8, 8, 8, 8]);
+  });
+
+  it("asks a machine that comes online before those that failed, and it then waits like them", () => {
+    const f = fixture(1);
+    const [first, second, third] = candidates as [Candidate, Candidate, Candidate];
+    const offline = { ...third, eligible: false };
+    f.update([first, second, offline]);
+    f.update([{ ...first, failed: true }, second, offline]);
+    f.update([first, second, third]);
+    f.update([first, { ...second, failed: true }, third]);
+    expect([...f.retained]).toEqual([third.environmentId]);
+    f.update([first, second, { ...third, failed: true }]);
+    expect([...f.retained]).toEqual([first.environmentId]);
   });
 
   it("holds a fourth machine only for its read once the account outgrows the bound", () => {

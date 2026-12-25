@@ -30,8 +30,11 @@ export interface HostedWorkspaceDiscoveryCandidate {
  * more machines than slots a hold is disposable: it ends once its machine
  * accepted its own shell snapshot, and completed reads are remembered for this
  * visit so eviction under the connection bound cannot cycle through them. A
- * machine that failed is moved past then, and asked for again after the others:
- * dropped for good, it would stay away for as long as Home is in view.
+ * machine that fails while others wait for a slot gives its hold to the one
+ * whose own failure is longest ago, one that never failed first, and queues
+ * behind them: every machine keeps getting its turn, and one failure moves one
+ * hold. When each is due is the connection plane's to say. A machine that
+ * refuses this phone is not asked for while its refusal stands.
  */
 export function createHostedWorkspaceDiscovery(
   retain: (environmentId: EnvironmentId) => () => void,
@@ -43,13 +46,18 @@ export function createHostedWorkspaceDiscovery(
   /** Held machines and their releases, in the order they were taken. */
   const held = new Map<EnvironmentId, () => void>();
   const completed = new Set<EnvironmentId>();
-  /** Failed since the others were asked for. */
-  const failed = new Set<EnvironmentId>();
-  const refused = new Set<EnvironmentId>();
+  /** When each one owed a read last failed, as a count of failures. */
+  const failedAt = new Map<EnvironmentId, number>();
+  let failures = 0;
+  /** Those last seen failed, to tell a new failure from one still standing. */
+  const failing = new Set<EnvironmentId>();
+  /** Held machines whose attempt failed: their turn is over once another one waits. */
+  const spent = new Set<EnvironmentId>();
 
   const release = (environmentId: EnvironmentId) => {
     const releaseHold = held.get(environmentId);
     held.delete(environmentId);
+    spent.delete(environmentId);
     releaseHold?.();
   };
 
@@ -57,13 +65,18 @@ export function createHostedWorkspaceDiscovery(
     for (const environmentId of Array.from(held.keys())) release(environmentId);
   };
 
+  const forgetFailures = () => {
+    failedAt.clear();
+    failing.clear();
+    spent.clear();
+  };
+
   const reset = () => {
     releaseAll();
     authority = null;
     active = false;
     completed.clear();
-    failed.clear();
-    refused.clear();
+    forgetFailures();
   };
 
   return {
@@ -79,8 +92,7 @@ export function createHostedWorkspaceDiscovery(
       const nextActive = input.active && authority !== null;
       if (nextActive && !active) {
         completed.clear();
-        failed.clear();
-        refused.clear();
+        forgetFailures();
       }
       active = nextActive;
       if (!active) {
@@ -94,41 +106,48 @@ export function createHostedWorkspaceDiscovery(
       );
       // A machine returning online, regaining access or leaving the direct
       // plane needs a fresh read, even if it completed an earlier discovery.
-      for (const known of [completed, failed, refused]) {
-        for (const environmentId of known) {
+      for (const known of [completed, failedAt, failing]) {
+        for (const environmentId of known.keys()) {
           if (!eligibleIds.has(environmentId)) known.delete(environmentId);
         }
       }
-      for (const candidate of input.candidates) {
-        if (!candidate.eligible) continue;
-        if (candidate.ready) completed.add(candidate.environmentId);
-        if (candidate.failed) failed.add(candidate.environmentId);
-        if (candidate.refused) refused.add(candidate.environmentId);
+      for (const { environmentId, eligible, ready, failed } of input.candidates) {
+        if (!eligible) continue;
+        if (ready) completed.add(environmentId);
+        if (!failed) failing.delete(environmentId);
+        else if (!failing.has(environmentId)) {
+          failing.add(environmentId);
+          failures += 1;
+          failedAt.set(environmentId, failures);
+          if (held.has(environmentId)) spent.add(environmentId);
+        }
       }
       const connectable = input.candidates.filter(
-        (candidate) => candidate.eligible && !refused.has(candidate.environmentId),
+        (candidate) => candidate.eligible && !candidate.refused,
       );
       // Every machine fits a slot: all of them stay held. Otherwise only the
       // ones still owed a read are.
-      const owed = connectable.filter((candidate) => !completed.has(candidate.environmentId));
-      const untried = owed.filter((candidate) => !failed.has(candidate.environmentId));
-      const wanted =
-        connectable.length <= bound ? connectable : untried.length > 0 ? untried : owed;
-      const wantedIds = new Set(wanted.map((candidate) => candidate.environmentId));
+      const owed = (
+        connectable.length <= bound
+          ? connectable
+          : connectable.filter((candidate) => !completed.has(candidate.environmentId))
+      ).map((candidate) => candidate.environmentId);
       for (const environmentId of Array.from(held.keys())) {
-        if (!wantedIds.has(environmentId)) release(environmentId);
+        if (!owed.includes(environmentId)) release(environmentId);
       }
-      for (const candidate of wanted) {
+      const waiting = owed
+        .filter((environmentId) => !held.has(environmentId))
+        .toSorted((left, right) => (failedAt.get(left) ?? 0) - (failedAt.get(right) ?? 0));
+      for (const environmentId of Array.from(spent)) {
+        if (waiting.length > bound - held.size) release(environmentId);
+      }
+      for (const environmentId of waiting) {
         if (held.size >= bound) break;
-        if (held.has(candidate.environmentId)) continue;
-        held.set(candidate.environmentId, retain(candidate.environmentId));
+        held.set(environmentId, retain(environmentId));
       }
     },
-    /** The person asks again: with the next update, for the machines that refused as well. */
-    retry: () => {
-      failed.clear();
-      refused.clear();
-    },
+    /** The person asks again: no earlier failure counts against a machine's turn. */
+    retry: forgetFailures,
     reset,
   };
 }

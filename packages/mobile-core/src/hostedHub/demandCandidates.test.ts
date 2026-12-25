@@ -15,6 +15,7 @@ function candidate(
     readonly direct?: boolean;
     readonly connection?: Partial<MobileHostedConnectionState>;
     readonly shellCurrent?: boolean;
+    readonly refused?: boolean;
   } = {},
 ) {
   return hostedDemandCandidates({
@@ -22,6 +23,7 @@ function candidate(
     connections: overrides.connection
       ? [{ environmentId, ...overrides.connection } as MobileHostedConnectionState]
       : [],
+    refusedEnvironmentIds: new Set(overrides.refused ? [environmentId] : []),
     shellCurrentByEnvironmentId: { [environmentId]: overrides.shellCurrent ?? false },
     trustByEnvironmentId: new Map([[environmentId, overrides.trust ?? "verified"]]),
     directEnvironmentIds: new Set(overrides.direct ? [environmentId] : []),
@@ -47,6 +49,12 @@ describe("hosted demand", () => {
       candidate({ connection: { ...connection, sessionEstablished: false }, shellCurrent: true })
         .ready,
     ).toBe(false);
+  });
+
+  it("knows a refusal after the session that heard it is gone", () => {
+    expect(candidate().refused).toBe(false);
+    expect(candidate({ refused: true }).refused).toBe(true);
+    expect(candidate({ connection: { refused: true } }).refused).toBe(true);
   });
 
   it("belongs to nobody while signed out, and is not current before access is revalidated", () => {

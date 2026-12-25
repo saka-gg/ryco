@@ -11,6 +11,7 @@ import {
   type HostedHubNode,
   type HostedHubSessionResponse,
   type HostedNodeLifecycle,
+  type HostedRelayFailure,
 } from "@ryco/client-runtime/authorization";
 import type {
   EndpointService,
@@ -143,6 +144,8 @@ function settleRelease(environmentId: EnvironmentId): void {
 
 let coordinator: MobileHostedConnectionCoordinator;
 let scopes: MobileHostedScopeLeaseStore;
+/** Whether the app is in front, as the platform reports it. */
+let foreground = true;
 /** Environments the direct plane owns. */
 const directEnvironments = new Set<EnvironmentId>();
 
@@ -193,6 +196,32 @@ function establish(...environmentIds: ReadonlyArray<EnvironmentId>): void {
   }
 }
 
+/** One attempt came to nothing: a lost request, or a key store that could not be read. */
+const ATTEMPT_FAILED = {
+  kind: "protocol",
+  retryable: false,
+  closeReason: "channel_rejected",
+} as const;
+
+/** What an answer that says no looks like, and a machine that failed a security check here. */
+const REFUSALS = [
+  { kind: "revoked", retryable: false },
+  { kind: "authorization-removed", retryable: false },
+  { kind: "incompatible", retryable: false },
+  { ...ATTEMPT_FAILED, securityVerdict: true },
+] as const;
+
+async function fail(node: HostedHubNode, failure: HostedRelayFailure): Promise<void> {
+  sessions().failure(node.environmentId, generationOf(node.environmentId), failure);
+  await flush();
+}
+
+const attemptsOf = (node: HostedHubNode) =>
+  connects.filter(({ environmentId }) => environmentId === node.environmentId).length;
+
+const isRefused = (node: HostedHubNode) =>
+  mobileHostedConnectionsStore.getState().refusedEnvironmentIds.has(node.environmentId);
+
 async function flush(): Promise<void> {
   for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
 }
@@ -235,6 +264,7 @@ beforeEach(async () => {
   holdReleases = false;
   heldReleases.length = 0;
   directEnvironments.clear();
+  foreground = true;
   configureHostedRuntime(
     {
       endpoint: unusedService as EndpointService,
@@ -268,6 +298,7 @@ beforeEach(async () => {
     clearTimeout: (timer) => globalThis.clearTimeout(timer as ReturnType<typeof setTimeout>),
     nodeForId: (nodeId) =>
       hostedHubStore.getState().nodes.find((node) => node.id === nodeId) ?? null,
+    isForeground: () => foreground,
     isDirectEnvironment: (environmentId) => directEnvironments.has(environmentId),
   });
   await hostedHubController.bootstrap();
@@ -872,6 +903,178 @@ describe("mobile hosted connection coordinator", () => {
     await hostedHubController.recoverAfterConnectivity();
     await flush();
     expect(connectEnvironment).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(REFUSALS)(
+    "never asks a machine again by itself after %o, across suspensions, until the person does",
+    async (refusal) => {
+      viewThread(nodeA);
+      const discover = scopes.retain(nodeB.environmentId, { type: "workspace-discovery" });
+      await vi.advanceTimersByTimeAsync(2 * MOBILE_HOSTED_WAKE_STAGGER_MS);
+      await fail(nodeA, refusal);
+      await fail(nodeB, refusal);
+      // Home gives a refused machine up: no session of its is left to say so.
+      discover();
+      await flush();
+      expect(sessions().read(nodeB.environmentId)).toBeUndefined();
+      for (let round = 0; round < 3; round += 1) {
+        await background();
+        await vi.advanceTimersByTimeAsync(20 * 60_000);
+        await hostedHubController.recoverAfterConnectivity();
+        coordinator.reconnectRetainedAfterForeground();
+        await flush();
+        scopes.retain(nodeB.environmentId, { type: "workspace-discovery" })();
+        const again = scopes.retain(nodeB.environmentId, { type: "workspace-discovery" });
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        again();
+        await flush();
+      }
+      expect([attemptsOf(nodeA), attemptsOf(nodeB)]).toEqual([1, 1]);
+      expect([isRefused(nodeA), isRefused(nodeB)]).toEqual([true, true]);
+      expect(coordinator.isFailing(nodeA.environmentId)).toBe(true);
+      expect(coordinator.read(nodeA.environmentId)?.transportStatus).toBe("terminal-failure");
+
+      coordinator.retryFailed();
+      expect([isRefused(nodeA), isRefused(nodeB)]).toEqual([false, false]);
+      await flush();
+      expect(attemptsOf(nodeA)).toBe(2);
+      establish(nodeA.environmentId);
+      expect(sessions().read(nodeA.environmentId)?.sessionStatus).toBe("ready");
+    },
+  );
+
+  it("takes a refusal that comes after the attempt already ran out of time", async () => {
+    viewThread(nodeA);
+    await vi.advanceTimersByTimeAsync(10);
+    const generation = generationOf(nodeA.environmentId);
+    sessions().transportStatus(nodeA.environmentId, generation, "online");
+    sessions().reportShellSnapshotFailure(nodeA.environmentId, generation);
+    await flush();
+    expect(isRefused(nodeA)).toBe(false);
+    await fail(nodeA, { ...ATTEMPT_FAILED, securityVerdict: true });
+    expect(isRefused(nodeA)).toBe(true);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(attemptsOf(nodeA)).toBe(1);
+    coordinator.retryFailed();
+    await flush();
+    expect(isRefused(nodeA)).toBe(false);
+    expect(attemptsOf(nodeA)).toBe(2);
+  });
+
+  it("says of a chosen machine that failed a security check that it did, back in front too", async () => {
+    await coordinator.acquireNode(nodeA.id);
+    await fail(nodeA, { ...ATTEMPT_FAILED, securityVerdict: true });
+    await background();
+    await hostedHubController.recoverAfterConnectivity();
+    await flush();
+    // Not "synchronizing": nothing is on its way.
+    expect(hostedHubStore.getState()).toMatchObject({
+      browserStatus: "current",
+      transportStatus: "terminal-failure",
+    });
+    expect(coordinator.read(nodeA.environmentId)?.errorMessage).toBe(
+      "This phone could not verify a secure connection to this machine.",
+    );
+    // It keeps no slot from another machine.
+    expect(coordinator.demand().activeConnectionCount).toBe(0);
+    expect(attemptsOf(nodeA)).toBe(1);
+    await hostedHubController.retrySelectedNode();
+    await flush();
+    expect(attemptsOf(nodeA)).toBe(2);
+    await fail(nodeA, { ...ATTEMPT_FAILED, securityVerdict: true });
+    await coordinator.acquireNode(nodeA.id);
+    await flush();
+    expect(attemptsOf(nodeA)).toBe(3);
+  });
+
+  it("asks a machine that refused again once the Hub lists it differently, even after a suspension", async () => {
+    viewThread(nodeA);
+    await vi.advanceTimersByTimeAsync(10);
+    await fail(nodeA, { kind: "incompatible", retryable: false });
+    await background();
+    vi.mocked(hostedHubApi.listNodes).mockResolvedValueOnce(
+      directoryWith({ ...nodeA, clientVersion: "2.0.0" }),
+    );
+    await hostedHubController.recoverAfterConnectivity();
+    await flush();
+    expect(isRefused(nodeA)).toBe(false);
+    expect(attemptsOf(nodeA)).toBe(2);
+  });
+
+  it("asks a machine that refused again once it was taken off the list and put back", async () => {
+    viewThread(nodeA);
+    await vi.advanceTimersByTimeAsync(10);
+    await fail(nodeA, { kind: "authorization-removed", retryable: false });
+    vi.mocked(hostedHubApi.listNodes).mockResolvedValueOnce(nodes.filter((node) => node !== nodeA));
+    await hostedHubController.refreshDirectory();
+    await flush();
+    expect(isRefused(nodeA)).toBe(false);
+    expect(attemptsOf(nodeA)).toBe(1);
+    await hostedHubController.refreshDirectory();
+    await flush();
+    expect(attemptsOf(nodeA)).toBe(2);
+  });
+
+  it("starts nothing during a background stay, and at once when the app is back", async () => {
+    viewThread(nodeA);
+    viewThread(nodeB);
+    await vi.advanceTimersByTimeAsync(2 * MOBILE_HOSTED_WAKE_STAGGER_MS);
+    establish(nodeB.environmentId);
+    await fail(nodeA, ATTEMPT_FAILED);
+    // A stay changes neither access nor directory: only the app's phase says it is away.
+    foreground = false;
+    viewThread(nodeC);
+    await vi.advanceTimersByTimeAsync(5 * FAILED_CONNECTION_RETRY_BASE_MS);
+    await hostedHubController.refreshDirectory();
+    await flush();
+    expect(hostedHubStore.getState()).toMatchObject({
+      browserStatus: "current",
+      directoryStatus: "ready",
+    });
+    expect([attemptsOf(nodeA), attemptsOf(nodeB), attemptsOf(nodeC)]).toEqual([1, 1, 0]);
+
+    foreground = true;
+    coordinator.reconnectRetainedAfterForeground();
+    await vi.advanceTimersByTimeAsync(2 * MOBILE_HOSTED_WAKE_STAGGER_MS);
+    expect([attemptsOf(nodeA), attemptsOf(nodeB), attemptsOf(nodeC)]).toEqual([2, 1, 1]);
+    // The time away was no failure: the next delay is the second one, not a later one.
+    await fail(nodeA, ATTEMPT_FAILED);
+    await vi.advanceTimersByTimeAsync(2.5 * FAILED_CONNECTION_RETRY_BASE_MS);
+    expect(attemptsOf(nodeA)).toBe(3);
+  });
+
+  it("tries nothing more once the account signs out during a wait", async () => {
+    viewThread(nodeA);
+    viewThread(nodeB);
+    await vi.advanceTimersByTimeAsync(2 * MOBILE_HOSTED_WAKE_STAGGER_MS);
+    await fail(nodeA, ATTEMPT_FAILED);
+    await fail(nodeB, { kind: "revoked", retryable: false });
+    await hostedHubController.signOut();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(connects).toHaveLength(2);
+    expect(coordinator.isFailing(nodeA.environmentId)).toBe(false);
+    expect(isRefused(nodeB)).toBe(false);
+  });
+
+  it("keeps an identity conflict's hold when the person retries what failed", async () => {
+    viewThread(nodeA);
+    viewThread(nodeB);
+    await vi.advanceTimersByTimeAsync(2 * MOBILE_HOSTED_WAKE_STAGGER_MS);
+    await fail(nodeA, ATTEMPT_FAILED);
+    await fail(nodeB, ATTEMPT_FAILED);
+    await coordinator.releaseEnvironment(nodeA.environmentId);
+    expect(isRefused(nodeA)).toBe(true);
+    coordinator.retryFailed();
+    await flush();
+    // Nothing is on its way there, so no list may say so.
+    expect([isRefused(nodeA), isRefused(nodeB)]).toEqual([true, false]);
+    establish(nodeB.environmentId);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(attemptsOf(nodeA)).toBe(1);
+    expect(attemptsOf(nodeB)).toBe(2);
+    await coordinator.acquireNode(nodeA.id);
+    expect(attemptsOf(nodeA)).toBe(2);
+    expect(isRefused(nodeA)).toBe(false);
   });
 
   it("closes a failed mounted view's channel before connecting it again once its directory entry changed", async () => {

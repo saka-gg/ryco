@@ -95,6 +95,7 @@ export const useHostedAccountStore = Object.assign(
 type MobileHostedConnectionsSelector<T> = (state: {
   readonly selectedNodes: ReadonlyArray<MobileHostedConnectionState>;
   readonly deliveryUnknownEnvironmentIds: ReadonlyArray<EnvironmentId>;
+  readonly refusedEnvironmentIds: ReadonlySet<EnvironmentId>;
 }) => T;
 
 /**

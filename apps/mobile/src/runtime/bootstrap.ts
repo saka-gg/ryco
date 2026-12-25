@@ -1,5 +1,7 @@
 import type { KVService, SecretKVService } from "@ryco/client-runtime/platform";
 
+// The account runtime started below asks this adapter whether the app is in front.
+import "../platform/hubHost";
 // Importing the threads-runtime module registers its lazy configurator (a stored
 // callback — no timers/sockets), the sanctioned registration pattern.
 import "../state/threadsRuntime";

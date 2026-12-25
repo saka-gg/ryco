@@ -20,6 +20,9 @@ export function useHostedDemandCandidates(): HostedDemandCandidates {
     useShallow((state) => ({ ...hostedDemandScope(state), nodes: state.nodes })),
   );
   const connections = useMobileHostedConnectionsStore((state) => state.selectedNodes);
+  const refusedEnvironmentIds = useMobileHostedConnectionsStore(
+    (state) => state.refusedEnvironmentIds,
+  );
   const shellCurrent = useStore(useShallow(selectShellCurrentByEnvironmentId));
   const trust = useAuthoritativeNodeTrust(
     hosted.nodes.map((node) => ({ nodeId: node.id, environmentId: node.environmentId })),
@@ -33,6 +36,7 @@ export function useHostedDemandCandidates(): HostedDemandCandidates {
     candidates: hostedDemandCandidates({
       nodes: hosted.nodes,
       connections,
+      refusedEnvironmentIds,
       shellCurrentByEnvironmentId: shellCurrent,
       trustByEnvironmentId: trust,
       directEnvironmentIds: new Set(direct.map((row) => row.record.environmentId)),

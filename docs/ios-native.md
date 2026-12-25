@@ -365,8 +365,13 @@ never logged. `test/hubPlane.test.ts` runs all of it against a Hub and nodes ins
 sleep, which stops the host's timers as well (`JSEngine` makes up for it on the first thing that reaches the
 core). When the app is back, the Hub's one owner checks the access again, and every machine somebody wants
 gets a fresh relay attempt. An attempt that fails is not the end: `hostedConnectionCoordinator` starts the
-machine over after 2 seconds, then later and later, up to a minute, for as long as a screen wants it. Only
-an answer that says no (access revoked, a machine that is too old) stops that. Meanwhile the header says
+machine over after 2 seconds, then later and later, up to a minute, for as long as a screen wants it, and
+only while the app is in front: what comes due in a background stay waits for the return. With more machines
+than connections, `hostedWorkspaceDiscovery` lets them take turns. Two things stop that: an answer that says
+no (access revoked, a machine that is too old), and a security check that failed, which includes every
+pairing that ended. The code that judged marks such a failure (`HostedRelayFailure.securityVerdict`); a
+missing answer is none. That machine is not asked again, whether the app leaves and returns or not, until
+the Hub lists it differently or the person asks, and nothing calls it "reconnecting". Meanwhile the header says
 "Reconnecting…" instead of "0 online", and the line over the chats does too; when it goes wrong, the line
 offers "Try again" (`chats.retryConnections`, `hostedHub/workspaceRecovery.ts`). The pill beside "Hub nodes"
 speaks of the relay connection to the one machine whose settings are chosen; with none chosen it speaks of
