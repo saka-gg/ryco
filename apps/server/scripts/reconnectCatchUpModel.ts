@@ -221,6 +221,29 @@ export type CatchUpArm = "replay" | "window";
  */
 export type CatchUpTransport = "direct" | "direct-deflate" | "relay";
 
+export type ReconnectOutcome = "completed" | "interrupted" | "failed";
+
+/** Unexpected errors take precedence over a planned interruption. */
+export function classifyReconnectOutcome(input: {
+  readonly error: string | null;
+  readonly intentionallyInterrupted: boolean;
+  readonly currentMs: number | null;
+  readonly settledMs: number | null;
+}): { readonly outcome: ReconnectOutcome; readonly error: string | null } {
+  if (input.error !== null) return { outcome: "failed", error: input.error };
+  if (input.intentionallyInterrupted) return { outcome: "interrupted", error: null };
+  if (input.currentMs === null || input.settledMs === null) {
+    return { outcome: "failed", error: "Reconnect ended before catch-up and backfill completed" };
+  }
+  return { outcome: "completed", error: null };
+}
+
+export function countFailedReconnects(
+  rows: ReadonlyArray<Pick<ReconnectMeasurement, "outcome">>,
+): number {
+  return rows.filter((row) => row.outcome === "failed").length;
+}
+
 /** One reconnect of one arm. Times are from the first subscribe call, null when never reached. */
 export interface ReconnectMeasurement {
   readonly scenario: string;
@@ -255,7 +278,8 @@ export interface ReconnectMeasurement {
   readonly shellPayloadBytes: number;
   /** The harness cut this connection on purpose after this long, or null. */
   readonly cutAfterMs: number | null;
-  /** Why the stream or the backfill failed, or null. A deliberate cut is not a failure. */
+  readonly outcome: ReconnectOutcome;
+  /** Why an unexpected error or incomplete catch-up failed the measurement, or null. */
   readonly error: string | null;
 }
 
@@ -288,8 +312,10 @@ export interface ArmSummary {
   readonly cycle: number;
   readonly arm: CatchUpArm;
   readonly runs: number;
-  /** Runs that ended with an error; their unreached milestones are not in the medians. */
+  /** Unexpected errors or incomplete reconnects; their unreached milestones are not in medians. */
   readonly failedRuns: number;
+  /** Reconnects deliberately ended at the scheduled cut rather than allowed to finish. */
+  readonly interruptedRuns: number;
   readonly error: string | null;
   readonly cutAfterMs: number | null;
   readonly appendedEvents: number;
@@ -338,7 +364,8 @@ export function summarize(
       cycle: first.cycle,
       arm: first.arm,
       runs: group.length,
-      failedRuns: group.filter((row) => row.error !== null).length,
+      failedRuns: countFailedReconnects(group),
+      interruptedRuns: group.filter((row) => row.outcome === "interrupted").length,
       error: group.find((row) => row.error !== null)?.error ?? null,
       cutAfterMs: first.cutAfterMs,
       appendedEvents: first.appendedEvents,
@@ -497,6 +524,7 @@ export function formatSummaryTable(summaries: ReadonlyArray<ArmSummary>): string
       "ACK waits: to first byte / to whole chunk, ms",
       "Older-history pages (ms)",
       "Failed runs",
+      "Intentional cuts",
     ],
     summaries.map((row) => [
       row.scenario,
@@ -510,6 +538,7 @@ export function formatSummaryTable(summaries: ReadonlyArray<ArmSummary>): string
       `${row.ackRoundTrips.median}: ${row.ackFirstByteMs.median} / ${row.ackWaitMs.median}`,
       `${row.historyPages.median} (${row.historyMs.median})`,
       row.failedRuns === 0 ? `0 / ${row.runs}` : `${row.failedRuns} / ${row.runs}: ${row.error}`,
+      String(row.interruptedRuns),
     ]),
   );
 }
