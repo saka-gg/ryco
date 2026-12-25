@@ -21,7 +21,7 @@ export interface InboxSettleFinishedProps {
 }
 
 /**
- * The Recent header's "Settle finished": settles, with one Undo, every
+ * "Settle finished" in the Recent and Work groups headers: settles, with one Undo, every
  * finished thread there whose result the user has seen. Absent when none
  * qualifies. It reads the visits itself, so a visit renders only this button.
  */

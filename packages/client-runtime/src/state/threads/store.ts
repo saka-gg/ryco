@@ -28,6 +28,7 @@ import type {
   ScopedProjectRef,
   ScopedThreadRef,
   ThreadFollowUpQueue,
+  ThreadWorkGroup,
   WorktreeId,
 } from "@ryco/contracts";
 import { isProviderDriverKind, ProviderDriverKind } from "@ryco/contracts/provider-instance";
@@ -499,6 +500,7 @@ function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): T
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
+    ...threadWorkGroupField(thread.workGroup),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -545,6 +547,7 @@ function mapThreadShell(
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
+    ...threadWorkGroupField(thread.workGroup),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -593,6 +596,7 @@ function mapThreadSummary(
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
+    ...threadWorkGroupField(thread.workGroup),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -656,6 +660,7 @@ function mapArchivedThreadStub(
     worktreeId: stub.worktreeId ?? null,
     latestUserMessageAt: stub.latestUserMessageAt,
     lineage: stub.lineage ?? null,
+    ...threadWorkGroupField(stub.workGroup),
   };
 }
 
@@ -676,6 +681,7 @@ function archivedThreadStubsEqual(
     left.worktreePath === right.worktreePath &&
     left.worktreeId === right.worktreeId &&
     left.latestUserMessageAt === right.latestUserMessageAt &&
+    plainDataEqual(left.workGroup, right.workGroup) &&
     threadLineagesEqual(left.lineage, right.lineage)
   );
 }
@@ -708,6 +714,7 @@ function fullEntriesMatchStub(
     summary.updatedAt === stub.updatedAt &&
     summary.archivedAt === stub.archivedAt &&
     summary.latestUserMessageAt === stub.latestUserMessageAt &&
+    plainDataEqual(shell.workGroup, stub.workGroup) &&
     threadLineagesEqual(shell.lineage, stub.lineage)
   );
 }
@@ -734,6 +741,7 @@ function toThreadShell(thread: Thread): ThreadShell {
     hiddenAt: thread.hiddenAt ?? null,
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
+    ...threadWorkGroupField(thread.workGroup),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -855,6 +863,7 @@ function sidebarThreadSummariesEqual(
     (left.hiddenAt ?? null) === (right.hiddenAt ?? null) &&
     (left.settleWhenIdleAt ?? null) === (right.settleWhenIdleAt ?? null) &&
     threadTagsEqual(left.tags, right.tags) &&
+    plainDataEqual(left.workGroup, right.workGroup) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     latestTurnsEqual(left.latestTurn, right.latestTurn) &&
@@ -886,6 +895,13 @@ function threadTagsField(tags: ReadonlyArray<string> | undefined): {
   readonly tags?: ReadonlyArray<string>;
 } {
   return tags && tags.length > 0 ? { tags } : {};
+}
+
+/** A record's `workGroup` key: left out while the thread records nothing. */
+function threadWorkGroupField(workGroup: ThreadWorkGroup | undefined): {
+  readonly workGroup?: ThreadWorkGroup;
+} {
+  return workGroup && Object.keys(workGroup).length > 0 ? { workGroup } : {};
 }
 
 function threadTagsEqual(
@@ -944,6 +960,7 @@ function threadShellsEqual(left: ThreadShellOrStub | undefined, right: ThreadShe
     (left.hiddenAt ?? null) === (right.hiddenAt ?? null) &&
     (left.settleWhenIdleAt ?? null) === (right.settleWhenIdleAt ?? null) &&
     threadTagsEqual(left.tags, right.tags) &&
+    plainDataEqual(left.workGroup, right.workGroup) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     left.branch === right.branch &&
@@ -1952,43 +1969,64 @@ type ThreadSidebarStatePatch = Partial<
 };
 
 /**
- * Replaces the tags of a shell and its summary. Tags are not activity: `updatedAt` stays, so the
- * thread keeps its place in recency-ordered lists.
+ * Replaces fields of a shell and its summary that are not activity (tags, the work group):
+ * `updatedAt` stays, so the thread keeps its place in recency-ordered lists. `patch` returns the
+ * record it was given when nothing changed.
  */
+function updateThreadOrganisation(
+  state: EnvironmentState,
+  threadId: ThreadId,
+  patch: <T extends Pick<ThreadShell, "tags" | "workGroup">>(record: T) => T,
+): EnvironmentState {
+  // A stub is replaced by the full upsert that follows.
+  const storedShell = state.threadShellById[threadId];
+  const storedSummary = state.sidebarThreadSummaryById[threadId];
+  const shell = isArchivedThreadStub(storedShell) ? undefined : storedShell;
+  const summary = isArchivedThreadStub(storedSummary) ? undefined : storedSummary;
+  const nextShell = shell && patch(shell);
+  const nextSummary = summary && patch(summary);
+  if (nextShell === shell && nextSummary === summary) return state;
+  if (shell && nextShell !== shell) retireDerivedThread(shell, undefined);
+  return {
+    ...state,
+    ...(nextShell && nextShell !== shell
+      ? { threadShellById: { ...state.threadShellById, [threadId]: nextShell } }
+      : {}),
+    ...(nextSummary && nextSummary !== summary
+      ? {
+          sidebarThreadSummaryById: {
+            ...state.sidebarThreadSummaryById,
+            [threadId]: nextSummary,
+          },
+        }
+      : {}),
+  };
+}
+
 function updateThreadTags(
   state: EnvironmentState,
   threadId: ThreadId,
   tags: ReadonlyArray<string>,
 ): EnvironmentState {
-  // A stub carries no tags; the full upsert that follows replaces it.
-  const storedShell = state.threadShellById[threadId];
-  const storedSummary = state.sidebarThreadSummaryById[threadId];
-  const shell = isArchivedThreadStub(storedShell) ? undefined : storedShell;
-  const summary = isArchivedThreadStub(storedSummary) ? undefined : storedSummary;
-  const withTags = <T extends { readonly tags?: ReadonlyArray<string> | undefined }>(
-    record: T,
-  ): T => {
+  return updateThreadOrganisation(state, threadId, (record) => {
+    if (threadTagsEqual(record.tags, tags)) return record;
     const { tags: _previous, ...rest } = record;
-    return { ...rest, ...threadTagsField(tags) } as T;
-  };
-  const shellChanged = shell !== undefined && !threadTagsEqual(shell.tags, tags);
-  const summaryChanged = summary !== undefined && !threadTagsEqual(summary.tags, tags);
-  if (!shellChanged && !summaryChanged) return state;
-  if (shellChanged) retireDerivedThread(shell, undefined);
-  return {
-    ...state,
-    ...(shellChanged
-      ? { threadShellById: { ...state.threadShellById, [threadId]: withTags(shell) } }
-      : {}),
-    ...(summaryChanged
-      ? {
-          sidebarThreadSummaryById: {
-            ...state.sidebarThreadSummaryById,
-            [threadId]: withTags(summary),
-          },
-        }
-      : {}),
-  };
+    return { ...rest, ...threadTagsField(tags) } as typeof record;
+  });
+}
+
+function updateThreadWorkGroup(
+  state: EnvironmentState,
+  threadId: ThreadId,
+  workGroup: ThreadWorkGroup,
+): EnvironmentState {
+  return updateThreadOrganisation(state, threadId, (record) => {
+    const { workGroup: previous, ...rest } = record;
+    const next = threadWorkGroupField(workGroup);
+    return plainDataEqual(previous, next.workGroup)
+      ? record
+      : ({ ...rest, ...next } as typeof record);
+  });
 }
 
 /** Patches the Inbox fields of a shell and its summary; an absent field stays as it is. */
@@ -3189,6 +3227,9 @@ function applyEnvironmentOrchestrationEvent(
 
     case "thread.tags-updated":
       return updateThreadTags(state, event.payload.threadId, event.payload.tags);
+
+    case "thread.work-group-updated":
+      return updateThreadWorkGroup(state, event.payload.threadId, event.payload.workGroup);
 
     case "thread.meta-updated":
       return updateThreadState(state, event.payload.threadId, (thread) => ({

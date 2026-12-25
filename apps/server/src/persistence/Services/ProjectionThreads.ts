@@ -21,6 +21,7 @@ import {
   ThreadId,
   ThreadGoal,
   ThreadUsageLimit,
+  ThreadWorkGroup,
   TurnId,
   WorktreeId,
   AgentToolOverrides,
@@ -145,6 +146,12 @@ export const SetProjectionThreadTagsInput = Schema.Struct({
 });
 export type SetProjectionThreadTagsInput = typeof SetProjectionThreadTagsInput.Type;
 
+export const SetProjectionThreadWorkGroupInput = Schema.Struct({
+  threadId: ThreadId,
+  workGroup: ThreadWorkGroup,
+});
+export type SetProjectionThreadWorkGroupInput = typeof SetProjectionThreadWorkGroupInput.Type;
+
 export const TouchProjectionThreadInput = Schema.Struct({
   threadId: ThreadId,
   updatedAt: IsoDateTime,
@@ -223,6 +230,14 @@ export interface ProjectionThreadRepositoryShape {
    */
   readonly setTags: (
     input: SetProjectionThreadTagsInput,
+  ) => Effect.Effect<void, ProjectionRepositoryError>;
+
+  /**
+   * Replaces what one thread records about its work group (`work_group_json`), touching no other
+   * column. The only writer of the column, like `setTags`.
+   */
+  readonly setWorkGroup: (
+    input: SetProjectionThreadWorkGroupInput,
   ) => Effect.Effect<void, ProjectionRepositoryError>;
 
   /**

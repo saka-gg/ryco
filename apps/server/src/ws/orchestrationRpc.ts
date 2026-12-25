@@ -629,6 +629,29 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
     );
   };
 
+  /**
+   * Notes on the thread that a linked node's chat wrote to it, so clients list the two together.
+   * Best effort: the message was accepted, whatever becomes of the note.
+   */
+  const recordLinkedPeer = (command: ClientOrchestrationCommand) => {
+    const link = ctx.principal.nodeLink;
+    if (
+      link === undefined ||
+      (command.type !== "thread.queue.add" && command.type !== "thread.turn.steer") ||
+      command.linkedAgentThreadId === undefined
+    ) {
+      return Effect.void;
+    }
+    return orchestrationEngine
+      .dispatch({
+        type: "thread.work-group.record",
+        commandId: serverCommandId("work-group-peer"),
+        threadId: command.threadId,
+        peer: { environmentId: link.peerEnvironmentId, threadId: command.linkedAgentThreadId },
+      })
+      .pipe(Effect.ignoreCause({ log: true }));
+  };
+
   const dispatch = (command: ClientOrchestrationCommand, callerThreadId?: ThreadId) =>
     applyOrchestrationCommand({
       command,
@@ -653,6 +676,22 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
             }
             if (
               link &&
+              stamped.type === "thread.turn.start" &&
+              input.type === "thread.turn.start" &&
+              input.linkedAgentThreadId !== undefined &&
+              stamped.bootstrap?.createThread !== undefined
+            ) {
+              return {
+                ...stamped,
+                startedBy: {
+                  environmentId: link.peerEnvironmentId,
+                  threadId: input.linkedAgentThreadId,
+                  nodeLabel: link.peerLabel.slice(0, 120),
+                },
+              };
+            }
+            if (
+              link &&
               callerThreadId !== undefined &&
               (stamped.type === "thread.queue.edit" || stamped.type === "thread.queue.remove")
             ) {
@@ -670,6 +709,7 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
       ...(commandReceipts ? { receipts: commandReceipts } : {}),
       flights: orchestrationCommandFlights,
     }).pipe(
+      Effect.tap(() => recordLinkedPeer(command)),
       Effect.mapError((cause) =>
         Schema.is(OrchestrationDispatchCommandError)(cause)
           ? cause

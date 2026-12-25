@@ -159,7 +159,16 @@ describe("workspace metadata lineage", () => {
     ...overrides,
   });
 
-  it("round-trips lineage through capture and rehydrate", () => {
+  const workGroup = {
+    title: "Ship the release",
+    startedBy: {
+      environmentId: EnvironmentId.make("other-node"),
+      threadId: ThreadId.make("starter"),
+      nodeLabel: "Studio",
+    },
+  };
+
+  it("round-trips lineage and work group through capture and rehydrate", () => {
     useStore.setState(
       syncServerShellSnapshot(
         { activeEnvironmentId: environmentId, environmentStateById: {} },
@@ -179,7 +188,7 @@ describe("workspace metadata lineage", () => {
               updatedAt: "2026-10-01T00:00:00.000Z",
             },
           ],
-          threads: [shell(parentId), shell(childId, { lineage })],
+          threads: [shell(parentId), shell(childId, { lineage, workGroup })],
           updatedAt: "2026-10-01T00:00:00.000Z",
         },
         environmentId,
@@ -190,12 +199,16 @@ describe("workspace metadata lineage", () => {
     const capturedChild = captured!.threads.find((thread) => thread.id === childId);
     const capturedParent = captured!.threads.find((thread) => thread.id === parentId);
     expect(capturedChild?.lineage).toEqual(lineage);
+    expect(capturedChild?.workGroup).toEqual(workGroup);
     expect(capturedParent).not.toHaveProperty("lineage");
+    expect(capturedParent).not.toHaveProperty("workGroup");
 
     const cached = workspaceMetadataToCachedShellSnapshot(captured!);
     const cachedChild = cached.threads.find((thread) => thread.shell.id === childId);
     expect(cachedChild?.shell.lineage).toEqual(lineage);
     expect(cachedChild?.summary.lineage).toEqual(lineage);
+    expect(cachedChild?.shell).toMatchObject({ workGroup });
+    expect(cachedChild?.summary).toMatchObject({ workGroup });
 
     const hydrated = hydrateEnvironmentStateFromCache(
       { activeEnvironmentId: null, environmentStateById: {} },

@@ -37,6 +37,8 @@ export const ThreadTitleRegenerationDeferredLive = Layer.effect(
     return ThreadTitleRegeneration.of({
       regenerate: (threadId) =>
         Effect.flatMap(regeneration, (service) => service.regenerate(threadId)),
+      nameWorkGroup: (input) =>
+        Effect.flatMap(regeneration, (service) => service.nameWorkGroup(input)),
     });
   }),
 );

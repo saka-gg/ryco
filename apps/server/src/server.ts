@@ -807,6 +807,8 @@ const RuntimeServicesLive = Layer.mergeAll(
     Layer.provideMerge(OrchestrationCommandApplicationLive),
   ),
   AgentControlExecutionLive.pipe(
+    // Names work groups; the same memoized layer "Regenerate title" uses.
+    Layer.provide(ThreadTitleRegenerationDeferredLive),
     Layer.provideMerge(ServerRuntimeStartupLive),
     Layer.provideMerge(AgentControlActionValidatorLive),
     Layer.provideMerge(AgentControlProjectPlansLive),

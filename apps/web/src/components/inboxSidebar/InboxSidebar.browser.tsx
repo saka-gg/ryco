@@ -19,6 +19,7 @@ import { page } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
 
 import { parkPointer } from "../../../test/browserPointer";
+import { fakeEnvironmentApi } from "../../../test/fakeEnvironmentApi";
 import {
   __resetEnvironmentApiOverridesForTests,
   __setEnvironmentApiOverrideForTests,
@@ -586,10 +587,11 @@ describe("Inbox sidebar rendering and settlement", () => {
   it("keeps hidden threads in a collapsed Hidden section and hides a thread from its menu", async () => {
     // Desktop: the frozen phone tier offers no Hide.
     await page.viewport(1_280, 800);
-    const dispatchCommand = vi.fn(async (_command: unknown) => undefined);
-    __setEnvironmentApiOverrideForTests(ENVIRONMENT_ID, {
-      orchestration: { dispatchCommand },
-    } as unknown as EnvironmentApi);
+    const dispatchCommand = vi.fn(async (_command: unknown) => ({ sequence: 1 }));
+    __setEnvironmentApiOverrideForTests(
+      ENVIRONMENT_ID,
+      fakeEnvironmentApi({ orchestration: { dispatchCommand } }),
+    );
     const base = {
       environmentId: ENVIRONMENT_ID,
       projectId: PROJECT_ID,
@@ -1136,44 +1138,42 @@ describe("Inbox sidebar delegated threads", () => {
       row.querySelector(".inbox-row-title")?.textContent?.trim(),
     );
 
-  it("folds a quiet delegated child behind a collapsed disclosure under its host", async () => {
+  const group = () => page.getByTestId("inbox-work-group-header");
+
+  it("closes a finished group and opens it on a click", async () => {
     await page.viewport(1280, 800);
     const mounted = await render(<InboxSidebar {...delegatedProps(null)} />);
     try {
-      const disclosure = page.getByRole("button", {
-        name: "Show 1 delegated thread from Coordinator task",
-      });
-      await expect.element(disclosure).toBeInTheDocument();
-      await expect.element(disclosure).toMatchTextContent("1 delegated");
-      await expect.element(disclosure).toHaveAttribute("aria-expanded", "false");
-      expect(rowTitles()).toEqual(["Coordinator task"]);
+      await expect
+        .element(group())
+        .toHaveAccessibleName("Coordinator task, Finished, 2 of 2 finished");
+      await expect.element(group()).toHaveAttribute("aria-expanded", "false");
+      expect(rowTitles()).toEqual([]);
 
-      await disclosure.click();
-      await expect.element(disclosure).toHaveAttribute("aria-expanded", "true");
+      await group().click();
+      await expect.element(group()).toHaveAttribute("aria-expanded", "true");
       expect(rowTitles()).toEqual(["Coordinator task", "Worker task"]);
     } finally {
       await mounted.unmount();
     }
   });
 
-  it("keeps a host open while its delegated child is the open thread", async () => {
+  it("opens a finished group for the open thread, and still lets it be closed", async () => {
     await page.viewport(1280, 800);
     const mounted = await render(
       <InboxSidebar {...delegatedProps(`${ENVIRONMENT_ID}:${workerId}`)} />,
     );
     try {
-      await expect
-        .element(
-          page.getByRole("button", { name: "Show 1 delegated thread from Coordinator task" }),
-        )
-        .toHaveAttribute("aria-expanded", "true");
+      await expect.element(group()).toHaveAttribute("aria-expanded", "true");
       expect(rowTitles()).toEqual(["Coordinator task", "Worker task"]);
+      await group().click();
+      expect(rowTitles()).toEqual([]);
     } finally {
       await mounted.unmount();
     }
   });
 
-  it("fits the hover highlight to an indented delegated row", async () => {
+  it("fits the hover highlight to an indented group row", async () => {
     await page.viewport(1280, 800);
     const mounted = await render(
       <InboxSidebar {...delegatedProps(`${ENVIRONMENT_ID}:${workerId}`)} />,
@@ -1195,39 +1195,40 @@ describe("Inbox sidebar delegated threads", () => {
     }
   });
 
-  it("folds a working child and shows its host Working in Active now", async () => {
+  it("keeps a group open while a thread in it works, and closes it once all are done", async () => {
     await page.viewport(1280, 800);
     const mounted = await render(
       <InboxSidebar {...delegatedProps(null, { backgroundLiveness: "working" })} />,
     );
+    try {
+      await expect.element(page.getByRole("heading", { name: "Work groups" })).toBeInTheDocument();
+      await expect
+        .element(group())
+        .toHaveAccessibleName("Coordinator task, Working, 1 of 2 finished");
+      expect(rowTitles()).toEqual(["Coordinator task", "Worker task"]);
+
+      await mounted.rerender(<InboxSidebar {...delegatedProps(null)} />);
+      await expect.element(group()).toHaveAttribute("aria-expanded", "false");
+      expect(rowTitles()).toEqual([]);
+    } finally {
+      await mounted.unmount();
+    }
+  });
+
+  it("folds delegated threads under their host while a status filter is on", async () => {
+    await page.viewport(1280, 800);
+    useInboxFilterStore.setState({ status: "recent" });
+    const mounted = await render(<InboxSidebar {...delegatedProps(null)} />);
     try {
       await expect
         .element(
           page.getByRole("button", { name: "Show 1 delegated thread from Coordinator task" }),
         )
         .toHaveAttribute("aria-expanded", "false");
-      await expect.element(page.getByRole("heading", { name: "Active now" })).toBeInTheDocument();
+      expect(group().query()).toBeNull();
       expect(rowTitles()).toEqual(["Coordinator task"]);
-      await expect.element(page.getByLabelText("Working").first()).toBeInTheDocument();
     } finally {
-      await mounted.unmount();
-    }
-  });
-
-  it("keeps a host open while its delegated child needs input", async () => {
-    await page.viewport(1280, 800);
-    const mounted = await render(
-      <InboxSidebar {...delegatedProps(null, { hasPendingApprovals: true })} />,
-    );
-    try {
-      await expect
-        .element(
-          page.getByRole("button", { name: "Show 1 delegated thread from Coordinator task" }),
-        )
-        .toHaveAttribute("aria-expanded", "true");
-      await expect.element(page.getByRole("heading", { name: "Needs input" })).toBeInTheDocument();
-      expect(rowTitles()).toEqual(["Coordinator task", "Worker task"]);
-    } finally {
+      useInboxFilterStore.setState({ status: "all" });
       await mounted.unmount();
     }
   });

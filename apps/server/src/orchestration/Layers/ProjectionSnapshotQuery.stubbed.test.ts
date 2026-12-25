@@ -41,11 +41,12 @@ const seed = Effect.gen(function* () {
       INSERT INTO projection_threads (
         thread_id, project_id, title, model_selection_json, runtime_mode, interaction_mode,
         branch, worktree_path, created_at, updated_at, archived_at, latest_user_message_at,
-        lineage_parent_thread_id, lineage_root_thread_id, lineage_relationship
+        lineage_parent_thread_id, lineage_root_thread_id, lineage_relationship, work_group_json
       ) VALUES (
         ${id}, 'project-1', ${`Title ${id}`}, ${MODEL}, 'full-access', 'default',
         ${`branch-${id}`}, ${`/tmp/wt-${id}`}, ${T0}, ${T0}, ${archivedAt}, ${T0},
-        ${lineageParent}, ${lineageParent}, ${lineageParent === null ? null : "delegated"}
+        ${lineageParent}, ${lineageParent}, ${lineageParent === null ? null : "delegated"},
+        '{"title":"Group"}'
       )
     `;
   yield* thread("live", null);
@@ -111,6 +112,7 @@ it.effect("builds archived threads as stubs, with the full shell's sequence and 
     );
     const child = stubbed.archivedThreadStubs.find((stub) => stub.id === "archived-child");
     assert.equal(child?.lineage?.parentThreadId, "live");
+    assert.deepEqual(child?.workGroup, { title: "Group" });
     assert.equal(child?.branch, "branch-archived-child");
     assert.equal(child?.worktreePath, "/tmp/wt-archived-child");
     // The stub field set is exactly the contract's.

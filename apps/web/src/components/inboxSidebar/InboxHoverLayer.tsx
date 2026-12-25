@@ -7,18 +7,18 @@ import {
 } from "../../lib/preloadableLazy";
 import { Tooltip, type TooltipCreateHandle, TooltipPopup } from "../ui/tooltip";
 import { InboxHintContext, type InboxHintHandle } from "./InboxRowHint";
-import type { InboxRowPreviewPayload } from "./InboxRowPreview";
+import type { InboxPreviewPayload } from "./InboxRowPreview";
 
 // Keep the detailed card off the first thread's critical path. The row can
 // still identify itself if the chunk is slow or the browser is offline.
-const LazyInboxRowPreview = preloadableLazy(() =>
-  import("./InboxRowPreview").then((module) => module.InboxRowPreview),
+const LazyInboxPreview = preloadableLazy(() =>
+  import("./InboxRowPreview").then((module) => module.InboxPreview),
 );
 
-export type InboxPreviewHandle = ReturnType<typeof TooltipCreateHandle<InboxRowPreviewPayload>>;
+export type InboxPreviewHandle = ReturnType<typeof TooltipCreateHandle<InboxPreviewPayload>>;
 
 /**
- * The inbox's two hover surfaces: one card for every row (it glides between
+ * The inbox's two hover surfaces: one card for every row and work group (it glides between
  * hovered rows and cross-fades its content) and one hint for every precise
  * target inside a row (glyph, change request, time, machine).
  *
@@ -34,8 +34,8 @@ export function InboxHoverLayer(props: {
   readonly children: ReactNode;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
-  usePreloadWhenIdle(LazyInboxRowPreview, true);
-  const ready = useLazyComponentReady(LazyInboxRowPreview, previewOpen, {
+  usePreloadWhenIdle(LazyInboxPreview, true);
+  const ready = useLazyComponentReady(LazyInboxPreview, previewOpen, {
     onLoadError: (error) => console.warn("Inbox preview failed to load.", error),
   });
   const context = useMemo(
@@ -48,7 +48,13 @@ export function InboxHoverLayer(props: {
       <Tooltip handle={props.previewHandle} onOpenChange={(open) => setPreviewOpen(open)}>
         {({ payload }) => (
           <TooltipPopup align="start" side="right" sideOffset={10}>
-            {payload && ready ? <LazyInboxRowPreview payload={payload} /> : payload?.row.title}
+            {payload && ready ? (
+              <LazyInboxPreview payload={payload} />
+            ) : payload && "group" in payload ? (
+              payload.group.title
+            ) : (
+              payload?.row.title
+            )}
           </TooltipPopup>
         )}
       </Tooltip>

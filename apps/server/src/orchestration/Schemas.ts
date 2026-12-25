@@ -13,6 +13,7 @@ export {
   ThreadSettleDeferredPayload,
   ThreadSnoozedPayload,
   ThreadTagsUpdatedPayload,
+  ThreadWorkGroupUpdatedPayload,
   ThreadUnhiddenPayload,
   ThreadUnsnoozedPayload,
   ThreadUsageLimitClearedPayload,

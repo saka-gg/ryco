@@ -155,6 +155,7 @@ import {
 import { TURN_FINALIZATION_REASON, resolveReleasedTurn } from "./turnFinalization.ts";
 import { latestUserMessage } from "./userMessageOrder.ts";
 import { latestCheckpointTurnCount, threadMoveIdleInput } from "./threadProjectMove.ts";
+import { recordWorkGroup, renameWorkGroup } from "./threadWorkGroup.ts";
 
 const nowIso = () => new Date().toISOString();
 const defaultMetadata: Omit<OrchestrationEvent, "sequence" | "type" | "payload"> = {
@@ -1890,6 +1891,32 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         }),
         type: "thread.tags-updated",
         payload: { threadId: command.threadId, tags: change.tags },
+      };
+    }
+    case "thread.work-group.rename":
+    case "thread.work-group.record": {
+      const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
+      if (!isThreadLive(thread)) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: `Thread '${command.threadId}' was deleted.`,
+        });
+      }
+      const workGroup =
+        command.type === "thread.work-group.rename"
+          ? renameWorkGroup(thread.workGroup, command.title)
+          : recordWorkGroup(thread.workGroup, command);
+      if (workGroup === null) return [];
+      // Not thread activity, like tags: no `updatedAt`.
+      return {
+        ...withEventBase({
+          aggregateKind: "thread",
+          aggregateId: command.threadId,
+          occurredAt: nowIso(),
+          commandId: command.commandId,
+        }),
+        type: "thread.work-group-updated",
+        payload: { threadId: command.threadId, workGroup },
       };
     }
     case "thread.usage-limit.record": {

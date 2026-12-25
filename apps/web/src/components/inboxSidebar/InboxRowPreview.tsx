@@ -4,6 +4,7 @@ import { formatElapsedClockLabel, formatRelativeTimeLabel } from "../../timestam
 import { PROVIDER_ICON_BY_PROVIDER } from "../chat/providerIconUtils";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { DeviceIcon } from "../DeviceIcon";
+import { InboxGroupPreview, type InboxGroupPreviewPayload } from "./InboxGroupPreview";
 import { InboxProjectIcon } from "./InboxProjectIcon";
 import { InboxContextHandoffPreview } from "./InboxContextHandoffPreview";
 import { InboxPullRequestBadges } from "./InboxPullRequestBadges";
@@ -31,6 +32,48 @@ export interface InboxRowPreviewPayload {
   readonly changeRequestShortName: string;
   readonly sourceControlName: string;
   readonly changeStats: InboxChangeStats | null;
+}
+
+/** The shared card shows a row or a whole work group. */
+export type InboxPreviewPayload = InboxRowPreviewPayload | InboxGroupPreviewPayload;
+
+export function InboxPreview({ payload }: { readonly payload: InboxPreviewPayload }) {
+  return "group" in payload ? (
+    <InboxGroupPreview payload={payload} />
+  ) : (
+    <InboxRowPreview payload={payload} />
+  );
+}
+
+/** Who started the thread, when, and who it talks to. */
+function OriginLines({ row }: { readonly row: InboxSidebarRow }) {
+  const { origin } = row;
+  if (!origin || (origin.startedBy === null && origin.messagesWith.length === 0)) return null;
+  const { startedBy, messagesWith } = origin;
+  const machine = startedBy?.otherMachine ? ` on ${startedBy.machineLabel}` : "";
+  return (
+    <dl
+      className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1"
+      data-testid="inbox-preview-origin"
+    >
+      {startedBy ? (
+        <>
+          <dt>Started by</dt>
+          <dd className="truncate text-popover-foreground/90">
+            {`${startedBy.title ?? "A thread"}${machine}`}
+          </dd>
+        </>
+      ) : null}
+      <dt>Started</dt>
+      <dd className="text-popover-foreground/90">{formatRelativeTimeLabel(origin.startedAt)}</dd>
+      {messagesWith.length > 0 ? (
+        <>
+          <dt>Messages</dt>
+          <dd className="line-clamp-2 text-popover-foreground/90">{messagesWith.join(", ")}</dd>
+        </>
+      ) : null}
+    </dl>
+  );
 }
 
 const STATUS_TONE = {
@@ -185,6 +228,7 @@ export function InboxRowPreview({ payload }: { readonly payload: InboxRowPreview
             />
           </div>
         ) : null}
+        <OriginLines row={row} />
         {row.trustLabel || row.roleLabel ? (
           <div className="flex flex-wrap items-center gap-1">
             {row.trustLabel ? (

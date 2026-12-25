@@ -290,6 +290,9 @@ const checks: Record<CompatibilityRepairKey, (c: SchemaCatalog) => RepairApplied
   "thread-fork-arrival": (c) => columnsUnlessAbsent(c, "thread_forks", ["arrival_json"]),
   "project-kanban": (c) => c.has("table", "project_kanban"),
   "event-log-turn-steer-index": (c) => c.has("index", "idx_orch_events_thread_turn_steers"),
+  // The column only; no backfill.
+  "projection-thread-work-group": (c) =>
+    columnsUnlessAbsent(c, "projection_threads", ["work_group_json"]),
 };
 
 /** Of `keys`, the repairs whose effect this database already has, read without writing. */
