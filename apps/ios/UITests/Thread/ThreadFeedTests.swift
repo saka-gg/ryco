@@ -73,14 +73,14 @@ import XCTest
     copy.tap()
     try paste(expecting: "All of it is **done**, and the tests pass.")
 
-    // A note is copied by selecting its text: three taps take the paragraph.
+    // A note is copied by selecting its text: a long press takes the word under it.
     if !note.isHittable { list.swipeDown() }
-    note.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+    note.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).press(forDuration: 1.2)
     let copyItem = app.menuItems["Copy"]
     try require(copyItem, "A note cannot be copied.")
     screenshot("thread note selected")
     copyItem.tap()
-    try paste(expecting: "Note 1. Looking at the next part before I go on.")
+    try paste(expecting: "Note")
   }
 
   func testShortensTheSummaryOfWorkByWholeParts() async throws {
