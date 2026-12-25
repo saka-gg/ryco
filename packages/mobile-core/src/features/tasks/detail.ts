@@ -3,7 +3,6 @@ import {
   collectGroupChats,
   dueAtDayStart,
   dueAtForDay,
-  dueLabel,
   groupChatOptions,
   groupMembers,
   hasTaskLink,
@@ -63,7 +62,6 @@ import {
   NOTES_SAVE_DELAY_MS,
   TASK_DETAIL_TEXT,
   taskChatHint,
-  taskChatsTitle,
   taskReadOnlyReason,
   THREAD_GROUP_CHOICES,
   TOO_MANY_LINKS,
@@ -71,11 +69,11 @@ import {
 } from "./model/taskDetailText.ts";
 import { canEditTaskGroup, isCurrentGroupTask } from "./model/taskGroupsModel.ts";
 import { TASK_CHAT_WORDS, type TaskPriority } from "./model/tasksListModel.ts";
-import { taskCheckLabel, taskDueChoices } from "./model/tasksListView.ts";
+import { taskDueChoices } from "./model/tasksListView.ts";
 import type { TaskMachine } from "./model/tasksMachinesModel.ts";
 import type { TaskGroupEdit } from "./actions.ts";
 import { createTaskProjects } from "./slices.ts";
-import { taskTexts, type TaskTexts } from "./texts.ts";
+import { dueChoiceText, dueDayText, taskTexts, type TaskTexts } from "./texts.ts";
 
 type DetailTopic = (typeof tasksContract)["topics"]["detail"];
 type DetailValue = TopicValue<DetailTopic>;
@@ -259,11 +257,12 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     const day = dayMs === null ? null : new Date(dayMs);
     const dueAt = dayMs === null ? null : dueAtForDay(dayMs);
     return {
-      label: (task.dueAt === null ? null : dueLabel(task.dueAt, nowMs)) ?? t("none"),
+      label: (task.dueAt === null ? null : dueDayText(task.dueAt, nowMs, t)) ?? t("none"),
       choices: taskDueChoices(nowMs)
         .filter((choice) => choice.id !== "none" || task.dueAt !== null)
         .map((choice) => ({
-          ...choice,
+          id: choice.id,
+          title: dueChoiceText(choice.id, t),
           selected: dueAt !== null && dueAtOfChoice(choice.id, nowMs) === dueAt,
         })),
       day:
@@ -318,7 +317,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           notesPlaceholder: t("detail.notesPlaceholder"),
           notesMaxLength: LOCAL_TASK_NOTES_MAX_LENGTH,
           done,
-          checkLabel: taskCheckLabel(task.title, done),
+          checkLabel: t(done ? "row.reopen" : "row.complete", { title: task.title }),
           saving: task.creating || task.saving,
           readOnly,
           opens: latest ? { environmentId, threadId: latest.threadId } : null,
@@ -381,7 +380,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
                         },
                 }
               : null,
-          chatsTitle: taskChatsTitle(chats.length),
+          chatsTitle: chats.length === 1 ? t("words.chat") : t("detail.chats", { count: chats.length }),
           linksNote: t("detail.noLinks"),
           linkPrompts: (["paste", "branch"] as const).map((kind) => ({
             kind,
@@ -406,7 +405,10 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           id: chat.key,
           title: chat.title,
           detail: chat.error ?? chat.branch,
-          status: { label: chat.word, tone: chat.tone === "gone" ? "unavailable" : chat.tone },
+          status:
+            chat.tone === "gone"
+              ? { label: chat.word, tone: "unavailable" as const }
+              : { label: t(`chat.${chat.tone}`), tone: chat.tone },
           linked: chat.linked,
           chat: chat.openable ? { environmentId, threadId: chat.threadId } : null,
         })),

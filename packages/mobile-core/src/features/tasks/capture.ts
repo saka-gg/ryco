@@ -13,8 +13,6 @@ import {
   noCaptureMachine,
   taskCaptureChoices,
   taskCaptureInputs,
-  taskCapturePlaceholder,
-  tasksAddedLabel,
 } from "./model/taskCaptureModel.ts";
 import type { TaskPriority } from "./model/tasksListModel.ts";
 import {
@@ -23,7 +21,7 @@ import {
   resolveCaptureProject,
 } from "./model/tasksMachinesModel.ts";
 import { createTaskProjects } from "./slices.ts";
-import { taskTexts, type TaskTexts } from "./texts.ts";
+import { dueChoiceText, dueDayText, taskTexts, type TaskTexts } from "./texts.ts";
 
 type CaptureTopic = (typeof tasksContract)["topics"]["capture"];
 type CaptureValue = TopicValue<CaptureTopic>;
@@ -91,7 +89,7 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
       return {
         state: {
           isUnavailable: current.environmentId === null,
-          placeholder: taskCapturePlaceholder(current.added),
+          placeholder: t(current.added > 0 ? "capture.another" : "capture.new"),
           maxLength: CAPTURE_TEXT_MAX_LENGTH,
           canAdd: choices.canAdd,
           machine:
@@ -117,9 +115,15 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
                     selected: project.projectId === choices.projectId,
                   })),
                 ],
-          due: choices.dueAt === null ? t("words.due") : choices.dueLabel,
+          due:
+            choices.dueAt === null
+              ? t("words.due")
+              : (dueDayText(choices.dueAt, Date.now(), t) ?? t("words.due")),
           hasDue: choices.dueAt !== null,
-          dueChoices: choices.dueChoices,
+          dueChoices: choices.dueChoices.map((choice) => ({
+            ...choice,
+            title: dueChoiceText(choice.id, t),
+          })),
           priority: current.priority,
           priorityLabel:
             current.priority === "normal" ? t("words.priority") : t(`priority.${current.priority}`),
@@ -127,7 +131,7 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
             priority,
             label: t(`priority.${priority}`),
           })),
-          added: tasksAddedLabel(current.added),
+          added: current.added === 0 ? null : t("capture.added", { count: current.added }),
         },
         lists: {},
       };

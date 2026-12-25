@@ -210,7 +210,7 @@ describe("the list", () => {
       status: { label: "Running", tone: "running" },
       button: { label: "Chat", opens: { environmentId: STUDIO, threadId: "t1" }, starts: null },
       moreChips: "+2",
-      accessibilityLabel: "Now, urgent, ryco · due today, Running",
+      accessibilityLabel: "Now, urgent, Due today, ryco, Running",
     });
     expect(list.row("Some day").content).toMatchObject({ button: null, due: null, place: "" });
     await run("toggleAllDone");
@@ -483,7 +483,9 @@ describe("a task's sheet", () => {
     await sheet.run("write", { field: "notes", text: "New" });
     await eventually(() => expect(node.server.updateLocalTask).toHaveBeenCalledTimes(1));
     await sheet.run("setPriority", { priority: "urgent" });
-    await eventually(() => expect(sheet.task()).toMatchObject({ priority: "urgent", notes: "New" }));
+    await eventually(() =>
+      expect(sheet.task()).toMatchObject({ priority: "urgent", notes: "New" }),
+    );
     arrive();
     await eventually(() =>
       expect(node.read("a")).toMatchObject({ priority: "urgent", notes: "New" }),

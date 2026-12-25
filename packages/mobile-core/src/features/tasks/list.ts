@@ -18,15 +18,13 @@ import { buildTaskGroups, taskGroupItems } from "./model/taskGroupsModel.ts";
 import type { TaskRowModel } from "./model/tasksListModel.ts";
 import {
   TASK_LIST_MODES,
-  TASK_MACHINE_PICKER_TITLE,
   taskDueChoices,
   taskFilterProjects,
   taskListItems,
-  taskProjectFilterLabel,
-  taskSearchPlaceholder,
   tasksListStatus,
   type TaskListMode,
   type TaskListSlice,
+  type TasksEmptyText,
 } from "./model/tasksListView.ts";
 import {
   resolveTaskMachineFilter,
@@ -38,7 +36,7 @@ import {
 } from "./model/tasksMachinesModel.ts";
 import { wireRow, type ListItem } from "./rows.ts";
 import { createTaskSlices } from "./slices.ts";
-import { taskTexts, type TaskTexts } from "./texts.ts";
+import { dueChoiceText, taskTexts, type TaskTexts } from "./texts.ts";
 
 type ListTopic = (typeof tasksContract)["topics"]["list"];
 type ListValue = TopicValue<ListTopic>;
@@ -78,6 +76,20 @@ function filterOf(input: Pick<ListInput, "machines" | "slices" | "tabState">) {
     slice,
     projectId: slice === null ? null : resolveTaskProjectFilter(input.tabState, slice.projects),
   };
+}
+
+function emptyText(empty: TasksEmptyText, t: TaskTexts) {
+  switch (empty.kind) {
+    case "loading":
+      return { title: t("empty.loading"), detail: "" };
+    case "unread":
+      // The machine's own words.
+      return { title: t("empty.unread"), detail: empty.detail };
+    case "project":
+      return { title: t("empty.project"), detail: t("empty.noneDetail") };
+    default:
+      return { title: t(`empty.${empty.kind}`), detail: t(`empty.${empty.kind}Detail`) };
+  }
 }
 
 /** The Tasks tab: every machine's tasks by due day, or the groups of their chats. */
@@ -145,7 +157,7 @@ export function createTasksList(
       selected: filter.machine?.environmentId ?? null,
       factsOf: input.factsOf,
       now: input.nowMs,
-      title: TASK_MACHINE_PICKER_TITLE,
+      title: t("list.pickerTitle"),
     });
     const projects = taskFilterProjects(input.slices, filter.machine);
     const showMachine = input.machines.length > 1 && filter.machine === null;
@@ -162,6 +174,7 @@ export function createTasksList(
     const neverRead = (filter.slice === null ? input.slices : [filter.slice]).every(
       (slice) => slice.environment.readAt === null,
     );
+    const filteredProject = projects.find((project) => project.id === filter.projectId);
     return {
       state: {
         listKey: JSON.stringify([mode, filter.machine?.environmentId ?? null, filter.projectId]),
@@ -189,17 +202,17 @@ export function createTasksList(
           filter.machine === null || filter.projectId === null
             ? null
             : projectKey(filter.machine.environmentId, filter.projectId),
-        projectFilterLabel: taskProjectFilterLabel(
-          projects.find((project) => project.id === filter.projectId)?.name ?? null,
-        ),
-        searchPlaceholder: taskSearchPlaceholder(mode),
+        projectFilterLabel:
+          filteredProject === undefined
+            ? t("list.filter")
+            : t("list.filtered", { name: filteredProject.name }),
+        searchPlaceholder: t(mode === "groups" ? "list.searchGroups" : "list.search"),
         ...status,
         empty:
           status.loading || items.length > 0
             ? null
             : {
-                title: empty.title,
-                detail: empty.detail,
+                ...emptyText(empty, t),
                 isProblem: empty.variant === "card",
                 action:
                   empty.actionLabel !== null
@@ -212,13 +225,17 @@ export function createTasksList(
                         ? { kind: "retry", label: t("list.retry") }
                         : null,
               },
-        dueChoices: taskDueChoices(input.nowMs).map((choice) => ({ ...choice, selected: false })),
+        dueChoices: taskDueChoices(input.nowMs).map((choice) => ({
+          id: choice.id,
+          title: dueChoiceText(choice.id, t),
+          selected: false,
+        })),
         priorities: DETAIL_PRIORITIES.map((priority) => ({
           priority,
           label: t(`priority.${priority}`),
         })),
       },
-      lists: { rows: items.map((item) => wireRow(item, input.settling, t)) },
+      lists: { rows: items.map((item) => wireRow(item, input.settling, input.nowMs, t)) },
     };
   });
 

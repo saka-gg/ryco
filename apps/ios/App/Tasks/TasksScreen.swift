@@ -4,7 +4,12 @@ import SwiftUI
 
 /// The Tasks tab: the person's own tasks, which their machines keep.
 struct TasksScreen: View {
+  var body: some View { TaskWordsReader { TasksTab() } }
+}
+
+private struct TasksTab: View {
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
   @Environment(Router.self) private var router
   @Environment(Stage.self) private var stage
   /// What is searched for; nil while nothing is.
@@ -25,7 +30,7 @@ struct TasksScreen: View {
         }
         .overlay(alignment: .bottomTrailing) {
           if state.canAdd, state.mode != .groups {
-            RycoFloatingActionButton("New task", systemImage: "plus", action: startCapture)
+            RycoFloatingActionButton(words.newTask, systemImage: "plus", action: startCapture)
               .accessibilityIdentifier("tasks.new")
               .padding(.trailing, .ryco.x5)
               .padding(.bottom, .ryco.x4)
@@ -40,6 +45,7 @@ struct TasksScreen: View {
         opensNext = $0
         self.capture = nil
       }
+      .environment(words)
       .composerQuestionAlert(on: stage, isInCard: true)
     }
     .onChange(of: query) { core.send(TasksSearchCommand(query: query)) }
@@ -69,6 +75,7 @@ private struct TasksSearchBar: View {
   let prompt: String
   @Binding var query: String?
 
+  @Environment(TaskWords.self) private var words
   @FocusState private var isFocused: Bool
 
   var body: some View {
@@ -84,7 +91,7 @@ private struct TasksSearchBar: View {
       )
       .focused($isFocused)
       .accessibilityIdentifier("tasks.search.field")
-      Button("Cancel") { query = nil }
+      Button(words.cancel) { query = nil }
         .rycoFont(.body, .medium)
         .foregroundStyle(.ryco.accent)
         .frame(minHeight: .ryco.touchTarget)
@@ -105,6 +112,7 @@ private struct TasksToolbar: ToolbarContent {
 
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
+  @Environment(TaskWords.self) private var words
 
   var body: some ToolbarContent {
     if !state.machines.isEmpty {
@@ -117,7 +125,7 @@ private struct TasksToolbar: ToolbarContent {
       }
       ToolbarItem(placement: .topBarTrailing) {
         HStack(spacing: .ryco.x1) {
-          RycoHeaderIconButton("Search tasks", systemImage: "magnifyingglass", action: onSearch)
+          RycoHeaderIconButton(words.searchTasks, systemImage: "magnifyingglass", action: onSearch)
             .accessibilityIdentifier("tasks.search")
           if !state.projects.isEmpty { projectFilter }
         }
@@ -143,8 +151,8 @@ private struct TasksToolbar: ToolbarContent {
   private var projectFilter: some View {
     let isActive = state.selectedProjectId != nil
     return Menu {
-      Section("Show tasks of") {
-        choice("All projects", detail: nil, id: nil)
+      Section(words.showTasksOf) {
+        choice(words.allProjects, detail: nil, id: nil)
         ForEach(state.projects, id: \.id) { choice($0.title, detail: $0.machine, id: $0.id) }
       }
     } label: {

@@ -10,6 +10,8 @@ struct TasksList: View {
   let onCapture: () -> Void
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
+  @Environment(Router.self) private var router
   @Environment(Stage.self) private var stage
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var position = ScrollPosition(idType: RowID.self)
@@ -19,19 +21,22 @@ struct TasksList: View {
     ScrollView {
       LazyVStack(spacing: 0) {
         header
-        let dueChoices = state.dueChoices.map(RycoMenuAction.init)
-        ForEach(tasks.lists.rows.rows) { TasksRowView(row: $0, dueChoices: dueChoices) }
+        let menu = TaskRowMenu(
+          dueChoices: state.dueChoices.map(RycoMenuAction.init), priorities: state.priorities)
+        ForEach(tasks.lists.rows.rows) { TasksRowView(row: $0, menu: menu) }
         if let empty = state.empty {
           RycoEmptyState(
             empty.title, detail: empty.detail, variant: empty.isProblem ? .card : .plain,
-            actionTitle: empty.actionLabel, action: onCapture
-          )
+            actionTitle: empty.action?.label
+          ) {
+            if let action = empty.action { run(action.kind) }
+          }
           .padding(.horizontal, .ryco.listInset)
           .padding(.vertical, 48)
           .accessibilityIdentifier("tasks.empty")
         } else if state.loading {
           ProgressView().tint(.ryco.spinner).padding(.vertical, 48)
-            .accessibilityLabel("Loading tasks")
+            .accessibilityLabel(words.loadingTasks)
         }
       }
       // Rows that come in above do not move what is being read.
@@ -47,7 +52,7 @@ struct TasksList: View {
     } action: {
       isTitleCollapsed = $1
     }
-    .navigationTitle(isTitleCollapsed ? "Tasks" : "")
+    .navigationTitle(isTitleCollapsed ? words.tasks : "")
     .onChange(of: stage.scrollsToTop) {
       withAnimation(RycoMotion.resize.animation(reduceMotion: reduceMotion)) {
         position.scrollTo(edge: .top)
@@ -58,7 +63,7 @@ struct TasksList: View {
 
   private var header: some View {
     VStack(alignment: .leading, spacing: .ryco.x3) {
-      if !isSearching { RycoLargeTitle("Tasks").padding(.bottom, -.ryco.x3) }
+      if !isSearching { RycoLargeTitle(words.tasks).padding(.bottom, -.ryco.x3) }
       if !state.modes.isEmpty {
         RycoSegmentedControl(
           state.modes.map { RycoChoice($0.label, value: $0.mode) },
@@ -87,6 +92,14 @@ struct TasksList: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.bottom, .ryco.x1)
+  }
+
+  private func run(_ action: TasksEmptyActionKind) {
+    switch action {
+    case .add: onCapture()
+    case .connect: router.open(ConnectionsRoute())
+    case .retry: core.send(TasksRefreshCommand())
+    }
   }
 
   private func note(_ text: String) -> some View {

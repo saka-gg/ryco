@@ -9,12 +9,13 @@ struct TaskFieldsSection: View {
   let task: TasksDetail
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var textSize
   @State private var showsDays = false
 
   var body: some View {
-    RycoListSection("Details") {
+    RycoListSection(words.moreDetails) {
       priority
       if let assignee = task.assignee { AssigneeRow(target: target, assignee: assignee) }
       due
@@ -25,7 +26,7 @@ struct TaskFieldsSection: View {
 
   private var priority: some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
-      TaskFieldTitle("Priority")
+      TaskFieldTitle(words.priority)
       RycoSegmentedControl(
         task.priorities.map { RycoChoice($0.label, value: $0.priority) },
         selection: Binding {
@@ -51,14 +52,14 @@ struct TaskFieldsSection: View {
           showsDays.toggle()
         }
       } label: {
-        RycoListRow("Due", value: task.due.label) {
+        RycoListRow(words.due, value: task.due.label) {
           RycoSymbol(showsDays ? "chevron.up" : "chevron.down", size: 11)
             .foregroundStyle(.ryco.iconMuted)
         }
       }
       .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
       .accessibilityValue(task.due.label)
-      .accessibilityHint(showsDays ? "Hides the days" : "Shows the days")
+      .accessibilityHint(showsDays ? words.hideDays : words.showDays)
       .accessibilityIdentifier("task.due")
       if showsDays { DueDays(target: target, due: task.due).transition(.opacity) }
     }
@@ -69,13 +70,13 @@ struct TaskFieldsSection: View {
     // Beside its title, the name would be cut to a few letters.
     let isBelow = textSize.isAccessibilitySize
     let name = task.project.label
-    return RycoMenu(task.project.choices.map(RycoMenuAction.init), title: "Project") {
+    return RycoMenu(task.project.choices.map(RycoMenuAction.init), title: words.project) {
       core.send(
         TasksSetProjectCommand(
           environmentId: target.environmentId, taskId: target.taskId, project: $0))
     } label: {
       RycoListRow(
-        "Project",
+        words.project,
         detail: isBelow
           ? [name, task.project.locked].compactMap(\.self).joined(separator: "\n")
           : task.project.locked,
@@ -131,6 +132,7 @@ private struct DueDays: View {
   let due: TasksDue
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
   @State private var picks = 0
 
   var body: some View {
@@ -157,7 +159,7 @@ private struct DueDays: View {
           .accessibilityIdentifier("task.due.\(choice.id)")
         }
       }
-      MultiDatePicker("Due", selection: days)
+      MultiDatePicker(words.due, selection: days)
         .tint(.ryco.accent)
         .accessibilityIdentifier("task.due.days")
     }
@@ -199,17 +201,18 @@ private struct AssigneeRow: View {
   let assignee: TasksAssignee
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
   @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     VStack(alignment: .leading, spacing: .ryco.x1) {
       if textSize.isAccessibilitySize {
-        TaskFieldTitle("Assignee")
+        TaskFieldTitle(words.assignee)
         name(.leading)
         editButton
       } else {
         HStack(spacing: .ryco.x3) {
-          TaskFieldTitle("Assignee")
+          TaskFieldTitle(words.assignee)
           name(.trailing)
           editButton
         }
@@ -232,12 +235,12 @@ private struct AssigneeRow: View {
 
   @ViewBuilder private var editButton: some View {
     if assignee.canEdit, assignee.edit == nil {
-      Button("Edit") {
+      Button(words.edit) {
         core.send(
           TasksEditAssigneeCommand(environmentId: target.environmentId, taskId: target.taskId))
       }
       .taskWord(.ryco.accent)
-      .accessibilityLabel("Edit assignee")
+      .accessibilityLabel(words.editAssignee)
       .accessibilityIdentifier("task.assignee.edit")
     }
   }
@@ -248,6 +251,7 @@ private struct AssigneeEditor: View {
   let edit: TasksAssigneeEdit
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
   @State private var text: String
   @FocusState private var isFocused: Bool
 
@@ -258,7 +262,7 @@ private struct AssigneeEditor: View {
   }
 
   var body: some View {
-    RycoTextField("Name or team", text: $text)
+    RycoTextField(words.assigneePlaceholder, text: $text)
       .autocorrectionDisabled()
       .submitLabel(.done)
       .focused($isFocused)
@@ -268,15 +272,15 @@ private struct AssigneeEditor: View {
       }
       .onSubmit { if edit.canSave { save(text) } }
       .disabled(!edit.canSave)
-      .accessibilityLabel("Assignee label")
+      .accessibilityLabel(words.assigneeLabel)
       .accessibilityIdentifier("task.assignee.field")
     if edit.saving {
-      Text("Saving…").taskFieldNote()
+      Text(words.saving).taskFieldNote()
     } else if let problem = edit.problem {
       Text(problem).rycoFont(.caption).foregroundStyle(.ryco.warning)
     }
     HStack(spacing: .ryco.x5) {
-      Button("Cancel") {
+      Button(words.cancel) {
         core.send(
           TasksCancelAssigneeCommand(environmentId: target.environmentId, taskId: target.taskId))
       }
@@ -284,14 +288,14 @@ private struct AssigneeEditor: View {
       .disabled(edit.saving)
       Spacer(minLength: 0)
       if edit.canClear {
-        Button("Clear") { save("") }
+        Button(words.clear) { save("") }
           .taskWord(.ryco.dangerForeground, .regular)
-          .accessibilityLabel("Clear assignee")
+          .accessibilityLabel(words.clearAssignee)
       }
       if edit.canSave {
-        Button("Save") { save(text) }
+        Button(words.save) { save(text) }
           .taskWord(.ryco.accent)
-          .accessibilityLabel("Save assignee")
+          .accessibilityLabel(words.saveAssignee)
           .accessibilityIdentifier("task.assignee.save")
       }
     }
@@ -313,10 +317,11 @@ private struct GroupRow: View {
   let group: TasksGroup
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
 
   var body: some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
-      TaskFieldTitle("Thread group")
+      TaskFieldTitle(words.threadGroup)
       RycoSegmentedControl(
         group.choices.map { RycoChoice($0.label, value: $0.choice) },
         selection: Binding {
@@ -338,7 +343,7 @@ private struct GroupRow: View {
               environmentId: target.environmentId, taskId: target.taskId))
         }
         .taskWord(.ryco.accent)
-        .accessibilityValue(group.editor == nil ? "Collapsed" : "Expanded")
+        .accessibilityValue(group.editor == nil ? words.collapsed : words.expanded)
         .accessibilityIdentifier("task.group.edit")
       }
       if let editor = group.editor {
@@ -356,6 +361,7 @@ private struct GroupEditor: View {
   let canEdit: Bool
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
   @State private var query = ""
 
   var body: some View {
@@ -364,15 +370,15 @@ private struct GroupEditor: View {
       let member = row.value
       HStack(spacing: 0) {
         GroupThreadLabel(title: member.title, detail: member.detail)
-        change("arrow.up", "Move \(member.title) up", .up, of: member.id, isOn: member.canMoveUp)
+        change("arrow.up", member.moveUpLabel, .up, of: member.id, isOn: member.canMoveUp)
         change(
-          "arrow.down", "Move \(member.title) down", .down, of: member.id, isOn: member.canMoveDown)
-        change("minus.circle", "Unlink \(member.title) from task", .remove, of: member.id)
+          "arrow.down", member.moveDownLabel, .down, of: member.id, isOn: member.canMoveDown)
+        change("minus.circle", member.unlinkLabel, .remove, of: member.id)
       }
       .overlay(alignment: .top) { line }
     }
     if !editor.full {
-      RycoTextField("Search title, project or machine", text: $query)
+      RycoTextField(words.searchThreads, text: $query)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
         .onChange(of: query) {
@@ -380,7 +386,7 @@ private struct GroupEditor: View {
             TasksSearchGroupThreadsCommand(
               environmentId: target.environmentId, taskId: target.taskId, query: query))
         }
-        .accessibilityLabel("Find a thread")
+        .accessibilityLabel(words.findThread)
         .accessibilityIdentifier("task.group.search")
     }
     Text(editor.searchNote).taskFieldNote()

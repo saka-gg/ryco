@@ -15,7 +15,7 @@ import XCTest
 
     try require(row(late), "The overdue task is not listed.", within: 40)
     XCTAssertTrue(row(late).label.contains("urgent"), row(late).label)
-    XCTAssertTrue(row(late).label.contains("overdue"), row(late).label)
+    XCTAssertTrue(row(late).label.contains("Overdue"), row(late).label)
     XCTAssertTrue(row(late).label.contains("Demo project"), row(late).label)
     try show(row(soon))
     XCTAssertTrue(row(soon).label.contains("high priority"), row(soon).label)
@@ -66,7 +66,7 @@ import XCTest
     try await openTasks(of: node)
     try require(app.buttons["tasks.new"], "A task cannot be added.", within: 30)
     app.buttons["tasks.new"].tap()
-    let title = app.textFields["tasks.capture.title"]
+    let title = field("tasks.capture.title")
     try waitUntil(title, "does not take the text") {
       $0.exists && $0.value(forKey: "hasKeyboardFocus") as? Bool == true
     }
@@ -98,7 +98,7 @@ import XCTest
     XCTAssertFalse(title.exists, "The capture stayed open.")
     app.buttons["shell.close"].tap()
     try show(row(first))
-    XCTAssertTrue(row(first).label.contains("due tomorrow"), row(first).label)
+    XCTAssertTrue(row(first).label.contains("Due tomorrow"), row(first).label)
     try show(row(second))
     XCTAssertTrue(row(second).label.contains("urgent"), row(second).label)
   }
@@ -134,7 +134,7 @@ import XCTest
     XCTAssertTrue(list.waitForNonExistence(timeout: 10))
 
     app.buttons["tasks.new"].tap()
-    let title = app.textFields["tasks.capture.title"]
+    let title = field("tasks.capture.title")
     try require(title, "The capture did not open.")
     try await node.setOnline(false)
     addTeardownBlock { try? await node.setOnline(true) }
@@ -222,7 +222,7 @@ import XCTest
     let new = "\(old) today"
     try show(row(new))
     XCTAssertTrue(row(new).label.contains("urgent"), row(new).label)
-    XCTAssertTrue(row(new).label.contains("due tomorrow"), row(new).label)
+    XCTAssertTrue(row(new).label.contains("Due tomorrow"), row(new).label)
 
     // Done, taken back, and done again.
     let complete = check("Complete \(new)")
@@ -260,11 +260,10 @@ import XCTest
     try await node.addTask(.init(title: second, dueAt: day(0)))
     try await openTasks(of: node)
     try show(row(first))
-    row(first).swipeLeft(velocity: .slow)
-    let delete = app.buttons["Delete \(first)"]
-    if !delete.waitForExistence(timeout: 3) { row(first).swipeLeft() }
-    screenshotInBothAppearances("tasks swiped")
-    if delete.exists { delete.tap() }
+    row(first).press(forDuration: 1)
+    let delete = app.buttons["Delete task"]
+    try require(delete, "The menu did not open.")
+    delete.tap()
     let alert = app.alerts.firstMatch
     try require(alert, "Nothing asks first.")
     screenshotInBothAppearances("tasks delete")
@@ -427,7 +426,7 @@ import XCTest
     XCTAssertLessThanOrEqual(start.frame.maxX, app.frame.maxX)
     screenshot("tasks largest text scrolled")
     app.buttons["tasks.new"].tap()
-    let title = app.textFields["tasks.capture.title"]
+    let title = field("tasks.capture.title")
     try require(title, "The capture did not open.")
     title.typeText("Buy milk")
     XCTAssertTrue(app.buttons["tasks.capture.add"].isHittable)

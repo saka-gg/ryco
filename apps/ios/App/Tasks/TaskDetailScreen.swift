@@ -13,7 +13,9 @@ struct TaskDetailScreen: View {
       initialValue: TasksDetailTopic(environmentId: route.environmentId, taskId: route.taskId))
   }
 
-  var body: some View {
+  var body: some View { TaskWordsReader { content } }
+
+  private var content: some View {
     TopicReader(topic) { store, state in
       if let task = state.task {
         TaskDetailForm(target: topic, store: store, task: task)
@@ -35,6 +37,7 @@ private struct TaskDetailForm: View {
   let task: TasksDetail
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
   @Environment(Router.self) private var router
 
   var body: some View {
@@ -51,7 +54,7 @@ private struct TaskDetailForm: View {
         Group {
           TaskLinksSection(target: target, links: store.lists.links.rows, task: task)
           TaskFilesSection(target: target, files: store.lists.files.rows, task: task)
-          Button("Delete task", action: delete)
+          Button(words.deleteTask, action: delete)
             .buttonStyle(DeleteStyle())
             .accessibilityIdentifier("task.delete")
         }
@@ -61,10 +64,12 @@ private struct TaskDetailForm: View {
       .padding(.top, .ryco.x2)
       .padding(.bottom, .ryco.x8)
     }
-    .scrollDismissesKeyboard(.interactively)
+    // At once: with the keyboard up, the page goes back to the text that is written as soon as
+    // that saves, and whatever was scrolled into view leaves from under the finger.
+    .scrollDismissesKeyboard(.immediately)
     .accessibilityIdentifier("task.detail")
-    // In the bar: a line of its own would move everything below it under the finger.
-    .toolbar { if task.saving { SavingNote() } }
+    // In the bar, and always: a line that comes and goes lays the page out under the finger.
+    .toolbar { SavingNote(isShown: task.saving) }
   }
 
   private var heading: some View {
@@ -93,9 +98,9 @@ private struct TaskDetailForm: View {
           VStack(spacing: .ryco.x2) { openAndAnother(chat) }
         }
       } else if task.canStart {
-        Button(action: start) { ChatButtonLabel("Start chat", symbol: "sparkles") }
+        Button(action: start) { ChatButtonLabel(words.startChat, symbol: "sparkles") }
           .buttonStyle(ChatButtonStyle(isPrimary: true))
-          .accessibilityHint("Opens a new chat with this task as its message")
+          .accessibilityHint(words.startChatHint)
           .accessibilityIdentifier("task.start")
       }
       if let reason = task.readOnly {
@@ -113,16 +118,16 @@ private struct TaskDetailForm: View {
     Button {
       router.open(ThreadRoute(chat))
     } label: {
-      ChatButtonLabel("Open chat", symbol: "bubble.left.fill")
+      ChatButtonLabel(words.openChat, symbol: "bubble.left.fill")
     }
     .buttonStyle(ChatButtonStyle(isPrimary: true))
     .accessibilityIdentifier("task.open-chat")
     if task.canStart {
       Button(action: start) {
-        ChatButtonLabel("Another", symbol: "plus", weight: .medium, fills: false)
+        ChatButtonLabel(words.another, symbol: "plus", weight: .medium, fills: false)
       }
       .buttonStyle(ChatButtonStyle(isPrimary: false))
-      .accessibilityLabel("Start another chat")
+      .accessibilityLabel(words.startAnotherChat)
       .accessibilityIdentifier("task.start-another")
     }
   }
@@ -172,6 +177,10 @@ private struct TaskDetailForm: View {
 }
 
 private struct SavingNote: ToolbarContent {
+  let isShown: Bool
+
+  @Environment(TaskWords.self) private var words
+
   var body: some ToolbarContent {
     if #available(iOS 26, *) {
       ToolbarItem(placement: .topBarTrailing) { text }.sharedBackgroundVisibility(.hidden)
@@ -181,10 +190,12 @@ private struct SavingNote: ToolbarContent {
   }
 
   private var text: some View {
-    Text("Saving…")
+    Text(words.saving)
       .rycoFont(.caption)
       .foregroundStyle(.ryco.foregroundTertiary)
       .fixedSize()
+      .opacity(isShown ? 1 : 0)
+      .accessibilityHidden(!isShown)
       .accessibilityIdentifier("task.saving")
   }
 }
@@ -245,12 +256,13 @@ private struct TaskTitleField: View {
   let target: TasksDetailTopic
   let task: TasksDetail
 
+  @Environment(TaskWords.self) private var words
   @FocusState private var isFocused: Bool
 
   var body: some View {
     TaskText(target: target, field: .title, value: task.title, isFocused: $isFocused) { text in
       TextField(
-        "Title", text: text, prompt: Text("Title").foregroundStyle(.ryco.placeholder),
+        words.title, text: text, prompt: Text(words.title).foregroundStyle(.ryco.placeholder),
         axis: .vertical
       )
       .strikethrough(task.done)
@@ -258,7 +270,7 @@ private struct TaskTitleField: View {
     .rycoFont(size: 22, lineHeight: 28, .bold)
     .foregroundStyle(.ryco.foreground)
     .submitLabel(.done)
-    .accessibilityLabel("Title")
+    .accessibilityLabel(words.title)
     .accessibilityIdentifier("task.title")
   }
 }
@@ -267,6 +279,7 @@ private struct TaskNotesField: View {
   let target: TasksDetailTopic
   let task: TasksDetail
 
+  @Environment(TaskWords.self) private var words
   @FocusState private var isFocused: Bool
 
   var body: some View {
@@ -275,12 +288,12 @@ private struct TaskNotesField: View {
       isFocused: $isFocused
     ) { text in
       TextField(
-        "Notes", text: text,
+        words.notes, text: text,
         prompt: Text(task.notesPlaceholder).foregroundStyle(.ryco.placeholder), axis: .vertical)
     }
     .rycoFont(size: 15, lineHeight: 21)
     .foregroundStyle(.ryco.foreground)
-    .accessibilityLabel("Notes")
+    .accessibilityLabel(words.notes)
     .accessibilityIdentifier("task.notes")
     .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
     .padding(.horizontal, .ryco.x4)
@@ -360,13 +373,14 @@ private struct TaskLinksSection: View {
 
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
+  @Environment(TaskWords.self) private var words
   @Environment(\.openURL) private var openURL
   @State private var prompt: TasksLinkPrompt?
   @State private var isAsking = false
   @State private var text = ""
 
   var body: some View {
-    RycoListSection("Links", hasSymbols: true) {
+    RycoListSection(words.links, hasSymbols: true) {
       if links.isEmpty { TaskEmptyRow(text: task.linksNote) }
       ForEach(links) { row in
         let link = row.value
@@ -379,22 +393,22 @@ private struct TaskLinksSection: View {
           .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
           .allowsHitTesting(link.url != nil || link.chat != nil)
           .accessibilityIdentifier("task.link.\(link.kind.rawValue)")
-          TaskRemoveButton(label: "Remove \(link.label)") {
+          TaskRemoveButton(label: link.removeLabel) {
             core.send(
               TasksRemoveLinkCommand(
                 environmentId: target.environmentId, taskId: target.taskId, linkId: link.id))
           }
         }
       }
-      RycoMenu(actions, title: "Link", onSelect: add) { TaskAddRow(title: "Add link") }
+      RycoMenu(actions, title: words.link, onSelect: add) { TaskAddRow(title: words.addLink) }
         .accessibilityIdentifier("task.add-link")
     }
     .rycoAlert(prompt?.title ?? "", isPresented: $isAsking, presenting: prompt) { prompt in
       TextField(prompt.title, text: $text)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
-      Button("Cancel", role: .cancel) {}
-      Button("Add") { addLink(prompt.kind, text) }
+      Button(words.cancel, role: .cancel) {}
+      Button(words.add) { addLink(prompt.kind, text) }
     } message: {
       Text($0.message)
     }
@@ -409,7 +423,7 @@ private struct TaskLinksSection: View {
     if !task.linkableChats.isEmpty {
       actions.append(
         RycoMenuAction(
-          id: "chats", title: "A chat", systemImage: "bubble.left",
+          id: "chats", title: words.aChat, systemImage: "bubble.left",
           children: task.linkableChats.map {
             RycoMenuAction(id: Self.chatPrefix + $0.id, title: $0.title)
           }))
@@ -461,12 +475,13 @@ private struct TaskFilesSection: View {
   let task: TasksDetail
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
   @State private var source: AttachmentSource?
   /// Files the app is still making its copies of.
   @State private var copying = 0
 
   var body: some View {
-    RycoListSection("Files", hasSymbols: true) {
+    RycoListSection(words.files, hasSymbols: true) {
       if files.isEmpty, copying == 0 { TaskEmptyRow(text: task.filesNote) }
       ForEach(files) { row in
         let file = row.value
@@ -484,13 +499,13 @@ private struct TaskFilesSection: View {
         }
       }
       if copying > 0 {
-        RycoListRow("Adding…") { ProgressView().tint(.ryco.spinner) }
+        RycoListRow(words.addingFiles) { ProgressView().tint(.ryco.spinner) }
       }
       RycoMenu(
-        AttachmentSource.actions(isDisabled: task.freeFileSlots == 0), title: "Attach",
+        AttachmentSource.actions(isDisabled: task.freeFileSlots == 0), title: words.attach,
         onSelect: { source = AttachmentSource(rawValue: $0) }
       ) {
-        TaskAddRow(title: "Add photos or files")
+        TaskAddRow(title: words.addFiles)
       }
       .accessibilityIdentifier("task.add-files")
     }
@@ -511,14 +526,14 @@ private struct TaskFilesSection: View {
               reference: copy.reference, name: copy.name, mimeType: copy.mimeType,
               sizeBytes: copy.sizeBytes))
         } catch {
-          CoreNotices.shared.say("Not attached", detail: error.localizedDescription)
+          CoreNotices.shared.say(words.notAttached, detail: error.localizedDescription)
         }
       }
       guard !files.isEmpty else { return }
       await core.attempt(
         TasksAddFilesCommand(
           environmentId: target.environmentId, taskId: target.taskId, files: files),
-        orSay: "Not attached")
+        orSay: words.notAttached)
     }
   }
 }

@@ -2,11 +2,16 @@ import RycoDesign
 import RycoRuntime
 import SwiftUI
 
+/// What the menus of every task's row offer.
+struct TaskRowMenu {
+  let dueChoices: [RycoMenuAction]
+  let priorities: [TasksPriorityChoice]
+}
+
 /// One line of the list: a heading, a task, a group and its chats, or what folds the done ones.
 struct TasksRowView: View {
   let row: KeyedRow<TasksRow>
-  /// The days a task's Due menu offers.
-  let dueChoices: [RycoMenuAction]
+  let menu: TaskRowMenu
 
   @Environment(RycoCore.self) private var core
 
@@ -14,7 +19,7 @@ struct TasksRowView: View {
     let id = row.value.id
     switch row.value.content {
     case .heading(let heading): SectionHeading(heading: heading)
-    case .task(let task): TaskRow(rowId: id, task: task, dueChoices: dueChoices)
+    case .task(let task): TaskRow(rowId: id, task: task, menu: menu)
     case .more(let more):
       Button(more.label) { core.send(TasksToggleAllDoneCommand()) }
         .rycoFont(.label, .medium)
@@ -56,16 +61,17 @@ private struct SectionHeading: View {
 private struct TaskRow: View {
   let rowId: String
   let task: TasksRowContentTask
-  let dueChoices: [RycoMenuAction]
+  let menu: TaskRowMenu
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
   @Environment(Router.self) private var router
   @Environment(\.dynamicTypeSize) private var textSize
   @State private var swipe = RycoSwipeRowState()
 
   var body: some View {
     RycoSwipeRow(
-      swipe, leading: task.readOnly ? nil : check, primary: task.readOnly ? nil : delete,
+      swipe, leading: task.readOnly ? nil : check, primary: chat ?? (task.readOnly ? nil : delete),
       secondary: task.readOnly || task.done ? nil : due,
       margins: EdgeInsets(
         top: 0, leading: .ryco.listInset, bottom: 0, trailing: .ryco.listInset),
@@ -125,8 +131,10 @@ private struct TaskRow: View {
     }
     .buttonStyle(.rycoPress(opacity: 0.6))
     .accessibilityLabel(task.accessibilityLabel)
-    .accessibilityHint("Opens the task")
+    .accessibilityHint(words.openTaskHint)
     .accessibilityIdentifier("tasks.row.\(task.taskId)")
+    .contentShape(.contextMenuPreview, .ryco(.card))
+    .contextMenu { TaskRowMenuItems(rowId: rowId, task: task, menu: menu) }
   }
 
   private var title: Text {
@@ -137,14 +145,17 @@ private struct TaskRow: View {
     guard let priority = task.priority else { return title }
     let mark = Text(priority.mark).bold()
       .foregroundStyle(priority.isUrgent ? .ryco.dangerForeground : .ryco.warning)
-    return Text("\(title)  \(mark)")
+    // First, where a long title cannot push it out.
+    return Text("\(mark) \(title)")
   }
 
-  /// "Studio · ryco · Tomorrow"
+  /// "Due tomorrow · Studio · ryco": the day first, where a long place cannot push it out.
   private var meta: Text {
     guard let due = task.due else { return Text(task.place) }
-    let day = Text(due.label).foregroundStyle(due.tone.color)
-    return task.place.isEmpty ? day : Text("\(task.place) · \(day)")
+    let calendar = Text(Image(systemName: due.tone == .overdue ? "calendar.badge.exclamationmark" : "calendar"))
+    let day = Text("\(calendar) \(due.label)").fontWeight(.semibold)
+      .foregroundStyle(due.tone.color)
+    return task.place.isEmpty ? day : Text("\(day) · \(task.place)")
   }
 
   private var chips: some View {
@@ -196,14 +207,32 @@ private struct TaskRow: View {
 
   private var check: RycoSwipeAction {
     RycoSwipeAction(
-      task.done ? "Reopen" : "Done", systemImage: task.done ? "arrow.uturn.backward" : "checkmark",
+      task.done ? words.reopen : words.done, systemImage: task.done ? "arrow.uturn.backward" : "checkmark",
       tone: task.done ? .secondary : .accent, accessibilityLabel: task.checkLabel
-    ) { core.send(TasksToggleRowCommand(rowId: rowId)) }
+    ) {
+      TaskHaptics.checked(!task.checked)
+      core.send(TasksToggleRowCommand(rowId: rowId))
+    }
+  }
+
+  /// Its chat, or its first one.
+  private var chat: RycoSwipeAction? {
+    if let chat = task.button?.opens {
+      return RycoSwipeAction(
+        words.chat, systemImage: "bubble.left.fill", tone: .primary,
+        accessibilityLabel: words.openChat
+      ) { router.open(ThreadRoute(chat)) }
+    }
+    return task.start.map { start in
+      RycoSwipeAction(
+        words.start, systemImage: "sparkles", tone: .primary, accessibilityLabel: words.startChat
+      ) { router.open(NewTaskRoute(start)) }
+    }
   }
 
   private var delete: RycoSwipeAction {
     RycoSwipeAction(
-      "Delete", systemImage: "trash", tone: .danger, accessibilityLabel: "Delete \(task.title)"
+      words.delete, systemImage: "trash", tone: .danger, accessibilityLabel: words.deleteTask
     ) {
       core.send(TasksRemoveCommand(environmentId: task.environmentId, taskId: task.taskId))
     }
@@ -211,9 +240,80 @@ private struct TaskRow: View {
 
   private var due: RycoSwipeAction {
     RycoSwipeAction(
-      "Due", systemImage: "calendar", tone: .secondary,
-      accessibilityLabel: "Change the due date of \(task.title)", menu: dueChoices, menuTitle: "Due"
+      words.due, systemImage: "calendar", tone: .secondary, accessibilityLabel: words.due,
+      menu: menu.dueChoices, menuTitle: words.due
     ) { core.send(TasksSetRowDueCommand(rowId: rowId, choice: $0)) }
+  }
+}
+
+/// What a long press on a task offers.
+private struct TaskRowMenuItems: View {
+  let rowId: String
+  let task: TasksRowContentTask
+  let menu: TaskRowMenu
+
+  @Environment(RycoCore.self) private var core
+  @Environment(Router.self) private var router
+  @Environment(TaskWords.self) private var words
+
+  var body: some View {
+    if let chat = task.button?.opens {
+      Button(words.openChat, systemImage: "bubble.left") { router.open(ThreadRoute(chat)) }
+    }
+    if let start = task.start {
+      Button(
+        task.button?.opens == nil ? words.startChat : words.startAnotherChat,
+        systemImage: "sparkles"
+      ) { router.open(NewTaskRoute(start)) }
+    }
+    if !task.readOnly {
+      if !task.done {
+        Menu(words.due, systemImage: "calendar") {
+          RycoMenuItems(menu.dueChoices) {
+            core.send(TasksSetRowDueCommand(rowId: rowId, choice: $0))
+          }
+        }
+        Menu(words.priority, systemImage: "flag") {
+          Picker(words.priority, selection: priority) {
+            ForEach(menu.priorities, id: \.priority) { Text($0.label).tag($0.priority) }
+          }
+          .pickerStyle(.inline)
+          .labelsHidden()
+        }
+      }
+      Button(
+        task.done ? words.reopen : words.done,
+        systemImage: task.done ? "arrow.uturn.backward" : "checkmark.circle"
+      ) {
+        TaskHaptics.checked(!task.checked)
+        core.send(TasksToggleRowCommand(rowId: rowId))
+      }
+      Divider()
+      Button(words.deleteTask, systemImage: "trash", role: .destructive) {
+        core.send(TasksRemoveCommand(environmentId: task.environmentId, taskId: task.taskId))
+      }
+    }
+  }
+
+  private var priority: Binding<TasksPriority> {
+    Binding {
+      task.priorityLevel
+    } set: {
+      core.send(
+        TasksSetPriorityCommand(
+          environmentId: task.environmentId, taskId: task.taskId, priority: $0))
+    }
+  }
+}
+
+@MainActor enum TaskHaptics {
+  /// A finished task feels like one, whichever way it was checked.
+  static func checked(_ isDone: Bool) {
+    if isDone {
+      UINotificationFeedbackGenerator().notificationOccurred(.success)
+    } else {
+      UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
   }
 }
 
@@ -224,17 +324,14 @@ struct TaskCheckbox: View {
   var size: CGFloat = 22
   let onToggle: () -> Void
 
+  @Environment(TaskWords.self) private var words
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var taps = 0
 
   var body: some View {
     Button {
       taps += 1
-      if isChecked {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-      } else {
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-      }
+      TaskHaptics.checked(!isChecked)
       onToggle()
     } label: {
       TaskRing(size: size)
@@ -261,7 +358,7 @@ struct TaskCheckbox: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(label)
-    .accessibilityValue(isChecked ? "Done" : "Open")
+    .accessibilityValue(isChecked ? words.done : words.open)
     .accessibilityAddTraits(.isToggle)
   }
 }
@@ -300,6 +397,7 @@ private struct GroupHeading: View {
   let group: TasksRowContentGroup
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
   @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
@@ -333,12 +431,12 @@ private struct GroupHeading: View {
       }
       .buttonStyle(.rycoPress)
       .accessibilityElement(children: .combine)
-      .accessibilityValue(group.expanded ? "Expanded" : "Collapsed")
+      .accessibilityValue(group.expanded ? words.expanded : words.collapsed)
       .accessibilityIdentifier("tasks.group.\(group.taskId)")
       if group.expanded, let pin = group.pinLabel {
         HStack {
           RouteLink(TaskDetailRoute(environmentId: group.environmentId, taskId: group.taskId)) {
-            action("Open task").frame(maxWidth: .infinity, alignment: .leading)
+            action(words.openTask).frame(maxWidth: .infinity, alignment: .leading)
           }
           .accessibilityIdentifier("tasks.group.open")
           Button {

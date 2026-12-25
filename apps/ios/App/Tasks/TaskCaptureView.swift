@@ -14,6 +14,7 @@ struct TaskCaptureView: View {
   let onClose: (TasksTaskTarget?) -> Void
 
   @Environment(RycoCore.self) private var core
+  @Environment(TaskWords.self) private var words
   @State private var text = ""
   @State private var adds = 0
   @FocusState private var isFocused: Bool
@@ -34,7 +35,7 @@ struct TaskCaptureView: View {
         TaskRing()
         field(state)
         Button {
-          add(openDetails: false)
+          add(text, openDetails: false)
         } label: {
           RycoSymbol("arrow.up", size: 15, weight: .bold)
             .foregroundStyle(.ryco.primaryForeground)
@@ -46,12 +47,12 @@ struct TaskCaptureView: View {
         .buttonStyle(.rycoPress)
         .disabled(!state.canAdd)
         .opacity(state.canAdd ? 1 : 0.3)
-        .accessibilityLabel("Add task")
+        .accessibilityLabel(words.addTask)
         .accessibilityIdentifier("tasks.capture.add")
       }
       RycoFlow(spacing: .ryco.x2, lineSpacing: 0) {
         choices(state)
-        Button("Details") { add(openDetails: true) }
+        Button(words.moreDetails) { add(text, openDetails: true) }
           .rycoFont(.label, .bold)
           .foregroundStyle(.ryco.accent)
           .padding(.horizontal, .ryco.x1)
@@ -60,7 +61,7 @@ struct TaskCaptureView: View {
           .buttonStyle(.rycoPress)
           .disabled(!state.canAdd)
           .opacity(state.canAdd ? 1 : 0.3)
-          .accessibilityHint("Adds the task and opens it for notes, links and files")
+          .accessibilityHint(words.moreDetailsHint)
           .accessibilityIdentifier("tasks.capture.details")
       }
       if let added = state.added {
@@ -74,46 +75,49 @@ struct TaskCaptureView: View {
 
   private func field(_ state: TasksCaptureTopic.State) -> some View {
     TextField(
-      "Task title", text: $text,
-      prompt: Text(state.placeholder).foregroundStyle(.ryco.placeholder)
+      words.taskTitle, text: $text,
+      prompt: Text(state.placeholder).foregroundStyle(.ryco.placeholder),
+      // Of several lines, so that a pasted list stays one and Return leaves the keyboard up.
+      axis: .vertical
     )
+    .lineLimit(1...5)
     .rycoFont(size: 17)
     .foregroundStyle(.ryco.foreground)
     .frame(minHeight: .ryco.touchTarget)
-    .submitLabel(.done)
+    .submitLabel(.next)
     .focused($isFocused)
-    .onSubmit {
-      add(openDetails: false)
-      isFocused = true
-    }
     .onAppear { isFocused = true }
-    .onChange(of: text) {
+    .onChange(of: text) { before, _ in
+      if let typed = text.beforeReturn(since: before) {
+        add(typed, openDetails: false)
+        return
+      }
       text = text.cut(to: state.maxLength)
       core.send(TasksCaptureTextCommand(captureId: topic.captureId, text: text))
     }
-    .accessibilityLabel("Task title")
-    .accessibilityHint("Type #project or @friday to file it")
+    .accessibilityLabel(words.taskTitle)
+    .accessibilityHint(words.captureHint)
     .accessibilityIdentifier("tasks.capture.title")
   }
 
   @ViewBuilder private func choices(_ state: TasksCaptureTopic.State) -> some View {
     let id = topic.captureId
     if !state.machines.isEmpty {
-      CaptureChip("Machine", symbol: "laptopcomputer", value: state.machine, isSet: true, state.machines) {
+      CaptureChip("machine", words.machine, symbol: "laptopcomputer", value: state.machine, isSet: true, state.machines) {
         core.send(TasksCaptureMachineCommand(captureId: id, id: $0))
       }
     }
     if !state.projects.isEmpty {
       CaptureChip(
-        "Project", symbol: "folder", value: state.project ?? "Project", isSet: state.project != nil,
+        "project", words.project, symbol: "folder", value: state.project ?? words.project, isSet: state.project != nil,
         state.projects
       ) { core.send(TasksCaptureProjectCommand(captureId: id, id: $0)) }
     }
-    CaptureChip("Due", symbol: "calendar", value: state.due, isSet: state.hasDue, state.dueChoices) {
+    CaptureChip("due", words.due, symbol: "calendar", value: state.due, isSet: state.hasDue, state.dueChoices) {
       core.send(TasksCaptureDueCommand(captureId: id, id: $0))
     }
     CaptureChip(
-      "Priority", symbol: "flag", value: state.priorityLabel, isSet: state.priority != .normal,
+      "priority", words.priority, symbol: "flag", value: state.priorityLabel, isSet: state.priority != .normal,
       state.priorities.map {
         TasksChoice(id: $0.priority.rawValue, title: $0.label, selected: $0.priority == state.priority)
       }
@@ -123,8 +127,11 @@ struct TaskCaptureView: View {
     }
   }
 
-  private func add(openDetails: Bool) {
-    let typed = text
+  private func add(_ typed: String, openDetails: Bool) {
+    guard typed.contains(where: { !$0.isWhitespace }) else {
+      text = ""
+      return
+    }
     // At once: what is typed from here on is the next task.
     if !openDetails { text = "" }
     Task {
@@ -140,8 +147,21 @@ struct TaskCaptureView: View {
   }
 }
 
+extension String {
+  /// What was typed before the Return that made this text of `old`; nil when it was no Return but
+  /// a letter or a pasted list.
+  fileprivate func beforeReturn(since old: String) -> String? {
+    let added = count(where: \.isNewline) - old.count(where: \.isNewline)
+    guard added == 1, count == old.count + 1 || last?.isNewline == true else { return nil }
+    if last?.isNewline == true { return String(dropLast()) }
+    // In the middle of the text: Return adds the whole line, it does not cut it in two.
+    return old
+  }
+}
+
 /// What the task gets, and a menu to change it.
 private struct CaptureChip: View {
+  private let id: String
   private let title: String
   private let symbol: String
   private let value: String
@@ -150,9 +170,10 @@ private struct CaptureChip: View {
   private let onSelect: (String) -> Void
 
   init(
-    _ title: String, symbol: String, value: String, isSet: Bool, _ choices: [TasksChoice],
+    _ id: String, _ title: String, symbol: String, value: String, isSet: Bool, _ choices: [TasksChoice],
     onSelect: @escaping (String) -> Void
   ) {
+    self.id = id
     self.title = title
     self.symbol = symbol
     self.value = value
@@ -179,6 +200,6 @@ private struct CaptureChip: View {
     }
     .accessibilityLabel(title)
     .accessibilityValue(value)
-    .accessibilityIdentifier("tasks.capture.\(title.lowercased())")
+    .accessibilityIdentifier("tasks.capture.\(id)")
   }
 }

@@ -377,6 +377,12 @@ services under them (`model/`, `service.ts`), so a rule has one home.
 - **Questions** (delete a task or a file) and what went wrong are the core's. `composerQuestionAlert` shows
   them on the stack that is on top: an alert from below a sheet closes the sheet. A screen with a card over
   itself sets `Stage.hasCard` and gives the card the modifier.
+- **Its texts are in the `mobileTasks` catalog**, English and German. The fixed labels come as one topic,
+  `tasks.words`; `TaskWordsReader` puts them into the environment as `TaskWords`. A new label is a line in
+  `words.ts`, one in each catalog, and `generate:swift`. Still English only: what Undo and the questions say,
+  offline and read-only notices, and the hints under the chat button.
+- **A row** swipes right to complete and left to start or open its chat; its Due menu is beside that. A long
+  press has all of it, the priority and Delete.
 
 ### Notifications
 
