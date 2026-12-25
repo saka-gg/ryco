@@ -51,7 +51,9 @@ public struct RycoTitlePill: View {
     .padding(.trailing, .ryco.x3_5)
     .frame(height: 40)
     .rycoGlass(in: .capsule)
-    .contentShape(RycoTouchShape(.capsule))
+    // Room and not a larger shape: the navigation bar takes no touch outside its items.
+    .frame(height: .ryco.touchTarget)
+    .contentShape(.capsule)
     // The navigation bar has room for no more.
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
   }
