@@ -8,6 +8,11 @@ import type { PhoneCore } from "../../../runtime.ts";
 import { alertKindRows, withAlertKind } from "../../notifications/model/alertSettings.ts";
 import { describeBackgroundAlerts } from "../../notifications/model/backgroundAlertsModel.ts";
 import { notificationService } from "../../notifications/service.ts";
+import {
+  readLiveActivityStartOffered,
+  subscribeLiveActivityPushToken,
+} from "../../widgets/model/liveActivityTokenStore.ts";
+import { widgetService } from "../../widgets/service.ts";
 import { openRow, switchRow, type SettingsPage } from "../page.ts";
 
 /** The switches that need the system's permission, and the preference each one is. */
@@ -21,6 +26,7 @@ type Permitted = keyof typeof PERMITTED;
 export function notificationsPage(core: PhoneCore): SettingsPage {
   const { preferences, platform } = core;
   const { device, backgroundAlerts } = notificationService(core);
+  const { isCardAllowed, subscribeCardAllowed } = widgetService(core);
   const system = createCell<{
     /** Notifications are off for Ryco in the system's settings. */
     readonly blocked: boolean;
@@ -152,6 +158,37 @@ export function notificationsPage(core: PhoneCore): SettingsPage {
                 },
               ]
             : []),
+          {
+            id: "lock-screen",
+            title: t("notifications.lockScreen"),
+            rows: [
+              switchRow({
+                id: "live-activity",
+                label: t("notifications.liveActivity"),
+                detail: isCardAllowed()
+                  ? t("notifications.liveActivityDetail")
+                  : t("notifications.liveActivityBlocked"),
+                isOn: values.liveActivitiesEnabled === true && isCardAllowed(),
+                isEnabled: isCardAllowed() || values.liveActivitiesEnabled === true,
+                set: (liveActivitiesEnabled) =>
+                  preferences.updatePreferences({ liveActivitiesEnabled }),
+              }),
+              ...(values.liveActivitiesEnabled === true &&
+              isCardAllowed() &&
+              readLiveActivityStartOffered()
+                ? [
+                    switchRow({
+                      id: "live-activity-start",
+                      label: t("notifications.liveActivityStart"),
+                      detail: t("notifications.liveActivityStartDetail"),
+                      isOn: values.liveActivityStartByPush === true,
+                      set: (liveActivityStartByPush) =>
+                        preferences.updatePreferences({ liveActivityStartByPush }),
+                    }),
+                  ]
+                : []),
+            ],
+          },
         ],
       };
     },
@@ -163,6 +200,8 @@ export function notificationsPage(core: PhoneCore): SettingsPage {
         [
           system.subscribe,
           backgroundAlerts.subscribe,
+          subscribeCardAllowed,
+          subscribeLiveActivityPushToken,
           (listener) => hostedHubStore.subscribe(listener),
           // The permission can only change in the system's settings, outside the app.
           () =>

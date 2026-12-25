@@ -8,15 +8,15 @@ import {
 import {
   statisticsUnavailableReason,
   type StatisticsAccessEnvironment,
-} from "../features/settings/statistics/statisticsAccess";
-import type { RycoWidgetsNativeModule } from "./rycoWidgetsNative";
+} from "../../usage/model/statisticsAccess.ts";
+import type { RycoWidgetsNativeModule } from "./widgetsNative.ts";
 import {
   buildSubscriptionUsageSnapshot,
   buildSubscriptionUsageTimeline,
   type SubscriptionUsageSnapshot,
-} from "./subscriptionUsageSnapshot";
-import { SUBSCRIPTION_USAGE_WIDGET_KIND } from "./widgetKinds";
-import { encodeWidgetTimeline } from "./widgetTimeline";
+} from "./subscriptionUsageSnapshot.ts";
+import { SUBSCRIPTION_USAGE_WIDGET_KIND } from "./widgetKinds.ts";
+import { encodeWidgetTimeline } from "./widgetTimeline.ts";
 
 /** What the widgets follow, injected so the runtime runs without React Native. */
 export interface WidgetsRuntimeDeps {

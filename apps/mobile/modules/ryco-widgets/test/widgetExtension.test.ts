@@ -13,14 +13,14 @@ import {
   buildSubscriptionUsageSnapshot,
   buildSubscriptionUsageTimeline,
   TAP_TO_REFRESH,
-} from "../../../src/widgets/subscriptionUsageSnapshot";
+} from "@ryco/mobile-core/features/widgets/model/subscriptionUsageSnapshot";
 import {
   AGENT_ACTIVITY_MAX_STATE_BYTES,
   AGENT_ACTIVITY_STATE_BUDGET_BYTES,
   agentActivityContentState,
   encodeAgentActivityState,
 } from "@ryco/mobile-core/features/notifications/model/agentActivityModel";
-import { encodeWidgetTimeline } from "../../../src/widgets/widgetTimeline";
+import { encodeWidgetTimeline } from "@ryco/mobile-core/features/widgets/model/widgetTimeline";
 
 /**
  * The widget extension is Swift the app's TypeScript feeds. On a Mac this

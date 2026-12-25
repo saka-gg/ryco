@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   AGENT_ACTIVITY_STALE_AFTER_MS,
   type AgentActivityContentState,
-} from "@ryco/mobile-core/features/notifications/model/agentActivityModel";
-import { buildAgentWidgetTimeline, startAgentWidgetRuntime } from "./agentWidgetTimeline";
-import { AGENT_WIDGET_KIND, WIDGET_KINDS } from "./widgetKinds";
+} from "../../notifications/model/agentActivityModel.ts";
+import { buildAgentWidgetTimeline, startAgentWidgetRuntime } from "./agentWidgetTimeline.ts";
+import { AGENT_WIDGET_KIND, WIDGET_KINDS } from "./widgetKinds.ts";
 
 const NOW = 1_800_000_000_000;
 

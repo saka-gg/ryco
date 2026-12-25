@@ -204,6 +204,12 @@ export default {
   "notifications.background.onNowhere":
     "An. Jeder Rechner kommt dazu, sobald Ryco sich mit ihm verbindet.",
   "notifications.background.on": "An für {machines}.",
+  "notifications.lockScreen": "Sperrbildschirm",
+  "notifications.liveActivity": "Live-Aktivität",
+  "notifications.liveActivityDetail": "Laufende Aufgaben und solche, die dich brauchen, auf dem Sperrbildschirm und in der Dynamic Island. Die Titel sind auch auf einem gesperrten iPhone zu sehen.",
+  "notifications.liveActivityBlocked": "Erlaube Live-Aktivitäten für Ryco in den iOS-Einstellungen.",
+  "notifications.liveActivityStart": "Starten, wenn eine Aufgabe beginnt",
+  "notifications.liveActivityStartDetail": "Beginnt auf einem deiner Rechner eine Aufgabe, während Ryco geschlossen ist, zeigt der Sperrbildschirm die Zahl der laufenden Aufgaben, ohne Titel.",
   "machines.unnamed": "ein Rechner",
   "machines.two": "{first} und {second}",
   "machines.more": "{first}, {second} und {count} weitere",

@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import {
   readLiveActivityStartOffered,
   subscribeLiveActivityPushToken,
-} from "../../liveActivity/liveActivityTokenStore";
+} from "@ryco/mobile-core/features/widgets/model/liveActivityTokenStore";
 import { updatePreferences, usePreferences } from "../../state/preferencesStore";
 import { rycoWidgetsNative } from "../../widgets/rycoWidgetsNative";
 import { SettingsSection } from "./components/SettingsSection";

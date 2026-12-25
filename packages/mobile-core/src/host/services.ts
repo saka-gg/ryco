@@ -267,6 +267,76 @@ export const HOST_SERVICES = {
       result: Empty,
     }),
   },
+  /**
+   * The card of the running agents, in the widget extension. A state is the JSON of
+   * `AgentActivityContentState`; times are epoch ms. Its tokens arrive as signals.
+   */
+  "live-activity": {
+    /** The cards that still show work. */
+    list: command({
+      payload: Empty,
+      result: Schema.Struct({
+        cards: Schema.Array(
+          Schema.Struct({
+            activityId: Schema.String,
+            updatedAt: Schema.Number,
+            staleAt: Schema.NullOr(Schema.Number),
+          }).annotate({ identifier: "LiveActivityCard" }),
+        ),
+      }),
+    }),
+    start: command({
+      payload: Schema.Struct({
+        state: Schema.String,
+        staleAt: Schema.Number,
+        /** Asks for an update token; a card that gets none starts all the same. */
+        pushUpdates: Schema.Boolean,
+      }),
+      result: Schema.Struct({ activityId: Schema.String }),
+    }),
+    /** Fails for a card that is gone. */
+    update: command({
+      payload: Schema.Struct({
+        activityId: Schema.String,
+        state: Schema.String,
+        staleAt: Schema.Number,
+        updatedAt: Schema.Number,
+      }),
+      result: Empty,
+    }),
+    /** Shows `state` until `dismissAt`; without a time the card goes at once. */
+    end: command({
+      payload: Schema.Struct({
+        activityId: Schema.String,
+        state: Schema.NullOr(Schema.String),
+        dismissAt: Schema.NullOr(Schema.Number),
+      }),
+      result: Empty,
+    }),
+    /** Takes away every card, or only those that ended and still show their results. */
+    dismissAll: command({
+      payload: Schema.Struct({ endedOnly: Schema.Boolean }),
+      result: Empty,
+    }),
+  },
+  /** The files the widgets show, in the App Group. Never a secret. */
+  widgets: {
+    /** The kinds a person put on a Home or Lock Screen. */
+    installed: command({
+      payload: Empty,
+      result: Schema.Struct({ kinds: Schema.Array(Schema.String) }),
+    }),
+    /** `encodeWidgetTimeline`'s JSON. The widget shows it at once. */
+    writeTimeline: command({
+      payload: Schema.Struct({ kind: Schema.String, timeline: Schema.String }),
+      result: Empty,
+    }),
+    /** Null clears every kind. */
+    clear: command({
+      payload: Schema.Struct({ kind: Schema.NullOr(Schema.String) }),
+      result: Empty,
+    }),
+  },
 } as const satisfies Readonly<Record<string, Readonly<Record<string, CommandDefinition>>>>;
 
 type Services = typeof HOST_SERVICES;
@@ -317,6 +387,8 @@ export const HOST_CALL_LIMITS_S: {
   },
   // An upload takes as long as the network does; URLSession ends one that stands still.
   attachments: { read: 60, save: 60, upload: null, keepOnly: 60 },
+  "live-activity": { list: 15, start: 15, update: 15, end: 15, dismissAll: 15 },
+  widgets: { installed: 15, writeTimeline: 15, clear: 15 },
 };
 
 /** The host did not answer in time. What it was asked to do may still happen. */

@@ -11,12 +11,12 @@ import {
 } from "@ryco/client-runtime/usage";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { SUBSCRIPTION_USAGE_WIDGET_KIND } from "./widgetKinds";
+import { SUBSCRIPTION_USAGE_WIDGET_KIND } from "./widgetKinds.ts";
 import {
   startWidgetsRuntime,
   type WidgetEnvironment,
   type WidgetsRuntimeDeps,
-} from "./widgetsRuntime";
+} from "./widgetsRuntime.ts";
 
 const NOW = Date.parse("2026-10-31T10:00:00Z");
 const ENV = "env-1" as EnvironmentId;

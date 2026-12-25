@@ -1,5 +1,5 @@
 import { rycoWidgetsNative, type RycoWidgetsNativeModule } from "./rycoWidgetsNative";
-import { WIDGET_KINDS } from "./widgetKinds";
+import { WIDGET_KINDS } from "@ryco/mobile-core/features/widgets/model/widgetKinds";
 
 /**
  * Empties every widget the app writes. The sign-in screen calls it (`LockedWidgetsBridge`): an

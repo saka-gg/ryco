@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { runWhenIdle } from "../navigation/idlePrewarm";
-import type { WidgetsRuntime } from "./widgetsRuntime";
+import type { WidgetsRuntime } from "@ryco/mobile-core/features/widgets/model/widgetsRuntime";
 
 type MobileWidgetsModule = typeof import("./mobileWidgetsRuntime");
 

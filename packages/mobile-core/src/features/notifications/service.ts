@@ -6,6 +6,11 @@ import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { appAccessSource } from "../access/source.ts";
 import { workspaceSource } from "../chats/sources.ts";
+import {
+  readLiveActivityPushToken,
+  readLiveActivityPushToStartToken,
+  subscribeLiveActivityPushToken,
+} from "../widgets/model/liveActivityTokenStore.ts";
 import { createActionRunner } from "./actionRunner.ts";
 import { createAppBadge } from "./model/appBadge.ts";
 import { appBadgeCounts } from "./model/appBadgeModel.ts";
@@ -66,6 +71,11 @@ function createNotificationService(core: PhoneCore) {
       readPermission: device.readPermission,
       readDeviceToken: device.readDeviceToken,
       subscribeDeviceToken: device.subscribeDeviceToken,
+    },
+    liveActivity: {
+      readToken: readLiveActivityPushToken,
+      readStartToken: readLiveActivityPushToStartToken,
+      subscribe: subscribeLiveActivityPushToken,
     },
     app: { isActive: appLifecycle.isForeground, subscribe: subscribeInFront },
     now: Date.now,

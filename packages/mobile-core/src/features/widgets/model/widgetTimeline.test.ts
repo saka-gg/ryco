@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { encodeWidgetTimeline, isWidgetKind, WIDGET_TIMELINE_VERSION } from "./widgetTimeline";
+import { encodeWidgetTimeline, isWidgetKind, WIDGET_TIMELINE_VERSION } from "./widgetTimeline.ts";
 
 describe("the widget timeline file", () => {
   it("carries its version and its entries in time order", () => {

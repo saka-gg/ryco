@@ -5,6 +5,7 @@ import { Empty, type WireSchema } from "../bridge/define.ts";
 import { wireDecoder } from "../bridge/unreadable.ts";
 import { connectionLog } from "../diagnostics/connectionLog.ts";
 import { createPhoneLifecycle } from "../platform/phoneLifecycle.ts";
+import { WIDGET_SIGNALS } from "./widgetDevice.ts";
 
 /** What the host tells the core without being asked. */
 export const HOST_SIGNALS = {
@@ -29,6 +30,7 @@ export const HOST_SIGNALS = {
   }),
   /** APNs gave the app another device token than the one it last answered with. */
   "device-token-changed": Empty,
+  ...WIDGET_SIGNALS,
 } as const satisfies Readonly<Record<string, WireSchema>>;
 
 const readAppPhase = wireDecoder(HOST_SIGNALS["app-phase"], "The signal app-phase");

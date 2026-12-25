@@ -19,7 +19,7 @@ import {
 } from "@ryco/client-runtime/usage";
 import type { ServerProviderRateLimitWindow } from "@ryco/contracts";
 
-import type { WidgetTimelineEntry } from "./widgetTimeline";
+import type { WidgetTimelineEntry } from "./widgetTimeline.ts";
 
 /**
  * The subscription usage widget's data (`modules/ryco-widgets/extension/SubscriptionUsageWidget.swift`),

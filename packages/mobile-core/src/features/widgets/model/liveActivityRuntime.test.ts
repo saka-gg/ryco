@@ -5,8 +5,8 @@ import {
   AGENT_ACTIVITY_COALESCE_MS,
   AGENT_ACTIVITY_DISMISS_AFTER_MS,
   AGENT_ACTIVITY_STALE_AFTER_MS,
-} from "@ryco/mobile-core/features/notifications/model/agentActivityModel";
-import { startLiveActivityRuntime, type LiveActivityNative } from "./liveActivityRuntime";
+} from "../../notifications/model/agentActivityModel.ts";
+import { startLiveActivityRuntime, type LiveActivityNative } from "./liveActivityRuntime.ts";
 
 const NOW = Date.parse("2026-10-31T10:00:00Z");
 const LINKS = {

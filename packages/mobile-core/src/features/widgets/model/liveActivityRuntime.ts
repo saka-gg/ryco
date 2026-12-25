@@ -1,6 +1,6 @@
 import type { AgentActivitySummary } from "@ryco/client-runtime/state/threads";
 
-import type { RycoWidgetsNativeModule } from "../widgets/rycoWidgetsNative";
+import type { RycoWidgetsNativeModule } from "./widgetsNative.ts";
 import {
   AGENT_ACTIVITY_COALESCE_MS,
   agentActivityShownKey,
@@ -8,7 +8,7 @@ import {
   encodeAgentActivityState,
   type AgentActivityCard,
   type AgentActivityLinks,
-} from "@ryco/mobile-core/features/notifications/model/agentActivityModel";
+} from "../../notifications/model/agentActivityModel.ts";
 
 /** The Live Activity half of the widgets module (`RycoWidgetsModule.swift`). */
 export type LiveActivityNative = Pick<

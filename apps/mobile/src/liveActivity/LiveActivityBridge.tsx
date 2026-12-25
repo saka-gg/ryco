@@ -3,8 +3,8 @@ import { AppState } from "react-native";
 
 import { runWhenIdle } from "../navigation/idlePrewarm";
 import { usePreferences } from "../state/preferencesStore";
-import type { AgentWidgetRuntime } from "../widgets/agentWidgetTimeline";
-import type { LiveActivityRuntime } from "./liveActivityRuntime";
+import type { AgentWidgetRuntime } from "@ryco/mobile-core/features/widgets/model/agentWidgetTimeline";
+import type { LiveActivityRuntime } from "@ryco/mobile-core/features/widgets/model/liveActivityRuntime";
 
 type MobileLiveActivityModule = typeof import("./mobileLiveActivity");
 

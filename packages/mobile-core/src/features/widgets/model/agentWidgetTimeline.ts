@@ -3,10 +3,10 @@ import {
   AGENT_ACTIVITY_STALE_AFTER_MS,
   agentActivityShownKey,
   type AgentActivityContentState,
-} from "@ryco/mobile-core/features/notifications/model/agentActivityModel";
-import type { RycoWidgetsNativeModule } from "./rycoWidgetsNative";
-import { AGENT_WIDGET_KIND } from "./widgetKinds";
-import { encodeWidgetTimeline, type WidgetTimelineEntry } from "./widgetTimeline";
+} from "../../notifications/model/agentActivityModel.ts";
+import type { RycoWidgetsNativeModule } from "./widgetsNative.ts";
+import { AGENT_WIDGET_KIND } from "./widgetKinds.ts";
+import { encodeWidgetTimeline, type WidgetTimelineEntry } from "./widgetTimeline.ts";
 
 /**
  * The agent widget (Home Screen small and medium, Lock Screen rectangular and inline): the same

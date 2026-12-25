@@ -14,7 +14,7 @@ import {
   SUBSCRIPTION_USAGE_MAX_AGE_MS,
   subscriptionUsageAt,
   TAP_TO_REFRESH,
-} from "./subscriptionUsageSnapshot";
+} from "./subscriptionUsageSnapshot.ts";
 
 const NOW = Date.parse("2026-10-31T10:00:00Z");
 const NOW_SECONDS = NOW / 1000;
