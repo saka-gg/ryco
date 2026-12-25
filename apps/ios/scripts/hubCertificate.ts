@@ -51,6 +51,17 @@ keyUsage = critical,keyCertSign
 subjectKeyIdentifier = hash
 `,
     );
+    // Its own name: with the authority's, OpenSSL takes the certificate for a self-signed one. The
+    // system's openssl does not take the name from `-subj` here.
+    fs.writeFileSync(
+      inScratch("request.cnf"),
+      `[req]
+distinguished_name = name
+prompt = no
+[name]
+CN = Ryco UI tests Hub
+`,
+    );
     fs.writeFileSync(
       inScratch("server.cnf"),
       `subjectAltName = ${net.isIP(host) ? "IP" : "DNS"}:${host}
@@ -68,8 +79,8 @@ extendedKeyUsage = serverAuth
       ...["-key", authorityKey, "-out", authority],
     );
     openssl(
-      ...["req", "-new", "-sha256", "-config", inScratch("authority.cnf")],
-      ...["-subj", "/CN=Ryco UI tests Hub", "-key", serverKey, "-out", inScratch("server.csr")],
+      ...["req", "-new", "-sha256", "-config", inScratch("request.cnf")],
+      ...["-key", serverKey, "-out", inScratch("server.csr")],
     );
     openssl(
       ...["x509", "-req", "-sha256", "-days", DAYS, "-in", inScratch("server.csr")],
