@@ -34,6 +34,8 @@ export const TASK_DETAIL_TEXT = {
     "Chats started from this task stay at the top. You can reorder or unlink other threads.",
   linksFull: `Remove a link to add another. A task can hold ${LOCAL_TASK_MAX_LINKS} links.`,
   noMatchingThreads: "No other matching threads.",
+  showGroupEditor: "Manage threads",
+  hideGroupEditor: "Hide thread editor",
 } as const;
 
 export const groupSuggestionsNote = (machine: string) =>

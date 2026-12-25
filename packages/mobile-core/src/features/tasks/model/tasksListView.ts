@@ -195,6 +195,26 @@ export function taskDueChoices(nowMs: number): ReadonlyArray<{
   ];
 }
 
+/** The list's two orders, as its segmented control names them. */
+export const TASK_LIST_MODES = [
+  { value: "list", label: "By due date" },
+  { value: "groups", label: "Thread groups" },
+] as const;
+
+export type TaskListMode = (typeof TASK_LIST_MODES)[number]["value"];
+
+export const TASK_MACHINE_PICKER_TITLE = "Show tasks from";
+
+export const taskSearchPlaceholder = (mode: TaskListMode) =>
+  mode === "groups" ? "Group or thread name" : "Title, notes, links";
+
+export const taskProjectFilterLabel = (projectName: string | null) =>
+  projectName === null ? "Filter by project" : `Project filter, ${projectName}`;
+
+export const taskGroupPinLabel = (pinned: boolean) => (pinned ? "Unpin group" : "Pin group");
+
+export const EMPTY_TASK_GROUP = "No linked threads yet.";
+
 /** "Pinned · Studio · 3 threads · 1 unavailable". */
 export function taskGroupInfo(group: TaskGroupRow): string {
   const count = group.members.length;

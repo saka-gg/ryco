@@ -21,6 +21,7 @@ import {
 import { createNewTaskForm, isTakenBy, type NewTaskForm } from "./form.ts";
 import {
   NEW_TASK_PREFERENCES_ERROR,
+  TASK_NOTICE,
   newProjectDisplayTitle,
   newTaskLocationLabels,
   newTaskWorktreeLabels,
@@ -124,6 +125,9 @@ function locationOf(form: Reading): FormState["location"] {
 
 function noticesOf({ state, usageFallback }: Reading): FormState["notices"] {
   const notices: Array<FormState["notices"][number]> = [];
+  if (state.task !== null) {
+    notices.push({ id: "task", text: state.task.title, isError: false, ...TASK_NOTICE });
+  }
   if (state.preferences === "failed") {
     notices.push({
       id: "preferences",
@@ -178,7 +182,8 @@ function formValue(form: Reading, factsOf: MachineFactsOf) {
               title: state.newProjectTitle,
               titlePlaceholder: newProjectDisplayTitle({ title: "", path: state.newProjectPath }),
             },
-      offersChat: form.chatsAvailable,
+      // The chat of a task on the Tasks page works in a project.
+      offersChat: form.chatsAvailable && state.task === null,
       notices: noticesOf(form),
       started: state.started,
     },
@@ -216,9 +221,9 @@ export function newTaskFeature(core: PhoneCore): Feature {
     const { formId } = params;
     const known = forms.get(formId);
     if (known) return known;
-    const { environmentId, projectId, worktreeId, editLaunchKey, chat } = params;
+    const { environmentId, projectId, worktreeId, editLaunchKey, chat, localTaskId } = params;
     const form = createNewTaskForm(
-      { composer, preferences, launches, workspace },
+      { composer, preferences, launches, workspace, tasks: core.tasks.runtime },
       {
         formId,
         launch: {
@@ -228,6 +233,7 @@ export function newTaskFeature(core: PhoneCore): Feature {
         },
         chat,
         editLaunchKey,
+        localTaskId,
         link: linkOf(params),
       },
     );
@@ -345,6 +351,7 @@ export function newTaskFeature(core: PhoneCore): Feature {
         onForm(formId, (form) => {
           if (notice === "preferences") form.reloadPreferences();
           else if (notice === "link") form.dismissLinkNotice();
+          else if (notice === "task") form.unlinkTask();
           else form.answerUsageFallback(accept);
           return true;
         });

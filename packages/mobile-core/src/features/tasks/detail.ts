@@ -1,0 +1,687 @@
+import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
+import {
+  collectGroupChats,
+  dueAtDayStart,
+  dueAtForDay,
+  dueLabel,
+  groupChatOptions,
+  groupMembers,
+  hasTaskLink,
+  isThreadGroup,
+  selectLocalTasksEnvironment,
+  selectTaskView,
+  taskProjectLocked,
+  useLocalTasksStore,
+  visibleTaskThread,
+  type GroupChat,
+  type LocalTasksEnvironmentState,
+  type LocalTaskView,
+  type TaskSaveResult,
+} from "@ryco/client-runtime/state/tasks";
+import {
+  fullThreadEntry,
+  selectEnvironmentShellLive,
+  selectEnvironmentState,
+  useStore,
+  type Project,
+  type SharingPrivacy,
+} from "@ryco/client-runtime/state/threads";
+import type { LocalTaskLink } from "@ryco/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts/base-schemas";
+import {
+  LOCAL_TASK_ASSIGNEE_MAX_LENGTH,
+  LOCAL_TASK_MAX_FILES,
+  LOCAL_TASK_MAX_LINKS,
+  LOCAL_TASK_NOTES_MAX_LENGTH,
+} from "@ryco/contracts/local-tasks";
+
+import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
+import { createCell, derived, every, subscribeAll } from "../../bridge/source.ts";
+import type { PhoneCore } from "../../runtime.ts";
+import type { InboxEnvironment } from "../chats/model/inboxModel.ts";
+import { classifyPickedDocument } from "../composer/model/draftAttachments.ts";
+import type { tasksContract } from "./contract.ts";
+import type { PendingTaskFile, PickedTaskFile } from "./fileUploads.ts";
+import { dueAtOfChoice } from "./model/taskCaptureModel.ts";
+import {
+  linkableTaskChats,
+  taskChatRows,
+  taskLinkRowKey,
+  taskLinkRows,
+  titleToSave,
+} from "./model/taskDetailModel.ts";
+import {
+  assigneeProblem,
+  DETAIL_PRIORITIES,
+  FILES_NOT_ADDED_TITLE,
+  formatTaskFileSize,
+  groupChatText,
+  groupSuggestionsNote,
+  LINK_PROMPTS,
+  linkFromPrompt,
+  missingTaskText,
+  NOTES_SAVE_DELAY_MS,
+  TASK_DETAIL_TEXT,
+  taskChatHint,
+  taskChatsTitle,
+  taskReadOnlyReason,
+  THREAD_GROUP_CHOICES,
+  TOO_MANY_LINKS,
+  uploadingFileDetail,
+} from "./model/taskDetailText.ts";
+import { canEditTaskGroup, isCurrentGroupTask } from "./model/taskGroupsModel.ts";
+import {
+  TASK_CHAT_WORDS,
+  TASK_PRIORITY_LABELS,
+  type TaskPriority,
+} from "./model/tasksListModel.ts";
+import { taskCheckLabel, taskDueChoices } from "./model/tasksListView.ts";
+import type { TaskMachine } from "./model/tasksMachinesModel.ts";
+import type { TaskGroupEdit } from "./actions.ts";
+import { createTaskProjects } from "./slices.ts";
+
+type DetailTopic = (typeof tasksContract)["topics"]["detail"];
+type DetailValue = TopicValue<DetailTopic>;
+type Detail = NonNullable<DetailValue["state"]["task"]>;
+type Picked = (typeof tasksContract)["commands"]["addFiles"]["payload"]["Type"]["files"][number];
+type Field = "title" | "notes";
+
+export type TasksCore = Pick<PhoneCore, "platform" | "registry" | "settings" | "tasks">;
+export interface TaskTarget {
+  readonly environmentId: string;
+  readonly taskId: string;
+}
+
+const CLOCK_MS = 60_000;
+const NO_FILES: ReadonlyArray<PendingTaskFile> = [];
+const EMPTY_LISTS: DetailValue["lists"] = {
+  chats: [],
+  links: [],
+  files: [],
+  groupMembers: [],
+  groupSuggestions: [],
+};
+
+/** What the sheet itself holds: nothing of it is the task's. */
+interface SheetView {
+  /** An assignee edit belongs to the revision and the connection it was begun on. */
+  readonly assignee: { readonly revision: number; readonly session: object } | null;
+  readonly assigneeResult: TaskSaveResult | "saving" | null;
+  readonly groupEditor: boolean;
+  readonly groupQuery: string;
+}
+
+type Summaries = ReturnType<typeof selectEnvironmentState>["sidebarThreadSummaryById"];
+
+interface SheetInput extends Record<string, unknown> {
+  readonly task: LocalTaskView | undefined;
+  readonly environment: LocalTasksEnvironmentState;
+  readonly machines: ReadonlyArray<TaskMachine>;
+  readonly environments: ReadonlyArray<InboxEnvironment>;
+  readonly projects: ReadonlyArray<Project>;
+  readonly summaries: Summaries;
+  /** Of the connected machines, while the group editor is open. */
+  readonly groupChats: ReadonlyMap<string, GroupChat> | null;
+  readonly pending: ReadonlyArray<PendingTaskFile>;
+  readonly maxFileBytes: number | null;
+  readonly view: SheetView;
+  readonly privacy: SharingPrivacy;
+  readonly nowMs: number;
+}
+
+/** One task's sheet: what it shows, what was typed on it, and what its controls do. */
+function createSheet(core: TasksCore, target: TaskTarget) {
+  const { tasks, platform } = core;
+  const { actions, files, machines } = tasks;
+  const { sharingMode } = core.settings;
+  const environmentId = EnvironmentId.make(target.environmentId);
+  const { taskId } = target;
+  const projectsOf = createTaskProjects();
+  const view = createCell<SheetView>({
+    assignee: null,
+    assigneeResult: null,
+    groupEditor: false,
+    groupQuery: "",
+  });
+  const change = (next: Partial<SheetView>) => view.write({ ...view.read(), ...next });
+
+  const readTask = () => selectTaskView(useLocalTasksStore.getState(), environmentId, taskId);
+  const readEnvironment = () =>
+    selectLocalTasksEnvironment(useLocalTasksStore.getState(), environmentId);
+  const readSummaries = () =>
+    selectEnvironmentState(useStore.getState(), environmentId).sidebarThreadSummaryById;
+  const machineOf = (listed: ReadonlyArray<TaskMachine>) =>
+    listed.find((machine) => machine.environmentId === environmentId);
+  const update = (patch: Parameters<typeof actions.updateTask>[2]) =>
+    actions.updateTask(environmentId, taskId, patch);
+  const threadReader = (summaries: Summaries, privacy: SharingPrivacy) => (threadId: ThreadId) => {
+    const summary = fullThreadEntry(summaries[threadId]);
+    return visibleTaskThread(scopeThreadRef(environmentId, threadId), summary, privacy)
+      ? summary
+      : undefined;
+  };
+
+  /* ------------------------------- typed text ------------------------------- */
+
+  const typed: Record<Field, string | null> = { title: null, notes: null };
+  let notesTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const stopNotesTimer = () => {
+    if (notesTimer !== null) clearTimeout(notesTimer);
+    notesTimer = null;
+  };
+
+  /** Saves what was typed into the field, if anything. */
+  const save = (field: Field): void => {
+    const text = typed[field];
+    typed[field] = null;
+    if (field === "notes") stopNotesTimer();
+    const task = readTask();
+    if (text === null || !task) return;
+    if (field === "notes") {
+      if (text !== task.notes) update({ notes: text });
+      return;
+    }
+    const title = titleToSave(text, task.title);
+    if (title !== null) update({ title });
+  };
+  const write = (field: Field, text: string): void => {
+    typed[field] = text;
+    if (field === "title") return;
+    stopNotesTimer();
+    notesTimer = setTimeout(() => save("notes"), NOTES_SAVE_DELAY_MS);
+  };
+  const flush = () => {
+    save("title");
+    save("notes");
+  };
+
+  /* ------------------------------- what it shows ------------------------------- */
+
+  const groupChatsOf = derived(
+    (input: {
+      readonly machines: ReadonlyArray<TaskMachine>;
+      readonly summaries: ReadonlyArray<Summaries | null>;
+      readonly projects: ReadonlyArray<ReturnType<typeof selectEnvironmentState>["projectById"]>;
+      readonly privacy: SharingPrivacy;
+    }) => collectGroupChats(input.machines, input.summaries, input.projects, input.privacy),
+  );
+  const connectedOf = derived((input: { readonly machines: ReadonlyArray<TaskMachine> }) =>
+    input.machines.filter((machine) => machine.groupAccess !== undefined),
+  );
+  /** Read only while the editor is open; suggestions never ask for a connection. */
+  const readGroupChats = (listed: ReadonlyArray<TaskMachine>, privacy: SharingPrivacy) => {
+    const connected = connectedOf({ machines: listed });
+    const state = useStore.getState();
+    return groupChatsOf({
+      machines: connected,
+      summaries: connected.map((machine) =>
+        selectEnvironmentShellLive(state, machine.environmentId)
+          ? selectEnvironmentState(state, machine.environmentId).sidebarThreadSummaryById
+          : null,
+      ),
+      projects: connected.map(
+        (machine) => selectEnvironmentState(state, machine.environmentId).projectById,
+      ),
+      privacy,
+    });
+  };
+
+  const assigneeOf = (
+    task: LocalTaskView,
+    machine: TaskMachine | undefined,
+    editable: boolean,
+    { assignee: draft, assigneeResult: result }: SheetView,
+  ): Detail["assignee"] => {
+    if (!task.assignee && (!machine || (!draft && !editable))) return null;
+    const saving = result === "saving";
+    const stale = result === "changed" || (draft !== null && draft.revision !== task.revision);
+    const canSave = editable && !stale && !saving && result !== "unconfirmed";
+    return {
+      label: task.assignee ?? "Unassigned",
+      detail: TASK_DETAIL_TEXT.assignee,
+      canEdit: editable,
+      edit:
+        draft === null
+          ? null
+          : {
+              text: task.assignee ?? "",
+              maxLength: LOCAL_TASK_ASSIGNEE_MAX_LENGTH,
+              saving,
+              canSave,
+              canClear: canSave && !!task.assignee,
+              problem: assigneeProblem(result === "saved" || saving ? null : result, stale),
+            },
+    };
+  };
+
+  const dueOf = (task: LocalTaskView, nowMs: number): Detail["due"] => {
+    const dayMs = dueAtDayStart(task.dueAt);
+    const day = dayMs === null ? null : new Date(dayMs);
+    const dueAt = dayMs === null ? null : dueAtForDay(dayMs);
+    return {
+      label: task.dueAt === null ? "None" : (dueLabel(task.dueAt, nowMs) ?? "None"),
+      choices: taskDueChoices(nowMs)
+        .filter((choice) => choice.id !== "none" || task.dueAt !== null)
+        .map((choice) => ({
+          ...choice,
+          selected: dueAt !== null && dueAtOfChoice(choice.id, nowMs) === dueAt,
+        })),
+      day:
+        day === null
+          ? null
+          : { year: day.getFullYear(), month: day.getMonth() + 1, day: day.getDate() },
+    };
+  };
+
+  const build = derived((input: SheetInput): DetailValue => {
+    const { task, environment, projects, summaries, privacy, view: sheet } = input;
+    if (!task)
+      return {
+        state: { task: null, missing: missingTaskText(environment.readAt !== null) },
+        lists: EMPTY_LISTS,
+      };
+    const machine = machineOf(input.machines);
+    const readOnly = taskReadOnlyReason({
+      savedReadAt: environment.saved?.ids.has(taskId) ? environment.saved.readAt : null,
+      machine,
+    });
+    const readThread = threadReader(summaries, privacy);
+    const done = task.state === "done";
+    const chats = taskChatRows(task, readThread, readThread, privacy);
+    const links = taskLinkRows(task.links, readThread, (linkedId) =>
+      input.environments.some(
+        (candidate) =>
+          candidate.environmentId === linkedId &&
+          (candidate.connectionState === "connected" || candidate.connectionState === "read-only"),
+      ),
+    );
+    const latest = chats.find((chat) => chat.openable && chat.tone !== "gone");
+    const project = projects.find((candidate) => candidate.id === task.projectId);
+    const canEditGroup = canEditTaskGroup(machine, environment, task);
+    const grouped = isThreadGroup(task);
+    const members =
+      input.groupChats === null || !grouped
+        ? null
+        : groupMembers(environmentId, task, input.groupChats);
+    const linked = members?.filter(({ index }) => index !== null) ?? [];
+    const full = task.links.length >= LOCAL_TASK_MAX_LINKS;
+    const suggestions =
+      members === null || input.groupChats === null || full
+        ? []
+        : groupChatOptions(input.groupChats, members, sheet.groupQuery);
+    return {
+      state: {
+        missing: null,
+        task: {
+          title: task.title,
+          notes: task.notes,
+          notesPlaceholder: TASK_DETAIL_TEXT.notesPlaceholder,
+          notesMaxLength: LOCAL_TASK_NOTES_MAX_LENGTH,
+          done,
+          checkLabel: taskCheckLabel(task.title, done),
+          saving: task.creating || task.saving,
+          readOnly,
+          opens: latest ? { environmentId, threadId: latest.threadId } : null,
+          canStart: !done && readOnly === null,
+          hint: readOnly === null ? taskChatHint(task) : null,
+          priority: task.priority,
+          priorities: DETAIL_PRIORITIES.map((priority) => ({
+            priority,
+            label: TASK_PRIORITY_LABELS[priority],
+          })),
+          assignee: assigneeOf(
+            task,
+            machine,
+            !!machine?.assignees && readOnly === null && isCurrentGroupTask(environment, task),
+            sheet,
+          ),
+          due: dueOf(task, input.nowMs),
+          project: {
+            label: project?.name ?? "None",
+            choices: [
+              { id: "", title: "No project", selected: task.projectId === null },
+              ...projects.map((candidate) => ({
+                id: candidate.id,
+                title: candidate.name,
+                selected: candidate.id === task.projectId,
+              })),
+            ],
+            locked: taskProjectLocked(task, (threadId) => summaries[threadId] !== undefined)
+              ? TASK_DETAIL_TEXT.projectLocked
+              : null,
+          },
+          group:
+            machine?.groupAccess === "write" && !environment.saved && !environment.truncated
+              ? {
+                  choice: task.threadGroup ?? "off",
+                  choices: THREAD_GROUP_CHOICES.map(({ value, label }) => ({
+                    choice: value,
+                    label,
+                  })),
+                  detail: TASK_DETAIL_TEXT.threadGroup,
+                  canEdit: canEditGroup,
+                  editorLabel: !grouped
+                    ? null
+                    : sheet.groupEditor
+                      ? TASK_DETAIL_TEXT.hideGroupEditor
+                      : TASK_DETAIL_TEXT.showGroupEditor,
+                  editor:
+                    members === null
+                      ? null
+                      : {
+                          note:
+                            linked.length < members.length
+                              ? TASK_DETAIL_TEXT.startedChatsStay
+                              : null,
+                          full,
+                          searchNote: full
+                            ? TASK_DETAIL_TEXT.linksFull
+                            : groupSuggestionsNote(machine.label),
+                          emptyNote:
+                            full || suggestions.length > 0
+                              ? null
+                              : TASK_DETAIL_TEXT.noMatchingThreads,
+                        },
+                }
+              : null,
+          chatsTitle: taskChatsTitle(chats.length),
+          linksNote: TASK_DETAIL_TEXT.noLinks,
+          linkPrompts: (["paste", "branch"] as const).map((kind) => ({
+            kind,
+            ...LINK_PROMPTS[kind],
+          })),
+          linkableChats: linkableTaskChats(
+            task,
+            Object.values(summaries).flatMap((entry) =>
+              entry ? (readThread(entry.id) ?? []) : [],
+            ),
+          ).map(({ id, title }) => ({ id, title })),
+          filesNote: TASK_DETAIL_TEXT.noFiles,
+          freeFileSlots: Math.max(
+            0,
+            LOCAL_TASK_MAX_FILES - task.files.length - input.pending.length,
+          ),
+          acceptsFiles: input.maxFileBytes !== null,
+        },
+      },
+      lists: {
+        chats: chats.map((chat) => ({
+          id: chat.key,
+          title: chat.title,
+          detail: chat.error ?? chat.branch,
+          status: { label: chat.word, tone: chat.tone === "gone" ? "unavailable" : chat.tone },
+          linked: chat.linked,
+          chat: chat.openable ? { environmentId, threadId: chat.threadId } : null,
+        })),
+        links: links.map(({ key, kind, label, detail, target: opens }) => ({
+          id: key,
+          kind: kind === "chats" || kind === "files" ? "url" : kind,
+          label,
+          detail: detail === label ? null : detail,
+          url: opens?.kind === "url" ? opens.url : null,
+          chat:
+            opens === null || opens.kind === "url"
+              ? null
+              : {
+                  environmentId: opens.kind === "elsewhere" ? opens.environmentId : environmentId,
+                  threadId: opens.threadId,
+                },
+        })),
+        files: [
+          ...task.files.map((file) => ({
+            id: file.fileId as string,
+            name: file.name,
+            detail: formatTaskFileSize(file.sizeBytes),
+            state: file.type,
+            removeLabel: `Remove ${file.name}`,
+          })),
+          ...input.pending.map((file) => ({
+            id: file.key,
+            name: file.name,
+            detail: file.error ?? uploadingFileDetail(file.progress),
+            state: file.error === null ? ("uploading" as const) : ("failed" as const),
+            removeLabel: file.error === null ? null : `Dismiss ${file.name}`,
+          })),
+        ],
+        groupMembers: linked.map(({ key, chat }, position) => ({
+          id: key,
+          ...groupChatText(chat),
+          canMoveUp: canEditGroup && position > 0,
+          canMoveDown: canEditGroup && position < linked.length - 1,
+        })),
+        groupSuggestions: suggestions.map((chat) => ({
+          id: scopedThreadKey(chat.ref),
+          ...groupChatText(chat),
+          accessibilityLabel: `Link ${chat.title} from ${chat.machine}`,
+        })),
+      },
+    };
+  });
+
+  let nowMs = Date.now();
+  const source: TopicSource<DetailTopic> = {
+    read: () => {
+      const listed = machines.read();
+      const privacy = sharingMode.privacy();
+      const sheet = view.read();
+      return build({
+        task: readTask(),
+        environment: readEnvironment(),
+        machines: listed,
+        environments: tasks.environments.read(),
+        projects: projectsOf(environmentId),
+        summaries: readSummaries(),
+        groupChats: sheet.groupEditor ? readGroupChats(listed, privacy) : null,
+        pending: files.pendingFiles.getState().byTask[taskId] ?? NO_FILES,
+        maxFileBytes: tasks.maxFileBytes(environmentId),
+        view: sheet,
+        privacy,
+        nowMs,
+      });
+    },
+    subscribe: (onChange) => {
+      const surface = tasks.openSurface();
+      // The sheet's machine comes first of the Hub's while it is open.
+      surface.show({ environmentIds: [environmentId], priority: [environmentId] });
+      const tick = () => {
+        nowMs = Date.now();
+        onChange();
+      };
+      const stop = subscribeAll(
+        [
+          machines.subscribe,
+          view.subscribe,
+          sharingMode.subscribe,
+          (changed) => files.pendingFiles.subscribe(changed),
+        ],
+        onChange,
+      );
+      const stopClock = every(CLOCK_MS)(tick);
+      const stopLifecycle = platform.appLifecycle.subscribe((event) => {
+        // The app may not come back: nothing typed waits for it.
+        if (event === "background") flush();
+        else if (event === "foreground") tick();
+      });
+      return () => {
+        flush();
+        stop();
+        stopClock();
+        stopLifecycle();
+        surface.close();
+      };
+    },
+  };
+
+  /* ------------------------------- what it does ------------------------------- */
+
+  const setLinks = (links: ReadonlyArray<LocalTaskLink>) => update({ links: [...links] });
+  const addLink = (link: LocalTaskLink): void => {
+    const task = readTask();
+    if (!task || hasTaskLink(task.links, link)) return;
+    if (task.links.length >= LOCAL_TASK_MAX_LINKS) {
+      tasks.reportFailure(TOO_MANY_LINKS.title, TOO_MANY_LINKS.message);
+      return;
+    }
+    setLinks([...task.links, link]);
+  };
+  let savingAssignee = false;
+
+  return {
+    source,
+    write,
+    endEditing: (field: Field): string => {
+      save(field);
+      return readTask()?.[field] ?? "";
+    },
+    flush,
+    update,
+    setPriority: (priority: TaskPriority): void => {
+      if (readTask()?.priority !== priority) update({ priority });
+    },
+    setDone: (done: boolean): void => {
+      const task = readTask();
+      if (task) actions.setTaskDone(environmentId, task, done);
+    },
+    setDue: (choice: string) => update({ dueAt: dueAtOfChoice(choice, Date.now()) }),
+    setDueDay: (year: number, month: number, day: number) =>
+      update({ dueAt: dueAtForDay(new Date(year, month - 1, day).getTime()) }),
+    setProject: (project: string): void => {
+      const task = readTask();
+      const summaries = readSummaries();
+      if (!task || taskProjectLocked(task, (threadId) => summaries[threadId] !== undefined)) return;
+      update({ projectId: project === "" ? null : ProjectId.make(project) });
+    },
+    editAssignee: (): void => {
+      const session = tasks.readSession(environmentId);
+      const task = readTask();
+      if (session && task)
+        change({ assignee: { revision: task.revision, session }, assigneeResult: null });
+    },
+    cancelAssignee: (): void => {
+      if (!savingAssignee) change({ assignee: null });
+    },
+    saveAssignee: async (text: string): Promise<void> => {
+      const { assignee: draft, assigneeResult } = view.read();
+      const task = readTask();
+      const refused = assigneeResult === "changed" || assigneeResult === "unconfirmed";
+      if (!draft || !task || savingAssignee || refused || draft.revision !== task.revision) return;
+      savingAssignee = true;
+      change({ assigneeResult: "saving" });
+      const outcome = await actions
+        .setTaskAssignee(environmentId, task, text.replace(/\p{Cc}/gu, " "), draft.session)
+        .catch(() => "unconfirmed" as const);
+      savingAssignee = false;
+      change({ assigneeResult: outcome, ...(outcome === "saved" ? { assignee: null } : {}) });
+    },
+    setThreadGroup: (choice: "off" | "listed" | "pinned"): void => {
+      const task = readTask();
+      if (task && canEditTaskGroup(machineOf(machines.read()), readEnvironment(), task))
+        actions.setTaskGroupVisibility(environmentId, task, choice);
+    },
+    toggleGroupEditor: () => change({ groupEditor: !view.read().groupEditor, groupQuery: "" }),
+    searchGroupThreads: (groupQuery: string) => change({ groupQuery }),
+    editGroup: (id: string, kind: TaskGroupEdit["kind"]): void => {
+      const task = readTask();
+      const listed = machines.read();
+      if (!task || !canEditTaskGroup(machineOf(listed), readEnvironment(), task)) return;
+      if (kind !== "add") {
+        actions.editTaskGroup(environmentId, task, { kind, key: id });
+        return;
+      }
+      const chat = readGroupChats(listed, sharingMode.privacy()).get(id);
+      if (chat) actions.editTaskGroup(environmentId, task, { kind, ref: chat.ref });
+    },
+    addLink: (kind: keyof typeof LINK_PROMPTS, text: string): void => {
+      const answer = linkFromPrompt(kind, text);
+      if ("link" in answer) addLink(answer.link);
+      else if (answer.problem) tasks.reportFailure(answer.problem.title, answer.problem.message);
+    },
+    linkChat: (threadId: string) => addLink({ kind: "thread", threadId: ThreadId.make(threadId) }),
+    removeLink: (id: string): void => {
+      const task = readTask();
+      if (task) setLinks(task.links.filter((link, index) => taskLinkRowKey(link, index) !== id));
+    },
+    addFiles: (picked: ReadonlyArray<Picked>): void => {
+      const task = readTask();
+      if (!task) return;
+      const streamingMaxBytes = tasks.maxFileBytes(environmentId);
+      let refused: string | null = null;
+      const taken = picked.flatMap((file): PickedTaskFile[] => {
+        const kind = classifyPickedDocument({ ...file, fileUploadMaxBytes: streamingMaxBytes });
+        if (typeof kind === "object") {
+          refused = kind.error;
+          return [];
+        }
+        return [
+          {
+            name: file.name,
+            type: file.mimeType,
+            size: file.sizeBytes,
+            ...tasks.fileTransfer(file.reference, kind === "image"),
+          },
+        ];
+      });
+      if (refused !== null) tasks.reportFailure(FILES_NOT_ADDED_TITLE, refused);
+      files.addPickedTaskFiles({
+        environmentId,
+        taskId,
+        picked: taken,
+        stored: task.files,
+        streamingMaxBytes,
+      });
+    },
+    removeFile: async (id: string): Promise<void> => {
+      const file = readTask()?.files.find((stored) => stored.fileId === id);
+      if (file) await actions.confirmRemoveTaskFile(environmentId, taskId, file);
+      else files.dismissPendingTaskFile(taskId, id);
+    },
+    /** What was typed is saved first: the chat starts with it. */
+    startChat: () => {
+      flush();
+      const task = readTask();
+      return task ? { environmentId, taskId, projectId: task.projectId } : null;
+    },
+    remove: async (): Promise<boolean> => {
+      const task = readTask();
+      return task ? actions.confirmDeleteTask(environmentId, task) : false;
+    },
+  };
+}
+
+type Sheet = ReturnType<typeof createSheet>;
+
+/** The open sheets, one per task however often it is shown. */
+export function createTaskSheets(core: TasksCore) {
+  const open = new Map<string, { readonly sheet: Sheet; subscribers: number }>();
+  const keyOf = (target: TaskTarget) => JSON.stringify([target.environmentId, target.taskId]);
+  return {
+    source: (target: TaskTarget): TopicSource<DetailTopic> => {
+      const key = keyOf(target);
+      const entry = open.get(key) ?? { sheet: createSheet(core, target), subscribers: 0 };
+      const { source } = entry.sheet;
+      return {
+        read: source.read,
+        subscribe: (onChange) => {
+          entry.subscribers += 1;
+          open.set(key, entry);
+          const stop = source.subscribe(onChange);
+          return () => {
+            stop();
+            entry.subscribers -= 1;
+            if (entry.subscribers === 0 && open.get(key) === entry) open.delete(key);
+          };
+        },
+      };
+    },
+    /** Runs a command on the task's sheet; one that comes after the sheet closed saves at once. */
+    with: <Result>(target: TaskTarget, run: (sheet: Sheet) => Result): Result => {
+      const entry = open.get(keyOf(target));
+      if (entry) return run(entry.sheet);
+      const sheet = createSheet(core, target);
+      const result = run(sheet);
+      sheet.flush();
+      return result;
+    },
+  };
+}

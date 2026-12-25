@@ -8,6 +8,7 @@ import { navigationFeature } from "./features/navigation/feature.ts";
 import { newTaskFeature } from "./features/newTask/feature.ts";
 import { notificationsFeature } from "./features/notifications/feature.ts";
 import { settingsFeature } from "./features/settings/feature.ts";
+import { tasksFeature } from "./features/tasks/feature.ts";
 import { threadFeature } from "./features/thread/feature.ts";
 import type { PhoneCore } from "./runtime.ts";
 
@@ -22,5 +23,6 @@ export const createFeatures = (core: PhoneCore): ReadonlyArray<Feature> => [
   newTaskFeature(core),
   notificationsFeature(core),
   settingsFeature(core),
+  tasksFeature(core),
   threadFeature(core),
 ];

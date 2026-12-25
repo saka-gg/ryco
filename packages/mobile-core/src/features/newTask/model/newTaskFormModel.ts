@@ -49,6 +49,13 @@ export type NewTaskWorktree = Pick<
 
 export type NewTaskWorktreeSelection = NewTaskLaunchDraft["worktree"];
 
+/** Over a form that starts the chat of a task on the Tasks page. */
+export const TASK_NOTICE = {
+  title: "Starts a chat for the task",
+  action: "Unlink",
+  dismissable: false,
+} as const;
+
 export const NEW_TASK_PREFERENCES_ERROR =
   "Could not load this node's project defaults. Reconnect and try again.";
 

@@ -87,6 +87,10 @@ export interface TaskLinkRow {
   readonly target: TaskLinkTarget;
 }
 
+/** Names one link of a task's list, which may hold two with the same key. */
+export const taskLinkRowKey = (link: LocalTaskLink, index: number) =>
+  `${taskLinkKey(link)}#${index}`;
+
 export function taskLinkRows(
   links: ReadonlyArray<LocalTaskLink>,
   readThread: (threadId: ThreadId) => TaskThreadInfo | undefined,
@@ -102,7 +106,7 @@ export function taskLinkRows(
     const titled = "title" in link && link.title ? link.title : null;
     const url = "url" in link && link.url ? link.url : null;
     const row = {
-      key: `${taskLinkKey(link)}#${index}`,
+      key: taskLinkRowKey(link, index),
       index,
       kind: link.kind === "thread" ? ("thread" as const) : link.kind,
       label: taskLinkLabelIn(link, chats),
