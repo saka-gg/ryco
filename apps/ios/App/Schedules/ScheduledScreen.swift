@@ -295,7 +295,7 @@ extension AutomationsTone {
     switch self {
     case .quiet: .ryco.foregroundMuted
     case .plain: .ryco.foreground
-    case .attention: .ryco.warningForeground
+    case .attention: .ryco.warning
     case .danger: .ryco.dangerForeground
     }
   }
