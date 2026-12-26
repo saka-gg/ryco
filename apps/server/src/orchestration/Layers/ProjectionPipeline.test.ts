@@ -2187,7 +2187,7 @@ it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
     }),
   );
 
-  it.effect("writes, preserves and resets thread lineage columns", () =>
+  it.effect("writes, preserves and resets thread lineage and work group records", () =>
     Effect.gen(function* () {
       const projectionPipeline = yield* OrchestrationProjectionPipeline;
       const eventStore = yield* OrchestrationEventStore;
@@ -2234,6 +2234,14 @@ it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
         FROM projection_threads
         WHERE thread_id = ${threadId}
       `;
+      const readWorkGroup = sql<{ readonly workGroup: string | null }>`
+        SELECT work_group_json AS "workGroup"
+        FROM projection_threads
+        WHERE thread_id = ${threadId}
+      `;
+      const previousWorkGroup = { title: "Previous work group" };
+      const storedGroup = [{ workGroup: JSON.stringify(previousWorkGroup) }];
+      const noGroup = [{ workGroup: null }];
       const delegated = {
         parent: "thread-lineage-pipeline-parent",
         root: "thread-lineage-pipeline-root",
@@ -2270,6 +2278,15 @@ it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
         },
       });
       assert.deepEqual(yield* readLineage, [delegated]);
+      assert.deepEqual(yield* readWorkGroup, noGroup);
+      yield* appendAndProject({
+        ...base(),
+        type: "thread.work-group-updated",
+        aggregateKind: "thread",
+        aggregateId: threadId,
+        payload: { threadId, workGroup: previousWorkGroup },
+      });
+      assert.deepEqual(yield* readWorkGroup, storedGroup);
 
       yield* appendAndProject({
         ...base(),
@@ -2302,6 +2319,7 @@ it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
         payload: { threadId, archivedAt: at(22), updatedAt: at(22) },
       });
       assert.deepEqual(yield* readLineage, [delegated]);
+      assert.deepEqual(yield* readWorkGroup, storedGroup);
 
       yield* appendAndProject({
         ...base(),
@@ -2318,6 +2336,33 @@ it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
         payload: { ...createdPayload, createdAt: at(24), updatedAt: at(24) },
       });
       assert.deepEqual(yield* readLineage, [{ parent: null, root: null, relationship: null }]);
+      assert.deepEqual(yield* readWorkGroup, noGroup);
+
+      // Also recreate the id through startup catch-up, not the live projection path.
+      yield* appendAndProject({
+        ...base(),
+        type: "thread.work-group-updated",
+        aggregateKind: "thread",
+        aggregateId: threadId,
+        payload: { threadId, workGroup: previousWorkGroup },
+      });
+      yield* appendAndProject({
+        ...base(),
+        type: "thread.deleted",
+        aggregateKind: "thread",
+        aggregateId: threadId,
+        payload: { threadId, deletedAt: at(25) },
+      });
+      assert.deepEqual(yield* readWorkGroup, storedGroup);
+      yield* eventStore.append({
+        ...base(),
+        type: "thread.created",
+        aggregateKind: "thread",
+        aggregateId: threadId,
+        payload: { ...createdPayload, createdAt: at(26), updatedAt: at(26) },
+      });
+      yield* projectionPipeline.bootstrap;
+      assert.deepEqual(yield* readWorkGroup, noGroup);
     }),
   );
 
