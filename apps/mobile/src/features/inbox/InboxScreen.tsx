@@ -27,7 +27,6 @@ import {
   type InboxGroupMember,
   type InboxListItem,
 } from "./inboxListModel";
-import { InboxApproval } from "./InboxApproval";
 import { InboxGroupMemberRow, InboxWorkGroupHeader } from "./InboxWorkGroupRows";
 import {
   restoreGeneratedGroupTitle,
@@ -461,7 +460,8 @@ export const InboxScreen = memo(function InboxScreen(props: {
           </Pressable>
         );
       }
-      const row = (
+      // Waiting threads open their detail for review, just like every other chat.
+      return (
         <InboxThreadMenuRow
           row={item.row}
           snoozeMenuPresets={snoozeMenuPresets}
@@ -470,13 +470,6 @@ export const InboxScreen = memo(function InboxScreen(props: {
           nested={item.nested}
           member={item.member}
         />
-      );
-      if (item.answersHere !== true) return row;
-      return (
-        <View>
-          {row}
-          <InboxApproval row={item.row} />
-        </View>
       );
     },
     [

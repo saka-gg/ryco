@@ -148,7 +148,7 @@ export type SetProjectionThreadTagsInput = typeof SetProjectionThreadTagsInput.T
 
 export const SetProjectionThreadWorkGroupInput = Schema.Struct({
   threadId: ThreadId,
-  workGroup: ThreadWorkGroup,
+  workGroup: Schema.NullOr(ThreadWorkGroup),
 });
 export type SetProjectionThreadWorkGroupInput = typeof SetProjectionThreadWorkGroupInput.Type;
 
@@ -234,7 +234,7 @@ export interface ProjectionThreadRepositoryShape {
 
   /**
    * Replaces what one thread records about its work group (`work_group_json`), touching no other
-   * column. The only writer of the column, like `setTags`.
+   * column. Null clears the record when a thread id is reused. The only writer of the column.
    */
   readonly setWorkGroup: (
     input: SetProjectionThreadWorkGroupInput,

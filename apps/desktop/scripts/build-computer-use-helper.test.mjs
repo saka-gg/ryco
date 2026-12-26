@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { buildComputerUseHelper } from "./build-computer-use-helper.mjs";
+import { buildComputerUseHelper, windowsPeMatchesArch } from "./build-computer-use-helper.mjs";
 
 vi.mock("node:child_process", () => ({ spawnSync: vi.fn() }));
 
@@ -14,7 +14,20 @@ afterEach(() => {
   roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true }));
 });
 
-function fixture(platform, environment = {}, cacheRoot) {
+// Header-only fixture: it is data, not a runnable Windows program.
+function windowsPeFixture(arch) {
+  const bytes = Buffer.alloc(64 + 24 + 112);
+  bytes.write("MZ", 0, "ascii");
+  bytes.writeUInt32LE(64, 0x3c);
+  bytes.writeUInt32LE(0x00004550, 64);
+  bytes.writeUInt16LE(arch === "arm64" ? 0xaa64 : 0x8664, 68);
+  bytes.writeUInt16LE(112, 84);
+  bytes.writeUInt16LE(0x0002, 86);
+  bytes.writeUInt16LE(0x020b, 88);
+  return bytes;
+}
+
+function fixture(platform, environment = {}, cacheRoot, windowsBinaryArch) {
   const root = mkdtempSync(join(tmpdir(), "ryco-helper-build-test-"));
   roots.push(root);
   const desktop = join(root, "CloudStorage", "Dropbox", "checkout", "apps", "desktop");
@@ -41,7 +54,10 @@ function fixture(platform, environment = {}, cacheRoot) {
       );
       if (!targetDirectory.startsWith(root)) roots.push(targetDirectory);
       mkdirSync(dirname(binary), { recursive: true });
-      writeFileSync(binary, "helper");
+      writeFileSync(
+        binary,
+        platform === "win32" ? windowsPeFixture(windowsBinaryArch ?? process.arch) : "helper",
+      );
     } else if (args[0] === "--hello") {
       return { status: 0, stdout: JSON.stringify({ protocolVersion: 3 }) };
     }
@@ -95,8 +111,8 @@ describe("computer-use helper build", () => {
       }
       const suffix = platform === "win32" ? ".exe" : "";
       expect(
-        readFileSync(join(f.desktop, "resources", `ryco-computer-use-helper${suffix}`), "utf8"),
-      ).toContain("helper");
+        readFileSync(join(f.desktop, "resources", `ryco-computer-use-helper${suffix}`)),
+      ).toEqual(platform === "win32" ? windowsPeFixture("arm64") : Buffer.from("helper"));
     },
   );
 
@@ -154,6 +170,44 @@ describe("computer-use helper build", () => {
     expect(() =>
       buildComputerUseHelper(fixture(platform, { RYCO_DESKTOP_ARCH: "universal" }).desktop),
     ).toThrow("expected arm64 or x64");
+  });
+
+  it.each(["x64", "arm64"])("accepts only the requested Windows PE architecture (%s)", (arch) => {
+    const bytes = windowsPeFixture(arch);
+    expect(windowsPeMatchesArch(bytes, arch)).toBe(true);
+    expect(windowsPeMatchesArch(bytes, arch === "x64" ? "arm64" : "x64")).toBe(false);
+    expect(windowsPeMatchesArch(bytes, "ia32")).toBe(false);
+    expect(windowsPeMatchesArch(bytes.subarray(0, 63), arch)).toBe(false);
+    expect(windowsPeMatchesArch(bytes.subarray(0, bytes.length - 1), arch)).toBe(false);
+    // Verify that a view into a larger buffer uses the view's own bounds.
+    expect(windowsPeMatchesArch(Buffer.concat([Buffer.alloc(7), bytes]).subarray(7), arch)).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    [0, 0, 1],
+    [0x3c, 0, 4],
+    [0x3c, 0xffffffff, 4],
+    [64, 0, 4],
+    [84, 0, 2],
+    [86, 0, 2],
+    [86, 0x2002, 2],
+    [88, 0x010b, 2],
+  ])("rejects a malformed Windows PE header at byte %s (%s)", (offset, value, width) => {
+    const bytes = windowsPeFixture("arm64");
+    bytes.writeUIntLE(value, offset, width);
+    expect(windowsPeMatchesArch(bytes, "arm64")).toBe(false);
+  });
+
+  it("refuses a wrong-architecture Windows helper before --hello or staging", () => {
+    const f = fixture("win32", {}, undefined, "x64");
+    expect(() => buildComputerUseHelper(f.desktop)).toThrow(
+      /Native computer-use artifact verification failed/,
+    );
+    expect(cargoCalls()).toHaveLength(1);
+    expect(spawnSync.mock.calls.filter(([, args]) => args[0] === "--hello")).toHaveLength(0);
+    expect(existsSync(join(f.desktop, "resources", "ryco-computer-use-helper.exe"))).toBe(false);
   });
 
   it("runs rustup and cargo from PATH when CARGO_HOME has no rustup proxies", () => {

@@ -14,6 +14,7 @@ import { makeDbCommand } from "./cliDb/dbCommand.ts";
 import { makeTraceCommand } from "./cliTrace/traceCommand.ts";
 import { readNodeServiceStatus } from "./service/nodeService.ts";
 import { authCommand } from "./cli/authCommand.ts";
+import { computerUseCommand } from "./cli/computerUseCommand.ts";
 import { e2eeCommand } from "./cli/e2eeCommand.ts";
 import {
   DurationFromString,
@@ -136,6 +137,7 @@ export const cli = Command.make("ryco", { ...sharedServerCommandFlags }).pipe(
     startCommand,
     serveCommand,
     authCommand,
+    computerUseCommand,
     hubCommand,
     e2eeCommand,
     projectCommand,

@@ -42,7 +42,7 @@
  * @module measure-reconnect-catch-up
  */
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { constants, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { constants, cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Socket as TcpSocket } from "node:net";
 import { arch, cpus, loadavg, platform } from "node:os";
 import { join, resolve } from "node:path";
@@ -78,13 +78,16 @@ import {
   type Sweep,
   type WireFrame,
   type WireSample,
+  classifyReconnectOutcome,
   costUntil,
+  countFailedReconnects,
   formatCrossoverTable,
   formatSummaryTable,
   rpcEnvelopes,
   summarize,
   sweepCrossovers,
 } from "./reconnectCatchUpModel.ts";
+import { makePrivateWorkDir, withPrivateJobFile } from "./reconnectCatchUpJobFile.ts";
 import { RelayCarrierSocket, startRelayCarrier } from "./reconnectRelayCarrier.ts";
 
 const execFileAsync = promisify(execFile);
@@ -610,6 +613,9 @@ async function measureCatchUp(input: {
   over = true;
   meter.sample();
   const endedAt = performance.now();
+  // Capture unexpected failures before deliberately stopping either subscription.
+  const observedError = thread.state.failure ?? shell.state.failure ?? backfillFailure;
+  const cutReached = cutAfterMs !== null && endedAt - startedAt >= cutAfterMs;
   if (cutAfterMs !== null) meter.drop();
   backfill.cancel();
   await Promise.all([thread.stop(), shell.stop()]);
@@ -620,12 +626,11 @@ async function measureCatchUp(input: {
   const costAt = (untilMs: number) =>
     costUntil({ frames, samples, startedAt, untilMs, subscriptionId });
   // The callbacks above set these; the compiler cannot see it.
-  const moments = { firstContentAt, currentAt, settledAt, head, backfillFailure } as {
+  const moments = { firstContentAt, currentAt, settledAt, head } as {
     readonly firstContentAt: number | null;
     readonly currentAt: number | null;
     readonly settledAt: number | null;
     readonly head: "resumed" | "snapshot" | null;
-    readonly backfillFailure: string | null;
   };
   const since = (moment: number | null) => (moment === null ? null : moment - startedAt);
   const costOf = (moment: number | null) => (moment === null ? null : costAt(moment));
@@ -648,8 +653,12 @@ async function measureCatchUp(input: {
       )
       .reduce((sum, frame) => sum + frame.payloadBytes, 0),
     cutAfterMs,
-    // After a cut, whatever had not arrived is expected to fail.
-    error: cutAfterMs === null ? (thread.state.failure ?? moments.backfillFailure) : null,
+    ...classifyReconnectOutcome({
+      error: observedError,
+      intentionallyInterrupted: cutReached,
+      currentMs: since(moments.currentAt),
+      settledMs: since(moments.settledAt),
+    }),
   };
 }
 
@@ -703,7 +712,7 @@ async function runJob(job: Job): Promise<ReadonlyArray<ReconnectMeasurement>> {
       token,
       transport: "direct",
     });
-    await measureCatchUp({
+    const initial = await measureCatchUp({
       connection: before,
       state,
       fresh: true,
@@ -713,6 +722,9 @@ async function runJob(job: Job): Promise<ReadonlyArray<ReconnectMeasurement>> {
       cutAfterMs: null,
     });
     await before.close();
+    if (initial.outcome !== "completed") {
+      throw new Error(initial.error ?? "Initial fixture catch-up did not complete");
+    }
     let target = state.thread;
     for (const [index, spec] of scenario.cycles.entries()) {
       let appended = { events: 0, payloadBytes: 0 };
@@ -780,6 +792,7 @@ function describeRow(row: ReconnectMeasurement): string {
     `current ${seconds(row.currentMs)} ${kib(row.current?.downWireBytes)}; ` +
     `through window ${kib(row.throughWindow.downWireBytes)}, ` +
     `${row.throughWindow.historyPages} history pages` +
+    (row.outcome === "interrupted" ? "; intentional interruption" : "") +
     (row.error === null ? "" : `; failed: ${row.error}`)
   );
 }
@@ -787,13 +800,14 @@ function describeRow(row: ReconnectMeasurement): string {
 async function runInOwnProcess(job: Job): Promise<ReadonlyArray<ReconnectMeasurement>> {
   const jobFile = `${job.home}.job.json`;
   const resultFile = `${job.home}.result.json`;
-  writeFileSync(jobFile, JSON.stringify(job));
-  await execFileAsync(
-    process.execPath,
-    [import.meta.filename, "--run-job", jobFile, "--json", resultFile],
-    { maxBuffer: 64 * 1024 * 1024 },
-  );
-  return JSON.parse(readFileSync(resultFile, "utf8")) as ReadonlyArray<ReconnectMeasurement>;
+  return withPrivateJobFile(jobFile, JSON.stringify(job), async () => {
+    await execFileAsync(
+      process.execPath,
+      [import.meta.filename, "--run-job", jobFile, "--json", resultFile],
+      { maxBuffer: 64 * 1024 * 1024 },
+    );
+    return JSON.parse(readFileSync(resultFile, "utf8")) as ReadonlyArray<ReconnectMeasurement>;
+  });
 }
 
 async function main() {
@@ -839,7 +853,7 @@ async function main() {
   const scenarios = names.map(parseScenario);
   const transports = values.transports!.split(",") as CatchUpTransport[];
   const workDir = resolve(values["work-dir"]);
-  mkdirSync(workDir);
+  makePrivateWorkDir(workDir);
   const corpus = readFixtureCorpus();
   const loadBefore = loadavg();
 
@@ -941,10 +955,14 @@ async function main() {
       `${JSON.stringify({ environment, options, failures, summaries, crossovers, rows }, null, 2)}\n`,
     );
   }
+  const failedMeasurements = countFailedReconnects(rows);
   if (failures.length > 0) {
     console.error(`${failures.length} jobs did not run: ${failures.join(", ")}`);
-    process.exit(1);
   }
+  if (failedMeasurements > 0) {
+    console.error(`${failedMeasurements} reconnect measurements failed or did not complete.`);
+  }
+  if (failures.length > 0 || failedMeasurements > 0) process.exit(1);
 }
 
 if (import.meta.main) await main();
