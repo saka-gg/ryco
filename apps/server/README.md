@@ -33,6 +33,15 @@ machine needs a C/C++ toolchain and Python first (Debian/Ubuntu: `sudo apt insta
 python3`). A node whose `node-pty` could not be built still starts; it logs why and its terminals
 stay unavailable.
 
+### Native Computer Use readiness
+
+Run `ryco computer-use status` or `ryco computer-use status --json` for a read-only local report.
+It separates Desktop's platform capabilities from the standalone CLI, which has no native control
+bridge. It checks proposed companion metadata under the selected Ryco home without launching
+Desktop, starting a node or asking for permissions. A successful exit means the report completed.
+See [Computer Use readiness](https://github.com/saka-gg/ryco/blob/main/docs/computer-use-cli.md)
+for the status values and platform limits.
+
 ### Run an unreleased build from a checkout
 
 To run a node from source — for example a branch that is not on npm yet — clone the repository on
@@ -174,6 +183,7 @@ ryco auth session list
 ryco auth session revoke <session-id>
 
 ryco setup
+ryco computer-use status [--base-dir <path>] [--json]
 ryco config [show | path | edit | set <key> <value> | unset <key>]
 
 ryco service install [serve flags] [cwd]
