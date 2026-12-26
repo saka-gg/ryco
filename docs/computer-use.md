@@ -6,6 +6,9 @@ Ryco's macOS Computer Use beta ports Synara 0.9.1's Cua runtime, native input me
 
 The macOS build also bundles the official Cua Driver 0.85.0. In guarded mode Ryco uses this binary for app and window lists, display size, cursor position and desktop overviews. It runs with a separate private socket, no overlay and a five-tool read-only manifest. Keyboard-focus queries, window element references, browser sessions and all input stay with the guarded driver. If the observer fails its identity check the guarded driver handles reads. A transport failure ends the affected read without replaying it. No standalone CuaDriver.app installation is required.
 
+For the standalone npm CLI, see [Computer Use readiness](computer-use-cli.md).
+The setup steps below require a local Desktop session.
+
 ## Turn it on
 
 1. In **Settings → Computer Use**, choose **Turn on Computer Use**. It turns on Agent Control for this Mac if it is off (Computer Use's tools come through it), makes Computer Use available in every chat, and walks you through the two macOS permissions it needs: Accessibility, then Screen Recording. Grant them yourself in System Settings; Ryco notices each grant and moves on. Setup never sends a prompt.
