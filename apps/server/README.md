@@ -42,6 +42,11 @@ Desktop, starting a node or asking for permissions. A successful exit means the 
 See [Computer Use readiness](https://github.com/saka-gg/ryco/blob/main/docs/computer-use-cli.md)
 for the status values and platform limits.
 
+On Apple Silicon Macs with macOS 15.2 or later, the separate **view-only** companion requires
+a notarized release approved for the exact CLI version. Until then, `localPreview` reports
+`no-approved-release`. Installation and preview require independent confirmations at a local
+terminal. The macOS picker chooses one window and the preview stays inside the companion.
+
 ### Run an unreleased build from a checkout
 
 To run a node from source — for example a branch that is not on npm yet — clone the repository on
@@ -184,6 +189,8 @@ ryco auth session revoke <session-id>
 
 ryco setup
 ryco computer-use status [--base-dir <path>] [--json]
+ryco computer-use install <app> [--base-dir <path>]   # approved Mac releases only
+ryco computer-use preview [--base-dir <path>]
 ryco config [show | path | edit | set <key> <value> | unset <key>]
 
 ryco service install [serve flags] [cwd]
