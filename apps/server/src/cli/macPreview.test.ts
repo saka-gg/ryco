@@ -61,11 +61,32 @@ describe("local Mac preview", () => {
       const contents = join(app, "Contents");
       for (const folder of ["Resources", "MacOS", "_CodeSignature"])
         mkdirSync(join(contents, folder), { recursive: true });
-      for (const file of ["Info.plist", "Resources/icon.icns", "_CodeSignature/CodeResources"])
+      for (const file of [
+        "Info.plist",
+        "Resources/icon.icns",
+        "_CodeSignature/CodeResources",
+        "CodeResources",
+      ])
         writeFileSync(join(contents, file), "fixture");
       writeFileSync(macBinary(app), binary);
     });
     afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    it("accepts the separate stapled ticket only after the OS check", async () => {
+      const verify = vi.fn();
+      await verifyBundle(app, pin, verify);
+      expect(verify).toHaveBeenCalledWith(app, pin.teamId);
+    });
+
+    it.each(["missing", "empty", "linked"])("rejects a %s notarization ticket", async (state) => {
+      const ticket = join(app, "Contents", "CodeResources");
+      rmSync(ticket);
+      if (state === "empty") writeFileSync(ticket, "");
+      if (state === "linked") symlinkSync(dir, ticket, "junction");
+      const verify = vi.fn();
+      await expect(verifyBundle(app, pin, verify)).rejects.toThrow();
+      expect(verify).not.toHaveBeenCalled();
+    });
 
     it("requires the signature check after integrity and rejects a refusal", async () => {
       const verify = vi.fn(() => {

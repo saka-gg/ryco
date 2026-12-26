@@ -59,7 +59,9 @@ export function verifyMacSignature(app: string, teamId: string) {
 export async function verifyBundle(app: string, pin: Release, verify = verifyMacSignature) {
   const layout: Record<string, string[]> = {
     "": ["Contents"],
-    Contents: ["Info.plist", "MacOS", "Resources", "_CodeSignature"],
+    // stapler writes the ticket directly under Contents. The identically named
+    // file under _CodeSignature is the signed resource seal. Require both.
+    Contents: ["Info.plist", "MacOS", "Resources", "_CodeSignature", "CodeResources"],
     "Contents/MacOS": [macExecutable],
     "Contents/Resources": ["icon.icns"],
     "Contents/_CodeSignature": ["CodeResources"],
