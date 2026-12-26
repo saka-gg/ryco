@@ -5316,7 +5316,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
       if (input.collection === "activities") {
         const order = decodedCursor.order as ActivityCursorOrder;
         const from = activityHistoryPositions(order);
-        const [threadRow, stateRows, bounded, boundary] = yield* runTransaction(
+        const positions = order.other == null ? [order] : [order, order.other];
+        const [threadRow, stateRows, bounded, boundaries] = yield* runTransaction(
           Effect.all([
             threadEffect,
             stateEffect,
@@ -5333,13 +5334,15 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                 ),
               ),
             ),
-            getActivityHistoryBoundary({
-              threadId: input.threadId,
-              beforeCreatedAt: order.createdAt,
-              beforeId: order.id,
-              beforeSequence: order.sequence,
-              limit: 1,
-            }).pipe(
+            Effect.forEach(positions, (position) =>
+              getActivityHistoryBoundary({
+                threadId: input.threadId,
+                beforeCreatedAt: position.createdAt,
+                beforeId: position.id,
+                beforeSequence: position.sequence,
+                limit: 1,
+              }),
+            ).pipe(
               Effect.mapError(
                 toPersistenceSqlOrDecodeError(
                   "ProjectionSnapshotQuery.getThreadHistoryPage:getActivityBoundary:query",
@@ -5351,7 +5354,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           "ProjectionSnapshotQuery.getThreadHistoryPage:activitiesTransaction",
         );
         yield* ensureThread(threadRow);
-        yield* ensureBoundary(boundary);
+        // Both stored positions must still name a row after the thread's history changes.
+        for (const boundary of boundaries) yield* ensureBoundary(boundary);
         return {
           collection: "activities",
           snapshotSequence: computeSnapshotSequence(stateRows),
