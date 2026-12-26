@@ -19,7 +19,6 @@ import {
   ThreadTitleRegenerationError,
   type ThreadTitleRegenerationErrorReason,
   type ThreadWorkGroup,
-  WORK_GROUP_TITLE_MAX_LENGTH,
 } from "@ryco/contracts";
 import { Cause, Effect, Layer, Option, Schema } from "effect";
 
@@ -27,8 +26,6 @@ import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
 import type { ProjectionRepositoryError } from "../../persistence/Errors.ts";
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import { DELEGATED_THREAD_RELATIONSHIP } from "../threadLineage.ts";
-import { serverCommandId } from "../commandOrigin.ts";
 import { TextGeneration, type TextGenerationShape } from "../../textGeneration/TextGeneration.ts";
 import {
   OrchestrationEngineService,
@@ -42,7 +39,6 @@ import {
 import {
   applyGeneratedThreadTitle,
   buildThreadTitleConversation,
-  buildWorkGroupTitleMessage,
   readyTextGenerationSelection,
   TITLE_CONTEXT_LATEST_USER_MESSAGES,
   TITLE_CONTEXT_MESSAGE_CHARS,
@@ -159,76 +155,9 @@ export function makeThreadTitleRegeneration(
       return generate(threadId).pipe(Effect.ensuring(Effect.sync(() => running.delete(threadId))));
     });
 
-  const naming = new Set<ThreadId>();
-
-  /** The delegated thread's topmost parent on this node, which may itself be missing. */
-  const readGroupRoot = Effect.fn("readGroupRoot")(function* (threadId: ThreadId) {
-    const visited = new Set<ThreadId>();
-    let rootId = threadId;
-    let root = Option.getOrUndefined(yield* deps.readThread(rootId));
-    while (root?.lineage?.relationship === DELEGATED_THREAD_RELATIONSHIP && !visited.has(rootId)) {
-      visited.add(rootId);
-      const parentId = root.lineage.parentThreadId;
-      const parent = Option.getOrUndefined(yield* deps.readThread(parentId));
-      if (parent === undefined) break;
-      rootId = parentId;
-      root = parent;
-    }
-    return root === undefined ? null : { threadId: rootId, thread: root };
-  });
-
-  const nameWorkGroup: ThreadTitleRegenerationShape["nameWorkGroup"] = ({ threadId, others }) =>
-    Effect.gen(function* () {
-      const root = yield* readGroupRoot(threadId);
-      if (root === null || others.length === 0) return;
-      const { workGroup } = root.thread;
-      if (workGroup?.title || workGroup?.customTitle || workGroup?.startedBy) return;
-      if (naming.has(root.threadId)) return;
-      naming.add(root.threadId);
-      yield* Effect.gen(function* () {
-        const settings = yield* deps.getSettings;
-        const modelSelection = yield* deps.readySelection(settings.textGenerationModelSelection);
-        if (modelSelection === null) return;
-        const project = Option.getOrUndefined(yield* deps.readProject(root.thread.projectId));
-        const generated = yield* deps.generateThreadTitle({
-          cwd:
-            resolveThreadWorkspaceCwd({
-              thread: root.thread,
-              projects: project ? [project] : [],
-            }) ?? process.cwd(),
-          message: buildWorkGroupTitleMessage(
-            {
-              title: root.thread.title,
-              userMessages: yield* deps.readUserMessages(root.threadId),
-            },
-            others,
-          ),
-          context: "group",
-          maxWords: settings.threadTitleMaxWords,
-          modelSelection,
-        });
-        const title = generated.title
-          .replace(/\p{Cc}+/gu, " ")
-          .slice(0, WORK_GROUP_TITLE_MAX_LENGTH)
-          .trim();
-        if (title.length === 0) return;
-        yield* deps.engine.dispatch({
-          type: "thread.work-group.record",
-          commandId: serverCommandId("work-group-title"),
-          threadId: root.threadId,
-          title,
-        });
-      }).pipe(Effect.ensuring(Effect.sync(() => naming.delete(root.threadId))));
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.interrupt
-          : Effect.logWarning("work group title generation failed", {
-              threadId,
-              cause: Cause.pretty(cause),
-            }),
-      ),
-    );
+  // Group labels are display metadata. Do not read conversation text or send group
+  // context to a provider automatically. The client already has a title fallback.
+  const nameWorkGroup: ThreadTitleRegenerationShape["nameWorkGroup"] = () => Effect.void;
 
   return { regenerate, nameWorkGroup };
 }

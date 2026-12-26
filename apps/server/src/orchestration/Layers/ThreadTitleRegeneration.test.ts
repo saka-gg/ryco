@@ -31,6 +31,7 @@ function harness(input: {
     title: "Fix login",
     generations: [] as unknown[],
     commands: [] as unknown[],
+    userMessageReads: [] as ThreadId[],
     parentThreadId: null as ThreadId | null,
     rootWorkGroup: undefined as ThreadWorkGroup | undefined,
   };
@@ -55,7 +56,11 @@ function harness(input: {
         }),
       ),
     readProject: (id) => Effect.succeed(Option.some({ id, workspaceRoot: "/repo" })),
-    readUserMessages: () => Effect.succeed(input.messages),
+    readUserMessages: (id) =>
+      Effect.sync(() => {
+        state.userMessageReads.push(id);
+        return input.messages;
+      }),
     getSettings: Effect.succeed({
       textGenerationModelSelection: selection,
       threadTitleMaxWords: 4,
@@ -101,23 +106,14 @@ const failureOf = <A>(effect: Effect.Effect<A, ThreadTitleRegenerationError>) =>
 describe("ThreadTitleRegeneration work groups", () => {
   const others = [{ title: "Backend", text: "Move the session endpoint" }];
 
-  it("names the group on the thread it starts from", async () => {
-    const { state, service } = harness({ messages: ["Fix login"] });
+  it("keeps the default display title without reading or generating group text", async () => {
+    const { state, service } = harness({ messages: ["Synthetic root user message"] });
     state.parentThreadId = ThreadId.make("thread-group-root");
     await Effect.runPromise(service.nameWorkGroup({ threadId, others }));
-    expect(state.generations).toEqual([
-      expect.objectContaining({
-        context: "group",
-        message: expect.stringContaining("Move the session endpoint"),
-      }),
-    ]);
-    expect(state.commands).toEqual([
-      expect.objectContaining({
-        type: "thread.work-group.record",
-        threadId: "thread-group-root",
-        title: "Login redirect and session restore",
-      }),
-    ]);
+    expect(state.userMessageReads).toEqual([]);
+    expect(state.generations).toEqual([]);
+    expect(state.commands).toEqual([]);
+    expect(state.title).toBe("Fix login");
   });
 
   it("leaves a group alone that is named, or that starts on another node", async () => {
