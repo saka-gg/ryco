@@ -35,6 +35,7 @@ describe("standalone Computer Use readiness", () => {
       companion: "missing",
       nativeControl: "unavailable",
     });
+    expect(absent.cli.localPreview).toBe(mac ? "no-approved-release" : "unsupported");
     expect(absent.desktop.beta).toBe(mac ? "macos-beta" : "unavailable");
     expect(formatReadiness(absent)).toContain(
       mac ? "macOS beta" : "Windows legacy helper unverified",
