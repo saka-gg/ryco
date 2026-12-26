@@ -74,7 +74,7 @@ export function WorkGroupRenameDialog(props: {
                 disabled={saving}
                 onClick={() => void run(group.titled.map((ref) => renameWorkGroup(ref, null)))}
               >
-                Use generated title
+                Use default title
               </Button>
             ) : null}
             <Button type="button" variant="outline" onClick={props.onClose}>

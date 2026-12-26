@@ -18,9 +18,11 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 export const THREAD_ACTIVITY_KIND_INDEX = "idx_projection_thread_activities_kind_order";
 
-/** `projection_thread_activities`, read through the kind-leading index. */
-export const threadActivitiesByKind = (sql: SqlClient.SqlClient) =>
-  sql.literal(`projection_thread_activities INDEXED BY ${THREAD_ACTIVITY_KIND_INDEX}`);
+/** `projection_thread_activities` (as `alias`), read through the kind-leading index. */
+export const threadActivitiesByKind = (sql: SqlClient.SqlClient, alias?: string) =>
+  sql.literal(
+    `projection_thread_activities${alias ? ` AS ${alias}` : ""} INDEXED BY ${THREAD_ACTIVITY_KIND_INDEX}`,
+  );
 
 /**
  * Every kind a task record is stored under (provider task lifecycle, see

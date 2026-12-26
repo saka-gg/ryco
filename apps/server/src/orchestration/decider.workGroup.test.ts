@@ -141,6 +141,18 @@ describe("decider work groups", () => {
     }),
   );
 
+  it.effect("stores and clears an explicit rename without a generated title", () =>
+    Effect.gen(function* () {
+      let model = yield* dispatch(yield* seed, rename("rename-default", "My group"));
+      assert.deepEqual(threadOf(model).workGroup, { customTitle: "My group" });
+      assert.strictEqual(threadOf(model).title, "Grouped thread");
+      model = yield* dispatch(model, rename("clear-default", null));
+      assert.equal(threadOf(model).workGroup?.customTitle, undefined);
+      assert.equal(threadOf(model).workGroup?.title, undefined);
+      assert.strictEqual(threadOf(model).title, "Grouped thread");
+    }),
+  );
+
   it.effect("keeps a rename over the generated title until it is cleared", () =>
     Effect.gen(function* () {
       let model = yield* dispatch(yield* seed, rename("rename", "By hand"));

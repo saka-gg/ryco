@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ComputerBrowser, ComputerUsePolicy, ComputerUseState } from "@ryco/contracts";
 import { settingsComputerUseMessages } from "@ryco/client-runtime/i18n/messages/settingsComputerUse";
 import { FolderOpenIcon, MousePointer2Icon, SquareIcon } from "lucide-react";
-import { cn } from "../../lib/utils";
+import { cn, isWindowsPlatform } from "../../lib/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -34,6 +34,8 @@ const BROWSERS: ReadonlyArray<{ id: ComputerBrowser; name: string }> = [
 export function ComputerUseSettings() {
   const t = useTranslation(settingsComputerUseMessages);
   const api = window.desktopBridge?.computerUse;
+  // Presentation only; desktop IPC still determines the actual runtime capabilities and permissions.
+  const windows = isWindowsPlatform(navigator.platform);
   const [state, setState] = useState<ComputerUseState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -128,7 +130,16 @@ export function ComputerUseSettings() {
     : [];
   return (
     <>
-      <ComputerBetaSettings />
+      {windows ? (
+        <SettingsSection title={t("beta.title")}>
+          <SettingsRow
+            title={t("beta.windows.unavailable")}
+            description={t("beta.windows.description")}
+          />
+        </SettingsSection>
+      ) : (
+        <ComputerBetaSettings />
+      )}
       <SettingsSection title={t("use.title")} description={t("use.description")}>
         <SettingsRow
           title={t("use.enable")}
@@ -172,14 +183,26 @@ export function ComputerUseSettings() {
               }
             />
             <SettingsRow
-              title={t("use.permissions.title")}
+              title={t(windows ? "use.permissions.windowsTitle" : "use.permissions.title")}
               description={
-                state.permissionInfo?.development
-                  ? t("use.permissions.development", { app: state.permissionInfo.appName })
-                  : t("use.permissions.description")
+                windows
+                  ? t("use.permissions.windowsDescription")
+                  : state.permissionInfo?.development
+                    ? t("use.permissions.development", { app: state.permissionInfo.appName })
+                    : t("use.permissions.description")
               }
               status={
-                state.permissionInfo?.error ? (
+                windows ? (
+                  <span role="status">
+                    {t(
+                      !permissionChecked
+                        ? "use.permissions.windowsNotChecked"
+                        : state.helperAvailable
+                          ? "use.permissions.windowsResponded"
+                          : "use.permissions.windowsUnavailable",
+                    )}
+                  </span>
+                ) : state.permissionInfo?.error ? (
                   <span role="alert" className="text-destructive-foreground">
                     {state.permissionInfo.error}
                   </span>
@@ -197,29 +220,31 @@ export function ComputerUseSettings() {
                     })
                   }
                 >
-                  {t("use.permissions.check")}
+                  {t(windows ? "use.permissions.windowsCheck" : "use.permissions.check")}
                 </Button>
               }
             >
-              <div className="grid gap-2 sm:grid-cols-2">
-                {(
-                  [
-                    [t("use.permissions.accessibility"), "accessibility"],
-                    [t("use.permissions.screenRecording"), "screenRecording"],
-                  ] as const
-                ).map(([label, kind]) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => requestPermission(kind)}
-                    className="flex items-center justify-between gap-2 rounded-[min(var(--radius-md),0.5rem)] bg-muted/50 px-2.5 py-2 text-left text-xs text-foreground outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                  >
-                    {label}{" "}
-                    <PermissionStatusBadge status={state[kind]} checked={permissionChecked} />
-                  </button>
-                ))}
-              </div>
+              {windows ? null : (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(
+                    [
+                      [t("use.permissions.accessibility"), "accessibility"],
+                      [t("use.permissions.screenRecording"), "screenRecording"],
+                    ] as const
+                  ).map(([label, kind]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => requestPermission(kind)}
+                      className="flex items-center justify-between gap-2 rounded-[min(var(--radius-md),0.5rem)] bg-muted/50 px-2.5 py-2 text-left text-xs text-foreground outline-hidden transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                    >
+                      {label}{" "}
+                      <PermissionStatusBadge status={state[kind]} checked={permissionChecked} />
+                    </button>
+                  ))}
+                </div>
+              )}
             </SettingsRow>
             <SettingsRow
               title={t("use.foreground.title")}

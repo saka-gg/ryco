@@ -69,7 +69,12 @@ import { loadCommandWatchProjection } from "../../persistence/commandWatchProjec
 import { readWorktreePullRequestLinks } from "@ryco/shared/worktreePullRequests";
 import { Clock, Deferred, Effect, Layer, Option, Schema, type Scope, Struct } from "effect";
 import { backgroundWorkCheckpoint } from "@ryco/shared/backgroundWork";
-import { PENDING_REQUEST_ACTIVITY_KINDS } from "@ryco/shared/threadActivity";
+import {
+  compareThreadActivities,
+  isRequestActivity,
+  newestActivitiesFirst,
+  PENDING_REQUEST_ACTIVITY_KINDS,
+} from "@ryco/shared/threadActivity";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
@@ -112,8 +117,13 @@ import {
   latestCheckpointRevert,
 } from "../checkpointRevertPolicy.ts";
 import {
+  ACTIVITY_HISTORY_START,
+  activityCursorOrder,
+  activityHistoryPositions,
+  advanceActivityHistoryPositions,
   decodeThreadHistoryCursor,
   encodeThreadHistoryCursor,
+  type ActivityHistoryPositions,
   type ActivityCursorOrder,
   type CheckpointCursorOrder,
   type CreatedAtCursorOrder,
@@ -502,6 +512,22 @@ const ActivityHistoryBeforeQueryInput = CreatedAtHistoryBeforeQueryInput.mapFiel
     beforeSequence: Schema.NullOr(NonNegativeInt),
   }),
 );
+const ActivityCursorPositionSchema = Schema.Struct({
+  sequence: Schema.NullOr(NonNegativeInt),
+  createdAt: IsoDateTime,
+  id: Schema.String,
+});
+const ActivityHistoryListsQueryInput = BoundedThreadHistoryQueryInput.mapFields(
+  Struct.assign({
+    from: Schema.Struct({
+      work: Schema.NullOr(ActivityCursorPositionSchema),
+      sequenced: Schema.Union([
+        Schema.NullOr(ActivityCursorPositionSchema),
+        Schema.Literal("exhausted"),
+      ]),
+    }),
+  }),
+);
 const CheckpointHistoryBeforeQueryInput = BoundedThreadHistoryQueryInput.mapFields(
   Struct.assign({
     beforeCheckpointTurnCount: NonNegativeInt,
@@ -817,25 +843,41 @@ function createdAtHistoryPageInfo(input: {
 
 function activityHistoryPageInfo(input: {
   readonly threadId: ThreadId;
+  /** Newest first. */
   readonly rows: ReadonlyArray<ProjectionActivityRow>;
+  /** Where the read that gave `rows` started. */
+  readonly from: ActivityHistoryPositions;
   readonly hasMoreBefore: boolean;
 }): OrchestrationThreadHistoryPageInfo {
-  const cursorFor = (row: ProjectionActivityRow) =>
-    encodeThreadHistoryCursor({
-      threadId: input.threadId,
-      collection: "activities",
-      order: {
-        sequence: row.sequence,
-        createdAt: row.createdAt,
-        id: row.activityId,
-      },
-    });
+  const cursorFor = (order: ActivityCursorOrder | null) =>
+    order === null
+      ? null
+      : encodeThreadHistoryCursor({ threadId: input.threadId, collection: "activities", order });
+  const rows = input.rows.map((row) => ({
+    sequence: row.sequence,
+    createdAt: row.createdAt,
+    id: row.activityId,
+  }));
   return {
-    oldestCursor: input.rows[0] ? cursorFor(input.rows[0]) : null,
-    newestCursor: input.rows.at(-1) ? cursorFor(input.rows.at(-1)!) : null,
+    oldestCursor:
+      rows.length === 0
+        ? null
+        : cursorFor(activityCursorOrder(advanceActivityHistoryPositions(input.from, rows))),
+    newestCursor: cursorFor(rows[0] ?? null),
     hasMoreBefore: input.hasMoreBefore,
   };
 }
+
+/** Rows read newest first, in display order: work by time, then the sequenced rows. */
+const activityRowsInDisplayOrder = <Row extends { readonly sequence: number | null }>(
+  newestFirst: ReadonlyArray<Row>,
+): Row[] => {
+  const rows = newestFirst.toReversed();
+  return [
+    ...rows.filter((row) => row.sequence === null),
+    ...rows.filter((row) => row.sequence !== null),
+  ];
+};
 
 function checkpointHistoryPageInfo(input: {
   readonly threadId: ThreadId;
@@ -2815,20 +2857,61 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     octet_length(payload_json) AS "payloadBytes",
     sequence, created_at AS "createdAt"
   `;
-  const listNewestThreadActivityRows = SqlSchema.findAll({
-    Request: BoundedThreadHistoryQueryInput,
+  /**
+   * The newest activities before `from`, newest first by time. Work and sequenced rows are read
+   * as two bounded seeks into the history index and merged (`newestActivitiesFirst`), so rows of
+   * one list never hide newer rows of the other.
+   */
+  const listThreadActivityRowsBefore = (input: {
+    readonly threadId: ThreadId;
+    readonly from: ActivityHistoryPositions;
+    readonly limit: number;
+  }) =>
+    listThreadActivityRowLists(input).pipe(
+      Effect.map((rows) =>
+        newestActivitiesFirst(
+          rows.filter((row) => row.sequence === null).toReversed(),
+          rows.filter((row) => row.sequence !== null).toReversed(),
+          input.limit,
+        ),
+      ),
+    );
+  const listThreadActivityRowLists = SqlSchema.findAll({
+    Request: ActivityHistoryListsQueryInput,
     Result: ProjectionThreadActivityWindowDbRowSchema,
-    execute: ({ threadId, limit }) => sql`
-      SELECT ${activityWindowColumns}
-      FROM projection_thread_activities
-      WHERE thread_id = ${threadId}
-      ORDER BY
-        CASE WHEN sequence IS NULL THEN 0 ELSE 1 END DESC,
-        sequence DESC,
-        created_at DESC,
-        activity_id DESC
-      LIMIT ${limit}
-    `,
+    execute: ({ threadId, from: { work, sequenced }, limit }) => {
+      const sequencedBefore =
+        sequenced === null || sequenced === "exhausted"
+          ? sql``
+          : sql`AND (sequence, created_at, activity_id)
+              < (${sequenced.sequence}, ${sequenced.createdAt}, ${sequenced.id})`;
+      const workBefore =
+        work === null
+          ? sql``
+          : sql`AND (created_at, activity_id) < (${work.createdAt}, ${work.id})`;
+      return sql`
+        SELECT * FROM (
+          SELECT ${activityWindowColumns}
+          FROM projection_thread_activities
+          WHERE thread_id = ${threadId}
+            AND CASE WHEN sequence IS NULL THEN 0 ELSE 1 END = 1
+            ${sequencedBefore}
+          ORDER BY sequence DESC, created_at DESC, activity_id DESC
+          LIMIT ${sequenced === "exhausted" ? 0 : limit}
+        )
+        UNION ALL
+        SELECT * FROM (
+          SELECT ${activityWindowColumns}
+          FROM projection_thread_activities
+          WHERE thread_id = ${threadId}
+            AND CASE WHEN sequence IS NULL THEN 0 ELSE 1 END = 0
+            AND sequence IS NULL
+            ${workBefore}
+          ORDER BY created_at DESC, activity_id DESC
+          LIMIT ${limit}
+        )
+      `;
+    },
   });
 
   const getMessageTextRow = SqlSchema.findOneOption({
@@ -2869,44 +2952,6 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         AND thread.deleted_at IS NULL
       LIMIT 1
     `,
-  });
-
-  const listThreadActivityRowsBefore = SqlSchema.findAll({
-    Request: ActivityHistoryBeforeQueryInput,
-    Result: ProjectionThreadActivityWindowDbRowSchema,
-    execute: ({ threadId, beforeSequence, beforeCreatedAt, beforeId, limit }) => {
-      const beforeSequenceBucket = beforeSequence === null ? 0 : 1;
-      return sql`
-        SELECT ${activityWindowColumns}
-        FROM projection_thread_activities
-        WHERE thread_id = ${threadId}
-          AND (
-            CASE WHEN sequence IS NULL THEN 0 ELSE 1 END < ${beforeSequenceBucket}
-            OR (
-              CASE WHEN sequence IS NULL THEN 0 ELSE 1 END = ${beforeSequenceBucket}
-              AND (
-                (${beforeSequence} IS NULL AND (
-                  created_at < ${beforeCreatedAt}
-                  OR (created_at = ${beforeCreatedAt} AND activity_id < ${beforeId})
-                ))
-                OR (${beforeSequence} IS NOT NULL AND (
-                  sequence < ${beforeSequence}
-                  OR (sequence = ${beforeSequence} AND (
-                    created_at < ${beforeCreatedAt}
-                    OR (created_at = ${beforeCreatedAt} AND activity_id < ${beforeId})
-                  ))
-                ))
-              )
-            )
-          )
-        ORDER BY
-          CASE WHEN sequence IS NULL THEN 0 ELSE 1 END DESC,
-          sequence DESC,
-          created_at DESC,
-          activity_id DESC
-        LIMIT ${limit}
-      `;
-    },
   });
 
   const readActivityPayloads = SqlSchema.findAll({
@@ -4737,7 +4782,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
 
   const getThreadWindow: ProjectionSnapshotQueryShape["getThreadWindow"] = (input) =>
     Effect.gen(function* () {
-      const openQuestions = yield* Effect.promise(() => import("../optionalQuestionAnswers.ts"));
+      const openRequests = yield* Effect.promise(() => import("../openThreadRequests.ts"));
       const limits = {
         messages: Math.min(input.limits.messages, 200),
         proposedPlans: Math.min(input.limits.proposedPlans, 50),
@@ -4755,7 +4800,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         sessionRow,
         stateRows,
         followUpQueues,
-        openQuestionRows,
+        openRequestRows,
       ] = yield* sql
         .withTransaction(
           // Issued together: on the read worker every statement is a round trip,
@@ -4792,8 +4837,9 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                   ),
                 ),
               ),
-              listNewestThreadActivityRows({
+              listThreadActivityRowsBefore({
                 threadId: input.threadId,
+                from: ACTIVITY_HISTORY_START,
                 limit: limits.activities + 1,
               }).pipe(
                 Effect.flatMap((rows) =>
@@ -4850,11 +4896,11 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                 ),
               ),
               readFollowUpQueues("ProjectionSnapshotQuery.getThreadWindow", input.threadId),
-              openQuestions
-                .readOpenOptionalQuestions(sql, input.threadId)
+              openRequests
+                .readOpenThreadRequests(sql, input.threadId)
                 .pipe(
                   Effect.mapError(
-                    toPersistenceSqlError("ProjectionSnapshotQuery.getThreadWindow:openQuestions"),
+                    toPersistenceSqlError("ProjectionSnapshotQuery.getThreadWindow:openRequests"),
                   ),
                 ),
             ],
@@ -4882,7 +4928,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
       );
       const messageRows = boundedMessages.rows.toReversed();
       const proposedPlanRows = rawProposedPlanRows.slice(0, limits.proposedPlans).toReversed();
-      const activityRows = boundedActivities.rows.toReversed();
+      const activityRows = activityRowsInDisplayOrder(boundedActivities.rows);
       const checkpointRows = rawCheckpointRows.slice(0, limits.checkpoints).toReversed();
       const thread = yield* decodeThreadFromProjectionRows({
         threadRow: threadRow.value,
@@ -4904,12 +4950,11 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         backgroundEvidenceRows.map((row) => [row.activityId, mapActivityRow(row)]),
       );
       for (const activity of thread.activities) evidence.set(activity.id, activity);
-      const orderedEvidence = [...evidence.values()].toSorted(
-        (a, b) =>
-          (a.sequence ?? -1) - (b.sequence ?? -1) ||
-          a.createdAt.localeCompare(b.createdAt) ||
-          a.id.localeCompare(b.id),
-      );
+      // The checkpoint takes the place of the last row it covers. Among the requests it would
+      // follow all later work, and a client would lose the completions recorded there.
+      const orderedEvidence = [...evidence.values()]
+        .filter((activity) => !isRequestActivity(activity))
+        .toSorted(compareThreadActivities);
       const checkpoint = backgroundWorkCheckpoint(orderedEvidence);
       // Read after the window: a cwd that moved since is the one the next turn runs in.
       const project =
@@ -4929,13 +4974,22 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         thread,
         projects: project ? [{ id: project.projectId, workspaceRoot: project.workspaceRoot }] : [],
       });
-      // Open optional questions the window does not hold ride along, however old.
-      const withQuestions = openQuestions.withOpenOptionalQuestions(thread, openQuestionRows);
+      // Open requests the window does not hold ride along, however old.
+      const withRequests = openRequests.withOpenThreadRequests(
+        thread,
+        openRequestRows,
+        input.activityPayloads,
+      );
       return {
         snapshotSequence: computeSnapshotSequence(stateRows),
         thread: checkpoint
-          ? { ...withQuestions, activities: [...withQuestions.activities, checkpoint] }
-          : withQuestions,
+          ? {
+              ...withRequests,
+              activities: [...withRequests.activities, checkpoint].toSorted(
+                compareThreadActivities,
+              ),
+            }
+          : withRequests,
         ...(workspaceCwd ? { workspaceCwd } : {}),
         history: {
           messages: createdAtHistoryPageInfo({
@@ -4958,7 +5012,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           }),
           activities: activityHistoryPageInfo({
             threadId: input.threadId,
-            rows: activityRows,
+            rows: boundedActivities.rows,
+            from: ACTIVITY_HISTORY_START,
             hasMoreBefore: boundedActivities.hasMoreBefore,
           }),
           checkpoints: checkpointHistoryPageInfo({
@@ -5260,15 +5315,15 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
 
       if (input.collection === "activities") {
         const order = decodedCursor.order as ActivityCursorOrder;
-        const [threadRow, stateRows, bounded, boundary] = yield* runTransaction(
+        const from = activityHistoryPositions(order);
+        const positions = order.other == null ? [order] : [order, order.other];
+        const [threadRow, stateRows, bounded, boundaries] = yield* runTransaction(
           Effect.all([
             threadEffect,
             stateEffect,
             listThreadActivityRowsBefore({
               threadId: input.threadId,
-              beforeCreatedAt: order.createdAt,
-              beforeId: order.id,
-              beforeSequence: order.sequence,
+              from,
               limit: limit + 1,
             }).pipe(
               Effect.flatMap((rows) => fillActivityWindow(rows, limit, input.activityPayloads)),
@@ -5279,13 +5334,15 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                 ),
               ),
             ),
-            getActivityHistoryBoundary({
-              threadId: input.threadId,
-              beforeCreatedAt: order.createdAt,
-              beforeId: order.id,
-              beforeSequence: order.sequence,
-              limit: 1,
-            }).pipe(
+            Effect.forEach(positions, (position) =>
+              getActivityHistoryBoundary({
+                threadId: input.threadId,
+                beforeCreatedAt: position.createdAt,
+                beforeId: position.id,
+                beforeSequence: position.sequence,
+                limit: 1,
+              }),
+            ).pipe(
               Effect.mapError(
                 toPersistenceSqlOrDecodeError(
                   "ProjectionSnapshotQuery.getThreadHistoryPage:getActivityBoundary:query",
@@ -5297,15 +5354,16 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           "ProjectionSnapshotQuery.getThreadHistoryPage:activitiesTransaction",
         );
         yield* ensureThread(threadRow);
-        yield* ensureBoundary(boundary);
-        const rows = bounded.rows.toReversed();
+        // Both stored positions must still name a row after the thread's history changes.
+        for (const boundary of boundaries) yield* ensureBoundary(boundary);
         return {
           collection: "activities",
           snapshotSequence: computeSnapshotSequence(stateRows),
-          items: rows.map(mapActivityRow),
+          items: activityRowsInDisplayOrder(bounded.rows).map(mapActivityRow),
           page: activityHistoryPageInfo({
             threadId: input.threadId,
-            rows,
+            rows: bounded.rows,
+            from,
             hasMoreBefore: bounded.hasMoreBefore,
           }),
         } satisfies OrchestrationThreadHistoryPage;

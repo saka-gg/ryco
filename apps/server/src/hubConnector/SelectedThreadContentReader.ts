@@ -10,6 +10,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import { pageText, textVersion } from "../agentControl/messagePages.ts";
 import { redactAgentControlSecretText } from "../agentControl/secretRedaction.ts";
+import { decodeThreadHistoryCursor } from "../orchestration/threadHistoryCursor.ts";
 import type { ProjectionSnapshotQueryShape } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
 
 /** Internal, disabled pilot. Not a RelayFrame, HTTP route, or provider-facing RPC. */
@@ -194,10 +195,24 @@ export function makeSelectedThreadContentReader(input: {
           activityPayloads: field === "activities" ? "full" : "preview",
           checkpointFiles: "summary",
         });
+        const page = window.history[field];
+        // The window's own row, not an open request or checkpoint that rides along with it.
+        const newest =
+          page.newestCursor === null
+            ? null
+            : decodeThreadHistoryCursor(page.newestCursor, {
+                threadId: pinned.threadId,
+                collection: field,
+              });
         return {
           messages: field === "messages" ? window.thread.messages : [],
-          activities: field === "activities" ? window.thread.activities : [],
-          page: window.history[field],
+          activities:
+            field === "activities" && newest?.ok
+              ? window.thread.activities.filter(
+                  (activity) => "id" in newest.order && activity.id === newest.order.id,
+                )
+              : [],
+          page,
         };
       }
       const page = yield* getThreadHistoryPage({
