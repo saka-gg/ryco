@@ -450,9 +450,11 @@ export function buildInboxSections(input: BuildInboxInput): ReadonlyArray<InboxS
       lineage: thread.lineage ?? null,
       parentTitle: parentTitleOf(thread),
       runningSince: resolveRunningSince(thread),
+      // Unconfirmed delivery must not look finished in a work group's summary.
       finished:
-        entry.lifecycle.classification === "settled" ||
-        (followUpQueue === null && liveThreadRowState(thread) === "idle"),
+        !deliveryUnknown.has(entry.key) &&
+        (entry.lifecycle.classification === "settled" ||
+          (followUpQueue === null && liveThreadRowState(thread) === "idle")),
       needsApproval: thread.hasPendingApprovals,
       // Archive's own rule: the shared connection rule plus a conversation and no running turn.
       canArchive:
