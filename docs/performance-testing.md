@@ -390,12 +390,16 @@ not bytes) and otherwise sends a fresh bounded window, the snapshot below.
 `apps/server/scripts/measure-reconnect-catch-up.ts` measures both answers:
 
 ```sh
-# Node 24. The work directory must not exist yet. The full matrix took 14 minutes with 20 jobs.
+# Node 24. The work directory must not exist yet. The full matrix takes roughly 20 minutes with 20 jobs.
 node apps/server/scripts/measure-reconnect-catch-up.ts --work-dir /tmp/ryco-catch-up \
   --jobs 20 --json /tmp/reconnect-catch-up.json
 # About 80 seconds: the small control, the large replay and both second disconnects
 node apps/server/scripts/measure-reconnect-catch-up.ts --work-dir /tmp/ryco-catch-up-quick \
   --scenarios messages-40x120,messages-40x40000,twice-40x120,cut-40x40000 --repetitions 1 --jobs 16
+# 6.5 minutes: an agent at work, 1 to 60 minutes away (part of the full matrix too)
+node apps/server/scripts/measure-reconnect-catch-up.ts --work-dir /tmp/ryco-catch-up-work \
+  --scenarios work-1,work-5,work-15,work-30,work-60,twice-work-15,cut-work-60 \
+  --repetitions 5 --jobs 16
 ```
 
 The default link has a 200 ms round trip, 500 kb/s down and 200 kb/s up (`--delay-ms`, `--down-kbps`,
@@ -528,6 +532,69 @@ medians within 2 % for bytes and 8 % for times. On the relay,
 `children-50` (1 turn, plus 50 child threads) is unsteady in both arms: the thread list and the thread
 share the link in either order, so its times and ACK waits jump by about a second between runs.
 
+### Catching up on an agent at work (harness, 2026-12-25)
+
+The scenarios above miss finished replies. What a phone usually misses is an agent at work: tool calls
+with their progress, background tasks, reasoning and usage reports. `work-<minutes>` appends such
+gaps. Their event mix, sizes and repetition follow a real event log, read as counts, sizes and field
+names only (`reconnectWorkHistory.ts`); all text is this repository's documentation. In that log
+messages were 2 to 3 % of a gap's bytes, and no reply reached the 32,000-character preview threshold.
+
+| Away   | Events | Replay in the real log, median KiB | Replay in the harness, KiB |
+| ------ | ------ | ---------------------------------- | -------------------------- |
+| 1 min  | 21     | 31                                 | 32.7                       |
+| 5 min  | 73     | 128                                | 118                        |
+| 15 min | 174    | 307                                | 318                        |
+| 30 min | 317    | 554                                | 582                        |
+| 60 min | 538    | 967                                | 999                        |
+
+The thread holds eight hours of such work before the first disconnect. Medians of five runs, each with a
+gap of its own, replay / snapshot. All 180 measured reconnects succeeded. Data with ranges:
+[measurements/reconnect-work-gaps.json](measurements/reconnect-work-gaps.json).
+
+Direct route:
+
+| Missed                    | First usable content, s | KiB to it  | Caught up, s | KiB to it  | KiB through 30 s | Replay ACK waits, s | Snapshot history pages |
+| ------------------------- | ----------------------- | ---------- | ------------ | ---------- | ---------------- | ------------------- | ---------------------- |
+| 1 min                     | 0.98 / 3.13             | 32.7 / 174 | 0.98 / 3.13  | 32.7 / 174 | 34.1 / 551       | 1: 0.27 / 0.74      | 6 (7.6 s)              |
+| 5 min                     | 2.38 / 2.73             | 118 / 148  | 2.38 / 2.73  | 118 / 148  | 119 / 493        | 1: 0.27 / 2.13      | 6 (7.0 s)              |
+| 15 min                    | 4.72 / 2.34             | 260 / 126  | 5.90 / 2.34  | 318 / 126  | 318 / 455        | 2: 0.55 / 5.65      | 6 (6.5 s)              |
+| 30 min                    | 4.72 / 2.69             | 260 / 148  | 10.40 / 2.69 | 582 / 148  | 582 / 427        | 3: 0.82 / 10.15     | 6 (6.1 s)              |
+| 60 min                    | 4.72 / 2.53             | 260 / 138  | 17.50 / 2.53 | 999 / 138  | 999 / 419        | 4: 1.10 / 17.21     | 6 (6.0 s)              |
+| second disconnect, 15 min | 4.72 / 2.59             | 260 / 142  | 5.87 / 2.59  | 318 / 142  | 318 / 434        | 2: 0.55 / 5.63      | 6 (6.2 s)              |
+
+Relay route:
+
+| Missed                    | First usable content, s | KiB to it   | Caught up, s | KiB to it    | KiB through 30 s | Replay ACK waits, s | Snapshot history pages |
+| ------------------------- | ----------------------- | ----------- | ------------ | ------------ | ---------------- | ------------------- | ---------------------- |
+| 1 min                     | 1.25 / 1.28             | 34.6 / 49.9 | 1.25 / 1.28  | 34.6 / 49.9  | 35.1 / 163       | 1: 0.28 / 0.76      | 6 (3.3 s)              |
+| 5 min                     | 2.64 / 1.33             | 120 / 49.9  | 2.64 / 1.33  | 120 / 49.9   | 120 / 153        | 1: 0.29 / 2.15      | 6 (3.1 s)              |
+| 15 min                    | 4.99 / 1.31             | 262 / 49.9  | 6.14 / 1.31  | 319 / 49.9   | 319 / 153        | 2: 0.57 / 5.64      | 6 (3.2 s)              |
+| 30 min                    | 4.98 / 1.28             | 261 / 49.9  | 10.69 / 1.28 | 583 / 49.9   | 583 / 139        | 3: 0.85 / 10.19     | 6 (2.9 s)              |
+| 60 min                    | 4.98 / 1.28             | 261 / 49.9  | 17.75 / 1.28 | 1,000 / 49.9 | 1,000 / 138      | 4: 1.15 / 17.24     | 6 (2.9 s)              |
+| second disconnect, 15 min | 4.98 / 1.31             | 262 / 49.9  | 6.11 / 1.31  | 319 / 49.9   | 319 / 143        | 2: 0.57 / 5.63      | 6 (3.0 s)              |
+
+Crossover in minutes away, with the measured interval; the snapshot is lower above it:
+
+| Metric             | Direct      | Relay                           |
+| ------------------ | ----------- | ------------------------------- |
+| Time to caught up  | ~6 (5–15)   | tie at 1, snapshot lower from 5 |
+| Bytes to caught up | ~6 (5–15)   | ~2 (1–5)                        |
+| Bytes through 30 s | ~22 (15–30) | ~7 (5–15)                       |
+
+- The snapshot stays about the same size however long the gap was. The replay grows with it, to 17.5 s
+  and 1 MiB for an hour.
+- **The arms do not carry the same thing here.** A replay brings every missed event. A snapshot brings the
+  newest state, and with the pages after it the newest 150 activities; after an hour away about 500 were
+  missed. The older ones load when the user scrolls to them, which is not counted.
+- On the relay the difference is larger because snapshots compress and replayed events do not. Sizes there
+  move in padding steps of 16 KiB, so its crossovers are coarse.
+- A connection lost 4 s into the hour's catch-up left the replay with nothing applied, on both routes; it
+  started over and took 17.5 s (direct) and 17.7 s (relay). The snapshot had arrived by then and resumed in
+  0.2 and 0.5 s.
+
+The mix comes from one machine's log, mostly one provider's threads. Other providers write other events.
+
 ### Native-device results
 
 Not measured. No phone or simulator was available, so nothing here covers rendering, the JavaScript
@@ -544,8 +611,9 @@ safe: every window attaches them, however old. The node already sends a window i
 situation for a backlog of more than 1,000 events. Moving the threshold by bytes would make it more
 frequent. A byte estimate would also read up to 1,000 stored payloads per resume, while the current
 probe reads none. The crossover also depends on the route, which a single byte threshold would miss. The
-most expensive measured case is long finished replies. Bounding them in replayed events, as windows
-and activity payloads already are, would address it without a snapshot; that is not measured here.
+most expensive case per event is long finished replies, which real threads rarely hold; the common one is
+half an hour or more of tool activity. Smaller tool events in replays would lower its cost without a
+snapshot; that is not measured here.
 
 ## Mobile lab: seeded nodes on a slow link
 
