@@ -1698,6 +1698,98 @@ describe("work groups", () => {
     expect(selectNeedsYouRows(sections).map((row) => row.title)).toEqual(["remote"]);
   });
 
+  it.each(["thread", "environment"] as const)(
+    "keeps a group unfinished while %s delivery is uncertain",
+    (scope) => {
+      const threads = [thread("root"), remote("child", startedBy("root"))];
+      const input = {
+        projects: [project(), project(ENV_B)],
+        worktrees: [],
+        threads,
+        environments: [
+          environment(ENV_A),
+          environment(ENV_B, { deliveryUnknown: scope === "environment" }),
+        ],
+        deliveryUnknownThreadKeys: new Set(scope === "thread" ? [`${ENV_B}:child`] : []),
+        filters: ALL_FILTERS,
+        workGroups: true,
+        nowMs: Date.parse("2026-08-23T12:00:00.000Z"),
+      };
+      const host = buildInboxSidebarModel(input).sections[0]?.rows[0];
+      expect(host?.delegatedChildren[0]).toMatchObject({ state: "delivery-unknown" });
+      expect(host?.workGroup).toMatchObject({
+        state: "delivery-unknown",
+        finished: 1,
+        total: 2,
+        unfinishedKeys: [`${ENV_B}:child`],
+      });
+
+      const reconciled = buildInboxSidebarModel({
+        ...input,
+        environments: [environment(ENV_A), environment(ENV_B)],
+        deliveryUnknownThreadKeys: new Set<string>(),
+      }).sections[0]?.rows[0];
+      expect(reconciled?.workGroup).toMatchObject({ state: "idle", finished: 2, total: 2 });
+    },
+  );
+
+  it("counts the rows that each status filter actually shows without work groups", () => {
+    const input = {
+      projects: [project(), project(ENV_B)],
+      worktrees: [],
+      threads: [
+        thread("root", { backgroundLiveness: "working" as const }),
+        remote("asks", { ...startedBy("root"), hasPendingApprovals: true }),
+        remote("asks-too", { ...startedBy("root"), hasPendingUserInput: true }),
+        remote("done", startedBy("root")),
+        thread("local", { ...delegatedFrom("root"), backgroundLiveness: "working" as const }),
+        thread("pinned"),
+        thread("settled", settled),
+        thread("snoozed", {
+          snoozedUntil: "2026-08-24T10:00:00.000Z",
+          snoozedAt: "2026-08-23T11:00:00.000Z",
+        }),
+        thread("hidden", { hiddenAt: "2026-08-23T11:00:00.000Z" }),
+      ],
+      environments: [
+        environment(ENV_A, { threadSnoozeSupported: true, threadTriageSupported: true }),
+        environment(ENV_B),
+      ],
+      filters: ALL_FILTERS,
+      pinnedThreadKeys: new Set([`${ENV_A}:pinned`, `${ENV_A}:hidden`]),
+      nowMs: Date.parse("2026-08-23T12:00:00.000Z"),
+    };
+    const grouped = buildInboxSidebarModel({ ...input, workGroups: true });
+    expect(grouped.statusFilterCounts).toMatchObject({
+      active: 1,
+      "needs-input": 2,
+      recent: 1,
+    });
+    for (const status of [
+      "pinned",
+      "active",
+      "needs-input",
+      "recent",
+      "settled",
+      "snoozed",
+      "hidden",
+    ] as const) {
+      const filtered = buildInboxSidebarModel({
+        ...input,
+        workGroups: false,
+        filters: { ...ALL_FILTERS, status },
+      });
+      expect(grouped.statusFilterCounts?.[status] ?? 0).toBe(
+        filtered.sections.reduce((count, section) => count + section.rows.length, 0),
+      );
+    }
+    const sharing = createInboxSidebarModelSharing();
+    sharing.share(grouped);
+    // Counts may change even if the group layout and its visible rows are unchanged.
+    const changedCounts = { ...grouped, statusFilterCounts: { recent: 1 } };
+    expect(sharing.share(changedCounts).statusFilterCounts).toEqual({ recent: 1 });
+  });
+
   it("names the machine a thread came from while its parent is not listed", () => {
     const sections = build({
       threads: [remote("remote", startedBy("root"))],
