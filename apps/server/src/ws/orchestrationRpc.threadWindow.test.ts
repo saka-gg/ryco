@@ -401,6 +401,46 @@ it.effect("leaves a window within the budget untouched", () =>
   }),
 );
 
+it("trims equal-time ordinary work in storage order, not locale display order", () => {
+  const threadId = ThreadId.make("storage-order-thread");
+  const window = makeWindow(threadId, { messages: 0, activities: 2, textBytes: 1_000 });
+  const createdAt = timestamp(1);
+  const { sequence: _a, ...first } = window.thread.activities[0]!;
+  const { sequence: _z, ...second } = window.thread.activities[1]!;
+  const lower = { ...first, id: EventId.make("ordinary-a"), createdAt };
+  const upper = { ...second, id: EventId.make("ordinary-Z"), createdAt };
+  const orderFor = (id: EventId) =>
+    encodeThreadHistoryCursor({
+      threadId,
+      collection: "activities",
+      order: { id, createdAt, sequence: null, other: null },
+    });
+  const input: OrchestrationThreadWindowSnapshot = {
+    ...window,
+    // This is the locale display order; the durable order is Z, then a.
+    thread: { ...window.thread, activities: [lower, upper] },
+    history: {
+      ...window.history,
+      activities: {
+        oldestCursor: orderFor(upper.id),
+        newestCursor: orderFor(lower.id),
+        hasMoreBefore: false,
+      },
+    },
+  };
+  const budget = Buffer.byteLength(JSON.stringify(input)) - 500;
+  const fitted = fitThreadWindowToByteBudget(input, budget);
+  expect(Buffer.byteLength(JSON.stringify(fitted))).toBeLessThanOrEqual(budget);
+  expect(fitted.thread.activities).toEqual([lower]);
+  expect(
+    decodeThreadHistoryCursor(fitted.history.activities.oldestCursor!, {
+      threadId,
+      collection: "activities",
+    }),
+  ).toEqual({ ok: true, order: { id: lower.id, createdAt, sequence: null, other: null } });
+  expect(fitted.history.activities.hasMoreBefore).toBe(true);
+});
+
 it("drops the oldest items across messages and activities and repoints the cursors", () => {
   const threadId = ThreadId.make("trimmed-thread");
   const window = makeWindow(threadId, { messages: 10, activities: 10, textBytes: 1_000 });
