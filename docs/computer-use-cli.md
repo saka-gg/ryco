@@ -4,15 +4,15 @@ Run `ryco computer-use status` locally. Add `--json` for one JSON document. Exit
 report completed, including when native control is unavailable. The command is new since the
 [v0.1.70 release](https://github.com/saka-gg/ryco/releases/tag/v0.1.70).
 
-The standalone npm CLI has **no native Computer Use bridge**. Desktop supplies the bridge to its
+The standalone npm CLI has **no agent control of the desktop**. Desktop supplies the bridge to its
 own backend at startup. Running both products on a machine gives the standalone node no access
 to Desktop. A hosted or mobile session cannot activate this computer.
 
-| Node runtime                                      | Desktop capability                                                                                                                | Standalone CLI     |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| macOS arm64                                       | Local [Computer Use beta](computer-use.md) with setup and consent                                                                 | Unavailable        |
-| Windows x64 and arm64                             | Beta unavailable. Desktop can check whether its legacy helper responds. Native behavior remains unverified on both architectures. | Unavailable        |
-| Other combinations, including macOS x64 and Linux | macOS beta unavailable                                                                                                            | Unsupported target |
+| Node runtime                                      | Desktop capability                                                                                                                | Standalone CLI native control |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| macOS arm64                                       | Local [Computer Use beta](computer-use.md) with setup and consent                                                                 | Unavailable                   |
+| Windows x64 and arm64                             | Beta unavailable. Desktop can check whether its legacy helper responds. Native behavior remains unverified on both architectures. | Unavailable                   |
+| Other combinations, including macOS x64 and Linux | macOS beta unavailable                                                                                                            | Unsupported target            |
 
 The report uses `process.platform` and `process.arch`. A translated runtime can differ from the
 physical CPU. Desktop entries describe the platform only. The command never searches for Desktop,
@@ -34,11 +34,71 @@ then `~/.ryco`. The check never creates this directory.
 | `unverified`   | Metadata matches and a candidate file exists. Authenticity and compatibility of the executable remain unknown. |
 
 `cli.nativeControl` stays `unavailable`. Signature and native permission fields stay `unverified`.
-There are no standalone release pins or OS signature checks yet. A manifest cannot grant trust.
+Only the separate install and preview commands invoke the Mac signature checks. A manifest cannot grant trust.
 Desktop's grants, an installed SDK, a helper response and a successful status command provide no
 evidence of CLI consent.
 
-## Packaging proposal
+## Attended Mac preview
+
+The first companion is **view only** and requires an arm64 CLI on macOS 15.2 or later. No release
+is approved in the initial source tree. `cli.localPreview` reports `no-approved-release` until the
+CLI embeds an exact release pin, `requires-verification` with a matching pin, and `unsupported` on
+other runtime targets. This reports package eligibility only. It never indicates permission.
+
+After a matching signed release is available, use a local interactive terminal as the console user.
+Download and unpack the official companion yourself. Review the version and Team ID. The CLI
+does not fetch an app or reuse a Desktop installation.
+
+```sh
+ryco computer-use install "/path/to/Ryco CLI Computer Use.app"
+ryco computer-use preview
+```
+
+Installation asks for confirmation, checks the source, copies to a private staging directory,
+rechecks the copy and publishes it by rename. It refuses to replace an installed companion.
+Preview asks separately and rechecks the installed release. Both commands refuse root, detected
+SSH sessions and noninteractive terminals. There is no auto-approve flag. Terminal checks are
+only a first filter. The local user must still click **Choose Window** and select one window
+in [Apple’s sharing picker](https://developer.apple.com/documentation/screencapturekit/sccontentsharingpicker).
+The sandboxed app needs no Accessibility or Input Monitoring grant. Respect any macOS prompt.
+There is no full-display fallback, audio capture, input injection, remote API or chat attachment.
+
+The CLI and child use inherited pipes for a version and capability greeting and a single preview
+acknowledgment. No images, app names or window titles travel over the pipes. Each launch lasts
+at most 60 seconds from opening the window. **Stop**, closing or hiding the window, picker
+cancellation, session switch, lock, sleep or parent disconnect ends the session. A new preview
+requires another local choice. To uninstall, stop preview and move the dedicated
+`<base-dir>/companions/computer-use` directory to Trash in Finder. Revoke any applicable system
+grants in Privacy & Security. There is no login item, service or saved preview.
+
+### Building and qualifying a release
+
+From a Mac with the macOS 15.2 SDK or newer, run
+`node apps/server/scripts/buildMacPreview.ts /path/to/new-output` with a new output directory.
+This produces an ad hoc compile check whose entry point exits before opening a window. The
+release entry point can also be compiled without launching or signing a release.
+
+```sh
+xcrun swiftc -typecheck -D RYCO_RELEASE -warnings-as-errors -target arm64-apple-macos15.2 apps/server/native/mac-computer-use/main.swift
+```
+
+Only in a trusted release environment, append `--release IDENTITY TEAM_ID NOTARY_PROFILE` to
+the build command to sign with Developer ID and hardened runtime, submit to Apple's notary
+service and staple the ticket. The build verifies the result before producing a versioned zip
+and a candidate pin. Review the publisher, provenance and digest and include the approved entry
+in [macPreviewReleases.json](../apps/server/src/cli/macPreviewReleases.json) before building the
+matching CLI. The digest covers the signed thin arm64 executable. Strict codesign verification
+checks the resource seal, bundle identity, Developer ID team and notarization, followed by
+Gatekeeper assessment. The CLI never takes trust data from a local sidecar or environment flag.
+Removing a pin affects newly built CLIs. Previously distributed builds require an update or
+OS revocation. Automated publication and live revocation distribution remain future work.
+
+Before publishing, qualify the exact signed pair on an attended Mac using a disposable home and
+a single disposable window with a synthetic label. Verify cancellation, unsupported targets,
+a visible local preview, stop, disconnect and cleanup. Do not collect pixels. A compile check
+or a synthetic test cannot establish live picker behavior.
+
+## Packaging and future native control
 
 The v0.1.70 assets include a macOS arm64 disk image and zip, Windows x64 and arm64 installers,
 and Linux AppImages. None is a standalone CLI companion. The [Desktop packager](../scripts/build-desktop-artifact.ts)
@@ -49,17 +109,17 @@ architecture during packaging. That check says nothing about runtime permissions
 
 Reserve one active installation per home. The diagnostic reads at most 4096 bytes of
 `manifest.json` plus one overflow byte. It expects `kind` equal to `ryco-cli-computer-use`,
-`protocol` equal to integer 1 (a proposed, separate protocol), `version` exactly equal to the CLI
+`protocol` equal to integer 1 (a separate protocol), `version` exactly equal to the CLI
 package version including prerelease suffixes, and one of the following targets. Paths are fixed
 relative to the manifest. The CLI ignores any path or permission claims in it.
 
-| Target         | Proposed installed payload                                    |
+| Target         | Expected installed payload                                    |
 | -------------- | ------------------------------------------------------------- |
 | `darwin-arm64` | `Ryco CLI Computer Use.app/Contents/MacOS/RycoCLIComputerUse` |
 | `win32-x64`    | `ryco-cli-computer-use.exe` built for x64                     |
 | `win32-arm64`  | `ryco-cli-computer-use.exe` built for arm64                   |
 
-### Requirements before shipping native support
+### Additional requirements before shipping agent control
 
 1. **Publish separately.** Build a first-party Mac app and two Windows packages in release CI.
    Include audited, pinned dependencies, provenance and licenses. Bind each target, exact version,

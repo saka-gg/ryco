@@ -2,15 +2,23 @@ import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 import { Schema } from "effect";
+import {
+  approvedRelease,
+  macBundle,
+  macExecutable,
+  companionDirectory,
+  companionKind,
+  companionProtocol,
+} from "./computerUsePackage.ts";
 
 // Proposed standalone packaging contract. Desktop's private helper protocol
 // belongs to its signed parent and cannot be reused as a CLI handshake.
 const isManifest = Schema.is(
   Schema.Struct({
-    kind: Schema.Literal("ryco-cli-computer-use"),
+    kind: Schema.Literal(companionKind),
     target: Schema.String,
     version: Schema.String,
-    protocol: Schema.Literal(1),
+    protocol: Schema.Literal(companionProtocol),
   }),
 );
 const maxManifestBytes = 4096;
@@ -37,7 +45,7 @@ async function inspectCompanion(
   target: Target,
   version: string,
 ): Promise<CompanionStatus> {
-  const root = join(baseDir, "companions", "computer-use");
+  const root = companionDirectory(baseDir);
   const path = join(root, "manifest.json");
   try {
     // All paths are fixed by the CLI. Never follow a manifest-provided path,
@@ -64,16 +72,14 @@ async function inspectCompanion(
     let directory = root;
     const mac = target === "darwin-arm64";
     if (mac) {
-      for (const component of ["Ryco CLI Computer Use.app", "Contents", "MacOS"]) {
+      for (const component of [macBundle, "Contents", "MacOS"]) {
         directory = join(directory, component);
         if (!(await lstat(directory)).isDirectory()) return "incompatible";
       }
     }
-    const payload = await lstat(
-      join(directory, mac ? "RycoCLIComputerUse" : "ryco-cli-computer-use.exe"),
-    );
+    const payload = await lstat(join(directory, mac ? macExecutable : "ryco-cli-computer-use.exe"));
     if (!payload.isFile() || payload.size === 0) return "incompatible";
-    // No standalone release pins or platform signature verifier ship yet.
+    // Status never invokes the OS verifier. Only explicit install and preview do.
     return "unverified";
   } catch (error) {
     if (error instanceof SyntaxError) return "incompatible";
@@ -100,6 +106,12 @@ export async function inspectReadiness(host: Host) {
       version: host.version,
       target,
       nativeControl: "unavailable",
+      localPreview:
+        target !== "darwin-arm64"
+          ? "unsupported"
+          : approvedRelease(host.version)
+            ? "requires-verification"
+            : "no-approved-release",
       companion,
       signature: "unverified",
       permissions: "unverified",
@@ -118,8 +130,9 @@ export function formatReadiness(report: Awaited<ReturnType<typeof inspectReadine
   return [
     `Platform (Node runtime): ${report.platform} ${report.arch}`,
     `Desktop: ${capability} (installation not checked).`,
-    `Standalone CLI ${cli.version}: native control unavailable. No standalone companion has shipped.`,
+    `Standalone CLI ${cli.version}: native control unavailable.`,
     `CLI companion: ${cli.companion} (target: ${cli.target ?? "unsupported"}).`,
+    `Local preview: ${cli.localPreview}.`,
     "Signature and native permissions: unverified. No helper was started.",
   ].join("\n");
 }
