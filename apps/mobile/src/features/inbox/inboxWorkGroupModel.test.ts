@@ -181,10 +181,12 @@ describe("work groups in Chats", () => {
       "member:mac:plan",
       "member:studio:build",
     ]);
-    // Only the row in Needs you takes the answer.
+    // Both rows retain the waiting status and open the same thread for review.
     expect(
-      listed.filter((item) => item.kind === "thread" && item.answersHere).map((item) => item.key),
-    ).toEqual(["studio:build"]);
+      listed
+        .filter((item) => item.kind === "thread" && item.row.state === "needs-input")
+        .map((item) => item.key),
+    ).toEqual(["studio:build", "member:studio:build"]);
     expect(inboxSectionThreads(sections).map((row) => row.threadId)).toEqual(["build", "plan"]);
   });
 

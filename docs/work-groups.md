@@ -40,10 +40,9 @@ A search or a status filter lists plain threads, without groups and cards.
 open or close it; press and hold it to rename it, settle its finished threads, or see how many
 threads are in which state.
 
-Threads that wait for you are listed under **Needs you**, and in their group as well. An approval
-stands under its thread there, with **Allow** and **Deny**, once the thread's machine is
-connected. A tap within half a second of a card appearing or leaving is ignored, because the cards
-have just moved. The other chips list plain threads.
+Threads that wait for you are listed under **Needs you**, and in their group as well. A standalone
+pinned chat stays in Pinned. Tap a waiting chat to open its thread and review the request; approvals
+are answered in the thread view, not from the moving list. The other chips list plain threads.
 
 A group whose first thread is pinned stays in Pinned; one whose threads are all settled rests in
 Done.

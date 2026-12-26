@@ -66,7 +66,6 @@ vi.mock("../../components/AppText", () => ({ AppText: "Text" }));
 vi.mock("../../components/AppSymbol", () => ({ SymbolView: "SymbolView" }));
 vi.mock("../../components/EmptyState", () => ({ EmptyState: "EmptyState" }));
 vi.mock("./InboxThreadRow", () => ({ InboxThreadRow: "InboxThreadRow" }));
-vi.mock("./InboxApproval", () => ({ InboxApproval: "InboxApproval" }));
 vi.mock("./InboxWorkGroupRows", () => ({
   InboxWorkGroupHeader: "InboxWorkGroupHeader",
   InboxGroupMemberRow: "InboxGroupMemberRow",
@@ -317,13 +316,13 @@ describe("inbox thread jumps", () => {
 });
 
 describe("work groups in the list", () => {
-  const renderItem = (item: object) =>
+  const renderItem = (item: object, onOpenThread = vi.fn()) =>
     listOf(
       render(InboxScreen, {
         sections: [],
         emptyState: null,
         nowMs: Date.UTC(2026, 9, 12, 9),
-        onOpenThread: vi.fn(),
+        onOpenThread,
         onEmptyAction: vi.fn(),
       }),
     ).props.renderItem({ item });
@@ -349,13 +348,17 @@ describe("work groups in the list", () => {
     expect(content.props).toMatchObject({ linked: true, namesProject: false, namesMachine: true });
   });
 
-  it("puts the approval under the row that takes the answer", () => {
-    const item = renderItem({ kind: "thread", row: baseRow, answersHere: true }) as ReactElement<{
-      children: ReactElement[];
-    }>;
-    expect(item.props.children.map((child) => child.type)).toEqual([
-      InboxThreadMenuRow,
-      "InboxApproval",
-    ]);
+  it.each([true, false])("opens a waiting thread for review (mutation ready: %s)", (ready) => {
+    const onOpenThread = vi.fn();
+    const row: InboxThreadRow = { ...baseRow, state: "needs-input", mutationEnabled: ready };
+    const item = renderItem({ kind: "thread", row }, onOpenThread);
+    expect(item.type).toBe(InboxThreadMenuRow);
+    const swipe = render(InboxThreadMenuRow, item.props) as ReactElement<SwipeProps>;
+    const content = (menuOf(swipe.props) as MenuProps & { children: ReactElement }).children;
+    expect(content.type).toBe("InboxThreadRow");
+    const { onPress } = content.props as { onPress: () => void };
+    onPress();
+    expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(row);
+    expect(rpc.dispatch).not.toHaveBeenCalled();
   });
 });
