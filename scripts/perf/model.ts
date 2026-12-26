@@ -670,6 +670,9 @@ const TRACING_EXPORTER_SOURCES: readonly ForbiddenBundleSource[] = [
  * back, and the supervisor tracks the focused thread view the phone reports
  * (+1.04 KiB, #1377). Checkpoint summaries add 0.29 KiB (#1371); with the
  * other changes landing beside them boot measures 527.35 KiB.
+ * 527.6 KiB on 2026-12-25: the thread store's activity cap picks the newest
+ * work and requests by time and keeps every open request, so answered approvals
+ * no longer push out an open one or the agent's latest work (527.2 → 527.5 KiB).
  */
 export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
   bootChunk: "main",
@@ -678,7 +681,7 @@ export const DEFAULT_BUNDLE_BUDGET_POLICY: BundleBudgetPolicy = {
       name: "boot",
       chunk: "main",
       beyondBoot: false,
-      maxGzipBytes: 527.4 * KIB,
+      maxGzipBytes: 527.6 * KIB,
       forbiddenSources: [
         ...HOSTED_RUNTIME_SOURCES,
         ...MARKDOWN_SOURCES,

@@ -7,6 +7,7 @@ import {
   decodeThreadReadContent,
   isArchivedThreadStub,
   isThreadLineage,
+  isThreadWorkGroup,
   selectThreadsForContentCache,
   trimContentToBudget,
   type CachedThreadContent,
@@ -687,6 +688,7 @@ export function toWorkspaceMetadataSnapshot(
             hasActionableProposedPlan: false,
             deliveryUnknown: false,
             ...(isThreadLineage(shell.lineage) ? { lineage: shell.lineage } : {}),
+            ...(isThreadWorkGroup(shell.workGroup) ? { workGroup: shell.workGroup } : {}),
             latestUserMessageAt: shell.latestUserMessageAt,
             shellDetail: "archived-stub" as const,
           }
@@ -717,7 +719,8 @@ function toFullThreadMetadata(
     hasPendingUserInput: summary?.hasPendingUserInput ?? false,
     hasActionableProposedPlan: summary?.hasActionableProposedPlan ?? false,
     deliveryUnknown: false,
-    // Stored shells come from storage: keep lineage only when well formed.
+    // Stored shells come from storage: keep these only when well formed.
     ...(isThreadLineage(shell.lineage) ? { lineage: shell.lineage } : {}),
+    ...(isThreadWorkGroup(shell.workGroup) ? { workGroup: shell.workGroup } : {}),
   };
 }

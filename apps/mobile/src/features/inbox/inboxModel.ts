@@ -1,5 +1,4 @@
 import type { ThreadCapabilitySupport } from "@ryco/client-runtime/rpc";
-import { deriveUsageLimitStatus, liveThreadRowState } from "@ryco/client-runtime/state/threads";
 import type {
   Project,
   SidebarThreadOrStub,
@@ -7,10 +6,15 @@ import type {
   SidebarWorktreeSummary,
   ThreadInboxEnvironment,
   ThreadInboxMutationBlocker,
+  WorkGroupSummary,
 } from "@ryco/client-runtime/state/threads";
 import {
   buildThreadInbox,
+  createLinkedThreadLookup,
   delegatedParentTitle,
+  deriveUsageLimitStatus,
+  liveThreadRowState,
+  resolveRunningSince,
   resolveThreadHideAvailability,
   resolveThreadLifecycleAvailability,
   threadInboxConnectionBlocker,
@@ -142,10 +146,18 @@ export interface InboxThreadRow {
   /** Server-owned provenance: set on a thread created on behalf of another (`ThreadLineage`). */
   readonly lineage?: ThreadLineage | null;
   /**
-   * The delegating thread's title, on a delegated child whose parent this
-   * phone knows: the row names it ("from …") wherever the child shows alone.
+   * The title of the thread that started this one, or its machine's name when this phone does
+   * not list it: the row names it ("from …") wherever the child shows alone.
    */
   readonly parentTitle?: string | null;
+  /** Start of the running turn, if one runs. */
+  readonly runningSince?: string | null;
+  /** Done for its work group: settled, or at rest with nothing queued, whatever its connection. */
+  readonly finished?: boolean;
+  /** Waits for an approval, which Needs you answers in place. */
+  readonly needsApproval?: boolean;
+  /** This row stands for its whole work group (`inboxWorkGroupModel.ts`). */
+  readonly workGroup?: InboxWorkGroup;
   /** Delegated children folded under this row in Chats (`nestDelegatedInboxRows`). */
   readonly delegatedChildren?: ReadonlyArray<InboxThreadRow>;
   readonly settlementBlocker: ThreadSettlementBlocker | null;
@@ -153,15 +165,21 @@ export interface InboxThreadRow {
   readonly mutationBlocker: ThreadInboxMutationBlocker | null;
 }
 
+export interface InboxWorkGroup extends WorkGroupSummary {
+  /** Every thread of the group, its first one included, in the group's order. */
+  readonly rows: ReadonlyArray<InboxThreadRow>;
+}
+
 export interface InboxSection {
   /**
    * `buildInboxSections` lists Pinned, Active, Snoozed, Settled and Hidden;
-   * Chats splits Active by what it needs (`chatsListModel.ts`).
+   * Chats splits Active by what it needs (`chatsListModel.ts`) and lists the work groups.
    */
   readonly key:
     | "pinned"
     | "active"
     | "needs-you"
+    | "groups"
     | "working"
     | "recent"
     | "settled"
@@ -171,6 +189,7 @@ export interface InboxSection {
     | "Pinned"
     | "Active"
     | "Needs you"
+    | "Work groups"
     | "Working"
     | "Recent"
     | "Settled"
@@ -331,10 +350,20 @@ export function buildInboxSections(input: BuildInboxInput): ReadonlyArray<InboxS
       (thread) => [scopedKey(thread.environmentId, thread.id), thread.title] as const,
     ),
   );
-  const parentTitleOf = (thread: SidebarThreadSummary): string | null =>
-    delegatedParentTitle(thread.lineage, (parentId) =>
-      titleByThreadKey.get(scopedKey(thread.environmentId, parentId)),
-    );
+  const linkedThreadKey = createLinkedThreadLookup(
+    () => titleByThreadKey.keys(),
+    (key) => titleByThreadKey.has(key),
+  );
+  const parentTitleOf = (thread: SidebarThreadSummary): string | null => {
+    const remote = thread.workGroup?.startedBy;
+    if (remote === undefined) {
+      return delegatedParentTitle(thread.lineage, (parentId) =>
+        titleByThreadKey.get(scopedKey(thread.environmentId, parentId)),
+      );
+    }
+    const key = linkedThreadKey(thread.environmentId, remote.environmentId, remote.threadId);
+    return titleByThreadKey.get(key)?.trim() || remote.nodeLabel;
+  };
 
   const searchedText = input.query?.trim() ?? "";
   const messageMatchFor = (key: string) => {
@@ -360,6 +389,7 @@ export function buildInboxSections(input: BuildInboxInput): ReadonlyArray<InboxS
           ? "settled"
           : threadState(thread, environment, deliveryUnknown);
     const hide = resolveThreadHideAvailability(entry);
+    const followUpQueue = followUpQueueBadgeOf(thread.followUpQueueSummary);
     const wokeAt =
       entry.lifecycle.classification === "active" ? threadSnoozeWokeAt(thread, nowMs) : null;
     const providerDriver =
@@ -390,7 +420,7 @@ export function buildInboxSections(input: BuildInboxInput): ReadonlyArray<InboxS
       updatedAt: entry.lifecycle.effectiveSettlementTimestamp ?? timestamp(thread),
       changeRequest: buildChangeRequestBadge(entry.worktree),
       roleLabel: environment?.role === "viewer" || environment?.role === "client" ? "Viewer" : null,
-      followUpQueue: followUpQueueBadgeOf(thread.followUpQueueSummary),
+      followUpQueue,
       providerDriver,
       providerLabel: providerDisplayLabel(providerDriver),
       attentionState: entry.lifecycle.classification,
@@ -419,6 +449,11 @@ export function buildInboxSections(input: BuildInboxInput): ReadonlyArray<InboxS
       messageMatch: messageMatchFor(entry.key),
       lineage: thread.lineage ?? null,
       parentTitle: parentTitleOf(thread),
+      runningSince: resolveRunningSince(thread),
+      finished:
+        entry.lifecycle.classification === "settled" ||
+        (followUpQueue === null && liveThreadRowState(thread) === "idle"),
+      needsApproval: thread.hasPendingApprovals,
       // Archive's own rule: the shared connection rule plus a conversation and no running turn.
       canArchive:
         environment?.stale !== true && resolveThreadLifecycleAvailability(entry).archive.enabled,
@@ -498,21 +533,35 @@ export function stabilizeInboxSections(
   next: ReadonlyArray<InboxSection>,
 ): ReadonlyArray<InboxSection> {
   if (previous.length === 0) return next;
+  // A row that stands for a work group or holds folded children shares its key with the plain one.
+  const rowId = (row: InboxThreadRow) =>
+    `${row.workGroup ? "group" : row.delegatedChildren ? "host" : "row"}:${row.key}`;
   const previousRows = new Map<string, InboxThreadRow>();
-  for (const section of previous) {
-    for (const row of section.rows) previousRows.set(row.key, row);
-  }
+  const remember = (row: InboxThreadRow) => {
+    previousRows.set(rowId(row), row);
+    row.workGroup?.rows.forEach(remember);
+    row.delegatedChildren?.forEach(remember);
+  };
+  for (const section of previous) section.rows.forEach(remember);
+  const stabilizeRow = (row: InboxThreadRow): InboxThreadRow => {
+    // The rows inside keep their identity too, so a change in one re-renders only that one.
+    const next: InboxThreadRow = row.workGroup
+      ? { ...row, workGroup: { ...row.workGroup, rows: row.workGroup.rows.map(stabilizeRow) } }
+      : row.delegatedChildren
+        ? { ...row, delegatedChildren: row.delegatedChildren.map(stabilizeRow) }
+        : row;
+    const candidate = previousRows.get(rowId(row));
+    return candidate !== undefined && rowValueEqual(candidate, next, ROW_EQUALITY_DEPTH)
+      ? candidate
+      : next;
+  };
   const previousSections = new Map(previous.map((section) => [section.key, section] as const));
   let sectionsReused = previous.length === next.length;
   const sections = next.map((section, sectionIndex) => {
     const before = previousSections.get(section.key);
     let rowsReused = before !== undefined && before.rows.length === section.rows.length;
     const rows = section.rows.map((row, rowIndex) => {
-      const candidate = previousRows.get(row.key);
-      const stable =
-        candidate !== undefined && rowValueEqual(candidate, row, ROW_EQUALITY_DEPTH)
-          ? candidate
-          : row;
+      const stable = stabilizeRow(row);
       if (before?.rows[rowIndex] !== stable) rowsReused = false;
       return stable;
     });

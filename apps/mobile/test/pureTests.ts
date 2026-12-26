@@ -50,6 +50,7 @@ export const MOBILE_PURE_TEST_FILES = [
   "src/features/inbox/inboxListModel.test.ts",
   "src/features/inbox/inboxModel.test.ts",
   "src/features/inbox/inboxSectionStabilizer.test.ts",
+  "src/features/inbox/inboxWorkGroupModel.test.ts",
   "src/features/newTask/newTaskController.test.ts",
   "src/features/newTask/newTaskExecutionTarget.test.ts",
   "src/features/newTask/newTaskModel.test.ts",

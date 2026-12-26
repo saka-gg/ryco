@@ -299,7 +299,7 @@ describe("Inbox work groups across machines", () => {
     }
   });
 
-  it("clears every title of the user's when a group returns to its generated one", async () => {
+  it("clears every title of the user's when a group returns to its default one", async () => {
     const onClose = vi.fn();
     const other = { environmentId: STUDIO, threadId: ThreadId.make("other") };
     const screen = await render(
@@ -313,7 +313,7 @@ describe("Inbox work groups across machines", () => {
       />,
     );
     try {
-      await page.getByRole("button", { name: "Use generated title" }).click();
+      await page.getByRole("button", { name: "Use default title" }).click();
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(dispatchCommand.mock.calls.map(([command]) => command)).toMatchObject([
         { type: "thread.work-group.rename", threadId: root, title: null },

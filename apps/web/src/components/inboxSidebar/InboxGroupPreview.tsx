@@ -1,3 +1,4 @@
+import { workGroupCounts } from "@ryco/client-runtime/state/threads";
 import { Fragment } from "react";
 
 import { formatRelativeTimeLabel } from "../../timestampFormat";
@@ -11,22 +12,6 @@ import type { InboxWorkGroup } from "./inboxWorkGroups";
 export interface InboxGroupPreviewPayload {
   readonly group: InboxWorkGroup;
   readonly host: InboxSidebarRow;
-}
-
-/** "1 needs approval · 2 working · 3 finished": every thread once, unfinished ones by state. */
-function groupCounts(payload: InboxGroupPreviewPayload): ReadonlyArray<string> {
-  const unfinished = new Set(payload.group.unfinishedKeys);
-  const counts = new Map<string, number>();
-  for (const row of [payload.host, ...payload.host.delegatedChildren]) {
-    if (!unfinished.has(row.key)) continue;
-    const label = inboxGlyphLabel(row, false).toLowerCase();
-    counts.set(label, (counts.get(label) ?? 0) + 1);
-  }
-  const { finished } = payload.group;
-  return [
-    ...[...counts].map(([label, count]) => `${count} ${label}`),
-    ...(finished > 0 ? [`${finished} finished`] : []),
-  ];
 }
 
 export function InboxGroupPreview({ payload }: { readonly payload: InboxGroupPreviewPayload }) {
@@ -44,7 +29,9 @@ export function InboxGroupPreview({ payload }: { readonly payload: InboxGroupPre
         {group.title}
       </p>
       <p className="text-[11.5px] leading-4 text-muted-foreground">
-        {groupCounts(payload).map((count, index) => (
+        {workGroupCounts([host, ...host.delegatedChildren], group, (row) =>
+          inboxGlyphLabel(row, false),
+        ).map((count, index) => (
           // A count never breaks from what it counts.
           <Fragment key={count}>
             {index > 0 ? " · " : null}

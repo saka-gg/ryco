@@ -1,9 +1,11 @@
 import { scopedProjectKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   isUnarchivedThreadEntry,
+  isWorkGroupDone,
   type Project,
   type SidebarThreadOrStub,
   type SidebarWorktreeSummary,
+  visibleWorkGroupRows,
 } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 import type { DraftId } from "../../composerDraftStore";
@@ -51,7 +53,7 @@ import {
   type InboxSidebarEnvironment,
   type InboxSidebarRow,
 } from "./inboxSidebarModel";
-import { countInboxSections, selectNeedsYouRows, visibleWorkGroupRows } from "./inboxWorkGroups";
+import { countInboxSections, selectNeedsYouRows } from "./inboxWorkGroups";
 import { InboxWorkGroupBlock } from "./InboxWorkGroupBlock";
 import { PendingInboxSettlement } from "./PendingInboxSettlement";
 import { InboxThreadRow, type InboxThreadActions } from "./InboxThreadRow";
@@ -305,7 +307,7 @@ export function InboxSidebar(props: InboxSidebarProps) {
       (child) => child.key === props.activeThreadKey || child.state === "needs-input",
     );
   const isGroupDone = (row: InboxSidebarRow) =>
-    row.workGroup !== undefined && row.workGroup.finished === row.workGroup.total;
+    row.workGroup !== undefined && isWorkGroupDone(row.workGroup);
   const isGroupExpanded = (row: InboxSidebarRow) => {
     const done = isGroupDone(row);
     const choice = groupChoices.get(row.key);
@@ -326,7 +328,8 @@ export function InboxSidebar(props: InboxSidebarProps) {
       return next;
     });
   const groupRows = (row: InboxSidebarRow) =>
-    visibleWorkGroupRows(row, {
+    visibleWorkGroupRows([row, ...row.delegatedChildren], {
+      unfinishedKeys: row.workGroup?.unfinishedKeys ?? [],
       showAll: uncappedGroupKeys.has(row.key),
       activeThreadKey: props.activeThreadKey,
     });

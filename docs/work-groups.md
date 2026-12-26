@@ -21,10 +21,10 @@ own choice to open or close it stands until that changes.
 
 ## The title
 
-When an agent first starts or messages another thread, the node writes a short title for the whole
-group with its text generation model. Until then the group has the title of its first thread.
-**Rename group…** in the group's menu replaces it; "Use generated title" brings it back. The first
-thread's node keeps the generated title. A renamed group keeps yours when an older thread joins it.
+A group defaults to the title of its first thread. Grouping does not read conversation text or
+automatically send it to a text generation model. Older, already generated group titles remain
+available. **Rename group…** in the group's menu replaces the default; "Use default title" brings it
+back. A renamed group keeps yours when an older thread joins it.
 
 ## Needs you
 
@@ -33,6 +33,20 @@ approvals are answered there with **Allow** (once) or **Decline**; questions and
 thread. The first three show, the rest fold.
 
 A search or a status filter lists plain threads, without groups and cards.
+
+## In the mobile app
+
+**Chats** shows the same groups under **All**, in their own Work groups section. Tap a group to
+open or close it; press and hold it to rename it, settle its finished threads, or see how many
+threads are in which state.
+
+Threads that wait for you are listed under **Needs you**, and in their group as well. An approval
+stands under its thread there, with **Allow** and **Deny**, once the thread's machine is
+connected. A tap within half a second of a card appearing or leaving is ignored, because the cards
+have just moved. The other chips list plain threads.
+
+A group whose first thread is pinned stays in Pinned; one whose threads are all settled rests in
+Done.
 
 ## What is recorded
 
@@ -44,12 +58,14 @@ Each thread records only its own side, in `workGroup` (`packages/contracts/src/t
   node's own id; a client may list the node under its Hub id instead, and then finds the thread by
   its thread id.
 - `peers`: the threads that sent it a message, newest first, at most 16.
-- `title` and `customTitle`: the generated and the user's title, kept by the first thread.
+- `title` and `customTitle`: a legacy generated title (if present) and the user's explicit title,
+  kept by the first thread.
 
 This is for display only: it grants no access and does not count against
 [delegation limits](agent-control.md#delegation-limits). `planWorkGroups` in
 `packages/client-runtime/src/state/threads/workGroups.ts` puts the groups together in the client,
-because one node does not know the others' threads.
+because one node does not know the others' threads. `groupWorkRows` in `workGroupRows.ts` beside it
+sums up each group's line for web and the mobile app.
 
 Nodes that keep it report the `threadWorkGroups` capability. Both nodes of a link need it for a
 thread started across the link to be grouped; threads started before that stay on their own.

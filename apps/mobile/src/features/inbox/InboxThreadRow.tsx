@@ -14,7 +14,7 @@ import { relativeTime } from "../../lib/time";
 import { HighlightedText } from "../../components/HighlightedText";
 import type { InboxThreadRow as InboxThreadRowModel, InboxThreadState } from "./inboxModel";
 
-function statusDotClassName(state: InboxThreadState): string {
+export function statusDotClassName(state: InboxThreadState): string {
   switch (state) {
     case "needs-input":
     case "limited":
@@ -35,7 +35,7 @@ function statusDotClassName(state: InboxThreadState): string {
   }
 }
 
-function statusTextClassName(state: InboxThreadState): string {
+export function statusTextClassName(state: InboxThreadState): string {
   switch (state) {
     case "needs-input":
     case "reconnecting":

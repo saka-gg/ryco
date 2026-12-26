@@ -1,4 +1,4 @@
-import type { EnvironmentId, OrchestrationThreadActivity } from "@ryco/contracts";
+import { EnvironmentId, ThreadId, type OrchestrationThreadActivity } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -599,13 +599,24 @@ describe("single-row records of older builds", () => {
       rootThreadId: "thread-parent" as never,
       relationship: "delegated",
     };
+    const workGroup = {
+      startedBy: {
+        environmentId: EnvironmentId.make("other-node"),
+        threadId: ThreadId.make("thread-parent"),
+        nodeLabel: "Studio",
+      },
+    };
     const state = withStub(environmentState(["thread-valid", "thread-malformed"]), "archived-1");
     (state.threadShellById as Record<string, ThreadShell>)["thread-valid"] = shell("thread-valid", {
       lineage,
+      workGroup,
     });
     (state.threadShellById as Record<string, ThreadShell>)["thread-malformed"] = shell(
       "thread-malformed",
-      { lineage: { parentThreadId: "", relationship: 7 } as never },
+      {
+        lineage: { parentThreadId: "", relationship: 7 } as never,
+        workGroup: { startedBy: "someone" } as object,
+      },
     );
     const record = decodeStoredEnvironmentSnapshot(legacyRecord(state, 2), ENV)!;
     const shared = toWorkspaceMetadataSnapshot(record);
@@ -613,7 +624,9 @@ describe("single-row records of older builds", () => {
     expect(shared.threads[0]).not.toHaveProperty("session");
     const threads = new Map(shared.threads.map((thread) => [thread.id, thread]));
     expect(threads.get("thread-valid" as never)?.lineage).toEqual(lineage);
+    expect(threads.get(ThreadId.make("thread-valid"))?.workGroup).toEqual(workGroup);
     expect(threads.get("thread-malformed" as never)).not.toHaveProperty("lineage");
+    expect(threads.get(ThreadId.make("thread-malformed"))).not.toHaveProperty("workGroup");
     expect(threads.get("archived-1" as never)).toMatchObject({
       shellDetail: "archived-stub",
       modelSelection: null,

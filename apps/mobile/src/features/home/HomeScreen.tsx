@@ -33,6 +33,7 @@ import {
   type InboxThreadRow,
 } from "../inbox/inboxModel";
 import { buildChatsListing } from "../inbox/inboxDelegationModel";
+import { inboxSectionThreads } from "../inbox/inboxWorkGroupModel";
 import { CustomSnoozeSheetHost } from "../inbox/CustomSnoozeSheet";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { InboxScreen } from "../inbox/InboxScreen";
@@ -57,7 +58,7 @@ const CLEAR_FILTERS = "clear";
  * Working, Recent — with status chips, the machine picker, search and a
  * project filter in the header, and New task floating above the tab bar.
  * "By project" lists projects instead. Rows keep their swipe actions, pins and
- * long-press menus; delegated tasks fold under the chat that started them.
+ * long-press menus; threads that work together stand as one work group.
  */
 export function HomeScreen() {
   const navigation = useNavigation();
@@ -124,21 +125,19 @@ export function HomeScreen() {
     () =>
       byProject
         ? []
-        : stabilizeInboxSections(
-            buildInboxSections({
-              projects,
-              worktrees,
-              threads,
-              environments,
-              nodeScope: chats.nodeScope,
-              projectScope: chats.projectScope,
-              localQueuedThreadIds,
-              autoSettleAfterDays: preferences.sidebarAutoSettleAfterDays,
-              nowMs,
-              wokeSeenAtByThreadKey: wokeSeen,
-              pinnedThreadKeys,
-            }),
-          ),
+        : buildInboxSections({
+            projects,
+            worktrees,
+            threads,
+            environments,
+            nodeScope: chats.nodeScope,
+            projectScope: chats.projectScope,
+            localQueuedThreadIds,
+            autoSettleAfterDays: preferences.sidebarAutoSettleAfterDays,
+            nowMs,
+            wokeSeenAtByThreadKey: wokeSeen,
+            pinnedThreadKeys,
+          }),
     [
       byProject,
       chats.nodeScope,
@@ -149,17 +148,19 @@ export function HomeScreen() {
       pinnedThreadKeys,
       preferences.sidebarAutoSettleAfterDays,
       projects,
-      stabilizeInboxSections,
       threads,
       wokeSeen,
       worktrees,
     ],
   );
   // Chip counts and filtering read the unfolded rows; children fold after the filter.
-  const { sections: listedSections, chips } = useMemo(
-    () => buildChatsListing(inboxSections, chats.filter, lineageByKey),
-    [chats.filter, inboxSections, lineageByKey],
-  );
+  const { sections: listedSections, chips } = useMemo(() => {
+    const listing = buildChatsListing(inboxSections, chats.filter, lineageByKey, {
+      threads,
+      environments,
+    });
+    return { ...listing, sections: stabilizeInboxSections(listing.sections) };
+  }, [chats.filter, environments, inboxSections, lineageByKey, stabilizeInboxSections, threads]);
   const projectRows = useMemo(
     () =>
       byProject
@@ -292,7 +293,7 @@ export function HomeScreen() {
   // Opening a recent thread shows its whole conversation at once: the top rows are fetched
   // once Home is still, and a row as soon as a finger goes down on it.
   const prefetchRows = useMemo(
-    () => (byProject ? [] : listedSections.flatMap((section) => section.rows)),
+    () => (byProject ? [] : inboxSectionThreads(listedSections)),
     [byProject, listedSections],
   );
   const prefetchReadinessKey = environments

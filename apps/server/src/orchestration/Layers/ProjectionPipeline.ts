@@ -915,6 +915,11 @@ export const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationP
             // Always written so re-creating a soft-deleted id resets lineage.
             ...projectionLineageColumns(event.payload.lineage),
           });
+          // Recreating a soft-deleted id starts a new record; ordinary upserts preserve its group.
+          yield* projectionThreadRepository.setWorkGroup({
+            threadId: event.payload.threadId,
+            workGroup: null,
+          });
           return;
 
         case "thread.usage-limit-set": {

@@ -57,3 +57,13 @@ export const ORCHESTRATION_SHELL_STREAM_CHUNK_MAX_ITEMS = 128;
  * large: a few per thousand threads, still far below the cap.
  */
 export const ORCHESTRATION_SHELL_SNAPSHOT_PAGE_MAX_BYTES = 1024 * 1024;
+
+/**
+ * Encoded size a thread window may reach. The relay carries 4 MiB per message;
+ * a larger window fails with `response-too-large` and costs the client a
+ * halved re-subscribe, so the window is trimmed on the server instead.
+ */
+export const THREAD_WINDOW_MAX_ENCODED_BYTES = 3.5 * 1024 * 1024;
+
+export const encodedJsonBytes = (value: unknown): number =>
+  Buffer.byteLength(JSON.stringify(value), "utf8");
