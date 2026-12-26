@@ -26,10 +26,9 @@ export interface ThreadTitleRegenerationShape {
     threadId: ThreadId,
   ) => Effect.Effect<ThreadTitleRegenerateResult, ThreadTitleRegenerationError>;
   /**
-   * Names the work group `threadId` works in, once: after its first other threads (`others`)
-   * started or were written to. The thread the group starts from keeps the title. Does nothing
-   * when it has one, or when the group starts on another node, which names it. Never fails: a
-   * group without a title shows the title of the thread it starts from.
+   * Automatic group naming is disabled. Retained for existing callers; never reads
+   * conversation text, calls a model, or writes a title. The client falls back to the
+   * first thread's title and explicit group renaming remains independent.
    */
   readonly nameWorkGroup: (input: {
     readonly threadId: ThreadId;
