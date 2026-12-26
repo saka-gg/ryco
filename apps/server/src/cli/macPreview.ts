@@ -16,7 +16,6 @@ import {
   macExecutable,
   macManifest,
 } from "./computerUsePackage.ts";
-import { inspectReadiness } from "./computerUseReadiness.ts";
 
 const environment = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", LANG: "C" };
 function system(tool: string, args: string[]) {
@@ -156,6 +155,8 @@ export async function installPreview(
 export async function runPreview(baseDir: string, pin: Release, signal: AbortSignal) {
   const root = companionDirectory(baseDir);
   for (const path of [baseDir, join(baseDir, "companions"), root]) await ownedDirectory(path);
+  // Keep the release verifier usable on a clean signing runner without npm dependencies.
+  const { inspectReadiness } = await import("./computerUseReadiness.ts");
   const report = await inspectReadiness({
     baseDir,
     platform: process.platform,
