@@ -1,7 +1,13 @@
 // Explicit, separate build. Never part of npm install, node startup or Desktop packaging.
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  archiveName,
+  previewVersion,
+  reviewedCandidate,
+  sha256,
+  requireAcceptedNotarization,
+} from "./macPreviewRelease.ts";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { verifyBundle } from "../src/cli/macPreview.ts";
 import pkg from "../package.json" with { type: "json" };
@@ -33,6 +39,9 @@ if (
     "Usage on macOS arm64: node apps/server/scripts/buildMacPreview.ts NEW_DIRECTORY [--release IDENTITY TEAM_ID NOTARY_PROFILE]",
   );
 }
+const version = previewVersion(process.env.MAC_PREVIEW_VERSION ?? pkg.version);
+const keychain = process.env.MAC_PREVIEW_KEYCHAIN;
+const keychainArgs = keychain ? ["--keychain", keychain] : [];
 const root = resolve(output);
 const source = resolve(import.meta.dirname, "../native/mac-computer-use");
 const app = join(root, macBundle);
@@ -51,8 +60,8 @@ const info = {
   CFBundleIconFile: "icon.icns",
   CFBundleName: macBundle.slice(0, -4),
   CFBundlePackageType: "APPL",
-  CFBundleShortVersionString: pkg.version,
-  CFBundleVersion: pkg.version.split("-")[0],
+  CFBundleShortVersionString: version,
+  CFBundleVersion: version.split("-")[0],
   LSMinimumSystemVersion: "15.2",
   ExcludedIDs: [...COMPUTER_DENYLIST_BUNDLE_IDS],
   ExcludedNames: [...COMPUTER_DENYLIST_APP_NAMES],
@@ -81,31 +90,53 @@ run(
   "runtime",
   "--entitlements",
   join(source, "entitlements.plist"),
-  ...(release ? ["--timestamp", "--sign", identity!] : ["--timestamp=none", "--sign", "-"]),
+  ...(release
+    ? ["--timestamp", ...keychainArgs, "--sign", identity!]
+    : ["--timestamp=none", "--sign", "-"]),
   app,
 );
 run("codesign", "--verify", "--strict", app);
 if (release) {
   const zip = join(root, "preview.zip");
   run("ditto", "-c", "-k", "--keepParent", app, zip);
-  run("xcrun", "notarytool", "submit", zip, "--keychain-profile", profile!, "--wait");
-  run("xcrun", "stapler", "staple", app);
-  run("xcrun", "stapler", "validate", app);
-
-  // Release review promotes this pin into the matching CLI source. Never load a sidecar at runtime.
-  const pin = {
-    ...macManifest(pkg.version),
-    teamId: teamId!,
-    sha256: createHash("sha256").update(readFileSync(binary)).digest("hex"),
-  };
-  await verifyBundle(app, pin);
-  run(
-    "ditto",
-    "-c",
-    "-k",
-    "--keepParent",
-    app,
-    join(root, `ryco-preview-${pkg.version}-darwin-arm64.zip`),
+  const result = execFileSync(
+    "/usr/bin/xcrun",
+    [
+      "notarytool",
+      "submit",
+      zip,
+      "--keychain-profile",
+      profile!,
+      ...keychainArgs,
+      "--wait",
+      "--timeout",
+      "25m",
+      "--output-format",
+      "json",
+    ],
+    { encoding: "utf8" },
   );
-  writeFileSync(join(root, "candidate-pin.json"), JSON.stringify(pin, null, 2) + "\n");
+  requireAcceptedNotarization(result);
+  run("xcrun", "stapler", "staple", app);
+
+  const pin = { ...macManifest(version), teamId: teamId!, sha256: sha256(binary) };
+  const archive = join(root, archiveName(version));
+  run("ditto", "-c", "-k", "--keepParent", app, archive);
+  // Validate what a user actually unpacks, including the stapled ticket.
+  const extracted = join(root, "extracted");
+  run("ditto", "-x", "-k", archive, extracted);
+  const unpacked = join(extracted, macBundle);
+  run("xcrun", "stapler", "validate", unpacked);
+  await verifyBundle(unpacked, pin);
+  const candidate = {
+    ...pin,
+    archiveSha256: sha256(archive),
+    sourceCommit:
+      process.env.GITHUB_SHA ??
+      execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+    runId: process.env.GITHUB_RUN_ID ?? "",
+    attempt: process.env.GITHUB_RUN_ATTEMPT ?? "",
+  };
+  if (process.env.GITHUB_ACTIONS) reviewedCandidate(version, [candidate]);
+  writeFileSync(join(root, "candidate-pin.json"), JSON.stringify(candidate, null, 2) + "\n");
 }
