@@ -46,7 +46,9 @@ CLI embeds an exact release pin, `requires-verification` with a matching pin, an
 other runtime targets. This reports package eligibility only. It never indicates permission.
 
 After a matching signed release is available, use a local interactive terminal as the console user.
-Download and unpack the official companion yourself. Review the version and Team ID. The CLI
+Download the matching `ryco-preview-<version>-darwin-arm64.zip` from the official GitHub release.
+Compare `shasum -a 256` of the ZIP with the release notes before unpacking it. Review the
+version and Team ID against the [pins in the CLI source](../apps/server/src/cli/macPreviewReleases.json). The CLI
 does not fetch an app or reuse a Desktop installation.
 
 ```sh
@@ -82,16 +84,17 @@ release entry point can also be compiled without launching or signing a release.
 xcrun swiftc -typecheck -D RYCO_RELEASE -warnings-as-errors -target arm64-apple-macos15.2 apps/server/native/mac-computer-use/main.swift
 ```
 
-Only in a trusted release environment, append `--release IDENTITY TEAM_ID NOTARY_PROFILE` to
-the build command to sign with Developer ID and hardened runtime, submit to Apple's notary
-service and staple the ticket. The build verifies the result before producing a versioned zip
-and a candidate pin. Review the publisher, provenance and digest and include the approved entry
-in [macPreviewReleases.json](../apps/server/src/cli/macPreviewReleases.json) before building the
-matching CLI. The digest covers the signed thin arm64 executable. Strict codesign verification
+For distribution, follow the [Mac preview release checklist](release.md#standalone-mac-preview-companion).
+The manual signing workflow produces a candidate. The Release workflow attaches the exact ZIP
+only after a separate review adds the pin to the matching CLI. Local builds with
+`--release IDENTITY TEAM_ID NOTARY_PROFILE` are for trusted build environments with credentials
+already configured. They lack the workflow provenance required for publication.
+
+The CLI checks the digest of the signed thin arm64 executable. Strict codesign verification
 checks the resource seal, bundle identity, Developer ID team and notarization, followed by
 Gatekeeper assessment. The CLI never takes trust data from a local sidecar or environment flag.
 Removing a pin affects newly built CLIs. Previously distributed builds require an update or
-OS revocation. Automated publication and live revocation distribution remain future work.
+OS revocation. Live revocation distribution remains future work.
 
 Before publishing, qualify the exact signed pair on an attended Mac using a disposable home and
 a single disposable window with a synthetic label. Verify cancellation, unsupported targets,
