@@ -1,5 +1,5 @@
 {
-  "description": "Harness results of the work-* scenarios of apps/server/scripts/measure-reconnect-catch-up.ts (docs/performance-testing.md, \"Catching up on an agent at work\"). Not native-device results. Metrics are [median, min, max]; times in ms.",
+  "description": "Harness results of the work-* scenarios of apps/server/scripts/measure-reconnect-catch-up.ts (docs/performance-testing.md, \"Catching up on an agent at work\"). Not native-device results. Metrics are [median, min, max]; times in ms. Historical counts: 160 uncut connections (including post-cut resumes) and 20 deliberate interruptions, with zero errors recorded by the original harness. For cut-work-60/window/cycle 2, the settled fields measure the new resumed connection only, not completion of the canceled older-history backfill. Historical metric values are unchanged.",
   "runs": [
     {
       "environment": {

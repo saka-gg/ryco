@@ -555,8 +555,10 @@ messages were 2 to 3 % of a gap's bytes, and no reply reached the 32,000-charact
 | 60 min | 538    | 967                                | 999                        |
 
 The thread holds eight hours of such work before the first disconnect. Medians of five runs, each with a
-gap of its own, replay / snapshot. All 180 measured reconnects succeeded. Data with ranges:
-[measurements/reconnect-work-gaps.json](measurements/reconnect-work-gaps.json).
+gap of its own, replay / snapshot. The 180 historical observations include 160 uncut connections
+(including the post-cut resumes) and 20 deliberate interruptions. The original harness recorded zero
+errors; ten cut replay observations had not caught up and none of the 20 cut observations had settled.
+Data with ranges: [measurements/reconnect-work-gaps.json](measurements/reconnect-work-gaps.json).
 
 Direct route:
 
@@ -597,7 +599,13 @@ Crossover in minutes away, with the measured interval; the snapshot is lower abo
   move in padding steps of 16 KiB, so its crossovers are coarse.
 - A connection lost 4 s into the hour's catch-up left the replay with nothing applied, on both routes; it
   started over and took 17.5 s (direct) and 17.7 s (relay). The snapshot had arrived by then and resumed in
-  0.2 and 0.5 s.
+  0.2 and 0.5 s. These latter times show only the resumed connection reaching the sequence already
+  applied, not completion of its interrupted older-history backfill. The first snapshot connection
+  completed a median of one of six history pages on direct and four of six on relay before the cut.
+  The next connection requested no history pages. The historical JSON's `settledMs` and
+  `settledWireBytes` for `cut-work-60` / `window` / cycle 2 therefore describe that resumed
+  connection only; full history settlement was not measured. The raw values are retained for
+  reproducibility, not as evidence of completed backfill.
 
 The mix comes from one machine's log, mostly one provider's threads. Other providers write other events.
 
