@@ -27,6 +27,13 @@ export default {
     "Entwicklungs-Build: Erteile {app} die Berechtigungen in den macOS-Einstellungen. Bleibt die Bildschirmaufnahme danach verweigert, starte diesen Build neu.",
   "use.permissions.description":
     "Klicke auf eine Berechtigung, um sie anzufordern. Der Zugriff wird erneut geprüft, wenn du aus den Systemeinstellungen zurückkommst.",
+  "use.permissions.windowsTitle": "Nativer Windows-Hilfsprozess",
+  "use.permissions.windowsDescription":
+    "Windows verwendet andere Schutzmechanismen; macOS-Berechtigungsanfragen gelten hier nicht. Diese Prüfung dient der Diagnose und gewährt keinen Zugriff. Wähle die Zugriffe unten selbst und bestätige Windows-Sicherheitsabfragen manuell.",
+  "use.permissions.windowsCheck": "Hilfsprozess prüfen",
+  "use.permissions.windowsNotChecked": "Nicht geprüft",
+  "use.permissions.windowsResponded": "Hilfsprozess antwortet; Unterstützung nicht validiert",
+  "use.permissions.windowsUnavailable": "Hilfsprozess nicht verfügbar",
   "use.permissions.check": "Berechtigungen prüfen",
   "use.permissions.accessibility": "Bedienungshilfen",
   "use.permissions.screenRecording": "Bildschirmaufnahme",
@@ -75,6 +82,9 @@ export default {
     "Der Ryco-Server dieses Macs ist nicht verbunden. Verbinde ihn erneut und versuch es dann noch einmal.",
   "beta.setupFailed": "Die Einrichtung des Computers ist fehlgeschlagen.",
   "beta.title": "Computer-Nutzung",
+  "beta.windows.unavailable": "Die Beta der Computer-Nutzung ist unter Windows nicht verfügbar",
+  "beta.windows.description":
+    "Die Einstellungen für die Browser- und App-Steuerung unten sind davon unabhängig. Die native Nutzung unter Windows muss noch validiert werden.",
   "beta.description":
     "Lass Agents aus jedem Chat heraus die Apps deines Macs und einen Browser nutzen.",
   "beta.badge": "Beta",

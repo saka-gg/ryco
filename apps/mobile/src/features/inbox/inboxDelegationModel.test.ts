@@ -1,4 +1,5 @@
-import type { EnvironmentId, ThreadId } from "@ryco/contracts";
+import { ThreadId, type EnvironmentId } from "@ryco/contracts";
+import type { SidebarThreadSummary } from "@ryco/client-runtime/state/threads";
 import type { ThreadLineage } from "@ryco/contracts/orchestration";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -115,6 +116,19 @@ describe("summarizeDelegatedGroup", () => {
 });
 
 describe("buildChatsListing", () => {
+  const created = (id: string, parent: string | null) =>
+    ({
+      environmentId: ENV,
+      id: ThreadId.make(id),
+      title: id,
+      createdAt: `2026-11-08T0${parent === null ? 1 : 2}:00:00.000Z`,
+      lineage: parent === null ? null : lineage(parent),
+    }) as SidebarThreadSummary;
+  const source = {
+    threads: [created("parent", null), created("a", "parent"), created("b", "parent")],
+    environments: [{ environmentId: ENV, label: "Mac" }],
+  };
+
   // A resting parent with two working delegated children (the review's case).
   const sections: InboxSection[] = [
     {
@@ -129,7 +143,7 @@ describe("buildChatsListing", () => {
   ];
 
   it("counts and lists working children under Working although their parent rests", () => {
-    const listing = buildChatsListing(sections, "working", new Map());
+    const listing = buildChatsListing(sections, "working", new Map(), source);
     expect(listing.chips.find((chip) => chip.filter === "working")?.count).toBe(2);
     expect(keysOf(listing.sections)).toEqual([
       [
@@ -142,9 +156,29 @@ describe("buildChatsListing", () => {
     ]);
   });
 
-  it("folds them under the parent in All, keeping the Working count", () => {
-    const listing = buildChatsListing(sections, "all", new Map());
+  it("lists them as one work group in All, keeping the Working count", () => {
+    const listing = buildChatsListing(sections, "all", new Map(), source);
     expect(listing.chips.find((chip) => chip.filter === "working")?.count).toBe(2);
-    expect(keysOf(listing.sections)).toEqual([["recent", [["parent", ["a", "b"]]]]]);
+    expect(keysOf(listing.sections)).toEqual([["groups", [["parent", []]]]]);
+    expect(listing.sections[0]!.rows[0]!.workGroup?.rows.map((r) => r.threadId)).toEqual([
+      "parent",
+      "a",
+      "b",
+    ]);
+  });
+
+  it("still folds snoozed children under their snoozed parent", () => {
+    const snoozed: InboxSection[] = [
+      {
+        key: "snoozed",
+        title: "Snoozed",
+        rows: [
+          row("parent", "idle", { attentionState: "snoozed" }),
+          row("a", "idle", { attentionState: "snoozed", lineage: lineage("parent") }),
+        ],
+      },
+    ];
+    const listing = buildChatsListing(snoozed, "all", new Map(), source);
+    expect(keysOf(listing.sections)).toEqual([["snoozed", [["parent", ["a"]]]]]);
   });
 });

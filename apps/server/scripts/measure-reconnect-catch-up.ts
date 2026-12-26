@@ -1,81 +1,91 @@
 /**
  * Measures what a phone pays to catch a long thread up after a reconnect: a replay of the
- * events it missed (`resumeFromSequence`) against a fresh bounded window (no resume point), on
- * the real WebSocket path, through a throttled link. Run with Node (server runtime):
+ * events it missed (`resumeFromSequence`) against a fresh bounded window, over a throttled link.
+ * Harness numbers from a Node client, never native-device ones. Run with Node 24:
  *
- *   node apps/server/scripts/measure-reconnect-catch-up.ts --work-dir <dir> \
- *     [--direct-port 39240] [--connect-port 39140] [--turns 150] [--large-bytes 40000] \
- *     [--scenarios all|name,name] [--follow-ms 30000] [--deflate off|on] [--json <file>]
+ *   node apps/server/scripts/measure-reconnect-catch-up.ts --work-dir <new dir> \
+ *     [--scenarios all|name,name] [--transports direct,relay,direct-deflate] \
+ *     [--repetitions 3] [--jobs 4] [--delay-ms 100] [--down-kbps 500] [--up-kbps 200] \
+ *     [--window-ms 30000] [--cut-ms 4000] [--turns 150] [--json <file>]
  *
- * `--connect-port` is where the client connects: put the lab's bandwidth-capped proxy there,
- * pointed at `--direct-port` (`bun scripts/perf/cli.ts delay-proxy --listen-port 39140
- * --target-port 39240 --delay-ms 100 --down-kbps 500 --up-kbps 200`). Without it the client
- * connects straight to the node: bytes stay exact, times are loopback times.
+ * Each job (scenario, transport, arm, repetition) is a process of its own with its own copy of
+ * a fixture home, a real `ryco serve` node and a shaped loopback link (`scripts/perf/delayProxy`:
+ * one-way delay and a bandwidth cap per direction). A phone-shaped client keeps the last
+ * sequence it applied and disconnects; the node stops; events are appended through the engine
+ * (no provider runs, so the node cannot produce them itself); the node starts again; the client
+ * reconnects. It asks for what the app asks for: the phone's first-window limits, preview
+ * payloads, checkpoint summaries, slim live events, the thread list's own resume, and the app's
+ * history backfill (its real `createThreadHistoryPaginationController`). The arms differ in one
+ * field of one request:
  *
- * Each scenario runs twice from an identical home, once per arm. The node is a real
- * `ryco serve` process on a fixture home written through the real engine (`fixtureEngine.ts`).
- * A phone-shaped client (the mobile app's window limits, preview payloads, slim live events)
- * subscribes to the long thread and keeps the last sequence it applied. It disconnects; the
- * node stops; events are appended through the engine (no provider runs, so the node cannot
- * produce them itself); the node starts again; the client reconnects:
+ * - `replay`: with `resumeFromSequence`, as the app does. The node replays the missed events.
+ * - `window`: without it. The node sends a bounded window, as it does past 1,000 events.
  *
- * - `replay`: with `resumeFromSequence`, as the app does. The node replays the missed events
- *   (its admission compares event counts) or falls back to a window.
- * - `window`: without it. The node sends a bounded window, and 750 ms later the client reads
- *   the rest of its usual window as history pages, as the app's backfill does.
+ * Scenario names say what the client missed:
  *
- * Recorded per reconnect, split at the moment the thread is current again (first view) and the
- * follow window after it: TCP bytes read and written by the client (framing and compression
- * included), decoded payload bytes, stream chunks and the acknowledged round trips between them
- * with the server's ack waits, history page requests and their latency, and the time from the
- * subscribe call to the head item and to current. The ws-token HTTP request and the socket's
- * upgrade happen before the subscribe call, the same for both arms, and are not counted.
+ * - `messages-<count>x<bytes>`: finished assistant replies, one event each;
+ * - `activities-<count>x<bytes>`: tool results, one event each;
+ * - `work-<minutes>`: what an agent at work writes in that time, mostly tool calls, in a thread
+ *   that already holds hours of it (`reconnectWorkHistory.ts`); `twice-work-` and `cut-work-` as
+ *   below;
+ * - `turns-<count>`: ordinary turns; `children-50`: a turn in the thread and its 50 children;
+ * - `quick-reconnect`: nothing, and the node did not restart;
+ * - `twice-<count>x<bytes>`: like `messages`, then a second disconnect that misses as much again;
+ * - `cut-<count>x<bytes>`: like `messages`, but the second disconnect comes `--cut-ms` into the
+ *   first catch-up. The client reconnects at once, from what it had applied by then.
  *
- * Scenarios: `quick-reconnect` (socket drop, no node restart, nothing missed), `small-5`
- * (positive control), `small-40` / `large-messages-40` / `large-activities-40` (equal counts,
- * different sizes), `large-messages-120` (expensive replay), `repeated-disconnect` (three cycles
- * of two turns), `children-50` (a parent with 50 delegated children: every child and the parent
- * run a turn while the app is in the background; the foreground switch resumes the shell alongside
- * the parent's window, as the app does on a direct connection, in both arms).
+ * Everything is measured from the reconnect's first subscribe call, up to four moments: the
+ * first usable (missed) content applied, everything missed applied, a fixed 30 s, and the
+ * backfill done.
+ * The ws-token request and the socket's upgrade come before it, the same in both arms.
  *
  * @module measure-reconnect-catch-up
  */
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { constants, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Socket as TcpSocket } from "node:net";
+import { arch, cpus, loadavg, platform } from "node:os";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
-import { promisify } from "node:util";
-import { parseArgs } from "node:util";
+import { parseArgs, promisify } from "node:util";
 
 import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import { createThreadHistoryPaginationController } from "@ryco/client-runtime/connection";
 import {
-  CheckpointRef,
-  EventId,
-  MessageId,
+  EnvironmentId,
   ORCHESTRATION_WS_METHODS,
-  ProjectId,
-  ProviderInstanceId,
-  RuntimeSessionId,
-  ThreadId,
-  TurnId,
   type OrchestrationThreadHistoryLimits,
+  type OrchestrationThreadHistoryState,
 } from "@ryco/contracts";
 import { isUnknownUnionMember } from "@ryco/contracts/base-schemas";
-import { Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { Cause, Effect, Exit, Layer, Scope, Stream } from "effect";
 import * as Socket from "effect/socket/Socket";
 
+import { startDelayProxy } from "../../../scripts/perf/delayProxy.ts";
 import { connectCliRemote, type CliRemoteRpcClient } from "../src/cliRemote/remotes.ts";
-import { openFixtureEngine, type FixtureEngine } from "./fixtureEngine.ts";
+import {
+  type AppendSpec,
+  LONG_THREAD_ID,
+  appendWhileAway,
+  buildFixtureHome,
+  readFixtureCorpus,
+} from "./reconnectCatchUpFixture.ts";
+import { WORK_GAPS, workGap } from "./reconnectWorkHistory.ts";
 import {
   type CatchUpArm,
+  type CatchUpTransport,
   type ReconnectMeasurement,
+  type Sweep,
   type WireFrame,
-  compareArms,
-  formatComparisonTable,
-  formatMeasurementsTable,
-  intervalCost,
+  type WireSample,
+  costUntil,
+  formatCrossoverTable,
+  formatSummaryTable,
   rpcEnvelopes,
+  summarize,
+  sweepCrossovers,
 } from "./reconnectCatchUpModel.ts";
+import { RelayCarrierSocket, startRelayCarrier } from "./reconnectRelayCarrier.ts";
 
 const execFileAsync = promisify(execFile);
 const serverEntry = resolve(import.meta.dirname, "../src/bin.ts");
@@ -88,367 +98,142 @@ const PHONE_INITIAL_LIMITS: OrchestrationThreadHistoryLimits = {
   activities: 60,
   checkpoints: 30,
 };
-const USUAL_WINDOW_LIMITS = { messages: 150, activities: 150 } as const;
+const USUAL_WINDOW_LIMITS: OrchestrationThreadHistoryLimits = {
+  messages: 150,
+  proposedPlans: 30,
+  activities: 150,
+  checkpoints: 30,
+};
+const BACKFILL_COLLECTIONS = ["messages", "activities", "checkpoints", "proposedPlans"] as const;
 const BACKFILL_DELAY_MS = 750;
 const PHONE_WINDOW_REQUEST = {
   limits: PHONE_INITIAL_LIMITS,
   historyRecovery: "active",
   activityPayloads: "preview",
   messageText: "preview",
+  checkpointFiles: "summary",
   liveActivityPayloads: "preview",
   liveEventForm: "slim",
 } as const;
-
-// ── Fixture content ─────────────────────────────────────────────────────
-
-const PROJECT_ID = ProjectId.make("bench-project");
-const LONG_THREAD_ID = ThreadId.make("bench-long-thread");
-const WORDS =
-  "replay the missed events after a reconnect or send a bounded window measure bytes on a throttled link check acknowledgements per chunk keep the cached thread visible while the node catches up compare small compressible updates with large assistant replies".split(
-    " ",
-  );
-
-function makeRandom(seed: number) {
-  let state = seed >>> 0;
-  const next = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  return {
-    int: (min: number, max: number) => min + Math.floor(next() * (max - min + 1)),
-    pick: <T>(items: ReadonlyArray<T>): T => items[Math.floor(next() * items.length)]!,
-  };
-}
-type Random = ReturnType<typeof makeRandom>;
-
-/** Prose of about `bytes` characters: compressible like real replies, not a repeated string. */
-function prose(random: Random, bytes: number): string {
-  const words: string[] = [];
-  let length = 0;
-  while (length < bytes) {
-    const word = random.pick(WORDS);
-    words.push(word);
-    length += word.length + 1;
-  }
-  return words.join(" ").slice(0, bytes);
-}
-
-/** Writes history into a home through the engine, with its own clock and ids. */
-class HistoryWriter {
-  private clockMs: number;
-  private serial = 0;
-  private readonly engine: FixtureEngine;
-  private readonly random: Random;
-  constructor(engine: FixtureEngine, random: Random, clockOffsetMs = 0) {
-    this.engine = engine;
-    this.random = random;
-    this.clockMs = Date.parse("2026-11-01T09:00:00.000Z") + clockOffsetMs;
-  }
-
-  private tick(ms = 1_000) {
-    this.clockMs += ms;
-    return new Date(this.clockMs).toISOString();
-  }
-
-  private nextId(kind: string) {
-    this.serial += 1;
-    return `bench-${kind}-${this.clockMs}-${this.serial}`;
-  }
-
-  async createProject(workspaceRoot: string) {
-    await this.engine.dispatch({
-      type: "project.create",
-      projectId: PROJECT_ID,
-      title: "Reconnect bench",
-      workspaceRoot,
-      createdAt: this.tick(),
-    });
-  }
-
-  async createThread(threadId: ThreadId, title: string, parentThreadId?: ThreadId) {
-    await this.engine.dispatch({
-      ...(parentThreadId === undefined
-        ? { type: "thread.create" }
-        : { type: "thread.delegated.create", parentThreadId }),
-      threadId,
-      projectId: PROJECT_ID,
-      title,
-      modelSelection: { instanceId: "codex", model: "gpt-5.5-codex" },
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: null,
-      createdAt: this.tick(),
-    });
-  }
-
-  private session(threadId: ThreadId, status: "running" | "ready", activeTurnId: TurnId | null) {
-    return {
-      threadId,
-      status,
-      providerName: "codex",
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      runtimeSessionId: RuntimeSessionId.make(`bench-runtime-${threadId}`),
-      runtimeMode: "full-access",
-      activeTurnId,
-      lastError: null,
-      updatedAt: new Date(this.clockMs).toISOString(),
-    };
-  }
-
-  /**
-   * One ordinary turn, about 12–20 thread events: the prompt, a few tools, two usage reports,
-   * an assistant reply of `replyBytes`, the turn's diff and the session's states.
-   */
-  async turn(threadId: ThreadId, replyBytes = this.random.int(1_500, 6_000)) {
-    const turnId = TurnId.make(this.nextId("turn"));
-    await this.engine.dispatch({
-      type: "thread.turn.start",
-      threadId,
-      message: {
-        messageId: MessageId.make(this.nextId("user")),
-        role: "user",
-        text: prose(this.random, this.random.int(80, 600)),
-        attachments: [],
-      },
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      createdAt: this.tick(),
-    });
-    await this.engine.dispatch({
-      type: "thread.session.set",
-      threadId,
-      session: this.session(threadId, "running", turnId),
-      createdAt: this.tick(),
-    });
-    const tools = this.random.int(2, 5);
-    for (let tool = 0; tool < tools; tool += 1) {
-      for (const kind of ["tool.started", "tool.completed"] as const) {
-        await this.activity(threadId, turnId, kind, this.random.int(60, 400));
-      }
-    }
-    for (let report = 0; report < 2; report += 1) {
-      const createdAt = this.tick(200);
-      await this.engine.dispatch({
-        type: "thread.activity.append",
-        threadId,
-        activity: {
-          id: EventId.make(this.nextId("usage")),
-          tone: "info",
-          kind: "context-window.updated",
-          summary: "Context window updated",
-          payload: { usedTokens: 40_000 + report, maxTokens: 400_000 },
-          turnId,
-          createdAt,
-        },
-        createdAt,
-      });
-    }
-    const assistantMessageId = MessageId.make(this.nextId("assistant"));
-    await this.assistantMessage(threadId, turnId, replyBytes, assistantMessageId);
-    const completedAt = this.tick();
-    await this.engine.dispatch({
-      type: "thread.turn.diff.complete",
-      threadId,
-      turnId,
-      completedAt,
-      checkpointRef: CheckpointRef.make(`refs/ryco/checkpoints/${threadId}/${turnId}`),
-      status: "ready",
-      files: [{ path: "src/replay.ts", kind: "modified", additions: 12, deletions: 3 }],
-      assistantMessageId,
-      checkpointTurnCount: 1,
-      createdAt: completedAt,
-    });
-    await this.engine.dispatch({
-      type: "thread.session.set",
-      threadId,
-      session: this.session(threadId, "ready", null),
-      createdAt: this.tick(),
-    });
-  }
-
-  async activity(
-    threadId: ThreadId,
-    turnId: TurnId | null,
-    kind: "tool.started" | "tool.completed",
-    detailBytes: number,
-  ) {
-    const createdAt = this.tick(300);
-    await this.engine.dispatch({
-      type: "thread.activity.append",
-      threadId,
-      activity: {
-        id: EventId.make(this.nextId("activity")),
-        tone: "tool",
-        kind,
-        summary: `Bash ${this.random.pick(WORDS)}`,
-        payload: {
-          itemType: "command_execution",
-          title: "Bash",
-          ...(kind === "tool.completed" ? { detail: prose(this.random, detailBytes) } : {}),
-        },
-        turnId,
-        createdAt,
-      },
-      createdAt,
-    });
-  }
-
-  async assistantMessage(
-    threadId: ThreadId,
-    turnId: TurnId | null,
-    bytes: number,
-    messageId = MessageId.make(this.nextId("assistant")),
-  ) {
-    await this.engine.dispatch({
-      type: "thread.message.assistant.complete",
-      threadId,
-      messageId,
-      text: prose(this.random, bytes),
-      turnId,
-      createdAt: this.tick(),
-    });
-  }
-}
+/** A replay that has not caught up by then is reported as it stands. */
+const CATCH_UP_CEILING_MS = 300_000;
 
 // ── Scenarios ───────────────────────────────────────────────────────────
-
-type AppendSpec =
-  | { readonly kind: "none" }
-  | { readonly kind: "small"; readonly count: number }
-  | { readonly kind: "large-messages"; readonly count: number }
-  | { readonly kind: "large-activities"; readonly count: number }
-  | { readonly kind: "turns"; readonly count: number }
-  | { readonly kind: "children-turns" };
 
 interface Scenario {
   readonly name: string;
   readonly children: number;
-  /** Each cycle: what happens while the client is away, and whether the node restarts. */
+  /** Hours of work the thread holds before the first disconnect. */
+  readonly workHours: number;
+  /** What the client misses on each disconnect. */
   readonly cycles: ReadonlyArray<AppendSpec>;
+  /** The second disconnect comes during the first catch-up instead of after it. */
+  readonly cut: boolean;
 }
 
-const SCENARIOS: ReadonlyArray<Scenario> = [
-  { name: "quick-reconnect", children: 0, cycles: [{ kind: "none" }] },
-  { name: "small-5", children: 0, cycles: [{ kind: "small", count: 5 }] },
-  { name: "small-40", children: 0, cycles: [{ kind: "small", count: 40 }] },
-  { name: "large-messages-40", children: 0, cycles: [{ kind: "large-messages", count: 40 }] },
-  { name: "large-activities-40", children: 0, cycles: [{ kind: "large-activities", count: 40 }] },
-  { name: "large-messages-120", children: 0, cycles: [{ kind: "large-messages", count: 120 }] },
-  {
-    name: "repeated-disconnect",
-    children: 0,
-    cycles: [
-      { kind: "turns", count: 2 },
-      { kind: "turns", count: 2 },
-      { kind: "turns", count: 2 },
-    ],
-  },
-  { name: "children-50", children: 50, cycles: [{ kind: "children-turns" }] },
+/** Equal event counts, growing payloads: the first is the small-replay control. */
+const SIZE_SWEEP = [
+  120, 500, 1_000, 2_000, 3_000, 4_000, 6_000, 8_000, 12_000, 16_000, 24_000, 31_000, 33_000,
+  40_000,
 ];
+/** Equal payloads, growing event counts: once with the control's size, once with ordinary replies. */
+const COUNT_SWEEP = [5, 10, 20, 40, 80];
+const COUNT_SWEEP_SIZES = [120, 4_000];
+const DEFAULT_SCENARIOS = [
+  "quick-reconnect",
+  ...SIZE_SWEEP.map((bytes) => `messages-40x${bytes}`),
+  ...COUNT_SWEEP_SIZES.flatMap((bytes) => COUNT_SWEEP.map((count) => `messages-${count}x${bytes}`)),
+  // Longer than the fixed window on the default link.
+  "messages-120x40000",
+  "activities-40x40000",
+  "turns-2",
+  "children-50",
+  "twice-40x120",
+  "twice-40x40000",
+  "cut-40x120",
+  "cut-40x40000",
+  ...WORK_GAPS.map(({ minutes }) => `work-${minutes}`),
+  "twice-work-15",
+  "cut-work-60",
+];
+/** Enough that a window and the pages after it hold work, not the turns before it. */
+const WORK_HISTORY_HOURS = 8;
 
-interface BenchOptions {
-  readonly workDir: string;
-  readonly directPort: number;
-  readonly connectPort: number;
-  readonly turns: number;
-  readonly largeBytes: number;
-  readonly followMs: number;
-  readonly quietMs: number;
-  readonly deflate: boolean;
-}
-
-const childThreadId = (index: number) => ThreadId.make(`bench-child-${index + 1}`);
-
-async function buildHome(home: string, scenario: Scenario, options: BenchOptions) {
-  rmSync(home, { recursive: true, force: true });
-  const workspace = join(home, "workspaces", "project-1");
-  mkdirSync(workspace, { recursive: true });
-  const engine = await openFixtureEngine(home, { commandIdPrefix: "bench-base", quiet: true });
-  try {
-    const writer = new HistoryWriter(engine, makeRandom(1));
-    await writer.createProject(workspace);
-    await writer.createThread(LONG_THREAD_ID, "Long mobile thread");
-    for (let turn = 0; turn < options.turns; turn += 1) await writer.turn(LONG_THREAD_ID);
-    for (let child = 0; child < scenario.children; child += 1) {
-      await writer.createThread(childThreadId(child), `Child ${child + 1}`, LONG_THREAD_ID);
-      await writer.turn(childThreadId(child), 1_000);
-    }
-  } finally {
-    await engine.close();
+function parseScenario(name: string): Scenario {
+  if (name === "quick-reconnect") {
+    return { name, children: 0, workHours: 0, cycles: [{ kind: "none" }], cut: false };
   }
-  return workspace;
-}
-
-/** Appends one cycle's history while the node is stopped; returns the thread's target sequence. */
-async function appendWhileAway(
-  home: string,
-  spec: AppendSpec,
-  cycle: number,
-  options: BenchOptions,
-): Promise<{ readonly target: number; readonly events: number; readonly payloadBytes: number }> {
-  const engine = await openFixtureEngine(home, {
-    commandIdPrefix: `bench-cycle-${cycle}`,
-    quiet: true,
-  });
-  try {
-    const before = await threadLogState(engine);
-    const writer = new HistoryWriter(engine, makeRandom(100 + cycle), (cycle + 1) * 86_400_000);
-    switch (spec.kind) {
-      case "none":
-        break;
-      case "small":
-        for (let index = 0; index < spec.count; index += 1) {
-          await writer.activity(LONG_THREAD_ID, null, "tool.completed", 120);
-        }
-        break;
-      case "large-messages":
-        for (let index = 0; index < spec.count; index += 1) {
-          await writer.assistantMessage(LONG_THREAD_ID, null, options.largeBytes);
-        }
-        break;
-      case "large-activities":
-        for (let index = 0; index < spec.count; index += 1) {
-          await writer.activity(LONG_THREAD_ID, null, "tool.completed", options.largeBytes);
-        }
-        break;
-      case "turns":
-        for (let index = 0; index < spec.count; index += 1) await writer.turn(LONG_THREAD_ID);
-        break;
-      case "children-turns":
-        for (let child = 0; child < 50; child += 1) await writer.turn(childThreadId(child), 1_000);
-        await writer.turn(LONG_THREAD_ID);
-        break;
-    }
-    const after = await threadLogState(engine);
+  if (name === "children-50") {
     return {
-      target: after.lastSequence,
-      events: after.events - before.events,
-      payloadBytes: after.payloadBytes - before.payloadBytes,
+      name,
+      children: 50,
+      workHours: 0,
+      cycles: [{ kind: "children-turns", children: 50 }],
+      cut: false,
     };
-  } finally {
-    await engine.close();
   }
+  const work = /^(?:(twice|cut)-)?work-(\d+)$/u.exec(name);
+  if (work !== null) {
+    const spec: AppendSpec = { kind: "work", minutes: workGap(Number(work[2])).minutes };
+    return { name, children: 0, workHours: WORK_HISTORY_HOURS, ...disconnects(work[1], spec) };
+  }
+  const match = /^(messages|activities|twice|cut|turns)-(\d+)(?:x(\d+))?$/u.exec(name);
+  const [, kind, count, bytes] = match ?? [];
+  if (kind === "turns" && bytes === undefined) {
+    return {
+      name,
+      children: 0,
+      workHours: 0,
+      ...disconnects(kind, { kind, count: Number(count) }),
+    };
+  }
+  if (kind === undefined || kind === "turns" || bytes === undefined) {
+    throw new Error(`Unknown scenario "${name}"`);
+  }
+  const spec: AppendSpec = {
+    kind: kind === "activities" ? kind : "messages",
+    count: Number(count),
+    bytes: Number(bytes),
+  };
+  return { name, children: 0, workHours: 0, ...disconnects(kind, spec) };
 }
 
-async function threadLogState(engine: FixtureEngine) {
-  const [row] = await engine.query(
-    (sql) =>
-      sql<{
-        readonly lastSequence: number | null;
-        readonly events: number;
-        readonly payloadBytes: number | null;
-      }>`SELECT MAX(sequence) AS lastSequence, COUNT(*) AS events, SUM(LENGTH(payload_json)) AS payloadBytes
-         FROM orchestration_events WHERE aggregate_kind = 'thread' AND stream_id = ${LONG_THREAD_ID}`,
-  );
-  return {
-    lastSequence: row?.lastSequence ?? 0,
-    events: row?.events ?? 0,
-    payloadBytes: row?.payloadBytes ?? 0,
-  };
+/** `twice` misses as much again after the first catch-up; `cut` breaks the first one off. */
+function disconnects(kind: string | undefined, spec: AppendSpec): Pick<Scenario, "cycles" | "cut"> {
+  if (kind === "cut") return { cycles: [spec, { kind: "none" }], cut: true };
+  return { cycles: kind === "twice" ? [spec, spec] : [spec], cut: false };
+}
+
+/** The size sweeps (one count) and count sweeps (one size) among the measured scenarios. */
+function sweepsOf(names: ReadonlyArray<string>): ReadonlyArray<Sweep> {
+  const cells = names.flatMap((name) => {
+    const match = /^messages-(\d+)x(\d+)$/u.exec(name);
+    return match === null ? [] : [{ name, count: Number(match[1]), bytes: Number(match[2]) }];
+  });
+  const sweeps = [
+    ...[...new Set(cells.map((cell) => cell.count))].map((count) => ({
+      name: `${count} missed replies, size varies`,
+      unit: "characters each",
+      points: cells
+        .filter((cell) => cell.count === count)
+        .map((cell) => ({ scenario: cell.name, x: cell.bytes })),
+    })),
+    ...[...new Set(cells.map((cell) => cell.bytes))].map((bytes) => ({
+      name: `${bytes}-character replies, count varies`,
+      unit: "missed replies",
+      points: cells
+        .filter((cell) => cell.bytes === bytes)
+        .map((cell) => ({ scenario: cell.name, x: cell.count })),
+    })),
+    {
+      name: "An agent at work, time away varies",
+      unit: "minutes away",
+      points: WORK_GAPS.map(({ minutes }) => ({ scenario: `work-${minutes}`, x: minutes })).filter(
+        ({ scenario }) => names.includes(scenario),
+      ),
+    },
+  ];
+  return sweeps.filter((sweep) => sweep.points.length >= 3);
 }
 
 // ── The node ────────────────────────────────────────────────────────────
@@ -524,65 +309,84 @@ async function issueToken(home: string) {
   return token;
 }
 
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const address = server.address();
+  await new Promise<void>((done) => server.close(() => done()));
+  if (address === null || typeof address === "string") throw new Error("No free port");
+  return address.port;
+}
+
 // ── The measuring client ────────────────────────────────────────────────
 
-/** A `ws` socket that records every message and its TCP byte counters. */
+/** Records every RPC message of one socket and samples its TCP byte counters as bytes arrive. */
 class WireMeter {
   readonly frames: WireFrame[] = [];
-  private socket: { readonly bytesRead: number; readonly bytesWritten: number } | null = null;
-  private readonly deflate: boolean;
+  readonly samples: WireSample[] = [];
+  private tcp: TcpSocket | null = null;
+  private terminate: () => void = () => {};
+  private readonly transport: CatchUpTransport;
   private markOpen: () => void = () => {};
   /** Settles once the socket's upgrade completed. */
-  readonly opened = new Promise<void>((resolve) => {
-    this.markOpen = resolve;
+  readonly opened = new Promise<void>((done) => {
+    this.markOpen = done;
   });
 
-  constructor(deflate: boolean) {
-    this.deflate = deflate;
+  constructor(transport: CatchUpTransport) {
+    this.transport = transport;
   }
 
-  bytes() {
-    return { read: this.socket?.bytesRead ?? 0, written: this.socket?.bytesWritten ?? 0 };
+  sample() {
+    if (this.tcp === null) return;
+    this.samples.push({
+      atMs: performance.now(),
+      read: this.tcp.bytesRead,
+      written: this.tcp.bytesWritten,
+    });
   }
 
-  readonly layer = Layer.succeed(Socket.WebSocketConstructor)(((
-    url: string,
-    options?: string | ReadonlyArray<string> | { readonly protocols?: string | string[] },
-  ) => {
-    const protocols =
-      typeof options === "string" || Array.isArray(options)
-        ? (options as string | string[])
-        : (options as { readonly protocols?: string | string[] } | undefined)?.protocols;
-    const ws = new NodeWS.WebSocket(url, protocols, { perMessageDeflate: this.deflate });
-    ws.on("upgrade", (response) => {
-      this.socket = response.socket;
+  /** Drops the connection without a closing handshake, as a lost radio does. */
+  drop() {
+    this.terminate();
+  }
+
+  private record(direction: WireFrame["direction"], data: unknown) {
+    const text = typeof data === "string" ? data : Buffer.from(data as Uint8Array).toString();
+    this.frames.push({
+      atMs: performance.now(),
+      direction,
+      payloadBytes: Buffer.byteLength(text),
+      envelopes: rpcEnvelopes(text),
     });
-    ws.on("open", () => this.markOpen());
-    ws.on("message", (data: Buffer | ArrayBuffer | Buffer[]) => {
-      const text = Buffer.isBuffer(data)
-        ? data.toString("utf8")
-        : Array.isArray(data)
-          ? Buffer.concat(data).toString("utf8")
-          : Buffer.from(data).toString("utf8");
-      this.frames.push({
-        atMs: performance.now(),
-        direction: "down",
-        payloadBytes: Buffer.byteLength(text),
-        envelopes: rpcEnvelopes(text),
-      });
+  }
+
+  readonly layer = Layer.succeed(Socket.WebSocketConstructor)(((url: string) => {
+    const relay = this.transport === "relay" ? new RelayCarrierSocket(url) : null;
+    const wire =
+      relay?.wire ??
+      new NodeWS.WebSocket(url, { perMessageDeflate: this.transport === "direct-deflate" });
+    this.terminate = () => wire.terminate();
+    let tcp: TcpSocket | null = null;
+    wire.on("upgrade", (response) => {
+      tcp = response.socket;
     });
-    const send = ws.send.bind(ws);
-    ws.send = ((data: unknown, ...rest: unknown[]) => {
-      const text = typeof data === "string" ? data : Buffer.from(data as Uint8Array).toString();
-      this.frames.push({
-        atMs: performance.now(),
-        direction: "up",
-        payloadBytes: Buffer.byteLength(text),
-        envelopes: rpcEnvelopes(text),
-      });
-      return (send as (...args: unknown[]) => void)(data, ...rest);
-    }) as typeof ws.send;
-    return ws as unknown as globalThis.WebSocket;
+    wire.on("open", () => {
+      this.tcp = tcp;
+      // Ahead of the WebSocket's own listener: a message's bytes are counted before it is.
+      tcp?.prependListener("data", () => this.sample());
+      this.markOpen();
+    });
+    const socket = relay ?? wire;
+    (socket as Pick<EventTarget, "addEventListener">).addEventListener("message", (event) =>
+      this.record("down", (event as MessageEvent).data),
+    );
+    const send = socket.send.bind(socket);
+    socket.send = (data: string | Uint8Array) => {
+      this.record("up", data);
+      send(data);
+    };
+    return socket as unknown as globalThis.WebSocket;
   }) as unknown as Socket.WebSocketConstructor["Service"]);
 }
 
@@ -592,15 +396,20 @@ interface Connection {
   readonly close: () => Promise<void>;
 }
 
-async function connect(port: number, token: string, deflate: boolean): Promise<Connection> {
-  const meter = new WireMeter(deflate);
+async function connect(input: {
+  readonly httpPort: number;
+  readonly wsPort: number;
+  readonly token: string;
+  readonly transport: CatchUpTransport;
+}): Promise<Connection> {
+  const meter = new WireMeter(input.transport);
   const scope = Effect.runSync(Scope.make());
   const client = await Effect.runPromise(
     connectCliRemote(
       {
-        httpBaseUrl: `http://127.0.0.1:${port}`,
-        wsBaseUrl: `ws://127.0.0.1:${port}`,
-        token,
+        httpBaseUrl: `http://127.0.0.1:${input.httpPort}`,
+        wsBaseUrl: `ws://127.0.0.1:${input.wsPort}`,
+        token: input.token,
       },
       { webSocketConstructor: meter.layer },
     ).pipe(Scope.provide(scope)),
@@ -614,181 +423,24 @@ async function connect(port: number, token: string, deflate: boolean): Promise<C
       timer = setTimeout(() => reject(new Error("The WebSocket did not open within 30 s")), 30_000);
     }),
   ]).finally(() => clearTimeout(timer));
-  return {
-    client,
-    meter,
-    close: () => Effect.runPromise(Scope.close(scope, Exit.void)),
-  };
+  return { client, meter, close: () => Effect.runPromise(Scope.close(scope, Exit.void)) };
 }
 
-/** The thread client's state across reconnects: the last sequence it applied. */
-interface PhoneThreadState {
-  appliedSequence: number;
+/** What the app holds across reconnects: the last sequences it applied. */
+interface PhoneState {
+  thread: number;
+  shell: number;
 }
 
-const subscriptionIdOf = (frames: ReadonlyArray<WireFrame>, fromIndex: number, method: string) => {
-  for (let index = fromIndex; index < frames.length; index += 1) {
-    const frame = frames[index]!;
-    if (frame.direction !== "up") continue;
-    for (const envelope of frame.envelopes) {
-      if (envelope.tag === "Request" && envelope.method === method) return envelope.requestId;
-    }
-  }
-  return null;
-};
+const requestIdOf = (frames: ReadonlyArray<WireFrame>, method: string) =>
+  frames
+    .flatMap((frame) => (frame.direction === "up" ? frame.envelopes : []))
+    .find((envelope) => envelope.tag === "Request" && envelope.method === method)?.requestId ??
+  null;
 
-/**
- * Subscribes like the app and measures until the follow window ends. Returns `null` for the
- * initial (warm-up) subscription's numbers when `measure` is false.
- */
-async function subscribeLikePhone(input: {
-  readonly connection: Connection;
-  readonly state: PhoneThreadState;
-  readonly arm: CatchUpArm | "initial";
-  readonly target: number;
-  readonly options: BenchOptions;
-}) {
-  const { connection, state } = input;
-  const { client, meter } = connection;
-  const frameStart = meter.frames.length;
-  const startBytes = meter.bytes();
-  const startedAt = performance.now();
-  let headAt: number | null = null;
-  let head: "resumed" | "snapshot" | null = null;
-  let currentAt: number | null = null;
-  let currentBytes = startBytes;
-  let replayedEvents = 0;
-  let backfill: Promise<void> | null = null;
-  let backfillFailure: unknown = null;
-  let lastActivityAt = startedAt;
-  const markCurrent = () => {
-    if (currentAt !== null) return;
-    currentAt = performance.now();
-    currentBytes = meter.bytes();
-  };
-  const resume = input.arm === "replay" ? { resumeFromSequence: state.appliedSequence } : {};
-  const fiber = Effect.runFork(
-    client[ORCHESTRATION_WS_METHODS.subscribeThreadWindow]({
-      threadId: LONG_THREAD_ID,
-      ...PHONE_WINDOW_REQUEST,
-      ...resume,
-    }).pipe(
-      Stream.runForEach((item) =>
-        Effect.sync(() => {
-          lastActivityAt = performance.now();
-          if (isUnknownUnionMember(item)) return;
-          if (item.kind === "snapshot") {
-            headAt ??= performance.now();
-            head ??= "snapshot";
-            state.appliedSequence = item.snapshot.snapshotSequence;
-            if (state.appliedSequence >= input.target) markCurrent();
-            const pages = (["messages", "activities"] as const).flatMap((collection) => {
-              const page = item.snapshot.history[collection];
-              const limit = USUAL_WINDOW_LIMITS[collection] - PHONE_INITIAL_LIMITS[collection];
-              return page.hasMoreBefore && page.oldestCursor !== null
-                ? [{ collection, cursor: page.oldestCursor, limit }]
-                : [];
-            });
-            if (pages.length > 0) {
-              backfill = new Promise<void>((done) => setTimeout(done, BACKFILL_DELAY_MS))
-                .then(async () => {
-                  await Promise.all(
-                    pages.map(({ collection, cursor, limit }) =>
-                      Effect.runPromise(
-                        client[ORCHESTRATION_WS_METHODS.getThreadHistoryPage]({
-                          threadId: LONG_THREAD_ID,
-                          collection,
-                          mode: { kind: "before", cursor },
-                          limit,
-                          activityPayloads: "preview",
-                          ...(collection === "messages" ? { messageText: "preview" } : {}),
-                        }),
-                      ),
-                    ),
-                  );
-                  lastActivityAt = performance.now();
-                })
-                .catch((cause: unknown) => {
-                  backfillFailure = cause;
-                });
-            }
-            return;
-          }
-          if (item.kind === "resumed") {
-            headAt ??= performance.now();
-            head ??= "resumed";
-            if (state.appliedSequence >= input.target) markCurrent();
-            return;
-          }
-          if (item.kind === "event" || item.kind === "slim-event") {
-            replayedEvents += 1;
-            state.appliedSequence = Math.max(state.appliedSequence, item.event.sequence);
-            if (state.appliedSequence >= input.target) markCurrent();
-          }
-        }),
-      ),
-    ),
-  );
-  // Until current (or a generous ceiling for a slow replay), then the follow window: it ends
-  // at `followMs`, or earlier once the backfill finished and the socket was quiet `quietMs`.
-  const deadline = startedAt + 600_000;
-  // `currentAt` is set by the stream's callback.
-  const isCurrent = () => currentAt !== null;
-  while (!isCurrent() && performance.now() < deadline) {
-    await new Promise((done) => setTimeout(done, 20));
-  }
-  if (currentAt === null) throw new Error(`${input.arm}: the thread never became current`);
-  const followEnd = (currentAt as number) + input.options.followMs;
-  while (performance.now() < followEnd) {
-    if (backfill !== null) await backfill;
-    const lastFrameAt = meter.frames.at(-1)?.atMs ?? 0;
-    if (performance.now() - Math.max(lastActivityAt, lastFrameAt) >= input.options.quietMs) break;
-    await new Promise((done) => setTimeout(done, 50));
-  }
-  // The warm-up's backfill belongs to the state the app had before it lost the connection.
-  if (input.arm === "initial" && backfill !== null) await backfill;
-  // A failed backfill is a result (a large page can outlast the RPC ping timeout on a slow link),
-  // except in the warm-up, whose state every measured reconnect starts from.
-  if (backfillFailure !== null && input.arm === "initial") {
-    throw new Error("initial: the history backfill failed", { cause: backfillFailure });
-  }
-  const endAt = performance.now();
-  const endBytes = meter.bytes();
-  await Effect.runPromise(Fiber.interrupt(fiber));
-  const frames = meter.frames.slice(frameStart);
-  const subscriptionId = subscriptionIdOf(
-    meter.frames,
-    frameStart,
-    ORCHESTRATION_WS_METHODS.subscribeThreadWindow,
-  );
-  const current = currentAt as number;
-  return {
-    head: head as "resumed" | "snapshot" | null,
-    replayedEvents,
-    headMs: (headAt ?? current) - startedAt,
-    currentMs: current - startedAt,
-    followWindowMs: endAt - current,
-    followError: backfillFailure === null ? null : describeFailure(backfillFailure),
-    firstView: intervalCost({
-      frames,
-      fromMs: startedAt,
-      toMs: current + 0.001,
-      subscriptionId,
-      downWireBytes: currentBytes.read - startBytes.read,
-      upWireBytes: currentBytes.written - startBytes.written,
-    }),
-    follow: intervalCost({
-      frames,
-      fromMs: current + 0.001,
-      toMs: endAt + 1,
-      subscriptionId,
-      downWireBytes: endBytes.read - currentBytes.read,
-      upWireBytes: endBytes.written - currentBytes.written,
-    }),
-  };
-}
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-/** The innermost message of a failure chain, e.g. `ping timeout`. */
+/** The innermost message of a failure, e.g. `ping timeout`. */
 function describeFailure(failure: unknown): string {
   let current: unknown = failure;
   let message = String(failure);
@@ -801,204 +453,498 @@ function describeFailure(failure: unknown): string {
   return message;
 }
 
-/**
- * The phone's shell subscription on a foreground switch (the same in both arms). It runs
- * alongside the thread's, as on a direct connection, so its bytes count in the thread's
- * intervals too; `settleShell` reports its own decoded bytes and when its last chunk arrived.
- */
-function startShell(connection: Connection, fromSequence: number | null) {
-  const frameStart = connection.meter.frames.length;
-  const state = {
-    startedAt: performance.now(),
-    head: null as string | null,
-    lastSequence: fromSequence ?? 0,
+/** One stream run until `stop`; `failure` is why it ended by itself, if it did. */
+function follow<A, E>(stream: Stream.Stream<A, E>, onItem: (item: A) => void) {
+  const controller = new AbortController();
+  const state = { failure: null as string | null };
+  const done = Effect.runPromiseExit(
+    stream.pipe(Stream.runForEach((item) => Effect.sync(() => onItem(item)))),
+    { signal: controller.signal },
+  ).then((exit) => {
+    if (controller.signal.aborted) return;
+    state.failure = Exit.isFailure(exit) ? describeFailure(Cause.squash(exit.cause)) : "ended";
+  });
+  return {
+    state,
+    stop: async () => {
+      controller.abort();
+      await done;
+    },
   };
-  const fiber = Effect.runFork(
+}
+
+/** The app's thread list subscription, resumed after the last sequence it saw. */
+function followShell(connection: Connection, state: PhoneState) {
+  let accept: () => void = () => {};
+  const accepted = new Promise<void>((done) => {
+    accept = done;
+  });
+  const stream = follow(
     connection.client[ORCHESTRATION_WS_METHODS.subscribeShell]({
       snapshotDelivery: "paged",
       archivedThreads: "stub",
-      ...(fromSequence === null ? {} : { resumeFromSequence: fromSequence }),
-    }).pipe(
-      Stream.runForEach((item) =>
-        Effect.sync(() => {
-          const record = item as {
-            readonly kind: string;
-            readonly sequence?: number;
-            readonly snapshotSequence?: number;
-          };
-          state.head ??= record.kind;
-          state.lastSequence = Math.max(
-            state.lastSequence,
-            record.sequence ?? 0,
-            record.snapshotSequence ?? 0,
-          );
-        }),
-      ),
-    ),
+      ...(state.shell === 0 ? {} : { resumeFromSequence: state.shell }),
+    }),
+    (item) => {
+      const sequences = item as { readonly sequence?: number; readonly snapshotSequence?: number };
+      state.shell = Math.max(state.shell, sequences.sequence ?? 0, sequences.snapshotSequence ?? 0);
+      accept();
+    },
   );
-  return { connection, fiber, frameStart, state };
+  return { ...stream, accepted };
 }
 
-/** Waits for a quiet socket (the shell has no "current" marker on resume) and stops the shell. */
-async function settleShell(shell: ReturnType<typeof startShell>) {
-  const { meter } = shell.connection;
-  let lastFrames = -1;
-  let quietSince = performance.now();
-  while (performance.now() - quietSince < 1_500) {
-    if (meter.frames.length !== lastFrames) {
-      lastFrames = meter.frames.length;
-      quietSince = performance.now();
-    }
-    await new Promise((done) => setTimeout(done, 50));
-  }
-  await Effect.runPromise(Fiber.interrupt(shell.fiber));
-  const requestId = subscriptionIdOf(
-    meter.frames,
-    shell.frameStart,
-    ORCHESTRATION_WS_METHODS.subscribeShell,
-  );
-  let payloadBytes = 0;
-  let lastChunkAt = shell.state.startedAt;
-  for (const frame of meter.frames.slice(shell.frameStart)) {
-    if (frame.direction !== "down") continue;
-    if (frame.envelopes.some((envelope) => envelope.requestId === requestId)) {
-      payloadBytes += frame.payloadBytes;
-      lastChunkAt = frame.atMs;
-    }
-  }
+/** The app's backfill of the usual window after a smaller first one, with its own controller. */
+function makeBackfill(client: CliRemoteRpcClient, onFailure: (message: string) => void) {
+  const scope = { environmentId: EnvironmentId.make("bench"), threadId: LONG_THREAD_ID };
+  const pagination = createThreadHistoryPaginationController({
+    request: (_environmentId, request) =>
+      Effect.runPromise(
+        client[ORCHESTRATION_WS_METHODS.getThreadHistoryPage]({
+          ...request,
+          ...(request.collection === "activities" ? { activityPayloads: "preview" } : {}),
+          ...(request.collection === "messages" ? { messageText: "preview" } : {}),
+          ...(request.collection === "checkpoints" ? { checkpointFiles: "summary" } : {}),
+        }),
+      ),
+    apply: () => {},
+    // The controller swallows a failed background read; its state is where the app sees it.
+    setRequestState: ({ error }) => {
+      if (error !== null) onFailure(error);
+    },
+  });
   return {
-    head: shell.state.head,
-    lastSequence: shell.state.lastSequence,
-    payloadBytes,
-    settledMs: lastChunkAt - shell.state.startedAt,
+    run: async (history: OrchestrationThreadHistoryState) => {
+      pagination.beginSnapshot(scope, history);
+      await sleep(BACKFILL_DELAY_MS);
+      await Promise.all(
+        BACKFILL_COLLECTIONS.map((collection) => {
+          const limit = USUAL_WINDOW_LIMITS[collection] - PHONE_INITIAL_LIMITS[collection];
+          return limit > 0
+            ? pagination.loadBefore({
+                scope,
+                collection,
+                page: history[collection],
+                limit,
+                priority: "speculative",
+              })
+            : null;
+        }),
+      );
+    },
+    cancel: () => pagination.invalidate(scope),
+  };
+}
+
+/** One reconnect, from the first subscribe call to the end of the window or the cut. */
+async function measureCatchUp(input: {
+  readonly connection: Connection;
+  readonly state: PhoneState;
+  /** Ask for a fresh window instead of a resume. */
+  readonly fresh: boolean;
+  readonly transport: CatchUpTransport;
+  readonly target: number;
+  readonly windowMs: number;
+  readonly cutAfterMs: number | null;
+}) {
+  const { connection, state, cutAfterMs } = input;
+  const { client, meter } = connection;
+  const appliedBefore = state.thread;
+  let head: "resumed" | "snapshot" | null = null;
+  let replayedEvents = 0;
+  let firstContentAt: number | null = null;
+  let currentAt: number | null = null;
+  let settledAt: number | null = null;
+  let backfillFailure: string | null = null;
+  let over = false;
+  const backfill = makeBackfill(client, (message) => {
+    backfillFailure ??= message;
+  });
+  const applied = (sequence: number, backfilling: boolean) => {
+    state.thread = Math.max(state.thread, sequence);
+    const now = performance.now();
+    if (state.thread > appliedBefore || input.target <= appliedBefore) firstContentAt ??= now;
+    if (state.thread < input.target || currentAt !== null) return;
+    currentAt = now;
+    if (!backfilling) settledAt = now;
+  };
+
+  meter.sample();
+  const startedAt = performance.now();
+  const shell = followShell(connection, state);
+  // On a relay the app resumes a thread only once its thread list was accepted.
+  if (input.transport === "relay") {
+    await Promise.race([shell.accepted, sleep(cutAfterMs ?? input.windowMs)]);
+  }
+  const thread = follow(
+    client[ORCHESTRATION_WS_METHODS.subscribeThreadWindow]({
+      threadId: LONG_THREAD_ID,
+      ...PHONE_WINDOW_REQUEST,
+      ...(input.fresh ? {} : { resumeFromSequence: state.thread }),
+    }),
+    (item) => {
+      if (isUnknownUnionMember(item)) return;
+      if (item.kind === "snapshot") {
+        head ??= "snapshot";
+        applied(item.snapshot.snapshotSequence, true);
+        void backfill.run(item.snapshot.history).then(() => {
+          if (!over && backfillFailure === null) settledAt = performance.now();
+        });
+      } else if (item.kind === "resumed") {
+        head ??= "resumed";
+        applied(state.thread, false);
+      } else {
+        replayedEvents += 1;
+        applied(item.event.sequence, false);
+      }
+    },
+  );
+  const elapsed = () => performance.now() - startedAt;
+  const isOver = () => {
+    if (thread.state.failure !== null) return true;
+    if (cutAfterMs !== null) return elapsed() >= cutAfterMs;
+    if (elapsed() < input.windowMs) return false;
+    return settledAt !== null || backfillFailure !== null || elapsed() >= CATCH_UP_CEILING_MS;
+  };
+  while (!isOver()) await sleep(10);
+  over = true;
+  meter.sample();
+  const endedAt = performance.now();
+  if (cutAfterMs !== null) meter.drop();
+  backfill.cancel();
+  await Promise.all([thread.stop(), shell.stop()]);
+
+  const { frames, samples } = meter;
+  const subscriptionId = requestIdOf(frames, ORCHESTRATION_WS_METHODS.subscribeThreadWindow);
+  const shellId = requestIdOf(frames, ORCHESTRATION_WS_METHODS.subscribeShell);
+  const costAt = (untilMs: number) =>
+    costUntil({ frames, samples, startedAt, untilMs, subscriptionId });
+  // The callbacks above set these; the compiler cannot see it.
+  const moments = { firstContentAt, currentAt, settledAt, head, backfillFailure } as {
+    readonly firstContentAt: number | null;
+    readonly currentAt: number | null;
+    readonly settledAt: number | null;
+    readonly head: "resumed" | "snapshot" | null;
+    readonly backfillFailure: string | null;
+  };
+  const since = (moment: number | null) => (moment === null ? null : moment - startedAt);
+  const costOf = (moment: number | null) => (moment === null ? null : costAt(moment));
+  return {
+    head: moments.head,
+    replayedEvents,
+    firstContentMs: since(moments.firstContentAt),
+    currentMs: since(moments.currentAt),
+    settledMs: since(moments.settledAt),
+    firstContent: costOf(moments.firstContentAt),
+    current: costOf(moments.currentAt),
+    throughWindow: costAt(Math.min(endedAt, startedAt + input.windowMs)),
+    settled: costOf(moments.settledAt),
+    shellPayloadBytes: frames
+      .filter(
+        (frame) =>
+          frame.direction === "down" &&
+          frame.atMs <= startedAt + input.windowMs &&
+          frame.envelopes.some((envelope) => envelope.requestId === shellId),
+      )
+      .reduce((sum, frame) => sum + frame.payloadBytes, 0),
+    cutAfterMs,
+    // After a cut, whatever had not arrived is expected to fail.
+    error: cutAfterMs === null ? (thread.state.failure ?? moments.backfillFailure) : null,
   };
 }
 
 // ── Running ─────────────────────────────────────────────────────────────
 
-async function runScenarioArm(
-  scenario: Scenario,
-  arm: CatchUpArm,
-  options: BenchOptions,
-  log: (line: string) => void,
-): Promise<ReconnectMeasurement[]> {
-  const home = join(options.workDir, `${scenario.name}-${arm}`);
-  const workspace = await buildHome(home, scenario, options);
-  // Issued before the node starts: a running node does not see sessions another process adds.
-  const token = await issueToken(home);
-  let node = await startNode(home, workspace, options.directPort);
+interface BenchOptions {
+  readonly turns: number;
+  readonly delayMs: number;
+  readonly downKbps: number;
+  readonly upKbps: number;
+  readonly windowMs: number;
+  readonly cutMs: number;
+}
+
+interface Job {
+  readonly scenario: string;
+  readonly transport: CatchUpTransport;
+  readonly arm: CatchUpArm;
+  readonly repetition: number;
+  readonly template: string;
+  readonly workspace: string;
+  readonly token: string;
+  readonly home: string;
+  readonly options: BenchOptions;
+}
+
+/** Runs in a process of its own: one arm of one scenario, every disconnect. */
+async function runJob(job: Job): Promise<ReadonlyArray<ReconnectMeasurement>> {
+  const { options, transport, home, token } = job;
+  const scenario = parseScenario(job.scenario);
+  const corpus = readFixtureCorpus();
+  rmSync(home, { recursive: true, force: true });
+  cpSync(job.template, home, { recursive: true, mode: constants.COPYFILE_FICLONE });
+  const nodePort = await freePort();
+  let node = await startNode(home, job.workspace, nodePort);
+  const carrier = transport === "relay" ? await startRelayCarrier(nodePort) : null;
+  const link = await startDelayProxy({
+    listenPort: 0,
+    targetPort: carrier?.port ?? nodePort,
+    delayMs: options.delayMs,
+    downKbps: options.downKbps,
+    upKbps: options.upKbps,
+  });
   const results: ReconnectMeasurement[] = [];
   try {
-    const state: PhoneThreadState = { appliedSequence: 0 };
-    let connection = await connect(options.connectPort, token, options.deflate);
-    let shellSequence: number | null = null;
-    if (scenario.children > 0) {
-      shellSequence = (await settleShell(startShell(connection, null))).lastSequence;
-    }
-    // Warm-up: the app opened the thread before it lost the connection.
-    await subscribeLikePhone({
-      connection,
-      state,
-      arm: "initial",
-      target: 0,
-      options: { ...options, followMs: 0 },
+    // The app opened the thread before it lost the connection; nothing of that is measured.
+    const state: PhoneState = { thread: 0, shell: 0 };
+    const before = await connect({
+      httpPort: nodePort,
+      wsPort: nodePort,
+      token,
+      transport: "direct",
     });
-    for (const [cycle, spec] of scenario.cycles.entries()) {
-      await connection.close();
-      let appended = { target: state.appliedSequence, events: 0, payloadBytes: 0 };
+    await measureCatchUp({
+      connection: before,
+      state,
+      fresh: true,
+      transport: "direct",
+      target: 0,
+      windowMs: 1_000,
+      cutAfterMs: null,
+    });
+    await before.close();
+    let target = state.thread;
+    for (const [index, spec] of scenario.cycles.entries()) {
+      let appended = { events: 0, payloadBytes: 0 };
       if (spec.kind !== "none") {
         await stopNode(node);
-        appended = await appendWhileAway(home, spec, cycle, options);
-        node = await startNode(home, workspace, options.directPort);
+        const history = await appendWhileAway({
+          home,
+          corpus,
+          spec,
+          cycle: index + 1,
+          draw: job.repetition,
+        });
+        target = history.target;
+        appended = history;
+        node = await startNode(home, job.workspace, nodePort);
       }
-      connection = await connect(options.connectPort, token, options.deflate);
-      const shell = scenario.children > 0 ? startShell(connection, shellSequence) : null;
-      const measured = await subscribeLikePhone({
+      const connection = await connect({
+        // The ws token comes over the same link as the socket; a relay client has none.
+        httpPort: transport === "relay" ? nodePort : link.port,
+        wsPort: link.port,
+        token,
+        transport,
+      });
+      // After a cut the window arm asks again only if its window had not arrived: the arm is
+      // how a gap is answered, and a client that applied the window has none left.
+      const fresh = job.arm === "window" && (!scenario.cut || state.thread < target);
+      const measured = await measureCatchUp({
         connection,
         state,
-        arm,
-        target: appended.target,
-        options,
+        fresh,
+        transport,
+        target,
+        windowMs: options.windowMs,
+        cutAfterMs: scenario.cut && index === 0 ? options.cutMs : null,
       });
-      let shellNote = "";
-      if (shell !== null) {
-        const settled = await settleShell(shell);
-        shellSequence = settled.lastSequence;
-        shellNote = ` (alongside: shell ${settled.head}, ${(settled.payloadBytes / 1024).toFixed(1)} KiB decoded, last chunk at ${Math.round(settled.settledMs)} ms)`;
-      }
-      const row: ReconnectMeasurement = {
+      await connection.close();
+      results.push({
         scenario: scenario.name,
-        arm,
-        cycle: cycle + 1,
+        transport,
+        arm: job.arm,
+        repetition: job.repetition,
+        cycle: index + 1,
         appendedEvents: appended.events,
         appendedPayloadBytes: appended.payloadBytes,
-        head: measured.head ?? "resumed",
-        replayedEvents: measured.replayedEvents,
-        headMs: measured.headMs,
-        currentMs: measured.currentMs,
-        firstView: measured.firstView,
-        follow: measured.follow,
-        followWindowMs: measured.followWindowMs,
-        followError: measured.followError,
-      };
-      results.push(row);
-      log(
-        `${scenario.name} ${arm} cycle ${cycle + 1}: ${row.head}, ${row.replayedEvents} events, current ${Math.round(row.currentMs)} ms, first view ${(row.firstView.downWireBytes / 1024).toFixed(1)} KiB / ${row.firstView.chunks} chunks, follow ${(row.follow.downWireBytes / 1024).toFixed(1)} KiB / ${row.follow.historyRequests} pages${row.followError === null ? "" : ` (failed: ${row.followError})`}${shellNote}`,
-      );
+        ...measured,
+      });
     }
-    await connection.close();
   } finally {
+    await link.close();
+    await carrier?.close();
     await stopNode(node);
+    rmSync(home, { recursive: true, force: true });
   }
   return results;
 }
 
-const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename;
-if (isMain) {
+function describeRow(row: ReconnectMeasurement): string {
+  const seconds = (ms: number | null) => (ms === null ? "never" : `${(ms / 1000).toFixed(2)} s`);
+  const kib = (bytes: number | undefined) =>
+    bytes === undefined ? "–" : `${(bytes / 1024).toFixed(1)} KiB`;
+  return (
+    `${row.scenario} ${row.transport} ${row.arm} #${row.repetition} disconnect ${row.cycle}: ` +
+    `${row.head ?? "no answer"}, ${row.replayedEvents} events; ` +
+    `first ${seconds(row.firstContentMs)} ${kib(row.firstContent?.downWireBytes)}; ` +
+    `current ${seconds(row.currentMs)} ${kib(row.current?.downWireBytes)}; ` +
+    `through window ${kib(row.throughWindow.downWireBytes)}, ` +
+    `${row.throughWindow.historyPages} history pages` +
+    (row.error === null ? "" : `; failed: ${row.error}`)
+  );
+}
+
+async function runInOwnProcess(job: Job): Promise<ReadonlyArray<ReconnectMeasurement>> {
+  const jobFile = `${job.home}.job.json`;
+  const resultFile = `${job.home}.result.json`;
+  writeFileSync(jobFile, JSON.stringify(job));
+  await execFileAsync(
+    process.execPath,
+    [import.meta.filename, "--run-job", jobFile, "--json", resultFile],
+    { maxBuffer: 64 * 1024 * 1024 },
+  );
+  return JSON.parse(readFileSync(resultFile, "utf8")) as ReadonlyArray<ReconnectMeasurement>;
+}
+
+async function main() {
   const { values } = parseArgs({
     options: {
       "work-dir": { type: "string" },
-      "direct-port": { type: "string", default: "39240" },
-      "connect-port": { type: "string" },
-      turns: { type: "string", default: "150" },
-      "large-bytes": { type: "string", default: "40000" },
       scenarios: { type: "string", default: "all" },
-      "follow-ms": { type: "string", default: "30000" },
-      "quiet-ms": { type: "string", default: "3000" },
-      deflate: { type: "string", default: "off" },
+      transports: { type: "string", default: "direct,relay" },
+      repetitions: { type: "string", default: "3" },
+      jobs: { type: "string", default: "4" },
+      turns: { type: "string", default: "150" },
+      "delay-ms": { type: "string", default: "100" },
+      "down-kbps": { type: "string", default: "500" },
+      "up-kbps": { type: "string", default: "200" },
+      "window-ms": { type: "string", default: "30000" },
+      "cut-ms": { type: "string", default: "4000" },
       json: { type: "string" },
+      "run-job": { type: "string" },
     },
   });
+  if (values["run-job"] !== undefined) {
+    const rows = await runJob(JSON.parse(readFileSync(values["run-job"], "utf8")) as Job);
+    writeFileSync(values.json!, JSON.stringify(rows));
+    process.exit(0);
+  }
   if (!values["work-dir"]) {
     console.error(
-      "Usage: node apps/server/scripts/measure-reconnect-catch-up.ts --work-dir <dir> [...]",
+      "Usage: node apps/server/scripts/measure-reconnect-catch-up.ts --work-dir <new dir> [...]",
     );
     process.exit(2);
   }
-  const directPort = Number(values["direct-port"]);
   const options: BenchOptions = {
-    workDir: resolve(values["work-dir"]),
-    directPort,
-    connectPort: values["connect-port"] === undefined ? directPort : Number(values["connect-port"]),
     turns: Number(values.turns),
-    largeBytes: Number(values["large-bytes"]),
-    followMs: Number(values["follow-ms"]),
-    quietMs: Number(values["quiet-ms"]),
-    deflate: values.deflate === "on",
+    delayMs: Number(values["delay-ms"]),
+    downKbps: Number(values["down-kbps"]),
+    upKbps: Number(values["up-kbps"]),
+    windowMs: Number(values["window-ms"]),
+    cutMs: Number(values["cut-ms"]),
   };
-  const selected =
-    values.scenarios === "all"
-      ? SCENARIOS
-      : SCENARIOS.filter((scenario) => values.scenarios!.split(",").includes(scenario.name));
-  mkdirSync(options.workDir, { recursive: true });
-  const rows: ReconnectMeasurement[] = [];
-  for (const scenario of selected) {
-    for (const arm of ["replay", "window"] as const) {
-      rows.push(...(await runScenarioArm(scenario, arm, options, (line) => console.log(line))));
+  const names = [
+    ...new Set(values.scenarios === "all" ? DEFAULT_SCENARIOS : values.scenarios!.split(",")),
+  ];
+  const scenarios = names.map(parseScenario);
+  const transports = values.transports!.split(",") as CatchUpTransport[];
+  const workDir = resolve(values["work-dir"]);
+  mkdirSync(workDir);
+  const corpus = readFixtureCorpus();
+  const loadBefore = loadavg();
+
+  const templates = new Map<string, Pick<Job, "template" | "workspace" | "token">>();
+  const templateOf = ({ children, workHours }: Scenario) => `${children}-${workHours}`;
+  // Side by side: each is a home of its own, and nothing is measured yet.
+  await Promise.all(
+    [...new Map(scenarios.map((scenario) => [templateOf(scenario), scenario]))].map(
+      async ([key, { children, workHours }]) => {
+        const template = join(workDir, `template-${key}`);
+        const workspace = join(workDir, `workspace-${key}`);
+        const { turns } = options;
+        await buildFixtureHome({ home: template, workspace, corpus, turns, children, workHours });
+        // Issued before any node starts: a running node does not see sessions another process adds.
+        templates.set(key, { template, workspace, token: await issueToken(template) });
+      },
+    ),
+  );
+
+  const queue: Job[] = [];
+  for (let repetition = 1; repetition <= Number(values.repetitions); repetition += 1) {
+    for (const transport of transports) {
+      for (const [index, scenario] of scenarios.entries()) {
+        // Arms of a pair run next to each other, and take turns going first.
+        const arms: CatchUpArm[] = ["replay", "window"];
+        if ((repetition + index) % 2 === 0) arms.reverse();
+        for (const arm of arms) {
+          queue.push({
+            scenario: scenario.name,
+            transport,
+            arm,
+            repetition,
+            ...templates.get(templateOf(scenario))!,
+            home: join(workDir, [scenario.name, transport, arm, repetition].join("-")),
+            options,
+          });
+        }
+      }
     }
   }
-  console.log(`\n${formatMeasurementsTable(rows)}\n\n${formatComparisonTable(compareArms(rows))}`);
+  const total = queue.length;
+  let finished = 0;
+  const rows: ReconnectMeasurement[] = [];
+  const failures: string[] = [];
+  const worker = async () => {
+    for (let job = queue.shift(); job !== undefined; job = queue.shift()) {
+      const label = `${job.scenario} ${job.transport} ${job.arm} #${job.repetition}`;
+      try {
+        const measured = await runInOwnProcess(job);
+        rows.push(...measured);
+        finished += 1;
+        for (const row of measured) console.log(`[${finished}/${total}] ${describeRow(row)}`);
+      } catch (cause) {
+        finished += 1;
+        failures.push(label);
+        console.error(`[${finished}/${total}] ${label} did not run: ${String(cause)}`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Number(values.jobs) }, worker));
+
+  // Report in the order of the scenario list, whatever order the jobs finished in.
+  const arms = ["replay", "window"];
+  rows.sort(
+    (left, right) =>
+      transports.indexOf(left.transport) - transports.indexOf(right.transport) ||
+      names.indexOf(left.scenario) - names.indexOf(right.scenario) ||
+      left.cycle - right.cycle ||
+      arms.indexOf(left.arm) - arms.indexOf(right.arm) ||
+      left.repetition - right.repetition,
+  );
+  const summaries = summarize(rows, options.windowMs);
+  const crossovers = sweepsOf(names).flatMap((sweep) => sweepCrossovers(sweep, summaries));
+  for (const transport of transports) {
+    console.log(`\nHarness, ${transport}, medians\n`);
+    console.log(formatSummaryTable(summaries.filter((row) => row.transport === transport)));
+  }
+  if (crossovers.length > 0) console.log(`\n${formatCrossoverTable(crossovers)}`);
   if (values.json !== undefined) {
-    writeFileSync(values.json, `${JSON.stringify({ options, rows }, null, 2)}\n`);
+    const git = async (...args: string[]) =>
+      (await execFileAsync("git", args, { cwd: import.meta.dirname })).stdout.trim();
+    const environment = {
+      source: "harness (Node client on loopback; not a native device)",
+      measuredAt: new Date().toISOString(),
+      commit: await git("rev-parse", "HEAD"),
+      // Whether the measured code itself had local changes, as opposed to this bench.
+      sourceModified:
+        (await git("status", "--porcelain", "--", "../src", "../../../packages")) !== "",
+      node: process.version,
+      machine: `${platform()} ${arch()}, ${cpus()[0]?.model ?? "unknown CPU"}`,
+      loadBefore,
+      loadAfter: loadavg(),
+      jobs: Number(values.jobs),
+      repetitions: Number(values.repetitions),
+      corpus: { sha256: corpus.sha256, deflateRatio: corpus.deflateRatio },
+    };
+    writeFileSync(
+      values.json,
+      `${JSON.stringify({ environment, options, failures, summaries, crossovers, rows }, null, 2)}\n`,
+    );
+  }
+  if (failures.length > 0) {
+    console.error(`${failures.length} jobs did not run: ${failures.join(", ")}`);
+    process.exit(1);
   }
 }
+
+if (import.meta.main) await main();

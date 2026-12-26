@@ -5,9 +5,14 @@ import type { ComputerUsePolicy, ComputerUseState, DesktopBridge } from "@ryco/c
 import { ComputerUseSettings } from "./ComputerUseSettings";
 
 const previous = window.desktopBridge;
+const originalNavigatorPlatform = navigator.platform;
 afterEach(() => {
   if (previous) window.desktopBridge = previous;
   else delete window.desktopBridge;
+  Object.defineProperty(navigator, "platform", {
+    configurable: true,
+    value: originalNavigatorPlatform,
+  });
 });
 it("keeps control opt-in, preserves remembered app denial and pairs only enabled browsers", async () => {
   let state: ComputerUseState = {
@@ -94,6 +99,7 @@ it("does not expose desktop controls in a normal web browser", async () => {
 });
 
 it("uses distinct permission badges and rechecks when returning from system settings", async () => {
+  Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
   let state: ComputerUseState = {
     policy: { enabled: true, foregroundEnabled: false, apps: {}, browsers: [] },
     apps: [],
@@ -135,4 +141,95 @@ it("uses distinct permission badges and rechecks when returning from system sett
   const badges = document.querySelectorAll('[data-permission-status="granted"]');
   expect(badges).toHaveLength(2);
   expect(badges[0]?.getAttribute("data-tone")).toBe("success");
+});
+
+it("shows only platform-accurate status and helper diagnostics on Windows", async () => {
+  Object.defineProperty(navigator, "platform", { configurable: true, value: "Win32" });
+  let state: ComputerUseState = {
+    policy: { enabled: false, foregroundEnabled: false, apps: {}, browsers: [] },
+    apps: [],
+    connectedBrowsers: [],
+    accessibility: "not_required",
+    screenRecording: "not_required",
+    helperAvailable: false,
+    permissionInfo: {
+      checkedAt: null,
+      error: null,
+      appName: "Ryco (Dev)",
+      development: true,
+    },
+    activity: null,
+    error: null,
+  };
+  const setPolicy = vi.fn(async (policy: ComputerUsePolicy) => {
+    state = { ...state, policy };
+    return state;
+  });
+  const checkPermissions = vi.fn(async () => state);
+  const requestPermission = vi.fn(async () => {});
+  const betaGetState = vi.fn(async () => {
+    throw new Error("The unqualified Windows beta must not request state.");
+  });
+  const betaCheckPermissions = vi.fn(async () => {
+    throw new Error("The unqualified Windows beta must not check permissions.");
+  });
+  const bridge = {
+    computerBeta: { getState: betaGetState, checkPermissions: betaCheckPermissions },
+    computerUse: {
+      getState: async () => state,
+      onState: () => () => {},
+      setPolicy,
+      checkPermissions,
+      requestPermission,
+    },
+  } satisfies {
+    computerBeta: Pick<NonNullable<DesktopBridge["computerBeta"]>, "getState" | "checkPermissions">;
+    computerUse: Pick<
+      NonNullable<DesktopBridge["computerUse"]>,
+      "getState" | "onState" | "setPolicy" | "checkPermissions" | "requestPermission"
+    >;
+  };
+  Object.defineProperty(window, "desktopBridge", {
+    configurable: true,
+    writable: true,
+    value: bridge,
+  });
+  const view = await render(<ComputerUseSettings />);
+  await expect.element(view.getByText("Computer Use beta is unavailable on Windows")).toBeVisible();
+  const toggle = view.getByRole("switch", { name: "Enable computer use on this computer" });
+  await expect.element(toggle).not.toBeChecked();
+  expect(setPolicy).not.toHaveBeenCalled();
+  expect(checkPermissions).not.toHaveBeenCalled();
+  expect(betaGetState).not.toHaveBeenCalled();
+  expect(betaCheckPermissions).not.toHaveBeenCalled();
+  await toggle.click();
+  await expect.element(view.getByText("Not checked", { exact: true })).toBeVisible();
+  await expect.element(view.getByRole("button", { name: "Check helper" })).toBeVisible();
+  state = {
+    ...state,
+    helperAvailable: true,
+    permissionInfo: {
+      checkedAt: "2026-12-25T00:00:00Z",
+      error: null,
+      appName: "Ryco (Dev)",
+      development: true,
+    },
+  };
+  await view.getByRole("button", { name: "Check helper" }).click();
+  await expect.element(view.getByText("Helper responded; support not qualified")).toBeVisible();
+  await expect.element(view.getByText("Mac permissions", { exact: true })).not.toBeInTheDocument();
+  await expect
+    .element(view.getByRole("button", { name: /Accessibility|Screen recording/ }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(view.getByRole("button", { name: "Check permissions" }))
+    .not.toBeInTheDocument();
+  expect(document.querySelectorAll("[data-permission-status]")).toHaveLength(0);
+  expect(requestPermission).not.toHaveBeenCalled();
+  expect(setPolicy).toHaveBeenCalledTimes(1);
+  expect(betaGetState).not.toHaveBeenCalled();
+  expect(betaCheckPermissions).not.toHaveBeenCalled();
+  state = { ...state, helperAvailable: false };
+  await view.getByRole("button", { name: "Check helper" }).click();
+  await expect.element(view.getByText("Helper unavailable", { exact: true })).toBeVisible();
 });

@@ -1,7 +1,6 @@
 import { Deferred, Effect, Exit, Option, Schema, Stream } from "effect";
 import { readAttachmentChunk } from "../attachmentRead.ts";
 import { clamp } from "effect/Number";
-import { BACKGROUND_WORK_CHECKPOINT } from "@ryco/shared/backgroundWork";
 import { deferCheckpointFiles } from "@ryco/shared/checkpointFiles";
 import {
   AuthRpcError,
@@ -39,7 +38,6 @@ import { inspectThreadTerminals } from "../terminal/inspectThreadTerminals.ts";
 import { stampTurnOrigin } from "../orchestration/turnOrigin.ts";
 import { shellSettlementPolicy } from "../orchestration/threadSettlementInput.ts";
 import { loadActivityPayload, loadMessageText } from "../orchestration/activityPayloadPreview.ts";
-import { encodeThreadHistoryCursor } from "../orchestration/threadHistoryCursor.ts";
 import {
   makeThreadHistoryRecoveryRegistry,
   type ThreadStreamItemLike,
@@ -62,22 +60,16 @@ import {
 import { TASK_MESSAGE_PENDING_LIMIT_METHOD } from "../provider/Errors.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 import { rpcAccessFor } from "./RpcAccessPolicy.ts";
-import { ORCHESTRATION_SHELL_SNAPSHOT_PAGE_MAX_BYTES } from "./context/constants.ts";
+import {
+  encodedJsonBytes,
+  ORCHESTRATION_SHELL_SNAPSHOT_PAGE_MAX_BYTES,
+  THREAD_WINDOW_MAX_ENCODED_BYTES,
+} from "./context/constants.ts";
 import { observeArrays } from "./streamBatching.ts";
 import { loadSharedThreadWindow } from "./context/sharedThreadWindowLoads.ts";
 
-/**
- * Encoded size a thread window may reach. The relay carries 4 MiB per message;
- * a larger window fails with `response-too-large` and costs the client a
- * halved re-subscribe, so the window is trimmed on the server instead.
- */
-export const THREAD_WINDOW_MAX_ENCODED_BYTES = 3.5 * 1024 * 1024;
-
 /** Passive thread window loads that may run at once on one connection. */
 const PASSIVE_THREAD_WINDOW_LOAD_CONCURRENCY = 2;
-
-const encodedJsonBytes = (value: unknown): number =>
-  Buffer.byteLength(JSON.stringify(value), "utf8");
 
 /**
  * On-demand diff reads, measured apart from the first window
@@ -116,142 +108,6 @@ export function withCheckpointFileSummaries(
       checkpoints: snapshot.thread.checkpoints.map(deferCheckpointFiles),
     },
   };
-}
-
-/**
- * Keeps a window within `maxBytes` of encoded JSON by dropping its oldest
- * messages, activities and checkpoints, oldest first across all three, and
- * marks each trimmed collection as having older history so pagination reaches
- * what was dropped. The newest message, activity and checkpoint always stay,
- * so one oversized item still opens (a checkpoint cursor must name a row the
- * window kept, and Review reads its range from the newest checkpoint). A
- * client that asks for `checkpointFiles: "summary"` gets checkpoints without
- * their file lists, which no list size can push past the budget. The derived background-work
- * checkpoint rides along untouched: it already accounts for evidence outside
- * the window.
- */
-export function fitThreadWindowToByteBudget(
-  snapshot: OrchestrationThreadWindowSnapshot,
-  maxBytes: number = THREAD_WINDOW_MAX_ENCODED_BYTES,
-): OrchestrationThreadWindowSnapshot {
-  let bytes = encodedJsonBytes(snapshot);
-  if (bytes <= maxBytes) return snapshot;
-
-  const { id: threadId, messages, checkpoints } = snapshot.thread;
-  const checkpoint = snapshot.thread.activities.at(-1);
-  const derivedCheckpoint =
-    checkpoint?.kind === BACKGROUND_WORK_CHECKPOINT ? checkpoint : undefined;
-  const activities =
-    derivedCheckpoint === undefined
-      ? snapshot.thread.activities
-      : snapshot.thread.activities.slice(0, -1);
-
-  const withOldestDropped = (
-    droppedMessages: number,
-    droppedActivities: number,
-    droppedCheckpoints: number,
-  ) => {
-    const keptMessages = messages.slice(droppedMessages);
-    const keptActivities = activities.slice(droppedActivities);
-    const keptCheckpoints = checkpoints.slice(droppedCheckpoints);
-    const oldestMessage = droppedMessages === 0 ? undefined : keptMessages[0];
-    const oldestActivity = droppedActivities === 0 ? undefined : keptActivities[0];
-    const oldestCheckpoint = droppedCheckpoints === 0 ? undefined : keptCheckpoints[0];
-    return {
-      ...snapshot,
-      thread: {
-        ...snapshot.thread,
-        messages: keptMessages,
-        activities:
-          derivedCheckpoint === undefined ? keptActivities : [...keptActivities, derivedCheckpoint],
-        checkpoints: keptCheckpoints,
-      },
-      history: {
-        ...snapshot.history,
-        messages:
-          oldestMessage === undefined
-            ? snapshot.history.messages
-            : {
-                ...snapshot.history.messages,
-                oldestCursor: encodeThreadHistoryCursor({
-                  threadId,
-                  collection: "messages",
-                  order: { createdAt: oldestMessage.createdAt, id: oldestMessage.id },
-                }),
-                hasMoreBefore: true,
-              },
-        activities:
-          oldestActivity === undefined
-            ? snapshot.history.activities
-            : {
-                ...snapshot.history.activities,
-                oldestCursor: encodeThreadHistoryCursor({
-                  threadId,
-                  collection: "activities",
-                  order: {
-                    sequence: oldestActivity.sequence ?? null,
-                    createdAt: oldestActivity.createdAt,
-                    id: oldestActivity.id,
-                  },
-                }),
-                hasMoreBefore: true,
-              },
-        checkpoints:
-          oldestCheckpoint === undefined
-            ? snapshot.history.checkpoints
-            : {
-                ...snapshot.history.checkpoints,
-                oldestCursor: encodeThreadHistoryCursor({
-                  threadId,
-                  collection: "checkpoints",
-                  order: {
-                    checkpointTurnCount: oldestCheckpoint.checkpointTurnCount,
-                    id: oldestCheckpoint.turnId,
-                  },
-                }),
-                hasMoreBefore: true,
-              },
-      },
-    } satisfies OrchestrationThreadWindowSnapshot;
-  };
-
-  let fitted = snapshot;
-  let droppedMessages = 0;
-  let droppedActivities = 0;
-  let droppedCheckpoints = 0;
-  while (bytes > maxBytes) {
-    const droppedBefore = droppedMessages + droppedActivities + droppedCheckpoints;
-    // Dropping an item saves about its own encoded size. The result is
-    // re-measured below, so anything this ignores (separators, the repointed
-    // cursors) only costs another short pass.
-    let excess = bytes - maxBytes;
-    while (excess > 0) {
-      const message = droppedMessages < messages.length - 1 ? messages[droppedMessages] : undefined;
-      const activity =
-        droppedActivities < activities.length - 1 ? activities[droppedActivities] : undefined;
-      const checkpoint =
-        droppedCheckpoints < checkpoints.length - 1 ? checkpoints[droppedCheckpoints] : undefined;
-      // Oldest first; on a tie the later collection goes first.
-      const oldest = [
-        message === undefined ? undefined : { kind: 0, at: message.createdAt, item: message },
-        activity === undefined ? undefined : { kind: 1, at: activity.createdAt, item: activity },
-        checkpoint === undefined
-          ? undefined
-          : { kind: 2, at: checkpoint.completedAt, item: checkpoint },
-      ].reduce((left, right) =>
-        left === undefined || (right !== undefined && right.at <= left.at) ? right : left,
-      );
-      if (oldest === undefined) break;
-      excess -= encodedJsonBytes(oldest.item) + 1;
-      if (oldest.kind === 0) droppedMessages += 1;
-      else if (oldest.kind === 1) droppedActivities += 1;
-      else droppedCheckpoints += 1;
-    }
-    if (droppedMessages + droppedActivities + droppedCheckpoints === droppedBefore) break;
-    fitted = withOldestDropped(droppedMessages, droppedActivities, droppedCheckpoints);
-    bytes = encodedJsonBytes(fitted);
-  }
-  return fitted;
 }
 
 /**
@@ -483,10 +339,13 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
       ...(input.messageText !== undefined ? { messageText: input.messageText } : {}),
       limits,
     }).pipe(
-      Effect.map((window) =>
-        fitThreadWindowToByteBudget(
-          checkpointSummaries ? withCheckpointFileSummaries(window) : window,
-        ),
+      Effect.map((window) => (checkpointSummaries ? withCheckpointFileSummaries(window) : window)),
+      Effect.flatMap((window) =>
+        encodedJsonBytes(window) <= THREAD_WINDOW_MAX_ENCODED_BYTES
+          ? Effect.succeed(window)
+          : Effect.promise(() => import("./threadWindowByteBudget.ts")).pipe(
+              Effect.map((budget) => budget.fitThreadWindowToByteBudget(window)),
+            ),
       ),
     );
     // Subscribers opening the same window at once share one read (sharedThreadWindowLoads.ts).

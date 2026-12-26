@@ -24,7 +24,7 @@ export interface WorkGroupRenameTarget {
 }
 
 /**
- * Sets the group title a thread keeps; null returns to the generated one. Resolves whether the
+ * Sets the group title a thread keeps; null returns to the default one. Resolves whether the
  * node took it; failures are shown here.
  */
 export async function renameWorkGroup(

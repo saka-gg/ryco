@@ -12,11 +12,13 @@ import {
 import type { WorkspaceMachineCatalogEntry } from "@ryco/client-runtime/state/workspace";
 import { ServerProvider, type ServerConfig } from "@ryco/contracts";
 import { resolveThreadStatusPill } from "../Sidebar.logic";
-import type {
-  Project,
-  SidebarThreadSummary,
-  SidebarWorktreeSummary,
-  ThreadLifecycleAction,
+import {
+  type Project,
+  type SidebarThreadSummary,
+  type SidebarWorktreeSummary,
+  type ThreadLifecycleAction,
+  visibleWorkGroupRows,
+  WORK_GROUP_ROW_LIMIT,
 } from "@ryco/client-runtime/state/threads";
 import {
   EnvironmentId,
@@ -46,12 +48,7 @@ import {
   type InboxSidebarFilters,
 } from "./inboxSidebarModel";
 import type { InboxSidebarDraft } from "./inboxDrafts";
-import {
-  countInboxSections,
-  selectNeedsYouRows,
-  visibleWorkGroupRows,
-  WORK_GROUP_ROW_LIMIT,
-} from "./inboxWorkGroups";
+import { countInboxSections, selectNeedsYouRows } from "./inboxWorkGroups";
 import { DraftId } from "../../composerDraftStore";
 
 const ENV_A = EnvironmentId.make("machine-a");
@@ -1803,14 +1800,19 @@ describe("work groups", () => {
       ],
     });
     const host = section!.rows[0]!;
-    const shown = visibleWorkGroupRows(host, {
+    const rows = [host, ...host.delegatedChildren];
+    const { unfinishedKeys } = host.workGroup!;
+    const shown = visibleWorkGroupRows(rows, {
+      unfinishedKeys,
       showAll: false,
       activeThreadKey: `${ENV_A}:t19`,
     }).map((row) => row.title);
     expect(shown).toHaveLength(WORK_GROUP_ROW_LIMIT);
     expect(shown.slice(0, 2)).toEqual(["root", "t00"]);
     expect(shown.slice(-2)).toEqual(["t18", "t19"]);
-    expect(visibleWorkGroupRows(host, { showAll: true, activeThreadKey: null })).toHaveLength(21);
+    expect(
+      visibleWorkGroupRows(rows, { unfinishedKeys, showAll: true, activeThreadKey: null }),
+    ).toHaveLength(21);
   });
 
   it("keeps an unchanged group's rows identical across runs", () => {
