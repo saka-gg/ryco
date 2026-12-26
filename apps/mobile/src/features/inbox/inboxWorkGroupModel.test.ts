@@ -118,6 +118,54 @@ describe("work groups in Chats", () => {
     });
   });
 
+  it.each(["thread", "environment", "stale"] as const)(
+    "keeps a group open and unfinished while %s delivery is uncertain",
+    (scope) => {
+      const threads = [thread(MAC, "plan"), thread(STUDIO, "build", startedBy("plan"))];
+      const build = (uncertain: boolean) => {
+        const machines = environments.map((environment) =>
+          environment.environmentId === STUDIO
+            ? {
+                ...environment,
+                stale: scope === "stale",
+                deliveryUnknown: uncertain && scope === "environment",
+              }
+            : environment,
+        );
+        const sections = buildInboxSections({
+          projects: [],
+          worktrees: [],
+          threads,
+          environments: machines,
+          nowMs: NOW,
+          deliveryUnknownThreadIds: new Set(
+            uncertain && scope !== "environment" ? ["studio:build"] : [],
+          ),
+        });
+        return buildGroupedChatsSections(sections, { threads, environments: machines });
+      };
+      const uncertain = build(true);
+      const group = uncertain.find((section) => section.key === "groups")?.rows[0]?.workGroup;
+      expect(group).toMatchObject({
+        state: scope === "stale" ? "offline" : "delivery-unknown",
+        finished: 1,
+        total: 2,
+        unfinishedKeys: ["studio:build"],
+      });
+      expect(items(uncertain).find((item) => item.kind === "work-group")).toMatchObject({
+        expanded: true,
+      });
+
+      const reconciled = build(false);
+      expect(
+        reconciled.find((section) => section.key === "groups")?.rows[0]?.workGroup,
+      ).toMatchObject({ state: "idle", finished: 2, total: 2 });
+      expect(items(reconciled).find((item) => item.kind === "work-group")).toMatchObject({
+        expanded: false,
+      });
+    },
+  );
+
   it("lists a waiting thread in Needs you and in its group, under different keys", () => {
     const sections = list([
       thread(MAC, "plan"),
