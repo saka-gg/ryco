@@ -32,6 +32,36 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.71",
+    date: "December 26, 2026",
+    dateTime: "2026-12-26",
+    summary:
+      "Follow related threads across machines in the Inbox, answer approvals from Needs you, and check Computer Use readiness from the CLI.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.71`,
+    highlights: [
+      {
+        title: "Work groups across machines",
+        summary:
+          "When an agent starts another thread, the Inbox groups their work together, even across linked machines. See progress, projects, and machines at a glance. Expand the group to see each thread or rename it from the group menu.",
+      },
+      {
+        title: "Approvals in the Inbox",
+        summary:
+          "On desktop, allow or decline command and file requests from Needs you above the thread list. In long chats, open requests stay visible alongside the agent’s latest work, even after many other approvals have been answered.",
+      },
+      {
+        title: "Work groups on iPhone",
+        summary:
+          "In the iPhone app, still in development, find work groups under All in Chats. Tap a waiting chat in Needs you to review the request in its thread.",
+      },
+      {
+        title: "Computer Use status",
+        summary:
+          "Run ryco computer-use status to check the standalone CLI’s platform and companion status without launching a helper or requesting permissions. On Windows, Desktop now shows helper status separately from Computer Use availability.",
+      },
+    ],
+  },
+  {
     version: "0.1.70",
     date: "December 24, 2026",
     dateTime: "2026-12-24",
