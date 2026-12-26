@@ -25,6 +25,9 @@
  *
  * - `messages-<count>x<bytes>`: finished assistant replies, one event each;
  * - `activities-<count>x<bytes>`: tool results, one event each;
+ * - `work-<minutes>`: what an agent at work writes in that time, mostly tool calls, in a thread
+ *   that already holds hours of it (`reconnectWorkHistory.ts`); `twice-work-` and `cut-work-` as
+ *   below;
  * - `turns-<count>`: ordinary turns; `children-50`: a turn in the thread and its 50 children;
  * - `quick-reconnect`: nothing, and the node did not restart;
  * - `twice-<count>x<bytes>`: like `messages`, then a second disconnect that misses as much again;
@@ -67,6 +70,7 @@ import {
   buildFixtureHome,
   readFixtureCorpus,
 } from "./reconnectCatchUpFixture.ts";
+import { WORK_GAPS, workGap } from "./reconnectWorkHistory.ts";
 import {
   type CatchUpArm,
   type CatchUpTransport,
@@ -122,6 +126,8 @@ const CATCH_UP_CEILING_MS = 300_000;
 interface Scenario {
   readonly name: string;
   readonly children: number;
+  /** Hours of work the thread holds before the first disconnect. */
+  readonly workHours: number;
   /** What the client misses on each disconnect. */
   readonly cycles: ReadonlyArray<AppendSpec>;
   /** The second disconnect comes during the first catch-up instead of after it. */
@@ -149,19 +155,40 @@ const DEFAULT_SCENARIOS = [
   "twice-40x40000",
   "cut-40x120",
   "cut-40x40000",
+  ...WORK_GAPS.map(({ minutes }) => `work-${minutes}`),
+  "twice-work-15",
+  "cut-work-60",
 ];
+/** Enough that a window and the pages after it hold work, not the turns before it. */
+const WORK_HISTORY_HOURS = 8;
 
 function parseScenario(name: string): Scenario {
   if (name === "quick-reconnect") {
-    return { name, children: 0, cycles: [{ kind: "none" }], cut: false };
+    return { name, children: 0, workHours: 0, cycles: [{ kind: "none" }], cut: false };
   }
   if (name === "children-50") {
-    return { name, children: 50, cycles: [{ kind: "children-turns", children: 50 }], cut: false };
+    return {
+      name,
+      children: 50,
+      workHours: 0,
+      cycles: [{ kind: "children-turns", children: 50 }],
+      cut: false,
+    };
+  }
+  const work = /^(?:(twice|cut)-)?work-(\d+)$/u.exec(name);
+  if (work !== null) {
+    const spec: AppendSpec = { kind: "work", minutes: workGap(Number(work[2])).minutes };
+    return { name, children: 0, workHours: WORK_HISTORY_HOURS, ...disconnects(work[1], spec) };
   }
   const match = /^(messages|activities|twice|cut|turns)-(\d+)(?:x(\d+))?$/u.exec(name);
   const [, kind, count, bytes] = match ?? [];
   if (kind === "turns" && bytes === undefined) {
-    return { name, children: 0, cycles: [{ kind, count: Number(count) }], cut: false };
+    return {
+      name,
+      children: 0,
+      workHours: 0,
+      ...disconnects(kind, { kind, count: Number(count) }),
+    };
   }
   if (kind === undefined || kind === "turns" || bytes === undefined) {
     throw new Error(`Unknown scenario "${name}"`);
@@ -171,8 +198,13 @@ function parseScenario(name: string): Scenario {
     count: Number(count),
     bytes: Number(bytes),
   };
-  if (kind === "cut") return { name, children: 0, cycles: [spec, { kind: "none" }], cut: true };
-  return { name, children: 0, cycles: kind === "twice" ? [spec, spec] : [spec], cut: false };
+  return { name, children: 0, workHours: 0, ...disconnects(kind, spec) };
+}
+
+/** `twice` misses as much again after the first catch-up; `cut` breaks the first one off. */
+function disconnects(kind: string | undefined, spec: AppendSpec): Pick<Scenario, "cycles" | "cut"> {
+  if (kind === "cut") return { cycles: [spec, { kind: "none" }], cut: true };
+  return { cycles: kind === "twice" ? [spec, spec] : [spec], cut: false };
 }
 
 /** The size sweeps (one count) and count sweeps (one size) among the measured scenarios. */
@@ -196,6 +228,13 @@ function sweepsOf(names: ReadonlyArray<string>): ReadonlyArray<Sweep> {
         .filter((cell) => cell.bytes === bytes)
         .map((cell) => ({ scenario: cell.name, x: cell.count })),
     })),
+    {
+      name: "An agent at work, time away varies",
+      unit: "minutes away",
+      points: WORK_GAPS.map(({ minutes }) => ({ scenario: `work-${minutes}`, x: minutes })).filter(
+        ({ scenario }) => names.includes(scenario),
+      ),
+    },
   ];
   return sweeps.filter((sweep) => sweep.points.length >= 3);
 }
@@ -691,7 +730,13 @@ async function runJob(job: Job): Promise<ReadonlyArray<ReconnectMeasurement>> {
       let appended = { events: 0, payloadBytes: 0 };
       if (spec.kind !== "none") {
         await stopNode(node);
-        const history = await appendWhileAway({ home, corpus, spec, cycle: index + 1 });
+        const history = await appendWhileAway({
+          home,
+          corpus,
+          spec,
+          cycle: index + 1,
+          draw: job.repetition,
+        });
         target = history.target;
         appended = history;
         node = await startNode(home, job.workspace, nodePort);
@@ -812,14 +857,21 @@ async function main() {
   const corpus = readFixtureCorpus();
   const loadBefore = loadavg();
 
-  const templates = new Map<number, Pick<Job, "template" | "workspace" | "token">>();
-  for (const children of new Set(scenarios.map((scenario) => scenario.children))) {
-    const template = join(workDir, `template-${children}`);
-    const workspace = join(workDir, `workspace-${children}`);
-    await buildFixtureHome({ home: template, workspace, corpus, turns: options.turns, children });
-    // Issued before any node starts: a running node does not see sessions another process adds.
-    templates.set(children, { template, workspace, token: await issueToken(template) });
-  }
+  const templates = new Map<string, Pick<Job, "template" | "workspace" | "token">>();
+  const templateOf = ({ children, workHours }: Scenario) => `${children}-${workHours}`;
+  // Side by side: each is a home of its own, and nothing is measured yet.
+  await Promise.all(
+    [...new Map(scenarios.map((scenario) => [templateOf(scenario), scenario]))].map(
+      async ([key, { children, workHours }]) => {
+        const template = join(workDir, `template-${key}`);
+        const workspace = join(workDir, `workspace-${key}`);
+        const { turns } = options;
+        await buildFixtureHome({ home: template, workspace, corpus, turns, children, workHours });
+        // Issued before any node starts: a running node does not see sessions another process adds.
+        templates.set(key, { template, workspace, token: await issueToken(template) });
+      },
+    ),
+  );
 
   const queue: Job[] = [];
   for (let repetition = 1; repetition <= Number(values.repetitions); repetition += 1) {
@@ -834,7 +886,7 @@ async function main() {
             transport,
             arm,
             repetition,
-            ...templates.get(scenario.children)!,
+            ...templates.get(templateOf(scenario))!,
             home: join(workDir, [scenario.name, transport, arm, repetition].join("-")),
             options,
           });
