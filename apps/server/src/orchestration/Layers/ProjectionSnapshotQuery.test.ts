@@ -2734,10 +2734,10 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
         threadId,
         limits: { messages: 1, proposedPlans: 1, activities: 2, checkpoints: 1 },
       });
-      assert.deepEqual(window.thread.activities.map((activity) => activity.id), [
-        "history-new-work",
-        "history-new-sequenced",
-      ]);
+      assert.deepEqual(
+        window.thread.activities.map((activity) => activity.id),
+        ["history-new-work", "history-new-sequenced"],
+      );
       const cursor = window.history.activities.oldestCursor!;
       const older = () =>
         query.getThreadHistoryPage!({
@@ -2749,10 +2749,10 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
       const page = yield* older();
       assert.equal(page.collection, "activities");
       if (page.collection === "activities") {
-        assert.deepEqual(page.items.map((activity) => activity.id), [
-          "history-old-work",
-          "history-old-sequenced",
-        ]);
+        assert.deepEqual(
+          page.items.map((activity) => activity.id),
+          ["history-old-work", "history-old-sequenced"],
+        );
       }
 
       yield* sql`DELETE FROM projection_thread_activities
