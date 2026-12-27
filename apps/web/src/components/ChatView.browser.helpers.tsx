@@ -90,11 +90,7 @@ import {
   setCoarsePointerEmulation,
 } from "../../test/browserPointer";
 
-import {
-  BrowserWsRpcHarness,
-  type NormalizedWsRpcRequestBody,
-  WsRpcUnservedStream,
-} from "../../test/wsRpcHarness";
+import { BrowserWsRpcHarness, type NormalizedWsRpcRequestBody } from "../../test/wsRpcHarness";
 
 import { DEFAULT_CLIENT_SETTINGS } from "@ryco/contracts/settings";
 
@@ -2759,10 +2755,8 @@ export function setupChatViewBrowserSuite() {
     resetPreviewFileSessionsForTests();
     await rpcHarness.reset({
       resolveUnary: resolveWsRpc,
+      isUnserved: (method) => fixture.unservedStreams?.has(method) === true,
       getInitialStreamValues: (request) => {
-        if (fixture.unservedStreams?.has(request._tag) === true) {
-          return new WsRpcUnservedStream();
-        }
         if (request._tag === WS_METHODS.subscribeServerLifecycle) {
           return [
             {
