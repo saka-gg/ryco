@@ -29,8 +29,9 @@ import type {
   HubAppCallOutcome,
   HubAppOperation,
 } from "@ryco/contracts/hub-app-calls";
+import type { HubAppBrand } from "@ryco/contracts/hub-app-primitives";
 import type { DeepPartial } from "@ryco/shared/Struct";
-import { Effect, Layer, ManagedRuntime, Option, PubSub, Stream } from "effect";
+import { Effect, Layer, Logger, ManagedRuntime, Option, PubSub, Stream } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { vi } from "vite-plus/test";
 
@@ -46,6 +47,7 @@ import { AgentControlProposalEventsLive } from "../agentControl/Layers/AgentCont
 import { AgentControlProposalServiceLive } from "../agentControl/Layers/AgentControlProposalService.ts";
 import { AgentControlProposalStoreLive } from "../agentControl/Layers/AgentControlProposalStore.ts";
 import { AgentControlExternalIntegrationService } from "../agentControl/Services/AgentControlExternalIntegration.ts";
+import { AgentControlProposalEvents } from "../agentControl/Services/AgentControlProposalEvents.ts";
 import { AgentControlProposalService } from "../agentControl/Services/AgentControlProposalService.ts";
 import { CheckpointDiffQuery } from "../checkpointing/Services/CheckpointDiffQuery.ts";
 import { ServerConfig } from "../config.ts";
@@ -60,6 +62,7 @@ import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSna
 import * as ThreadBackgroundLiveness from "../orchestration/ThreadBackgroundLiveness.ts";
 import { AgentControlAuditRepositoryLive } from "../persistence/Layers/AgentControlAudit.ts";
 import { AgentControlExternalRepositoryLive } from "../persistence/Layers/AgentControlExternal.ts";
+import { AgentControlExternalRepository } from "../persistence/Services/AgentControlExternal.ts";
 import { AgentControlOperationRepositoryLive } from "../persistence/Layers/AgentControlOperations.ts";
 import { AgentControlProposalRepositoryLive } from "../persistence/Layers/AgentControlProposals.ts";
 import { OrchestrationCommandReceiptRepositoryLive } from "../persistence/Layers/OrchestrationCommandReceipts.ts";
@@ -167,7 +170,10 @@ export async function createHubAppsHarness(options?: {
   readonly settings?: DeepPartial<ServerSettings>;
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly diffs?: Partial<CheckpointDiffQuery["Service"]>;
+  /** Takes the server log's lines, in order. */
+  readonly logs?: Array<readonly [level: string, message: unknown, fields: unknown]>;
 }) {
+  const { logs } = options ?? {};
   const root = realpathSync(mkdtempSync(join(tmpdir(), "ryco-hub-apps-")));
   const providers = { current: options?.providers ?? [CODEX, CLAUDE] };
 
@@ -288,6 +294,16 @@ export async function createHubAppsHarness(options?: {
     Layer.provideMerge(VcsProcess.layer),
     Layer.provideMerge(SqlitePersistenceMemory),
     Layer.provideMerge(platform),
+    Layer.provideMerge(
+      logs === undefined
+        ? Layer.empty
+        : Logger.layer([
+            Logger.make(({ logLevel, message }) => {
+              const [text, fields] = Array.isArray(message) ? message : [message];
+              logs.push([logLevel, text, fields]);
+            }),
+          ]),
+    ),
   );
   const runtime = ManagedRuntime.make(layer);
   const run = <A, E>(effect: Effect.Effect<A, E, Layer.Success<typeof layer>>) =>
@@ -299,6 +315,8 @@ export async function createHubAppsHarness(options?: {
       settings: Effect.service(ServerSettingsService),
       integrations: Effect.service(AgentControlExternalIntegrationService),
       proposals: Effect.service(AgentControlProposalService),
+      proposalEvents: Effect.service(AgentControlProposalEvents),
+      integrationRows: Effect.service(AgentControlExternalRepository),
       hubApps: Effect.map(hubAppsServices, Option.getOrThrow),
       sql: Effect.service(SqlClient.SqlClient),
     }),
@@ -315,6 +333,7 @@ export async function createHubAppsHarness(options?: {
       readonly access?: Partial<HubAppCallAccess>;
       readonly connectionId?: string;
       readonly name?: string;
+      readonly brand?: HubAppBrand;
       readonly expiresAt?: number;
     } = {},
   ): Promise<HubAppCallOutcome> =>
@@ -327,6 +346,7 @@ export async function createHubAppsHarness(options?: {
         connection: {
           connectionId: from.connectionId ?? CONNECTION_ID,
           name: from.name ?? "ChatGPT",
+          ...(from.brand === undefined ? {} : { brand: from.brand }),
         },
         access: { ...FULL_ACCESS, ...from.access },
         operation,

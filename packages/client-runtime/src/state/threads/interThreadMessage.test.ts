@@ -1,5 +1,6 @@
 import { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { agentSentMessageId } from "@ryco/shared/interThreadMessage";
+import { integrationMessageId } from "@ryco/shared/messageIntegration";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -10,6 +11,7 @@ import {
   delegationReturnVerb,
   interThreadMessageOf,
   interThreadRelationOf,
+  startingIntegrationOf,
 } from "./interThreadMessage.ts";
 
 const parent = ThreadId.make("parent");
@@ -34,6 +36,21 @@ describe("interThreadMessageOf", () => {
         text: "",
       }),
     ).toEqual({ kind: "agent-message", senderThreadId: null });
+  });
+
+  it("tells an integration from another chat, and who started this one", () => {
+    const integration = { via: "app", name: "ChatGPT", brand: "chatgpt" } as const;
+    const id = integrationMessageId({ operationSlug: "op-1", integration, step: "send-message" });
+    expect(interThreadMessageOf({ id, role: "user", text: "Hi" })).toMatchObject({
+      kind: "integration-message",
+      integration,
+    });
+    expect(startingIntegrationOf({ id, role: "user" })).toBeNull();
+
+    const first = integrationMessageId({ operationSlug: "op-1", integration, step: "create-0" });
+    expect(interThreadMessageOf({ id: first, role: "user", text: "Hi" })).toBeNull();
+    expect(startingIntegrationOf({ id: first, role: "user" })).toMatchObject(integration);
+    expect(startingIntegrationOf({ id: "typed", role: "user" })).toBeNull();
   });
 
   it("reads a delegated result's tasks", () => {

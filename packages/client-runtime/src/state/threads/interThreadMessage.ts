@@ -1,6 +1,6 @@
 /**
- * How a chat shows a message another chat sent it: who sent it, how that chat relates to this
- * one, and what happened. A delegated task reporting back is not the task taking charge of its
+ * How a chat shows a message another chat, or an integration, sent it: who sent it, how that chat
+ * relates to this one, and what happened. A delegated task reporting back is not the task taking charge of its
  * parent, so the copy names the sender and its relation and never a manager.
  */
 import type { ThreadId, EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
@@ -12,15 +12,19 @@ import {
   parseDelegationReturnSections,
   type DelegationReturnSection,
 } from "@ryco/shared/interThreadMessage";
+import { messageIntegrationOf, type MessageIntegration } from "@ryco/shared/messageIntegration";
 
 import { scopeThreadRef } from "../../scoped.ts";
 import { isDelegatedThreadLineage } from "./threadLineage.ts";
 
 export type { DelegationReturnSection } from "@ryco/shared/interThreadMessage";
+export type { MessageIntegration } from "@ryco/shared/messageIntegration";
 
 export type InterThreadMessage =
-  /** An agent's `ryco_send_message`. No sender when the node predates it or no chat sent it. */
+  /** An agent's `ryco_send_message`. No sender when the node predates it. */
   | { readonly kind: "agent-message"; readonly senderThreadId: ThreadId | null }
+  /** A connected app's or a paired MCP client's message. */
+  | { readonly kind: "integration-message"; readonly integration: MessageIntegration }
   /** Results of tasks this chat delegated. Empty sections when the text has none known. */
   | {
       readonly kind: "delegation-result";
@@ -36,6 +40,8 @@ export function interThreadMessageOf(message: {
   const id = message.id;
   if (message.role !== "user" || id === undefined) return null;
   if (isAgentSentMessageId(id)) {
+    const integration = messageIntegrationOf(id);
+    if (integration !== null) return { kind: "integration-message", integration };
     return {
       kind: "agent-message",
       senderThreadId: agentSentMessageSenderThreadId(id) as ThreadId | null,
@@ -45,6 +51,16 @@ export function interThreadMessageOf(message: {
     return { kind: "delegation-result", sections: parseDelegationReturnSections(message.text) };
   }
   return null;
+}
+
+/** The integration that started this chat, from its first message; null for any other message. */
+export function startingIntegrationOf(message: {
+  readonly id?: string;
+  readonly role: string;
+}): MessageIntegration | null {
+  if (message.role !== "user" || message.id === undefined) return null;
+  const integration = messageIntegrationOf(message.id);
+  return integration?.action === "started" ? integration : null;
 }
 
 /**
@@ -89,7 +105,14 @@ export const INTER_THREAD_COPY = {
     unlinked: "not linked to this chat",
   } satisfies Record<InterThreadRelation, string>,
   delegatedTasks: "your delegated tasks",
-  /** A message whose id names no chat (an external integration, or an older node). */
+  /** Under an integration's name: how it reaches this chat. */
+  integration: {
+    app: "connected app",
+    mcp: "MCP integration",
+  } satisfies Record<MessageIntegration["via"], string>,
+  /** Above the first message, before the name of the integration that started the chat. */
+  startedBy: "Started by",
+  /** A message whose id names nobody (an older node). */
   unknownSender: "Another agent",
   /** A chat this client does not know (yet). */
   unknownThread: "Another chat",

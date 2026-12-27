@@ -234,6 +234,27 @@ const chatProjectIdFor = (operationId: AgentControlOperationId): ProjectId =>
 const messageIdFor = (operationId: AgentControlOperationId, step: string): MessageId =>
   MessageId.make(`${AGENT_CONTROL_MESSAGE_ID_PREFIX}${operationSlug(operationId)}-${step}`);
 
+/** The id of a message a proposal sends: it names the sending chat or integration. */
+const messageIdBy = (
+  { principal }: AgentControlProposal,
+  { operationId }: AgentControlOperation,
+  step: "send-message" | `create-${number}`,
+): Effect.Effect<MessageId> =>
+  principal.kind === "external-integration"
+    ? Effect.promise(() => import("../integrationMessages.ts")).pipe(
+        Effect.map((ids) => ids.messageIdFrom(principal, operationSlug(operationId), step)),
+      )
+    : Effect.succeed(
+        step === "send-message"
+          ? MessageId.make(
+              agentSentMessageId({
+                operationSlug: operationSlug(operationId),
+                senderThreadId: principal.kind === "provider-session" ? principal.threadId : null,
+              }),
+            )
+          : messageIdFor(operationId, step),
+      );
+
 export const preflightAgentControlWorktreeCheckout = (input: {
   readonly cwd: string;
   readonly checkoutPath: string;
@@ -1848,7 +1869,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
               commandId: commandIdFor(operation.operationId, `turn-start-${index}`),
               threadId,
               message: {
-                messageId: messageIdFor(operation.operationId, `create-${index}`),
+                messageId: yield* messageIdBy(proposal, operation, `create-${index}`),
                 role: "user" as const,
                 text: entry.prompt,
                 attachments: [],
@@ -1986,14 +2007,8 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
           const expectedTarget = agentControlTargetSnapshots(proposal.principal).find(
             (snapshot) => snapshot.threadId === plan.threadId,
           );
-          // The id names the sending chat, so the target shows who wrote it.
-          const messageId = MessageId.make(
-            agentSentMessageId({
-              operationSlug: operationSlug(operation.operationId),
-              senderThreadId:
-                proposal.principal.kind === "provider-session" ? proposal.principal.threadId : null,
-            }),
-          );
+          // The id names the sending chat or integration, so the target shows who wrote it.
+          const messageId = yield* messageIdBy(proposal, operation, "send-message");
           let delivery: "queued" | "steered" | "queued-after-steer-fallback" = "queued";
           let shouldQueue = plan.delivery === "queue";
 

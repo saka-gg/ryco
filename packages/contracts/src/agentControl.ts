@@ -2285,6 +2285,8 @@ export const AgentControlExternalIntegration = Schema.Struct({
    * app's first request; it has no credential here, and its access follows the Hub's.
    */
   hubConnectionId: Schema.optionalKey(HubAppConnectionId),
+  /** The connected app's brand, only while the node works on one of its requests. */
+  hubAppBrand: Schema.optionalKey(HubAppBrand),
 });
 export type AgentControlExternalIntegration = typeof AgentControlExternalIntegration.Type;
 

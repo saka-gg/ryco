@@ -1144,6 +1144,8 @@ export const ThreadActivityKind = /* @__PURE__ */ Schema.Literals([
   "setup-script.failed",
   "computer.control-denied",
   "computer.setup-required",
+  // What a connected app or a paired MCP client did here without a message.
+  "integration.action",
 ]);
 export type ThreadActivityKind = typeof ThreadActivityKind.Type;
 
@@ -2701,6 +2703,11 @@ export type RestartContinuationGuard = typeof RestartContinuationGuard.Type;
  */
 export const DELEGATION_RESULT_MESSAGE_ID_PREFIX = "delegation-result:";
 export const AGENT_CONTROL_MESSAGE_ID_PREFIX = "message-agent-control-";
+/**
+ * What an integration did to a thread without a message (stopped, renamed, archived). Its payload
+ * is `{via, name, brand, action}`, its summary the whole sentence.
+ */
+export const INTEGRATION_ACTION_ACTIVITY_KIND = "integration.action" satisfies ThreadActivityKind;
 export const AGENT_SENT_MESSAGE_ID_SUFFIX = "-send-message";
 /** The server's goal continuation module keeps its own copy (it imports no values). */
 export const GOAL_CONTINUATION_MESSAGE_ID_PREFIX = "goal-continuation:";

@@ -6,6 +6,7 @@ import {
   GOAL_CONTINUATION_MESSAGE_ID_PREFIX,
   PULL_REQUEST_WATCH_WAKE_MESSAGE_PREFIX,
 } from "@ryco/contracts/orchestration";
+import { messageIntegrationOf } from "@ryco/shared/messageIntegration";
 
 import {
   BROWSER_CONTEXT_CLOSE_TAG,
@@ -328,7 +329,8 @@ export interface AgentMessageFold {
     | "pull-request"
     | "command-watch";
   /**
-   * "Results from 2 delegated tasks" · "Message from another agent" · "Goal continuation" ·
+   * "Results from 2 delegated tasks" · "Message from another agent" (or from the integration that
+   * sent it: "Message from ChatGPT") · "Goal continuation" ·
    * "Pull request update" or "Auto-fix CI".
    */
   readonly label: string;
@@ -409,9 +411,11 @@ export function agentMessageFoldOf(message: {
     };
   }
   if (id.startsWith(AGENT_CONTROL_MESSAGE_ID_PREFIX) && id.endsWith(AGENT_SENT_MESSAGE_ID_SUFFIX)) {
+    const integration = messageIntegrationOf(id);
     return {
       kind: "agent-message",
-      label: "Message from another agent",
+      label:
+        integration === null ? "Message from another agent" : `Message from ${integration.name}`,
       summary: firstLine(message.text),
     };
   }
