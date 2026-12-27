@@ -49,7 +49,14 @@ import {
 
 export type LinkedDirectRoute = Extract<EnvironmentRoute, { kind: "direct" }>;
 
-export interface HubLinkedRoutesPorts {
+export interface HubLinkedRoutesPorts<Socket = never> {
+  /**
+   * Opens the route's socket and settles once it is open; `null` when it was
+   * refused. A route then counts only with its socket open, so an address that
+   * answers requests and refuses sockets never takes a connection. A client
+   * whose sockets are opened elsewhere leaves it out.
+   */
+  readonly openSocket?: (url: string, signal: AbortSignal) => Promise<Socket | null>;
   /**
    * Makes the platform accept each route's certificate, and that one only, at
    * its address; settled before anything is sent there. A client without it
@@ -96,9 +103,11 @@ export interface HubLinkedRoutesPorts {
   readonly attemptCheckTimeoutMs?: number;
 }
 
-export interface HubLinkedRouteAttempt {
+export interface HubLinkedRouteAttempt<Socket = never> {
   readonly routeKey: string;
   readonly url: string;
+  /** Open already, when the ports open it. */
+  readonly socket?: Socket;
   /** Present when the ports read one. */
   readonly role?: RelayEffectiveRole;
 }
@@ -111,6 +120,11 @@ export interface HubLinkedRouteStatus {
 }
 
 class LinkedRouteRefused extends Error {}
+
+const heldSince = (since: ReadonlyMap<string, number>, key: string, nowMs: number): boolean => {
+  const at = since.get(key);
+  return at !== undefined && nowMs - at < LINKED_ROUTE_UNANSWERED_SKIP_MS;
+};
 
 /**
  * How long one route's proof, socket token and role may take together before
@@ -168,12 +182,14 @@ async function withDeadline<A>(
   }
 }
 
-export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
+export function createHubLinkedRoutes<Socket = never>(ports: HubLinkedRoutesPorts<Socket>) {
   const nowMs = ports.nowMs ?? Date.now;
   /** Addresses that refused the bearer or the proof; each waits for its link to change. */
   const refused = new Set<string>();
   /** Addresses that did not answer, and when; attempts leave them out for a while. */
   const unanswered = new Map<string, number>();
+  /** Addresses that answered and then refused the socket; left out for the same while. */
+  const socketRefusedAt = new Map<string, number>();
   /**
    * Addresses the upgrader's check just saw answer and prove the key. The
    * attempt that check asks for allows them the same time the check did, so an
@@ -283,7 +299,7 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
   async function attemptOver(
     route: LinkedDirectRoute,
     signal: AbortSignal,
-  ): Promise<HubLinkedRouteAttempt | null> {
+  ): Promise<HubLinkedRouteAttempt<Socket> | null> {
     if (route.nodeIdentityPublicKey === undefined) return null;
     const proof = await prove(route, signal);
     if (proof === "refused") throw new LinkedRouteRefused();
@@ -293,10 +309,17 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
     const socketUrl = new URL(await ports.socketUrl({ route, bearerToken, signal }));
     socketUrl.pathname = "/ws";
     const url = socketUrl.toString();
-    if (ports.readRole === undefined) return { routeKey: environmentRouteKey(route), url };
+    const attempt = { routeKey: environmentRouteKey(route), url };
+    if (ports.openSocket !== undefined) {
+      const socket = await ports.openSocket(url, signal);
+      if (socket !== null) return { ...attempt, socket };
+      if (!signal.aborted) socketRefusedAt.set(attempt.routeKey, nowMs());
+      return null;
+    }
+    if (ports.readRole === undefined) return attempt;
     const role = await ports.readRole({ route, bearerToken, signal });
     if (role === null || signal.aborted) return null;
-    return { routeKey: environmentRouteKey(route), url, role };
+    return { ...attempt, role };
   }
 
   /** The routes the person wants tried before the relay; all of them once the relay failed. */
@@ -313,6 +336,7 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
     for (const { httpBaseUrl } of linkedRecordAddresses(record)) {
       refused.delete(httpBaseUrl);
       unanswered.delete(httpBaseUrl);
+      socketRefusedAt.delete(httpBaseUrl);
       provenAt.delete(httpBaseUrl);
       lastCheck.delete(httpBaseUrl);
     }
@@ -330,13 +354,14 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
         return [
           {
             route,
-            state: refused.has(key)
-              ? "refused"
-              : check === undefined
-                ? "unchecked"
-                : check.answered
-                  ? "available"
-                  : "unreachable",
+            state:
+              refused.has(key) || heldSince(socketRefusedAt, key, nowMs())
+                ? "refused"
+                : check === undefined
+                  ? "unchecked"
+                  : check.answered
+                    ? "available"
+                    : "unreachable",
             checkedAt: check?.at ?? null,
           },
         ];
@@ -352,15 +377,15 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
       signal: AbortSignal,
       onRefused?: () => void,
       options?: { readonly relayFailed?: boolean },
-    ): Promise<HubLinkedRouteAttempt | null> {
+    ): Promise<HubLinkedRouteAttempt<Socket> | null> {
       const startedAt = nowMs();
       const linked = routesFor(hubEnvironmentId);
       const routes = (
         options?.relayFailed === true ? linked : beforeRelay(hubEnvironmentId, linked)
       ).filter((route) => {
-        const unansweredAt = unanswered.get(environmentRouteKey(route));
+        const key = environmentRouteKey(route);
         return (
-          unansweredAt === undefined || startedAt - unansweredAt >= LINKED_ROUTE_UNANSWERED_SKIP_MS
+          !heldSince(unanswered, key, startedAt) && !heldSince(socketRefusedAt, key, startedAt)
         );
       });
       if (routes.length === 0) return null;
@@ -437,6 +462,7 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
     /** This app is on another network: what did not answer before may answer now. */
     clearUnanswered(): void {
       unanswered.clear();
+      socketRefusedAt.clear();
     },
     /** Forget what is held of a removed link's addresses. */
     forgetRecord,

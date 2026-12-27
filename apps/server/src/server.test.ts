@@ -2853,6 +2853,33 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
 
+  it.effect("accepts a bearer session's websocket from the app's page on another computer", () =>
+    Effect.gen(function* () {
+      yield* buildAppUnderTest();
+
+      const bearerToken = yield* getAuthenticatedBearerSessionToken();
+      const wsTokenUrl = yield* getHttpServerUrl("/api/auth/ws-token");
+      const { token } = yield* Effect.promise(
+        async () =>
+          (await (
+            await fetch(wsTokenUrl, {
+              method: "POST",
+              headers: { authorization: `Bearer ${bearerToken}` },
+            })
+          ).json()) as { readonly token: string },
+      );
+      const wsUrl = new URL(yield* getWsServerUrl("/ws", { authenticated: false }));
+      wsUrl.searchParams.set("wsToken", token);
+      const response = yield* Effect.scoped(
+        withWsRpcClient(appendOriginToWsUrl(wsUrl.toString(), "http://127.0.0.1:51234"), (client) =>
+          client[WS_METHODS.serverGetConfig]({}),
+        ),
+      );
+
+      assert.equal(response.environment.environmentId, testEnvironmentDescriptor.environmentId);
+    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
   it.effect("rejects websocket rpc handshake from same host origins on a different port", () =>
     Effect.gen(function* () {
       yield* buildAppUnderTest();

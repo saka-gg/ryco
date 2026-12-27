@@ -7,6 +7,12 @@
  * Only a private IPv4 address the window named may show such a certificate,
  * and only that very one. Every other host, and any other certificate at such
  * an address, stays Chromium's to judge.
+ *
+ * Chromium keeps each verdict per certificate and address for a while, and
+ * nothing here can take one back. So the window names a certificate before it
+ * asks anything of the address, and a certificate named no longer may still be
+ * accepted until Chromium forgets: that opens a connection and proves nothing,
+ * the device still has to prove its identity key and is sent no credential.
  */
 import type { DesktopLocalNetworkCertificate } from "@ryco/contracts";
 import { isPrivateLanIpv4 } from "@ryco/shared/privateAddress";
@@ -44,6 +50,7 @@ const fingerprintOf = (fingerprint: string): string | null =>
 
 export function createLocalNetworkCertificates(session: Pick<Session, "setCertificateVerifyProc">) {
   let accepted: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+  let verifying = false;
   const verify: VerifyProc = (request, callback) => {
     const fingerprint = fingerprintOf(request.certificate.fingerprint);
     callback(
@@ -64,10 +71,11 @@ export function createLocalNetworkCertificates(session: Pick<Session, "setCertif
         else next.set(address, new Set([certificateSha256]));
       }
       accepted = next;
-      // Chromium keeps its verdicts per certificate and host; setting the
-      // procedure again drops them, so a device that was refused before its
-      // certificate was known, or whose link was removed, is judged anew.
-      session.setCertificateVerifyProc(next.size === 0 ? null : (...call) => verify(...call));
+      // With no such device, Chromium alone judges every connection.
+      if (!verifying && next.size > 0) {
+        verifying = true;
+        session.setCertificateVerifyProc(verify);
+      }
       return true;
     },
   };

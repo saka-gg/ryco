@@ -1447,14 +1447,16 @@ export async function connectDesktopWorkspaceEnvironment(
           withdrawDirectAccess: () => socketFactory.withdrawDirectAccess(),
           onRelay: keepDirectAccess,
           readLive: () => socketFactory.live,
-          upgrade: () => {
+          upgrade: (routeKey) => {
             const from = socketFactory.live;
-            void socketFactory.whenQuiet().then(() => {
-              // Lost, withdrawn or replaced while the last requests finished: nothing to upgrade.
+            void (async () => {
+              await socketFactory.whenQuiet();
+              if (routeKey !== "relay" && !(await socketFactory.openUpgrade(routeKey))) return;
+              // Lost, withdrawn or replaced meanwhile: nothing to upgrade.
               if (socketFactory.live?.connectedAt !== from?.connectedAt) return;
               if (getEnvironmentSupervisor().read(input.environmentId) !== connection) return;
-              void connection.reconnect().catch(() => undefined);
-            });
+              await connection.reconnect();
+            })().catch(() => undefined);
           },
           reconnect: () => {
             if (getEnvironmentSupervisor().read(input.environmentId) !== connection) return;

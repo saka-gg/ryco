@@ -208,9 +208,43 @@ export class DesktopWorkspaceIpcSocket {
   }
 }
 
+/** A direct route with its socket open: nothing is given up for one that never opens. */
+export interface DesktopWorkspaceDirectRoute {
+  readonly routeKey: string;
+  readonly url: string;
+  readonly socket: WebSocket;
+}
+
 /**
- * The direct route an attempt may take instead of the relay: the socket URL of
- * the best linked address that answered as this machine, or null for the
+ * Opens a direct route's socket. `null` when the machine, or something in
+ * front of it, refused it; closed again when `signal` aborts first.
+ */
+export function openDirectSocket(url: string, signal: AbortSignal): Promise<WebSocket | null> {
+  return new Promise((resolve) => {
+    const socket = new WebSocket(url);
+    socket.binaryType = "arraybuffer";
+    const settle = (opened: WebSocket | null) => {
+      signal.removeEventListener("abort", abandon);
+      socket.removeEventListener("open", opens);
+      socket.removeEventListener("close", refuses);
+      resolve(opened);
+    };
+    const abandon = () => {
+      settle(null);
+      socket.close();
+    };
+    const opens = () => settle(socket);
+    const refuses = () => settle(null);
+    socket.addEventListener("open", opens);
+    socket.addEventListener("close", refuses);
+    if (signal.aborted) abandon();
+    else signal.addEventListener("abort", abandon, { once: true });
+  });
+}
+
+/**
+ * The direct route an attempt may take instead of the relay: the open socket
+ * of the best linked address that answered as this machine, or null for the
  * relay. Asked once per attempt (`docs/environment-routes.md`).
  */
 export interface DesktopWorkspaceDirectRoutes {
@@ -218,7 +252,7 @@ export interface DesktopWorkspaceDirectRoutes {
     signal: AbortSignal,
     /** The relay was tried and failed: also the routes the person put after the Hub. */
     options?: { readonly relayFailed: boolean },
-  ) => Promise<{ readonly routeKey: string; readonly url: string } | null>;
+  ) => Promise<DesktopWorkspaceDirectRoute | null>;
 }
 
 /** The route the current attempt took: a direct route's key, or `"relay"`. */
@@ -241,7 +275,9 @@ export class DesktopWorkspaceIpcSocketFactory {
   readonly #bridge: DesktopWorkspaceTransportBridge;
   readonly #directRoutes: DesktopWorkspaceDirectRoutes | null;
   #pendingTransportId: string | null = null;
-  #pendingDirect: { readonly routeKey: string; readonly url: string } | null = null;
+  #pendingDirect: DesktopWorkspaceDirectRoute | null = null;
+  /** The route an upgrade opened beside the live connection, for the next attempt to take. */
+  #upgradeTo: DesktopWorkspaceDirectRoute | null = null;
   #pendingRouteCheck: AbortController | null = null;
   #activeRoute: DesktopWorkspaceActiveRoute | null = null;
   /** Do not drop a working fallback for an address that just failed at the socket layer. */
@@ -311,10 +347,35 @@ export class DesktopWorkspaceIpcSocketFactory {
     onDispose: () => {
       this.#disposed = true;
       this.#invalidatePending();
+      this.#dropUpgrade();
       this.#setLive(null);
     },
     isTerminalUrlError: () => this.#disposed || !this.#retryable,
   };
+
+  #dropUpgrade(): void {
+    this.#upgradeTo?.socket.close();
+    this.#upgradeTo = null;
+  }
+
+  /**
+   * Opens the better direct route beside the live connection, for the next
+   * attempt to take. False, and the connection stays as it is, when it does not.
+   */
+  async openUpgrade(routeKey: string): Promise<boolean> {
+    if (this.#directRoutes === null) return false;
+    this.#dropUpgrade();
+    const opened = await this.#directRoutes
+      .resolve(new AbortController().signal, { relayFailed: false })
+      .catch(() => null);
+    if (opened === null) return false;
+    if (!this.mayUpgrade || opened.routeKey !== routeKey) {
+      opened.socket.close();
+      return false;
+    }
+    this.#upgradeTo = opened;
+    return true;
+  }
 
   #setLive(next: DesktopWorkspaceLiveRoute | null): void {
     if (next === null) this.#pingedAt = null;
@@ -326,6 +387,7 @@ export class DesktopWorkspaceIpcSocketFactory {
   #invalidatePending(): void {
     this.#generation += 1;
     this.#currentSocket = null;
+    this.#pendingDirect?.socket.close();
     this.#pendingDirect = null;
     this.#pendingRouteCheck?.abort();
     this.#pendingRouteCheck = null;
@@ -385,9 +447,11 @@ export class DesktopWorkspaceIpcSocketFactory {
     const directSocket =
       this.#activeRoute !== null && this.#activeRoute !== "relay" ? this.#currentSocket : null;
     if (directSocket === null && this.#pendingDirect === null && this.#pendingRouteCheck === null) {
+      this.#dropUpgrade();
       return false;
     }
     this.#invalidatePending();
+    this.#dropUpgrade();
     this.#activeRoute = null;
     this.#setLive(null);
     // Fence lifecycle events before closing, including an open racing with removal.
@@ -400,7 +464,10 @@ export class DesktopWorkspaceIpcSocketFactory {
     if (this.#disposed || !this.#retryable)
       throw new Error("Desktop workspace requires attention.");
     const generation = this.#generation;
+    this.#pendingDirect?.socket.close();
     this.#pendingDirect = null;
+    const upgrade = this.#upgradeTo;
+    this.#upgradeTo = null;
     // A second URL on the same RPC session means the previous socket failed,
     // including an open timeout or a missing heartbeat without a close event.
     // An explicit session replacement clears currentSocket in invalidatePending.
@@ -412,6 +479,13 @@ export class DesktopWorkspaceIpcSocketFactory {
     const relayFailed = failed && this.#activeRoute === "relay";
     this.#currentSocket = null;
     if (failedDirect) this.#directUpgradeAfter = Date.now() + BETTER_ROUTE_HOLDBACK_MS;
+    if (upgrade !== null) {
+      if (!this.#relayRefused && upgrade.socket.readyState === OPEN) {
+        this.#pendingDirect = upgrade;
+        return upgrade.url;
+      }
+      upgrade.socket.close();
+    }
     if (this.#directRoutes && !this.#relayRefused && !failedDirect) {
       // Each attempt walks the routes again: a direct route that answers as
       // this machine wins, otherwise the relay below. The walk belongs to this
@@ -424,6 +498,7 @@ export class DesktopWorkspaceIpcSocketFactory {
         .catch(() => null);
       if (this.#pendingRouteCheck === check) this.#pendingRouteCheck = null;
       if (this.#disposed || generation !== this.#generation || check.signal.aborted) {
+        direct?.socket.close();
         throw new Error("Desktop workspace transport was cancelled.");
       }
       if (direct !== null) {
@@ -455,11 +530,14 @@ export class DesktopWorkspaceIpcSocketFactory {
     if (direct !== null) {
       if (url !== direct.url) throw new Error("Desktop workspace route changed under the attempt.");
       // The node's own socket, authenticated by the linked bearer's one-time
-      // token in the URL; the relay's credentials never reach it.
-      const socket = new WebSocket(url);
-      socket.binaryType = "arraybuffer";
+      // token in the URL; the relay's credentials never reach it. It is open
+      // already, which its listeners, added once this returns, still have to hear.
+      const { socket } = direct;
       this.#currentSocket = socket;
       this.#activeRoute = direct.routeKey;
+      queueMicrotask(() => {
+        if (socket.readyState === OPEN) socket.dispatchEvent(new Event("open"));
+      });
       return socket;
     }
     const transportId = this.#pendingTransportId;

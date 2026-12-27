@@ -156,6 +156,30 @@ describe("a Hub machine's linked routes", () => {
     });
   });
 
+  it("hands over an open socket, and leaves an address that refuses one alone for a while", async () => {
+    let now = NOW;
+    let refuses = true;
+    const fetchDescriptorId = vi.fn(async () => DIRECT);
+    const routes = createHubLinkedRoutes<string>(
+      ports({
+        fetchDescriptorId,
+        nowMs: () => now,
+        openSocket: async (url) => (refuses ? null : `open ${url}`),
+      } as Partial<HubLinkedRoutesPorts>) as HubLinkedRoutesPorts<string>,
+    );
+    await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
+    expect(routes.statusFor(HUB)).toMatchObject([{ state: "refused" }]);
+    await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
+    expect(fetchDescriptorId).toHaveBeenCalledTimes(1);
+
+    refuses = false;
+    now += LINKED_ROUTE_UNANSWERED_SKIP_MS;
+    await expect(routes.resolve(HUB, signal())).resolves.toMatchObject({
+      socket: "open wss://studio.tail1.ts.net/ws?wsToken=linked-bearer-token",
+    });
+    expect(routes.statusFor(HUB)).toMatchObject([{ state: "available" }]);
+  });
+
   it("adds the linked role when the ports read one, and takes no route without one", async () => {
     let role: "owner" | null = "owner";
     const routes = createHubLinkedRoutes(ports({ readRole: async () => role }));
