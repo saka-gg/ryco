@@ -118,6 +118,8 @@ the link there.
 - Direct routes are checked in parallel. An attempt gives each 0.8 s, and once one has answered, the
   ones before it 150 ms more; the best that answered as the machine and opened its socket wins,
   otherwise the relay. Checks for a better route allow 2.5 s.
+- A new order or a changed link calls off a running check or upgrade, waits for a replacement that
+  already began, and is never held back by an earlier failure.
 - Switching routes is a new socket attempt. Readiness and mutation authority reset and wait for a
   fresh shell snapshot, as after any reconnect. Relay attempts are still created and fenced by the
   hosted lifecycle owner; the route layer only picks which attempt to make.

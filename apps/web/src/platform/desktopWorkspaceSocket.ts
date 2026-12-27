@@ -36,7 +36,7 @@ function spanningBytes(bytes: Uint8Array): Uint8Array {
     : bytes.slice();
 }
 
-type DesktopWorkspaceTransportBridge = Pick<
+export type DesktopWorkspaceTransportBridge = Pick<
   DesktopBridge,
   | "prepareDesktopWorkspaceTransport"
   | "activateDesktopWorkspaceTransport"

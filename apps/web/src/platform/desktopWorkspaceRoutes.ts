@@ -8,7 +8,10 @@ import {
   foldHubLinkedDirectAccessOnce,
   keepDesktopHubRouteUpgraded,
 } from "./desktopHubLinkedRoutes";
-import { DesktopWorkspaceIpcSocketFactory } from "./desktopWorkspaceSocket";
+import {
+  DesktopWorkspaceIpcSocketFactory,
+  type DesktopWorkspaceTransportBridge,
+} from "./desktopWorkspaceSocket";
 
 /**
  * How one connection to a Hub machine finds its way: each attempt walks the
@@ -50,7 +53,7 @@ export function createDesktopWorkspaceRoutes(input: DesktopWorkspaceRoutesInput)
 
 interface DesktopWorkspaceRoutesInput {
   readonly machine: { readonly environmentId: EnvironmentId; readonly label: string };
-  readonly bridge: DesktopBridge;
+  readonly bridge: DesktopWorkspaceTransportBridge & Pick<DesktopBridge, "threadWindow">;
   /** Drops what an earlier Desktop kept under a machine's direct id. */
   readonly forgetFolded: (environmentId: EnvironmentId) => Promise<void>;
   /** Starts a new attempt, if this connection is still the machine's; settles once it is ready. */

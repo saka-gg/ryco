@@ -49,7 +49,7 @@ export interface LocalNetworkAccessPorts {
   /** Test seams. */
   readonly readAddresses?: () => ReadonlyArray<string>;
   readonly nowMs?: () => number;
-  readonly checkIntervalMs?: number;
+  readonly every?: (ms: number, run: () => Promise<void>) => () => void;
   readonly acceptsPeer?: (address: string) => boolean;
 }
 
@@ -62,6 +62,13 @@ export interface LocalNetworkAccessRuntime {
   readonly close: () => Promise<void>;
 }
 
+/** A check that failed (the database is busy, say) is made again the next time. */
+const repeat = (ms: number, run: () => Promise<void>): (() => void) => {
+  const timer = setInterval(() => void run().catch(() => undefined), ms);
+  timer.unref();
+  return () => clearInterval(timer);
+};
+
 const origin = (address: string, port: number) => `https://${address}:${String(port)}`;
 
 export function createLocalNetworkAccessRuntime(
@@ -72,7 +79,7 @@ export function createLocalNetworkAccessRuntime(
   let listener: LocalNetworkListener | null = null;
   let certificate: (LocalNetworkCertificate & { readonly port: number | null }) | null = null;
   let openedAt = Number.NEGATIVE_INFINITY;
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let stopWatching: (() => void) | null = null;
   let closed = false;
 
   const enabled = () =>
@@ -138,16 +145,12 @@ export function createLocalNetworkAccessRuntime(
   };
 
   const watch = () => {
-    if (timer !== null || closed) return;
-    timer = setInterval(
-      () => void serialized(check).catch(() => undefined),
-      ports.checkIntervalMs ?? LOCAL_NETWORK_CHECK_MS,
-    );
-    timer.unref();
+    if (closed) return;
+    stopWatching ??= (ports.every ?? repeat)(LOCAL_NETWORK_CHECK_MS, () => serialized(check));
   };
   const unwatch = () => {
-    if (timer !== null) clearInterval(timer);
-    timer = null;
+    stopWatching?.();
+    stopWatching = null;
   };
 
   /** Follows the machine's networks, the owner's switch and the links that are left. */
