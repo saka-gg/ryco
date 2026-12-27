@@ -43,6 +43,10 @@ const SEAM_LOADERS: Record<
     () => import("./hostedHub/hubAccountApi"),
     () => import("./hostedHub/hubAccountApi.standard"),
   ],
+  "hostedHub/hubDirectory.ts": [
+    () => import("./hostedHub/hubDirectory"),
+    () => import("./hostedHub/hubDirectory.standard"),
+  ],
   "hostedHub/hubNavigation.ts": [
     () => import("./hostedHub/hubNavigation"),
     () => import("./hostedHub/hubNavigation.standard"),

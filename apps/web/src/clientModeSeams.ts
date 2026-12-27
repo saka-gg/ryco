@@ -38,6 +38,7 @@ export const CLIENT_MODE_SEAM_MODULES = [
   "hostedHub/hostedConnectionCoordinator.ts",
   "hostedHub/hubAccount.ts",
   "hostedHub/hubAccountApi.ts",
+  "hostedHub/hubDirectory.ts",
   "hostedHub/hubNavigation.ts",
   "components/hostedHub/HostedConnectionControls.tsx",
   "components/hostedHub/home/WorkspaceHome.tsx",
