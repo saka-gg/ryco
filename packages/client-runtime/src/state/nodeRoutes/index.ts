@@ -4,12 +4,10 @@
  * connects or chooses anything.
  */
 import type { EnvironmentId } from "@ryco/contracts";
-import {
-  DEFAULT_NODE_ROUTE_ORDER,
-  type NodeRouteKind,
-  type NodeRouteOrder,
-} from "@ryco/contracts/node-routes";
+import type { NodeRouteKind } from "@ryco/contracts/node-routes";
 import { create } from "zustand";
+
+export { nodeRouteOrder } from "../../connection/nodeRouteOrder.ts";
 
 export type NodeRouteState =
   /** The live connection runs over it. */
@@ -58,9 +56,4 @@ export function publishNodeConnection(
     }
     return { byEnvironmentId: { ...byEnvironmentId, [environmentId]: status } };
   });
-}
-
-/** A stored order, made whole: each kind once, the ones it does not name last. */
-export function nodeRouteOrder(stored: NodeRouteOrder | undefined): ReadonlyArray<NodeRouteKind> {
-  return [...new Set([...(stored ?? []), ...DEFAULT_NODE_ROUTE_ORDER])];
 }

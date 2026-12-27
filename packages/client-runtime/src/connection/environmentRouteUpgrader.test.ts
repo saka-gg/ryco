@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@ryco/contracts";
+import type { NodeRouteKind } from "@ryco/contracts/node-routes";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createEnvironmentRouteUpgrader } from "./environmentRouteUpgrader.ts";
@@ -17,7 +18,6 @@ const LAN: EnvironmentRoute = {
   wsBaseUrl: "ws://192.168.1.20:3773",
   reach: "lan",
   expectedDescriptorId: directId,
-  source: "linked",
 };
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -26,6 +26,7 @@ function harness(input?: { readonly answers?: () => RouteCheckResult }) {
   let now = 1_000_000;
   let active: string | null = "relay";
   let routes: ReadonlyArray<EnvironmentRoute> = [LAN, RELAY_ROUTE];
+  let order: ReadonlyArray<NodeRouteKind> = ["lan", "tailscale", "public", "hub"];
   const reconnect = vi.fn();
   const checkRoutes = vi.fn(async (candidates: ReadonlyArray<EnvironmentRoute>) => {
     const answer = input?.answers?.() ?? { kind: "answered", descriptorId: directId };
@@ -37,10 +38,14 @@ function harness(input?: { readonly answers?: () => RouteCheckResult }) {
     readRoutes: () => routes,
     readActiveRouteKey: () => active,
     checkRoutes,
+    readOrder: () => order,
     reconnect,
     nowMs: () => now,
   });
   return {
+    setOrder: (next: ReadonlyArray<NodeRouteKind>) => {
+      order = next;
+    },
     upgrader,
     reconnect,
     checkRoutes,
@@ -63,6 +68,24 @@ describe("environment route upgrader", () => {
     await settle();
     expect(test.checkRoutes).toHaveBeenCalledWith([LAN], expect.anything());
     expect(test.reconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves to the Hub at once when the person puts it first, and holds it back when it fails", async () => {
+    const test = harness();
+    test.land(LAN.httpBaseUrl);
+    test.setOrder(["hub", "lan", "tailscale", "public"]);
+    test.upgrader.trigger("order-changed");
+    await settle();
+    expect(test.reconnect).toHaveBeenCalledTimes(1);
+
+    // The Hub did not answer and the attempt after it landed on the local network again.
+    test.upgrader.trigger("resume");
+    await settle();
+    expect(test.reconnect).toHaveBeenCalledTimes(1);
+    test.advance(BETTER_ROUTE_HOLDBACK_MS);
+    test.upgrader.trigger("interval");
+    await settle();
+    expect(test.reconnect).toHaveBeenCalledTimes(2);
   });
 
   it("checks nothing on the relay's best route, and nothing while a check runs", async () => {

@@ -13,6 +13,8 @@
  *
  * @module connection/environmentRouteUpgrader
  */
+import type { NodeRouteKind } from "@ryco/contracts/node-routes";
+
 import {
   INITIAL_BETTER_ROUTE_STATE,
   RELAY_ROUTE,
@@ -41,6 +43,8 @@ export function createEnvironmentRouteUpgrader(input: {
     routes: ReadonlyArray<EnvironmentRoute>,
     signal: AbortSignal,
   ) => Promise<ReadonlyMap<string, RouteCheckResult>>;
+  /** The person's order now; the default one when absent. */
+  readonly readOrder?: () => ReadonlyArray<NodeRouteKind>;
   /** Start a new attempt; it walks the routes and lands where it can. */
   readonly reconnect: () => void;
   readonly nowMs: () => number;
@@ -79,12 +83,14 @@ export function createEnvironmentRouteUpgrader(input: {
       if (input.readActiveRouteKey() !== null) input.reconnect();
       return;
     }
+    const order = input.readOrder?.();
     const candidates = planBetterRouteCheck({
       routes,
       active,
       state,
       trigger,
       nowMs: input.nowMs(),
+      ...(order === undefined ? {} : { order }),
     });
     if (candidates.length === 0) return;
     const controller = new AbortController();
@@ -103,7 +109,7 @@ export function createEnvironmentRouteUpgrader(input: {
           state = { ...state, checking: false };
           return;
         }
-        const better = selectEnvironmentRoute(candidates, results);
+        const better = selectEnvironmentRoute(candidates, results, order);
         if (better === null) {
           state = recordCheckWithoutUpgrade(state, input.nowMs());
           return;

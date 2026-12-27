@@ -27,6 +27,7 @@
  * @module connection/hubLinkedRoutes
  */
 import type { EnvironmentId, RelayEffectiveRole } from "@ryco/contracts";
+import type { NodeRouteKind } from "@ryco/contracts/node-routes";
 
 import type { SavedEnvironmentRecord } from "./catalog.ts";
 import {
@@ -38,6 +39,9 @@ import {
   checkEnvironmentRoutes,
   environmentRouteKey,
   linkedDirectRoutes,
+  linkedRecordAddresses,
+  orderEnvironmentRoutes,
+  RELAY_ROUTE,
   routeCheckAccepted,
   type EnvironmentRoute,
   type RouteCheckResult,
@@ -46,6 +50,14 @@ import {
 export type LinkedDirectRoute = Extract<EnvironmentRoute, { kind: "direct" }>;
 
 export interface HubLinkedRoutesPorts {
+  /**
+   * Makes the platform accept each route's certificate, and that one only, at
+   * its address; settled before anything is sent there. A client without it
+   * never uses an address that has a certificate of its own.
+   */
+  readonly pinCertificates?: (routes: ReadonlyArray<LinkedDirectRoute>) => Promise<void>;
+  /** The person's order for this machine now; the default one when absent. */
+  readonly readOrder?: (hubEnvironmentId: EnvironmentId) => ReadonlyArray<NodeRouteKind>;
   readonly listLinkedRecords: () => ReadonlyArray<SavedEnvironmentRecord>;
   readonly readBearerToken: (environmentId: EnvironmentId) => Promise<string | null>;
   readonly fetchDescriptorId: (httpBaseUrl: string, signal: AbortSignal) => Promise<EnvironmentId>;
@@ -91,6 +103,13 @@ export interface HubLinkedRouteAttempt {
   readonly role?: RelayEffectiveRole;
 }
 
+/** What is known of one linked address, for the surfaces that show it. */
+export interface HubLinkedRouteStatus {
+  readonly route: LinkedDirectRoute;
+  readonly state: "available" | "unchecked" | "unreachable" | "refused";
+  readonly checkedAt: number | null;
+}
+
 class LinkedRouteRefused extends Error {}
 
 /**
@@ -107,6 +126,13 @@ export const LINKED_ROUTE_ATTEMPT_DEADLINE_MS = 5_000;
  * by the upgrader's check, which allows {@link ROUTE_CHECK_TIMEOUT_MS}.
  */
 export const LINKED_ROUTE_ATTEMPT_CHECK_TIMEOUT_MS = 800;
+
+/**
+ * How much longer an attempt waits for a route the person prefers once a later
+ * one has answered: a machine on this network answers within it, and one that
+ * is elsewhere must not hold up the address that is there.
+ */
+export const LINKED_ROUTE_PREFERRED_GRACE_MS = 150;
 
 /**
  * How long connection attempts leave out an address that did not answer. The
@@ -155,19 +181,46 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
    * the upgrader only to be given up by the attempt.
    */
   const provenAt = new Map<string, number>();
-  const noteAnswer = (key: string, result: RouteCheckResult | undefined) => {
-    if (result?.kind === "timeout" || result?.kind === "unreachable") unanswered.set(key, nowMs());
+  /** The last check of each address, for {@link HubLinkedRouteStatus}. */
+  const lastCheck = new Map<string, { readonly answered: boolean; readonly at: number }>();
+  const noteAnswer = (key: string, answered: boolean) => {
+    lastCheck.set(key, { answered, at: nowMs() });
+    if (answered) unanswered.delete(key);
+    else unanswered.set(key, nowMs());
   };
 
-  const routesFor = (hubEnvironmentId: EnvironmentId): ReadonlyArray<EnvironmentRoute> =>
+  const allRoutesFor = (hubEnvironmentId: EnvironmentId): ReadonlyArray<EnvironmentRoute> =>
     linkedDirectRoutes({
       records: ports.listLinkedRecords(),
       hubEnvironmentId,
       nowMs: nowMs(),
-    }).filter((route) => !refused.has(environmentRouteKey(route)));
+      pinsCertificates: ports.pinCertificates !== undefined,
+      ...(ports.readOrder === undefined ? {} : { order: ports.readOrder(hubEnvironmentId) }),
+    });
+  const routesFor = (hubEnvironmentId: EnvironmentId): ReadonlyArray<EnvironmentRoute> =>
+    allRoutesFor(hubEnvironmentId).filter((route) => !refused.has(environmentRouteKey(route)));
 
-  const checkDescriptors = (routes: ReadonlyArray<EnvironmentRoute>, signal: AbortSignal) =>
-    checkEnvironmentRoutes({ routes, fetchDescriptorId: ports.fetchDescriptorId, signal });
+  const pin = async (routes: ReadonlyArray<EnvironmentRoute>) => {
+    const pinned = routes.filter(
+      (route): route is LinkedDirectRoute =>
+        route.kind === "direct" && route.certificateSha256 !== undefined,
+    );
+    if (pinned.length > 0) await ports.pinCertificates?.(pinned);
+  };
+
+  const checkDescriptors = async (
+    routes: ReadonlyArray<EnvironmentRoute>,
+    signal: AbortSignal,
+    timeoutMs?: number,
+  ) => {
+    await pin(routes);
+    return checkEnvironmentRoutes({
+      routes,
+      fetchDescriptorId: ports.fetchDescriptorId,
+      signal,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    });
+  };
 
   const prove = (route: LinkedDirectRoute, signal: AbortSignal) =>
     route.nodeIdentityPublicKey === undefined
@@ -203,7 +256,6 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
           prove(route, deadline),
         );
         if (proof === "proven") {
-          unanswered.delete(key);
           provenAt.set(key, nowMs());
           return;
         }
@@ -220,7 +272,8 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
       for (const route of routes) {
         if (route.kind !== "direct") continue;
         const key = environmentRouteKey(route);
-        noteAnswer(key, results.get(key));
+        const result = results.get(key);
+        if (result !== undefined) noteAnswer(key, routeCheckAccepted(route, result));
       }
     }
     return results;
@@ -246,21 +299,65 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
     return { routeKey: environmentRouteKey(route), url, role };
   }
 
+  /** The routes the person wants tried before the relay; all of them once the relay failed. */
+  const beforeRelay = (
+    hubEnvironmentId: EnvironmentId,
+    routes: ReadonlyArray<EnvironmentRoute>,
+  ): ReadonlyArray<EnvironmentRoute> => {
+    const order = ports.readOrder?.(hubEnvironmentId);
+    const ordered = orderEnvironmentRoutes([...routes, RELAY_ROUTE], order);
+    return ordered.slice(0, ordered.indexOf(RELAY_ROUTE));
+  };
+
+  const forgetRecord = (record: SavedEnvironmentRecord): void => {
+    for (const { httpBaseUrl } of linkedRecordAddresses(record)) {
+      refused.delete(httpBaseUrl);
+      unanswered.delete(httpBaseUrl);
+      provenAt.delete(httpBaseUrl);
+      lastCheck.delete(httpBaseUrl);
+    }
+  };
+
   return {
     routesFor,
     checkRoutes,
+    /** Every linked address of the machine in the person's order, and what is known of it. */
+    statusFor: (hubEnvironmentId: EnvironmentId): ReadonlyArray<HubLinkedRouteStatus> =>
+      allRoutesFor(hubEnvironmentId).flatMap((route): ReadonlyArray<HubLinkedRouteStatus> => {
+        if (route.kind !== "direct") return [];
+        const key = environmentRouteKey(route);
+        const check = lastCheck.get(key);
+        return [
+          {
+            route,
+            state: refused.has(key)
+              ? "refused"
+              : check === undefined
+                ? "unchecked"
+                : check.answered
+                  ? "available"
+                  : "unreachable",
+            checkedAt: check?.at ?? null,
+          },
+        ];
+      }),
     /**
      * The best linked route of `hubEnvironmentId` for this attempt, or `null`
-     * for the relay. `onRefused` hears an address that refused the bearer or
+     * for the relay: none answered, or the person put the Hub first and it has
+     * not just failed. `onRefused` hears an address that refused the bearer or
      * the proof: the link should be renewed over the relay.
      */
     async resolve(
       hubEnvironmentId: EnvironmentId,
       signal: AbortSignal,
       onRefused?: () => void,
+      options?: { readonly relayFailed?: boolean },
     ): Promise<HubLinkedRouteAttempt | null> {
       const startedAt = nowMs();
-      const routes = routesFor(hubEnvironmentId).filter((route) => {
+      const linked = routesFor(hubEnvironmentId);
+      const routes = (
+        options?.relayFailed === true ? linked : beforeRelay(hubEnvironmentId, linked)
+      ).filter((route) => {
         const unansweredAt = unanswered.get(environmentRouteKey(route));
         return (
           unansweredAt === undefined || startedAt - unansweredAt >= LINKED_ROUTE_UNANSWERED_SKIP_MS
@@ -271,30 +368,55 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
         const at = provenAt.get(environmentRouteKey(route));
         return at !== undefined && startedAt - at < LINKED_ROUTE_PROVEN_ALLOWANCE_MS;
       });
-      const results = await checkEnvironmentRoutes({
-        routes,
-        fetchDescriptorId: ports.fetchDescriptorId,
-        signal,
-        timeoutMs: justProven
-          ? ROUTE_CHECK_TIMEOUT_MS
-          : (ports.attemptCheckTimeoutMs ?? LINKED_ROUTE_ATTEMPT_CHECK_TIMEOUT_MS),
+      const timeoutMs = justProven
+        ? ROUTE_CHECK_TIMEOUT_MS
+        : (ports.attemptCheckTimeoutMs ?? LINKED_ROUTE_ATTEMPT_CHECK_TIMEOUT_MS);
+      await pin(routes);
+      let firstAnswered: () => void = () => undefined;
+      const anyAnswered = new Promise<void>((resolve) => {
+        firstAnswered = () => resolve();
       });
+      // All at once; each settles on its own, so one that is silent only holds
+      // up the ones after it for the grace once any of them answered.
+      const checks = new Map(
+        routes.map((route) => {
+          const key = environmentRouteKey(route);
+          const accepted = checkEnvironmentRoutes({
+            routes: [route],
+            fetchDescriptorId: ports.fetchDescriptorId,
+            signal,
+            timeoutMs,
+          }).then((results) => {
+            const result = results.get(key);
+            const answered = result !== undefined && routeCheckAccepted(route, result);
+            if (!signal.aborted) noteAnswer(key, answered);
+            if (answered) firstAnswered();
+            return answered;
+          });
+          return [key, accepted] as const;
+        }),
+      );
+      const outOfGrace = anyAnswered
+        .then(
+          () =>
+            new Promise<void>((resolve) => {
+              setTimeout(() => resolve(), LINKED_ROUTE_PREFERRED_GRACE_MS);
+            }),
+        )
+        .then(() => false);
       for (const route of routes) {
         if (route.kind !== "direct" || signal.aborted) continue;
         const key = environmentRouteKey(route);
-        const result = results.get(key);
-        noteAnswer(key, result);
-        if (result === undefined || !routeCheckAccepted(route, result)) continue;
+        const accepted = checks.get(key)!;
+        // Its own answer first: one that is already in counts, however late the grace.
+        if (!(await Promise.race([accepted, outOfGrace]))) continue;
         try {
           const attempt = await withDeadline(
             signal,
             ports.attemptDeadlineMs ?? LINKED_ROUTE_ATTEMPT_DEADLINE_MS,
             (deadline) => attemptOver(route, deadline),
           );
-          if (attempt !== null) {
-            unanswered.delete(key);
-            return attempt;
-          }
+          if (attempt !== null) return attempt;
         } catch (error) {
           // A refused bearer or identity waits for the link to change; an
           // unreachable address is simply skipped this time.
@@ -309,19 +431,15 @@ export function createHubLinkedRoutes(ports: HubLinkedRoutesPorts) {
     /** The machine's link changed (renewed, removed): its addresses may be tried again. */
     clearRefusals(hubEnvironmentId: string): void {
       for (const record of ports.listLinkedRecords()) {
-        if (record.hubLink?.hubEnvironmentId === hubEnvironmentId) {
-          refused.delete(record.httpBaseUrl);
-          unanswered.delete(record.httpBaseUrl);
-          provenAt.delete(record.httpBaseUrl);
-        }
+        if (record.hubLink?.hubEnvironmentId === hubEnvironmentId) forgetRecord(record);
       }
     },
-    /** Forget a removed address's hold, whichever machine it belonged to. */
-    forgetRefusal(httpBaseUrl: string): void {
-      refused.delete(httpBaseUrl);
-      unanswered.delete(httpBaseUrl);
-      provenAt.delete(httpBaseUrl);
+    /** This app is on another network: what did not answer before may answer now. */
+    clearUnanswered(): void {
+      unanswered.clear();
     },
+    /** Forget what is held of a removed link's addresses. */
+    forgetRecord,
   };
 }
 

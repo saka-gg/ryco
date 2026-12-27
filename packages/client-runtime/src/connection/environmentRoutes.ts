@@ -15,14 +15,14 @@
  *
  * @module connection/environmentRoutes
  */
-import type { AdvertisedEndpoint, EnvironmentId } from "@ryco/contracts";
+import type { EnvironmentId } from "@ryco/contracts";
+import type { NodeRouteKind } from "@ryco/contracts/node-routes";
+import type { SavedEnvironmentLinkedAddress } from "@ryco/contracts/saved-environment";
 
 import type { SavedEnvironmentRecord } from "./catalog.ts";
+import { nodeRouteOrder } from "./nodeRouteOrder.ts";
 
 export type EnvironmentRouteReach = "tailnet-https" | "tailnet" | "lan" | "public";
-
-/** Where a direct route came from; only learned routes are replaced automatically. */
-export type EnvironmentRouteSource = "linked" | "learned" | "user";
 
 export type EnvironmentRoute =
   | { readonly kind: "relay" }
@@ -33,12 +33,16 @@ export type EnvironmentRoute =
       readonly reach: EnvironmentRouteReach;
       /** The machine's direct environment id; a route answering with another id is refused. */
       readonly expectedDescriptorId: EnvironmentId;
-      readonly source: EnvironmentRouteSource;
       /**
        * The node identity key (base64url) the route must prove before any
        * credential goes there (`directRouteIdentity.ts`). Every linked route has it.
        */
       readonly nodeIdentityPublicKey?: string;
+      /**
+       * The machine's own certificate (SHA-256, base64url), for an address on its
+       * local network: the connection stands only if exactly that one is shown.
+       */
+      readonly certificateSha256?: string;
     };
 
 export const RELAY_ROUTE: EnvironmentRoute = Object.freeze({ kind: "relay" });
@@ -50,83 +54,39 @@ export const BETTER_ROUTE_CHECK_INTERVAL_MS = 60_000;
 /** A route an upgrade could not land on is not tried again for this long. */
 export const BETTER_ROUTE_HOLDBACK_MS = 300_000;
 
-const REACH_RANK: Readonly<Record<EnvironmentRouteReach, number>> = {
-  "tailnet-https": 0,
-  tailnet: 1,
-  lan: 2,
-  public: 3,
+const REACH_KIND: Readonly<Record<EnvironmentRouteReach, NodeRouteKind>> = {
+  "tailnet-https": "tailscale",
+  tailnet: "tailscale",
+  lan: "lan",
+  public: "public",
 };
+
+/** The way a route goes, as a person names and orders it. */
+export function environmentRouteKind(route: EnvironmentRoute): NodeRouteKind {
+  return route.kind === "relay" ? "hub" : REACH_KIND[route.reach];
+}
+
+/** The local network, Tailscale, a public address, then the Hub. */
+const DEFAULT_ORDER = nodeRouteOrder(undefined);
 
 export function environmentRouteKey(route: EnvironmentRoute): string {
   return route.kind === "relay" ? "relay" : route.httpBaseUrl;
 }
 
-function routeRank(route: EnvironmentRoute): number {
-  return route.kind === "relay" ? Number.POSITIVE_INFINITY : REACH_RANK[route.reach];
+/** Lower is better. Over Tailscale, an HTTPS name comes before a bare address. */
+function routeRank(route: EnvironmentRoute, order: ReadonlyArray<NodeRouteKind>): number {
+  const place = order.indexOf(environmentRouteKind(route));
+  return (place === -1 ? order.length : place) * 2 + (reachOf(route) === "tailnet" ? 1 : 0);
 }
 
-/** Best first: tailnet HTTPS, tailnet, LAN, public, then the relay. Stable within a reach. */
+const reachOf = (route: EnvironmentRoute) => (route.kind === "relay" ? null : route.reach);
+
+/** Best first, in the person's order (`nodeRouteOrder`). Stable within a reach. */
 export function orderEnvironmentRoutes(
   routes: ReadonlyArray<EnvironmentRoute>,
+  order: ReadonlyArray<NodeRouteKind> = DEFAULT_ORDER,
 ): ReadonlyArray<EnvironmentRoute> {
-  return routes.toSorted((left, right) => routeRank(left) - routeRank(right));
-}
-
-/** The reach of an advertised endpoint, or null for one another device can't use. */
-export function endpointRouteReach(endpoint: AdvertisedEndpoint): EnvironmentRouteReach | null {
-  if (endpoint.status === "unavailable") return null;
-  switch (endpoint.reachability) {
-    case "loopback":
-      return null;
-    case "private-network":
-      return endpoint.httpBaseUrl.startsWith("https:") ? "tailnet-https" : "tailnet";
-    case "lan":
-      return "lan";
-    case "public":
-      return "public";
-  }
-}
-
-/** Direct routes for a machine's advertised endpoints; loopback and unavailable ones never. */
-export function directRoutesFromEndpoints(input: {
-  readonly endpoints: ReadonlyArray<AdvertisedEndpoint>;
-  readonly expectedDescriptorId: EnvironmentId;
-  readonly source: EnvironmentRouteSource;
-}): ReadonlyArray<EnvironmentRoute> {
-  const routes: EnvironmentRoute[] = [];
-  for (const endpoint of input.endpoints) {
-    const reach = endpointRouteReach(endpoint);
-    if (reach === null) continue;
-    routes.push({
-      kind: "direct",
-      httpBaseUrl: endpoint.httpBaseUrl,
-      wsBaseUrl: endpoint.wsBaseUrl,
-      reach,
-      expectedDescriptorId: input.expectedDescriptorId,
-      source: input.source,
-    });
-  }
-  return orderEnvironmentRoutes(routes);
-}
-
-/**
- * The routes after the machine reported `learned` again: learned routes it no
- * longer reports are dropped, linked and user routes are never touched, and
- * the relay stays last.
- */
-export function mergeLearnedRoutes(
-  current: ReadonlyArray<EnvironmentRoute>,
-  learned: ReadonlyArray<EnvironmentRoute>,
-): ReadonlyArray<EnvironmentRoute> {
-  const kept = current.filter((route) => route.kind === "relay" || route.source !== "learned");
-  const keys = new Set(kept.map(environmentRouteKey));
-  const added = learned.filter((route) => {
-    const key = environmentRouteKey(route);
-    if (keys.has(key)) return false;
-    keys.add(key);
-    return true;
-  });
-  return orderEnvironmentRoutes([...kept, ...added]);
+  return routes.toSorted((left, right) => routeRank(left, order) - routeRank(right, order));
 }
 
 /** A route check's answer: the descriptor id it reported, or why it gave none. */
@@ -144,15 +104,16 @@ export function routeCheckAccepted(route: EnvironmentRoute, result: RouteCheckRe
 }
 
 /**
- * The route to connect over: the best direct route that answered as the
- * machine, else the relay when the machine has one, else null. Checks run in
+ * The route to connect over: the first in the person's order that is the relay
+ * or a direct route that answered as the machine, else null. Checks run in
  * parallel; this only reads their results.
  */
 export function selectEnvironmentRoute(
   routes: ReadonlyArray<EnvironmentRoute>,
   results: ReadonlyMap<string, RouteCheckResult>,
+  order: ReadonlyArray<NodeRouteKind> = DEFAULT_ORDER,
 ): EnvironmentRoute | null {
-  for (const route of orderEnvironmentRoutes(routes)) {
+  for (const route of orderEnvironmentRoutes(routes, order)) {
     if (route.kind === "relay") return route;
     const result = results.get(environmentRouteKey(route));
     if (result !== undefined && routeCheckAccepted(route, result)) return route;
@@ -160,7 +121,7 @@ export function selectEnvironmentRoute(
   return null;
 }
 
-export type BetterRouteTrigger = "interval" | "network-changed" | "resume";
+export type BetterRouteTrigger = "interval" | "network-changed" | "resume" | "order-changed";
 
 /** What the supervisor remembers per machine between upgrade checks. */
 export interface BetterRouteState {
@@ -179,8 +140,9 @@ export const INITIAL_BETTER_ROUTE_STATE: BetterRouteState = Object.freeze({
 /**
  * The routes better than `active` worth checking now, best first; empty when
  * none is due. One check at a time; the interval only paces the timer, while a
- * network change or a resume checks at once. Held-back routes wait out their
- * holdback.
+ * network change, a resume or a new order checks at once. Held-back routes wait
+ * out their holdback, except after a new order: the person just asked. The
+ * relay is one of them when the person put the Hub before the active route.
  */
 export function planBetterRouteCheck(input: {
   readonly routes: ReadonlyArray<EnvironmentRoute>;
@@ -188,7 +150,9 @@ export function planBetterRouteCheck(input: {
   readonly state: BetterRouteState;
   readonly trigger: BetterRouteTrigger;
   readonly nowMs: number;
+  readonly order?: ReadonlyArray<NodeRouteKind>;
 }): ReadonlyArray<EnvironmentRoute> {
+  const order = input.order ?? DEFAULT_ORDER;
   const { state, nowMs } = input;
   if (state.checking) return [];
   if (
@@ -198,12 +162,12 @@ export function planBetterRouteCheck(input: {
   ) {
     return [];
   }
-  const activeRank = routeRank(input.active);
-  return orderEnvironmentRoutes(input.routes).filter(
+  const activeRank = routeRank(input.active, order);
+  return orderEnvironmentRoutes(input.routes, order).filter(
     (route) =>
-      route.kind === "direct" &&
-      routeRank(route) < activeRank &&
-      (state.heldBackUntil.get(environmentRouteKey(route)) ?? 0) <= nowMs,
+      routeRank(route, order) < activeRank &&
+      (input.trigger === "order-changed" ||
+        (state.heldBackUntil.get(environmentRouteKey(route)) ?? 0) <= nowMs),
   );
 }
 
@@ -282,8 +246,9 @@ export function routeReachForBaseUrl(httpBaseUrl: string): EnvironmentRouteReach
 
 /**
  * Whether a direct address's transport itself proves which machine answers:
- * HTTPS (the certificate names the host), or a Tailscale address (WireGuard
- * names the peer). A plain LAN or public address does not: anyone on that
+ * HTTPS (the certificate names the host, or is the very one the machine named
+ * over the relay), or a Tailscale address (WireGuard names the peer). A plain
+ * LAN or public address does not: anyone on that
  * network could answer with the machine's public descriptor and collect the
  * linked bearer, so such an address never carries a Hub machine, whose relay
  * route is end-to-end encrypted with a pinned identity.
@@ -304,17 +269,29 @@ export function directAddressAuthenticatesMachine(httpBaseUrl: string): boolean 
   return reach !== null && (httpBaseUrl.startsWith("https:") || reach === "tailnet");
 }
 
+/** The addresses of a linked record: those the machine last reported, else the one it was linked at. */
+export function linkedRecordAddresses(
+  record: SavedEnvironmentRecord,
+): ReadonlyArray<SavedEnvironmentLinkedAddress> {
+  return (
+    record.hubLink?.addresses ?? [{ httpBaseUrl: record.httpBaseUrl, wsBaseUrl: record.wsBaseUrl }]
+  );
+}
+
 /**
  * The direct routes a Hub machine's linked direct access gives it: one per
- * linked record that names this Hub environment, carries the node identity
- * key its address must prove, is still within its usable age (an older one
- * waits for its renewal over the relay), and whose transport authenticates
- * the machine ({@link directRouteAuthenticatesMachine}).
+ * address of a linked record that names this Hub environment, carries the node
+ * identity key its address must prove, is still within its usable age (an older
+ * one waits for its renewal over the relay), and whose transport authenticates
+ * the machine ({@link directRouteAuthenticatesMachine}). An address with a
+ * certificate of its own is left out for a client that cannot check it.
  */
 export function linkedDirectRoutes(input: {
   readonly records: ReadonlyArray<SavedEnvironmentRecord>;
   readonly hubEnvironmentId: EnvironmentId;
   readonly nowMs: number;
+  readonly pinsCertificates?: boolean;
+  readonly order?: ReadonlyArray<NodeRouteKind>;
 }): ReadonlyArray<EnvironmentRoute> {
   const routes: EnvironmentRoute[] = [];
   for (const record of input.records) {
@@ -327,20 +304,23 @@ export function linkedDirectRoutes(input: {
     if (!Number.isFinite(linkedAtMs) || input.nowMs - linkedAtMs >= LINKED_ROUTE_USABLE_FOR_MS) {
       continue;
     }
-    const reach = routeReachForBaseUrl(record.httpBaseUrl);
-    if (reach === null) continue;
-    const route: EnvironmentRoute = {
-      kind: "direct",
-      httpBaseUrl: record.httpBaseUrl,
-      wsBaseUrl: record.wsBaseUrl,
-      reach,
-      expectedDescriptorId: record.environmentId,
-      source: "linked",
-      nodeIdentityPublicKey,
-    };
-    if (directRouteAuthenticatesMachine(route)) routes.push(route);
+    for (const { httpBaseUrl, wsBaseUrl, certificateSha256 } of linkedRecordAddresses(record)) {
+      const reach = routeReachForBaseUrl(httpBaseUrl);
+      if (reach === null) continue;
+      if (certificateSha256 !== undefined && input.pinsCertificates !== true) continue;
+      const route: EnvironmentRoute = {
+        kind: "direct",
+        httpBaseUrl,
+        wsBaseUrl,
+        reach,
+        expectedDescriptorId: record.environmentId,
+        nodeIdentityPublicKey,
+        ...(certificateSha256 === undefined ? {} : { certificateSha256 }),
+      };
+      if (directRouteAuthenticatesMachine(route)) routes.push(route);
+    }
   }
-  return orderEnvironmentRoutes(routes);
+  return orderEnvironmentRoutes(routes, input.order);
 }
 
 /**
