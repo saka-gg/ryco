@@ -4,7 +4,7 @@ import {
   type HubAppAccess,
   type HubAppNode,
 } from "@ryco/contracts/hub-apps";
-import { Loader2Icon, TriangleAlertIcon } from "lucide-react";
+import { TriangleAlertIcon } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 
 import { createHubAppToken } from "../../../hostedHub/hubApps";
@@ -24,6 +24,8 @@ import { Label } from "../../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../../ui/select";
 import { CopyField } from "./CopyField";
 import { HubAppAccessEditor } from "./HubAppAccessEditor";
+import { HubAppAccountField } from "./HubAppAccount";
+import { PendingLabel } from "./HubAppDeviceStatus";
 import { hubAppAccessIssue } from "./hubAppAccess.logic";
 import { hubAppTokenConfig } from "./hubAppSetup.logic";
 
@@ -42,16 +44,20 @@ const EXPIRY_OPTIONS: ReadonlyArray<{ readonly value: string; readonly label: st
 export function HubAppTokenDialog({
   mcpUrl,
   nodes,
+  accountLabels,
   open,
   onOpenChange,
 }: {
   readonly mcpUrl: string;
   readonly nodes: ReadonlyArray<HubAppNode>;
+  /** This Hub keeps account labels. */
+  readonly accountLabels: boolean;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
   const formId = useId();
   const [name, setName] = useState("");
+  const [account, setAccount] = useState("");
   const [expiry, setExpiry] = useState("90");
   const [access, setAccess] = useState<HubAppAccess>(DEFAULT_HUB_APP_ACCESS);
   const [pending, setPending] = useState(false);
@@ -66,6 +72,7 @@ export function HubAppTokenDialog({
     setError(null);
     const result = await createHubAppToken({
       name: name.trim(),
+      ...(account.trim() === "" ? {} : { accountLabel: account.trim() }),
       access,
       expiresInDays: expiry === "never" ? null : Number(expiry),
     });
@@ -129,6 +136,18 @@ export function HubAppTokenDialog({
                       </SelectPopup>
                     </Select>
                   </div>
+                  {accountLabels ? (
+                    <div className="sm:col-span-2">
+                      <HubAppAccountField
+                        id={`${formId}-account`}
+                        appName={name.trim() || "this app"}
+                        value={account}
+                        hint="Which account or machine uses it, to tell tokens apart. Only you see it."
+                        disabled={pending}
+                        onChange={setAccount}
+                      />
+                    </div>
+                  ) : null}
                 </div>
                 <HubAppAccessEditor
                   access={access}
@@ -149,11 +168,9 @@ export function HubAppTokenDialog({
                 type="submit"
                 form={formId}
                 disabled={pending || issue !== null || name.trim() === ""}
+                aria-label={pending ? "Creating the token" : undefined}
               >
-                {pending ? (
-                  <Loader2Icon aria-hidden className="animate-spin motion-reduce:animate-none" />
-                ) : null}
-                {pending ? "Creating…" : "Create token"}
+                <PendingLabel pending={pending}>Create token</PendingLabel>
               </Button>
             </DialogFooter>
           </>

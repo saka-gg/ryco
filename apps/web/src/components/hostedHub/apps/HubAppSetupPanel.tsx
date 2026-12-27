@@ -1,10 +1,10 @@
 import { ArrowUpRightIcon, KeyRoundIcon } from "lucide-react";
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { Button } from "../../ui/button";
-import { rovingTargetIndex } from "../../ui/sliding-tabs";
-import { HubPanel } from "../shell/HubPage";
+import { SlidingTabs, slidingTabId, slidingTabPanelId } from "../../ui/sliding-tabs";
+import { HUB_SURFACE_CLASS_NAME, HubSectionHeading } from "../shell/HubSection";
 import { CopyField } from "./CopyField";
 import { HubAppMark } from "./HubAppIcon";
 import { hubAppSetups, type HubAppAssistant, type HubAppSetup } from "./hubAppSetup.logic";
@@ -24,72 +24,45 @@ export function HubAppSetupPanel({
   const [selectedId, setSelectedId] = useState<HubAppAssistant>("claude");
   const selected = setups.find((setup) => setup.id === selectedId) ?? setups[0]!;
   const idPrefix = useId();
-  const tablistRef = useRef<HTMLDivElement>(null);
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const index = setups.findIndex((setup) => setup.id === selected.id);
-    const target = rovingTargetIndex(event.key, index, setups.length);
-    const next = target === null ? undefined : setups[target];
-    if (!next) return;
-    event.preventDefault();
-    setSelectedId(next.id);
-    tablistRef.current?.querySelector<HTMLElement>(`[data-assistant="${next.id}"]`)?.focus();
-  };
 
   return (
     <section>
-      <h2 className="mb-3 font-medium text-base">Connect an app</h2>
-      <HubPanel>
-        <p className="mt-1 max-w-prose text-muted-foreground text-sm leading-relaxed">
+      <HubSectionHeading title="Connect an app" />
+      <div className={cn(HUB_SURFACE_CLASS_NAME, "p-4")}>
+        <p className="max-w-prose text-muted-foreground text-sm leading-relaxed">
           Add this address to an assistant once. It reaches every device you allow.
         </p>
-        <CopyField label="Address" value={mcpUrl} size="lg" className="mt-4" />
+        <CopyField label="Address" value={mcpUrl} size="lg" className="mt-3" />
 
-        <div
-          ref={tablistRef}
-          role="tablist"
+        <SlidingTabs<HubAppAssistant>
           aria-label="Assistant"
-          onKeyDown={onKeyDown}
-          className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4"
-        >
-          {setups.map((setup) => {
-            const active = setup.id === selected.id;
-            return (
-              <button
-                key={setup.id}
-                type="button"
-                role="tab"
-                id={`${idPrefix}-tab-${setup.id}`}
-                aria-selected={active}
-                aria-controls={active ? `${idPrefix}-panel` : undefined}
-                tabIndex={active ? 0 : -1}
-                data-assistant={setup.id}
-                onClick={() => setSelectedId(setup.id)}
-                className={cn(
-                  "flex min-h-10 min-w-0 items-center gap-2 rounded-xl border px-3 py-2 text-left font-medium text-sm leading-tight outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring phone:min-h-11",
-                  active
-                    ? "border-foreground/25 bg-accent/60 text-foreground"
-                    : "border-border/60 text-muted-foreground hover:bg-accent/30 hover:text-foreground",
-                )}
-              >
+          idPrefix={idPrefix}
+          activeId={selected.id}
+          onSelect={setSelectedId}
+          className="mt-3 grid grid-cols-2 gap-1 sm:grid-cols-4"
+          tabClassName="min-h-9 min-w-0 justify-start px-3.5 text-left font-medium text-sm leading-tight whitespace-normal hover:bg-accent/30 aria-selected:hover:bg-transparent phone:min-h-11"
+          tabs={setups.map((setup) => ({
+            id: setup.id,
+            hasPanel: setup.id === selected.id,
+            label: (
+              <span className="flex items-center gap-2">
                 <HubAppMark brand={setup.brand} kind={setup.icon} className="size-4 shrink-0" />
                 {setup.name}
-              </button>
-            );
-          })}
-        </div>
+              </span>
+            ),
+          }))}
+        />
 
         <div
           key={selected.id}
           role="tabpanel"
-          id={`${idPrefix}-panel`}
-          aria-labelledby={`${idPrefix}-tab-${selected.id}`}
-          className="settings-subsections-enter mt-6"
+          id={slidingTabPanelId(idPrefix, selected.id)}
+          aria-labelledby={slidingTabId(idPrefix, selected.id)}
+          className="settings-subsections-enter mt-3 border-border/60 border-t pt-4"
         >
           <SetupSteps setup={selected} onCreateToken={onCreateToken} />
         </div>
-      </HubPanel>
+      </div>
     </section>
   );
 }
@@ -108,7 +81,7 @@ function SetupSteps({
           <li key={step.text} className="flex gap-3">
             <span
               aria-hidden
-              className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full border border-border font-medium text-[11px] text-muted-foreground tabular-nums"
+              className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-medium text-[11px] text-muted-foreground tabular-nums"
             >
               {index + 1}
             </span>

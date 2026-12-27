@@ -3,6 +3,7 @@ import type { HubAppConnectionId, HubAppNode, HubAppsOverview } from "@ryco/cont
 import { ArrowLeftIcon, BlocksIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import { useCallback, useState } from "react";
 
+import { cn } from "~/lib/utils";
 import { refreshHubApps, useHubApps } from "../../../hostedHub/hubApps";
 import { openHostedHome } from "../../../hostedHub/nodeRouteOrchestrator";
 import { usePresentationTier } from "../../../hooks/usePresentationTier";
@@ -19,8 +20,11 @@ import {
 } from "../../ui/empty";
 import { Skeleton } from "../../ui/skeleton";
 import { HubNavLinks, HubUserMenu } from "../shell/HubNav";
+import { HubChangingText, HubEntrance, useHubEntrance } from "../shell/HubMotion";
 import { HubPage } from "../shell/HubPage";
+import { HUB_SURFACE_CLASS_NAME, HubSectionHeading } from "../shell/HubSection";
 import { HubShell } from "../shell/HubShell";
+import { keepsAccountLabels } from "./hubAppAccount.logic";
 import { HubAppDeviceSwitch } from "./HubAppDeviceStatus";
 import { HubAppConnectionList } from "./HubAppConnectionList";
 import { HubAppSetupPanel } from "./HubAppSetupPanel";
@@ -70,14 +74,21 @@ export function HubAppsPage() {
 
 const PAGE_GRID_CLASS_NAME = "grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_18.5rem]";
 
+interface OpenApp {
+  /** The id, not the connection: the list is read again while the sheet is open. */
+  readonly connectionId: HubAppConnectionId;
+  /** Where its row was on screen, for the sheet to open from. */
+  readonly fromTop: number | null;
+}
+
 function AppsOverview({ overview }: { readonly overview: HubAppsOverview }) {
   const { connections, nodes, mcpUrl } = overview;
-  // The id, not the connection: the list is read again while the sheet is open.
-  const [openId, setOpenId] = useState<HubAppConnectionId | null>(null);
+  const entering = useHubEntrance("apps");
+  const [openApp, setOpenApp] = useState<OpenApp | null>(null);
   const [creatingToken, setCreatingToken] = useState(false);
   // A new key per opening, so a second token starts from an empty form.
   const [tokenAttempt, setTokenAttempt] = useState(0);
-  const opened = connections.find((entry) => entry.connectionId === openId) ?? null;
+  const opened = connections.find((entry) => entry.connectionId === openApp?.connectionId) ?? null;
   const createToken = useCallback(() => {
     setTokenAttempt((attempt) => attempt + 1);
     setCreatingToken(true);
@@ -87,31 +98,49 @@ function AppsOverview({ overview }: { readonly overview: HubAppsOverview }) {
     <div className={PAGE_GRID_CLASS_NAME}>
       <div className="min-w-0 space-y-8">
         {connections.length > 0 ? (
-          <section>
-            <h2 className="mb-3 font-medium text-base">
-              Connected{" "}
-              <span className="font-normal text-muted-foreground tabular-nums">
-                {connections.length}
-              </span>
-            </h2>
-            <HubAppConnectionList
-              connections={connections}
-              nodes={nodes}
-              onOpen={(connection) => setOpenId(connection.connectionId)}
-            />
-          </section>
+          <HubEntrance index={0} active={entering}>
+            <section>
+              <HubSectionHeading
+                title={
+                  <>
+                    Connected
+                    <HubChangingText
+                      text={String(connections.length)}
+                      className="font-normal text-muted-foreground"
+                    />
+                  </>
+                }
+              />
+              <HubAppConnectionList
+                connections={connections}
+                nodes={nodes}
+                openId={opened?.connectionId ?? null}
+                onOpen={({ connectionId }, row) =>
+                  setOpenApp({
+                    connectionId,
+                    fromTop: row?.getBoundingClientRect().top ?? null,
+                  })
+                }
+              />
+            </section>
+          </HubEntrance>
         ) : null}
-        <HubAppSetupPanel mcpUrl={mcpUrl} onCreateToken={createToken} />
+        <HubEntrance index={2} active={entering}>
+          <HubAppSetupPanel mcpUrl={mcpUrl} onCreateToken={createToken} />
+        </HubEntrance>
       </div>
-      <AppDevices nodes={nodes} />
+      <HubEntrance index={1} active={entering}>
+        <AppDevices nodes={nodes} />
+      </HubEntrance>
       {opened ? (
         <HubAppSheet
           key={opened.connectionId}
           connection={opened}
           nodes={nodes}
+          fromTop={openApp?.fromTop ?? null}
           open
           onOpenChange={(open) => {
-            if (!open) setOpenId(null);
+            if (!open) setOpenApp(null);
           }}
         />
       ) : null}
@@ -120,6 +149,7 @@ function AppsOverview({ overview }: { readonly overview: HubAppsOverview }) {
           key={tokenAttempt}
           mcpUrl={mcpUrl}
           nodes={nodes}
+          accountLabels={keepsAccountLabels(connections)}
           open={creatingToken}
           onOpenChange={setCreatingToken}
         />
@@ -132,27 +162,35 @@ function AppsOverview({ overview }: { readonly overview: HubAppsOverview }) {
 function AppDevices({ nodes }: { readonly nodes: ReadonlyArray<HubAppNode> }) {
   return (
     <section>
-      <h2 className="mb-3 font-medium text-base">Devices</h2>
+      <HubSectionHeading title="Devices" />
       {nodes.length === 0 ? (
         <p className="text-muted-foreground text-sm">
           No devices yet. Add one, then turn connected apps on for it.
         </p>
       ) : (
-        <ul
-          role="list"
-          className="divide-y divide-border/60 rounded-2xl border border-border/70 bg-background/40"
-        >
+        <ul role="list" className={cn(HUB_SURFACE_CLASS_NAME, "divide-y divide-border/50")}>
           {nodes.map((node) => (
-            <li key={node.nodeId} className="px-4 py-3">
-              <p className="flex min-w-0 items-center gap-2.5">
+            <li key={node.nodeId} className="flex min-w-0 items-center gap-3 px-4 py-3">
+              <span
+                aria-hidden
+                className={cn(
+                  "flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted",
+                  node.status === "offline" && "text-muted-foreground",
+                )}
+              >
                 <DeviceIcon
                   environmentId={EnvironmentId.make(node.environmentId)}
                   label={node.label}
-                  className="size-4 shrink-0 text-muted-foreground"
+                  className="size-4.5"
                 />
-                <span className="truncate font-medium text-sm">{node.label}</span>
-              </p>
-              <HubAppDeviceSwitch node={node} className="mt-1.5 justify-between pl-6.5" />
+              </span>
+              <HubAppDeviceSwitch
+                node={node}
+                title={
+                  <span className="mb-0.5 block truncate font-medium text-sm">{node.label}</span>
+                }
+                className="flex-1"
+              />
             </li>
           ))}
         </ul>

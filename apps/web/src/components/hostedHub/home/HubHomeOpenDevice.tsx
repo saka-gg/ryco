@@ -11,7 +11,7 @@ import { useNewThreadHandler } from "../../../hooks/useHandleNewThread";
 import { useSettingsDialogStore } from "../../../settingsDialogStore";
 import { selectEnvironmentState, useStore } from "../../../store";
 import { Button } from "../../ui/button";
-import { HomeSectionHeading } from "./homeParts";
+import { HubSectionHeading } from "../shell/HubSection";
 import { HubHomeThreadList } from "./HubHomeThreadList";
 import { homeThreadRows } from "./hubHome.logic";
 
@@ -63,7 +63,7 @@ export function HubHomeOpenDevice({
 
   return (
     <section className="settings-subsections-enter mt-10" aria-label={`On ${node.label}`}>
-      <HomeSectionHeading
+      <HubSectionHeading
         title={<span className="truncate">On {node.label}</span>}
         actions={
           <>
@@ -100,7 +100,7 @@ export function HubHomeOpenDevice({
               <Button
                 key={project.id}
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 className="max-w-56"
                 disabled={!online}
                 aria-label={`New thread in ${project.name}`}

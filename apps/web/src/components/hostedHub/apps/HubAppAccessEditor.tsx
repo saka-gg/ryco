@@ -24,6 +24,7 @@ import { Checkbox } from "../../ui/checkbox";
 import { DisclosureRegion } from "../../ui/DisclosureRegion";
 import { Radio, RadioGroup } from "../../ui/radio-group";
 import { Switch } from "../../ui/switch";
+import { HUB_DISCLOSURE_CLASS_NAME, HUB_GROUP_CLASS_NAME } from "../shell/HubSection";
 import { HubAppDeviceSwitch } from "./HubAppDeviceStatus";
 import {
   HUB_APP_PERMISSION_PRESENTATION,
@@ -65,7 +66,7 @@ export function HubAppAccessEditor({
   return (
     <div>
       <EditorSection title="What it may do">
-        <ul role="list" className="divide-y divide-border/60">
+        <ul role="list" className="divide-y divide-border/50">
           {HUB_APP_PERMISSION_PRESENTATION.map((entry) => (
             <PermissionRow
               key={entry.permission}
@@ -84,7 +85,11 @@ export function HubAppAccessEditor({
 
       {/* Only what the permissions make meaningful, so a read-only app asks nothing about
           approvals. Each section brings its own space, so a closed one leaves none. */}
-      <DisclosureRegion open={runsThreads} contentClassName="pt-7">
+      <DisclosureRegion
+        open={runsThreads}
+        className={HUB_DISCLOSURE_CLASS_NAME}
+        contentClassName={cn(HUB_DISCLOSURE_CLASS_NAME, "pt-7")}
+      >
         <EditorSection
           title="Threads run with"
           hint="The most a thread may do without asking you. The app can ask for less."
@@ -108,7 +113,11 @@ export function HubAppAccessEditor({
         </EditorSection>
       </DisclosureRegion>
 
-      <DisclosureRegion open={changesAnything} contentClassName="pt-7">
+      <DisclosureRegion
+        open={changesAnything}
+        className={HUB_DISCLOSURE_CLASS_NAME}
+        contentClassName={cn(HUB_DISCLOSURE_CLASS_NAME, "pt-7")}
+      >
         <EditorSection title="Approval">
           <ChoiceList<HubAppAccess["approvals"]>
             label="Approval"
@@ -154,9 +163,7 @@ function EditorSection({
     <section>
       <h3 className="font-medium text-sm">{title}</h3>
       {hint ? <p className="mt-0.5 text-muted-foreground text-xs">{hint}</p> : null}
-      <div className="mt-2.5 overflow-hidden rounded-xl border border-border/70 bg-background/40">
-        {children}
-      </div>
+      <div className={cn(HUB_GROUP_CLASS_NAME, "mt-2.5")}>{children}</div>
     </section>
   );
 }
@@ -181,7 +188,7 @@ function PermissionRow({
     <li>
       <label
         htmlFor={id}
-        className="flex cursor-pointer items-center gap-4 px-3.5 py-3 transition-colors hover:bg-accent/30 has-disabled:cursor-default has-disabled:hover:bg-transparent"
+        className="flex cursor-pointer items-center gap-4 px-4 py-2.5 transition-colors hover:bg-accent/30 has-disabled:cursor-default has-disabled:hover:bg-transparent"
       >
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 font-medium text-sm">
@@ -194,7 +201,7 @@ function PermissionRow({
           </span>
           <span
             id={`${id}-description`}
-            className="mt-0.5 block text-muted-foreground text-xs leading-relaxed"
+            className="mt-0.5 block text-pretty text-muted-foreground text-xs"
           >
             {description}
           </span>
@@ -242,7 +249,7 @@ function ChoiceList<T extends string>({
       value={value}
       disabled={disabled}
       onValueChange={(next) => onChange(next as T)}
-      className="gap-0 divide-y divide-border/60"
+      className="gap-0 divide-y divide-border/50"
     >
       {options.map((option) => {
         const selected = option.value === value;
@@ -250,7 +257,7 @@ function ChoiceList<T extends string>({
           <label
             key={option.value}
             className={cn(
-              "flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors",
+              "flex cursor-pointer items-center gap-3 px-4 py-2.5 transition-colors",
               selected ? "bg-accent/40" : "hover:bg-accent/25",
               disabled && "cursor-default opacity-64",
             )}
@@ -272,7 +279,10 @@ function ChoiceList<T extends string>({
               <span id={`${id}-${option.value}-name`} className="block font-medium text-sm">
                 {option.label}
               </span>
-              <span id={`${id}-${option.value}`} className="block text-muted-foreground text-xs">
+              <span
+                id={`${id}-${option.value}`}
+                className="mt-0.5 block text-pretty text-muted-foreground text-xs"
+              >
                 {option.description}
               </span>
             </span>
@@ -297,7 +307,7 @@ function DevicesSection({
   return (
     <section>
       <h3 className="font-medium text-sm">Devices</h3>
-      <div className="mt-2.5 overflow-hidden rounded-xl border border-border/70 bg-background/40">
+      <div className={cn(HUB_GROUP_CLASS_NAME, "mt-2.5")}>
         <RadioGroup
           aria-label="Devices"
           value={access.nodeScope.kind}
@@ -307,7 +317,7 @@ function DevicesSection({
               setHubAppNodeScopeKind(access, kind as HubAppAccess["nodeScope"]["kind"], nodes),
             )
           }
-          className="flex-row flex-wrap gap-x-6 gap-y-2 px-3.5 py-3"
+          className="flex-row flex-wrap gap-x-6 gap-y-2 px-4 py-3"
         >
           <label className="flex cursor-pointer items-center gap-2 text-sm">
             <Radio value="all" /> All devices, including ones added later
@@ -317,11 +327,11 @@ function DevicesSection({
           </label>
         </RadioGroup>
         {nodes.length === 0 ? (
-          <p className="border-border/60 border-t px-3.5 py-3 text-muted-foreground text-xs">
+          <p className="border-border/60 border-t px-4 py-3 text-muted-foreground text-xs">
             No devices on this account yet. Apps can use the first one you add.
           </p>
         ) : (
-          <ul role="list" className="divide-y divide-border/60 border-border/60 border-t">
+          <ul role="list" className="divide-y divide-border/50 border-border/60 border-t">
             {nodes.map((node) => (
               <DeviceAccessRow
                 key={node.nodeId}
@@ -358,7 +368,7 @@ function DeviceAccessRow({
   const showProjects = included && choosingProjects;
 
   return (
-    <li className="px-3.5 py-3">
+    <li className="px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <label className={cn("flex min-w-0 items-center gap-3", picking && "cursor-pointer")}>
           {picking ? (
@@ -378,7 +388,10 @@ function DeviceAccessRow({
           />
           <span
             id={`${projectsId}-device`}
-            className={cn("truncate font-medium text-sm", !included && "text-muted-foreground")}
+            className={cn(
+              "truncate font-medium text-sm transition-colors",
+              !included && "text-muted-foreground",
+            )}
           >
             {node.label}
           </span>
@@ -388,7 +401,7 @@ function DeviceAccessRow({
           <Button
             size="xs"
             variant="ghost"
-            className="ml-auto text-muted-foreground"
+            className="-mr-2 ml-auto text-muted-foreground"
             disabled={disabled}
             aria-expanded={choosingProjects}
             aria-controls={projectsId}
@@ -407,7 +420,7 @@ function DeviceAccessRow({
         ) : null}
       </div>
       {included && (note.runtimeMode !== null || note.asksFirst) ? (
-        <p className="mt-1.5 text-muted-foreground text-xs leading-relaxed">
+        <p className="mt-1.5 pl-7 text-muted-foreground text-xs leading-relaxed">
           {note.runtimeMode !== null
             ? `This device allows ${runtimeModeConfig[note.runtimeMode].label} at most, so threads there run with that. `
             : null}
@@ -415,11 +428,15 @@ function DeviceAccessRow({
         </p>
       ) : null}
       {included && limit?.length === 0 && !choosingProjects ? (
-        <p className="mt-1.5 text-warning-foreground text-xs">
+        <p className="mt-1.5 pl-7 text-warning-foreground text-xs">
           No projects picked, so the app cannot use this device.
         </p>
       ) : null}
-      <DisclosureRegion open={showProjects}>
+      <DisclosureRegion
+        open={showProjects}
+        className={HUB_DISCLOSURE_CLASS_NAME}
+        contentClassName={HUB_DISCLOSURE_CLASS_NAME}
+      >
         <div id={projectsId} className="pt-3">
           {/* Mounted only while open: it holds the device's connection to list its projects. */}
           {showProjects ? (
@@ -486,7 +503,8 @@ function ProjectPicker({
   const unknown = (limit ?? []).filter((id) => !known.has(id));
 
   return (
-    <div className="rounded-lg border border-border/60 bg-background/60 p-3">
+    // On the device's own text column: part of its row, not a box in it.
+    <div className="pb-1 pl-7">
       <RadioGroup
         aria-label={`Projects on ${node.label}`}
         value={limit === null ? "all" : "picked"}

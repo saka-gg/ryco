@@ -1,6 +1,6 @@
 import { EnvironmentId } from "@ryco/contracts";
 import type { HubAppNode } from "@ryco/contracts/hub-apps";
-import { Loader2Icon } from "lucide-react";
+import { CheckIcon, Loader2Icon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -16,36 +16,35 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "../../ui/popover";
-
-const STATUS_COPY: Readonly<Record<HubAppNode["status"], string>> = {
-  on: "Apps on",
-  off: "Apps off",
-  offline: "Offline",
-  unsupported: "Needs an update",
-};
+import { HubChangingText, HubStatusDot } from "../shell/HubMotion";
 
 /** Whether apps can use the device now, as a word with a dot. */
-export function HubAppDeviceStatus({
-  status,
-  className,
-  children,
+function HubAppDeviceStatus({
+  node,
+  pending,
+  offlineLabel,
 }: {
-  readonly status: HubAppNode["status"];
-  readonly className?: string;
-  /** Other words for the state, where it can say what to do about it. */
-  readonly children?: ReactNode;
+  readonly node: HubAppNode;
+  /** It is being turned on. */
+  readonly pending: boolean;
+  readonly offlineLabel: string;
 }) {
+  const { status } = node;
+  const words = pending
+    ? "Turning on…"
+    : status === "unsupported"
+      ? `Update Ryco on ${node.label}`
+      : status === "on"
+        ? "Apps on"
+        : status === "off"
+          ? "Apps off"
+          : offlineLabel;
   return (
-    <span
-      className={cn(
-        "inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-muted-foreground text-xs",
-        className,
-      )}
-    >
-      <span
-        aria-hidden
+    <span className="flex min-w-0 items-center gap-2.5 whitespace-nowrap text-muted-foreground text-xs">
+      <HubStatusDot
+        live={status === "on"}
         className={cn(
-          "size-1.5 shrink-0 rounded-full transition-colors",
+          "size-1.5 transition-colors duration-(--app-motion-duration-pop)",
           status === "on"
             ? "bg-success"
             : status === "unsupported"
@@ -53,7 +52,7 @@ export function HubAppDeviceStatus({
               : "bg-muted-foreground/40",
         )}
       />
-      <span className="truncate">{children ?? STATUS_COPY[status]}</span>
+      <HubChangingText text={words} className="truncate" />
     </span>
   );
 }
@@ -63,86 +62,62 @@ export function HubAppDeviceStatus({
  * for the device's owner, while it is reachable. Everyone else reads who can,
  * and a device whose Ryco is too old says that instead of offering a switch it
  * does not have.
+ *
+ * Turn on takes one more press: it lets software outside Ryco start agents on
+ * the device, so what that means is said at the button, about this device. The
+ * button then works in place, and a tick stands where it was once it is done.
  */
 export function HubAppDeviceSwitch({
   node,
+  title,
+  offlineLabel = "Offline",
   className,
 }: {
   readonly node: HubAppNode;
+  /** The device's name above its state, where nothing else names it. */
+  readonly title?: ReactNode;
+  /** What an offline device's state reads as, where the page says "Offline" already. */
+  readonly offlineLabel?: string;
   readonly className?: string;
 }) {
-  const offered = node.status === "off" && node.role === "owner";
-  return (
-    <span className={cn("flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1", className)}>
-      {node.status === "unsupported" ? (
-        <HubAppDeviceStatus status="unsupported">Update Ryco on {node.label}</HubAppDeviceStatus>
-      ) : (
-        <HubAppDeviceStatus status={node.status} />
-      )}
-      {offered ? <TurnOnButton node={node} /> : null}
-      {node.status === "off" && node.role !== "owner" ? (
-        <span className="text-muted-foreground text-xs">Its owner can turn them on.</span>
-      ) : null}
-    </span>
-  );
-}
-
-/**
- * Turn on, with one more press: it lets software outside Ryco start agents on
- * the device, so what that means is said at the button, about this device.
- */
-function TurnOnButton({ node }: { readonly node: HubAppNode }) {
-  const [asking, setAsking] = useState(false);
   const { pending, error, turnOn } = useHubAppsNodeSwitch({
     environmentId: EnvironmentId.make(node.environmentId),
     label: node.label,
   });
+  // It was seen off here and is on now: whoever pressed it sees that it took.
+  const [seenStatus, setSeenStatus] = useState(node.status);
+  const [justOn, setJustOn] = useState(false);
+  if (seenStatus !== node.status) {
+    setSeenStatus(node.status);
+    setJustOn(seenStatus === "off" && node.status === "on");
+  }
+  const offered = node.status === "off" && node.role === "owner";
   return (
-    <>
-      <Popover open={asking} onOpenChange={setAsking}>
-        <PopoverTrigger
-          render={
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={pending}
-              // The visible words lead, so voice control finds them.
-              aria-label={`${pending ? "Turning on" : "Turn on"} connected apps on ${node.label}`}
-            />
-          }
+    <span className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1", className)}>
+      <span className={cn("min-w-0", title && "flex-1")}>
+        {title}
+        <HubAppDeviceStatus node={node} pending={pending} offlineLabel={offlineLabel} />
+      </span>
+      {offered ? (
+        <TurnOnButton label={node.label} pending={pending} onTurnOn={turnOn} />
+      ) : justOn ? (
+        <span
+          aria-hidden
+          className="hub-done flex h-7 w-6 shrink-0 items-center justify-center text-success sm:h-6"
+          onAnimationEnd={() => setJustOn(false)}
         >
-          {pending ? (
-            <Loader2Icon aria-hidden className="animate-spin motion-reduce:animate-none" />
-          ) : null}
-          {pending ? "Turning on…" : "Turn on"}
-        </PopoverTrigger>
-        <PopoverPopup align="end" className="w-80 max-w-[calc(100vw-2rem)]">
-          <PopoverTitle className="font-medium text-sm">
-            Let connected apps use {node.label}?
-          </PopoverTitle>
-          <PopoverDescription className="mt-1.5 text-muted-foreground text-xs leading-relaxed">
-            They can then start agents there, within the access you gave each of them. This Hub and
-            the app's provider can read what passes.
-          </PopoverDescription>
-          <div className="mt-3.5 flex justify-end gap-2">
-            <Button size="xs" variant="ghost" onClick={() => setAsking(false)}>
-              Cancel
-            </Button>
-            <Button
-              size="xs"
-              onClick={() => {
-                setAsking(false);
-                turnOn();
-              }}
-            >
-              Turn on
-            </Button>
-          </div>
-        </PopoverPopup>
-      </Popover>
+          <CheckIcon className="size-4" />
+        </span>
+      ) : null}
+      {node.status === "off" && node.role !== "owner" ? (
+        <span className="text-muted-foreground text-xs">Its owner can turn them on.</span>
+      ) : null}
       {/* Mounted always, so a failure is announced when it arrives. */}
-      <span role="status" className="basis-full text-destructive-foreground text-xs empty:hidden">
-        {error ? (
+      <span
+        role="status"
+        className="basis-full whitespace-normal text-destructive-foreground text-xs empty:hidden"
+      >
+        {error && offered ? (
           <>
             {error}{" "}
             <button
@@ -155,6 +130,83 @@ function TurnOnButton({ node }: { readonly node: HubAppNode }) {
           </>
         ) : null}
       </span>
-    </>
+    </span>
+  );
+}
+
+function TurnOnButton({
+  label,
+  pending,
+  onTurnOn,
+}: {
+  readonly label: string;
+  readonly pending: boolean;
+  readonly onTurnOn: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <Popover open={asking} onOpenChange={setAsking}>
+      <PopoverTrigger
+        render={
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={pending}
+            // The visible words lead, so voice control finds them.
+            aria-label={`${pending ? "Turning on" : "Turn on"} connected apps on ${label}`}
+          />
+        }
+      >
+        <PendingLabel pending={pending}>Turn on</PendingLabel>
+      </PopoverTrigger>
+      <PopoverPopup align="end" className="w-80 max-w-[calc(100vw-2rem)]">
+        <PopoverTitle className="font-medium text-sm">Let connected apps use {label}?</PopoverTitle>
+        <PopoverDescription className="mt-1.5 text-muted-foreground text-xs leading-relaxed">
+          They can then start agents there, within the access you gave each of them. This Hub and
+          the app's provider can read what passes.
+        </PopoverDescription>
+        <div className="mt-3.5 flex justify-end gap-2">
+          <Button size="xs" variant="ghost" onClick={() => setAsking(false)}>
+            Cancel
+          </Button>
+          <Button
+            size="xs"
+            onClick={() => {
+              setAsking(false);
+              onTurnOn();
+            }}
+          >
+            Turn on
+          </Button>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+/** A button's words, giving way to a spinner in the same space: the button never changes size. */
+export function PendingLabel({
+  pending,
+  children,
+}: {
+  readonly pending: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <span className="relative inline-flex items-center justify-center gap-2">
+      <span
+        className={cn(
+          "inline-flex items-center gap-2 transition-opacity duration-(--app-motion-duration-chip)",
+          pending && "opacity-0",
+        )}
+      >
+        {children}
+      </span>
+      {pending ? (
+        <span aria-hidden className="absolute inset-0 flex items-center justify-center">
+          <Loader2Icon className="mx-0 animate-spin motion-reduce:animate-none" />
+        </span>
+      ) : null}
+    </span>
   );
 }

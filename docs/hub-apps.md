@@ -59,6 +59,17 @@ on to nobody. ChatGPT may send an anonymous id with its requests: the Hub keeps 
 A request that waits for you shows on the Hub's home page and in Ryco on the web and desktop, for 15
 minutes. The phone app shows only requests of its own threads' agents, so it does not show these.
 
+### Whose account an app is
+
+An assistant does not tell the Hub which of its accounts signed in: no email and no name arrive with
+the connection. Two things tell your connections apart instead:
+
+- **Account** is a label you write yourself, such as the email you use there. Give it while you
+  connect the app, or later in the app's details. Only you see it, and it stays blurred until you
+  press it.
+- **Account ID** is a short code such as `3F9A-01BC`, shown where an assistant sends an anonymous id
+  of its user. The same code is always the same account; it never says whose.
+
 ### What the Hub sees
 
 Ryco's own apps reach a device through a channel the Hub cannot read, when both ends support it.

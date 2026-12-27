@@ -27,9 +27,10 @@ vi.mock("../../../env", async (importOriginal) => ({
 }));
 
 import { hostedHubApi, HostedHubApiError } from "../../../hostedHub/api";
-import { resetHubAppsForTests } from "../../../hostedHub/hubApps";
+import { refreshHubApps, resetHubAppsForTests } from "../../../hostedHub/hubApps";
 import { hostedHubController, useHostedHubStore } from "../../../hostedHub/state";
 import { AnchoredToastProvider, ToastProvider } from "../../ui/toast";
+import { resetHubEntrancesForTests } from "../shell/HubMotion";
 import { HubAppsPage } from "./HubAppsPage";
 
 const MCP_URL = "https://hub.example.com/mcp";
@@ -79,6 +80,7 @@ async function renderApps(): Promise<void> {
 
 beforeEach(async () => {
   await page.viewport(1_280, 800);
+  resetHubEntrancesForTests();
   hostedHubController.resetForTests();
   resetHubAppsForTests();
   useHostedHubStore.setState({
@@ -167,15 +169,95 @@ describe("the Apps page's states", () => {
   });
 });
 
+describe("whose account an app is", () => {
+  const EMAIL = "sam.rivera@example.com";
+  const labelled = { ...claude, account: { label: EMAIL, reference: null } };
+
+  it("hides the label until it is asked for, and then says it", async () => {
+    vi.spyOn(hostedHubApi, "getHubApps").mockResolvedValue(overview({ connections: [labelled] }));
+    await renderApps();
+    const show = page.getByRole("button", { name: "Show the account of Claude" });
+    await expect.element(show).toBeVisible();
+    expect(document.body.innerHTML).not.toContain(EMAIL);
+
+    await show.click();
+    // Its own button, not the row's: the app did not open.
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(page.getByText(EMAIL)).toBeVisible();
+    await page.getByRole("button", { name: `${EMAIL}. Hide the account of Claude` }).click();
+    await vi.waitFor(() => expect(document.body.innerHTML).not.toContain(EMAIL));
+  });
+
+  it("shows the code an assistant's own id has where nobody gave a label", async () => {
+    vi.spyOn(hostedHubApi, "getHubApps").mockResolvedValue(
+      overview({
+        connections: [{ ...claude, account: { label: null, reference: "3F9A-01BC" } }],
+      }),
+    );
+    await renderApps();
+    await expect.element(page.getByText("Account ID 3F9A-01BC")).toBeVisible();
+    await page.getByRole("button", { name: "Claude", exact: true }).click();
+    await expect.element(page.getByText(/It never says whose/)).toBeVisible();
+    await expect.element(page.getByRole("textbox", { name: /^Account/ })).toHaveValue("");
+  });
+
+  it("keeps a label hidden in the app's details, and changes or takes it away there", async () => {
+    vi.spyOn(hostedHubApi, "getHubApps").mockResolvedValue(overview({ connections: [labelled] }));
+    const update = vi.spyOn(hostedHubApi, "updateHubApp").mockResolvedValue(labelled);
+    await renderApps();
+    const open = page.getByRole("button", { name: "Claude", exact: true });
+    await open.click();
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await expect.element(page.getByRole("button", { name: "Change the account" })).toBeVisible();
+    expect(document.body.innerHTML).not.toContain(EMAIL);
+
+    await page.getByRole("button", { name: "Change the account" }).click();
+    const field = page.getByRole("textbox", { name: /^Account/ });
+    await expect.element(field).toHaveFocus();
+    await field.fill(" work ");
+    await save.click();
+    expect(update).toHaveBeenLastCalledWith(claude.connectionId, { accountLabel: "work" });
+
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await open.click();
+    await page.getByRole("button", { name: "Change the account" }).click();
+    await field.clear();
+    await save.click();
+    expect(update).toHaveBeenLastCalledWith(claude.connectionId, { accountLabel: null });
+  });
+
+  it("says and asks nothing on a Hub that does not keep one", async () => {
+    vi.spyOn(hostedHubApi, "getHubApps").mockResolvedValue(overview());
+    const create = vi.spyOn(hostedHubApi, "createHubAppToken").mockResolvedValue({
+      connection: { ...claude, kind: "token", client: null, name: "Script" },
+      token: "token-value",
+    });
+    await renderApps();
+    await page.getByRole("button", { name: "Claude", exact: true }).click();
+    await expect.element(page.getByRole("textbox", { name: "Name" })).toBeVisible();
+    await expect
+      .element(page.getByRole("dialog").getByText("Account", { exact: true }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Close" }).click();
+
+    await page.getByRole("tab", { name: "Access token" }).click();
+    await page.getByRole("button", { name: "Create access token" }).click();
+    await page.getByRole("textbox", { name: "Name" }).fill("Script");
+    await expect.element(page.getByRole("textbox", { name: /^Account/ })).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Create token" }).click();
+    expect(create.mock.calls[0]?.[0]).not.toHaveProperty("accountLabel");
+  });
+});
+
 describe("one connected app", () => {
   it("says when its sign-in has ended, on the row and in its details", async () => {
     vi.spyOn(hostedHubApi, "getHubApps").mockResolvedValue(
       overview({ connections: [{ ...claude, expiresAt: Date.now() - 86_400_000 }] }),
     );
     await renderApps();
-    const row = page.getByRole("button", { name: /^Claude/ });
+    const row = page.getByRole("listitem").filter({ hasText: "claude.ai" });
     await expect.element(row).toMatchTextContent(/Needs a new sign-in/);
-    await row.click();
+    await page.getByRole("button", { name: "Claude", exact: true }).click();
     await expect.element(page.getByText(/its sign-in ended/)).toBeVisible();
   });
 
@@ -198,6 +280,22 @@ describe("one connected app", () => {
       access: { ...DEFAULT_HUB_APP_ACCESS, permissions: ["projects:read"] },
     });
     await expect.element(page.getByRole("heading", { name: "Devices" }).first()).toBeVisible();
+  });
+
+  it("opens from anywhere on its row, without its first load playing again", async () => {
+    const read = vi.spyOn(hostedHubApi, "getHubApps").mockResolvedValue(overview());
+    await renderApps();
+    const row = page.getByRole("listitem").filter({ hasText: "claude.ai" });
+    await expect.element(row).toBeVisible();
+    await expect.poll(() => document.querySelectorAll(".hub-enter").length).toBe(0);
+    read.mockResolvedValue(overview({ connections: [{ ...claude, name: "Claude at work" }] }));
+    await refreshHubApps();
+    await expect.element(page.getByRole("button", { name: "Claude at work" })).toBeVisible();
+    expect(document.querySelectorAll(".hub-enter")).toHaveLength(0);
+
+    // Beside the name, where the row's own button reaches too.
+    await row.click({ position: { x: 300, y: 40 } });
+    await expect.element(page.getByRole("dialog")).toBeVisible();
   });
 
   it("does not save an access without any device", async () => {
@@ -237,7 +335,11 @@ describe("one connected app", () => {
     await page.getByRole("tab", { name: "Access token" }).click();
     await page.getByRole("button", { name: "Create access token" }).click();
     await page.getByRole("textbox", { name: "Name" }).fill("Script");
+    await page.getByRole("textbox", { name: /^Account/ }).fill("home server");
     await page.getByRole("button", { name: "Create token" }).click();
+    expect(vi.mocked(hostedHubApi.createHubAppToken).mock.calls[0]?.[0].accountLabel).toBe(
+      "home server",
+    );
     const token = page.getByText("token-sensitive-browser-canary", { exact: true });
     await expect.element(token).toBeVisible();
     await userEvent.keyboard("{Escape}");
