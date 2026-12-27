@@ -20,13 +20,7 @@ import {
   removeExternalCredentialFile,
   writeExternalCredentialFile,
 } from "../ExternalMcp/runtimeFiles.ts";
-import {
-  CONNECTED_APP_ACTIVE_TASK_LIMIT,
-  CONNECTED_APP_RATE_LIMIT_PER_MINUTE,
-  connectedAppCapabilities,
-  connectedAppProjectScope,
-  withinNodeCeilings,
-} from "../connectedApps.ts";
+import { withinNodeCeilings } from "../connectedApps.ts";
 import { AgentControlExternalIntegrationError } from "../Errors.ts";
 import {
   generateAgentControlExternalCredential,
@@ -64,8 +58,6 @@ const EXTERNAL_CAPABILITIES = new Set<AgentControlCapability>([
 ]);
 const AUDIT_RETENTION_MS = 30 * 24 * 60 * 60_000;
 const AUDIT_RETENTION_ROWS = 1_000;
-/** A connected app has no sign-in here to note its use, so its requests do, this often at most. */
-const LAST_USED_RESOLUTION_MS = 60_000;
 
 const fail = (
   reason: ConstructorParameters<typeof AgentControlExternalIntegrationError>[0]["reason"],
@@ -481,78 +473,23 @@ const makeAgentControlExternalIntegration = Effect.gen(function* () {
       ),
     );
 
+  /** Loaded with an app's first request: most nodes never have one. */
   const admitConnectedApp: AgentControlExternalIntegrationServiceShape["admitConnectedApp"] = (
     input,
   ) =>
-    Effect.gen(function* () {
-      yield* requireConnectedApps;
-      const wanted = {
-        displayName: input.name.trim() || "Connected app",
-        projectScope: connectedAppProjectScope(input.access.projectIds),
-        capabilities: connectedAppCapabilities(input.access),
-      };
-      const now = new Date();
-      let found = yield* repository.findByHubConnection(input.connectionId);
-      if (Option.isNone(found)) {
-        const stored: StoredAgentControlExternalIntegration = {
-          integrationId: AgentControlIntegrationId.make(crypto.randomUUID()),
-          clientKind: "generic-mcp",
-          ...wanted,
-          rateLimitPerMinute: CONNECTED_APP_RATE_LIMIT_PER_MINUTE,
-          activeTaskLimit: CONNECTED_APP_ACTIVE_TASK_LIMIT,
-          activeTaskCount: 0,
-          expiresAt: null,
-          revokedAt: null,
-          pairingState: "unpaired",
-          pairingCodeHash: null,
-          pairingCodeExpiresAt: null,
-          pairedAt: null,
-          credentialAudience: null,
-          credentialHash: null,
-          createdAt: now.toISOString(),
-          updatedAt: now.toISOString(),
-          lastUsedAt: now.toISOString(),
-          hubConnectionId: input.connectionId,
-        };
-        if (yield* repository.insertIntegration(stored)) {
-          yield* PubSub.publish(changes, stored.integrationId);
-          return yield* validateConnectedApp(stored);
-        }
-        // Another request of the same app made it meanwhile.
-        found = yield* repository.findByHubConnection(input.connectionId);
-        if (Option.isNone(found)) return yield* fail("storage");
-      }
-      let stored = found.value;
-      if (stored.revokedAt !== null) return yield* fail("revoked");
-      if (
-        stored.displayName !== wanted.displayName ||
-        JSON.stringify(stored.projectScope) !== JSON.stringify(wanted.projectScope) ||
-        JSON.stringify(stored.capabilities) !== JSON.stringify(wanted.capabilities)
-      ) {
-        const updated = yield* repository.updateIntegrationSettings({
-          integrationId: stored.integrationId,
-          clientKind: stored.clientKind,
-          ...wanted,
-          rateLimitPerMinute: CONNECTED_APP_RATE_LIMIT_PER_MINUTE,
-          activeTaskLimit: CONNECTED_APP_ACTIVE_TASK_LIMIT,
-          expiresAt: null,
-          updatedAt: now.toISOString(),
-        });
-        if (!updated) return yield* fail("storage");
-        stored = { ...stored, ...wanted, updatedAt: now.toISOString() };
-        yield* PubSub.publish(changes, stored.integrationId);
-      }
-      if (
-        stored.lastUsedAt === null ||
-        now.getTime() - Date.parse(stored.lastUsedAt) >= LAST_USED_RESOLUTION_MS
-      ) {
-        yield* repository.touchLastUsed({
-          integrationId: stored.integrationId,
-          now: now.toISOString(),
-        });
-      }
-      return yield* validateConnectedApp(stored);
-    });
+    Effect.promise(() => import("../../hubApps/admitConnectedApp.ts")).pipe(
+      Effect.flatMap((admission) =>
+        admission.admitConnectedApp(
+          {
+            repository,
+            requireOn: requireConnectedApps,
+            validate: validateConnectedApp,
+            changed: (integrationId) => PubSub.publish(changes, integrationId),
+          },
+          input,
+        ),
+      ),
+    );
 
   const appendAudit: AgentControlExternalIntegrationServiceShape["appendAudit"] = (record) => {
     const now = new Date();

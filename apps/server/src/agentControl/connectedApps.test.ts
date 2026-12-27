@@ -14,8 +14,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   connectedAppCapabilities,
   connectedAppProjectScope,
-  withinNodeCeilings,
-} from "./connectedApps.ts";
+} from "../hubApps/admitConnectedApp.ts";
+import { withinNodeCeilings } from "./connectedApps.ts";
 import { isRoutineAgentControlAction } from "./routineActions.ts";
 import { agentControlExternalCeiling } from "./Services/AgentControlActionValidator.ts";
 
