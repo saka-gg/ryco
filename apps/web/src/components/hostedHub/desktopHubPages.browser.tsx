@@ -8,7 +8,7 @@ import {
 } from "@ryco/contracts";
 import { DEFAULT_HUB_APP_ACCESS } from "@ryco/contracts/hub-apps";
 import type { DesktopHubAccountRequest } from "@ryco/contracts/desktop-hub-account";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent, type Locator } from "vite-plus/test/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 
@@ -16,7 +16,11 @@ import { render } from "vitest-browser-react";
 vi.mock("../../hostedHub/hubAccount", () => import("../../hostedHub/hubAccount.standard"));
 vi.mock("../../hostedHub/hubAccountApi", () => import("../../hostedHub/hubAccountApi.standard"));
 vi.mock("../../hostedHub/hubDirectory", () => import("../../hostedHub/hubDirectory.standard"));
-vi.mock("../../hostedHub/hubNavigation", () => ({ openHubPage, openAppAddress: vi.fn() }));
+vi.mock("../../hostedHub/hubNavigation", async () => ({
+  ...(await import("../../hostedHub/hubNavigation.standard")),
+  openHubPage,
+  openAppAddress: vi.fn(),
+}));
 vi.mock("./home/HubHomeFooter", () => import("./home/HubHomeFooter.standard"));
 vi.mock("./shell/HubPageFrame", () => import("./shell/HubPageFrame.standard"));
 
@@ -49,6 +53,9 @@ vi.mock("../../platform/desktopWorkspace", async (importOriginal) => {
   };
 });
 
+import { publishNodeConnection } from "@ryco/client-runtime/state/nodeRoutes";
+
+import { getClientSettingsSnapshot } from "../../hooks/clientSettingsStore";
 import { resetHubAppsForTests } from "../../hostedHub/hubApps";
 import { forgetHubAccount } from "../../hostedHub/rememberedHubAccount";
 import { SidebarProvider } from "../ui/sidebar";
@@ -56,6 +63,8 @@ import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
 import { DesktopHome, HubRoute } from "./desktopHubPages";
 import { resetHubHomeForTests } from "./home/hubHomeStore";
 
+const LAPTOP = EnvironmentId.make("env_a");
+const SERVER = EnvironmentId.make("env_b");
 const nodeId = (letter: string) => `node_${letter.repeat(22)}`;
 const node = (letter: string, label: string, online: boolean) => ({
   id: nodeId(letter),
@@ -148,6 +157,9 @@ const say = (state: DesktopWorkspaceStateProjection) => {
   for (const listener of workspace.listeners) listener();
 };
 
+/** What the first row of an order says it is. */
+const firstWay = (list: Locator) => list.element().querySelector("li p")?.textContent;
+
 let mounted: Awaited<ReturnType<typeof render>> | null = null;
 async function show(body: React.ReactNode) {
   mounted = await render(
@@ -231,6 +243,63 @@ describe("the Hub in the desktop app", () => {
       method: "listHubAppActivity",
       connectionId: OVERVIEW.connections[0]!.connectionId,
     });
+  });
+
+  it("shows the way to each device, and keeps the order a person chooses", async () => {
+    route.page = "connections";
+    say({
+      ...SIGNED_IN,
+      machines: [
+        { environmentId: LAPTOP, label: "MacBook", online: true, connectionState: "connected" },
+        { environmentId: SERVER, label: "Workstation", online: false },
+      ] as never,
+    });
+    publishNodeConnection(LAPTOP, {
+      routes: [
+        { kind: "lan", address: "192.168.1.20:3783", state: "in-use", checkedAt: 1 },
+        { kind: "hub", address: null, state: "available", checkedAt: null },
+      ],
+      inUse: "lan",
+      connectedAt: 1,
+      roundTripMs: 2.4,
+    });
+    await show(<HubRoute />);
+    const laptop = page.getByRole("button", { name: "MacBook: LAN · 2 ms" });
+    await expect.element(laptop).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Workstation: Offline" })).toBeVisible();
+
+    // One order for all of them, until a device is chosen.
+    const general = page.getByRole("list", {
+      name: "Order in which the ways to a device are tried",
+    });
+    await expect.poll(() => firstWay(general)).toBe("Local network");
+    await laptop.click();
+    const own = page.getByRole("list", { name: "Order in which the ways to MacBook are tried" });
+    await expect.element(own.getByText("192.168.1.20:3783")).toBeVisible();
+    await expect.element(own.getByText("In use · 2 ms")).toBeVisible();
+    await own.getByRole("button", { name: "Use Ryco Hub first" }).click();
+    await expect.poll(() => firstWay(own)).toBe("Ryco Hub");
+    expect(getClientSettingsSnapshot()).toMatchObject({
+      nodeRouteOrderByEnvironment: { [LAPTOP]: ["hub", "lan", "tailscale", "public"] },
+    });
+    expect(getClientSettingsSnapshot().nodeRouteOrder).toBeUndefined();
+    await page.getByRole("button", { name: "Use the general order" }).click();
+    await expect.poll(() => firstWay(own)).toBe("Local network");
+
+    // The keyboard moves a way as the pointer does.
+    await page.getByRole("button", { name: "Close the ways to MacBook" }).click();
+    const handle = general.getByRole("button", { name: /^Move Tailscale/ });
+    (handle.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Space}");
+    await expect.element(handle).toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard("{ArrowUp}");
+    await expect
+      .element(page.getByText(/tailscale was moved over droppable area lan/))
+      .toBeInTheDocument();
+    await userEvent.keyboard("{Space}");
+    await expect.poll(() => firstWay(general)).toBe("Tailscale");
+    await page.getByRole("button", { name: "Reset" }).click();
+    await expect.poll(() => firstWay(general)).toBe("Local network");
   });
 
   it("signs out only after a confirmation, and leaves the page with the account", async () => {
