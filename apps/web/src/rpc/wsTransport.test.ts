@@ -29,7 +29,10 @@ import {
 } from "../rpc/wsConnectionState";
 import { setRetryJitterForTests } from "@ryco/client-runtime/rpc";
 import { WsTransport } from "./wsTransport";
-import { DesktopWorkspaceIpcSocketFactory } from "../platform/desktopWorkspaceSocket";
+import {
+  DesktopWorkspaceIpcSocketFactory,
+  openDirectSocket,
+} from "../platform/desktopWorkspaceSocket";
 
 type WsEventType = "open" | "message" | "close" | "error";
 type WsEvent = { code?: number; data?: unknown; reason?: string; type?: string };
@@ -85,10 +88,15 @@ class MockWebSocket {
     this.emit("error", { type: "error" });
   }
 
+  dispatchEvent(event: Event) {
+    this.emit(event.type as WsEventType, { type: event.type } as WsEvent);
+    return true;
+  }
+
   private emit(type: WsEventType, event?: WsEvent) {
     const listeners = this.listeners.get(type);
     if (!listeners) return;
-    for (const listener of listeners) {
+    for (const listener of [...listeners]) {
       listener(event);
     }
   }
@@ -1805,10 +1813,11 @@ it.each(["upgrade", "heartbeat"])(
     vi.spyOn(Math, "random").mockReturnValue(0.5);
     const environmentId = EnvironmentId.make("desktop-remote");
     let listener: ((event: DesktopWorkspaceTransportEvent) => void) | undefined;
-    const direct = vi.fn(async () => ({
-      routeKey: "https://studio.example.com",
-      url: "wss://studio.example.com/ws?wsToken=temporary",
-    }));
+    const url = "wss://studio.example.com/ws?wsToken=temporary";
+    const direct = vi.fn(async (signal: AbortSignal) => {
+      const socket = await openDirectSocket(url, signal);
+      return socket === null ? null : { routeKey: "https://studio.example.com", url, socket };
+    });
     const prepare = vi.fn(async () => ({ transportId: "relay" }));
     const factory = new DesktopWorkspaceIpcSocketFactory(
       environmentId,
@@ -1831,7 +1840,8 @@ it.each(["upgrade", "heartbeat"])(
     startDesktopTransport(factory);
     await vi.advanceTimersByTimeAsync(1);
     expect(sockets).toHaveLength(1);
-    if (failure === "upgrade") getSocket().error();
+    // Refused before it opened, the same attempt goes on to the relay.
+    if (failure === "upgrade") getSocket().close(1006);
     else {
       getSocket().open();
       // No pong. The protocol declares the open peer silent on the tick past 16 s.
@@ -1841,7 +1851,8 @@ it.each(["upgrade", "heartbeat"])(
     expect(prepare).toHaveBeenCalledOnce();
     expect(direct).toHaveBeenCalledOnce();
     expect(factory.activeRoute).toBe("relay");
-    expect(factory.mayUpgrade).toBe(false);
+    // Only a socket that worked and then died says something about the route.
+    expect(factory.mayUpgrade).toBe(failure === "upgrade");
     // A much later upgrade can check the route again.
     vi.setSystemTime(Date.now() + 5 * 60_000);
     expect(factory.mayUpgrade).toBe(true);

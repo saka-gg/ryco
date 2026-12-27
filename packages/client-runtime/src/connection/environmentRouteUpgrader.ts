@@ -45,8 +45,11 @@ export function createEnvironmentRouteUpgrader(input: {
   ) => Promise<ReadonlyMap<string, RouteCheckResult>>;
   /** The person's order now; the default one when absent. */
   readonly readOrder?: () => ReadonlyArray<NodeRouteKind>;
-  /** Start a new attempt; it walks the routes and lands where it can. */
-  readonly reconnect: () => void;
+  /**
+   * Start a new attempt; it walks the routes and lands where it can. `target`
+   * is the better route that answered; `null` when the active one is gone.
+   */
+  readonly reconnect: (target: EnvironmentRoute | null) => void;
   readonly nowMs: () => number;
 }): EnvironmentRouteUpgrader {
   let state: BetterRouteState = INITIAL_BETTER_ROUTE_STATE;
@@ -80,7 +83,7 @@ export function createEnvironmentRouteUpgrader(input: {
     // A route that is gone (unlinked, or its link aged out) is not kept: the
     // next attempt walks the routes there are.
     if (active === null) {
-      if (input.readActiveRouteKey() !== null) input.reconnect();
+      if (input.readActiveRouteKey() !== null) input.reconnect(null);
       return;
     }
     const order = input.readOrder?.();
@@ -116,7 +119,7 @@ export function createEnvironmentRouteUpgrader(input: {
         }
         state = { ...state, checking: false };
         pendingTarget = better;
-        input.reconnect();
+        input.reconnect(better);
       });
   };
 

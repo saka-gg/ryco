@@ -1,7 +1,11 @@
 import { EnvironmentId, type DesktopWorkspaceTransportEvent } from "@ryco/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DesktopWorkspaceIpcSocketFactory } from "./desktopWorkspaceSocket";
+import {
+  DesktopWorkspaceIpcSocketFactory,
+  openDirectSocket,
+  type DesktopWorkspaceDirectRoute,
+} from "./desktopWorkspaceSocket";
 
 describe("DesktopWorkspaceIpcSocketFactory", () => {
   afterEach(() => {
@@ -284,7 +288,7 @@ describe("desktop transport frame buffers", () => {
       };
     }
 
-    class FakeWebSocket {
+    class FakeWebSocket extends EventTarget {
       static created: FakeWebSocket[] = [];
       binaryType = "blob";
       readyState = 0;
@@ -292,41 +296,112 @@ describe("desktop transport frame buffers", () => {
         this.readyState = 3;
       });
       constructor(readonly url: string) {
+        super();
         FakeWebSocket.created.push(this);
+      }
+      settle(opened: boolean) {
+        this.readyState = opened ? 1 : 3;
+        this.dispatchEvent(new Event(opened ? "open" : "close"));
       }
     }
 
+    /** A route whose socket is open, as the walk hands it over. */
+    const opened = (url: string, routeKey = "k"): DesktopWorkspaceDirectRoute => {
+      const socket = new FakeWebSocket(url);
+      socket.readyState = 1;
+      return { routeKey, url, socket: socket as unknown as WebSocket };
+    };
+
     it("takes a linked direct route that answered, and never asks main for a relay handle", async () => {
-      vi.stubGlobal("WebSocket", FakeWebSocket);
-      FakeWebSocket.created = [];
       const bridge = relayBridge();
+      const route = opened("ws://192.168.1.20:3773/ws?wsToken=t", "http://192.168.1.20:3773");
       const factory = new DesktopWorkspaceIpcSocketFactory(EnvironmentId.make("env_hub"), bridge, {
-        resolve: async () => ({
-          routeKey: "http://192.168.1.20:3773",
-          url: "ws://192.168.1.20:3773/ws?wsToken=t",
-        }),
+        resolve: async () => route,
       });
 
       const url = await factory.nextUrl();
-      const socket = factory.createSocket(url) as unknown as FakeWebSocket;
+      const socket = factory.createSocket(url);
+      // Open already: its listeners, added after this, hear it all the same.
+      const opens = vi.fn();
+      socket.addEventListener("open", opens);
+      await Promise.resolve();
+      expect(opens).toHaveBeenCalledOnce();
 
       expect(url).toBe("ws://192.168.1.20:3773/ws?wsToken=t");
-      expect(socket).toBe(FakeWebSocket.created[0]);
-      expect(socket.binaryType).toBe("arraybuffer");
+      expect(socket).toBe(route.socket);
       expect(factory.activeRoute).toBe("http://192.168.1.20:3773");
       expect(bridge.prepareDesktopWorkspaceTransport).not.toHaveBeenCalled();
       expect(factory.lifecycleHandlers.isSocketCurrent?.(socket as never)).toBe(true);
-      vi.unstubAllGlobals();
+    });
+
+    it("counts a direct socket only once it is open, and gives up one that is refused or late", async () => {
+      vi.stubGlobal("WebSocket", FakeWebSocket);
+      FakeWebSocket.created = [];
+      try {
+        const open = (signal = new AbortController().signal) => {
+          const opening = openDirectSocket("wss://192.168.1.20:3783/ws", signal);
+          return { opening, socket: FakeWebSocket.created.at(-1)! };
+        };
+        const taken = open();
+        taken.socket.settle(true);
+        expect(await taken.opening).toBe(taken.socket);
+        expect(taken.socket.binaryType).toBe("arraybuffer");
+        // A node, or a proxy before it, that answers requests and refuses sockets.
+        const refused = open();
+        refused.socket.settle(false);
+        expect(await refused.opening).toBeNull();
+        const late = new AbortController();
+        const abandoned = open(late.signal);
+        late.abort();
+        expect(await abandoned.opening).toBeNull();
+        expect(abandoned.socket.close).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("opens an upgrade beside the live connection, and keeps that one when it does not open", async () => {
+      const lan = "https://192.168.1.20:3783";
+      const answers: Array<DesktopWorkspaceDirectRoute | null> = [
+        null,
+        null,
+        opened("ws://100.64.1.20:3773/ws", "http://100.64.1.20:3773"),
+        opened("wss://192.168.1.20:3783/ws", lan),
+      ];
+      const given = [...answers];
+      const factory = new DesktopWorkspaceIpcSocketFactory(
+        EnvironmentId.make("env_hub"),
+        {
+          ...relayBridge(),
+          onDesktopWorkspaceTransportEvent: (listener) => {
+            setTimeout(() => listener({ type: "open", transportId: "R".repeat(32) }), 0);
+            return () => undefined;
+          },
+        },
+        { resolve: async () => answers.shift() ?? null },
+      );
+      const relay = factory.createSocket(await factory.nextUrl());
+      await vi.waitFor(() => expect(relay.readyState).toBe(1));
+
+      expect(await factory.openUpgrade(lan)).toBe(false);
+      // Something else than the better route opened: not worth a switch.
+      expect(await factory.openUpgrade(lan)).toBe(false);
+      expect(given[2]!.socket.readyState).toBe(3);
+      expect(factory.activeRoute).toBe("relay");
+      expect(relay.readyState).toBe(1);
+
+      expect(await factory.openUpgrade(lan)).toBe(true);
+      factory.lifecycleHandlers.onSessionStart?.();
+      expect(factory.createSocket(await factory.nextUrl())).toBe(given[3]!.socket);
+      expect(factory.activeRoute).toBe(lan);
     });
 
     it("reports the open route with its round trip, and waits for requests before an upgrade", async () => {
-      vi.stubGlobal("WebSocket", FakeWebSocket);
       vi.useFakeTimers();
       const changes = vi.fn();
-      const resolve = vi.fn(async (_signal: AbortSignal, _options?: object) => ({
-        routeKey: "https://192.168.1.20:3783",
-        url: "wss://192.168.1.20:3783/ws?wsToken=t",
-      }));
+      const resolve = vi.fn(async (_signal: AbortSignal, _options?: object) =>
+        opened("wss://192.168.1.20:3783/ws?wsToken=t", "https://192.168.1.20:3783"),
+      );
       const factory = new DesktopWorkspaceIpcSocketFactory(
         EnvironmentId.make("env_hub"),
         relayBridge(),
@@ -365,7 +440,6 @@ describe("desktop transport frame buffers", () => {
         expect(factory.live).toBeNull();
       } finally {
         vi.useRealTimers();
-        vi.unstubAllGlobals();
       }
     });
 
@@ -386,35 +460,27 @@ describe("desktop transport frame buffers", () => {
     });
 
     it("withdraws an opening direct socket without allowing its late lifecycle events", async () => {
-      vi.stubGlobal("WebSocket", FakeWebSocket);
       const bridge = relayBridge();
-      const resolve = vi.fn(async (): Promise<{ routeKey: string; url: string } | null> => ({
-        routeKey: "http://100.64.1.20:3773",
-        url: "ws://100.64.1.20:3773/ws?wsToken=t",
-      }));
+      const resolve = vi.fn(async (): Promise<DesktopWorkspaceDirectRoute | null> =>
+        opened("ws://100.64.1.20:3773/ws?wsToken=t", "http://100.64.1.20:3773"),
+      );
       const factory = new DesktopWorkspaceIpcSocketFactory(EnvironmentId.make("env_hub"), bridge, {
         resolve,
       });
-      try {
-        const socket = factory.createSocket(await factory.nextUrl());
-        if (!(socket instanceof WebSocket)) throw new Error("expected the direct socket");
-        expect(factory.mayUpgrade).toBe(false);
-        resolve.mockResolvedValue(null);
-        expect(factory.withdrawDirectAccess()).toBe(true);
-        expect(socket.close).toHaveBeenCalledOnce();
-        expect(factory.lifecycleHandlers.isSocketCurrent?.(socket)).toBe(false);
-        expect(factory.activeRoute).toBeNull();
-        factory.lifecycleHandlers.onSessionStart?.();
-        factory.createSocket(await factory.nextUrl());
-        expect(factory.activeRoute).toBe("relay");
-        expect(factory.withdrawDirectAccess()).toBe(false);
-      } finally {
-        vi.unstubAllGlobals();
-      }
+      const socket = factory.createSocket(await factory.nextUrl()) as WebSocket;
+      resolve.mockResolvedValue(null);
+      expect(factory.withdrawDirectAccess()).toBe(true);
+      expect(socket.close).toHaveBeenCalledOnce();
+      expect(factory.lifecycleHandlers.isSocketCurrent?.(socket)).toBe(false);
+      expect(factory.activeRoute).toBeNull();
+      factory.lifecycleHandlers.onSessionStart?.();
+      factory.createSocket(await factory.nextUrl());
+      expect(factory.activeRoute).toBe("relay");
+      expect(factory.withdrawDirectAccess()).toBe(false);
     });
 
     it("cancels a pending direct route walk when its access is removed", async () => {
-      let answer!: (value: { routeKey: string; url: string } | null) => void;
+      let answer!: (value: DesktopWorkspaceDirectRoute | null) => void;
       let seen: AbortSignal | undefined;
       const factory = new DesktopWorkspaceIpcSocketFactory(
         EnvironmentId.make("env_hub"),
@@ -431,8 +497,10 @@ describe("desktop transport frame buffers", () => {
       const pending = factory.nextUrl();
       expect(factory.withdrawDirectAccess()).toBe(true);
       expect(seen?.aborted).toBe(true);
-      answer({ routeKey: "http://100.64.1.20:3773", url: "ws://100.64.1.20:3773/ws" });
+      const late = opened("ws://100.64.1.20:3773/ws");
+      answer(late);
       await expect(pending).rejects.toThrow("cancelled");
+      expect(late.socket.close).toHaveBeenCalledOnce();
       expect(() => factory.createSocket("ws://100.64.1.20:3773/ws")).toThrow();
     });
 
@@ -441,7 +509,7 @@ describe("desktop transport frame buffers", () => {
         EnvironmentId.make("env_hub"),
         relayBridge(),
         {
-          resolve: async () => ({ routeKey: "k", url: "ws://100.64.1.20:3773/ws" }),
+          resolve: async () => opened("ws://100.64.1.20:3773/ws"),
         },
       );
       const url = await factory.nextUrl();
@@ -466,7 +534,7 @@ describe("desktop transport frame buffers", () => {
 
     it("abandons a route walk that a new session overtook", async () => {
       const bridge = relayBridge();
-      let answer!: (value: { routeKey: string; url: string } | null) => void;
+      let answer!: (value: DesktopWorkspaceDirectRoute | null) => void;
       let seen: AbortSignal | undefined;
       const factory = new DesktopWorkspaceIpcSocketFactory(EnvironmentId.make("env_hub"), bridge, {
         resolve: (signal) => {
@@ -480,7 +548,7 @@ describe("desktop transport frame buffers", () => {
       const pending = factory.nextUrl();
       factory.lifecycleHandlers.onSessionStart?.();
       expect(seen?.aborted).toBe(true);
-      answer({ routeKey: "http://192.168.1.20:3773", url: "ws://192.168.1.20:3773/ws" });
+      answer(opened("ws://192.168.1.20:3773/ws"));
 
       await expect(pending).rejects.toThrow("cancelled");
       expect(() => factory.createSocket("ws://192.168.1.20:3773/ws")).toThrow();
@@ -490,7 +558,7 @@ describe("desktop transport frame buffers", () => {
       const factory = new DesktopWorkspaceIpcSocketFactory(
         EnvironmentId.make("env_hub"),
         relayBridge(),
-        { resolve: async () => ({ routeKey: "k", url: "ws://192.168.1.20:3773/ws?wsToken=t" }) },
+        { resolve: async () => opened("ws://192.168.1.20:3773/ws?wsToken=t") },
       );
       await factory.nextUrl();
       expect(() => factory.createSocket("ws://evil.example/ws")).toThrow("route changed");
@@ -509,10 +577,9 @@ describe("desktop transport frame buffers", () => {
           return () => undefined;
         }),
       };
-      const resolve = vi.fn(async (): Promise<{ routeKey: string; url: string } | null> => ({
-        routeKey: "http://100.64.1.20:3773",
-        url: "ws://100.64.1.20:3773/ws?wsToken=t",
-      }));
+      const resolve = vi.fn(async (): Promise<DesktopWorkspaceDirectRoute | null> =>
+        opened("ws://100.64.1.20:3773/ws?wsToken=t", "http://100.64.1.20:3773"),
+      );
       const factory = new DesktopWorkspaceIpcSocketFactory(EnvironmentId.make("env_hub"), bridge, {
         resolve,
       });

@@ -31,9 +31,11 @@ import {
 import { addClientSettingsListener, getClientSettingsSnapshot } from "../hooks/clientSettingsStore";
 import { haltDesktopLinking } from "./desktopHubLinkedDirectAccess";
 import { readDesktopWorkspaceState, subscribeDesktopWorkspaceState } from "./desktopWorkspace";
-import type {
-  DesktopWorkspaceDirectRoutes,
-  DesktopWorkspaceLiveRoute,
+import {
+  openDirectSocket,
+  type DesktopWorkspaceActiveRoute,
+  type DesktopWorkspaceDirectRoutes,
+  type DesktopWorkspaceLiveRoute,
 } from "./desktopWorkspaceSocket";
 import {
   canPinLocalNetworkCertificates,
@@ -63,7 +65,8 @@ export function desktopNodeRouteOrder(hubEnvironmentId: EnvironmentId) {
   );
 }
 
-const linkedRoutes = createHubLinkedRoutes({
+const linkedRoutes = createHubLinkedRoutes<WebSocket>({
+  openSocket: openDirectSocket,
   readOrder: desktopNodeRouteOrder,
   // A desktop build without the hook leaves the machine's local network addresses out.
   ...(canPinLocalNetworkCertificates() ? { pinCertificates: pinLocalNetworkCertificates } : {}),
@@ -95,7 +98,9 @@ export function createDesktopHubLinkedRoutes(
       const attempt = await linkedRoutes.resolve(hubEnvironmentId, signal, options?.onRefused, {
         relayFailed: resolveOptions?.relayFailed === true,
       });
-      return attempt === null ? null : { routeKey: attempt.routeKey, url: attempt.url };
+      return attempt?.socket === undefined
+        ? null
+        : { routeKey: attempt.routeKey, url: attempt.url, socket: attempt.socket };
     },
   };
 }
@@ -117,8 +122,8 @@ export function keepDesktopHubRouteUpgraded(input: {
   readonly readActiveRouteKey: () => string | null;
   /** False once the relay refused the machine: no route may go around that. */
   readonly mayUpgrade: () => boolean;
-  /** Move a working connection to the better route that just answered. */
-  readonly upgrade: () => void;
+  /** Move a working connection to the better route that just answered, a direct one or the relay. */
+  readonly upgrade: (routeKey: DesktopWorkspaceActiveRoute) => void;
   /** Leave the connection's route now: it was withdrawn. */
   readonly reconnect: () => void;
   /** Immediately discard any selected or pending direct attempt when its access is removed. */
@@ -147,8 +152,11 @@ export function keepDesktopHubRouteUpgraded(input: {
         publish();
         return results;
       },
-      reconnect: () => {
-        if (input.mayUpgrade()) input.upgrade();
+      reconnect: (target) => {
+        if (!input.mayUpgrade()) return;
+        // Its route is gone: the next attempt walks the ones there are.
+        if (target === null) input.reconnect();
+        else input.upgrade(environmentRouteKey(target));
       },
       nowMs: () => Date.now(),
     });

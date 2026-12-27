@@ -72,6 +72,23 @@ vi.mock("../environments/runtime/catalog", () => ({
 /** What main was told to accept, before each of its answers. */
 const main = vi.hoisted(() => {
   const told: Array<ReadonlyArray<{ address: string; certificateSha256: string }>> = [];
+  /** Sockets open at once, unless the address is one that refuses them. */
+  const refusing = new Set<string>();
+  class FakeWebSocket extends EventTarget {
+    readyState = 0;
+    constructor(readonly url: string) {
+      super();
+      queueMicrotask(() => {
+        const refused = refusing.has(new URL(url).host);
+        this.readyState = refused ? 3 : 1;
+        this.dispatchEvent(new Event(refused ? "close" : "open"));
+      });
+    }
+    close() {
+      this.readyState = 3;
+    }
+  }
+  Object.assign(globalThis, { WebSocket: FakeWebSocket });
   // The route module asks once, when it loads, whether this desktop build can pin.
   Object.assign(globalThis, {
     window: {
@@ -83,7 +100,7 @@ const main = vi.hoisted(() => {
       },
     },
   });
-  return { told };
+  return { told, refusing };
 });
 
 import { RELAY_ROUTE, environmentRouteKey } from "@ryco/client-runtime/connection";
@@ -175,7 +192,7 @@ describe("Desktop's routes to a Hub machine", () => {
 
     const route = await createDesktopHubLinkedRoutes(HUB).resolve(signal());
 
-    expect(route).toEqual({
+    expect(route).toMatchObject({
       routeKey: "https://studio.tail1.ts.net",
       url: "wss://studio.tail1.ts.net/ws?wsToken=linked-bearer-token",
     });
@@ -428,7 +445,7 @@ describe("Desktop's routes to a Hub machine", () => {
       catalog.linked = [machine()];
       machineAt(LAN);
       machineAt(TAILNET);
-      await expect(createDesktopHubLinkedRoutes(HUB).resolve(signal())).resolves.toEqual({
+      await expect(createDesktopHubLinkedRoutes(HUB).resolve(signal())).resolves.toMatchObject({
         routeKey: LAN,
         url: "wss://192.168.1.20:3783/ws?wsToken=linked-bearer-token",
       });
@@ -437,6 +454,23 @@ describe("Desktop's routes to a Hub machine", () => {
       // Direct connections are turned off: main is told to accept it no longer.
       await forgetDesktopHubLinkedDirectAccess(HUB);
       await vi.waitFor(() => expect(main.told.at(-1)).toEqual([]));
+    });
+
+    it("takes the next way when an address answers and then refuses the socket", async () => {
+      catalog.linked = [machine()];
+      machineAt(LAN);
+      machineAt(TAILNET);
+      main.refusing.add("192.168.1.20:3783");
+      try {
+        const routes = createDesktopHubLinkedRoutes(HUB);
+        await expect(routes.resolve(signal())).resolves.toMatchObject({ routeKey: TAILNET });
+        // Left alone for a while: the next attempt does not ask it again.
+        remote.proofs = [];
+        await expect(routes.resolve(signal())).resolves.toMatchObject({ routeKey: TAILNET });
+        expect(remote.proofs).toEqual([TAILNET]);
+      } finally {
+        main.refusing.clear();
+      }
     });
 
     it("follows the person's order for every machine, and for this one", async () => {
