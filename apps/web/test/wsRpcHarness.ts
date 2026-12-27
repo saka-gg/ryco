@@ -1,4 +1,4 @@
-import { Effect, Exit, Queue, Schema, Scope } from "effect";
+import { Effect, Exit, Queue, Scope } from "effect";
 // The whole application group: the client sends first-use domain groups (Agent Control,
 // node settings, work tracking, project copy) on the same socket.
 import { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
@@ -36,11 +36,8 @@ interface BrowserWsRpcHarnessOptions {
   readonly isUnserved?: (method: string) => boolean;
 }
 
-// Every streaming method of the group, read from its success schema. A stream
-// the harness answered as unary makes the RpcServer fail the whole connection
-// with a defect, which fails every request then in flight on it: a stream left
-// off a hand-kept list once failed a first send's settings read whenever that
-// read was still out when the worktree setup feed subscribed.
+// Every streaming method of the group, read from its success schema: a stream
+// the harness answered as unary would fail its request with a defect.
 const STREAM_METHODS = new Set<string>(
   Array.from(WsApplicationRpcGroup.requests.values(), (rpc) =>
     RpcSchema.isStreamSchema(rpc.successSchema) ? rpc._tag : null,
@@ -48,11 +45,6 @@ const STREAM_METHODS = new Set<string>(
 );
 
 const ALL_RPC_METHODS = Array.from(WsApplicationRpcGroup.requests.keys());
-
-// As the RpcServer encodes its answer to a tag its group does not have.
-const encodeUnknownRequestExit = Schema.encodeSync(
-  RpcSerialization.json.codecFor(Schema.Exit(Schema.Never, Schema.Never, Schema.Defect())),
-);
 
 function normalizeRequest(tag: string, payload: unknown): NormalizedWsRpcRequestBody {
   if (payload && typeof payload === "object" && !Array.isArray(payload)) {
@@ -84,6 +76,9 @@ function asEffect(result: UnaryResolverResult): Effect.Effect<unknown, WsRpcTagg
   }
   return Effect.succeed(result);
 }
+
+/** The RpcServer's answer to a tag its group does not have. */
+const refuseUnserved = (method: string) => Effect.die(`Unknown request tag: ${method}`);
 
 export class BrowserWsRpcHarness {
   readonly requests: Array<NormalizedWsRpcRequestBody> = [];
@@ -148,7 +143,8 @@ export class BrowserWsRpcHarness {
       scope,
       serverReady: Effect.runPromise(
         Scope.provide(scope)(
-          RpcServer.make(WsApplicationRpcGroup).pipe(
+          // As the node serves it: a handler that dies fails its own request.
+          RpcServer.make(WsApplicationRpcGroup, { disableFatalDefects: true }).pipe(
             Effect.provideService(RpcServer.Protocol, protocol),
             Effect.provide(this.makeLayer()),
             Effect.forkScoped,
@@ -218,29 +214,8 @@ export class BrowserWsRpcHarness {
         }
         continue;
       }
-      if (this.refuseUnserved(connection, message)) continue;
       await Effect.runPromise(Queue.offer(connection.incoming, message));
     }
-  }
-
-  /**
-   * Answered here, not by a handler: a handler that dies makes the RpcServer
-   * send a connection-wide defect, which fails every request then in flight.
-   */
-  private refuseUnserved(connection: BrowserWsConnection, message: unknown): boolean {
-    if (!message || typeof message !== "object") return false;
-    const request = message as Partial<RpcMessage.RequestEncoded>;
-    if (request._tag !== "Request" || request.tag === undefined || !this.isUnserved(request.tag)) {
-      return false;
-    }
-    this.requests.push(normalizeRequest(request.tag, request.payload));
-    const encoded = this.parser.encode({
-      _tag: "Exit",
-      requestId: request.id,
-      exit: encodeUnknownRequestExit(Exit.die(`Unknown request tag: ${request.tag}`)),
-    });
-    if (typeof encoded === "string") connection.client.send(encoded);
-    return true;
   }
 
   emitStreamValue(method: string, value: unknown): void {
@@ -266,12 +241,14 @@ export class BrowserWsRpcHarness {
   private handleUnary(method: string, payload: unknown) {
     const request = normalizeRequest(method, payload);
     this.requests.push(request);
+    if (this.isUnserved(method)) return refuseUnserved(method);
     return asEffect(this.resolveUnary(request));
   }
 
   private handleStream(method: string, payload: unknown) {
     const request = normalizeRequest(method, payload);
     this.requests.push(request);
+    if (this.isUnserved(method)) return refuseUnserved(method);
     const queues = this.streamQueues.get(method);
     if (!queues) {
       throw new Error(`No stream registered for ${method}`);
