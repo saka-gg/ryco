@@ -83,8 +83,13 @@ export function isDesktopMachineHubOnly(hubEnvironmentId: EnvironmentId): boolea
 
 async function setHubOnly(hubEnvironmentId: EnvironmentId, hubOnly: boolean): Promise<void> {
   if (isDesktopMachineHubOnly(hubEnvironmentId) === hubOnly) return;
-  const { updateClientHubOnlyEnvironment } = await import("../hooks/useSettings");
-  updateClientHubOnlyEnvironment(hubEnvironmentId, hubOnly);
+  const { persistClientSettingsUpdate } = await import("../hooks/useSettings");
+  const others = (getClientSettingsSnapshot().hubOnlyEnvironmentIds ?? []).filter(
+    (id) => id !== hubEnvironmentId,
+  );
+  await persistClientSettingsUpdate({
+    hubOnlyEnvironmentIds: hubOnly ? [...others, hubEnvironmentId] : others,
+  });
 }
 
 /** The owner turned direct connections on. Rejects with the reason when the machine refuses. */

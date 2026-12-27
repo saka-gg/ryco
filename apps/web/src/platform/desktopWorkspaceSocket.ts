@@ -362,19 +362,25 @@ export class DesktopWorkspaceIpcSocketFactory {
    * Opens the better direct route beside the live connection, for the next
    * attempt to take. False, and the connection stays as it is, when it does not.
    */
-  async openUpgrade(routeKey: string): Promise<boolean> {
+  async openUpgrade(routeKey: string, signal: AbortSignal): Promise<boolean> {
     if (this.#directRoutes === null) return false;
     this.#dropUpgrade();
     const opened = await this.#directRoutes
-      .resolve(new AbortController().signal, { relayFailed: false })
+      .resolve(signal, { relayFailed: false })
       .catch(() => null);
     if (opened === null) return false;
-    if (!this.mayUpgrade || opened.routeKey !== routeKey) {
+    if (signal.aborted || !this.mayUpgrade || opened.routeKey !== routeKey) {
       opened.socket.close();
       return false;
     }
     this.#upgradeTo = opened;
     return true;
+  }
+
+  /** The routes changed: an upgrade opened for the old ones goes, and nothing is held back. */
+  routesChanged(): void {
+    this.#dropUpgrade();
+    this.#directUpgradeAfter = 0;
   }
 
   #setLive(next: DesktopWorkspaceLiveRoute | null): void {
