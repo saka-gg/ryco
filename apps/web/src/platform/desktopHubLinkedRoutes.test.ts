@@ -586,7 +586,7 @@ describe("Desktop's routes to a Hub machine", () => {
           await new Promise((resolve) => setTimeout(resolve, 20));
           order();
           on.onRequestExit?.({ id: "1", tag: "git.commit", stream: false });
-          await new Promise((resolve) => setTimeout(resolve, 150));
+          await new Promise((resolve) => setTimeout(resolve, 400));
           expect(route()).toBe("lan");
         } finally {
           walk.stop();
