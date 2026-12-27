@@ -12,6 +12,7 @@ import {
   type ThreadLineage,
 } from "@ryco/contracts";
 import { agentSentMessageId } from "@ryco/shared/interThreadMessage";
+import { integrationMessageId } from "@ryco/shared/messageIntegration";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
@@ -406,6 +407,51 @@ describe("InterThreadMessageRow", () => {
         .element(page.getByRole("link", { name: "Failure details" }))
         .toHaveAttribute("href", "/inter-thread-env/child-9b?messageId=failed-reply");
       expect(document.querySelector('a[href^="https:"]')).toBeNull();
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it("names the connected app that sent a message, with its logo, and links no chat", async () => {
+    seed();
+    const screen = await renderMessage({
+      viewing: COORDINATOR,
+      id: integrationMessageId({
+        operationSlug: "op-1",
+        integration: { via: "app", name: "ChatGPT", brand: "chatgpt" },
+        step: "send-message",
+      }),
+      text: "Please also add a test for the empty cart.",
+    });
+    try {
+      const row = page.getByRole("group", { name: "ChatGPT sent a message" });
+      await expect.element(row).toBeVisible();
+      await expect.element(row.getByText("connected app")).toBeVisible();
+      await expect
+        .element(row.getByText("Please also add a test for the empty cart."))
+        .toBeVisible();
+      expect(row.element().textContent).not.toContain("Another agent");
+      expect(row.element().querySelector("a")).toBeNull();
+      expect(row.element().querySelector("svg")).not.toBeNull();
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it("tells a paired MCP client from an app connected on the Hub", async () => {
+    seed();
+    const screen = await renderMessage({
+      viewing: COORDINATOR,
+      id: integrationMessageId({
+        operationSlug: "op-1",
+        integration: { via: "mcp", name: "Codex on my laptop", brand: null },
+        step: "send-message",
+      }),
+      text: "Rebase first.",
+    });
+    try {
+      const row = page.getByRole("group", { name: "Codex on my laptop sent a message" });
+      await expect.element(row.getByText("MCP integration")).toBeVisible();
     } finally {
       await screen.unmount();
     }

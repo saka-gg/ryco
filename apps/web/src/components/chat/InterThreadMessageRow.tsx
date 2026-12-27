@@ -1,6 +1,6 @@
 // FILE: InterThreadMessageRow.tsx
 // Purpose: A message another chat sent this one (an agent's `ryco_send_message`, or the result of
-//          a task this chat delegated). The person's messages sit on the right and this chat's
+//          a task this chat delegated), or one a connected app or MCP client sent. The person's messages sit on the right and this chat's
 //          agent on the left; another chat's sits in the middle: who sent it, how that chat
 //          relates to this one, and what it said. It never reads as the sender taking charge.
 // Layer: Web UI, desktop and tablet only. The frozen phone tier keeps its one-line fold
@@ -51,6 +51,7 @@ import { buildThreadRouteHref, buildThreadRouteParams } from "../../threadRoutes
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { useInboxClock } from "../inboxSidebar/useInboxListMotion";
 import { deriveProjectMonogram, monogramColorFor } from "../projectMonogram";
+import { IntegrationMark } from "./IntegrationMark";
 
 const RELATION_ICON: Record<InterThreadRelation, LucideIcon> = {
   "delegated-task": CornerUpLeftIcon,
@@ -290,6 +291,7 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
 }) {
   const { message, inter, environmentId, threadId } = props;
   const sections = inter.kind === "delegation-result" ? inter.sections : [];
+  const integration = inter.kind === "integration-message" ? inter.integration : null;
   const senderTargets =
     inter.kind === "agent-message"
       ? [inter.senderThreadId ? scopeThreadRef(environmentId, inter.senderThreadId) : null]
@@ -305,7 +307,7 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
   const relation: InterThreadRelation =
     inter.kind === "delegation-result"
       ? "delegated-task"
-      : threadId === undefined
+      : threadId === undefined || inter.kind === "integration-message"
         ? "unlinked"
         : interThreadRelationOf({
             threadId,
@@ -320,7 +322,13 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
   let senderName: string;
   let verb: string;
   let relationLabel: string = INTER_THREAD_COPY.relation[relation];
-  if (inter.kind === "agent-message") {
+  if (inter.kind === "integration-message") {
+    icon = MailIcon;
+    iconTone = "text-foreground";
+    senderName = inter.integration.name;
+    verb = INTER_THREAD_COPY.verb.unlinked;
+    relationLabel = INTER_THREAD_COPY.integration[inter.integration.via];
+  } else if (inter.kind === "agent-message") {
     icon = RELATION_ICON[relation];
     iconTone = RELATION_TONE[relation];
     senderId = inter.senderThreadId;
@@ -351,7 +359,7 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
   const senderKnown = senderId !== null && senders[0] !== undefined;
   const listed = sections.length > 1;
   const bodyText =
-    inter.kind === "agent-message" || sections.length === 0
+    inter.kind !== "delegation-result" || sections.length === 0
       ? message.text
       : sections[0]!.text || INTER_THREAD_COPY.noSummary;
 
@@ -366,7 +374,14 @@ export const InterThreadMessageRow = memo(function InterThreadMessageRow(props: 
       <div className="flex w-full min-w-0 items-center gap-2.5">
         <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
         <span className="inline-flex min-w-0 max-w-[80%] flex-wrap items-center justify-center gap-1.5 text-xs text-muted-foreground">
-          <Icon aria-hidden className={cn("size-[13px] shrink-0", iconTone)} />
+          {integration ? (
+            <IntegrationMark
+              integration={integration}
+              className={cn("size-[13px] shrink-0", iconTone)}
+            />
+          ) : (
+            <Icon aria-hidden className={cn("size-[13px] shrink-0", iconTone)} />
+          )}
           {senderKnown ? <ThreadMonogram threadId={senderId!} title={senderName} /> : null}
           <b className="min-w-0 max-w-full truncate font-semibold text-foreground">{senderName}</b>
           {verb ? <span>{verb}</span> : null}
