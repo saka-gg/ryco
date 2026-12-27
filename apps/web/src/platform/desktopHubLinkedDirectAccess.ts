@@ -2,18 +2,23 @@ import type { EnvironmentId } from "@ryco/contracts";
 import { hubLinkedDirectAccessDue, type HubLinkOutcome } from "@ryco/client-runtime/connection";
 
 import { listLinkedDirectRecords } from "../environments/runtime/catalog";
+import {
+  getClientSettingsHydratedSnapshot,
+  getClientSettingsSnapshot,
+} from "../hooks/clientSettingsStore";
 
 /**
  * Hub-linked direct access on Desktop
  * (`docs/superpowers/specs/2026-10-14-hub-linked-direct-access-design.md`).
  *
- * The owner adds direct access to a Hub machine with one action: the machine
- * issues a one-time code over the trusted relay channel Desktop already holds,
- * Desktop checks which of its direct addresses answers as that machine and
- * proves it holds the identity key the relay channel verified, and saves the
- * connection — no pairing link, no approval on the machine. A linked
- * connection is renewed through the relay whenever Desktop reconnects to the
- * machine and the link has aged.
+ * Desktop links each Hub machine it is connected to by itself, unless the
+ * person said to reach that one only through the Hub: the machine issues a
+ * one-time code over the trusted relay channel Desktop already holds, Desktop
+ * checks which of its direct addresses answers as that machine and proves it
+ * holds the identity key the relay channel verified, and saves the connection,
+ * with no pairing link and no approval on the machine. A linked connection is
+ * renewed through the relay once the link has aged, and its addresses are read
+ * again whenever the relay connects or the network changes.
  *
  * The link is a route of the Hub machine, not a second environment: the
  * machine keeps its Hub id, and each connection attempt takes the linked
@@ -23,11 +28,14 @@ import { listLinkedDirectRecords } from "../environments/runtime/catalog";
 
 export type DesktopHubLinkOutcome = HubLinkOutcome;
 
-/** After a failed automatic renewal, the next attempt waits at least this long. */
-const AUTOMATIC_RENEWAL_RETRY_MS = 15 * 60 * 1000;
+/** After an automatic link that did not come about, the next one waits at least this long. */
+const AUTOMATIC_LINK_RETRY_MS = 15 * 60 * 1000;
+/** A new relay connection or another network is worth asking again, but not in a burst. */
+const FRESH_RETRY_MS = 30 * 1000;
 
 const inFlight = new Map<EnvironmentId, Promise<DesktopHubLinkOutcome>>();
 const lastAutomaticAttemptAt = new Map<EnvironmentId, number>();
+const lastRefreshAt = new Map<EnvironmentId, number>();
 
 /** Bumped by every forget: a link that started before it saves nothing. */
 let forgetEpoch = 0;
@@ -68,21 +76,34 @@ function linkOnce(machine: {
   return attempt;
 }
 
-/** The owner's "Add direct access". Rejects with the reason when the machine refuses. */
-export function linkDesktopMachineDirectAccess(machine: {
+/** Whether the person has this machine reached only through the Hub. */
+export function isDesktopMachineHubOnly(hubEnvironmentId: EnvironmentId): boolean {
+  return getClientSettingsSnapshot().hubOnlyEnvironmentIds?.includes(hubEnvironmentId) === true;
+}
+
+async function setHubOnly(hubEnvironmentId: EnvironmentId, hubOnly: boolean): Promise<void> {
+  if (isDesktopMachineHubOnly(hubEnvironmentId) === hubOnly) return;
+  const { updateClientHubOnlyEnvironment } = await import("../hooks/useSettings");
+  updateClientHubOnlyEnvironment(hubEnvironmentId, hubOnly);
+}
+
+/** The owner turned direct connections on. Rejects with the reason when the machine refuses. */
+export async function linkDesktopMachineDirectAccess(machine: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
 }): Promise<DesktopHubLinkOutcome> {
+  await setHubOnly(machine.environmentId, false);
   return linkOnce(machine);
 }
 
 /**
- * The owner's "Remove direct access": the link and its bearer go, and the
- * machine's connection leaves the direct route for the relay.
+ * The owner turned direct connections off: the machine is reached only through
+ * the Hub, so the link and its bearer go and no new one is made.
  */
 export async function unlinkDesktopMachineDirectAccess(
   hubEnvironmentId: EnvironmentId,
 ): Promise<void> {
+  await setHubOnly(hubEnvironmentId, true);
   const { forgetDesktopHubLinkedDirectAccess } = await import("./desktopHubLinkedRoutes");
   await forgetDesktopHubLinkedDirectAccess(hubEnvironmentId);
 }
@@ -97,34 +118,56 @@ export function readDesktopMachineDirectLink(hubEnvironmentId: EnvironmentId) {
 }
 
 /**
- * After Desktop connects to a Hub machine: renew a link the owner made once it
- * has aged, well within the node's four days. Machines never linked are left
- * alone, and a failure waits before the next connect tries again.
+ * While Desktop is connected to a Hub machine over the relay: make its link,
+ * renew one that has aged, or bring a link's addresses up to date. Failures
+ * wait before the next time and are never the person's to handle: the relay
+ * carries the machine meanwhile.
  */
-export function renewDesktopMachineDirectAccess(
+export function keepDesktopMachineDirectAccess(
   machine: {
     readonly environmentId: EnvironmentId;
     readonly label: string;
   },
   options?: {
-    /** The node refused the link's bearer: renew whatever its age. */
+    /** The node refused the link's bearer or its proof: renew whatever its age. */
     readonly force?: boolean;
+    /** The relay just connected, or this computer is on another network. */
+    readonly fresh?: boolean;
   },
 ): void {
-  if (readDesktopMachineDirectLink(machine.environmentId) === null) return;
+  // Until the settings are read, "only through the Hub" is not known.
+  if (!getClientSettingsHydratedSnapshot() || isDesktopMachineHubOnly(machine.environmentId)) {
+    return;
+  }
   const nowMs = Date.now();
+  const waited = (since: ReadonlyMap<EnvironmentId, number>, ms: number) =>
+    nowMs - (since.get(machine.environmentId) ?? Number.NEGATIVE_INFINITY) >= ms;
+  const linked = readDesktopMachineDirectLink(machine.environmentId);
   if (
-    options?.force !== true &&
-    !hubLinkedDirectAccessDue({
+    options?.force === true ||
+    hubLinkedDirectAccessDue({
       hubEnvironmentId: machine.environmentId,
       records: listLinkedDirectRecords(),
       nowMs,
     })
   ) {
+    const retryMs = options?.fresh === true ? FRESH_RETRY_MS : AUTOMATIC_LINK_RETRY_MS;
+    if (!waited(lastAutomaticAttemptAt, retryMs)) return;
+    lastAutomaticAttemptAt.set(machine.environmentId, nowMs);
+    void linkOnce(machine).catch(() => undefined);
     return;
   }
-  const lastAttemptAt = lastAutomaticAttemptAt.get(machine.environmentId);
-  if (lastAttemptAt !== undefined && nowMs - lastAttemptAt < AUTOMATIC_RENEWAL_RETRY_MS) return;
-  lastAutomaticAttemptAt.set(machine.environmentId, nowMs);
-  void linkOnce(machine).catch(() => undefined);
+  if (linked === null || options?.fresh !== true || !waited(lastRefreshAt, FRESH_RETRY_MS)) return;
+  lastRefreshAt.set(machine.environmentId, nowMs);
+  const epoch = forgetEpoch;
+  void import("./desktopHubLinkedDirectLink")
+    .then((module) =>
+      module.refreshDesktopMachineAddresses(machine, linked, () => forgetEpoch === epoch),
+    )
+    .then(async (changed) => {
+      if (!changed) return;
+      const { requestDesktopHubRouteCheck } = await import("./desktopHubLinkedRoutes");
+      requestDesktopHubRouteCheck(machine.environmentId);
+    })
+    .catch(() => undefined);
 }

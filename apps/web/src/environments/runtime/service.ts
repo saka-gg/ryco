@@ -1365,29 +1365,30 @@ export async function connectDesktopWorkspaceEnvironment(
   // Each attempt walks the machine's routes: a linked direct address that
   // answers as the machine, else the relay Desktop main owns
   // (`docs/environment-routes.md`). The machine keeps its Hub id either way.
-  // The link's renewal goes over the relay; the module that makes it loads with it.
-  const renewDirectAccess = (force: boolean) => {
+  // The link is made and kept over the relay; the module that does it loads with it.
+  const keepDirectAccess = (options: { readonly force?: boolean; readonly fresh?: boolean }) => {
     void import("../../platform/desktopHubLinkedDirectAccess")
-      .then(({ renewDesktopMachineDirectAccess }) =>
-        renewDesktopMachineDirectAccess(input, force ? { force: true } : undefined),
-      )
+      .then(({ keepDesktopMachineDirectAccess }) => keepDesktopMachineDirectAccess(input, options))
       .catch(() => undefined);
   };
+  let routes: ReturnType<
+    typeof import("../../platform/desktopHubLinkedRoutes").keepDesktopHubRouteUpgraded
+  > | null = null;
   const socketFactory = new DesktopWorkspaceIpcSocketFactory(
     input.environmentId,
     bridge,
     auxiliary
       ? undefined
       : {
-          resolve: async (signal) =>
+          resolve: async (signal, options) =>
             (await loadDesktopHubLinkedRoutes())
               .createDesktopHubLinkedRoutes(input.environmentId, {
-                onRefused: () => renewDirectAccess(true),
+                onRefused: () => keepDirectAccess({ force: true }),
               })
-              .resolve(signal),
+              .resolve(signal, options),
         },
+    () => routes?.liveChanged(),
   );
-  let stopRouteUpgrades: () => void = NOOP;
   let transportDisposed = false;
   const transport = new HostedWsTransport(() => socketFactory.nextUrl(), {
     preserveSocketPath: true,
@@ -1396,7 +1397,7 @@ export async function connectDesktopWorkspaceEnvironment(
     ...socketFactory.lifecycleHandlers,
     onDispose: () => {
       transportDisposed = true;
-      stopRouteUpgrades();
+      routes?.stop();
       socketFactory.lifecycleHandlers.onDispose?.();
     },
     getConnectionLabel: () => input.label,
@@ -1439,12 +1440,22 @@ export async function connectDesktopWorkspaceEnvironment(
     void loadDesktopHubLinkedRoutes()
       .then(({ keepDesktopHubRouteUpgraded }) => {
         if (transportDisposed) return;
-        stopRouteUpgrades = keepDesktopHubRouteUpgraded({
+        routes = keepDesktopHubRouteUpgraded({
           hubEnvironmentId: input.environmentId,
           readActiveRouteKey: () => socketFactory.activeRoute,
           mayUpgrade: () => socketFactory.mayUpgrade,
           withdrawDirectAccess: () => socketFactory.withdrawDirectAccess(),
-          onRelay: () => renewDirectAccess(false),
+          onRelay: keepDirectAccess,
+          readLive: () => socketFactory.live,
+          upgrade: () => {
+            const from = socketFactory.live;
+            void socketFactory.whenQuiet().then(() => {
+              // Lost, withdrawn or replaced while the last requests finished: nothing to upgrade.
+              if (socketFactory.live?.connectedAt !== from?.connectedAt) return;
+              if (getEnvironmentSupervisor().read(input.environmentId) !== connection) return;
+              void connection.reconnect().catch(() => undefined);
+            });
+          },
           reconnect: () => {
             if (getEnvironmentSupervisor().read(input.environmentId) !== connection) return;
             void connection.reconnect().catch(() => undefined);
