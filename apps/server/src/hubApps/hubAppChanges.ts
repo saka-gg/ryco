@@ -238,15 +238,15 @@ const toRequest = (context: HubAppRequestContext, proposal: AgentControlProposal
       case "pending-user-approval":
         return answer(
           "waiting",
-          `This waits for approval: open Ryco on the device and answer the request there, before ${proposal.expiresAt}. Then check on it with this requestId.`,
+          `This waits for approval: open Ryco on the device and answer the request there, before ${proposal.expiresAt}. Then check on this request.`,
         );
       case "approved":
       case "executing":
         return answer(
           "waiting",
           proposal.plan.kind === "createThreads"
-            ? "Ryco is still setting the thread up. Nothing waits for you; check on it again in a moment with this requestId."
-            : "Ryco is still working on this. Nothing waits for you; check on it again in a moment with this requestId.",
+            ? "Ryco is still setting the thread up. Nothing waits for you; check on this request again in a moment."
+            : "Ryco is still working on this. Nothing waits for you; check on this request again in a moment.",
         );
       case "rejected":
       case "cancelled":
@@ -301,7 +301,7 @@ const describeDone = (
         const entry = plan.entries[0]!;
         return answer(
           "done",
-          `Started ${title} in ${thread.project.title} with ${describeSelection(yield* context.deps.getProviders, entry.modelSelection)}, ${
+          `Started ${title} in "${thread.project.title}" with ${describeSelection(yield* context.deps.getProviders, entry.modelSelection)}, ${
             entry.envMode === "worktree"
               ? `in its own worktree${thread.branch === null ? "" : ` on branch ${thread.branch}`}`
               : "in the project's own folder"
