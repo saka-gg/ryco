@@ -66,21 +66,26 @@ export const toHubAppProject = (
 const TURN_START_GRACE_MS = 2 * 60_000;
 const CLOCK_SKEW_MS = 5_000;
 
+/** Session states after which nothing starts the message any more. */
+const ENDED_SESSION: ReadonlySet<string> = new Set(["interrupted", "stopped", "error"]);
+
 /**
  * The thread's newest message is on its way to the agent: the thread exists, or its queue just
- * sent one, and the session has not said anything since. Without this a thread reads as idle right
- * after it was started.
+ * sent one, and no turn took it up since. Without this a thread reads as idle right after it was
+ * started. A session says it is ready before its first turn begins, so only a turn, or a session
+ * that ended, settles it.
  */
 const isTurnStarting = (thread: OrchestrationThreadShell, nowMs: number): boolean => {
   if (thread.latestUserMessageAt === null) return false;
   const sentAt = Date.parse(thread.latestUserMessageAt);
   const age = nowMs - sentAt;
+  if (age >= TURN_START_GRACE_MS || age <= -CLOCK_SKEW_MS) return false;
+  const since = (at: string | null | undefined) => at != null && Date.parse(at) >= sentAt;
+  const { session, latestTurn } = thread;
   return (
-    age < TURN_START_GRACE_MS &&
-    age > -CLOCK_SKEW_MS &&
-    [thread.session?.updatedAt, thread.latestTurn?.completedAt].every(
-      (at) => at == null || Date.parse(at) < sentAt,
-    )
+    !since(latestTurn?.startedAt) &&
+    !(latestTurn?.completedAt != null && Date.parse(latestTurn.completedAt) > sentAt) &&
+    !(session !== null && ENDED_SESSION.has(session.status) && since(session.updatedAt))
   );
 };
 

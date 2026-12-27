@@ -133,10 +133,13 @@ describe("threads", () => {
     await node.addThread("first", "ryco", { title: "First", message: "Find the zebra" });
     await node.addThread("in-chat", "chat-1", { title: "A question" });
     await node.addThread("second", "hub", { title: "Second", message: "A zebra here" });
-    await node.setSession(first, "ready");
+    // A thread is idle once its turn ended, not when its session first says it is ready.
+    await node.setSession(chat, "running", "turn-c");
     await node.setSession(chat, "ready");
+    await node.setSession(first, "running", "turn-0");
     await node.setSession(second, "running", "turn-1");
     await node.say(first, "first-reply", `Here is the key ${SECRET} you asked for`, "turn-0");
+    await node.setSession(first, "ready");
   });
 
   const titles = async (input: object, access = {}) =>
