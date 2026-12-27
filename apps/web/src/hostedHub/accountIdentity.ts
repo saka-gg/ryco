@@ -4,8 +4,7 @@ import type {
 } from "@ryco/client-runtime/authorization";
 import { create } from "zustand";
 
-import { isHostedHubMode } from "../env";
-import { useHostedHubStore } from "./state";
+import { readHubAccountId, useHubAccountDisplayName } from "./hubAccount";
 
 /**
  * The signed-in account's profile and its live sign-ins.
@@ -43,12 +42,12 @@ export const useAccountProfileStore = create<AccountProfileState>(
 /**
  * Read the profile from shared chrome.
  *
- * The read itself lives in `./accountProfile` beside the Hub API client, which
- * a standard build must not bundle. Hosted builds already hold that module, so
- * the import resolves from memory; a standard build never reaches it.
+ * The read itself lives in `./accountProfile`, which the chrome does not load
+ * for an account it does not have. Hosted builds already hold that module, so
+ * the import resolves from memory.
  */
 export function loadAccountProfile(): void {
-  if (!isHostedHubMode()) return;
+  if (readHubAccountId() === null) return;
   void import("./accountProfile").then((module) => module.refreshAccountProfile());
 }
 
@@ -83,7 +82,7 @@ export function accountIdentity(
 
 export function useAccountIdentity(): AccountIdentity {
   const profile = useAccountProfileStore((state) => state.profile);
-  const displayName = useHostedHubStore((state) => state.account?.displayName ?? null);
+  const displayName = useHubAccountDisplayName();
   return accountIdentity(profile, displayName);
 }
 

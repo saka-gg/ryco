@@ -42,6 +42,8 @@ export const DesktopHubAccountCall = Schema.Union([
   call("listHubAppActivity", { connectionId: HubAppConnectionId }),
 ]);
 export type DesktopHubAccountCall = typeof DesktopHubAccountCall.Type;
+/** As the window sends it; main decodes. */
+export type DesktopHubAccountRequest = typeof DesktopHubAccountCall.Encoded;
 export type DesktopHubAccountMethod = DesktopHubAccountCall["method"];
 
 /**

@@ -15,6 +15,10 @@ import type { Plugin } from "vite";
  * client, and the relay E2EE stack (noble curves, cborg, the handshake) out of
  * every standard and desktop bundle without forking a single call site.
  *
+ * The `hub*` seams are the exception to "inert": the desktop app has a Hub
+ * account too, held by its main process, so their siblings answer from there
+ * and the website's pages about the account serve both apps.
+ *
  * Rules for a seam:
  * - it lists only modules shared code imports; hosted-only surfaces reach the
  *   rest of the hosted graph through these;
@@ -32,6 +36,9 @@ export const CLIENT_MODE_SEAM_MODULES = [
   "hostedHub/nodeRoutes.ts",
   "hostedHub/transport.ts",
   "hostedHub/hostedConnectionCoordinator.ts",
+  "hostedHub/hubAccount.ts",
+  "hostedHub/hubAccountApi.ts",
+  "hostedHub/hubNavigation.ts",
   "components/hostedHub/HostedConnectionControls.tsx",
   "components/hostedHub/home/WorkspaceHome.tsx",
   "components/NoActiveThreadHostedStatus.tsx",

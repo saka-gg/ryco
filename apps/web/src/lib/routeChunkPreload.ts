@@ -24,6 +24,11 @@ export function registerRouteChunkRouter(router: AnyRouter): void {
   registeredRouter = router;
 }
 
+/** The document's router, for callers outside React; none before it registered. */
+export function readAppRouter(): AnyRouter | null {
+  return registeredRouter;
+}
+
 function loadRouteChunks(router: AnyRouter, routes: ReadonlyArray<AnyRouter["routeTree"]>) {
   const loads: Promise<void>[] = [];
   for (const route of routes) {

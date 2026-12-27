@@ -14,8 +14,8 @@ import { create } from "zustand";
 import { createVisibilityAwarePoller } from "../lib/visibilityPolling";
 import { webAppLifecycle } from "../platform/appLifecycle";
 import type { AccountReadStatus } from "./accountIdentity";
-import { hostedHubApi, HostedHubApiError } from "./api";
-import { hostedHubController, hostedHubStore } from "./state";
+import { expireHubAccountSession, readHubAccountId, subscribeHubAccount } from "./hubAccount";
+import { hubAccountApi, HostedHubApiError } from "./hubAccountApi";
 
 /**
  * The account's connected apps (`docs/hub-apps.md`), as the Hub last answered.
@@ -61,14 +61,9 @@ function followUpDelayMs(): number | null {
   return FOLLOW_UP_DELAY_MS;
 }
 
-function currentAccountId(): string | null {
-  const state = hostedHubStore.getState();
-  return state.accountStatus === "authenticated" ? (state.account?.id ?? null) : null;
-}
-
 /** Start from nothing whenever the signed-in account is not the cached one. */
 function alignToAccount(): string | null {
-  const accountId = currentAccountId();
+  const accountId = readHubAccountId();
   if (useHubAppsStore.getState().accountId !== accountId) {
     turnedOnUntil.clear();
     useHubAppsStore.setState({ ...EMPTY, accountId });
@@ -76,21 +71,21 @@ function alignToAccount(): string | null {
   return accountId;
 }
 
-hostedHubStore.subscribe(() => {
+subscribeHubAccount(() => {
   alignToAccount();
 });
 
 /** A result may only publish for the account that asked for it. */
 function publish(accountId: string, patch: Partial<HubAppsState>): void {
   if (useHubAppsStore.getState().accountId !== accountId) return;
-  if (currentAccountId() !== accountId) return;
+  if (readHubAccountId() !== accountId) return;
   useHubAppsStore.setState(patch);
 }
 
 /** Ends the session when the Hub says it is over. Whether it did. */
 export async function expireHubSessionIfUnauthorized(error: unknown): Promise<boolean> {
   if (error instanceof HostedHubApiError && error.status === 401) {
-    await hostedHubController.expireSession();
+    await expireHubAccountSession();
     return true;
   }
   return false;
@@ -141,7 +136,7 @@ export function refreshHubApps(): Promise<void> {
   }
   const read = (async () => {
     try {
-      const overview = await hostedHubApi.getHubApps();
+      const overview = await hubAccountApi.getHubApps();
       publish(
         accountId,
         overview === null
@@ -236,7 +231,7 @@ export async function saveHubApp(
   connectionId: HubAppConnectionId,
   change: { readonly name?: string; readonly access?: HubAppAccess },
 ): Promise<HubAppsMutationResult<HubAppConnection>> {
-  const result = await mutate(() => hostedHubApi.updateHubApp(connectionId, change), GONE);
+  const result = await mutate(() => hubAccountApi.updateHubApp(connectionId, change), GONE);
   if (result.ok) replaceConnection(result.value);
   return result;
 }
@@ -246,7 +241,7 @@ export async function disconnectHubApp(
 ): Promise<HubAppsMutationResult<void>> {
   const result = await mutate(async () => {
     try {
-      await hostedHubApi.disconnectHubApp(connectionId);
+      await hubAccountApi.disconnectHubApp(connectionId);
     } catch (error) {
       // Already gone is the outcome that was asked for.
       if (!(error instanceof HostedHubApiError && error.status === 404)) throw error;
@@ -267,7 +262,7 @@ export async function disconnectHubApp(
 export async function createHubAppToken(
   input: HubAppTokenCreateInput,
 ): Promise<HubAppsMutationResult<HubAppTokenCreateResult>> {
-  const result = await mutate(() => hostedHubApi.createHubAppToken(input), {
+  const result = await mutate(() => hubAccountApi.createHubAppToken(input), {
     rate_limited: "Too many access tokens were made just now. Try again later.",
   });
   if (result.ok) replaceConnection(result.value.connection);

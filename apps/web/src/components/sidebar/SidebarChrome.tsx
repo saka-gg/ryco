@@ -14,13 +14,13 @@ import { Link, useLocation, useParams, useRouter } from "@tanstack/react-router"
 import { WS_METHODS, type EnvironmentId } from "@ryco/contracts";
 import { sidebarMessages } from "@ryco/client-runtime/i18n/messages/sidebar";
 import { APP_BASE_NAME, APP_STAGE_LABEL, APP_VERSION } from "../../branding";
-import { isHostedHubMode } from "../../env";
 import { usePrimaryEnvironmentId } from "../../environments/primary";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { useTranslation } from "../../i18n";
 import { resolveThreadRouteRef } from "../../threadRoutes";
 import { loadAccountProfile, useAccountIdentity } from "../../hostedHub/accountIdentity";
-import { navigateHub } from "../../hostedHub/hubRoutes";
+import { useShowsHubAccount } from "../../hostedHub/hubAccount";
+import { openHubPage, type HubPageName } from "../../hostedHub/hubNavigation";
 import { useSettingsDialogStore } from "../../settingsDialogStore";
 import { preloadSettingsPage, SETTINGS_ROUTE_PATH } from "../../settingsRoute";
 import {
@@ -196,9 +196,9 @@ function SidebarHubAccountEntry() {
   const { isMobile, setOpenMobile } = useSidebar();
   const identity = useAccountIdentity();
   useEffect(() => loadAccountProfile(), []);
-  const openHubPage = (route: Parameters<typeof navigateHub>[0]) => {
+  const open = (page: HubPageName) => {
     if (isMobile) setOpenMobile(false);
-    navigateHub(route);
+    openHubPage(page);
   };
   return (
     <SidebarMenu>
@@ -207,7 +207,7 @@ function SidebarHubAccountEntry() {
           size="sm"
           aria-label={t("account.label", { handle: identity.handle })}
           className="min-w-0 flex-1 text-muted-foreground"
-          onClick={() => openHubPage({ kind: "account", section: "overview" })}
+          onClick={() => open("account")}
         >
           <span
             aria-hidden
@@ -223,7 +223,7 @@ function SidebarHubAccountEntry() {
               <button
                 type="button"
                 aria-label={t("account.apps")}
-                onClick={() => openHubPage({ kind: "apps" })}
+                onClick={() => open("apps")}
                 className={cn(SIDEBAR_HEADER_ACTION_CLASS_NAME, "size-8 justify-center")}
               >
                 <BlocksIcon className="size-3.5" />
@@ -352,6 +352,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
   const hostPressureEnvironmentId = useHostPressureEnvironmentId();
   // The web phone tier is frozen: it gets no new notices.
   const phone = usePresentationTier() === "phone";
+  const showsHubAccount = useShowsHubAccount();
   return (
     <SidebarFooter className="p-2">
       {hostPressureEnvironmentId !== null && !phone ? (
@@ -363,7 +364,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
         </div>
         <SidebarUtilities />
       </div>
-      {isHostedHubMode() ? <SidebarHubAccountEntry /> : null}
+      {showsHubAccount ? <SidebarHubAccountEntry /> : null}
     </SidebarFooter>
   );
 });

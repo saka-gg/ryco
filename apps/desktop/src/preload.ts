@@ -455,7 +455,7 @@ const bridge: DesktopBridge = {
   disconnectHostedGitHub: (input) => ipcRenderer.invoke(DISCONNECT_HOSTED_GITHUB_CHANNEL, input),
   cancelHostedGitHubConnection: () => ipcRenderer.invoke(CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL),
   createHubNodeLink: (input) => ipcRenderer.invoke(CREATE_HUB_NODE_LINK_CHANNEL, input),
-  hubAccount: (call) => ipcRenderer.invoke(HUB_ACCOUNT_CHANNEL, call),
+  hubAccount: (request) => ipcRenderer.invoke(HUB_ACCOUNT_CHANNEL, request),
   getDesktopWorkspaceState: () => ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.getState),
   renameDesktopWorkspaceDevice: (input) =>
     ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.renameDevice, input),

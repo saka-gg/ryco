@@ -35,6 +35,18 @@ const SEAM_LOADERS: Record<
     () => import("./hostedHub/hostedConnectionCoordinator"),
     () => import("./hostedHub/hostedConnectionCoordinator.standard"),
   ],
+  "hostedHub/hubAccount.ts": [
+    () => import("./hostedHub/hubAccount"),
+    () => import("./hostedHub/hubAccount.standard"),
+  ],
+  "hostedHub/hubAccountApi.ts": [
+    () => import("./hostedHub/hubAccountApi"),
+    () => import("./hostedHub/hubAccountApi.standard"),
+  ],
+  "hostedHub/hubNavigation.ts": [
+    () => import("./hostedHub/hubNavigation"),
+    () => import("./hostedHub/hubNavigation.standard"),
+  ],
   "components/hostedHub/HostedConnectionControls.tsx": [
     () => import("./components/hostedHub/HostedConnectionControls"),
     () => import("./components/hostedHub/HostedConnectionControls.standard"),
