@@ -104,6 +104,7 @@ import type {
 } from "./rpc.ts";
 import type { ExternalIdentitySummary } from "./hostedIdentity.ts";
 import type { RelayEffectiveRole } from "./relay.ts";
+import type { DesktopHubAccountCall, DesktopHubAccountResult } from "./desktopHubAccount.ts";
 import type { DesktopHubNodeLinkResult, HubNodeLinkCreateInput } from "./nodeLinkRelay.ts";
 import type {
   ThreadForkCarriedArriveResult,
@@ -1322,6 +1323,8 @@ export interface DesktopBridge {
    * is not signed in to a Hub. Absent from older desktop builds.
    */
   createHubNodeLink?: (input: HubNodeLinkCreateInput) => Promise<DesktopHubNodeLinkResult>;
+  /** The Hub account's devices, apps and settings by Desktop's own Hub session. */
+  hubAccount?: (call: DesktopHubAccountCall) => Promise<DesktopHubAccountResult>;
   /**
    * Secret-free native workspace client projection and scoped operations. Only
    * the state read carries snapshot bodies; the replies to commands are

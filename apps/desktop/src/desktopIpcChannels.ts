@@ -101,6 +101,7 @@ export const CONNECT_HOSTED_GITHUB_CHANNEL = "desktop:connect-hosted-github";
 export const DISCONNECT_HOSTED_GITHUB_CHANNEL = "desktop:disconnect-hosted-github";
 export const CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL = "desktop:cancel-hosted-github-connection";
 export const CREATE_HUB_NODE_LINK_CHANNEL = "desktop:create-hub-node-link";
+export const HUB_ACCOUNT_CHANNEL = "desktop:hub-account";
 
 /** The project browser (`browser/ipc.ts`). */
 export const DESKTOP_BROWSER_IPC = {

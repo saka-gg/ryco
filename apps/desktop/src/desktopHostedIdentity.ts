@@ -30,6 +30,10 @@ import type {
 } from "@ryco/client-runtime/platform";
 import { createDpopProofSigner } from "@ryco/client-runtime/relay";
 import type { HostedRelayTicket } from "@ryco/client-runtime/authorization";
+import {
+  DesktopHubAccountCall,
+  type DesktopHubAccountResult,
+} from "@ryco/contracts/desktop-hub-account";
 import { HUB_SESSION_PATH } from "@ryco/contracts/hub-session";
 import {
   HubNodeLinkCreateInput,
@@ -42,6 +46,7 @@ import {
   DesktopAutomaticNodeClaimError,
   runDesktopAutomaticNodeClaim,
 } from "./automaticNodeClaim.ts";
+import { runDesktopHubAccountCall } from "./desktopHubAccount.ts";
 import type { DesktopHubControlClient } from "./desktopHubControl.ts";
 import { DesktopE2eeTrustStore } from "./desktopE2eeTrust.ts";
 import type { DesktopHostedSessionCredentials } from "./hostedCredentials.ts";
@@ -626,6 +631,18 @@ export class DesktopHostedIdentityCoordinator {
     }
   }
 
+  /**
+   * One account request of the renderer (`DesktopBridge.hubAccount`), by this installation's own
+   * session. It crosses the preload, so it is decoded here; a failure answers by its code.
+   */
+  async callHubAccount(rawCall: unknown): Promise<DesktopHubAccountResult> {
+    const call = decodeDesktopHubAccountCall(rawCall);
+    if (Option.isNone(call)) return { ok: false, code: "invalid_request", status: 400 };
+    await this.#idle();
+    if (!this.#api.hasSessionMaterial) return { ok: false, code: "session_invalid", status: 401 };
+    return runDesktopHubAccountCall(this.#api, call.value);
+  }
+
   #serialize(interactive: boolean): Promise<DesktopHostedIdentityStatus> {
     const current = this.#operation;
     if (current !== undefined) {
@@ -731,6 +748,7 @@ export class DesktopHostedIdentityCoordinator {
   }
 }
 
+const decodeDesktopHubAccountCall = Schema.decodeUnknownOption(DesktopHubAccountCall);
 const decodeHubNodeLinkCreateInput = Schema.decodeUnknownOption(HubNodeLinkCreateInput);
 const isHubNodeLinkRefusal = Schema.is(HubNodeLinkRefusal);
 

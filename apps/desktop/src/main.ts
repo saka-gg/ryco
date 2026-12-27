@@ -305,6 +305,7 @@ import type {
   DesktopHostedIdentityCoordinator,
   DesktopHostedIdentityStatus,
 } from "./desktopHostedIdentity.ts";
+import type { DesktopHubAccountResult } from "@ryco/contracts/desktop-hub-account";
 import type * as DesktopHubStack from "./desktopHubStack.ts";
 import type { DesktopNativeE2eeHandshakeService } from "./desktopNativeE2eeHandshake.ts";
 import type { DesktopThreadContentCache } from "./desktopThreadContentCache.ts";
@@ -343,6 +344,7 @@ import {
   DISCONNECT_HOSTED_GITHUB_CHANNEL,
   CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL,
   CREATE_HUB_NODE_LINK_CHANNEL,
+  HUB_ACCOUNT_CHANNEL,
   DESKTOP_COMPUTER_USE_IPC,
 } from "./desktopIpcChannels.ts";
 
@@ -4845,6 +4847,17 @@ function registerIpcHandlers(): void {
         .createNodeLink(rawInput)
         .catch((): DesktopHubNodeLinkResult => ({ outcome: "refused", reason: "unavailable" }));
     },
+  );
+  ipcMain.removeHandler(HUB_ACCOUNT_CHANNEL);
+  ipcMain.handle(
+    HUB_ACCOUNT_CHANNEL,
+    async (_event, rawCall: unknown): Promise<DesktopHubAccountResult> =>
+      // No coordinator yet means no Hub session was ever restored on this launch.
+      desktopHostedIdentityCoordinator?.callHubAccount(rawCall) ?? {
+        ok: false,
+        code: "session_invalid",
+        status: 401,
+      },
   );
 
   const withDesktopWorkspace = async <A>(

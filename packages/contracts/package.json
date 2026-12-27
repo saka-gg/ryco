@@ -61,6 +61,11 @@
       "import": "./src/hubApps.ts",
       "require": "./src/hubApps.ts"
     },
+    "./desktop-hub-account": {
+      "types": "./src/desktopHubAccount.ts",
+      "import": "./src/desktopHubAccount.ts",
+      "require": "./src/desktopHubAccount.ts"
+    },
     "./hub-app-calls": {
       "types": "./src/hubAppCalls.ts",
       "import": "./src/hubAppCalls.ts",
