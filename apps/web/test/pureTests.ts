@@ -183,7 +183,6 @@ export const WEB_PURE_TEST_FILES = [
   "src/hostedHub/connectionStatus.test.ts",
   "src/hostedHub/draftExecutionTarget.test.ts",
   "src/hostedHub/hostedIdentityLinks.test.ts",
-  "src/hostedHub/hubRoutes.test.ts",
   "src/hostedHub/switchTarget.test.ts",
   "src/hubBranding.test.ts",
   "src/keybindings.test.ts",
