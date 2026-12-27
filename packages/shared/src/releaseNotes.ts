@@ -32,6 +32,31 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.72",
+    date: "December 27, 2026",
+    dateTime: "2026-12-27",
+    summary:
+      "Start and follow Ryco threads from Claude and other assistants, decide what each app may do, and open the Hub on a new home page.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.72`,
+    highlights: [
+      {
+        title: "Ryco from your assistant",
+        summary:
+          "Add your Hub’s address once to Claude or another assistant that supports custom MCP servers, then sign in. Ask it to start a thread in a project on any of your devices, with the model, effort, and worktree you want, or to tell you how one is going. Open Apps on the Hub for the address and the steps.",
+      },
+      {
+        title: "Control over connected apps",
+        summary:
+          "Choose the devices, projects, and permissions for each app on the Hub, and disconnect it at any time. Connected apps stay off on a device until you turn them on for it, and the limits under Settings → Agent Control → Connected apps always win. The Hub can read these requests and answers while it passes them on.",
+      },
+      {
+        title: "A home page for the Hub",
+        summary:
+          "The Hub now opens on your devices, recent threads, and connected apps instead of a plain list of nodes. See what is working or waiting for you on each device, and pick up a thread from there.",
+      },
+    ],
+  },
+  {
     version: "0.1.71",
     date: "December 26, 2026",
     dateTime: "2026-12-26",
