@@ -3,7 +3,7 @@ import "../../index.css";
 
 import {
   EnvironmentId,
-  type DesktopBridge,
+  type DesktopWorkspaceMachineProjection,
   type DesktopWorkspaceStateProjection,
 } from "@ryco/contracts";
 import { DEFAULT_HUB_APP_ACCESS } from "@ryco/contracts/hub-apps";
@@ -137,6 +137,23 @@ const hubAccount = vi.fn(async (request: DesktopHubAccountRequest) => ({
   value: ANSWERS[request.method],
 }));
 
+const machine = (
+  environmentId: EnvironmentId,
+  label: string,
+  online: boolean,
+): DesktopWorkspaceMachineProjection => ({
+  environmentId,
+  nodeId: null,
+  label,
+  online,
+  nativeTrust: "account-trusted",
+  connectionState: online ? "connected" : "disconnected",
+  canReadMetadata: true,
+  canConnect: online,
+  canMutate: online,
+  effectiveRole: "owner",
+  accessReasons: [],
+});
 const SIGNED_OUT: DesktopWorkspaceStateProjection = {
   status: "signed-out",
   accountId: null,
@@ -173,11 +190,11 @@ async function show(body: React.ReactNode) {
 
 beforeEach(async () => {
   await page.viewport(1_280, 860);
-  window.desktopBridge = {
+  Reflect.set(window, "desktopBridge", {
     hubAccount,
     getHubLaunchConfig: async () => ({ origin: "https://hub.example.com" }),
     disconnectHostedIdentity: vi.fn(async () => ({ status: "signed-out" })),
-  } as unknown as DesktopBridge;
+  });
   hubAccount.mockClear();
   openHubPage.mockClear();
   resetHubHomeForTests();
@@ -249,10 +266,7 @@ describe("the Hub in the desktop app", () => {
     route.page = "connections";
     say({
       ...SIGNED_IN,
-      machines: [
-        { environmentId: LAPTOP, label: "MacBook", online: true, connectionState: "connected" },
-        { environmentId: SERVER, label: "Workstation", online: false },
-      ] as never,
+      machines: [machine(LAPTOP, "MacBook", true), machine(SERVER, "Workstation", false)],
     });
     publishNodeConnection(LAPTOP, {
       routes: [
