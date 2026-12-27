@@ -111,7 +111,9 @@ describe("when the local network addresses are open", () => {
     state.enabled = false;
     await settles(runtime.origins, []);
     expect(await runtime.open()).toBeNull();
+    // Turned on again, it is where the linked devices know it, without being asked.
     state.enabled = true;
+    await settles(runtime.origins, [opened!.addresses[0]!.httpBaseUrl]);
     expect(await runtime.open()).toEqual(opened);
   });
 });

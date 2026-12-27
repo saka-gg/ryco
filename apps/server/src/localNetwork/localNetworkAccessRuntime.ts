@@ -116,8 +116,6 @@ export function createLocalNetworkAccessRuntime(
   };
 
   const shut = async () => {
-    if (timer !== null) clearInterval(timer);
-    timer = null;
     const open = listener;
     listener = null;
     await open?.close();
@@ -136,23 +134,28 @@ export function createLocalNetworkAccessRuntime(
     if (open.port() !== null && open.port() !== own.port) {
       await store({ ...own, port: open.port() });
     }
-    if (timer === null && !closed) {
-      timer = setInterval(
-        () => void serialized(check).catch(() => undefined),
-        ports.checkIntervalMs ?? LOCAL_NETWORK_CHECK_MS,
-      );
-      timer.unref();
-    }
     return open;
   };
 
-  /** Follows the machine's networks, the switch and the links that are left. */
+  const watch = () => {
+    if (timer !== null || closed) return;
+    timer = setInterval(
+      () => void serialized(check).catch(() => undefined),
+      ports.checkIntervalMs ?? LOCAL_NETWORK_CHECK_MS,
+    );
+    timer.unref();
+  };
+  const unwatch = () => {
+    if (timer !== null) clearInterval(timer);
+    timer = null;
+  };
+
+  /** Follows the machine's networks, the owner's switch and the links that are left. */
   const check = async () => {
-    if (listener === null) return;
-    const wanted =
-      (await enabled()) &&
-      (nowMs() - openedAt < LOCAL_NETWORK_UNLINKED_MS || (await hasLinkedDevice()));
-    if (wanted) await listen();
+    if (nowMs() - openedAt >= LOCAL_NETWORK_UNLINKED_MS && !(await hasLinkedDevice())) {
+      unwatch();
+      await shut();
+    } else if (await enabled()) await listen();
     else await shut();
   };
 
@@ -166,11 +169,13 @@ export function createLocalNetworkAccessRuntime(
   return {
     open: () =>
       serialized(async () => {
-        if (closed || !(await enabled())) {
+        if (closed) return null;
+        openedAt = nowMs();
+        watch();
+        if (!(await enabled())) {
           await shut();
           return null;
         }
-        openedAt = nowMs();
         const open = await listen();
         const port = open.port();
         const addresses = open.addresses();
@@ -185,7 +190,9 @@ export function createLocalNetworkAccessRuntime(
       }),
     resume: () =>
       serialized(async () => {
-        if (!closed && (await enabled()) && (await hasLinkedDevice())) await listen();
+        if (closed || !(await hasLinkedDevice())) return;
+        watch();
+        await check();
       }),
     origins: () => {
       const port = listener?.port() ?? null;
@@ -194,6 +201,7 @@ export function createLocalNetworkAccessRuntime(
     close: () =>
       serialized(async () => {
         closed = true;
+        unwatch();
         await shut();
       }),
   };
