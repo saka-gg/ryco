@@ -3822,6 +3822,37 @@ label:has(> select#reasoning-effort) select {
   animation-play-state: var(--app-motion-activity-play-state, running);
 }
 
+/* The connections map: one light along a line that came up or took another way,
+   and dots that move towards a device still being reached. */
+@keyframes hub-line-pulse {
+  from {
+    stroke-dashoffset: 0.16;
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: -1;
+    opacity: 0;
+  }
+}
+@keyframes hub-line-connecting {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+.hub-line-pulse {
+  stroke-dasharray: 0.16 2;
+  opacity: 0;
+  animation: hub-line-pulse calc(var(--app-motion-duration-pane, 360ms) * 2.5)
+    cubic-bezier(0.45, 0, 0.3, 1) backwards;
+}
+.hub-line-connecting {
+  animation: hub-line-connecting 900ms linear infinite;
+  animation-play-state: var(--app-motion-activity-play-state, running);
+}
+
 /* A done mark arriving: the copied tick, the connected disc and its check. */
 @keyframes hub-pop {
   from {
@@ -3872,12 +3903,14 @@ label:has(> select#reasoning-effort) select {
   stroke-dasharray: 1;
   animation: hub-check-draw var(--app-motion-duration-pane, 360ms) var(--app-motion-ease) 60ms both;
 }
-:root[data-ryco-motion-paused] .hub-presence-pulse {
+:root[data-ryco-motion-paused] :is(.hub-presence-pulse, .hub-line-pulse, .hub-line-connecting) {
   animation-play-state: paused;
 }
 @media (prefers-reduced-motion: reduce) {
   .hub-enter,
   .hub-presence-pulse,
+  .hub-line-pulse,
+  .hub-line-connecting,
   .hub-pop,
   .hub-answer,
   .hub-check-draw {

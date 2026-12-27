@@ -4,6 +4,7 @@ import { useShowsHubAccount } from "../../hostedHub/hubAccount";
 import { openHubPage } from "../../hostedHub/hubNavigation";
 import { NoActiveThreadState } from "../NoActiveThreadState";
 import { HubAppsPage } from "./apps/HubAppsPage";
+import { ConnectionsPage } from "./connections/ConnectionsPage";
 import { DesktopHubAccountPage } from "./DesktopHubAccountPage";
 import { HubHome } from "./home/HubHome";
 import { WorkspaceHomePage } from "./home/WorkspaceHomePage";
@@ -37,6 +38,8 @@ export function HubRoute() {
   switch (page) {
     case "apps":
       return <HubAppsPage />;
+    case "connections":
+      return <ConnectionsPage />;
     case "account":
       return <DesktopHubAccountPage />;
     case "add-device":

@@ -1,8 +1,11 @@
 import { navigateHub, navigateHubPathname } from "./hubRoutes";
 import { openHostedHome } from "./nodeRouteOrchestrator";
 
-/** The Hub pages the website and the desktop app both have. */
-export type HubPageName = "home" | "apps" | "account" | "add-device";
+/** The Hub's pages. `connections` is the desktop app's: a browser reaches every device over the Hub. */
+export type HubPageName = "home" | "apps" | "connections" | "account" | "add-device";
+
+/** The ones in the Hub's own navigation, in their order. */
+export const HUB_NAVIGATION: ReadonlyArray<HubPageName> = ["home", "apps", "account"];
 
 /**
  * Opens one of them: on the website by its own address here, in the desktop app
@@ -11,6 +14,7 @@ export type HubPageName = "home" | "apps" | "account" | "add-device";
 export function openHubPage(page: HubPageName): void {
   switch (page) {
     case "home":
+    case "connections":
       openHostedHome();
       return;
     case "apps":

@@ -10,6 +10,7 @@ import { buildThreadRouteParams } from "../../../threadRoutes";
 import { DeviceIcon } from "../../DeviceIcon";
 import { InboxStatusGlyph } from "../../inboxSidebar/InboxStatusGlyph";
 import { HubAppDeviceSwitch } from "../apps/HubAppDeviceStatus";
+import { DeviceWayBadge } from "../connections/DeviceWayBadge";
 import {
   lastSeenLabel,
   nodeMetaLine,
@@ -117,7 +118,10 @@ export function HubHomeDeviceCard({
         </button>
       </div>
       <div className="flex min-h-6 min-w-0 flex-1 items-center justify-between gap-3 px-4 pt-3 pb-3.5 text-xs">
-        <DevicePresence node={node} online={online} />
+        <span className="flex min-w-0 items-center gap-3">
+          <DevicePresence node={node} online={online} />
+          {online ? <DeviceWayBadge environmentId={node.environmentId} /> : null}
+        </span>
         {nativeOnly && !revoked ? (
           <span className="truncate text-muted-foreground">Open in Desktop/Mobile</span>
         ) : online ? (

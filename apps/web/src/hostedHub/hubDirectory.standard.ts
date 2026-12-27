@@ -155,6 +155,8 @@ export const useHubDirectoryState: Hosted["useHubDirectoryState"] = () => {
 export const useSelectHubNode: Hosted["useSelectHubNode"] = () =>
   useCallback(() => Promise.resolve(), []);
 
+export const useThisDeviceId: Hosted["useThisDeviceId"] = () => usePrimaryEnvironmentId();
+
 export const retainHubNode: Hosted["retainHubNode"] = (environmentId: EnvironmentId) =>
   retainDesktopWorkspaceInteractiveScope(environmentId);
 

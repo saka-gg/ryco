@@ -70,6 +70,11 @@ export function useSelectHubNode(): (node: HostedHubNode) => Promise<void> {
   );
 }
 
+/** The device this app runs on, where it is one of the account's. */
+export function useThisDeviceId(): EnvironmentId | null {
+  return null;
+}
+
 /** Keeps a device connected while a surface shows it. Returns the release. */
 export function retainHubNode(environmentId: EnvironmentId): () => void {
   return hostedWebConnectionScopes.retain(environmentId, { type: "interactive" });
