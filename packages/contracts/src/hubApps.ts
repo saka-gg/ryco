@@ -9,20 +9,12 @@
 import * as Schema from "effect/Schema";
 
 import { rejectExcessProperties } from "./baseSchemas.ts";
+import { HubAppApprovals, HubAppConnectionId } from "./hubAppPrimitives.ts";
 import { RelayNodeId } from "./relayNodeId.ts";
 import { RuntimeMode } from "./runtimeMode.ts";
 import { SpaceRole } from "./spaceRole.ts";
 
-/** Where the Hub serves MCP. The same address for every app and every node of an account. */
-export const HUB_APPS_MCP_PATH = "/mcp";
-/** The Hub page an app's sign-in opens; it takes the authorization request as `?request=`. */
-export const HUB_APPS_CONNECT_PATHNAME = "/connect";
-/**
- * Where the Hub sends the browser for that page. It answers the app's document, which then shows
- * itself as `/connect`: a service worker of an older client answers `/connect` with the app it
- * cached, which has no such page, while every version leaves `/api` to the Hub.
- */
-export const HUB_APPS_CONNECT_ENTRY_PATH = "/api/oauth/connect";
+export * from "./hubAppPrimitives.ts";
 
 // --- What an app may do ------------------------------------------------------------
 
@@ -49,13 +41,6 @@ export type HubAppPermission = typeof HubAppPermission.Type;
 const HubAppPermissions = Schema.Array(HubAppPermission).check(
   Schema.isMaxLength(HUB_APP_PERMISSIONS.length),
 );
-
-/**
- * Whether a change an app asks for runs at once (`none`) or waits for a person to approve it in
- * Ryco on the device (`device`). A node may ask for approvals whatever the connection says.
- */
-export const HubAppApprovals = Schema.Literals(["none", "device"]);
-export type HubAppApprovals = typeof HubAppApprovals.Type;
 
 export const HUB_APP_NODES_MAX = 100;
 export const HUB_APP_PROJECTS_PER_NODE_MAX = 200;
@@ -106,9 +91,6 @@ export const DEFAULT_HUB_APP_ACCESS: HubAppAccess = {
 // --- Hub account API (browser session, CSRF on every change) ---------------------------
 
 const EpochMs = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-
-export const HubAppConnectionId = Schema.String.check(Schema.isPattern(/^hac_[A-Za-z0-9_-]{22}$/u));
-export type HubAppConnectionId = typeof HubAppConnectionId.Type;
 
 export const HubAppAuthorizationId = Schema.String.check(
   Schema.isPattern(/^har_[A-Za-z0-9_-]{43}$/u),

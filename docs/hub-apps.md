@@ -43,6 +43,9 @@ A change on the Hub applies to the app's next request; **Disconnect** ends it at
 settings always win. Adding a project always waits for you on the device, since it opens another
 folder to agents.
 
+A request that waits for you shows on the Hub's home page and in Ryco on the web and desktop, for 15
+minutes. The phone app shows only requests of its own threads' agents, so it does not show these.
+
 ### What the Hub sees
 
 Ryco's own apps reach a device through a channel the Hub cannot read, when both ends support it.

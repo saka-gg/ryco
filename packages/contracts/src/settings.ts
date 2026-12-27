@@ -30,7 +30,7 @@ import {
   VoiceCloudModelId,
 } from "./voice.ts";
 import { EnvironmentMachineKind, EnvironmentMachineHint } from "./environment.ts";
-import { HubAppApprovals } from "./hubApps.ts";
+import { HubAppApprovals } from "./hubAppPrimitives.ts";
 import {
   DEFAULT_GIT_TEXT_GENERATION_MODEL,
   DEFAULT_GIT_TEXT_GENERATION_OPTIONS,

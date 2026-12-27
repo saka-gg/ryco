@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { HubAppApprovals } from "./hubApps.ts";
+import { HubAppApprovals } from "./hubAppPrimitives.ts";
 import { RelayNodeLinkChannelContext } from "./nodeLinkRelay.ts";
 import {
   RELAY_ACCOUNT_GRANT_MINOR,

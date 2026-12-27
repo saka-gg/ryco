@@ -238,7 +238,7 @@ const toRequest = (context: HubAppRequestContext, proposal: AgentControlProposal
       case "pending-user-approval":
         return answer(
           "waiting",
-          `This waits for approval: open Ryco on the device and answer the request there, before ${proposal.expiresAt}. Then check on this request.`,
+          `This waits for approval: open Ryco on the device, or the Hub's home page, and answer the request there, before ${proposal.expiresAt}. Then check on this request.`,
         );
       case "approved":
       case "executing":

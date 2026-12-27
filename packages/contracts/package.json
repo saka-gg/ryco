@@ -51,6 +51,11 @@
       "import": "./src/automationHooks.ts",
       "require": "./src/automationHooks.ts"
     },
+    "./hub-app-primitives": {
+      "types": "./src/hubAppPrimitives.ts",
+      "import": "./src/hubAppPrimitives.ts",
+      "require": "./src/hubAppPrimitives.ts"
+    },
     "./hub-apps": {
       "types": "./src/hubApps.ts",
       "import": "./src/hubApps.ts",
