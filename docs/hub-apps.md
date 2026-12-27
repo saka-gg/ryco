@@ -16,6 +16,8 @@ may do and where.
 4. Turn connected apps on for each device that should take part: on the Hub's home page, or in Ryco
    on that device under **Settings → Agent Control → Connected apps**.
 
+![An app asks to connect](images/hub-apps/connect.webp)
+
 An assistant without OAuth uses an **access token** instead: create one on the Apps page and send it
 as `Authorization: Bearer <token>` to the same address.
 
@@ -38,6 +40,8 @@ as `Authorization: Bearer <token>` to the same address.
 | Connected apps   | Off until you turn it on there                                    |
 | Threads run with | A ceiling for every app on this device                            |
 | Ask me first     | Every change an app asks for waits for you, whatever the Hub says |
+
+![What one app may do, on which devices and projects](images/hub-apps/app-access.webp)
 
 A change on the Hub applies to the app's next request; **Disconnect** ends it at once. A device's own
 settings always win. Adding a project always waits for you on the device, since it opens another
