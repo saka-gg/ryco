@@ -47,6 +47,15 @@ A change on the Hub applies to the app's next request; **Disconnect** ends it at
 settings always win. Adding a project always waits for you on the device, since it opens another
 folder to agents.
 
+In a chat, whatever an app does carries its name and logo: "Started by ChatGPT" over the first
+message, "ChatGPT sent a message", "ChatGPT renamed this thread". The name is the one the app had
+then, so it stays right after you rename or disconnect it.
+
+An assistant never tells Ryco whose account it is. Give the app an **account** label yourself, when
+it connects or later, to tell two of them apart; the Hub shows it blurred until you ask, and passes it
+on to nobody. ChatGPT may send an anonymous id with its requests: the Hub keeps a short code of it
+(`3F9A-01BC`), the same for the same account.
+
 A request that waits for you shows on the Hub's home page and in Ryco on the web and desktop, for 15
 minutes. The phone app shows only requests of its own threads' agents, so it does not show these.
 
@@ -119,6 +128,25 @@ It works with Agent Control off, and turning it on gives agents running in Ryco 
 requests and their approval run while either is on, everything else of Agent Control only with its own
 switch. `apps/server/src/hubApps` holds the operations, loaded with the first request;
 `apps/server/src/hubConnector/hubAppCalls.ts` takes requests off the connection and sends the answers.
+
+**What is logged.** The node's server log ([observability.md](observability.md)) has one line per
+request of a connected app or a paired MCP client, and one per step of each change. Every line names
+the app, its ids and the outcome; what was refused or failed is a warning. None holds what was in a
+request or its answer: no message, prompt, title, search, path or credential, and a thread or project
+only when it exists here.
+
+| Line                                                    | When                                                            |
+| ------------------------------------------------------- | --------------------------------------------------------------- |
+| `integration.request`                                   | A request was answered: operation, outcome, code, duration      |
+| `integration.change`                                    | A change was asked for, approved, done, refused or failed       |
+| `integration.added`, `.changed`, `.blocked`, `.removed` | An app's or client's access on this node changed                |
+| `integration.sign-in-refused`                           | Something knocked on the loopback listener without a credential |
+| `connected-apps.setting`                                | Connected apps were switched on or off, or limited, here        |
+
+`apps/server/src/agentControl/integrationRecorder.ts` writes the changes, and the chat's own note of
+what an app did without a message (`integration.action`). A message names its app in its id
+(`@ryco/shared/messageIntegration`), which only the node can mint. The Hub logs its side: sign-ins,
+tokens, access changes and requests.
 
 **What a name means.** Names match by their words, ignoring case, accents and punctuation. The best
 kind of match wins: an id, the whole name, every word said, every word begun. A version is one word,
