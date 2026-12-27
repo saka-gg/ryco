@@ -314,6 +314,10 @@
       "types": "./src/state/nodes/index.ts",
       "import": "./src/state/nodes/index.ts"
     },
+    "./state/nodeRoutes": {
+      "types": "./src/state/nodeRoutes/index.ts",
+      "import": "./src/state/nodeRoutes/index.ts"
+    },
     "./nodeLinks": {
       "types": "./src/nodeLinks/linkNodes.ts",
       "import": "./src/nodeLinks/linkNodes.ts"

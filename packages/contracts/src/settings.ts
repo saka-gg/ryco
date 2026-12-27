@@ -1,3 +1,4 @@
+import { NodeRouteOrder } from "./nodeRoutes.ts";
 import {
   DEFAULT_STORAGE_RETENTION_POLICY,
   StorageRetentionPolicy,
@@ -187,6 +188,10 @@ export const ClientSettingsSchema = Schema.Struct({
   privateThreadTags: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  // Which way to reach another device first (docs/environment-routes.md): for every device, and
+  // for one by its Hub environment id. Unset is the default order, the local network first.
+  nodeRouteOrder: Schema.optionalKey(NodeRouteOrder),
+  nodeRouteOrderByEnvironment: Schema.optionalKey(Schema.Record(EnvironmentId, NodeRouteOrder)),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHAT_WIDTH))),
   // A simulator an agent boots or attaches in a chat floats over that chat; off opens it as a
   // device tab in the workspace panel instead.
@@ -1605,6 +1610,8 @@ export const ClientSettingsPatch = Schema.Struct({
   claudeResumeReview: Schema.optionalKey(Schema.Boolean),
   usageLimitWarnings: Schema.optionalKey(Schema.Boolean),
   privateThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
+  nodeRouteOrder: Schema.optionalKey(NodeRouteOrder),
+  nodeRouteOrderByEnvironment: Schema.optionalKey(Schema.Record(EnvironmentId, NodeRouteOrder)),
   chatWidth: Schema.optionalKey(ChatWidth),
   deviceAutoShowFloating: Schema.optionalKey(Schema.Boolean),
   favorites: Schema.optionalKey(Schema.Array(ModelFavorite)),

@@ -61,6 +61,11 @@
       "import": "./src/hubApps.ts",
       "require": "./src/hubApps.ts"
     },
+    "./node-routes": {
+      "types": "./src/nodeRoutes.ts",
+      "import": "./src/nodeRoutes.ts",
+      "require": "./src/nodeRoutes.ts"
+    },
     "./desktop-hub-account": {
       "types": "./src/desktopHubAccount.ts",
       "import": "./src/desktopHubAccount.ts",

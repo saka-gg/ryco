@@ -64,6 +64,9 @@ export const CLIENT_SETTINGS_FILE_SCOPE = {
   claudeResumeReview: true,
   usageLimitWarnings: true,
   privateThreadTags: true,
+  nodeRouteOrder: true,
+  // Names this account's devices.
+  nodeRouteOrderByEnvironment: false,
   chatWidth: true,
   deviceAutoShowFloating: true,
   favorites: false,

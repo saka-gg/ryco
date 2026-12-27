@@ -19,6 +19,8 @@ import { SETTINGS_SEARCH_INDEX } from "./settingsSearchIndex";
 const CLIENT_SETTING_HOMES = {
   localOnboardingCompletedEnvironmentIds: null,
   whatsNewAfterUpdate: "about",
+  nodeRouteOrder: "devices",
+  nodeRouteOrderByEnvironment: "devices",
   confirmThreadArchive: "inbox",
   confirmThreadDelete: "inbox",
   confirmThreadUnpin: "inbox",
