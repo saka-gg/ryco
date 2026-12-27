@@ -578,7 +578,7 @@ describe("Desktop's routes to a Hub machine", () => {
 
       it("never makes a switch that was reordered away before it began", async () => {
         const { route, walk } = await connect();
-        const { lifecycleHandlers: on } = walk.socketFactory;
+        const { lifecycleHandlers: on, live: before } = walk.socketFactory;
         try {
           // A request under way holds the switch back meanwhile.
           on.onRequestStart?.({ id: "1", tag: "git.commit", stream: false });
@@ -586,8 +586,9 @@ describe("Desktop's routes to a Hub machine", () => {
           await new Promise((resolve) => setTimeout(resolve, 20));
           order();
           on.onRequestExit?.({ id: "1", tag: "git.commit", stream: false });
-          await new Promise((resolve) => setTimeout(resolve, 400));
+          await new Promise((resolve) => setTimeout(resolve, 200));
           expect(route()).toBe("lan");
+          expect(walk.socketFactory.live).toBe(before);
         } finally {
           walk.stop();
         }
