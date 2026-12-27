@@ -569,8 +569,11 @@ describe("Desktop's routes to a Hub machine", () => {
           const release = holdReplacement();
           order(["hub"]);
           await vi.waitFor(() => expect(route()).toBe("hub"));
+          const reads = remote.descriptorReads;
           order();
           await vi.advanceTimersByTimeAsync(20);
+          // A switch now would be lost in the one under way: it waits its turn.
+          expect(remote.descriptorReads).toBe(reads);
           expect(route()).toBe("hub");
           release();
           await vi.waitFor(() => expect(route()).toBe("lan"));
