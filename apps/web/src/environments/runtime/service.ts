@@ -1354,38 +1354,17 @@ export async function connectDesktopWorkspaceEnvironment(
     machine: input,
     bridge,
     forgetFolded: forgetFoldedEnvironment,
-    reconnect: () => {
-      if (getEnvironmentSupervisor().read(input.environmentId) !== connection) return;
-      void connection.reconnect().catch(NOOP);
-    },
-  });
-  const { socketFactory } = routes;
-  const transport = new HostedWsTransport(() => socketFactory.nextUrl(), {
-    preserveSocketPath: true,
-    webSocketConstructor: (url) => socketFactory.createSocket(url) as unknown as WebSocket,
-    retryTransientErrors: false,
-    ...socketFactory.lifecycleHandlers,
-    onDispose: () => {
-      routes.stop();
-      socketFactory.lifecycleHandlers.onDispose?.();
-    },
-    getConnectionLabel: () => input.label,
-    getEnvironmentId: () => input.environmentId,
-  });
-  const knownEnvironment = createKnownEnvironment({
-    id: input.environmentId,
-    label: input.label,
-    source: "hub-hosted",
-    target: {
-      httpBaseUrl: "http://desktop-workspace.invalid",
-      wsBaseUrl: "ws://desktop-workspace.invalid",
+    reconnect: async () => {
+      if (getEnvironmentSupervisor().read(input.environmentId) === connection) {
+        await connection.reconnect();
+      }
     },
   });
   const connection = registerConnection(
     createEnvironmentConnection({
       kind: "saved",
-      knownEnvironment: { ...knownEnvironment, environmentId: input.environmentId },
-      client: createWsRpcClient(transport),
+      knownEnvironment: routes.knownEnvironment,
+      client: createWsRpcClient(routes.transport),
       onConfigUpdated: (config, type) => {
         writeEnvironmentServerConfig(input.environmentId, config, type);
         useSavedEnvironmentRuntimeStore.getState().ensure(input.environmentId);

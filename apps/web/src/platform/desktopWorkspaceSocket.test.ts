@@ -383,14 +383,14 @@ describe("desktop transport frame buffers", () => {
       const relay = factory.createSocket(await factory.nextUrl());
       await vi.waitFor(() => expect(relay.readyState).toBe(1));
 
-      expect(await factory.openUpgrade(lan)).toBe(false);
+      expect(await factory.openUpgrade(lan, new AbortController().signal)).toBe(false);
       // Something else than the better route opened: not worth a switch.
-      expect(await factory.openUpgrade(lan)).toBe(false);
+      expect(await factory.openUpgrade(lan, new AbortController().signal)).toBe(false);
       expect(given[2]!.socket.readyState).toBe(3);
       expect(factory.activeRoute).toBe("relay");
       expect(relay.readyState).toBe(1);
 
-      expect(await factory.openUpgrade(lan)).toBe(true);
+      expect(await factory.openUpgrade(lan, new AbortController().signal)).toBe(true);
       factory.lifecycleHandlers.onSessionStart?.();
       expect(factory.createSocket(await factory.nextUrl())).toBe(given[3]!.socket);
       expect(factory.activeRoute).toBe(lan);

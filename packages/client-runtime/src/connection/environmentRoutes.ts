@@ -121,7 +121,12 @@ export function selectEnvironmentRoute(
   return null;
 }
 
-export type BetterRouteTrigger = "interval" | "network-changed" | "resume" | "order-changed";
+export type BetterRouteTrigger =
+  | "interval"
+  | "network-changed"
+  | "resume"
+  /** The person reordered the ways to the machine, or its link changed. */
+  | "routes-changed";
 
 /** What the supervisor remembers per machine between upgrade checks. */
 export interface BetterRouteState {
@@ -140,8 +145,8 @@ export const INITIAL_BETTER_ROUTE_STATE: BetterRouteState = Object.freeze({
 /**
  * The routes better than `active` worth checking now, best first; empty when
  * none is due. One check at a time; the interval only paces the timer, while a
- * network change, a resume or a new order checks at once. Held-back routes wait
- * out their holdback, except after a new order: the person just asked. The
+ * network change, a resume or changed routes check at once. Held-back routes wait
+ * out their holdback, except after such a change: what held them may be gone. The
  * relay is one of them when the person put the Hub before the active route.
  */
 export function planBetterRouteCheck(input: {
@@ -166,7 +171,7 @@ export function planBetterRouteCheck(input: {
   return orderEnvironmentRoutes(input.routes, order).filter(
     (route) =>
       routeRank(route, order) < activeRank &&
-      (input.trigger === "order-changed" ||
+      (input.trigger === "routes-changed" ||
         (state.heldBackUntil.get(environmentRouteKey(route)) ?? 0) <= nowMs),
   );
 }

@@ -1,4 +1,8 @@
-import { EnvironmentId } from "@ryco/contracts";
+import {
+  EnvironmentId,
+  type DesktopBridge,
+  type DesktopWorkspaceTransportEvent,
+} from "@ryco/contracts";
 import { encodeDirectRouteIdentityTranscript } from "@ryco/shared/directRouteIdentity";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -108,6 +112,7 @@ import { useNodeRoutesStore } from "@ryco/client-runtime/state/nodeRoutes";
 import { DEFAULT_CLIENT_SETTINGS } from "@ryco/contracts/settings";
 
 import { replaceClientSettingsSnapshot } from "../hooks/clientSettingsStore";
+import { createRouteWalk } from "./desktopWorkspaceRoutes";
 import type { DesktopWorkspaceLiveRoute } from "./desktopWorkspaceSocket";
 
 import {
@@ -360,6 +365,7 @@ describe("Desktop's routes to a Hub machine", () => {
       readActiveRouteKey: () => "http://100.64.1.20:3773",
       readLive: () => live("http://100.64.1.20:3773"),
       mayUpgrade: () => false,
+      routesChanged: vi.fn(),
       withdrawDirectAccess,
       upgrade: vi.fn(),
       reconnect,
@@ -394,6 +400,7 @@ describe("Desktop's routes to a Hub machine", () => {
       readActiveRouteKey: () => environmentRouteKey(RELAY_ROUTE),
       readLive: () => live(environmentRouteKey(RELAY_ROUTE)),
       mayUpgrade: () => true,
+      routesChanged: vi.fn(),
       withdrawDirectAccess: () => false,
       upgrade: vi.fn(),
       reconnect: vi.fn(),
@@ -489,6 +496,124 @@ describe("Desktop's routes to a Hub machine", () => {
       expect(await taken()).toBe(LAN);
     });
 
+    describe("a connection whose ways are reordered", () => {
+      /** The machine's connection, with a transport that answers a second reconnect with the first. */
+      async function connect() {
+        catalog.linked = [machine()];
+        machineAt(LAN);
+        machineAt(TAILNET);
+        let transports = 0;
+        let emit: (event: DesktopWorkspaceTransportEvent) => void = () => undefined;
+        let hold: Promise<void> = Promise.resolve();
+        let underWay: Promise<void> | null = null;
+        const bridge = {
+          prepareDesktopWorkspaceTransport: async () => ({ transportId: String(++transports) }),
+          activateDesktopWorkspaceTransport: async (transportId: string) => {
+            emit({ type: "open", transportId });
+            return { ok: true } as const;
+          },
+          sendDesktopWorkspaceTransport: () => undefined,
+          closeDesktopWorkspaceTransport: () => undefined,
+          onDesktopWorkspaceTransportEvent: (listener: typeof emit) => {
+            emit = listener;
+            return () => undefined;
+          },
+        } as unknown as DesktopBridge;
+        const session = async () => {
+          const on = walk.socketFactory.lifecycleHandlers;
+          on.onSessionStart?.();
+          const socket = walk.socketFactory.createSocket(await walk.socketFactory.nextUrl());
+          await vi.waitFor(() => expect(socket.readyState).toBe(1));
+          on.onOpen?.();
+        };
+        const walk = createRouteWalk({
+          machine: { environmentId: HUB, label: "Studio" },
+          bridge,
+          forgetFolded: async () => undefined,
+          reconnect: () =>
+            (underWay ??= (async () => {
+              await session();
+              // The old session is still being closed.
+              await hold;
+            })().finally(() => {
+              underWay = null;
+            })),
+        });
+        await session();
+        walk.keep();
+        return {
+          route: () => useNodeRoutesStore.getState().byEnvironmentId[HUB]?.inUse,
+          walk,
+          holdReplacement: () => {
+            let release: () => void = () => undefined;
+            hold = new Promise((resolve) => {
+              release = () => resolve();
+            });
+            return () => release();
+          },
+        };
+      }
+      const order = (nodeRouteOrder?: ReadonlyArray<"lan" | "tailscale" | "public" | "hub">) =>
+        replaceClientSettingsSnapshot({
+          ...DEFAULT_CLIENT_SETTINGS,
+          ...(nodeRouteOrder === undefined ? {} : { nodeRouteOrder }),
+        });
+
+      it("goes back when the order is reset while the switch to the Hub still runs", async () => {
+        const { route, walk, holdReplacement } = await connect();
+        try {
+          expect(route()).toBe("lan");
+          const release = holdReplacement();
+          order(["hub"]);
+          await vi.waitFor(() => expect(route()).toBe("hub"));
+          order();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          expect(route()).toBe("hub");
+          release();
+          await vi.waitFor(() => expect(route()).toBe("lan"));
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("never makes a switch that was reordered away before it began", async () => {
+        const { route, walk } = await connect();
+        const { lifecycleHandlers: on } = walk.socketFactory;
+        try {
+          // A request under way holds the switch back meanwhile.
+          on.onRequestStart?.({ id: "1", tag: "git.commit", stream: false });
+          order(["hub"]);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          order();
+          on.onRequestExit?.({ id: "1", tag: "git.commit", stream: false });
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          expect(route()).toBe("lan");
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("tries the way the person chose at once, though it just failed", async () => {
+        const { route, walk } = await connect();
+        try {
+          // The local network's socket died: the Hub carries the machine, and holds the way back.
+          walk.socketFactory.lifecycleHandlers.onClose?.(
+            { code: 1006, reason: "" },
+            { intentional: false },
+          );
+          const socket = walk.socketFactory.createSocket(await walk.socketFactory.nextUrl());
+          await vi.waitFor(() => expect(socket.readyState).toBe(1));
+          walk.socketFactory.lifecycleHandlers.onOpen?.();
+          expect(route()).toBe("hub");
+          expect(walk.socketFactory.mayUpgrade).toBe(false);
+          order(["tailscale", "lan", "hub"]);
+          await vi.waitFor(() => expect(route()).toBe("tailscale"));
+        } finally {
+          walk.stop();
+        }
+      });
+    });
+
     it("publishes how the machine is reached, and moves when the person reorders the ways", async () => {
       catalog.linked = [machine()];
       machineAt(LAN);
@@ -500,6 +625,7 @@ describe("Desktop's routes to a Hub machine", () => {
         readActiveRouteKey: () => active.routeKey,
         readLive: () => active,
         mayUpgrade: () => true,
+        routesChanged: vi.fn(),
         withdrawDirectAccess: () => false,
         upgrade,
         reconnect: vi.fn(),

@@ -120,8 +120,13 @@ const routeChecksByHubId = new Map<
 export function keepDesktopHubRouteUpgraded(input: {
   readonly hubEnvironmentId: EnvironmentId;
   readonly readActiveRouteKey: () => string | null;
-  /** False once the relay refused the machine: no route may go around that. */
+  /**
+   * Whether a live connection may move now. False while it is being replaced,
+   * and once the relay refused the machine: no route may go around that.
+   */
   readonly mayUpgrade: () => boolean;
+  /** The routes changed: an upgrade under way was for the old ones. */
+  readonly routesChanged: () => void;
   /** Move a working connection to the better route that just answered, a direct one or the relay. */
   readonly upgrade: (routeKey: DesktopWorkspaceActiveRoute) => void;
   /** Leave the connection's route now: it was withdrawn. */
@@ -134,7 +139,11 @@ export function keepDesktopHubRouteUpgraded(input: {
    */
   readonly onRelay?: (options: { readonly fresh: boolean }) => void;
   readonly readLive: () => DesktopWorkspaceLiveRoute | null;
-}): { readonly liveChanged: () => void; readonly stop: () => void } {
+}): {
+  /** The open connection changed, or may move again. */
+  readonly liveChanged: () => void;
+  readonly stop: () => void;
+} {
   const { hubEnvironmentId } = input;
   const publish = () => {
     publishNodeConnection(
@@ -161,8 +170,11 @@ export function keepDesktopHubRouteUpgraded(input: {
       nowMs: () => Date.now(),
     });
   let upgrader = makeUpgrader();
+  /** The routes changed while no connection could move: checked as soon as one can. */
+  let owed = false;
   const trigger = (reason: BetterRouteTrigger) => {
-    if (reason === "network-changed") linkedRoutes.clearUnanswered();
+    if (reason === "network-changed" || reason === "routes-changed") linkedRoutes.clearUnanswered();
+    if (reason === "routes-changed") input.routesChanged();
     if (input.readLive()?.routeKey === environmentRouteKey(RELAY_ROUTE)) {
       input.onRelay?.({ fresh: reason === "network-changed" });
     }
@@ -171,6 +183,7 @@ export function keepDesktopHubRouteUpgraded(input: {
     // LAN while away) would be probed every minute. The link's renewal above still rides on it.
     if (reason === "interval" && globalThis.document?.visibilityState === "hidden") return;
     if (input.mayUpgrade()) upgrader.trigger(reason);
+    else if (reason === "routes-changed") owed = true;
   };
   const interval = globalThis.setInterval(
     () => trigger("interval"),
@@ -188,7 +201,7 @@ export function keepDesktopHubRouteUpgraded(input: {
     if (next === order) return;
     order = next;
     publish();
-    trigger("order-changed");
+    trigger("routes-changed");
   });
   // Whether the Hub can reach the machine is the directory's to say.
   const unsubscribeWorkspace = subscribeDesktopWorkspaceState(publish);
@@ -196,21 +209,27 @@ export function keepDesktopHubRouteUpgraded(input: {
   const liveChanged = () => {
     publish();
     const live = input.readLive();
-    if (live?.connectedAt === openedAt) return;
+    if (live !== null && live.connectedAt !== openedAt) {
+      if (live.routeKey === environmentRouteKey(RELAY_ROUTE)) input.onRelay?.({ fresh: true });
+    }
     openedAt = live?.connectedAt ?? null;
-    if (live?.routeKey === environmentRouteKey(RELAY_ROUTE)) input.onRelay?.({ fresh: true });
+    if (live === null || !owed || !input.mayUpgrade()) return;
+    owed = false;
+    trigger("routes-changed");
   };
   liveChanged();
   const checks = {
     check: () => {
       publish();
-      trigger("resume");
+      trigger("routes-changed");
     },
     withdraw: () => {
       // A late optional probe must not replace a healthy relay for a removed route.
       upgrader.dispose();
       upgrader = makeUpgrader();
+      input.routesChanged();
       if (input.withdrawDirectAccess()) input.reconnect();
+      else trigger("routes-changed");
       publish();
     },
   };

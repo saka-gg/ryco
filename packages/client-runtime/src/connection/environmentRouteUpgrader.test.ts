@@ -74,7 +74,7 @@ describe("environment route upgrader", () => {
     const test = harness();
     test.land(LAN.httpBaseUrl);
     test.setOrder(["hub", "lan", "tailscale", "public"]);
-    test.upgrader.trigger("order-changed");
+    test.upgrader.trigger("routes-changed");
     await settle();
     expect(test.reconnect).toHaveBeenCalledTimes(1);
 
@@ -86,6 +86,53 @@ describe("environment route upgrader", () => {
     test.upgrader.trigger("interval");
     await settle();
     expect(test.reconnect).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts over when the routes change during a check, whatever was held back", async () => {
+    const answers: Array<(results: ReadonlyMap<string, RouteCheckResult>) => void> = [];
+    const signals: AbortSignal[] = [];
+    let order: ReadonlyArray<NodeRouteKind> = ["lan", "hub"];
+    const reconnect = vi.fn();
+    const upgrader = createEnvironmentRouteUpgrader({
+      readRoutes: () => [LAN, RELAY_ROUTE],
+      readActiveRouteKey: () => "relay",
+      readOrder: () => order,
+      checkRoutes: (_routes, signal) => {
+        signals.push(signal);
+        return new Promise((resolve) => {
+          answers.push(resolve);
+        });
+      },
+      reconnect,
+      nowMs: () => 1_000,
+    });
+    const answered = new Map([
+      [LAN.kind === "direct" ? LAN.httpBaseUrl : "", { kind: "answered", descriptorId: directId }],
+    ] as const);
+    upgrader.trigger("interval");
+    // The Hub goes first while the check runs: its answer moves nothing.
+    order = ["hub", "lan"];
+    upgrader.trigger("routes-changed");
+    expect(signals[0]?.aborted).toBe(true);
+    answers[0]?.(answered);
+    await settle();
+    expect(reconnect).not.toHaveBeenCalled();
+
+    // And back, twice in a row: each change is checked at once, the last one counts.
+    order = ["lan", "hub"];
+    upgrader.trigger("routes-changed");
+    upgrader.trigger("routes-changed");
+    expect(answers).toHaveLength(3);
+    answers[1]?.(answered);
+    answers[2]?.(answered);
+    await settle();
+    expect(reconnect).toHaveBeenCalledTimes(1);
+
+    // It did not land there and is held back; a new choice asks again at once.
+    upgrader.trigger("resume");
+    expect(answers).toHaveLength(3);
+    upgrader.trigger("routes-changed");
+    expect(answers).toHaveLength(4);
   });
 
   it("checks nothing on the relay's best route, and nothing while a check runs", async () => {

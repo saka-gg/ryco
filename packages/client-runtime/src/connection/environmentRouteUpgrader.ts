@@ -4,8 +4,9 @@
  *
  * While a machine is reached over a worse route than it has, its better
  * direct routes are checked every `BETTER_ROUTE_CHECK_INTERVAL_MS`, and at
- * once on a network change or a resume; one check runs at a time. When one
- * answers as the machine, the connection makes a new attempt, which walks the
+ * once on a network change, a resume or changed routes; one check runs at a
+ * time, and changed routes take the place of a running one. When one answers
+ * as the machine, the connection makes a new attempt, which walks the
  * routes itself. This module never opens a socket and never picks the route an
  * attempt takes: it only decides when an attempt is worth making. Readiness
  * and mutation authority stay with the attempt, which waits for a fresh shell
@@ -76,7 +77,16 @@ export function createEnvironmentRouteUpgrader(input: {
   };
 
   const trigger = (trigger: BetterRouteTrigger) => {
-    if (disposed || checking !== null) return;
+    if (disposed) return;
+    if (trigger === "routes-changed") {
+      // What a running check or upgrade was about is no longer what is wanted,
+      // and says nothing about the routes there are now.
+      checking?.abort();
+      checking = null;
+      pendingTarget = null;
+      state = INITIAL_BETTER_ROUTE_STATE;
+    }
+    if (checking !== null) return;
     settlePendingUpgrade();
     const routes = input.readRoutes();
     const active = routeByKey(input.readActiveRouteKey());
