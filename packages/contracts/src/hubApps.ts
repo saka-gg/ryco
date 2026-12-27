@@ -17,6 +17,12 @@ import { SpaceRole } from "./spaceRole.ts";
 export const HUB_APPS_MCP_PATH = "/mcp";
 /** The Hub page an app's sign-in opens; it takes the authorization request as `?request=`. */
 export const HUB_APPS_CONNECT_PATHNAME = "/connect";
+/**
+ * Where the Hub sends the browser for that page. It answers the app's document, which then shows
+ * itself as `/connect`: a service worker of an older client answers `/connect` with the app it
+ * cached, which has no such page, while every version leaves `/api` to the Hub.
+ */
+export const HUB_APPS_CONNECT_ENTRY_PATH = "/api/oauth/connect";
 
 // --- What an app may do ------------------------------------------------------------
 

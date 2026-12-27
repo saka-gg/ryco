@@ -141,23 +141,26 @@ export type HubAppCallResultInput = typeof HubAppCallResultInput.Type;
 
 // --- Operations ------------------------------------------------------------------------
 
-/** What each operation needs. The Hub checks it before it asks; the node checks it again. */
+/**
+ * What each operation needs, any one of them. The Hub checks it before it asks; the node checks it
+ * again.
+ */
 export const HUB_APP_OPERATIONS = {
-  "projects.list": "projects:read",
-  "models.list": "projects:read",
-  "threads.list": "threads:read",
-  "threads.read": "threads:read",
-  "threads.search": "threads:read",
-  "threads.wait": "threads:read",
-  "threads.changes": "changes:read",
-  "threads.start": "threads:write",
-  "threads.send": "threads:write",
-  "threads.stop": "threads:write",
-  "threads.update": "threads:write",
-  "projects.create": "projects:write",
-  "projects.update": "projects:write",
-  "requests.read": "threads:write",
-} as const satisfies Record<string, HubAppPermission>;
+  "projects.list": ["projects:read"],
+  "models.list": ["projects:read"],
+  "threads.list": ["threads:read"],
+  "threads.read": ["threads:read"],
+  "threads.search": ["threads:read"],
+  "threads.wait": ["threads:read"],
+  "threads.changes": ["changes:read"],
+  "threads.start": ["threads:write"],
+  "threads.send": ["threads:write"],
+  "threads.stop": ["threads:write"],
+  "threads.update": ["threads:write"],
+  "projects.create": ["projects:write"],
+  "projects.update": ["projects:write"],
+  "requests.read": ["threads:write", "projects:write"],
+} as const satisfies Record<string, ReadonlyArray<HubAppPermission>>;
 export type HubAppOperation = keyof typeof HUB_APP_OPERATIONS;
 
 const Name = Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(256));

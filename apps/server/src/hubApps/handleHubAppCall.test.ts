@@ -42,12 +42,10 @@ const operations = Object.keys(HUB_APP_OPERATIONS) as ReadonlyArray<HubAppOperat
 describe("handleHubAppCall", () => {
   it("allows each operation with its permission and refuses it without", async () => {
     for (const operation of operations) {
-      const others = (Object.values(HUB_APP_OPERATIONS) as ReadonlyArray<HubAppPermission>).filter(
-        (permission) =>
-          permission !== HUB_APP_OPERATIONS[operation] &&
-          // Whoever may ask for a project may also ask how that went.
-          !(operation === "requests.read" && permission === "projects:write"),
-      );
+      const needed: ReadonlyArray<HubAppPermission> = HUB_APP_OPERATIONS[operation];
+      const others = Object.values(HUB_APP_OPERATIONS)
+        .flat()
+        .filter((permission) => !needed.includes(permission));
       const [code] = await node.refused(operation, inputs("open", "open-thread")[operation], {
         access: { permissions: [...new Set(others)] },
       });
@@ -61,7 +59,7 @@ describe("handleHubAppCall", () => {
       const outcome = await node.call(operation, inputs("open", "open-thread")[operation], {
         access,
       });
-      const writes = HUB_APP_OPERATIONS[operation].endsWith(":write");
+      const writes = HUB_APP_OPERATIONS[operation].every((one) => one.endsWith(":write"));
       expect(outcome.kind === "error" && outcome.code === "refused", operation).toBe(writes);
     }
   });

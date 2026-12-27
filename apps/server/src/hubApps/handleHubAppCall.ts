@@ -154,7 +154,7 @@ export const handleHubAppCall =
       if (!allows(integration, operation)) {
         return yield* failCall(
           "refused",
-          `This app's access does not include this on this device (${HUB_APP_OPERATIONS[operation]}${
+          `This app's access does not include this on this device (${HUB_APP_OPERATIONS[operation].join(" or ")}${
             call.access.role === "viewer" ? ", and the account may only view this device" : ""
           }). Change what the app may do on the Hub, under Apps.`,
         );

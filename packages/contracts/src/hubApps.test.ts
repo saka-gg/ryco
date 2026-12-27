@@ -53,7 +53,11 @@ describe("connected app calls", () => {
     const operations = Object.keys(HUB_APP_OPERATIONS).toSorted();
     expect(Object.keys(HUB_APP_OPERATION_INPUTS).toSorted()).toEqual(operations);
     expect(Object.keys(HUB_APP_OPERATION_RESULTS).toSorted()).toEqual(operations);
-    expect(new Set(Object.values(HUB_APP_OPERATIONS))).toEqual(new Set(HUB_APP_PERMISSIONS));
+    expect(new Set(Object.values(HUB_APP_OPERATIONS).flat())).toEqual(new Set(HUB_APP_PERMISSIONS));
+  });
+
+  it("lets whoever may ask for a change ask how it went", () => {
+    expect(HUB_APP_OPERATIONS["requests.read"]).toEqual(["threads:write", "projects:write"]);
   });
 
   it("carries an operation the node may not know, for the node to refuse itself", () => {
