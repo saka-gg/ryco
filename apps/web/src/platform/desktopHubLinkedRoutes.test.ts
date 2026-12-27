@@ -69,7 +69,29 @@ vi.mock("../environments/runtime/catalog", () => ({
   },
 }));
 
+/** What main was told to accept, before each of its answers. */
+const main = vi.hoisted(() => {
+  const told: Array<ReadonlyArray<{ address: string; certificateSha256: string }>> = [];
+  // The route module asks once, when it loads, whether this desktop build can pin.
+  Object.assign(globalThis, {
+    window: {
+      desktopBridge: {
+        setLocalNetworkCertificates: async (certificates: (typeof told)[number]) => {
+          told.push(certificates);
+          return true;
+        },
+      },
+    },
+  });
+  return { told };
+});
+
 import { RELAY_ROUTE, environmentRouteKey } from "@ryco/client-runtime/connection";
+import { useNodeRoutesStore } from "@ryco/client-runtime/state/nodeRoutes";
+import { DEFAULT_CLIENT_SETTINGS } from "@ryco/contracts/settings";
+
+import { replaceClientSettingsSnapshot } from "../hooks/clientSettingsStore";
+import type { DesktopWorkspaceLiveRoute } from "./desktopWorkspaceSocket";
 
 import {
   createDesktopHubLinkedRoutes,
@@ -119,6 +141,10 @@ function linked(httpBaseUrl: string, overrides: Record<string, unknown> = {}) {
 }
 
 const signal = () => new AbortController().signal;
+const live = (
+  routeKey: string,
+  overrides: Partial<DesktopWorkspaceLiveRoute> = {},
+): DesktopWorkspaceLiveRoute => ({ routeKey, connectedAt: 1, roundTripMs: null, ...overrides });
 
 beforeEach(() => {
   remote.descriptors.clear();
@@ -134,6 +160,7 @@ beforeEach(() => {
   catalog.linked = [];
   catalog.removed = [];
   catalog.bearers = new Map([[DIRECT, "linked-bearer"]]);
+  replaceClientSettingsSnapshot(DEFAULT_CLIENT_SETTINGS);
 });
 
 afterEach(() => {
@@ -311,11 +338,13 @@ describe("Desktop's routes to a Hub machine", () => {
       expect(catalog.linked).toEqual([]);
       return true;
     });
-    const stop = keepDesktopHubRouteUpgraded({
+    const { stop } = keepDesktopHubRouteUpgraded({
       hubEnvironmentId: HUB,
       readActiveRouteKey: () => "http://100.64.1.20:3773",
+      readLive: () => live("http://100.64.1.20:3773"),
       mayUpgrade: () => false,
       withdrawDirectAccess,
+      upgrade: vi.fn(),
       reconnect,
     });
     try {
@@ -343,15 +372,20 @@ describe("Desktop's routes to a Hub machine", () => {
     // On the relay, with a linked address that does not answer (a home LAN while away).
     catalog.linked = [linked("http://100.64.1.20:3773")];
     const onRelay = vi.fn();
-    const stop = keepDesktopHubRouteUpgraded({
+    const { stop } = keepDesktopHubRouteUpgraded({
       hubEnvironmentId: HUB,
       readActiveRouteKey: () => environmentRouteKey(RELAY_ROUTE),
+      readLive: () => live(environmentRouteKey(RELAY_ROUTE)),
       mayUpgrade: () => true,
       withdrawDirectAccess: () => false,
+      upgrade: vi.fn(),
       reconnect: vi.fn(),
       onRelay,
     });
     try {
+      // Connected over the relay just now: the link is brought up to date at once.
+      expect(onRelay.mock.calls).toEqual([[{ fresh: true }]]);
+      onRelay.mockClear();
       await vi.advanceTimersByTimeAsync(10 * 60_000);
       // Hidden: no probe for ten minutes (ten before), while the link's renewal still rides on
       // each minute.
@@ -370,5 +404,90 @@ describe("Desktop's routes to a Hub machine", () => {
       vi.unstubAllGlobals();
       vi.useRealTimers();
     }
+  });
+
+  describe("on the local network", () => {
+    const LAN = "https://192.168.1.20:3783";
+    const TAILNET = "http://100.64.1.20:3773";
+    const certificateSha256 = "c".repeat(43);
+    const machine = () => {
+      const record = linked(TAILNET);
+      return {
+        ...record,
+        hubLink: {
+          ...record.hubLink,
+          addresses: [
+            { httpBaseUrl: TAILNET, wsBaseUrl: "ws://100.64.1.20:3773" },
+            { httpBaseUrl: LAN, wsBaseUrl: "wss://192.168.1.20:3783", certificateSha256 },
+          ],
+        },
+      };
+    };
+
+    it("goes there first, once main accepts the machine's certificate and no other", async () => {
+      catalog.linked = [machine()];
+      machineAt(LAN);
+      machineAt(TAILNET);
+      await expect(createDesktopHubLinkedRoutes(HUB).resolve(signal())).resolves.toEqual({
+        routeKey: LAN,
+        url: "wss://192.168.1.20:3783/ws?wsToken=linked-bearer-token",
+      });
+      expect(main.told.at(-1)).toEqual([{ address: "192.168.1.20", certificateSha256 }]);
+
+      // Direct connections are turned off: main is told to accept it no longer.
+      await forgetDesktopHubLinkedDirectAccess(HUB);
+      await vi.waitFor(() => expect(main.told.at(-1)).toEqual([]));
+    });
+
+    it("follows the person's order for every machine, and for this one", async () => {
+      catalog.linked = [machine()];
+      machineAt(LAN);
+      machineAt(TAILNET);
+      const taken = async () =>
+        (await createDesktopHubLinkedRoutes(HUB).resolve(signal()))?.routeKey ?? "relay";
+      const order = (settings: object) =>
+        replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...settings });
+      order({ nodeRouteOrder: ["tailscale"] });
+      expect(await taken()).toBe(TAILNET);
+      order({ nodeRouteOrder: ["hub"] });
+      expect(await taken()).toBe("relay");
+      order({ nodeRouteOrder: ["hub"], nodeRouteOrderByEnvironment: { [HUB]: ["lan"] } });
+      expect(await taken()).toBe(LAN);
+    });
+
+    it("publishes how the machine is reached, and moves when the person reorders the ways", async () => {
+      catalog.linked = [machine()];
+      machineAt(LAN);
+      machineAt(TAILNET);
+      let active = live(TAILNET, { connectedAt: 5, roundTripMs: 12 });
+      const upgrade = vi.fn();
+      const kept = keepDesktopHubRouteUpgraded({
+        hubEnvironmentId: HUB,
+        readActiveRouteKey: () => active.routeKey,
+        readLive: () => active,
+        mayUpgrade: () => true,
+        withdrawDirectAccess: () => false,
+        upgrade,
+        reconnect: vi.fn(),
+      });
+      const status = () => useNodeRoutesStore.getState().byEnvironmentId[HUB];
+      expect(status()).toMatchObject({ inUse: "tailscale", connectedAt: 5, roundTripMs: 12 });
+      expect(status()?.routes.map((route) => [route.kind, route.address])).toEqual([
+        ["lan", "192.168.1.20:3783"],
+        ["tailscale", "100.64.1.20:3773"],
+        ["hub", null],
+      ]);
+
+      replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, nodeRouteOrder: ["lan", "hub"] });
+      expect(status()?.routes.map((route) => route.kind)).toEqual(["lan", "hub", "tailscale"]);
+      await vi.waitFor(() => expect(upgrade).toHaveBeenCalledOnce());
+      active = live(LAN, { connectedAt: 9 });
+      kept.liveChanged();
+      expect(status()).toMatchObject({ inUse: "lan", connectedAt: 9, roundTripMs: null });
+      expect(status()?.routes[0]).toMatchObject({ kind: "lan", state: "in-use" });
+
+      kept.stop();
+      expect(status()).toBeUndefined();
+    });
   });
 });

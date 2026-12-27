@@ -21,6 +21,7 @@ const CLIENT_SETTING_HOMES = {
   whatsNewAfterUpdate: "about",
   nodeRouteOrder: "devices",
   nodeRouteOrderByEnvironment: "devices",
+  hubOnlyEnvironmentIds: "devices",
   confirmThreadArchive: "inbox",
   confirmThreadDelete: "inbox",
   confirmThreadUnpin: "inbox",
@@ -115,6 +116,7 @@ const SERVER_SETTING_HOMES = {
   observability: "diagnostics",
   agentControl: "agent-control",
   hubApps: "agent-control",
+  localNetworkConnections: "device",
   // Ryco's own MCP servers and hidden skills (Settings → MCP servers); project switches also
   // on each project's page.
   mcpServers: "plugins",

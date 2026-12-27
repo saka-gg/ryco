@@ -164,4 +164,51 @@ describe("issueLinkedDirectAccess", () => {
     ).toEqual({ kind: "unavailable", reason: "no-direct-endpoint" });
     expect(issued.length).toBe(before);
   });
+
+  const authority = {
+    trustSource: "account-enrolled",
+    enrollmentId: "enr_laptop",
+    clientIdentityFingerprint: Uint8Array.from([1]),
+    role: "owner",
+  } as const;
+  const localNetwork = {
+    certificateSha256: "a".repeat(43),
+    addresses: [{ httpBaseUrl: "https://192.168.1.20:3783", wsBaseUrl: "wss://192.168.1.20:3783" }],
+  };
+
+  it("links over the local network alone, naming the certificate beside its addresses", async () => {
+    const result = await Effect.runPromise(
+      issueLinkedDirectAccess({
+        authority,
+        deviceLabel: "Studio Mac",
+        environment,
+        endpoints: [ENDPOINTS[0]!],
+        localNetwork,
+        bootstrapCredentials,
+      }),
+    );
+    expect(result).toMatchObject({ kind: "issued", endpoints: [], localNetwork });
+  });
+
+  it("tells a linked device where the node is now without making a code", async () => {
+    const before = issued.length;
+    const result = await Effect.runPromise(
+      issueLinkedDirectAccess({
+        authority: { ...authority, nodeIdentityPublicKey: Uint8Array.from([0xfb]) },
+        deviceLabel: "Studio Mac",
+        environment,
+        endpoints: ENDPOINTS,
+        localNetwork: null,
+        addressesOnly: true,
+        bootstrapCredentials,
+      }),
+    );
+    expect(result).toMatchObject({
+      kind: "addresses",
+      environmentId: "env-direct",
+      nodeIdentityPublicKey: "-w",
+    });
+    expect(result).not.toHaveProperty("localNetwork");
+    expect(issued.length).toBe(before);
+  });
 });

@@ -197,6 +197,7 @@ import {
   resolveLinuxAutostartPath,
   wasLaunchedAtLogin,
 } from "./launchAtLogin.ts";
+import { createLocalNetworkCertificates } from "./localNetworkCertificates.ts";
 
 import { isBackendReadinessAborted, waitForHttpReady } from "./backendReadiness.ts";
 import { createBackendRestartBackoff } from "./backendRestartBackoff.ts";
@@ -345,6 +346,7 @@ import {
   CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL,
   CREATE_HUB_NODE_LINK_CHANNEL,
   HUB_ACCOUNT_CHANNEL,
+  LOCAL_NETWORK_CERTIFICATES_CHANNEL,
   DESKTOP_COMPUTER_USE_IPC,
 } from "./desktopIpcChannels.ts";
 
@@ -4847,6 +4849,12 @@ function registerIpcHandlers(): void {
         .createNodeLink(rawInput)
         .catch((): DesktopHubNodeLinkResult => ({ outcome: "refused", reason: "unavailable" }));
     },
+  );
+  const localNetworkCertificates = createLocalNetworkCertificates(session.defaultSession);
+  handleAppInvoke(
+    LOCAL_NETWORK_CERTIFICATES_CHANNEL,
+    (_event, rawCertificates: unknown) => localNetworkCertificates.replace(rawCertificates),
+    { requireMainFrame: true },
   );
   ipcMain.removeHandler(HUB_ACCOUNT_CHANNEL);
   ipcMain.handle(

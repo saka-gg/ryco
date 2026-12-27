@@ -33,6 +33,7 @@
     "./terminalReports": "./src/terminalReports.ts",
     "./cliProxyHubUrl": "./src/cliProxyHubUrl.ts",
     "./loopbackHost": "./src/loopbackHost.ts",
+    "./privateAddress": "./src/privateAddress.ts",
     "./sourceControlDetailContent": "./src/sourceControlDetailContent.ts",
     "./utf8Truncate": "./src/utf8Truncate.ts",
     "./cliProxyHubCredentials": "./src/cliProxyHubCredentials.ts",

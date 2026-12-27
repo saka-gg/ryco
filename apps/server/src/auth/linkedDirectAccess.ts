@@ -1,6 +1,7 @@
 import type {
   AdvertisedEndpoint,
   AuthLinkedDirectAccess,
+  AuthLocalNetworkAccess,
   ExecutionEnvironmentDescriptor,
 } from "@ryco/contracts";
 import { Duration, Effect } from "effect";
@@ -15,6 +16,9 @@ import { base64UrlEncode } from "./utils.ts";
 
 /** A linked code is redeemed straight away by the device that asked for it. */
 export const LINKED_DIRECT_ACCESS_CODE_TTL = Duration.minutes(2);
+
+/** The subject of every session redeemed from a linked code. */
+export const LINKED_DIRECT_ACCESS_SUBJECT = "hub-linked";
 
 const REACHABILITY_ORDER: Readonly<Record<AdvertisedEndpoint["reachability"], number>> = {
   "private-network": 0,
@@ -65,31 +69,40 @@ export const issueLinkedDirectAccess = (input: {
   readonly deviceLabel: string;
   readonly environment: ExecutionEnvironmentDescriptor;
   readonly endpoints: ReadonlyArray<AdvertisedEndpoint>;
+  /** The node on its local network, for a client that asked for it. */
+  readonly localNetwork?: AuthLocalNetworkAccess | null;
+  /** The client is linked already and asks where the node is now: no code is made. */
+  readonly addressesOnly?: boolean;
   readonly bootstrapCredentials: Pick<BootstrapCredentialServiceShape, "issueOneTimeToken">;
 }): Effect.Effect<AuthLinkedDirectAccess | null, BootstrapCredentialError> =>
   Effect.gen(function* () {
     const authority = input.authority;
     if (authority.trustSource === "none") return null;
     const endpoints = linkedDirectAccessEndpoints(input.endpoints);
-    if (endpoints.length === 0) {
+    const reached = {
+      environmentId: input.environment.environmentId,
+      endpoints,
+      ...(input.localNetwork ? { localNetwork: input.localNetwork } : {}),
+      ...(authority.nodeIdentityPublicKey === undefined
+        ? {}
+        : { nodeIdentityPublicKey: base64UrlEncode(authority.nodeIdentityPublicKey) }),
+    };
+    if (input.addressesOnly === true) return { kind: "addresses", ...reached } as const;
+    if (endpoints.length === 0 && !input.localNetwork) {
       return { kind: "unavailable", reason: "no-direct-endpoint" } as const;
     }
     const issued = yield* input.bootstrapCredentials.issueOneTimeToken({
       ttl: LINKED_DIRECT_ACCESS_CODE_TTL,
       role: "client",
-      subject: "hub-linked",
+      subject: LINKED_DIRECT_ACCESS_SUBJECT,
       label: `Linked through Hub · ${input.deviceLabel}`,
       link: accessLinkForRelayAuthority(authority),
     });
     return {
       kind: "issued",
-      environmentId: input.environment.environmentId,
+      ...reached,
       label: input.environment.label,
-      endpoints,
       credential: issued.credential,
       expiresAt: issued.expiresAt,
-      ...(authority.nodeIdentityPublicKey === undefined
-        ? {}
-        : { nodeIdentityPublicKey: base64UrlEncode(authority.nodeIdentityPublicKey) }),
     } as const;
   });

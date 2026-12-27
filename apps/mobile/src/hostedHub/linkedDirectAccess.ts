@@ -166,7 +166,7 @@ export function createMobileLinkedDirectAccess(deps: MobileLinkedDirectAccessDep
   /** Drop a link and its bearer; the machine's connection leaves the route. */
   async function dropLink(record: SavedEnvironmentRecord): Promise<void> {
     deps.catalog.registryStore.getState().remove(record.environmentId);
-    routes.forgetRefusal(record.httpBaseUrl);
+    routes.forgetRecord(record);
     await deps.catalog.removeBearerToken(record.environmentId).catch(() => undefined);
   }
 
@@ -180,7 +180,7 @@ export function createMobileLinkedDirectAccess(deps: MobileLinkedDirectAccessDep
     };
     const access = await deps.issueLinkedDirectAccess(machine.environmentId);
     forgotten();
-    if (access.kind === "unavailable") return "no-direct-endpoint";
+    if (access.kind !== "issued") return "no-direct-endpoint";
     // A machine paired by hand stays an environment of its own.
     if (deps.catalog.get(access.environmentId) !== null) return "already-paired";
     if (access.nodeIdentityPublicKey === undefined) return "node-update-required";
@@ -211,6 +211,9 @@ export function createMobileLinkedDirectAccess(deps: MobileLinkedDirectAccessDep
         hubEnvironmentId: machine.environmentId,
         linkedAt: now,
         nodeIdentityPublicKey: target.nodeIdentityPublicKey,
+        // Never one with a certificate of its own: the phone cannot check that
+        // yet, so it does not ask for the machine's local network addresses.
+        addresses: target.addresses,
       },
     };
     // The bearer first: a record saved without one would show the machine as

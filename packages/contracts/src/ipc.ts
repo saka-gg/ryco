@@ -623,6 +623,12 @@ export interface DesktopLaunchAtLoginState {
   readonly requiresApproval: boolean;
 }
 
+/** A device's own certificate (SHA-256, base64url) at one of its private IPv4 addresses. */
+export interface DesktopLocalNetworkCertificate {
+  readonly address: string;
+  readonly certificateSha256: string;
+}
+
 /** Secret-free projection of Desktop main's native Hub identity workflow. */
 export interface DesktopHostedIdentityState {
   readonly status: "signed-out" | "ready" | "unavailable";
@@ -1328,6 +1334,14 @@ export interface DesktopBridge {
    * is not signed in to a Hub. Absent from older desktop builds.
    */
   createHubNodeLink?: (input: HubNodeLinkCreateInput) => Promise<DesktopHubNodeLinkResult>;
+  /**
+   * The certificates of the account's devices on the local network, each accepted at its address
+   * and nowhere else (`docs/environment-routes.md`). Replaces the ones named before. `false` when
+   * main refused the list; absent from older desktop builds, which then use no such address.
+   */
+  setLocalNetworkCertificates?: (
+    certificates: ReadonlyArray<DesktopLocalNetworkCertificate>,
+  ) => Promise<boolean>;
   /** The Hub account's devices, apps and settings by Desktop's own Hub session. */
   hubAccount?: (request: DesktopHubAccountRequest) => Promise<DesktopHubAccountResult>;
   /**

@@ -319,6 +319,72 @@ describe("desktop transport frame buffers", () => {
       vi.unstubAllGlobals();
     });
 
+    it("reports the open route with its round trip, and waits for requests before an upgrade", async () => {
+      vi.stubGlobal("WebSocket", FakeWebSocket);
+      vi.useFakeTimers();
+      const changes = vi.fn();
+      const resolve = vi.fn(async (_signal: AbortSignal, _options?: object) => ({
+        routeKey: "https://192.168.1.20:3783",
+        url: "wss://192.168.1.20:3783/ws?wsToken=t",
+      }));
+      const factory = new DesktopWorkspaceIpcSocketFactory(
+        EnvironmentId.make("env_hub"),
+        relayBridge(),
+        { resolve },
+        changes,
+      );
+      const { lifecycleHandlers: on } = factory;
+      try {
+        factory.createSocket(await factory.nextUrl());
+        expect(resolve).toHaveBeenLastCalledWith(expect.anything(), { relayFailed: false });
+        expect(factory.live).toBeNull();
+        on.onOpen?.();
+        expect(factory.live).toMatchObject({
+          routeKey: "https://192.168.1.20:3783",
+          roundTripMs: null,
+        });
+        on.onHeartbeatPing?.();
+        await vi.advanceTimersByTimeAsync(4);
+        on.onHeartbeatPong?.();
+        expect(factory.live?.roundTripMs).toBe(4);
+        // An answer without a question measures nothing.
+        on.onHeartbeatPong?.();
+        expect(changes).toHaveBeenCalledTimes(2);
+
+        on.onRequestStart?.({ id: "1", tag: "git.commit", stream: false });
+        on.onRequestStart?.({ id: "2", tag: "subscribe", stream: true });
+        const quiet = vi.fn();
+        void factory.whenQuiet().then(quiet);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(quiet).not.toHaveBeenCalled();
+        on.onRequestExit?.({ id: "1", tag: "git.commit", stream: false });
+        await vi.advanceTimersByTimeAsync(100);
+        expect(quiet).toHaveBeenCalledOnce();
+
+        on.onClose?.({ code: 1006, reason: "" }, { intentional: false });
+        expect(factory.live).toBeNull();
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("tells the walk when the relay just failed, so the ways after the Hub are tried too", async () => {
+      const resolve = vi.fn(async (_signal: AbortSignal, _options?: object) => null);
+      const factory = new DesktopWorkspaceIpcSocketFactory(
+        EnvironmentId.make("env_hub"),
+        relayBridge(),
+        { resolve },
+      );
+      factory.createSocket(await factory.nextUrl());
+      expect(resolve).toHaveBeenLastCalledWith(expect.anything(), { relayFailed: false });
+      await factory.nextUrl();
+      expect(resolve).toHaveBeenLastCalledWith(expect.anything(), { relayFailed: true });
+      factory.lifecycleHandlers.onSessionStart?.();
+      await factory.nextUrl();
+      expect(resolve).toHaveBeenLastCalledWith(expect.anything(), { relayFailed: false });
+    });
+
     it("withdraws an opening direct socket without allowing its late lifecycle events", async () => {
       vi.stubGlobal("WebSocket", FakeWebSocket);
       const bridge = relayBridge();

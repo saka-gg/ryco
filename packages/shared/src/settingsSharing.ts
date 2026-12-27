@@ -97,6 +97,8 @@ export const SERVER_SETTING_SHARING = {
   agentControl: "shareable",
   // Lets the Hub start work on this machine: each device's owner opts in there.
   hubApps: "device-only",
+  // Opens this machine's own network addresses.
+  localNetworkConnections: "device-only",
   // Commands this machine runs, addresses it calls and their secrets; the project map is keyed
   // by node-local ids.
   mcpServers: "device-only",

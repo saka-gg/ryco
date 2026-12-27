@@ -216,11 +216,25 @@ export class DesktopWorkspaceIpcSocket {
 export interface DesktopWorkspaceDirectRoutes {
   readonly resolve: (
     signal: AbortSignal,
+    /** The relay was tried and failed: also the routes the person put after the Hub. */
+    options?: { readonly relayFailed: boolean },
   ) => Promise<{ readonly routeKey: string; readonly url: string } | null>;
 }
 
 /** The route the current attempt took: a direct route's key, or `"relay"`. */
 export type DesktopWorkspaceActiveRoute = string;
+
+/** The open connection, as the surfaces about it show it. */
+export interface DesktopWorkspaceLiveRoute {
+  readonly routeKey: DesktopWorkspaceActiveRoute;
+  readonly connectedAt: number;
+  /** The last keepalive's round trip; the first one takes some seconds. */
+  readonly roundTripMs: number | null;
+}
+
+/** How long an upgrade waits for the requests under way, which it would fail. */
+const QUIET_WAIT_MS = 10_000;
+const QUIET_CHECK_MS = 100;
 
 export class DesktopWorkspaceIpcSocketFactory {
   readonly #environmentId: EnvironmentId;
@@ -243,6 +257,11 @@ export class DesktopWorkspaceIpcSocketFactory {
   #retryable = true;
   #retryAfterMs: number | undefined;
   #currentSocket: DesktopWorkspaceIpcSocket | WebSocket | null = null;
+  #live: DesktopWorkspaceLiveRoute | null = null;
+  #pingedAt: number | null = null;
+  /** Requests waiting for their one answer; streams resume on the next socket by themselves. */
+  readonly #requests = new Set<string>();
+  readonly #onLiveChange: (() => void) | undefined;
   readonly #policy = new HostedReconnectPolicy();
 
   readonly lifecycleHandlers: WsProtocolLifecycleHandlers = {
@@ -258,20 +277,51 @@ export class DesktopWorkspaceIpcSocketFactory {
       this.#retryAfterMs = undefined;
       this.#policy.opened();
       if (this.#activeRoute === "relay") this.#relayRefused = false;
+      if (this.#activeRoute !== null) {
+        this.#setLive({ routeKey: this.#activeRoute, connectedAt: Date.now(), roundTripMs: null });
+      }
     },
-    onClose: () => this.#policy.closed(),
+    onClose: () => {
+      this.#policy.closed();
+      this.#requests.clear();
+      this.#setLive(null);
+    },
+    onHeartbeatPing: () => {
+      this.#pingedAt = performance.now();
+    },
+    onHeartbeatPong: () => {
+      if (this.#pingedAt === null || this.#live === null) return;
+      const roundTripMs = Math.max(1, Math.round(performance.now() - this.#pingedAt));
+      this.#pingedAt = null;
+      if (roundTripMs !== this.#live.roundTripMs) this.#setLive({ ...this.#live, roundTripMs });
+    },
+    onRequestStart: ({ id, stream }) => {
+      if (!stream) this.#requests.add(id);
+    },
+    onRequestExit: ({ id }) => this.#requests.delete(id),
+    onRequestInterrupt: ({ id }) => this.#requests.delete(id),
     isSocketCurrent: (socket) => socket === (this.#currentSocket as unknown),
     onSessionStart: () => {
       this.#invalidatePending();
+      this.#requests.clear();
+      this.#setLive(null);
       this.#retryable = true;
       this.#retryAfterMs = undefined;
     },
     onDispose: () => {
       this.#disposed = true;
       this.#invalidatePending();
+      this.#setLive(null);
     },
     isTerminalUrlError: () => this.#disposed || !this.#retryable,
   };
+
+  #setLive(next: DesktopWorkspaceLiveRoute | null): void {
+    if (next === null) this.#pingedAt = null;
+    if (next === this.#live) return;
+    this.#live = next;
+    this.#onLiveChange?.();
+  }
 
   #invalidatePending(): void {
     this.#generation += 1;
@@ -289,10 +339,28 @@ export class DesktopWorkspaceIpcSocketFactory {
     environmentId: EnvironmentId,
     bridge: DesktopWorkspaceTransportBridge,
     directRoutes?: DesktopWorkspaceDirectRoutes,
+    onLiveChange?: () => void,
   ) {
     this.#environmentId = environmentId;
     this.#bridge = bridge;
     this.#directRoutes = directRoutes ?? null;
+    this.#onLiveChange = onLiveChange;
+  }
+
+  /** The open connection's route, or null while there is none. */
+  get live(): DesktopWorkspaceLiveRoute | null {
+    return this.#live;
+  }
+
+  /**
+   * Settles once no request waits for an answer, or after a while anyway: an
+   * upgrade replaces the socket, and a request under way on it would fail.
+   */
+  async whenQuiet(): Promise<void> {
+    const deadline = Date.now() + QUIET_WAIT_MS;
+    while (this.#requests.size > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => globalThis.setTimeout(resolve, QUIET_CHECK_MS));
+    }
   }
 
   /** The route the open (or opening) socket took, or null before the first attempt. */
@@ -321,6 +389,7 @@ export class DesktopWorkspaceIpcSocketFactory {
     }
     this.#invalidatePending();
     this.#activeRoute = null;
+    this.#setLive(null);
     // Fence lifecycle events before closing, including an open racing with removal.
     directSocket?.close();
     // An explicit unlink must never override a terminal relay refusal.
@@ -338,7 +407,9 @@ export class DesktopWorkspaceIpcSocketFactory {
     // HTTP proof and token requests can succeed while the WebSocket never works.
     // Try the relay next. If that fails too, let the following retry walk both
     // routes again instead of locking the machine onto a broken relay.
-    const failedDirect = this.#currentSocket !== null && this.#activeRoute !== "relay";
+    const failed = this.#currentSocket !== null;
+    const failedDirect = failed && this.#activeRoute !== "relay";
+    const relayFailed = failed && this.#activeRoute === "relay";
     this.#currentSocket = null;
     if (failedDirect) this.#directUpgradeAfter = Date.now() + BETTER_ROUTE_HOLDBACK_MS;
     if (this.#directRoutes && !this.#relayRefused && !failedDirect) {
@@ -348,7 +419,9 @@ export class DesktopWorkspaceIpcSocketFactory {
       this.#pendingRouteCheck?.abort();
       const check = new AbortController();
       this.#pendingRouteCheck = check;
-      const direct = await this.#directRoutes.resolve(check.signal).catch(() => null);
+      const direct = await this.#directRoutes
+        .resolve(check.signal, { relayFailed })
+        .catch(() => null);
       if (this.#pendingRouteCheck === check) this.#pendingRouteCheck = null;
       if (this.#disposed || generation !== this.#generation || check.signal.aborted) {
         throw new Error("Desktop workspace transport was cancelled.");

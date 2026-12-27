@@ -192,6 +192,8 @@ export const ClientSettingsSchema = Schema.Struct({
   // for one by its Hub environment id. Unset is the default order, the local network first.
   nodeRouteOrder: Schema.optionalKey(NodeRouteOrder),
   nodeRouteOrderByEnvironment: Schema.optionalKey(Schema.Record(EnvironmentId, NodeRouteOrder)),
+  // Hub devices this app reaches only through the Hub, by their Hub environment id.
+  hubOnlyEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHAT_WIDTH))),
   // A simulator an agent boots or attaches in a chat floats over that chat; off opens it as a
   // device tab in the workspace panel instead.
@@ -1339,6 +1341,9 @@ export const ServerSettings = Schema.Struct({
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   agentControl: AgentControlSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   hubApps: HubAppsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  // Whether the account's own devices may reach this node over its local network, encrypted
+  // (docs/environment-routes.md). The node opens its addresses only once one of them asks.
+  localNetworkConnections: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Ryco's own MCP servers, added to every provider session that can take them per session
   // (`agentTools.ts`). Node-scoped: each is a command this node runs or an address it calls, so
   // never shared between devices. Sensitive values live in the secret store.
@@ -1543,6 +1548,7 @@ export const ServerSettingsPatch = Schema.Struct({
       ),
     }),
   ),
+  localNetworkConnections: Schema.optionalKey(Schema.Boolean),
   hubApps: Schema.optionalKey(
     Schema.Struct({
       enabled: Schema.optionalKey(Schema.Boolean),
@@ -1612,6 +1618,7 @@ export const ClientSettingsPatch = Schema.Struct({
   privateThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   nodeRouteOrder: Schema.optionalKey(NodeRouteOrder),
   nodeRouteOrderByEnvironment: Schema.optionalKey(Schema.Record(EnvironmentId, NodeRouteOrder)),
+  hubOnlyEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
   chatWidth: Schema.optionalKey(ChatWidth),
   deviceAutoShowFloating: Schema.optionalKey(Schema.Boolean),
   favorites: Schema.optionalKey(Schema.Array(ModelFavorite)),
