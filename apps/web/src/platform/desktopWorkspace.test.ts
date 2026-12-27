@@ -748,6 +748,19 @@ describe("desktop workspace connection demand", () => {
 
   it("holds a connect that arrives before the first state until that state names the machine", async () => {
     vi.useFakeTimers();
+    // As a launch finds it: nothing yet says which account is signed in.
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        desktopBridge: {
+          getDesktopWorkspaceState: async () => workspaceState(false, "signed-out"),
+        },
+      },
+    });
+    const stopSignedOut = startDesktopWorkspaceBridge();
+    await vi.advanceTimersByTimeAsync(0);
+    stopSignedOut();
+    expect(readDesktopWorkspaceState().accountId).toBeNull();
     let listener: ((command: DesktopWorkspaceConnectionCommand) => void) | undefined;
     let answer!: (state: DesktopWorkspaceStateProjection) => void;
     const report = vi.fn(async () => workspaceState(true));

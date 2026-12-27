@@ -492,6 +492,9 @@ export function startDesktopWorkspaceBridge(): () => void {
       // Signed out, or another account: the links this Desktop made for the
       // previous account's machines, and their bearers, go with it.
       if (publicationAccountId !== null) {
+        // Commands of the account that is left. One that arrived before the first state named
+        // its account is the new one's: main sends it once and counts the machine as connected.
+        commands.clear();
         void import("./desktopHubLinkedRoutes")
           .then(({ forgetDesktopHubLinkedDirectAccess }) => forgetDesktopHubLinkedDirectAccess())
           .catch(() => undefined);
@@ -499,7 +502,6 @@ export function startDesktopWorkspaceBridge(): () => void {
       publications.clear();
       forgetThreadContentPublications();
       resetCachedThreadContent();
-      commands.clear();
       publicationAccountId = state.accountId;
     }
     for (const environmentId of publications.keys()) {
