@@ -134,15 +134,15 @@ function NodeDetailBody({ node }: { readonly node: HostedHubNode }) {
         </DataListItem>
       ) : null}
       <DataListItem
-        term="Node ID"
+        term="Device ID"
         mono
         action={
           <Button
             size="icon-xs"
             variant="ghost"
             // Icon-only, so the label *is* the accessible name and has to swap
-            // with the glyph rather than staying "Copy node ID" after a copy.
-            aria-label={isCopied ? "Copied" : "Copy node ID"}
+            // with the glyph rather than staying "Copy device ID" after a copy.
+            aria-label={isCopied ? "Copied" : "Copy device ID"}
             onClick={() => copyToClipboard(node.id, undefined)}
           >
             {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
@@ -197,7 +197,7 @@ export function HostedNodeDetail({
 
   if (isPhoneTier) {
     return (
-      <MobileSheet open={open} onOpenChange={onOpenChange} label={`Node details: ${node.label}`}>
+      <MobileSheet open={open} onOpenChange={onOpenChange} label={`Device details: ${node.label}`}>
         <MobileSheetHeader>
           <MobileSheetTitle>{node.label}</MobileSheetTitle>
           <MobileSheetDescription>{nodeMetaLine(node)}</MobileSheetDescription>

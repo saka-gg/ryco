@@ -29,9 +29,11 @@ import type { Plugin } from "vite";
 export const CLIENT_MODE_SEAM_MODULES = [
   "hostedHub/state.ts",
   "hostedHub/bootGate.ts",
+  "hostedHub/nodeRoutes.ts",
   "hostedHub/transport.ts",
   "hostedHub/hostedConnectionCoordinator.ts",
   "components/hostedHub/HostedConnectionControls.tsx",
+  "components/hostedHub/home/WorkspaceHome.tsx",
   "components/NoActiveThreadHostedStatus.tsx",
   "pwa/lifecycle.ts",
 ] as const;

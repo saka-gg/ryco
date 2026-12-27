@@ -138,15 +138,15 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
       <div>
         <CheckCircle2Icon aria-hidden className="size-8 text-primary" />
         <h1 className="mt-4 text-2xl font-semibold">
-          {status === "approved" ? "Machine added" : "Enrollment denied"}
+          {status === "approved" ? "Device added" : "Request denied"}
         </h1>
         <p role="status" className="mt-2 text-sm text-muted-foreground">
           {status === "approved"
-            ? "It finishes linking on its own and shows up in your nodes within a few seconds."
-            : "This ceremony cannot be reused. Start a new enrollment on the node if needed."}
+            ? "It finishes linking on its own and shows up on your home page within a few seconds."
+            : "This code cannot be used again. Start linking on the device once more if needed."}
         </p>
         <Button className="mt-5" onClick={close}>
-          Back to nodes
+          Back to your devices
         </Button>
       </div>
     );
@@ -156,9 +156,9 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
     return (
       <div>
         <HubStepIndicator step={2} total={2} label="Review and approve" />
-        <h1 className="text-2xl font-semibold tracking-tight">Is this your machine?</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Is this your device?</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Compare these details with what the machine shows, the fingerprint above all. Approve only
+          Compare these details with what the device shows, the fingerprint above all. Approve only
           if every field matches.
         </p>
         {/* The same primitive the node detail sheet uses. The fingerprint is
@@ -206,7 +206,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
         ) : (
           <div className="mt-5 flex flex-wrap gap-2">
             <Button disabled={pending} onClick={() => void approve()}>
-              {pending ? "Approving…" : "Approve node"}
+              {pending ? "Approving…" : "Approve device"}
             </Button>
             <Button
               variant="outline"
@@ -227,14 +227,14 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
   return (
     <div>
       <HubStepIndicator step={1} total={2} label="Enter the device code" />
-      <h1 className="text-2xl font-semibold tracking-tight">Add a machine</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Add a device</h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        A node is a computer running Ryco. Link it to your account and you can reach its projects
-        and agents from any browser.
+        Link a computer that runs Ryco to your account and you can reach its projects and agents
+        from any browser.
       </p>
 
       <ol className="mt-6 space-y-3">
-        <EnrollmentStep index={1} title="Start linking on that machine">
+        <EnrollmentStep index={1} title="Start linking on that computer">
           <SlidingTabs
             tabs={ENROLLMENT_SOURCES}
             activeId={source}
@@ -296,7 +296,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
               />
               <div className="flex shrink-0 gap-2">
                 <Button type="submit" disabled={pending}>
-                  {pending ? "Looking up…" : "Review node"}
+                  {pending ? "Looking up…" : "Review device"}
                 </Button>
                 <Button type="button" variant="outline" onClick={close}>
                   Cancel
@@ -304,7 +304,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
               </div>
             </div>
             <p className="mt-2 text-muted-foreground text-xs">
-              Codes expire after ten minutes. You compare the machine's details before anything is
+              Codes expire after ten minutes. You compare the device's details before anything is
               approved.
             </p>
           </form>
@@ -313,7 +313,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
 
       <p className="mt-5 text-muted-foreground text-xs">
         Signing in with a password and two-factor authentication? Run{" "}
-        <code className="font-mono text-foreground">ryco hub login</code> on the machine instead and
+        <code className="font-mono text-foreground">ryco hub login</code> on the device instead and
         skip the code.
       </p>
     </div>

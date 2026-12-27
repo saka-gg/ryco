@@ -103,6 +103,14 @@ function isNativeAuthorizationPath(pathname: string): boolean {
 }
 
 /**
+ * An app's sign-in (`docs/hub-apps.md`) opens on whatever the person holds,
+ * often in a window the app made: nothing may stand in front of it.
+ */
+function isAppConnectPath(pathname: string): boolean {
+  return pathname === "/connect" && isHostedHubMode();
+}
+
+/**
  * Whether `pathname` renders a root surface at all: pairing and a native
  * app's sign-in handoff render only their own route, so the boot neither
  * downloads nor waits for the shell there.
@@ -430,7 +438,8 @@ function RootRoutePendingView() {
 function RootRouteView() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
-  const canShowInterstitial = rendersRootSurface(pathname) && isAppSessionGate(authGateState);
+  const canShowInterstitial =
+    rendersRootSurface(pathname) && !isAppConnectPath(pathname) && isAppSessionGate(authGateState);
   const [showInterstitial, setShowInterstitial] = useState(() => {
     if (!canShowInterstitial || !isPhoneAppInterstitialEnabled()) return false;
     return shouldShowPhoneAppInterstitial({

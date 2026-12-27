@@ -440,6 +440,11 @@ const SETTINGS_SEARCH_SPECS: ReadonlyArray<SettingsSearchSpec> = [
     targetId: "Agent Control",
   },
   {
+    id: "connected-apps",
+    section: "agent-control",
+    storage: "device",
+  },
+  {
     id: "mcp-servers",
     section: "plugins",
     storage: "device",

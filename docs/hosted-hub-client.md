@@ -39,6 +39,7 @@ https://hub.example/
   /api/relay/tickets
   /v1/relay/session
   /v1/relay/client
+  /mcp and /api/oauth/*   connected apps, on a Hub that serves them (hub-apps.md)
 ```
 
 That topology is required. Ryco does not add permissive CORS, alternate browser tokens, or a second
@@ -363,9 +364,9 @@ An address holds no demand of its own: going to a page no node owns connects not
 only the demand of the view that was left, and the warm set stays the demand executor's to manage. A
 mounted view holds the demand of the node it shows: a thread view its own node's, and Settings and
 Tasks that of the node under the cursor, so a reload on either connects that node once one is
-chosen. Beside them, a choice holds a short demand: choosing a node in the node directory opens home
-with the cursor on that node and holds that node's demand for a few seconds, as a press on one of
-its thread rows does for the row's node. The cursor is cleared only where it always was: sign-out,
+chosen. Home holds that of the device whose card is open, for as long as it is. Beside them, a
+choice holds a short demand: choosing a device moves the cursor to it on home and holds its demand
+for a few seconds, as a press on one of its thread rows does for the row's node. The cursor is cleared only where it always was: sign-out,
 an account change, and a node that is revoked, removed from the directory, or ends in a terminal
 failure.
 
@@ -394,7 +395,8 @@ guarantees, and the two MUST NOT be described in the same terms. Only the node's
 policy refuses plaintext for browsers.
 
 Absent, revoked, unauthorized, removed, or incompatible routed nodes and malformed segments fail
-closed to the node directory with a bounded explanation. An offline node or temporarily stale
+closed to the account's devices with a bounded explanation: the Hub's home without the workspace
+beside it, or the phone presentation's node list. Nothing connects until the person chooses. An offline node or temporarily stale
 directory can keep an already known cached thread visible without acquiring mutation authority.
 A signed-out or expired
 session shows the normal passkey surface; the routed node resumes only after re-authentication and
@@ -860,6 +862,15 @@ Native enrollment, grant-verification keyset, native relay-ticket/grant, device-
 and revocation-event routes are always network-only even if a future route name resembles a static
 asset. Request method and response headers do not relax that denylist.
 
+Two addresses of connected apps are network-only for a page navigation too. `/api/oauth/*` is the
+Hub's OAuth server, which an assistant sends the browser to. `/connect`, the page that asks the
+person, is the app's own document, but the Hub answers it with headers that keep a sign-in opened in
+a popup connected to the assistant's window; a cached document would carry the shell's. The sign-in
+arrives at `/api/oauth/connect`, which a worker from before connected apps leaves to the Hub as well,
+and the app shows it as `/connect` before anything reads the address (`installHostedNodeHistory`).
+Reloading `/connect` while such an old worker still controls the tab shows the older app; going back
+to the assistant and connecting again does not.
+
 ## Mobile installation and updates
 
 On Android Chrome, Ryco exposes **Install Ryco** when the browser supplies its native install
@@ -985,10 +996,48 @@ updating the app is on **Sessions & devices**, and a node that failed to connect
 **Manage devices** and **Sign out** on its own page. The phone
 presentation keeps its connection pill and sheet.
 
+## Home
+
+`/` is the account's home, beside the thread sidebar: a card for each device with its platform,
+whether it is online, what runs there and whether connected apps are on; the threads worth
+continuing, those that wait for the person first; and the connected apps. A card opens its device in
+place, with its projects and threads to start from or go back to, and **Device details** keeps the
+metadata, Rename and Revoke. What a device that is not there was doing when last seen is not counted
+as running now.
+
+What a connected app asked for and may not do without the person ("Ask me first", or a new project)
+waits on its device, and shows on home as **Waiting for your approval** with the same card a chat of
+that device shows. The Hub never sees such a request, so home connects the devices where one can
+still be waiting: apps are on there, and an app that asks first used the account within the time a
+device holds a request. Otherwise home draws from what the browser already holds and opens no
+connection of its own; the workspace coordinator loads missing thread lists as before. How a session is protected is behind **How your
+connection is protected** at its foot, in the words the current channel earns.
+
+`/nodes`, the device list of earlier versions, opens home. The phone presentation keeps that list and
+its address. `/nodes/enroll` is still the page that adds a device. With no device the home page is the
+Hub's own, without a workspace, and explains how to add the first.
+
+## Connected apps
+
+**Apps** (`/apps`) is where the account connects assistants to its devices and decides what each may
+do; [hub-apps.md](hub-apps.md) describes the feature. `/connect?request=<id>` is the page an app's
+sign-in opens. It says who asks as far as the Hub can vouch for it, what the app gets, and which
+devices take apps now. Signed out, it asks the person to sign in and comes back to the same request:
+that id is the only thing a sign-in ever returns to, it is kept in memory and in the history entry,
+and it is no credential. After the answer the page follows the Hub's address only to a web page or to
+Cursor's own app.
+
+**Turn on** for a device, wherever it is offered, writes that device's own `hubApps` setting over its
+hosted session, under the same mutation lease and owner capability as its settings page. The device
+tells the Hub, so the overview is read again shortly after, and when the page is returned to.
+
+`/mcp` opened by hand goes to **Apps**. A Hub without connected apps answers 404 to the overview: the
+page says so, and home leaves the subject out.
+
 ## Account pages
 
-Every signed-in Hub page carries the same bar: **Nodes** and **Account**, and an account menu named
-after the signed-in account. The account has four pages, each with its own address:
+Every signed-in Hub page carries the same bar: **Home**, **Apps** and **Account**, and an account
+menu named after the signed-in account. The account has four pages, each with its own address:
 
 | Page               | Address               | What it holds                                                                                           |
 | ------------------ | --------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -1014,7 +1063,8 @@ last active. Any other session can be ended on its own, or all others at once. E
 one is signing out.
 
 Ryco Desktop reaches the same pages from **Settings → Hub → Manage account**, which opens them in
-the browser, and the hosted workspace's sidebar footer names the signed-in account and opens Profile.
+the browser, and the hosted workspace's sidebar footer names the signed-in account and opens Profile,
+with **Connected apps** beside it.
 
 The profile, the session list and the email code are separate Hub routes. Against a Hub that does
 not serve one of them the page leaves that part out and the rest works as before.
@@ -1026,8 +1076,8 @@ first-owner setup. An unavailable, malformed, or failed response hides the setup
 leaving passkey sign-in and invitation redemption available. Successful owner setup hides the
 action immediately. The Hub remains authoritative for permanent bootstrap completion.
 
-A signed-in account with no node lands on the node directory, which explains the three steps to the
-first one. **Enroll node** opens a guide: it shows how to start linking from Ryco Desktop or from a
+A signed-in account with no node lands on a home that explains the three steps to the first one.
+**Add device** (**Enroll node** in the phone presentation) opens a guide: it shows how to start linking from Ryco Desktop or from a
 terminal (with the commands for this Hub's address), then takes the short device code that
 `ryco hub enroll` or Desktop shows. The owner compares the displayed
 label, platform, client version, algorithm, expiry, and public-key fingerprint with the node or a

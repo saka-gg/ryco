@@ -979,11 +979,11 @@ describe("hosted node routes move only the cursor", () => {
       }),
     ]);
 
-    // "All nodes" is a page no node owns as well.
+    // "Manage devices" opens home, a page no node owns as well.
     expect(leaveHostedNodeRouteToDirectory()).toBe(true);
     flush();
     await settle();
-    expect(win.location.pathname).toBe("/nodes");
+    expect(win.location.pathname).toBe("/");
     expect(useHostedHubStore.getState().selectedNode?.id).toBe(second.id);
     expect(hostedWebConnectionScopes.list()).toEqual([]);
 

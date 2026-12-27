@@ -3,6 +3,10 @@
 Connect one app to the Ryco machine that owns the project. Give each machine its own server entry
 so the app can pick the right one. Keep Ryco running.
 
+If your machines are linked to a Ryco Hub that has **Apps**, one address covers all of them and the
+app signs in through the Hub instead: see [Connected apps](../hub-apps.md). The steps below are for
+an app that talks to one machine directly.
+
 ## Connect an installed Codex profile
 
 For Codex on the same machine, open **Settings → Agent Control**, enable Agent Control and find

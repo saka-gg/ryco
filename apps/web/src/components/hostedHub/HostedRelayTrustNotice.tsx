@@ -1,5 +1,8 @@
-import { ShieldAlertIcon, ShieldIcon } from "lucide-react";
+import { ChevronRightIcon, ShieldAlertIcon, ShieldIcon } from "lucide-react";
+import { useId, useState } from "react";
 
+import { disclosureChevronClassName } from "../../lib/disclosureMotion";
+import { DisclosureRegion } from "../ui/DisclosureRegion";
 import {
   useWebE2eeChannelStatus,
   useWebE2eeOpenChannelStatuses,
@@ -55,6 +58,35 @@ export function HostedRelayTrustNotice({ compact = false }: { readonly compact?:
           open before a device connects. This copy is separate from the live node channel.
         </p>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The same notice behind one line, for a surface that is about something else.
+ * The label makes no claim of its own, in words or in colour: what protects the
+ * connection, and what does not, is only ever said by the notice.
+ */
+export function HostedRelayTrustDisclosure() {
+  const [open, setOpen] = useState(false);
+  const contentId = useId();
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={contentId}
+        onClick={() => setOpen((shown) => !shown)}
+        className="-ml-1.5 flex items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground text-xs outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ChevronRightIcon aria-hidden className={disclosureChevronClassName(open)} />
+        How your connection is protected
+      </button>
+      <DisclosureRegion open={open}>
+        <div id={contentId} className="max-w-prose pt-2.5">
+          <HostedRelayTrustNotice />
+        </div>
+      </DisclosureRegion>
     </div>
   );
 }

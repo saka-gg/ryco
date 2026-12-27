@@ -1,5 +1,7 @@
 import {
+  BlocksIcon,
   ChevronDownIcon,
+  HouseIcon,
   LogOutIcon,
   MonitorSmartphoneIcon,
   PaletteIcon,
@@ -15,14 +17,24 @@ import {
   navigateHub,
   type HubAccountSection,
 } from "../../../hostedHub/hubRoutes";
+import { openHostedHome } from "../../../hostedHub/nodeRouteOrchestrator";
 import { hostedHubController } from "../../../hostedHub/state";
 import { Menu, MenuGroup, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../ui/menu";
 
-export type HubDestination = "nodes" | "account";
+export type HubDestination = "home" | "apps" | "account";
 
-const DESTINATIONS: readonly { readonly id: HubDestination; readonly label: string }[] = [
-  { id: "nodes", label: "Nodes" },
-  { id: "account", label: "Account" },
+const DESTINATIONS: readonly {
+  readonly id: HubDestination;
+  readonly label: string;
+  readonly open: () => void;
+}[] = [
+  { id: "home", label: "Home", open: openHostedHome },
+  { id: "apps", label: "Apps", open: () => navigateHub({ kind: "apps" }) },
+  {
+    id: "account",
+    label: "Account",
+    open: () => navigateHub({ kind: "account", section: "overview" }),
+  },
 ];
 
 const ACCOUNT_MENU: readonly {
@@ -36,13 +48,13 @@ const ACCOUNT_MENU: readonly {
 ];
 
 /**
- * The Hub's two destinations, as links in the top bar.
+ * The Hub's destinations, as links in the top bar.
  *
- * Every signed-in Hub page shows the same pair in the same place, so moving
- * between the machines and the account never depends on which page happens to
- * carry a back button.
+ * Every signed-in Hub page shows the same three in the same place, so moving
+ * between the devices, the apps and the account never depends on which page
+ * happens to carry a back button. `null` marks none of them.
  */
-export function HubNavLinks({ current }: { readonly current: HubDestination }) {
+export function HubNavLinks({ current }: { readonly current: HubDestination | null }) {
   return (
     <ul className="ml-3 flex items-center gap-1">
       {DESTINATIONS.map((destination) => {
@@ -52,13 +64,7 @@ export function HubNavLinks({ current }: { readonly current: HubDestination }) {
             <button
               type="button"
               aria-current={active ? "page" : undefined}
-              onClick={() =>
-                navigateHub(
-                  destination.id === "nodes"
-                    ? { kind: "nodes" }
-                    : { kind: "account", section: "overview" },
-                )
-              }
+              onClick={destination.open}
               className={cn(
                 "rounded-lg px-3 py-1.5 font-medium text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                 active
@@ -97,8 +103,8 @@ export function HubAvatar({
 }
 
 /**
- * Who is signed in, and everything that belongs to them: the account pages and
- * signing out.
+ * Who is signed in, and everything that belongs to them: their devices and
+ * apps, the account pages, and signing out.
  */
 export function HubUserMenu() {
   const identity = useAccountIdentity();
@@ -117,6 +123,17 @@ export function HubUserMenu() {
         <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       </MenuTrigger>
       <MenuPopup align="end" className="min-w-56">
+        <MenuGroup>
+          <MenuItem onClick={openHostedHome}>
+            <HouseIcon aria-hidden />
+            Home
+          </MenuItem>
+          <MenuItem onClick={() => navigateHub({ kind: "apps" })}>
+            <BlocksIcon aria-hidden />
+            Connected apps
+          </MenuItem>
+        </MenuGroup>
+        <MenuSeparator />
         <MenuGroup>
           {ACCOUNT_MENU.map((entry) => (
             <MenuItem

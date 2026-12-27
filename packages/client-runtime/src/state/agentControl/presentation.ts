@@ -12,7 +12,7 @@
  * decides whether this client may offer Approve for them.
  */
 import { agentMcpServerSummary } from "@ryco/shared/agentTools";
-import type { EnvironmentId, ThreadId } from "@ryco/contracts";
+import type { EnvironmentId, ModelSelection, ProjectId, ThreadId } from "@ryco/contracts";
 import {
   AGENT_CONTROL_AUTOMATION_MAX_ACTIVE_PER_PROJECT,
   AGENT_CONTROL_AUTOMATION_UNATTENDED_FAILURES_MAX,
@@ -60,6 +60,8 @@ export interface AgentControlProposalCardModel {
   readonly statusTone: AgentControlStatusTone;
   readonly originLabel: string;
   readonly originThreadId: ThreadId | null;
+  /** Asked for by a connected app (docs/hub-apps.md), which works without Agent Control. */
+  readonly fromConnectedApp: boolean;
   readonly actionLabel: string;
   readonly targetLabel: string;
   readonly runtimeLabel: string | null;
@@ -227,6 +229,14 @@ const linkedNodeLines = (node: { readonly label: string } | undefined): Readonly
 
 const riskLabelFromTag = (tag: string): string => tag.replaceAll("-", " ");
 
+/** Whether a connected app (docs/hub-apps.md) asked for it, rather than an integration set up here. */
+export function isConnectedAppProposal(
+  proposal: Pick<AgentControlProposalView, "principal">,
+): boolean {
+  const { principal } = proposal;
+  return principal.kind === "external-integration" && principal.hubConnectionId !== undefined;
+}
+
 function originPresentation(proposal: AgentControlProposalView): {
   readonly label: string;
   readonly threadId: ThreadId | null;
@@ -239,8 +249,13 @@ function originPresentation(proposal: AgentControlProposalView): {
       threadId: principal.threadId,
     };
   }
+  const name = principal.label ?? shortId(principal.integrationId);
   return {
-    label: `External integration ${principal.label ?? shortId(principal.integrationId)}`,
+    // An integration to the node, but not one the person set up here: call it
+    // what the Hub and settings call it.
+    label: isConnectedAppProposal(proposal)
+      ? `Connected app ${name}`
+      : `External integration ${name}`,
     threadId: null,
   };
 }
@@ -545,6 +560,7 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
               `Workspace path: ${plan.before.workspaceRoot}`,
               `Repository identity: ${plan.before.repositoryIdentityKey ?? "none"}`,
               `Expected revision: ${plan.before.updatedAt}`,
+              ...defaultModelLines(plan.before.initialModelSelection),
               ...projectPreferenceLines(plan.before),
             ],
           },
@@ -554,6 +570,7 @@ function planPresentation(proposal: AgentControlProposalView): PlanPresentation 
               `Display name: ${plan.after.title}`,
               `Workspace path: ${plan.after.workspaceRoot}`,
               `Repository identity: ${plan.after.repositoryIdentityKey ?? "none"}`,
+              ...defaultModelLines(plan.after.initialModelSelection),
               ...projectPreferenceLines(plan.after),
             ],
           },
@@ -1426,9 +1443,23 @@ function executionPresentation(proposal: AgentControlProposalView): {
   };
 }
 
+/** The one project a plan is about, whose title says more than its id. */
+function planProjectId(plan: AgentControlProposalView["plan"]): ProjectId | null {
+  switch (plan.kind) {
+    case "createThreads":
+      return plan.entries[0]?.projectId ?? null;
+    case "updateProject":
+    case "removeProject":
+      return plan.projectId;
+    default:
+      return null;
+  }
+}
+
 export function buildAgentControlProposalCardModel(
   proposal: AgentControlProposalView,
   getThreadTitle?: (threadId: ThreadId) => string | undefined,
+  getProjectTitle?: (projectId: ProjectId) => string | undefined,
 ): AgentControlProposalCardModel {
   const status = STATUS_PRESENTATION[proposal.status];
   const origin = originPresentation(proposal);
@@ -1437,6 +1468,13 @@ export function buildAgentControlProposalCardModel(
   const originTitle = origin.threadId === null ? undefined : getThreadTitle?.(origin.threadId);
   const targetTitle =
     "threadId" in proposal.plan ? getThreadTitle?.(proposal.plan.threadId) : undefined;
+  const projectId = planProjectId(proposal.plan);
+  // Only a label that is this node's own project id: one on a linked node, or
+  // several projects, keeps its words.
+  const projectTitle =
+    projectId !== null && plan.targetLabel === `project ${shortId(projectId)}`
+      ? getProjectTitle?.(projectId)
+      : undefined;
   return {
     proposalId: proposal.proposalId,
     status: proposal.status,
@@ -1447,13 +1485,16 @@ export function buildAgentControlProposalCardModel(
         ? `Agent in ${originTitle} (${proposal.principal.providerInstanceId})`
         : origin.label,
     originThreadId: origin.threadId,
+    fromConnectedApp: isConnectedAppProposal(proposal),
     actionLabel: plan.actionLabel,
     targetLabel:
       targetTitle &&
       "threadId" in proposal.plan &&
       plan.targetLabel === `thread ${shortId(proposal.plan.threadId)}`
         ? targetTitle
-        : plan.targetLabel,
+        : projectTitle
+          ? `project ${projectTitle}`
+          : plan.targetLabel,
     runtimeLabel: plan.runtimeLabel,
     riskLabels: proposal.riskTags.map((tag) => riskLabelFromTag(String(tag))),
     isDestructive:
@@ -1493,6 +1534,16 @@ export function buildAgentControlProposalCardModel(
     requiresClientExecutor: isClientExecutedAgentControlPlan(proposal.plan),
     clientExecutionTarget: proposal.plan.kind === "copyProjectToNode" ? proposal.plan.target : null,
   };
+}
+
+/** A project's default model, in a plan that changes it; `null` is a project without one. */
+function defaultModelLines(selection: ModelSelection | null | undefined): string[] {
+  if (selection === undefined) return [];
+  if (selection === null) return ["Default model: none"];
+  const options = (selection.options ?? []).map(({ id, value }) => `${id} ${String(value)}`);
+  return [
+    `Default model: ${[`${selection.instanceId} · ${selection.model}`, ...options].join(" · ")}`,
+  ];
 }
 
 function projectPreferenceLines(

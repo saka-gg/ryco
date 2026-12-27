@@ -1,6 +1,6 @@
-// The node directory's new surface area: the details affordance, the metadata
-// sheet, the empty state, and account settings being reachable at all before a
-// node is selected.
+// The account's devices on the Hub's home: the cards, the details affordance, the
+// metadata sheet, the empty state, and account settings being reachable at all
+// before a node is selected.
 //
 // What is pinned here is behaviour a user depends on rather than markup:
 //
@@ -15,7 +15,17 @@
 //   * account settings is mounted on the directory, and mounted exactly once.
 import "../../index.css";
 
-import { EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts";
+import {
+  AgentControlIntegrationId,
+  AgentControlProposalId,
+  AgentControlRequestId,
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type AgentControlProposalView,
+} from "@ryco/contracts";
+import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
 import { workspaceMetadataPayloadBytes } from "@ryco/client-runtime/state/workspace";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
@@ -66,6 +76,9 @@ import { useUiStateStore } from "../../uiStateStore";
 import type { HostedHubNode } from "../../hostedHub/types";
 import { openHubNodeDetail, peekHubNodeDetailRequest } from "../../hostedHub/hubNodeDetailRequest";
 import { HostedHubRoot } from "./HostedHubRoot";
+import { HubHome } from "./home/HubHome";
+import { resetHubHomeForTests } from "./home/hubHomeStore";
+import { resetHubAppsForTests } from "../../hostedHub/hubApps";
 import { getBrowserWorkspaceMetadataCache } from "../../persistence/workspaceMetadataCache";
 
 const account = {
@@ -126,13 +139,13 @@ function seedDirectory(nodes: ReadonlyArray<HostedHubNode>, overrides: object = 
 function detailsNames(): ReadonlyArray<string> {
   return [
     ...document.querySelectorAll<HTMLElement>(
-      'ul[role="list"] button[aria-label^="Node details: "]',
+      'ul[role="list"] button[aria-label^="Device details: "]',
     ),
   ].map((button) => button.getAttribute("aria-label")!);
 }
 
 function detailsNodeLabels(): ReadonlyArray<string> {
-  return detailsNames().map((name) => name.replace("Node details: ", ""));
+  return detailsNames().map((name) => name.replace("Device details: ", ""));
 }
 
 /** The confirmation dialog's rendered text, or `""` when it is not up. */
@@ -173,6 +186,14 @@ function resetDirectoryRouteForTests(): void {
   navigateHub({ kind: "nodes" }, { replace: true });
 }
 
+/**
+ * Home as the workspace's page at `/`, without the thread sidebar beside it.
+ * How the root reaches it is `HostedHubRoot.browser.tsx`'s subject.
+ */
+function renderHome(): ReturnType<typeof render> {
+  return render(<HubHome frame="workspace" />);
+}
+
 beforeEach(async () => {
   // Desktop by default: the tier fork decides which account entry point and
   // which settings presentation exist, so it must be asserted rather than
@@ -196,6 +217,9 @@ beforeEach(async () => {
   useAccountProfileStore.setState(useAccountProfileStore.getInitialState(), true);
   vi.spyOn(hostedHubApi, "getAccountProfile").mockResolvedValue(null);
   vi.spyOn(hostedHubApi, "listAccountSessions").mockResolvedValue(null);
+  vi.spyOn(hostedHubApi, "getHubApps").mockResolvedValue(null);
+  resetHubAppsForTests();
+  resetHubHomeForTests();
 });
 
 afterEach(async () => {
@@ -298,11 +322,11 @@ describe("hosted node directory", () => {
         capabilities: { repositoryIdentity: true, nativeClientRequired: true },
       }),
     ]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
     await expect.element(page.getByText("Open in Desktop/Mobile")).toBeVisible();
     await expect.element(page.getByRole("button", { name: /^Studio/ })).toBeDisabled();
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await expect.element(page.getByText("Open this node in Desktop/Mobile.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Connect" })).toBeDisabled();
   });
@@ -315,10 +339,10 @@ describe("hosted node directory", () => {
     seedDirectory([node({ revokedAt: NOW, revocationReasonCode: "administrative" })], {
       directoryStatus: "stale",
     });
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
     await expect.element(page.getByRole("button", { name: /^Studio/ })).toBeDisabled();
-    const details = page.getByRole("button", { name: "Node details: Studio" });
+    const details = page.getByRole("button", { name: "Device details: Studio" });
     await expect.element(details).toBeEnabled();
 
     await details.click();
@@ -341,7 +365,7 @@ describe("hosted node directory", () => {
     // revocation, and disabling the one control an owner reaches for during an
     // incident because a *read* went stale is the worse trade.
     seedDirectory([node()], { directoryStatus: "stale" });
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
     await expect.element(page.getByText(/Directory data is stale/)).toBeVisible();
     const banner = document.body.textContent ?? "";
@@ -352,7 +376,7 @@ describe("hosted node directory", () => {
 
     // The claim above is only true because these are what it describes.
     await expect.element(page.getByRole("button", { name: /^Studio/ })).toBeDisabled();
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await expect.element(page.getByRole("button", { name: "Connect" })).toBeDisabled();
     await expect.element(page.getByRole("button", { name: "Revoke", exact: true })).toBeEnabled();
   });
@@ -360,20 +384,20 @@ describe("hosted node directory", () => {
   it("gives every row's details control an accessible name of its own", async () => {
     // Identity used to arrive as an `aria-describedby` description, which is
     // supplementary and is not what a name-based interface addresses: voice
-    // control targets accessible NAMES, so N rows all named "Node details" left
-    // "click Node details" ambiguous on every directory with more than one node.
+    // control targets accessible NAMES, so N rows all named "Device details" left
+    // "click Device details" ambiguous on every directory with more than one node.
     seedDirectory([
       node({ id: "node_aaaaaaaaaaaaaaaaaaaaaa", label: "Studio" }),
       node({ id: "node_bbbbbbbbbbbbbbbbbbbbbb", label: "Travel" }),
     ]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
     const names = detailsNames();
-    expect(names).toEqual(["Node details: Studio", "Node details: Travel"]);
+    expect(names).toEqual(["Device details: Studio", "Device details: Travel"]);
     expect(new Set(names).size, "two rows share one accessible name").toBe(names.length);
     // The action still leads, so a reader hears what the control does before
     // which machine it belongs to.
-    for (const name of names) expect(name).toMatch(/^Node details: /);
+    for (const name of names) expect(name).toMatch(/^Device details: /);
 
     // And the identity goes AFTER the action for a reason: the connect control
     // stays the only accessible name that starts with the node's own label, so
@@ -394,8 +418,8 @@ describe("hosted node directory", () => {
         lastAuthenticatedAt: null,
       }),
     ]);
-    mounted = await render(<HostedHubRoot />);
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    mounted = await renderHome();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
 
     await expect.element(page.getByText("Not reported")).toBeVisible();
     await expect.element(page.getByText("Never", { exact: true })).toBeVisible();
@@ -408,8 +432,8 @@ describe("hosted node directory", () => {
         lastAuthenticatedAt: NOW - 3_600_000,
       }),
     ]);
-    mounted = await render(<HostedHubRoot />);
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    mounted = await renderHome();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
 
     await expect.element(page.getByText("Not reported")).toBeVisible();
     await expect.element(page.getByText("Never", { exact: true })).not.toBeInTheDocument();
@@ -417,12 +441,12 @@ describe("hosted node directory", () => {
 
   it("surfaces the node metadata the directory row cannot carry", async () => {
     seedDirectory([node()]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
     // The client version renders nowhere in the directory today, and it is the
     // only diagnostic for an `incompatible` selection.
     await expect.element(page.getByText("0.9.7")).not.toBeInTheDocument();
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await expect.element(page.getByText("0.9.7")).toBeVisible();
     await expect.element(page.getByText("node_aaaaaaaaaaaaaaaaaaaaaa")).toBeVisible();
   });
@@ -430,7 +454,7 @@ describe("hosted node directory", () => {
   it("opens the details a device's settings linked to, once", async () => {
     seedDirectory([node()]);
     openHubNodeDetail("node_aaaaaaaaaaaaaaaaaaaaaa");
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
     await expect.element(page.getByText("0.9.7")).toBeVisible();
     expect(peekHubNodeDetailRequest()).toBeNull();
@@ -443,8 +467,8 @@ describe("hosted node directory", () => {
     // `revokedAt` off the stale snapshot so Connect stays enabled, and the
     // client version and heartbeat age keep reporting open-time values.
     seedDirectory([node()]);
-    mounted = await render(<HostedHubRoot />);
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    mounted = await renderHome();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
 
     const sheetText = () =>
       document.querySelector<HTMLElement>('[data-slot="sheet-popup"]')?.textContent ?? "";
@@ -486,9 +510,9 @@ describe("hosted node directory", () => {
     const listNodes = vi
       .spyOn(hostedHubApi, "listNodes")
       .mockResolvedValue([other, node({ id: selected.id, label: "Workshop" })]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Rename" }).click();
     const input = page.getByRole("textbox", { name: "Device name" });
     await expect.element(input).toHaveValue("Studio");
@@ -498,7 +522,7 @@ describe("hosted node directory", () => {
     expect(renameNode).toHaveBeenCalledWith(selected.id, "Workshop");
     await vi.waitFor(() => {
       expect(listNodes).toHaveBeenCalled();
-      expect(detailsNames()).toEqual(["Node details: Travel", "Node details: Workshop"]);
+      expect(detailsNames()).toEqual(["Device details: Travel", "Device details: Workshop"]);
     });
     await expect.element(page.getByRole("heading", { name: "Workshop" })).toBeVisible();
     await expect
@@ -509,9 +533,9 @@ describe("hosted node directory", () => {
   it("keeps unchanged, blank, and overlong rename values off the wire", async () => {
     seedDirectory([node()]);
     const renameNode = vi.spyOn(hostedHubApi, "renameNode").mockResolvedValue(undefined);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Rename" }).click();
     const input = page.getByRole("textbox", { name: "Device name" });
     const save = page.getByRole("button", { name: "Save", exact: true });
@@ -532,9 +556,9 @@ describe("hosted node directory", () => {
     vi.spyOn(hostedHubApi, "renameNode").mockRejectedValue(
       new Error("You are not authorized to perform this action."),
     );
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Rename" }).click();
     const input = page.getByRole("textbox", { name: "Device name" });
     await input.fill("Workshop");
@@ -557,8 +581,8 @@ describe("hosted node directory", () => {
         browserStatus: "current",
         nodes: [node()],
       });
-      mounted = await render(<HostedHubRoot />);
-      await page.getByRole("button", { name: "Node details: Studio" }).click();
+      mounted = await renderHome();
+      await page.getByRole("button", { name: "Device details: Studio" }).click();
       await expect.element(page.getByRole("button", { name: "Rename" })).not.toBeInTheDocument();
 
       await mounted.unmount();
@@ -574,8 +598,8 @@ describe("hosted node directory", () => {
       expect(document.documentElement.getAttribute("data-tier")).toBe("desktop");
     });
     seedDirectory([node()]);
-    mounted = await render(<HostedHubRoot />);
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    mounted = await renderHome();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await expect.element(page.getByRole("button", { name: "Rename" })).toBeVisible();
 
     await mounted.unmount();
@@ -587,15 +611,16 @@ describe("hosted node directory", () => {
       expect(document.documentElement.getAttribute("data-tier")).toBe("phone");
     });
     seedDirectory([node()]);
+    // The phone tier keeps its own list of devices, at `/nodes`.
     mounted = await render(<HostedHubRoot />);
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await expect.element(page.getByRole("button", { name: "Rename" })).not.toBeInTheDocument();
   });
 
   it("reports a grant role only when it differs from the role in effect", async () => {
     seedDirectory([node({ grant: { id: "grant_a", role: "owner" }, effectiveRole: "operator" })]);
-    mounted = await render(<HostedHubRoot />);
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    mounted = await renderHome();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await expect.element(page.getByText("Granted role")).toBeVisible();
 
     await mounted.unmount();
@@ -605,33 +630,33 @@ describe("hosted node directory", () => {
     seedDirectory([
       node({ grant: { id: "grant_a", role: "operator" }, effectiveRole: "operator" }),
     ]);
-    mounted = await render(<HostedHubRoot />);
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    mounted = await renderHome();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await expect.element(page.getByText("Your role")).toBeVisible();
     await expect.element(page.getByText("Granted role")).not.toBeInTheDocument();
   });
 
   it("offers an owner exactly one enroll control when no node exists", async () => {
     seedDirectory([]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
     await expect
-      .element(page.getByRole("heading", { name: "Add your first machine" }))
+      .element(page.getByRole("heading", { name: "Add your first device" }))
       .toBeVisible();
     // The owner's empty state says how to add one, step by step.
     for (const step of [
-      "Install Ryco on a machine",
+      "Install Ryco on a computer",
       "Link it to this account",
       "Open it from any browser",
     ]) {
       await expect.element(page.getByText(step)).toBeVisible();
     }
-    // That panel is an owner's: it is not the non-owner's "No nodes yet".
-    await expect.element(page.getByText("No nodes yet")).not.toBeInTheDocument();
+    // That panel is an owner's: it is not the non-owner's "No devices yet".
+    await expect.element(page.getByText("No devices yet")).not.toBeInTheDocument();
     const enroll = [...document.querySelectorAll<HTMLElement>("button")].filter(
-      (button) => button.textContent?.trim() === "Enroll node",
+      (button) => button.textContent?.trim() === "Add device",
     );
-    expect(enroll, "the empty state and the action group must not both offer it").toHaveLength(1);
+    expect(enroll, "the empty state and the header must not both offer it").toHaveLength(1);
   });
 
   it("offers a non-owner no enroll control at all, not even a disabled one", async () => {
@@ -646,12 +671,12 @@ describe("hosted node directory", () => {
       browserStatus: "current",
       nodes: [],
     });
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await expect.element(page.getByText("No nodes yet")).toBeVisible();
+    await expect.element(page.getByText("No devices yet")).toBeVisible();
     expect(
       [...document.querySelectorAll<HTMLElement>("button")].filter((button) =>
-        button.textContent?.includes("Enroll"),
+        /add device|enroll/iu.test(button.textContent ?? ""),
       ),
     ).toHaveLength(0);
   });
@@ -665,7 +690,7 @@ describe("hosted node directory", () => {
       node({ id: "node_a", label: "Alpha", revokedAt: NOW }),
       node({ id: "node_c", label: "Charlie" }),
     ]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
     const labels = detailsNodeLabels;
     await vi.waitFor(() => {
@@ -689,16 +714,14 @@ describe("hosted node directory", () => {
     expect(labels(), "presence must not be a sort key").toEqual(["Bravo", "Charlie", "Alpha"]);
   });
 
-  it("keeps both of a row's focus indicators inside the row's clipping box", async () => {
-    // The row is `overflow-hidden` — that is what keeps the divider and the
-    // hover fill inside the radius — and both controls fill its padding box. An
-    // OUTSET ring is a box-shadow drawn outside the border box, so it is clipped
-    // on three sides and leaves a 2px sliver; with `outline-none` there is no
-    // fallback behind it. WCAG 2.4.7.
+  it("keeps a card's focus indicators inside the card's clipping box", async () => {
+    // The card is `overflow-hidden` — that is what keeps its footer's line and
+    // fills inside the radius — and its controls reach its edges. An OUTSET ring
+    // is a box-shadow drawn outside the border box, so it is clipped and leaves a
+    // sliver; with `outline-none` there is no fallback behind it. WCAG 2.4.7.
     seedDirectory([node()]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    // The node list's row, not an item of the Hub bar's navigation.
     const row = document.querySelector<HTMLElement>('ul[role="list"] > li');
     expect(row, "no row to clip").not.toBeNull();
     // The clip is real, so the assertions below are about something.
@@ -711,7 +734,10 @@ describe("hosted node directory", () => {
       control.focus();
       expect(document.activeElement).toBe(control);
       expect(control.matches(":focus-visible")).toBe(true);
-      const shadow = getComputedStyle(control).boxShadow;
+      // The card's own control stretches over the card with `::after`, and its
+      // ring with it.
+      const stretched = control.hasAttribute("aria-pressed");
+      const shadow = getComputedStyle(control, stretched ? "::after" : null).boxShadow;
       expect(
         shadow,
         `${control.textContent ?? control.ariaLabel ?? "control"} has no indicator`,
@@ -723,13 +749,124 @@ describe("hosted node directory", () => {
     }
   });
 
-  it("states the presence poll interval rather than animating a live indicator", async () => {
-    // An "Online" pill can be twenty seconds stale, and longer while the tab is
-    // backgrounded. Saying so costs one line; a pulsing dot would claim the
-    // opposite.
+  it("keeps every card and its controls inside the page from 768px up", async () => {
+    seedDirectory([
+      node({ id: "node_a", label: "A device with a rather long name that has to give way" }),
+      node({
+        id: "node_b",
+        label: "Bravo",
+        presence: { online: false, lastHeartbeatAt: NOW - 3_600_000 },
+      }),
+      node({ id: "node_c", label: "Charlie" }),
+    ]);
+    for (const width of [768, 1_024, 1_360]) {
+      await page.viewport(width, 800);
+      mounted = await renderHome();
+      await expect.element(page.getByRole("heading", { name: "Your devices" })).toBeVisible();
+      expect(document.documentElement.scrollWidth, String(width)).toBeLessThanOrEqual(width);
+      for (const card of document.querySelectorAll<HTMLElement>('ul[role="list"] > li')) {
+        const box = card.getBoundingClientRect();
+        for (const control of card.querySelectorAll<HTMLElement>("button")) {
+          const inner = control.getBoundingClientRect();
+          expect(inner.left, String(width)).toBeGreaterThanOrEqual(box.left);
+          expect(inner.right, String(width)).toBeLessThanOrEqual(box.right);
+        }
+      }
+      await mounted.unmount();
+      mounted = null;
+    }
+  });
+
+  it("states the presence poll interval where presence is refreshed", async () => {
+    // An "Online" dot can be twenty seconds stale, and longer while the tab is
+    // backgrounded, so the control that refreshes it says how old it may be.
     seedDirectory([node()]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
+    await page.getByRole("button", { name: "Refresh devices" }).hover();
     await expect.element(page.getByText(/Presence refreshes about every 20 seconds/)).toBeVisible();
+  });
+
+  it("says online and offline in words, with a dot no one has to see", async () => {
+    seedDirectory([
+      node({ id: "node_a", label: "Alpha" }),
+      node({
+        id: "node_b",
+        label: "Bravo",
+        presence: { online: false, lastHeartbeatAt: NOW - 3 * 3_600_000 },
+      }),
+    ]);
+    mounted = await renderHome();
+    await expect.element(page.getByText("Online", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Offline", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Last seen 3 h ago")).toBeVisible();
+    const pulses = document.querySelectorAll<HTMLElement>(".hub-presence-pulse");
+    expect(pulses, "only a device that is there pulses").toHaveLength(1);
+    expect(pulses[0]!.closest("[aria-hidden]")).not.toBeNull();
+  });
+});
+
+describe("requests waiting on a device", () => {
+  function proposal(id: string, principal: AgentControlProposalView["principal"]) {
+    return {
+      proposalId: AgentControlProposalId.make(id),
+      requestId: AgentControlRequestId.make(`${id}-request`),
+      principal,
+      planVersion: 1,
+      plan: {
+        kind: "updateThread",
+        threadId: ThreadId.make("thread-a"),
+        title: "Invoices",
+      },
+      planDigest: "a".repeat(64),
+      riskTags: [],
+      promptSummary: `Asked by ${id}`,
+      status: "pending-user-approval",
+      createdAt: new Date(NOW).toISOString(),
+      updatedAt: new Date(NOW).toISOString(),
+      expiresAt: new Date(NOW + 600_000).toISOString(),
+      decidedAt: null,
+      result: null,
+    } satisfies AgentControlProposalView;
+  }
+
+  afterEach(() => {
+    useAgentControlStore.setState(useAgentControlStore.getInitialState(), true);
+  });
+
+  it("shows what an app asks for on home, and leaves an agent's own to its thread", async () => {
+    const device = node();
+    seedDirectory([device]);
+    useAgentControlStore.getState().applyStreamEvent(device.environmentId, {
+      version: 1,
+      type: "snapshot",
+      queue: {
+        revision: 1,
+        active: [
+          proposal("claude", {
+            kind: "external-integration",
+            integrationId: AgentControlIntegrationId.make("integration-app"),
+            label: "Claude",
+            hubConnectionId: `hac_${"a".repeat(22)}`,
+          }),
+          proposal("an agent", {
+            kind: "provider-session",
+            threadId: ThreadId.make("thread-b"),
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          }),
+        ],
+        recent: [],
+      },
+    });
+    mounted = await renderHome();
+
+    await expect
+      .element(page.getByRole("heading", { name: "Waiting for your approval" }))
+      .toBeVisible();
+    const requests = page.getByRole("group", { name: "On Studio" });
+    await expect.element(requests.getByText("Connected app Claude")).toBeVisible();
+    await expect.element(requests.getByRole("button", { name: "Approve" })).toBeVisible();
+    await expect.element(page.getByText("Asked by an agent")).not.toBeInTheDocument();
+    await expect.element(page.getByText("1 device online · 1 waiting for you")).toBeVisible();
   });
 });
 
@@ -745,12 +882,12 @@ describe("hosted node revocation", () => {
     const twin = node({ id: "node_bbbbbbbbbbbbbbbbbbbbbb", label: "Studio" });
     seedDirectory([target, twin]);
     const revokeNode = vi.spyOn(hostedHubApi, "revokeNode").mockResolvedValue(undefined);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
     // The first row's details control — both rows are named "Node details:
     // Studio", which is exactly why the dialog cannot rely on the label.
     const details = [
-      ...document.querySelectorAll<HTMLElement>('button[aria-label="Node details: Studio"]'),
+      ...document.querySelectorAll<HTMLElement>('button[aria-label="Device details: Studio"]'),
     ];
     expect(details, "the twin rows did not both render").toHaveLength(2);
     details[0]!.click();
@@ -778,9 +915,9 @@ describe("hosted node revocation", () => {
   it("cancels without sending anything", async () => {
     seedDirectory([node()]);
     const revokeNode = vi.spyOn(hostedHubApi, "revokeNode").mockResolvedValue(undefined);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Revoke", exact: true }).click();
     await vi.waitFor(() => {
       expect(revokeDialogText()).toContain("Revoke Studio?");
@@ -806,9 +943,9 @@ describe("hosted node revocation", () => {
     seedDirectory([offline]);
     const revokeNode = vi.spyOn(hostedHubApi, "revokeNode").mockResolvedValue(undefined);
     const listNodes = vi.spyOn(hostedHubApi, "listNodes").mockResolvedValue([]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     // The presence claim the sheet renders, so the assertion below is about an
     // offline node rather than about whatever the fixture happened to be.
     const sheetText =
@@ -834,9 +971,9 @@ describe("hosted node revocation", () => {
     // A revoked node stops resolving in the Hub's authorized directory entirely,
     // so it does not come back as a revoked row — it is simply absent.
     const listNodes = vi.spyOn(hostedHubApi, "listNodes").mockResolvedValue([kept]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Revoke", exact: true }).click();
     await page.getByRole("button", { name: "Revoke this node" }).click();
 
@@ -862,9 +999,9 @@ describe("hosted node revocation", () => {
     // optimistic removal, only the assertions below could catch it, not a
     // fixture that happened to drop the row.
     vi.spyOn(hostedHubApi, "listNodes").mockResolvedValue([target, kept]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Revoke", exact: true }).click();
     await page.getByRole("button", { name: "Revoke this node" }).click();
 
@@ -899,9 +1036,9 @@ describe("hosted node revocation", () => {
     // attempt is the same refusal, and to hunt for the state that revives it.
     seedDirectory([node()]);
     vi.spyOn(hostedHubApi, "revokeNode").mockRejectedValue(new HostedHubApiError("not_found", 404));
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Revoke", exact: true }).click();
     await page.getByRole("button", { name: "Revoke this node" }).click();
 
@@ -936,9 +1073,9 @@ describe("hosted node revocation", () => {
     const other = node({ id: "node_bbbbbbbbbbbbbbbbbbbbbb", label: "Travel" });
     seedDirectory([target, other]);
     const revokeNode = vi.spyOn(hostedHubApi, "revokeNode").mockResolvedValue(undefined);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Revoke", exact: true }).click();
     await vi.waitFor(() => {
       expect(revokeDialogText()).toContain("Revoke Studio?");
@@ -951,7 +1088,7 @@ describe("hosted node revocation", () => {
     });
 
     // The owner now opens a DIFFERENT machine.
-    await page.getByRole("button", { name: "Node details: Travel" }).click();
+    await page.getByRole("button", { name: "Device details: Travel" }).click();
     await settleDialogTransition();
     expect(revokeDialogText(), "the confirmation re-armed over another node").not.toContain(
       "Revoke Travel?",
@@ -972,9 +1109,9 @@ describe("hosted node revocation", () => {
         rejectRevoke = reject;
       }),
     );
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Revoke", exact: true }).click();
     await page.getByRole("button", { name: "Revoke this node" }).click();
     await vi.waitFor(() => {
@@ -1005,9 +1142,9 @@ describe("hosted node revocation", () => {
       }),
     );
     vi.spyOn(hostedHubApi, "listNodes").mockResolvedValue([]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Revoke", exact: true }).click();
     const confirm = page.getByRole("button", { name: "Revoke this node" });
     await confirm.click();
@@ -1045,9 +1182,9 @@ describe("hosted node revocation", () => {
     seedDirectory([target, kept]);
     vi.spyOn(hostedHubApi, "revokeNode").mockResolvedValue(undefined);
     vi.spyOn(hostedHubApi, "listNodes").mockRejectedValue(new Error("the Hub restarted"));
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Revoke", exact: true }).click();
     await page.getByRole("button", { name: "Revoke this node" }).click();
 
@@ -1077,8 +1214,8 @@ describe("hosted node revocation", () => {
         browserStatus: "current",
         nodes: [node()],
       });
-      mounted = await render(<HostedHubRoot />);
-      await page.getByRole("button", { name: "Node details: Studio" }).click();
+      mounted = await renderHome();
+      await page.getByRole("button", { name: "Device details: Studio" }).click();
       await expect
         .element(page.getByRole("button", { name: "Revoke", exact: true }))
         .not.toBeInTheDocument();
@@ -1095,9 +1232,9 @@ describe("hosted node revocation", () => {
     // a second attempt is a 404 and nothing else. The detail sheet still opens —
     // that is what it is for — and already says the access was revoked.
     seedDirectory([node({ revokedAt: NOW, revocationReasonCode: "administrative" })]);
-    mounted = await render(<HostedHubRoot />);
+    mounted = await renderHome();
 
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await expect.element(page.getByText("Access to this node was revoked.")).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Revoke", exact: true }))
@@ -1111,8 +1248,8 @@ describe("hosted node revocation", () => {
     // on the node that revocation does not have — and a bare substring match
     // cannot tell a claim from its denial, so the words are absent either way.
     seedDirectory([node()]);
-    mounted = await render(<HostedHubRoot />);
-    await page.getByRole("button", { name: "Node details: Studio" }).click();
+    mounted = await renderHome();
+    await page.getByRole("button", { name: "Device details: Studio" }).click();
     await page.getByRole("button", { name: "Revoke", exact: true }).click();
     await vi.waitFor(() => {
       expect(revokeDialogText()).toContain("Revoke Studio?");
@@ -1182,11 +1319,13 @@ describe("account settings reachability", () => {
     // surfaces could open account settings. Nothing on a Hub page opens that
     // dialog now, so the mount is gone and the invariant is simply that one
     // host exists — in `AppSidebarLayout`, inside a node session.
-    seedDirectory([node()]);
+    seedDirectory([]);
     mounted = await render(<HostedHubRoot />);
     useSettingsDialogStore.setState({ open: true, section: "account" });
 
-    await expect.element(page.getByRole("heading", { name: /Your node/ })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Add your first device" }))
+      .toBeVisible();
     expect(
       document.querySelectorAll('[data-slot="dialog-popup"]'),
       "a Hub surface rendered the node app's settings dialog",
@@ -1195,13 +1334,14 @@ describe("account settings reachability", () => {
 
   it("keeps an unrelated terminal relay failure local while account settings stay reachable", async () => {
     const selected = node();
+    navigateHub({ kind: "account", section: "overview" }, { replace: true });
     seedDirectory([selected], {
       selectedNode: selected,
       transportStatus: "terminal-failure",
       errorMessage: "The relay authentication attempt expired or was rejected.",
     });
     mounted = await render(<HostedHubRoot />);
-    await expect.element(page.getByRole("heading", { name: /Your node/ })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
     await expect
       .element(page.getByRole("heading", { name: /Unable to connect/ }))
       .not.toBeInTheDocument();

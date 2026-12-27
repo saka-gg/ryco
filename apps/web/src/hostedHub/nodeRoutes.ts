@@ -4,6 +4,10 @@ import {
   type RouterHistory,
 } from "@tanstack/react-router";
 import type { EnvironmentId } from "@ryco/contracts";
+import {
+  HUB_APPS_CONNECT_ENTRY_PATH,
+  HUB_APPS_CONNECT_PATHNAME,
+} from "@ryco/contracts/hub-app-primitives";
 
 /**
  * Stable hosted node routes.
@@ -115,6 +119,9 @@ const HUB_ROUTE_TOP_SEGMENT_SET: ReadonlySet<string> = new Set([
   "setup",
   "email-verification",
   "nodes",
+  "apps",
+  "connect",
+  "mcp",
   "account",
 ]);
 
@@ -262,6 +269,17 @@ function parseLogicalHref(href: string, state: unknown): HistoryLocation {
  * routed node segment while the router sees the logical href.
  */
 export function installHostedNodeHistory(win: Window & typeof globalThis = window): RouterHistory {
+  // An app's sign-in arrives under `/api`, which every service worker leaves to
+  // the Hub; one from before connected apps would answer `/connect` with an app
+  // that has no such page. The page's own address goes in first, before anything
+  // reads it. The query names the sign-in and stays.
+  if (win.location.pathname === HUB_APPS_CONNECT_ENTRY_PATH) {
+    win.history.replaceState(
+      win.history.state,
+      "",
+      `${HUB_APPS_CONNECT_PATHNAME}${win.location.search}`,
+    );
+  }
   const history = createBrowserHistory({
     window: win,
     parseLocation: () => {
@@ -361,7 +379,10 @@ export function dropHostedNodeRouteSegment(): void {
   history.replace(history.location.href);
 }
 
-/** User-facing node catalog navigation; unlike route demand release, this chooses the Hub page. */
+/**
+ * Open the phone tier's device list. Every other tier has its devices on home
+ * ({@link enterHostedHomeRoute}).
+ */
 export function leaveHostedNodeRouteToHubDirectory(): boolean {
   const history = installedHistory;
   if (!history) return false;
