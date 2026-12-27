@@ -191,6 +191,7 @@ describe("Desktop workspace state projections", () => {
     overrides: Partial<DesktopWorkspaceClientSnapshot> = {},
   ): DesktopWorkspaceClientSnapshot => ({
     status: "ready",
+    sessionKnown: true,
     accountId: "account-projection",
     localEnvironmentId: environmentId,
     catalog: [machine],

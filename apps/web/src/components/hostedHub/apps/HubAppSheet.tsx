@@ -11,7 +11,7 @@ import { useCallback, useEffect, useId, useState, type RefCallback } from "react
 import { cn } from "~/lib/utils";
 import { useRelativeTimeTick } from "../../../hooks/useRelativeTimeTick";
 import { readMotionDurationMs } from "../../../lib/perf/motion";
-import { hostedHubApi } from "../../../hostedHub/api";
+import { hubAccountApi } from "../../../hostedHub/hubAccountApi";
 import {
   disconnectHubApp,
   expireHubSessionIfUnauthorized,
@@ -331,7 +331,7 @@ function RecentActivity({
   useEffect(() => {
     const operation = new AbortController();
     setRead({ status: "loading" });
-    hostedHubApi.listHubAppActivity(connection.connectionId, operation.signal).then(
+    hubAccountApi.listHubAppActivity(connection.connectionId, operation.signal).then(
       (entries) => setRead({ status: "ready", entries }),
       (error: unknown) => {
         if (operation.signal.aborted) return;

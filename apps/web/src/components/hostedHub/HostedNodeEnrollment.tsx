@@ -3,8 +3,9 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 
-import { hostedHubApi, HostedHubApiError } from "../../hostedHub/api";
-import { hostedHubController } from "../../hostedHub/state";
+import { expireHubAccountSession, useHubOrigin } from "../../hostedHub/hubAccount";
+import { hubAccountApi, HostedHubApiError } from "../../hostedHub/hubAccountApi";
+import { refreshHubDirectory } from "../../hostedHub/hubDirectory";
 import type { HostedNodeEnrollment } from "../../hostedHub/types";
 import { Button } from "../ui/button";
 import { DataList, DataListItem } from "../ui/data-list";
@@ -22,7 +23,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [source, setSource] = useState<EnrollmentSource>("desktop");
-  const hubOrigin = typeof window === "undefined" ? "" : window.location.origin;
+  const hubOrigin = useHubOrigin();
   const codeRef = useRef("");
   const operationRef = useRef<AbortController | null>(null);
 
@@ -56,7 +57,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
       codeRef.current = "";
       setInput("");
       setEnrollment(null);
-      await hostedHubController.expireSession();
+      await expireHubAccountSession();
       return;
     }
     setMessage(
@@ -72,7 +73,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
     codeRef.current = "";
     const operation = startOperation();
     try {
-      const result = await hostedHubApi.lookupNodeEnrollment(deviceCode, operation.signal);
+      const result = await hubAccountApi.lookupNodeEnrollment(deviceCode, operation.signal);
       if (operation.signal.aborted) return;
       codeRef.current = deviceCode;
       setEnrollment(result);
@@ -89,12 +90,12 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
     if (!deviceCode || !enrollment) return;
     const operation = startOperation();
     try {
-      await hostedHubApi.approveNodeEnrollment(deviceCode, operation.signal);
+      await hubAccountApi.approveNodeEnrollment(deviceCode, operation.signal);
       if (operation.signal.aborted) return;
       codeRef.current = "";
       setEnrollment(null);
       setStatus("approved");
-      await hostedHubController.refreshDirectory();
+      await refreshHubDirectory();
     } catch (error) {
       codeRef.current = "";
       setEnrollment(null);
@@ -113,7 +114,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
     if (!deviceCode || !enrollment) return;
     const operation = startOperation();
     try {
-      await hostedHubApi.denyNodeEnrollment(deviceCode, operation.signal);
+      await hubAccountApi.denyNodeEnrollment(deviceCode, operation.signal);
       if (operation.signal.aborted) return;
       codeRef.current = "";
       setEnrollment(null);

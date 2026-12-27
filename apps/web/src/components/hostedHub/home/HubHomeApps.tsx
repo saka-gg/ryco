@@ -2,7 +2,7 @@ import type { HubAppsOverview } from "@ryco/contracts/hub-apps";
 import { ArrowRightIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
-import { navigateHub } from "../../../hostedHub/hubRoutes";
+import { openHubPage } from "../../../hostedHub/hubNavigation";
 import { Button } from "../../ui/button";
 import { HubAppAccountIdentity } from "../apps/HubAppAccount";
 import { HubAppConnectionIcon, HubAppIcon } from "../apps/HubAppIcon";
@@ -13,7 +13,7 @@ import { HOME_ROW_DETAIL_CLASS_NAME, HOME_ROW_VALUE_CLASS_NAME } from "./HubHome
 
 const APP_ROWS = 4;
 
-const openApps = () => navigateHub({ kind: "apps" });
+const openApps = () => openHubPage("apps");
 
 /** The connected apps, latest use first, or what they are for while there is none. */
 export function HubHomeApps({

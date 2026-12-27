@@ -42,7 +42,7 @@ import { Skeleton } from "../../ui/skeleton";
 import { AnchoredToastProvider, ToastProvider } from "../../ui/toast";
 import { HUB_SCROLL_TRACK_CLASS_NAME } from "../shell/hubLayout";
 import { HubEntrance, useHubEntrance } from "../shell/HubMotion";
-import { HubAvatar } from "../shell/HubNav";
+import { HubAvatar } from "../shell/HubUserMenu";
 import {
   HUB_DISCLOSURE_CLASS_NAME,
   HUB_GROUP_CLASS_NAME,

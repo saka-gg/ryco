@@ -5,7 +5,6 @@ import { InfoIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
-import { hostedNodeRequiresNativeClient } from "../../../hostedHub/hostedConnectionCoordinator";
 import type { HostedHubNode } from "../../../hostedHub/types";
 import { buildThreadRouteParams } from "../../../threadRoutes";
 import { DeviceIcon } from "../../DeviceIcon";
@@ -61,7 +60,7 @@ export function HubHomeDeviceCard({
   readonly onOpen: () => void;
   readonly onOpenDetail: () => void;
 }) {
-  const nativeOnly = hostedNodeRequiresNativeClient(node);
+  const nativeOnly = node.capabilities?.nativeClientRequired === true;
   const blocked = { directoryStatus, browserStatus, node };
   const disabled = nodeSelectionBlocked(blocked);
   const revoked = node.revokedAt !== null;

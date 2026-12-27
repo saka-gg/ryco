@@ -1,10 +1,14 @@
-/**
- * Standard-build stand-in for `./WorkspaceHome` (wired by
- * `src/clientModeSeams.ts`): only hosted-hub builds have a Hub home, and the
- * `/` route asks for it only in one, so this renders and loads nothing.
- */
-type Hosted = typeof import("./WorkspaceHome");
+import { preloadableLazy, useLazyComponentReady } from "../../../lib/preloadableLazy";
 
-export const WorkspaceHome: (...args: Parameters<Hosted["WorkspaceHome"]>) => null = () => null;
+/** Off boot: a launch onto a thread never needs it. */
+const LazyDesktopHome = preloadableLazy(() =>
+  import("../desktopHubPages").then((module) => module.DesktopHome),
+);
 
-export const preloadWorkspaceHome: Hosted["preloadWorkspaceHome"] = () => Promise.resolve();
+/** `./WorkspaceHome` in the desktop app; no other standard client asks for it. */
+export function WorkspaceHome() {
+  return useLazyComponentReady(LazyDesktopHome, true) ? <LazyDesktopHome /> : null;
+}
+
+export const preloadWorkspaceHome: typeof import("./WorkspaceHome").preloadWorkspaceHome =
+  LazyDesktopHome.preload;

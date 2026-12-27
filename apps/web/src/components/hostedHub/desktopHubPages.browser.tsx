@@ -1,0 +1,247 @@
+// The Hub's pages in the desktop app: the website's own, answered by desktop main.
+import "../../index.css";
+
+import {
+  EnvironmentId,
+  type DesktopBridge,
+  type DesktopWorkspaceStateProjection,
+} from "@ryco/contracts";
+import { DEFAULT_HUB_APP_ACCESS } from "@ryco/contracts/hub-apps";
+import type { DesktopHubAccountRequest } from "@ryco/contracts/desktop-hub-account";
+import { page } from "vite-plus/test/browser";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { render } from "vitest-browser-react";
+
+// As a desktop build resolves them (`src/clientModeSeams.ts`).
+vi.mock("../../hostedHub/hubAccount", () => import("../../hostedHub/hubAccount.standard"));
+vi.mock("../../hostedHub/hubAccountApi", () => import("../../hostedHub/hubAccountApi.standard"));
+vi.mock("../../hostedHub/hubDirectory", () => import("../../hostedHub/hubDirectory.standard"));
+vi.mock("../../hostedHub/hubNavigation", () => ({ openHubPage, openAppAddress: vi.fn() }));
+vi.mock("./home/HubHomeFooter", () => import("./home/HubHomeFooter.standard"));
+vi.mock("./shell/HubPageFrame", () => import("./shell/HubPageFrame.standard"));
+
+const { openHubPage, route, workspace } = vi.hoisted(() => ({
+  openHubPage: vi.fn(),
+  route: { page: "apps" },
+  workspace: { state: null as unknown, listeners: new Set<() => void>() },
+}));
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  getRouteApi: () => ({ useParams: () => route }),
+  useNavigate: () => vi.fn(),
+  useParams: () => undefined,
+  Navigate: () => <p>Left the page</p>,
+  Link: ({ children }: { readonly children: React.ReactNode }) => <a href="#thread">{children}</a>,
+}));
+vi.mock("../../platform/desktopWorkspace", async (importOriginal) => {
+  const { useSyncExternalStore } = await import("react");
+  const read = () => workspace.state;
+  const subscribe = (listener: () => void) => {
+    workspace.listeners.add(listener);
+    return () => workspace.listeners.delete(listener);
+  };
+  return {
+    ...(await importOriginal<typeof import("../../platform/desktopWorkspace")>()),
+    readDesktopWorkspaceState: read,
+    subscribeDesktopWorkspaceState: subscribe,
+    useDesktopWorkspaceState: () => useSyncExternalStore(subscribe, read),
+    retainDesktopWorkspaceInteractiveScope: () => () => undefined,
+  };
+});
+
+import { resetHubAppsForTests } from "../../hostedHub/hubApps";
+import { forgetHubAccount } from "../../hostedHub/rememberedHubAccount";
+import { SidebarProvider } from "../ui/sidebar";
+import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
+import { DesktopHome, HubRoute } from "./desktopHubPages";
+import { resetHubHomeForTests } from "./home/hubHomeStore";
+
+const nodeId = (letter: string) => `node_${letter.repeat(22)}`;
+const node = (letter: string, label: string, online: boolean) => ({
+  id: nodeId(letter),
+  environmentId: EnvironmentId.make(`env_${letter}`),
+  label,
+  platformOs: "darwin",
+  platformArch: "arm64",
+  clientVersion: "0.1.73",
+  createdAt: 1,
+  updatedAt: 1,
+  lastAuthenticatedAt: null,
+  revokedAt: null,
+  revocationReasonCode: null,
+  grant: { id: "grant", role: "owner" },
+  effectiveRole: "owner",
+  presence: { online, lastHeartbeatAt: Date.now() },
+  // What the website may not open is what this app is for.
+  capabilities: { repositoryIdentity: true, nativeClientRequired: true },
+});
+const OVERVIEW = {
+  protocolVersion: 1,
+  mcpUrl: "https://hub.example.com/mcp",
+  connections: [
+    {
+      connectionId: `hac_${"c".repeat(22)}`,
+      name: "ChatGPT",
+      kind: "oauth",
+      client: {
+        name: "ChatGPT",
+        identityHost: "chatgpt.com",
+        host: "chatgpt.com",
+        brand: "chatgpt",
+      },
+      access: DEFAULT_HUB_APP_ACCESS,
+      createdAt: Date.now() - 86_400_000,
+      updatedAt: Date.now() - 86_400_000,
+      lastUsedAt: Date.now() - 300_000,
+      expiresAt: null,
+    },
+  ],
+  nodes: [
+    {
+      nodeId: nodeId("a"),
+      environmentId: "env_a",
+      label: "MacBook",
+      role: "owner",
+      status: "on",
+      maxRuntimeMode: "full-access",
+      approvals: "none",
+    },
+  ],
+};
+const PROFILE = {
+  username: "sam",
+  usernameNeedsChange: false,
+  usernameChangedAt: null,
+  usernameChangeAvailableAt: null,
+  displayName: "Sam",
+  createdAt: 1,
+};
+const ANSWERS: Record<string, unknown> = {
+  getAccountProfile: PROFILE,
+  listNodes: [node("a", "MacBook", true), node("b", "Workstation", false)],
+  getHubApps: OVERVIEW,
+  listAccountSessions: [],
+  listHubAppActivity: [],
+};
+const hubAccount = vi.fn(async (request: DesktopHubAccountRequest) => ({
+  ok: true as const,
+  value: ANSWERS[request.method],
+}));
+
+const SIGNED_OUT: DesktopWorkspaceStateProjection = {
+  status: "signed-out",
+  accountId: null,
+  localEnvironmentId: null,
+  machines: [],
+  snapshots: [],
+  queuedEnvironmentIds: [],
+  activeConnectionCount: 0,
+};
+const SIGNED_IN = {
+  ...SIGNED_OUT,
+  status: "ready",
+  sessionKnown: true,
+  accountId: "acct_1",
+} as const;
+const say = (state: DesktopWorkspaceStateProjection) => {
+  workspace.state = state;
+  for (const listener of workspace.listeners) listener();
+};
+
+let mounted: Awaited<ReturnType<typeof render>> | null = null;
+async function show(body: React.ReactNode) {
+  mounted = await render(
+    <ToastProvider>
+      <AnchoredToastProvider>
+        <SidebarProvider>{body}</SidebarProvider>
+      </AnchoredToastProvider>
+    </ToastProvider>,
+  );
+}
+
+beforeEach(async () => {
+  await page.viewport(1_280, 860);
+  window.desktopBridge = {
+    hubAccount,
+    getHubLaunchConfig: async () => ({ origin: "https://hub.example.com" }),
+    disconnectHostedIdentity: vi.fn(async () => ({ status: "signed-out" })),
+  } as unknown as DesktopBridge;
+  hubAccount.mockClear();
+  openHubPage.mockClear();
+  resetHubHomeForTests();
+  say(SIGNED_IN);
+});
+afterEach(async () => {
+  await mounted?.unmount();
+  mounted = null;
+  say({ ...SIGNED_OUT, sessionKnown: true });
+  resetHubAppsForTests();
+  forgetHubAccount();
+  Reflect.deleteProperty(window, "desktopBridge");
+  document.body.innerHTML = "";
+});
+
+describe("the Hub in the desktop app", () => {
+  it("shows the website's home from what main answers", async () => {
+    await show(<DesktopHome />);
+    await expect.element(page.getByRole("heading", { level: 1, name: /, sam$/ })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "MacBook", exact: false }).first())
+      .toBeEnabled();
+    await expect.element(page.getByText("Workstation")).toBeVisible();
+    await expect.element(page.getByText("ChatGPT").first()).toBeVisible();
+    await page.getByRole("button", { name: "Add device" }).click();
+    expect(openHubPage).toHaveBeenLastCalledWith("add-device");
+    await page.getByRole("button", { name: "Manage" }).click();
+    expect(openHubPage).toHaveBeenLastCalledWith("apps");
+  });
+
+  it("has the app's empty state without an account", async () => {
+    say({ ...SIGNED_OUT, sessionKnown: true });
+    await show(<DesktopHome />);
+    await expect.element(page.getByText("Pick a thread to continue")).toBeVisible();
+    expect(hubAccount).not.toHaveBeenCalled();
+  });
+
+  it("keeps the account on screen while main restores it, and lets go once it is over", async () => {
+    await show(<DesktopHome />);
+    await expect.element(page.getByText("Workstation")).toBeVisible();
+    await expect.element(page.getByRole("heading", { level: 1, name: /, sam$/ })).toBeVisible();
+    await mounted?.unmount();
+    // The next launch, before main has asked the Hub.
+    say(SIGNED_OUT);
+    await show(<DesktopHome />);
+    await expect.element(page.getByRole("heading", { level: 1, name: /, sam$/ })).toBeVisible();
+    await expect.element(page.getByText("Workstation")).toBeVisible();
+    say({ ...SIGNED_OUT, sessionKnown: true });
+    await expect.element(page.getByText("Pick a thread to continue")).toBeVisible();
+  });
+
+  it("manages the apps with the same page", async () => {
+    route.page = "apps";
+    await show(<HubRoute />);
+    await expect.element(page.getByRole("heading", { level: 1, name: "Apps" })).toBeVisible();
+    await expect.element(page.getByText("https://hub.example.com/mcp").first()).toBeVisible();
+    await page
+      .getByRole("button", { name: /ChatGPT/ })
+      .first()
+      .click();
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    expect(hubAccount).toHaveBeenCalledWith({
+      method: "listHubAppActivity",
+      connectionId: OVERVIEW.connections[0]!.connectionId,
+    });
+  });
+
+  it("signs out only after a confirmation, and leaves the page with the account", async () => {
+    route.page = "account";
+    await show(<HubRoute />);
+    await expect.element(page.getByText("@sam").first()).toBeVisible();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    expect(window.desktopBridge!.disconnectHostedIdentity).not.toHaveBeenCalled();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
+    expect(window.desktopBridge!.disconnectHostedIdentity).toHaveBeenCalledOnce();
+    say({ ...SIGNED_OUT, sessionKnown: true });
+    await expect.element(page.getByText("Left the page")).toBeVisible();
+  });
+});

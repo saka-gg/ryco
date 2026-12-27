@@ -18,7 +18,7 @@ import { usePrimaryEnvironmentId } from "../../environments/primary";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { useTranslation } from "../../i18n";
 import { resolveThreadRouteRef } from "../../threadRoutes";
-import { loadAccountProfile, useAccountIdentity } from "../../hostedHub/accountIdentity";
+import { useAccountIdentity, useAccountProfileRead } from "../../hostedHub/accountIdentity";
 import { useShowsHubAccount } from "../../hostedHub/hubAccount";
 import { openHubPage, type HubPageName } from "../../hostedHub/hubNavigation";
 import { useSettingsDialogStore } from "../../settingsDialogStore";
@@ -195,7 +195,7 @@ function SidebarHubAccountEntry() {
   const t = useTranslation(sidebarMessages);
   const { isMobile, setOpenMobile } = useSidebar();
   const identity = useAccountIdentity();
-  useEffect(() => loadAccountProfile(), []);
+  useAccountProfileRead();
   const open = (page: HubPageName) => {
     if (isMobile) setOpenMobile(false);
     openHubPage(page);

@@ -659,8 +659,11 @@ export function startDesktopWorkspaceBridge(): () => void {
       scheduleThreadContentPublication();
     })
     .catch(() => {
-      // Commands still run, against the state pushes bring.
-      if (!disposed) markStateAdopted();
+      // No Hub to sign in to, so no session is on its way. Commands still run, against the
+      // state pushes bring.
+      if (disposed) return;
+      if (!pushedDuringRead) adoptPublicationScope({ ...current, sessionKnown: true });
+      markStateAdopted();
     });
 
   return () => {

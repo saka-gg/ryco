@@ -83,6 +83,7 @@ export function projectDesktopWorkspaceSummary(
 ): DesktopWorkspaceStateSummary {
   return {
     status: state.status,
+    ...(state.sessionKnown ? { sessionKnown: true as const } : {}),
     accountId: state.accountId,
     localEnvironmentId: state.localEnvironmentId,
     machines: state.catalog.map((machine) => ({

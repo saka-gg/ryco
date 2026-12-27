@@ -2,9 +2,10 @@ import type {
   HostedAccountProfile,
   HostedAccountSession,
 } from "@ryco/client-runtime/authorization";
+import { useEffect } from "react";
 import { create } from "zustand";
 
-import { readHubAccountId, useHubAccountDisplayName } from "./hubAccount";
+import { useHubAccountDisplayName, useHubAccountId } from "./hubAccount";
 
 /**
  * The signed-in account's profile and its live sign-ins.
@@ -40,15 +41,18 @@ export const useAccountProfileStore = create<AccountProfileState>(
 );
 
 /**
- * Read the profile from shared chrome.
+ * Reads the profile for shared chrome, once there is an account to read.
  *
  * The read itself lives in `./accountProfile`, which the chrome does not load
  * for an account it does not have. Hosted builds already hold that module, so
  * the import resolves from memory.
  */
-export function loadAccountProfile(): void {
-  if (readHubAccountId() === null) return;
-  void import("./accountProfile").then((module) => module.refreshAccountProfile());
+export function useAccountProfileRead(): void {
+  const accountId = useHubAccountId();
+  useEffect(() => {
+    if (accountId === null) return;
+    void import("./accountProfile").then((module) => module.refreshAccountProfile());
+  }, [accountId]);
 }
 
 /** Machine-assigned names from before usernames existed. */
@@ -72,7 +76,10 @@ export function accountIdentity(
     !profile.usernameNeedsChange &&
     !LEGACY_USERNAME_PATTERN.test(profile.username);
   const handle = named ? `@${profile.username}` : (fallbackDisplayName ?? "Account");
-  const letter = (named ? profile.username : (fallbackDisplayName ?? "")).trim().charAt(0);
+  const letter = (named ? profile.username : (fallbackDisplayName ?? ""))
+    .replace(/^@/u, "")
+    .trim()
+    .charAt(0);
   return {
     handle,
     initial: letter === "" ? "?" : letter.toUpperCase(),

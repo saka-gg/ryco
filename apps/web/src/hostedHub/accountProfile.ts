@@ -7,7 +7,12 @@ import {
   useAccountProfileStore,
   type AccountProfileState,
 } from "./accountIdentity";
-import { expireHubAccountSession, readHubAccountId, subscribeHubAccount } from "./hubAccount";
+import {
+  expireHubAccountSession,
+  noteHubAccountUsername,
+  readHubAccountId,
+  subscribeHubAccount,
+} from "./hubAccount";
 import { hubAccountApi, HostedHubApiError } from "./hubAccountApi";
 
 export * from "./accountIdentity";
@@ -30,6 +35,7 @@ function publish(accountId: string, patch: Partial<AccountProfileState>): void {
   if (useAccountProfileStore.getState().accountId !== accountId) return;
   if (readHubAccountId() !== accountId) return;
   useAccountProfileStore.setState(patch);
+  if (patch.profile) noteHubAccountUsername(accountId, patch.profile.username);
 }
 
 async function expireIfUnauthorized(error: unknown): Promise<boolean> {

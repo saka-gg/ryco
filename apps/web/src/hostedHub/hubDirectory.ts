@@ -1,16 +1,20 @@
-import type { EnvironmentId } from "@ryco/contracts";
+import { WS_METHODS, type EnvironmentId } from "@ryco/contracts";
 import { useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useNavigate } from "@tanstack/react-router";
 
 import {
-  hostedNodeRequiresNativeClient,
+  readHostedNodeMutationLease,
   retryHostedHomeDiscovery,
   useHostedWorkspaceState,
+  waitForHostedNodeMutationLease,
 } from "./hostedConnectionCoordinator";
+import { readHostedRpcCapability } from "./capabilities";
 import { hostedWebConnectionScopes } from "./hostedConnectionScopes";
 import { selectHostedNodeRoute, useHostedNodeRouteNotice } from "./nodeRouteOrchestrator";
 import { hostedHubController, useHostedHubStore, type HostedHubState } from "./state";
+import { hostedCapabilityCopy } from "./switchTarget";
+import { hubNodeUnreachable } from "./hubNodeCopy";
 import type { HostedHubNode } from "./types";
 
 /**
@@ -71,9 +75,30 @@ export function retainHubNode(environmentId: EnvironmentId): () => void {
   return hostedWebConnectionScopes.retain(environmentId, { type: "interactive" });
 }
 
-/** A device this app may not open, only a native one. */
-export function hubNodeNeedsAnotherApp(node: HostedHubNode): boolean {
-  return hostedNodeRequiresNativeClient(node);
+/**
+ * The environment this app keeps a device's threads and projects under, for the
+ * id the Hub knows it by. Only the desktop app's own computer has another.
+ */
+export function appEnvironmentId(hubEnvironmentId: EnvironmentId): EnvironmentId {
+  return hubEnvironmentId;
+}
+
+/**
+ * Waits until the device's settings can be changed over the connection a
+ * caller retains for it. What to say when they cannot, else `null`.
+ */
+export async function awaitHubNodeSettings(input: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}): Promise<string | null> {
+  const { environmentId, label } = input;
+  const lease =
+    readHostedNodeMutationLease(environmentId) ??
+    (await waitForHostedNodeMutationLease(environmentId));
+  if (lease === null) return hubNodeUnreachable(label);
+  const capability = readHostedRpcCapability(WS_METHODS.serverUpdateSettings, environmentId);
+  if (capability.allowed) return null;
+  return hostedCapabilityCopy(capability, label) ?? `You cannot change settings on ${label}.`;
 }
 
 export interface HubThreadDiscovery {

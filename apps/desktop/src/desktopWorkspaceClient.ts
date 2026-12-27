@@ -97,6 +97,8 @@ export type DesktopWorkspaceClientStatus = "signed-out" | "ready" | "unavailable
 
 export interface DesktopWorkspaceClientSnapshot {
   readonly status: DesktopWorkspaceClientStatus;
+  /** The Hub has been asked about the stored session, or there is none to ask about. */
+  readonly sessionKnown: boolean;
   readonly accountId: string | null;
   readonly localEnvironmentId: EnvironmentId | null;
   readonly catalog: ReadonlyArray<WorkspaceMachineCatalogEntry>;
@@ -125,6 +127,7 @@ export interface DesktopWorkspaceClientSnapshot {
 function stateRevision(state: DesktopWorkspaceClientSnapshot): string {
   return JSON.stringify([
     state.status,
+    state.sessionKnown,
     state.accountId,
     state.localEnvironmentId,
     state.catalog.map(({ presence, ...machine }) => [machine, presence.online]),
@@ -162,6 +165,7 @@ export class DesktopWorkspaceClient {
   readonly #listeners = new Set<(snapshot: DesktopWorkspaceClientSnapshot) => void>();
   readonly #snapshots = new Map<EnvironmentId, WorkspaceMetadataSnapshot>();
   #identityStatus: DesktopWorkspaceIdentityStatus = { status: "signed-out" };
+  #sessionKnown = false;
   #catalog: ReadonlyArray<WorkspaceMachineCatalogEntry> = [];
   #demandOperation: Promise<WorkspaceConnectionDemandPlan> | null = null;
   // The demand planner runs one dial at a time. Losing eligibility invalidates
@@ -218,6 +222,7 @@ export class DesktopWorkspaceClient {
     const ready = this.#identityStatus.status === "ready" ? this.#identityStatus : null;
     return {
       status: this.#identityStatus.status,
+      sessionKnown: this.#sessionKnown,
       accountId: ready?.accountId ?? null,
       localEnvironmentId: this.#localEnvironmentId(),
       catalog: this.#catalog,
@@ -286,6 +291,7 @@ export class DesktopWorkspaceClient {
         .catch(() => undefined);
     }
     this.#identityStatus = { status: "signed-out" };
+    this.#sessionKnown = true;
     this.#catalog = [];
     this.#snapshots.clear();
     this.#demand = createWorkspaceConnectionDemandState(UNIFIED_WORKSPACE_MAX_CONNECTIONS);
@@ -304,6 +310,7 @@ export class DesktopWorkspaceClient {
       .filter((entry) => entry.connected)
       .map((entry) => entry.environmentId);
     this.#identityStatus = { status: "unavailable" };
+    this.#sessionKnown = true;
     this.#catalog = [];
     this.#snapshots.clear();
     this.#demand = createWorkspaceConnectionDemandState(UNIFIED_WORKSPACE_MAX_CONNECTIONS);
@@ -628,6 +635,7 @@ export class DesktopWorkspaceClient {
     status: DesktopWorkspaceIdentityStatus,
   ): Promise<DesktopWorkspaceClientSnapshot> {
     this.#identityStatus = status;
+    this.#sessionKnown = true;
     if (status.status !== "ready") {
       // The Hub answered that this session is signed out: its warm set goes
       // with it. An unreachable Hub keeps it for the resume that follows.

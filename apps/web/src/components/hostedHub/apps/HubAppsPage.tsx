@@ -5,7 +5,7 @@ import { useCallback, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { refreshHubApps, useHubApps } from "../../../hostedHub/hubApps";
-import { openHostedHome } from "../../../hostedHub/nodeRouteOrchestrator";
+import { openHubPage } from "../../../hostedHub/hubNavigation";
 import { usePresentationTier } from "../../../hooks/usePresentationTier";
 import { DeviceIcon } from "../../DeviceIcon";
 import { Alert, AlertAction, AlertDescription } from "../../ui/alert";
@@ -19,11 +19,10 @@ import {
   EmptyTitle,
 } from "../../ui/empty";
 import { Skeleton } from "../../ui/skeleton";
-import { HubNavLinks, HubUserMenu } from "../shell/HubNav";
 import { HubChangingText, HubEntrance, useHubEntrance } from "../shell/HubMotion";
 import { HubPage } from "../shell/HubPage";
+import { HubPageFrame } from "../shell/HubPageFrame";
 import { HUB_SURFACE_CLASS_NAME, HubSectionHeading } from "../shell/HubSection";
-import { HubShell } from "../shell/HubShell";
 import { keepsAccountLabels } from "./hubAppAccount.logic";
 import { HubAppDeviceSwitch } from "./HubAppDeviceStatus";
 import { HubAppConnectionList } from "./HubAppConnectionList";
@@ -45,9 +44,13 @@ export function HubAppsPage() {
   const isPhoneTier = usePresentationTier() === "phone";
 
   return (
-    <HubShell nav={<HubNavLinks current="apps" />} trailing={<HubUserMenu />}>
+    <HubPageFrame current="apps">
       {isPhoneTier ? (
-        <Button variant="ghost" className="-ml-3 mb-4 min-h-11 self-start" onClick={openHostedHome}>
+        <Button
+          variant="ghost"
+          className="-ml-3 mb-4 min-h-11 self-start"
+          onClick={() => openHubPage("home")}
+        >
           <ArrowLeftIcon aria-hidden /> Home
         </Button>
       ) : null}
@@ -68,7 +71,7 @@ export function HubAppsPage() {
           <LoadingOverview />
         )}
       </HubPage>
-    </HubShell>
+    </HubPageFrame>
   );
 }
 

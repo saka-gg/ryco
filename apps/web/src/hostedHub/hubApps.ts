@@ -7,15 +7,21 @@ import type {
   HubAppTokenCreateResult,
   HubAppUpdateInput,
 } from "@ryco/contracts/hub-apps";
-import type { EnvironmentId } from "@ryco/contracts";
+import { EnvironmentId } from "@ryco/contracts";
 import { useEffect } from "react";
 import { create } from "zustand";
 
 import { createVisibilityAwarePoller } from "../lib/visibilityPolling";
 import { webAppLifecycle } from "../platform/appLifecycle";
 import type { AccountReadStatus } from "./accountIdentity";
-import { expireHubAccountSession, readHubAccountId, subscribeHubAccount } from "./hubAccount";
+import {
+  expireHubAccountSession,
+  readHubAccountId,
+  subscribeHubAccount,
+  useHubAccountId,
+} from "./hubAccount";
 import { hubAccountApi, HostedHubApiError } from "./hubAccountApi";
+import { appEnvironmentId } from "./hubDirectory";
 
 /**
  * The account's connected apps (`docs/hub-apps.md`), as the Hub last answered.
@@ -91,6 +97,17 @@ export async function expireHubSessionIfUnauthorized(error: unknown): Promise<bo
   return false;
 }
 
+/** The overview with each device under the id this app keeps it by. */
+function asKeptHere(overview: HubAppsOverview): HubAppsOverview {
+  return {
+    ...overview,
+    nodes: overview.nodes.map((node) => ({
+      ...node,
+      environmentId: appEnvironmentId(EnvironmentId.make(node.environmentId)),
+    })),
+  };
+}
+
 function withTurnedOnNodes(overview: HubAppsOverview): HubAppsOverview {
   if (turnedOnUntil.size === 0) return overview;
   return { ...overview, nodes: overview.nodes.map(asTurnedOn) };
@@ -141,7 +158,7 @@ export function refreshHubApps(): Promise<void> {
         accountId,
         overview === null
           ? { overview: null, status: "unsupported" }
-          : { overview: withTurnedOnNodes(overview), status: "ready" },
+          : { overview: withTurnedOnNodes(asKeptHere(overview)), status: "ready" },
       );
     } catch (error) {
       if (await expireHubSessionIfUnauthorized(error)) return;
@@ -161,6 +178,7 @@ export function refreshHubApps(): Promise<void> {
  * it is returned to and every `intervalMs` meanwhile.
  */
 export function useHubApps(intervalMs: number): HubAppsState {
+  const accountId = useHubAccountId();
   useEffect(() => {
     followUpReads = FOLLOW_UP_READS;
     // Before the poller's own subscription, so its read on return already counts.
@@ -181,7 +199,8 @@ export function useHubApps(intervalMs: number): HubAppsState {
       unsubscribe();
       poller.stop();
     };
-  }, [intervalMs]);
+    // Again once the account is known, which in the desktop app is after the first render.
+  }, [accountId, intervalMs]);
   return useHubAppsStore();
 }
 

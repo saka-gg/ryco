@@ -15,6 +15,13 @@ export function readHubAccountId(): string | null {
   return state.accountStatus === "authenticated" ? (state.account?.id ?? null) : null;
 }
 
+/** The same, for effects that read the account once there is one. */
+export function useHubAccountId(): string | null {
+  return useHostedHubStore((state) =>
+    state.accountStatus === "authenticated" ? (state.account?.id ?? null) : null,
+  );
+}
+
 export function subscribeHubAccount(listener: () => void): () => void {
   return hostedHubStore.subscribe(listener);
 }
@@ -29,7 +36,15 @@ export function useShowsHubAccount(): boolean {
   return isHostedHubMode();
 }
 
+/** The Hub's own address, for commands and links that name it. */
+export function useHubOrigin(): string {
+  return typeof window === "undefined" ? "" : window.location.origin;
+}
+
 /** The Hub says the session is over. */
 export function expireHubAccountSession(): Promise<void> {
   return hostedHubController.expireSession();
 }
+
+/** The website reads its account again with every load. */
+export function noteHubAccountUsername(_accountId: string, _username: string): void {}

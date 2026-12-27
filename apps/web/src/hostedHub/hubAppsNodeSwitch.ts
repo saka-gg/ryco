@@ -1,4 +1,4 @@
-import { WS_METHODS, type EnvironmentId } from "@ryco/contracts";
+import type { EnvironmentId } from "@ryco/contracts";
 import { useCallback, useRef, useState } from "react";
 
 import { useSettingsDialogStore } from "../settingsDialogStore";
@@ -8,15 +8,9 @@ import {
   updateEnvironmentServerSettings,
   useSavedEnvironmentRuntimeStore,
 } from "../environments/runtime";
-import { readHostedRpcCapability } from "./capabilities";
-import { hostedWebConnectionScopes } from "./hostedConnectionScopes";
-import {
-  readHostedNodeMutationLease,
-  waitForHostedNodeMutationLease,
-} from "./hostedConnectionCoordinator";
 import { noteHubAppsTurnedOn } from "./hubApps";
-import { navigateHubPathname } from "./hubRoutes";
-import { hostedCapabilityCopy } from "./switchTarget";
+import { awaitHubNodeSettings, retainHubNode } from "./hubDirectory";
+import { openAppAddress } from "./hubNavigation";
 
 export type TurnOnHubAppsResult =
   | { readonly ok: true }
@@ -24,34 +18,19 @@ export type TurnOnHubAppsResult =
 
 /**
  * Turn connected apps on for one node, the way its own settings page would:
- * over the hosted session the workspace coordinator keeps for it, never a
- * connection of its own. It holds the node's demand while it waits, and writes
- * only under the node's current mutation lease and settings capability.
+ * over the connection the app keeps for it, never one of its own. It holds the
+ * node's demand while it waits, and on the website writes only under the node's
+ * current mutation lease and settings capability (`awaitHubNodeSettings`).
  */
 export async function turnOnHubApps(input: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
 }): Promise<TurnOnHubAppsResult> {
   const { environmentId, label } = input;
-  const release = hostedWebConnectionScopes.retain(environmentId, { type: "interactive" });
+  const release = retainHubNode(environmentId);
   try {
-    const lease =
-      readHostedNodeMutationLease(environmentId) ??
-      (await waitForHostedNodeMutationLease(environmentId));
-    if (lease === null) {
-      return {
-        ok: false,
-        message: `Could not connect to ${label}. Check that Ryco is running there and try again.`,
-      };
-    }
-    const capability = readHostedRpcCapability(WS_METHODS.serverUpdateSettings, environmentId);
-    if (!capability.allowed) {
-      return {
-        ok: false,
-        message:
-          hostedCapabilityCopy(capability, label) ?? `You cannot change settings on ${label}.`,
-      };
-    }
+    const refusal = await awaitHubNodeSettings(input);
+    if (refusal !== null) return { ok: false, message: refusal };
     await updateEnvironmentServerSettings(environmentId, { hubApps: { enabled: true } });
     // An older Ryco drops the setting it does not know instead of refusing it.
     // The Hub calls such a device unsupported and no switch is offered for one,
@@ -73,7 +52,7 @@ export async function turnOnHubApps(input: {
 /** Open the device's own Connected apps settings, where the same switch is. */
 export function openHubAppsDeviceSettings(environmentId: EnvironmentId): void {
   useSettingsDialogStore.getState().openSettings("agent-control", environmentId);
-  navigateHubPathname(SETTINGS_ROUTE_PATH);
+  openAppAddress(SETTINGS_ROUTE_PATH);
 }
 
 export interface HubAppsNodeSwitch {

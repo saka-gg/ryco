@@ -5,14 +5,10 @@ import { useShallow } from "zustand/react/shallow";
 
 import { cn } from "~/lib/utils";
 import { useCommandPaletteStore } from "../../../commandPaletteStore";
-import { refreshAccountProfile, useAccountIdentity } from "../../../hostedHub/accountProfile";
-import {
-  retryHostedHomeDiscovery,
-  useHostedWorkspaceState,
-} from "../../../hostedHub/hostedConnectionCoordinator";
+import { useAccountIdentity, useAccountProfileRead } from "../../../hostedHub/accountIdentity";
 import { useHubApps } from "../../../hostedHub/hubApps";
-import { navigateHub } from "../../../hostedHub/hubRoutes";
-import { hostedHubController } from "../../../hostedHub/state";
+import { refreshHubDirectory, useHubThreadDiscovery } from "../../../hostedHub/hubDirectory";
+import { openHubPage } from "../../../hostedHub/hubNavigation";
 import type { HostedHubNode } from "../../../hostedHub/types";
 import { useHandleNewThread } from "../../../hooks/useHandleNewThread";
 import { useRelativeTimeTick } from "../../../hooks/useRelativeTimeTick";
@@ -33,12 +29,11 @@ import {
 } from "../directory/HostedDirectoryParts";
 import { useHostedDirectory, type HostedDirectory } from "../directory/useHostedDirectory";
 import { sortNodes } from "../HostedNodeDisplay.logic";
-import { HostedPwaControls } from "../HostedPwaControls";
-import { HostedRelayTrustDisclosure } from "../HostedRelayTrustNotice";
 import { HubChangingText, HubEntrance, useHubEntrance, useHubListMotion } from "../shell/HubMotion";
 import { HubSectionHeading } from "../shell/HubSection";
 import { HubHomeApps } from "./HubHomeApps";
 import { HubHomeDeviceCard } from "./HubHomeDeviceCard";
+import { HubHomeFooter } from "./HubHomeFooter";
 import { HubHomeOpenDevice } from "./HubHomeOpenDevice";
 import { HubHomeRequests, useDeviceRequests } from "./HubHomeRequests";
 import { HubHomeThreadList } from "./HubHomeThreadList";
@@ -77,7 +72,7 @@ export function HubHome({ frame }: { readonly frame: "workspace" | "hub" }) {
   const requests = useDeviceRequests(nodes, apps.overview, nowMs);
   // From the first devices, not from the skeletons that stood in for them.
   const entering = useHubEntrance("home", empty || nodes.length > 0);
-  const enroll = () => navigateHub({ kind: "nodes-enroll" });
+  const enroll = () => openHubPage("add-device");
 
   const activity = useMemo(() => deviceActivityByEnvironment(threads, nodes), [nodes, threads]);
   const openNode =
@@ -162,10 +157,7 @@ export function HubHome({ frame }: { readonly frame: "workspace" | "hub" }) {
         </HubEntrance>
       )}
       <HubEntrance index={6} active={entering}>
-        <footer className="mt-12 border-border/50 border-t pt-5">
-          <HostedRelayTrustDisclosure />
-          <HostedPwaControls />
-        </footer>
+        <HubHomeFooter />
       </HubEntrance>
       <HostedDirectoryDetail directory={{ ...directory, select: async (node) => open(node) }} />
     </div>
@@ -190,9 +182,7 @@ function HomeHeader({
   // Read once: a greeting that changes under the reader is noise.
   const [greeting] = useState(() => homeGreeting(new Date().getHours()));
 
-  useEffect(() => {
-    void refreshAccountProfile();
-  }, []);
+  useAccountProfileRead();
   useEffect(() => {
     // Returning from a thread lands focus at the document root. The heading,
     // not the devices: moving focus into them drops a screen reader user past
@@ -299,7 +289,7 @@ function DevicesSection({
                   className="-mr-1.5"
                   aria-label="Refresh devices"
                   disabled={loading}
-                  onClick={() => void hostedHubController.refreshDirectory()}
+                  onClick={() => void refreshHubDirectory()}
                 />
               }
             >
@@ -371,13 +361,7 @@ function ContinueSection({
   readonly entering: boolean;
   readonly children: ReactNode;
 }) {
-  const { homeDiscovery, machines } = useHostedWorkspaceState();
-  const loadingLabel =
-    homeDiscovery.environmentId === null
-      ? null
-      : (machines.find((entry) => entry.environmentId === homeDiscovery.environmentId)?.label ??
-        "your device");
-  const failed = homeDiscovery.failedEnvironmentIds.length > 0;
+  const { loadingLabel, failed, retry } = useHubThreadDiscovery();
   if (!hasRows && loadingLabel === null && !failed) return null;
   return (
     <HubEntrance index={4} active={entering} className="mt-10">
@@ -401,7 +385,7 @@ function ContinueSection({
             <p>
               Some devices could not load their thread lists. Your other threads remain available.
             </p>
-            <Button size="xs" variant="outline" onClick={retryHostedHomeDiscovery}>
+            <Button size="xs" variant="outline" onClick={retry}>
               Retry loading threads
             </Button>
           </div>

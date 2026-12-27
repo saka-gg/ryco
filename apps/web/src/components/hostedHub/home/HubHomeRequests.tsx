@@ -8,7 +8,7 @@ import type { AgentControlProposalView } from "@ryco/contracts";
 import { useEffect, useMemo, type ComponentProps } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { hostedWebConnectionScopes } from "../../../hostedHub/hostedConnectionScopes";
+import { retainHubNode } from "../../../hostedHub/hubDirectory";
 import type { HostedHubNode } from "../../../hostedHub/types";
 import { preloadableLazy, useLazyComponentReady } from "../../../lib/preloadableLazy";
 import { useAgentControlSyncEnvironmentIds } from "../../agent-control/agentControlSyncGate";
@@ -53,7 +53,7 @@ export function useDeviceRequests(
   const askedKey = proposalSyncKey(environmentsAskedLately(overview, environmentIds, nowMs));
   useEffect(() => {
     const releases = environmentIdsOfKey(askedKey).map((environmentId) =>
-      hostedWebConnectionScopes.retain(environmentId, { type: "interactive" }),
+      retainHubNode(environmentId),
     );
     return () => {
       for (const release of releases) release();

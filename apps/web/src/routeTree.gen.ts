@@ -21,6 +21,7 @@ import { Route as TasksRouteImport } from './routes/tasks'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as SettingsDiagnosticsRouteImport } from './routes/_settings.diagnostics'
+import { Route as HubPageRouteImport } from './routes/hub.$page'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as NativeAuthorizeHandoffIdRouteImport } from './routes/native.authorize.$handoffId'
@@ -84,6 +85,11 @@ const SettingsDiagnosticsRoute = SettingsDiagnosticsRouteImport.update({
   path: '/diagnostics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HubPageRoute = HubPageRouteImport.update({
+  id: '/hub/$page',
+  path: '/hub/$page',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatEnvironmentIdThreadIdRoute =
   ChatEnvironmentIdThreadIdRouteImport.update({
     id: '/$environmentId/$threadId',
@@ -114,6 +120,7 @@ export interface FileRoutesByFullPath {
   '/tasks': typeof TasksRoute
   '/new': typeof ChatNewRoute
   '/diagnostics': typeof SettingsDiagnosticsRoute
+  '/hub/$page': typeof HubPageRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/native/authorize/$handoffId': typeof NativeAuthorizeHandoffIdRoute
@@ -129,6 +136,7 @@ export interface FileRoutesByTo {
   '/tasks': typeof TasksRoute
   '/new': typeof ChatNewRoute
   '/diagnostics': typeof SettingsDiagnosticsRoute
+  '/hub/$page': typeof HubPageRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -147,6 +155,7 @@ export interface FileRoutesById {
   '/tasks': typeof TasksRoute
   '/_chat/new': typeof ChatNewRoute
   '/_settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/hub/$page': typeof HubPageRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
@@ -166,6 +175,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/new'
     | '/diagnostics'
+    | '/hub/$page'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
     | '/native/authorize/$handoffId'
@@ -181,6 +191,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/new'
     | '/diagnostics'
+    | '/hub/$page'
     | '/'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
@@ -198,6 +209,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/_chat/new'
     | '/_settings/diagnostics'
+    | '/hub/$page'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
@@ -215,6 +227,7 @@ export interface RootRouteChildren {
   StatisticsRoute: typeof StatisticsRoute
   TasksRoute: typeof TasksRoute
   SettingsDiagnosticsRoute: typeof SettingsDiagnosticsRoute
+  HubPageRoute: typeof HubPageRoute
   NativeAuthorizeHandoffIdRoute: typeof NativeAuthorizeHandoffIdRoute
 }
 
@@ -304,6 +317,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsDiagnosticsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/hub/$page': {
+      id: '/hub/$page'
+      path: '/hub/$page'
+      fullPath: '/hub/$page'
+      preLoaderRoute: typeof HubPageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_chat/$environmentId/$threadId': {
       id: '/_chat/$environmentId/$threadId'
       path: '/$environmentId/$threadId'
@@ -355,6 +375,7 @@ const rootRouteChildren: RootRouteChildren = {
   StatisticsRoute: StatisticsRoute,
   TasksRoute: TasksRoute,
   SettingsDiagnosticsRoute: SettingsDiagnosticsRoute,
+  HubPageRoute: HubPageRoute,
   NativeAuthorizeHandoffIdRoute: NativeAuthorizeHandoffIdRoute,
 }
 export const routeTree = rootRouteImport

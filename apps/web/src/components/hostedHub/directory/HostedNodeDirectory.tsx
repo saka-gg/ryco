@@ -18,7 +18,7 @@ import { DeviceIcon } from "../../DeviceIcon";
 import { PHONE_ANCHORED_ACTIONS_CLASS_NAME } from "../../mobile/phoneAnchoredActions";
 import { Button } from "../../ui/button";
 import { Skeleton } from "../../ui/skeleton";
-import { NodePresence } from "../HostedConnectionControls";
+import { NodePresence } from "../HostedNodePresence";
 import {
   directoryCountLine,
   lastSeenLabel,

@@ -22,6 +22,9 @@ const HostedStaticOnboardingState = preloadableLazy(() =>
   import("./HostedStaticOnboardingState").then((module) => module.HostedStaticOnboardingState),
 );
 
+/** The website, and a desktop app that can hold a Hub account. */
+const hasWorkspaceHome = () => isHostedHubMode() || window.desktopBridge?.hubAccount !== undefined;
+
 export function preloadChatIndexSurface(
   hostedStatic: boolean,
   phone: boolean,
@@ -30,7 +33,7 @@ export function preloadChatIndexSurface(
     return HostedStaticOnboardingState.preload();
   }
   if (phone) return PhoneHome.preload();
-  return isHostedHubMode() ? preloadWorkspaceHome() : undefined;
+  return hasWorkspaceHome() ? preloadWorkspaceHome() : undefined;
 }
 
 const chatIndexRouteApi = getRouteApi("/_chat/");
@@ -61,7 +64,7 @@ export function ChatIndexRoute() {
   }
 
   // The Hub's own home: devices, threads to continue, connected apps.
-  if (isHostedHubMode()) return <WorkspaceHome />;
+  if (hasWorkspaceHome()) return <WorkspaceHome />;
 
   return <NoActiveThreadState />;
 }

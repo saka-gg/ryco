@@ -11,7 +11,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { cn } from "~/lib/utils";
-import { hostedWebConnectionScopes } from "../../../hostedHub/hostedConnectionScopes";
+import { retainHubNode } from "../../../hostedHub/hubDirectory";
 import { selectEnvironmentState, selectProjectsForEnvironment, useStore } from "../../../store";
 import {
   CAUTION_RUNTIME_MODE,
@@ -496,7 +496,7 @@ function ProjectPicker({
 
   useEffect(() => {
     if (loaded || !online) return;
-    return hostedWebConnectionScopes.retain(environmentId, { type: "interactive" });
+    return retainHubNode(environmentId);
   }, [environmentId, loaded, online]);
 
   const known = new Set<string>(projects.map((project) => project.id));

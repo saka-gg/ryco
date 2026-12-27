@@ -685,6 +685,11 @@ export interface DesktopWorkspaceMetadataProjection {
 
 export interface DesktopWorkspaceStateProjection {
   readonly status: "signed-out" | "ready" | "unavailable";
+  /**
+   * Main has asked the Hub about its stored session, or has none. Until then `signed-out` only
+   * means not yet restored. Absent from older desktop builds.
+   */
+  readonly sessionKnown?: true;
   readonly accountId: string | null;
   readonly localEnvironmentId: EnvironmentId | null;
   readonly machines: ReadonlyArray<DesktopWorkspaceMachineProjection>;

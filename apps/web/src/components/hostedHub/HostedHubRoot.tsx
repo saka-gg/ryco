@@ -98,7 +98,8 @@ import { HostedNodeDirectory } from "./directory/HostedNodeDirectory";
 import { HubHomeOnDemand } from "./home/lazyHubHome";
 import { HostedConnectionControl, useHostedConnectionActions } from "./HostedConnectionControls";
 import { HubAccountPage } from "./HubAccountPage";
-import { HubNavLinks, HubUserMenu } from "./shell/HubNav";
+import { HubNavLinks } from "./shell/HubNav";
+import { HubUserMenu } from "./shell/HubUserMenu";
 import {
   normalizeUsernameInput,
   USERNAME_MAX_LENGTH,
