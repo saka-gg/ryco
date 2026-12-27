@@ -1,8 +1,4 @@
-import {
-  EnvironmentId,
-  type DesktopBridge,
-  type DesktopWorkspaceTransportEvent,
-} from "@ryco/contracts";
+import { EnvironmentId, type DesktopWorkspaceTransportEvent } from "@ryco/contracts";
 import { encodeDirectRouteIdentityTranscript } from "@ryco/shared/directRouteIdentity";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -497,6 +493,13 @@ describe("Desktop's routes to a Hub machine", () => {
     });
 
     describe("a connection whose ways are reordered", () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
       /** The machine's connection, with a transport that answers a second reconnect with the first. */
       async function connect() {
         catalog.linked = [machine()];
@@ -518,7 +521,7 @@ describe("Desktop's routes to a Hub machine", () => {
             emit = listener;
             return () => undefined;
           },
-        } as unknown as DesktopBridge;
+        };
         const session = async () => {
           const on = walk.socketFactory.lifecycleHandlers;
           on.onSessionStart?.();
@@ -567,7 +570,7 @@ describe("Desktop's routes to a Hub machine", () => {
           order(["hub"]);
           await vi.waitFor(() => expect(route()).toBe("hub"));
           order();
-          await new Promise((resolve) => setTimeout(resolve, 20));
+          await vi.advanceTimersByTimeAsync(20);
           expect(route()).toBe("hub");
           release();
           await vi.waitFor(() => expect(route()).toBe("lan"));
@@ -583,10 +586,10 @@ describe("Desktop's routes to a Hub machine", () => {
           // A request under way holds the switch back meanwhile.
           on.onRequestStart?.({ id: "1", tag: "git.commit", stream: false });
           order(["hub"]);
-          await new Promise((resolve) => setTimeout(resolve, 20));
+          await vi.advanceTimersByTimeAsync(20);
           order();
           on.onRequestExit?.({ id: "1", tag: "git.commit", stream: false });
-          await new Promise((resolve) => setTimeout(resolve, 200));
+          await vi.advanceTimersByTimeAsync(200);
           expect(route()).toBe("lan");
           expect(walk.socketFactory.live).toBe(before);
         } finally {

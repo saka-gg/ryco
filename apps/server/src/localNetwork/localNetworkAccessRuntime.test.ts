@@ -54,28 +54,26 @@ function node() {
       })),
     }),
   );
+  let watching: (() => Promise<void>) | null = null;
   const start = () => {
     const runtime = createLocalNetworkAccessRuntime({
       server: Http.createServer(),
       run: (effect) => Effect.runPromise(Effect.provide(effect, services)),
       readAddresses: () => state.addresses,
       nowMs: () => state.nowMs,
-      checkIntervalMs: 5,
+      every: (_ms, run) => {
+        watching = run;
+        return () => {
+          watching = null;
+        };
+      },
       acceptsPeer: () => true,
     });
     cleanups.push(runtime.close);
     return runtime;
   };
-  return { state, start };
+  return { state, start, look: async () => watching?.(), watches: () => watching !== null };
 }
-
-const settles = async (read: () => unknown, expected: unknown) => {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (JSON.stringify(read()) === JSON.stringify(expected)) return;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  expect(read()).toEqual(expected);
-};
 
 describe("when the local network addresses are open", () => {
   it("opens them for a device that asks, with one certificate and port across restarts", async () => {
@@ -102,31 +100,49 @@ describe("when the local network addresses are open", () => {
   });
 
   it("closes them once no linked device is left, and follows the machine's networks", async () => {
-    const { state, start } = node();
+    const { state, start, look, watches } = node();
     state.subjects = ["one-time-token", "hub-linked"];
     const runtime = start();
     const origin = (await runtime.open())!.addresses[0]!.httpBaseUrl;
     state.nowMs += LOCAL_NETWORK_UNLINKED_MS;
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await look();
     expect(runtime.origins()).toEqual([origin]);
     state.addresses = [];
-    await settles(runtime.origins, []);
+    await look();
+    expect(runtime.origins()).toEqual([]);
     state.addresses = ["127.0.0.1"];
-    await settles(runtime.origins, [origin]);
+    await look();
+    expect(runtime.origins()).toEqual([origin]);
     state.subjects = ["one-time-token"];
-    await settles(runtime.origins, []);
+    await look();
+    expect(runtime.origins()).toEqual([]);
+    expect(watches()).toBe(false);
+  });
+
+  it("gives a device that asked some time to link before they close", async () => {
+    const { state, start, look } = node();
+    const runtime = start();
+    await runtime.open();
+    state.nowMs += LOCAL_NETWORK_UNLINKED_MS - 1;
+    await look();
+    expect(runtime.origins()).toHaveLength(1);
+    state.nowMs += 1;
+    await look();
+    expect(runtime.origins()).toEqual([]);
   });
 
   it("stays closed, and closes what is open, while the owner turned it off", async () => {
-    const { state, start } = node();
+    const { state, start, look } = node();
     const runtime = start();
     const opened = await runtime.open();
     state.enabled = false;
-    await settles(runtime.origins, []);
+    await look();
+    expect(runtime.origins()).toEqual([]);
     expect(await runtime.open()).toBeNull();
     // Turned on again, it is where the linked devices know it, without being asked.
     state.enabled = true;
-    await settles(runtime.origins, [opened!.addresses[0]!.httpBaseUrl]);
+    await look();
+    expect(runtime.origins()).toEqual([opened!.addresses[0]!.httpBaseUrl]);
     expect(await runtime.open()).toEqual(opened);
   });
 });
