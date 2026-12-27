@@ -27,3 +27,7 @@ export type HubAppApprovals = typeof HubAppApprovals.Type;
 
 export const HubAppConnectionId = Schema.String.check(Schema.isPattern(/^hac_[A-Za-z0-9_-]{22}$/u));
 export type HubAppConnectionId = typeof HubAppConnectionId.Type;
+
+/** An assistant the Hub recognizes from where its sign-in returns to, never from its name. */
+export const HubAppBrand = Schema.Literals(["claude", "chatgpt", "cursor", "vscode"]);
+export type HubAppBrand = typeof HubAppBrand.Type;

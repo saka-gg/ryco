@@ -9,7 +9,7 @@
 import * as Schema from "effect/Schema";
 
 import { rejectExcessProperties } from "./baseSchemas.ts";
-import { HubAppApprovals, HubAppConnectionId } from "./hubAppPrimitives.ts";
+import { HubAppApprovals, HubAppBrand, HubAppConnectionId } from "./hubAppPrimitives.ts";
 import { RelayNodeId } from "./relayNodeId.ts";
 import { RuntimeMode } from "./runtimeMode.ts";
 import { SpaceRole } from "./spaceRole.ts";
@@ -116,13 +116,37 @@ export const HubAppClient = Schema.Struct({
   /** The host the sign-in returns to, `localhost` for an app on the person's own computer. */
   host: Schema.String.check(Schema.isMaxLength(253)),
   /** A brand the Hub recognizes from those hosts, for its icon; `null` for any other. */
-  brand: Schema.NullOr(Schema.Literals(["claude", "chatgpt", "cursor", "vscode"])),
+  brand: Schema.NullOr(HubAppBrand),
 });
 export type HubAppClient = typeof HubAppClient.Type;
+
+export const HUB_APP_ACCOUNT_LABEL_MAX_CHARS = 120;
+/** Which account of the assistant's this is, in the person's own words: an email, "work". */
+const HubAppAccountLabel = Schema.Trim.check(
+  Schema.isNonEmpty(),
+  Schema.isMaxLength(HUB_APP_ACCOUNT_LABEL_MAX_CHARS),
+);
+
+/**
+ * The account at the assistant's provider behind a connection. No assistant tells an MCP server
+ * whose account it is, so the label is the person's to give. Clients hide it until asked.
+ */
+export const HubAppAccount = Schema.Struct({
+  label: Schema.NullOr(HubAppAccountLabel),
+  /**
+   * A short code for the anonymous account id some assistants send with a request (ChatGPT does,
+   * not always), the same for the same account; `null`: none was ever sent. It says that two
+   * connections share an account, or that one changed hands, never whose it is.
+   */
+  reference: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[0-9A-F]{4}-[0-9A-F]{4}$/u))),
+});
+export type HubAppAccount = typeof HubAppAccount.Type;
 
 export const HubAppConnection = Schema.Struct({
   connectionId: HubAppConnectionId,
   name: HubAppName,
+  /** Absent from a Hub that predates it. */
+  account: Schema.optionalKey(HubAppAccount),
   /** `oauth`: the app signed in. `token`: an access token made on the Hub. */
   kind: Schema.Literals(["oauth", "token"]),
   client: Schema.NullOr(HubAppClient),
@@ -170,6 +194,8 @@ export const hubAppUpdatePath = (connectionId: HubAppConnectionId): string =>
   `${HUB_APPS_PATH}/${connectionId}/update`;
 export const HubAppUpdateInput = Schema.Struct({
   name: Schema.optionalKey(HubAppName),
+  /** `null` takes the label away. */
+  accountLabel: Schema.optionalKey(Schema.NullOr(HubAppAccountLabel)),
   access: Schema.optionalKey(HubAppAccess),
 }).pipe(rejectExcessProperties);
 export type HubAppUpdateInput = typeof HubAppUpdateInput.Type;
@@ -187,6 +213,7 @@ export const HUB_APP_TOKENS_PATH = `${HUB_APPS_PATH}/tokens`;
 export const HUB_APP_TOKEN_MAX_DAYS = 365;
 export const HubAppTokenCreateInput = Schema.Struct({
   name: HubAppName,
+  accountLabel: Schema.optionalKey(HubAppAccountLabel),
   access: HubAppAccess,
   /** `null`: it works until it is disconnected. */
   expiresInDays: Schema.NullOr(
@@ -244,6 +271,8 @@ export type HubAppAuthorization = typeof HubAppAuthorization.Type;
 
 export const HubAppAuthorizationApproveInput = Schema.Struct({
   name: HubAppName,
+  /** Left out, an app that signs in again keeps the label it has. `null` takes it away. */
+  accountLabel: Schema.optionalKey(Schema.NullOr(HubAppAccountLabel)),
   access: HubAppAccess,
 }).pipe(rejectExcessProperties);
 export type HubAppAuthorizationApproveInput = typeof HubAppAuthorizationApproveInput.Type;
