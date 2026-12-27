@@ -3,15 +3,23 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { localNetworkAddresses } from "./localNetworkAddresses.ts";
 
-const ipv4 = (address: string, internal = false) =>
-  ({ address, family: "IPv4", internal }) as NetworkInterfaceInfo;
+const common = { netmask: "255.255.255.0", mac: "02:00:00:00:00:01", cidr: null };
+const ipv4 = (address: string, internal = false): NetworkInterfaceInfo => ({
+  ...common,
+  address,
+  family: "IPv4",
+  internal,
+});
 
 describe("localNetworkAddresses", () => {
   it("lists every real network's private address, and none that leads into this machine or a VPN", () => {
     expect(
       localNetworkAddresses({
         lo: [ipv4("127.0.0.1", true)],
-        en0: [ipv4("192.168.1.20"), { ...ipv4("fe80::1"), family: "IPv6", scopeid: 4 } as never],
+        en0: [
+          ipv4("192.168.1.20"),
+          { ...common, address: "fe80::1", family: "IPv6", internal: false, scopeid: 4 },
+        ],
         en7: [ipv4("10.0.0.5")],
         br0: [ipv4("192.168.1.30")],
         "Wi-Fi": [ipv4("172.20.1.9")],

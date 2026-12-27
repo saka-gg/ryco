@@ -1,6 +1,6 @@
 import * as Http from "node:http";
-import { DEFAULT_SERVER_SETTINGS } from "@ryco/contracts";
-import { Context, Effect } from "effect";
+import { AuthSessionId, DEFAULT_SERVER_SETTINGS, type AuthClientSession } from "@ryco/contracts";
+import { DateTime, Effect, Layer } from "effect";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
@@ -9,12 +9,24 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import {
   createLocalNetworkAccessRuntime,
   LOCAL_NETWORK_UNLINKED_MS,
-  type LocalNetworkAccessPorts,
 } from "./localNetworkAccessRuntime.ts";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const run of cleanups.splice(0)) await run();
+});
+
+const session = (subject: string): AuthClientSession => ({
+  sessionId: AuthSessionId.make(subject),
+  subject,
+  role: "client",
+  method: "bearer-session-token",
+  client: { deviceType: "desktop" },
+  issuedAt: DateTime.makeUnsafe(0),
+  expiresAt: DateTime.makeUnsafe(1),
+  lastConnectedAt: null,
+  connected: false,
+  current: false,
 });
 
 function node() {
@@ -25,26 +37,27 @@ function node() {
     nowMs: 1_000_000,
     secrets: new Map<string, Uint8Array>(),
   };
-  const context = Context.empty().pipe(
-    Context.add(ServerSecretStore, {
-      get: (name: string) => Effect.sync(() => state.secrets.get(name) ?? null),
-      set: (name: string, value: Uint8Array) =>
-        Effect.sync(() => void state.secrets.set(name, value)),
-    } as unknown as ServerSecretStore["Service"]),
-    Context.add(SessionCredentialService, {
-      listActive: () => Effect.sync(() => state.subjects.map((subject) => ({ subject }))),
-    } as unknown as SessionCredentialService["Service"]),
-    Context.add(ServerSettingsService, {
+  const services = Layer.mergeAll(
+    Layer.mock(ServerSecretStore)({
+      get: (name) => Effect.sync(() => state.secrets.get(name) ?? null),
+      set: (name, value) => Effect.sync(() => void state.secrets.set(name, value)),
+    }),
+    Layer.mock(SessionCredentialService)({
+      cookieName: "session",
+      legacyCookieNames: [],
+      listActive: () => Effect.sync(() => state.subjects.map(session)),
+    }),
+    Layer.mock(ServerSettingsService)({
       getSettings: Effect.sync(() => ({
         ...DEFAULT_SERVER_SETTINGS,
         localNetworkConnections: state.enabled,
       })),
-    } as unknown as ServerSettingsService["Service"]),
+    }),
   );
   const start = () => {
     const runtime = createLocalNetworkAccessRuntime({
       server: Http.createServer(),
-      run: Effect.runPromiseWith(context) as LocalNetworkAccessPorts["run"],
+      run: (effect) => Effect.runPromise(Effect.provide(effect, services)),
       readAddresses: () => state.addresses,
       nowMs: () => state.nowMs,
       checkIntervalMs: 5,
