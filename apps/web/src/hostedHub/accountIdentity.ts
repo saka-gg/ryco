@@ -40,6 +40,10 @@ export const useAccountProfileStore = create<AccountProfileState>(
   () => EMPTY_ACCOUNT_PROFILE_STATE,
 );
 
+function loadAccountProfile(): void {
+  void import("./accountProfile").then((module) => module.refreshAccountProfile());
+}
+
 /**
  * Reads the profile for shared chrome, once there is an account to read.
  *
@@ -50,8 +54,7 @@ export const useAccountProfileStore = create<AccountProfileState>(
 export function useAccountProfileRead(): void {
   const accountId = useHubAccountId();
   useEffect(() => {
-    if (accountId === null) return;
-    void import("./accountProfile").then((module) => module.refreshAccountProfile());
+    if (accountId !== null) loadAccountProfile();
   }, [accountId]);
 }
 

@@ -5,6 +5,7 @@
 
 import {
   AtSignIcon,
+  LaptopIcon,
   LogOutIcon,
   MonitorIcon,
   MonitorSmartphoneIcon,
@@ -29,6 +30,7 @@ import {
   USERNAME_MAX_LENGTH,
   usernameIssue,
 } from "../../hostedHub/accountProfile";
+import { isElectron } from "../../env";
 import { useHubAccountDisplayName, useHubAccountId } from "../../hostedHub/hubAccount";
 import { useHostedHubStore } from "../../hostedHub/state";
 import { type Translator, useTranslation } from "../../i18n";
@@ -369,7 +371,12 @@ export function SessionsSection() {
         />
       ) : (
         sessions.map((session) => {
-          const Icon = session.kind === "native" ? SmartphoneIcon : MonitorIcon;
+          const Icon =
+            session.kind !== "native"
+              ? MonitorIcon
+              : session.current && isElectron
+                ? LaptopIcon
+                : SmartphoneIcon;
           return (
             <SettingsRow
               key={session.id}

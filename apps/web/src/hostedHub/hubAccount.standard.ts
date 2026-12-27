@@ -38,10 +38,8 @@ export const useHubAccountId: Hosted["useHubAccountId"] = () =>
 
 export const subscribeHubAccount: Hosted["subscribeHubAccount"] = subscribeDesktopWorkspaceState;
 
-export const useHubAccountDisplayName: Hosted["useHubAccountDisplayName"] = () => {
-  const username = useRememberedHubAccount()?.username ?? null;
-  return username === null ? null : `@${username}`;
-};
+export const useHubAccountDisplayName: Hosted["useHubAccountDisplayName"] = () =>
+  useRememberedHubAccount()?.handle ?? null;
 
 export const useShowsHubAccount: Hosted["useShowsHubAccount"] = () => {
   const signedIn = accountIdOf(useDesktopWorkspaceState()) !== null;
@@ -73,5 +71,5 @@ export const expireHubAccountSession: Hosted["expireHubAccountSession"] = async 
 };
 
 /** The app keeps the handle for its next launch (`./rememberedHubAccount`). */
-export const noteHubAccountUsername: Hosted["noteHubAccountUsername"] = (accountId, username) =>
-  rememberHubAccount(accountId, { username });
+export const noteHubAccountHandle: Hosted["noteHubAccountHandle"] = (accountId, handle) =>
+  rememberHubAccount(accountId, { handle });

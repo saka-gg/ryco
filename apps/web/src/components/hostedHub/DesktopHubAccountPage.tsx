@@ -100,16 +100,17 @@ function SignOutRow() {
   };
 
   return (
-    <SettingsRow
-      title="Sign out"
-      description="Your other devices disappear from this app. What runs on this computer keeps running."
-      status={failed ? "This app could not sign out. Try again." : null}
-      control={
-        <Button size="xs" variant="outline" onClick={() => setConfirming(true)}>
-          <LogOutIcon aria-hidden /> Sign out
-        </Button>
-      }
-    >
+    <>
+      <SettingsRow
+        title="Sign out"
+        description="Your other devices disappear from this app. What runs on this computer keeps running."
+        status={failed ? "This app could not sign out. Try again." : null}
+        control={
+          <Button size="xs" variant="outline" onClick={() => setConfirming(true)}>
+            <LogOutIcon aria-hidden /> Sign out
+          </Button>
+        }
+      />
       <AlertDialog
         open={confirming}
         onOpenChange={(open) => {
@@ -133,6 +134,6 @@ function SignOutRow() {
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
-    </SettingsRow>
+    </>
   );
 }

@@ -3,13 +3,14 @@
 // chrome (the sidebar) reads `./accountIdentity`, which loads this on demand.
 
 import {
+  accountIdentity,
   EMPTY_ACCOUNT_PROFILE_STATE,
   useAccountProfileStore,
   type AccountProfileState,
 } from "./accountIdentity";
 import {
   expireHubAccountSession,
-  noteHubAccountUsername,
+  noteHubAccountHandle,
   readHubAccountId,
   subscribeHubAccount,
 } from "./hubAccount";
@@ -35,7 +36,11 @@ function publish(accountId: string, patch: Partial<AccountProfileState>): void {
   if (useAccountProfileStore.getState().accountId !== accountId) return;
   if (readHubAccountId() !== accountId) return;
   useAccountProfileStore.setState(patch);
-  if (patch.profile) noteHubAccountUsername(accountId, patch.profile.username);
+  if (patch.profile)
+    noteHubAccountHandle(
+      accountId,
+      accountIdentity(patch.profile, patch.profile.displayName).handle,
+    );
 }
 
 async function expireIfUnauthorized(error: unknown): Promise<boolean> {

@@ -47,4 +47,4 @@ export function expireHubAccountSession(): Promise<void> {
 }
 
 /** The website reads its account again with every load. */
-export function noteHubAccountUsername(_accountId: string, _username: string): void {}
+export function noteHubAccountHandle(_accountId: string, _handle: string): void {}

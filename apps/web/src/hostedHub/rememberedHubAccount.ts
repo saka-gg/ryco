@@ -12,7 +12,8 @@ import type { HostedHubNode } from "./types";
  */
 export interface RememberedHubAccount {
   readonly accountId: string;
-  readonly username: string | null;
+  /** What the app calls the account: `@name`, or its display name. */
+  readonly handle: string | null;
   readonly nodes: ReadonlyArray<HostedHubNode>;
 }
 
@@ -25,7 +26,7 @@ function isRemembered(value: unknown): value is RememberedHubAccount {
   const record = value as Partial<RememberedHubAccount>;
   return (
     typeof record.accountId === "string" &&
-    (record.username === null || typeof record.username === "string") &&
+    (record.handle === null || typeof record.handle === "string") &&
     Array.isArray(record.nodes) &&
     record.nodes.every(
       (node) =>
@@ -65,8 +66,7 @@ export function rememberHubAccount(
   patch: Partial<Omit<RememberedHubAccount, "accountId">>,
 ): void {
   const current = readRememberedHubAccount();
-  const kept =
-    current?.accountId === accountId ? current : { accountId, username: null, nodes: [] };
+  const kept = current?.accountId === accountId ? current : { accountId, handle: null, nodes: [] };
   write({ ...kept, ...patch });
 }
 
