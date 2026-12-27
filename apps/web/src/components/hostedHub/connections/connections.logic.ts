@@ -43,9 +43,10 @@ export function deviceLineState(input: {
 }): DeviceLineState {
   if (!input.online) return "offline";
   if (input.connection?.inUse) return "connected";
-  if (input.machineState === "connecting") return "connecting";
-  // Connected without a published route: through the Hub, as before this app told them apart.
-  if (input.machineState === "connected") return "connected";
+  // Main holds the device for this window, which has yet to say which way it got there.
+  if (input.machineState === "connecting" || input.machineState === "connected") {
+    return "connecting";
+  }
   return "idle";
 }
 
@@ -55,7 +56,8 @@ export function lineLabel(
 ): { readonly kind: NodeRouteKind | null; readonly text: string } {
   switch (state) {
     case "connected": {
-      const kind = connection?.inUse ?? "hub";
+      const kind = connection?.inUse ?? null;
+      if (kind === null) return { kind, text: "Connected" };
       const latency = latencyLabel(connection?.roundTripMs ?? null);
       return { kind, text: [ROUTE_NAMES[kind].short, latency].filter(Boolean).join(" · ") };
     }

@@ -1,4 +1,3 @@
-import { settingsNodeLinksMessages } from "@ryco/client-runtime/i18n/messages/settingsNodeLinks";
 import type { EnvironmentId } from "@ryco/contracts";
 import type { NodeLinkList, NodeLinkOutbound } from "@ryco/contracts/node-links";
 import { ArrowRightIcon, LinkIcon } from "lucide-react";
@@ -7,7 +6,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "~/lib/utils";
 import { listNodeLinks } from "../../../environments/nodeLinksAccess";
 import { useRelativeTimeTick } from "../../../hooks/useRelativeTimeTick";
-import { useTranslation } from "../../../i18n";
 import { useSettingsDialogStore } from "../../../settingsDialogStore";
 import { DeviceIcon } from "../../DeviceIcon";
 import { LinkNodesDialog } from "../../settings/LinkNodesDialog";
@@ -31,7 +29,6 @@ interface DeviceLink {
  * do. Read from the connected devices; changed in Settings.
  */
 export function DeviceLinks() {
-  const t = useTranslation(settingsNodeLinksMessages);
   const nodes = useLinkableNodes();
   const openSettings = useSettingsDialogStore((state) => state.openSettings);
   const [linking, setLinking] = useState(false);
@@ -53,7 +50,7 @@ export function DeviceLinks() {
   if (linkable.length < 2 && links.length === 0) return null;
 
   return (
-    <section>
+    <section className="@container">
       <HubSectionHeading
         title="Between your devices"
         actions={
@@ -83,7 +80,7 @@ export function DeviceLinks() {
             return (
               <li
                 key={`${from.key}:${link.linkId}`}
-                className="grid min-h-15 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,14rem)_minmax(0,1fr)_8.5rem]"
+                className="grid min-h-15 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 @2xl:grid-cols-[minmax(0,1fr)_minmax(6rem,11rem)_minmax(0,1fr)_11rem]"
               >
                 <LinkEnd node={from} label={from.label} />
                 <span
@@ -92,7 +89,7 @@ export function DeviceLinks() {
                     kind === null ? "Not used yet" : `Last connected over ${ROUTE_NAMES[kind].name}`
                   }
                 >
-                  <span aria-hidden className="hidden h-px min-w-3 flex-1 bg-border sm:block" />
+                  <span aria-hidden className="hidden h-px min-w-3 flex-1 bg-border @2xl:block" />
                   {kind === null ? null : (
                     <RouteIcon
                       kind={kind}
@@ -102,17 +99,27 @@ export function DeviceLinks() {
                       )}
                     />
                   )}
-                  <span className="hidden truncate sm:block">
-                    {kind === null ? "Not used yet" : ROUTE_NAMES[kind].short}
-                  </span>
-                  <span aria-hidden className="hidden h-px min-w-3 flex-1 bg-border sm:block" />
-                  <ArrowRightIcon aria-hidden className="-ml-2 size-3.5 shrink-0" />
+                  {kind === null ? null : (
+                    <>
+                      <span className="truncate">{ROUTE_NAMES[kind].short}</span>
+                      <span
+                        aria-hidden
+                        className="hidden h-px min-w-3 flex-1 bg-border @2xl:block"
+                      />
+                    </>
+                  )}
+                  <ArrowRightIcon aria-hidden className="size-3.5 shrink-0 @2xl:-ml-3" />
                 </span>
                 <LinkEnd node={to} label={peerLabelOf(link, nodes)} />
-                <span className="col-span-3 text-muted-foreground text-xs sm:col-span-1 sm:text-right">
-                  <span className="text-foreground">{t(`role.${link.role}`)}</span>
-                  {link.agentWrites === "ask" ? " · asks first" : ""}
-                  <span className="block">
+                <span className="col-span-3 flex flex-wrap gap-x-3 text-muted-foreground text-xs @2xl:col-span-1 @2xl:block @2xl:text-right">
+                  <span className="text-foreground @2xl:block">
+                    {link.role === "viewer"
+                      ? "Agents may read"
+                      : link.agentWrites === "ask"
+                        ? "Agents work, ask first"
+                        : "Agents work freely"}
+                  </span>
+                  <span>
                     {link.lastError
                       ? "Last try failed"
                       : link.lastConnectedAt

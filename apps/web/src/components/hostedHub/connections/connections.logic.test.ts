@@ -41,9 +41,9 @@ describe("the line to a device", () => {
     expect(deviceLineState({ ...base, online: false, connection: connection() })).toBe("offline");
     expect(deviceLineState(base)).toBe("idle");
     expect(deviceLineState({ ...base, machineState: "connecting" })).toBe("connecting");
-    // Connected before its way was published: the Hub, which every device has.
-    expect(deviceLineState({ ...base, machineState: "connected" })).toBe("connected");
-    expect(lineLabel("connected", null)).toEqual({ kind: "hub", text: "Hub" });
+    // Never a guess at the way before the connection has said it.
+    expect(deviceLineState({ ...base, machineState: "connected" })).toBe("connecting");
+    expect(lineLabel("connecting", null)).toEqual({ kind: null, text: "Connecting…" });
   });
 
   it("starts at one point in the middle and ends at the middle of each row", () => {

@@ -50,7 +50,6 @@ export function ConnectionMap({
     gap: ROW_GAP,
     width,
   });
-  const connected = devices.filter((device) => device.state === "connected").length;
   return (
     <div className="@container">
       <div className="grid items-center @3xl:grid-cols-[14rem_minmax(8rem,1fr)_minmax(0,22rem)]">
@@ -67,9 +66,7 @@ export function ConnectionMap({
           </span>
           <div className="min-w-0">
             <p className="truncate font-medium text-sm">{computer.label}</p>
-            <p className="mt-0.5 truncate text-muted-foreground text-xs">
-              This computer · {connected} connected
-            </p>
+            <p className="mt-0.5 truncate text-muted-foreground text-xs">This computer</p>
           </div>
         </div>
         <div ref={linesRef} aria-hidden className="relative hidden @3xl:block" style={{ height }}>

@@ -138,7 +138,7 @@ function RouteRow({
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium text-sm">{name}</p>
-        <p className="mt-0.5 truncate text-muted-foreground text-xs">
+        <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
           {connection === undefined ? detail : (status?.address ?? detail)}
         </p>
       </div>
