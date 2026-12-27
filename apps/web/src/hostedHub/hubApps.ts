@@ -1,11 +1,11 @@
 import type {
-  HubAppAccess,
   HubAppConnection,
   HubAppConnectionId,
   HubAppNode,
   HubAppsOverview,
   HubAppTokenCreateInput,
   HubAppTokenCreateResult,
+  HubAppUpdateInput,
 } from "@ryco/contracts/hub-apps";
 import type { EnvironmentId } from "@ryco/contracts";
 import { useEffect } from "react";
@@ -234,7 +234,7 @@ function replaceConnection(connection: HubAppConnection): void {
 
 export async function saveHubApp(
   connectionId: HubAppConnectionId,
-  change: { readonly name?: string; readonly access?: HubAppAccess },
+  change: HubAppUpdateInput,
 ): Promise<HubAppsMutationResult<HubAppConnection>> {
   const result = await mutate(() => hostedHubApi.updateHubApp(connectionId, change), GONE);
   if (result.ok) replaceConnection(result.value);

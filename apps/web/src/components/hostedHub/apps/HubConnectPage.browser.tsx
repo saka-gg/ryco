@@ -4,6 +4,7 @@ import "../../../index.css";
 import {
   DEFAULT_HUB_APP_ACCESS,
   type HubAppAuthorization,
+  type HubAppConnection,
   type HubAppClient,
   type HubAppNode,
 } from "@ryco/contracts/hub-apps";
@@ -31,6 +32,7 @@ import { resetHubAppsForTests } from "../../../hostedHub/hubApps";
 import { resetHubRoutesForTests, takeHubSignInReturn } from "../../../hostedHub/hubRoutes";
 import { hostedHubController, useHostedHubStore } from "../../../hostedHub/state";
 import { syncDocumentPresentationTier } from "../../../lib/presentationTier";
+import { resetHubEntrancesForTests } from "../shell/HubMotion";
 import { HubConnectPage } from "./HubConnectPage";
 
 const REQUEST_ID = `har_${"a".repeat(43)}`;
@@ -63,6 +65,19 @@ function authorization(patch: Partial<HubAppAuthorization> = {}): HubAppAuthoriz
     ...patch,
   };
 }
+
+/** The app's connection when it signs in again, from a Hub without account labels. */
+const connection: HubAppConnection = {
+  connectionId: `hac_${"c".repeat(22)}`,
+  name: "Claude",
+  kind: "oauth",
+  client: { name: "Claude", identityHost: "claude.ai", host: "claude.ai", brand: "claude" },
+  access: DEFAULT_HUB_APP_ACCESS,
+  createdAt: Date.now() - 86_400_000,
+  updatedAt: Date.now() - 86_400_000,
+  lastUsedAt: null,
+  expiresAt: null,
+};
 
 syncDocumentPresentationTier();
 
@@ -101,6 +116,7 @@ afterEach(async () => {
   hostedHubController.resetForTests();
   resetHubAppsForTests();
   resetHubRoutesForTests();
+  resetHubEntrancesForTests();
   window.history.replaceState(null, "", "/");
   vi.restoreAllMocks();
   document.body.innerHTML = "";
@@ -130,6 +146,77 @@ describe("an app's sign-in", () => {
     // The code is the app's: it is passed on, never shown or kept.
     expect(document.body.textContent).not.toContain("code-canary");
     expect(JSON.stringify(localStorage)).not.toContain("code-canary");
+  });
+
+  it("answers in place: what was granted stays, and the way on is where Connect was", async () => {
+    vi.spyOn(hostedHubApi, "approveHubAppAuthorization").mockResolvedValue(RETURN_URL);
+    await renderConnect();
+    const connect = page.getByRole("button", { name: "Connect", exact: true });
+    await expect.poll(() => document.querySelectorAll(".hub-enter").length).toBe(0);
+    const pressed = connect.element().getBoundingClientRect();
+    const card = document.querySelector("main section")!.getBoundingClientRect();
+    await connect.click();
+    const back = page.getByRole("button", { name: "Back to Claude" });
+    await expect.element(back).toBeVisible();
+    await expect.poll(() => document.querySelectorAll(".hub-answer").length).toBeGreaterThan(0);
+    await vi.waitFor(() => {
+      for (const block of document.querySelectorAll(".hub-answer")) {
+        for (const animation of block.getAnimations()) {
+          expect(animation.playState).toBe("finished");
+        }
+      }
+    });
+    const after = back.element().getBoundingClientRect();
+    expect(Math.abs(after.top - pressed.top)).toBeLessThan(2);
+    expect(Math.abs(after.left - pressed.left)).toBeLessThan(2);
+    expect(document.querySelector("main section")!.getBoundingClientRect().height).toBeCloseTo(
+      card.height,
+      0,
+    );
+    await expect.element(page.getByText(/This Hub and Claude can read/)).toBeVisible();
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+  });
+
+  it("asks whose account it is, and sends it only when it is given", async () => {
+    const approve = vi
+      .spyOn(hostedHubApi, "approveHubAppAuthorization")
+      .mockResolvedValue(RETURN_URL);
+    await renderConnect();
+    await expect
+      .element(page.getByText("Claude doesn't tell Ryco whose account it is. Only you see this."))
+      .toBeVisible();
+    await page.getByRole("textbox", { name: /^Claude account/ }).fill("sam@example.com");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    expect(approve.mock.calls[0]?.[1].accountLabel).toBe("sam@example.com");
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+  });
+
+  it("keeps the account an app already has, hidden, unless it is changed", async () => {
+    vi.mocked(hostedHubApi.getHubAppAuthorization).mockResolvedValue(
+      authorization({
+        existing: { ...connection, account: { label: "sam@example.com", reference: null } },
+      }),
+    );
+    const approve = vi
+      .spyOn(hostedHubApi, "approveHubAppAuthorization")
+      .mockResolvedValue(RETURN_URL);
+    await renderConnect();
+    await expect
+      .element(page.getByRole("button", { name: "Show the account of Claude" }))
+      .toBeVisible();
+    expect(document.body.innerHTML).not.toContain("sam@example.com");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    expect(approve.mock.calls[0]?.[1]).not.toHaveProperty("accountLabel");
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+  });
+
+  it("does not ask on a Hub that keeps no account", async () => {
+    vi.mocked(hostedHubApi.getHubAppAuthorization).mockResolvedValue(
+      authorization({ existing: connection }),
+    );
+    await renderConnect();
+    await expect.element(page.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
+    await expect.element(page.getByRole("textbox", { name: /account/i })).not.toBeInTheDocument();
   });
 
   it("sends the access as it was changed", async () => {

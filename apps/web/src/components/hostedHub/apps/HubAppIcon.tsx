@@ -75,7 +75,7 @@ export function HubAppIcon({
     <span
       aria-hidden
       className={cn(
-        "flex shrink-0 items-center justify-center border border-border/70 bg-muted/60 text-foreground",
+        "flex shrink-0 items-center justify-center bg-muted text-foreground",
         SIZES[size].tile,
         className,
       )}
