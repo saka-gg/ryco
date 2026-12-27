@@ -30,6 +30,7 @@ import {
   VoiceCloudModelId,
 } from "./voice.ts";
 import { EnvironmentMachineKind, EnvironmentMachineHint } from "./environment.ts";
+import { HubAppApprovals } from "./hubApps.ts";
 import {
   DEFAULT_GIT_TEXT_GENERATION_MODEL,
   DEFAULT_GIT_TEXT_GENERATION_OPTIONS,
@@ -37,6 +38,7 @@ import {
 } from "./model.ts";
 import { AgentTokenMode, DEFAULT_AGENT_TOKEN_MODE, ModelSelection } from "./orchestration.ts";
 import { ProviderInstanceConfig, ProviderInstanceId } from "./providerInstance.ts";
+import { RuntimeMode } from "./runtimeMode.ts";
 import {
   AgentMcpServerConfig,
   AgentMcpServerName,
@@ -816,9 +818,24 @@ export const AgentControlDelegationLimits = Schema.Struct({
 });
 export type AgentControlDelegationLimits = typeof AgentControlDelegationLimits.Type;
 
+/**
+ * Connected apps (`docs/hub-apps.md`): whether apps connected to this node's Hub may use it, and
+ * the most any of them may do here, whatever the Hub says. Off until the owner turns it on, and
+ * independent of `agentControl.enabled`, which is about agents running in Ryco.
+ */
+export const HubAppsSettings = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  maxRuntimeMode: RuntimeMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("full-access" as const)),
+  ),
+  approvals: HubAppApprovals.pipe(Schema.withDecodingDefault(Effect.succeed("none" as const))),
+});
+export type HubAppsSettings = typeof HubAppsSettings.Type;
+
 export const AgentControlSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   delegation: AgentControlDelegationLimits.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  hubApps: HubAppsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type AgentControlSettings = typeof AgentControlSettings.Type;
 
@@ -1516,6 +1533,13 @@ export const ServerSettingsPatch = Schema.Struct({
           maxDepth: Schema.optionalKey(Schema.NullOr(DelegationMaxDepth)),
           maxTasksPerTree: Schema.optionalKey(Schema.NullOr(DelegationMaxTasks)),
           maxConcurrentTasks: DelegationMaxConcurrentTasks,
+        }),
+      ),
+      hubApps: Schema.optionalKey(
+        Schema.Struct({
+          enabled: Schema.optionalKey(Schema.Boolean),
+          maxRuntimeMode: Schema.optionalKey(RuntimeMode),
+          approvals: Schema.optionalKey(HubAppApprovals),
         }),
       ),
     }),

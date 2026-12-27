@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { HubAppApprovals } from "./hubApps.ts";
 import { RelayNodeLinkChannelContext } from "./nodeLinkRelay.ts";
 import {
   RELAY_ACCOUNT_GRANT_MINOR,
@@ -9,6 +10,7 @@ import {
   RELAY_E2EE_CAPABILITY_STATEMENT_MAX_BYTES,
   RELAY_E2EE_GRANT_KEYSET_MAX_KEYS,
   RELAY_HEARTBEAT_INTERVAL_MS,
+  RELAY_HUB_APPS_CALL_MAX_BYTES,
   RELAY_MAX_CHANNELS,
   RELAY_MAX_CONTROL_FRAME_BYTES,
   RELAY_MAX_DATA_CHUNK_BYTES,
@@ -28,6 +30,7 @@ import {
 } from "./relayConstants.ts";
 
 import { RelayNodeId } from "./relayNodeId.ts";
+import { RuntimeMode } from "./runtimeMode.ts";
 import { SpaceRole } from "./spaceRole.ts";
 
 export * from "./relayConstants.ts";
@@ -83,6 +86,8 @@ export const RELAY_FRAME_TYPES = [
   "e2ee.enrollment-revoked",
   "node.linked-access.changed",
   "node.automation-hooks.pending",
+  "node.hub-apps.policy",
+  "node.hub-apps.call",
 ] as const;
 
 export const RELAY_PROTOCOL_ERROR_CODES = [
@@ -462,6 +467,31 @@ export const RelayNodeAutomationHooksPendingFrame = minor3Frame({
 });
 export type RelayNodeAutomationHooksPendingFrame = typeof RelayNodeAutomationHooksPendingFrame.Type;
 
+/**
+ * Node → Hub: whether connected apps may use this node, and its own ceilings
+ * (`@ryco/contracts/hub-app-calls`). Sent only after a `ready` that acknowledged the `hub-apps`
+ * feature, so a Hub that predates the type never receives it, and again when it changes.
+ */
+export const RelayNodeHubAppsPolicyFrame = minor3Frame({
+  type: Schema.Literal("node.hub-apps.policy"),
+  enabled: Schema.Boolean,
+  maxRuntimeMode: RuntimeMode,
+  approvals: HubAppApprovals,
+});
+export type RelayNodeHubAppsPolicyFrame = typeof RelayNodeHubAppsPolicyFrame.Type;
+
+/**
+ * Hub → node: one request of a connected app, as the UTF-8 JSON of a `HubAppCall`
+ * (`@ryco/contracts/hub-app-calls`). The node answers over HTTPS with the call's reply token.
+ * Sent only on a connection whose auth listed the `hub-apps` feature and whose node said apps
+ * may use it.
+ */
+export const RelayNodeHubAppsCallFrame = minor3Frame({
+  type: Schema.Literal("node.hub-apps.call"),
+  call: boundedBytes(2, RELAY_HUB_APPS_CALL_MAX_BYTES),
+});
+export type RelayNodeHubAppsCallFrame = typeof RelayNodeHubAppsCallFrame.Type;
+
 export const RelayChannelAcceptFrame = Schema.Struct({
   type: Schema.Literal("channel.accept"),
   ...ProtocolFields,
@@ -598,6 +628,8 @@ export const RelayControlFrame = Schema.Union([
   RelayE2eeEnrollmentRevokedFrame,
   RelayNodeLinkedAccessChangedFrame,
   RelayNodeAutomationHooksPendingFrame,
+  RelayNodeHubAppsPolicyFrame,
+  RelayNodeHubAppsCallFrame,
 ]);
 export type RelayControlFrame = typeof RelayControlFrame.Type;
 

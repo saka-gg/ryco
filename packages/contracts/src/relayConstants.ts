@@ -14,6 +14,8 @@ export const RELAY_E2EE_CAPABILITY_STATEMENT_MAX_BYTES = 5_190;
 export const RELAY_E2EE_GRANT_KEYSET_MAX_KEYS = 4;
 
 export const RELAY_MAX_CONTROL_FRAME_BYTES = 256 * 1_024;
+/** The JSON of one connected app's request in `node.hub-apps.call`; the rest is the frame's own. */
+export const RELAY_HUB_APPS_CALL_MAX_BYTES = 192 * 1_024;
 export const RELAY_MAX_DATA_CHUNK_BYTES = 256 * 1_024;
 export const RELAY_MAX_DATA_FRAME_OVERHEAD_BYTES = 1_024;
 export const RELAY_MAX_DATA_FRAME_BYTES =

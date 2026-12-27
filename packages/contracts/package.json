@@ -51,6 +51,16 @@
       "import": "./src/automationHooks.ts",
       "require": "./src/automationHooks.ts"
     },
+    "./hub-apps": {
+      "types": "./src/hubApps.ts",
+      "import": "./src/hubApps.ts",
+      "require": "./src/hubApps.ts"
+    },
+    "./hub-app-calls": {
+      "types": "./src/hubAppCalls.ts",
+      "import": "./src/hubAppCalls.ts",
+      "require": "./src/hubAppCalls.ts"
+    },
     "./settings": {
       "types": "./src/settings.ts",
       "import": "./src/settings.ts",
