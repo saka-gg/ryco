@@ -96,13 +96,34 @@ that node's relay connection and holds the assistant's request open for the answ
 an offline device answers at once that it is offline. Requests and answers live in memory only.
 
 **Node.** Takes a request only while its owner has connected apps on, and works with the lower of the
-Hub's access and its own ceilings. Each app is an external integration of Agent Control
-([agent-control.md](agent-control.md)), created from its first request and named after it: the same
-project scope, rate limit, task limit, audit and validated, idempotent action plans as a standalone
-integration, and the owner can block one here whatever the Hub says. Two things differ from a
-standalone integration: it has no credential on the node, and with approvals `none` its routine
-changes (start, message, stop, rename, archive) run without a proposal waiting. Raising a runtime
-mode beyond the ceiling is refused. Adding a project always waits.
+Hub's access and its own ceilings, read again for every request and before every change runs. Each
+app is an external integration of Agent Control ([agent-control.md](agent-control.md)), created from
+its first request and named after it: the same project scope, audit and validated, idempotent action
+plans as a standalone integration, 120 requests a minute and 10 threads starting or waiting at once.
+The owner can block one here whatever the Hub says; removing it from the list lets it in again. Two
+things differ from a standalone integration: it has no credential on the node and never reaches the
+loopback listener, and with approvals `none` on both sides its routine changes (start one thread,
+message, stop, rename, archive, change model, a project's name and default model) run without a
+proposal waiting. Lowering either side stops one that has not run yet. Raising a runtime mode beyond
+the ceiling is refused, and so is a message to a thread that runs above it; stopping, renaming and
+archiving work on any thread in the app's projects. Adding a project always waits.
+
+It works with Agent Control off, and turning it on gives agents running in Ryco nothing: the queue of
+requests and their approval run while either is on, everything else of Agent Control only with its own
+switch. `apps/server/src/hubApps` holds the operations, loaded with the first request;
+`apps/server/src/hubConnector/hubAppCalls.ts` takes requests off the connection and sends the answers.
+
+**What a name means.** Names match by their words, ignoring case, accents and punctuation. The best
+kind of match wins: an id, the whole name, every word said, every word begun. A version is one word,
+so "5" is never "5.2". When several fit equally the node answers `ambiguous` with the choices. A model
+that several agents offer runs with the project's default agent, then the node's, then the first that
+is ready; without a model the thread gets what a new thread in that project gets in Ryco. A chat
+without a project shows as "No project", to apps with every project only, and is no place to start a
+thread.
+
+**A change's answer.** One that runs at once answers when it is done, or after 20 seconds as still in
+progress. One that needs a person answers `waiting` at once. A thread that was started without a
+title gets its generated one, as in Ryco.
 
 **Trust.** The Hub's word alone starts work on a node here, which nothing else on a node allows. That
 is why it is off until the owner turns it on from the node itself, or from a signed-in owner session
@@ -115,4 +136,6 @@ node that predates it shows as "update Ryco" on the Hub. A node answers `unsuppo
 it does not know.
 
 **Limits.** 192 KiB per request, 512 KiB per answer, 16 requests at once per device, 55 seconds per
-request. A change carries a request id, so a retry after a lost answer never does it twice.
+request. A change carries a request id, so a retry after a lost answer never does it twice: the first
+request is found by its id, whatever the names in the retry mean by then. A page of messages holds
+90,000 characters of text, a diff as many, both without the secrets Ryco recognizes.

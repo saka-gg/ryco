@@ -54,7 +54,7 @@ import type {
   AgentControlMcpTools,
   AgentControlMcpToolResult,
 } from "./tools.ts";
-import type { AgentControlPolicyShape } from "../Services/AgentControlPolicy.ts";
+import type { AgentControlSessionPolicyShape } from "../Services/AgentControlPolicy.ts";
 import type { AgentControlSessionRegistryShape } from "../Services/AgentControlSessionRegistry.ts";
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 
@@ -64,7 +64,7 @@ export function withComputerBetaTools(
     config: ComputerUseBridgeConfig;
     stateDir: string;
     registry: AgentControlSessionRegistryShape;
-    policy: AgentControlPolicyShape;
+    policy: AgentControlSessionPolicyShape;
     projections: ProjectionSnapshotQueryShape;
   },
 ): { tools: AgentControlMcpTools; dispose(): Promise<void> } {

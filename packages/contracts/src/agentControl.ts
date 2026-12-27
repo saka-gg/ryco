@@ -192,6 +192,13 @@ export const AgentControlExternalIntegrationPrincipal = Schema.Struct({
   envMode: Schema.optional(ThreadEnvMode),
   /** Audit-safe target state for thread control, used to reject stale approved plans. */
   targetSnapshots: Schema.optional(Schema.Array(AgentControlTargetThreadSnapshot)),
+  /** A connected app (`docs/hub-apps.md`): the Hub's id for it. */
+  hubConnectionId: Schema.optionalKey(HubAppConnectionId),
+  /**
+   * The app and the node both let this routine change run without asking when it was requested.
+   * Checked again at execution, so lowering either one stops it.
+   */
+  routine: Schema.optionalKey(Schema.Literal(true)),
 });
 export type AgentControlExternalIntegrationPrincipal =
   typeof AgentControlExternalIntegrationPrincipal.Type;
@@ -302,6 +309,15 @@ export const AGENT_CONTROL_CAPABILITIES = {
   externalReadSettings: AgentControlCapability.make("external.settings.read"),
   externalCreateWorktree: AgentControlCapability.make("external.worktrees.create"),
   externalManageWorkspaces: AgentControlCapability.make("external.workspaces.manage"),
+  /**
+   * Connected apps only (`docs/hub-apps.md`); a standalone integration is never granted these. The
+   * runtime ceilings between `approval-required` and `externalFullAccess`, projects, and routine
+   * changes that run without a proposal waiting for a person.
+   */
+  externalAutoAcceptEdits: AgentControlCapability.make("external.runtime.auto-accept-edits"),
+  externalAutoRuntime: AgentControlCapability.make("external.runtime.auto"),
+  externalManageProjects: AgentControlCapability.make("external.projects.manage"),
+  externalRoutine: AgentControlCapability.make("external.routine"),
 } as const;
 
 // ── Action plans ──────────────────────────────────────────────────────
@@ -625,6 +641,8 @@ export const AgentControlProjectState = Schema.Struct({
   title: AgentControlTitle,
   workspaceRoot: AgentControlWorkspaceRoot,
   repositoryIdentityKey: AgentControlRepositoryIdentityKey,
+  /** The project's own default model, only in a plan that changes it; `null`: it has none. */
+  initialModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   updatedAt: IsoDateTime,
 }).pipe(rejectExcessProperties);
 export type AgentControlProjectState = typeof AgentControlProjectState.Type;
@@ -634,6 +652,8 @@ export const AgentControlProjectTarget = Schema.Struct({
   title: AgentControlTitle,
   workspaceRoot: AgentControlWorkspaceRoot,
   repositoryIdentityKey: AgentControlRepositoryIdentityKey,
+  /** The project's new default model, only in a plan that changes it. */
+  initialModelSelection: Schema.optionalKey(ModelSelection),
 }).pipe(rejectExcessProperties);
 export type AgentControlProjectTarget = typeof AgentControlProjectTarget.Type;
 

@@ -94,6 +94,8 @@ import {
 import { makeLinkedAccessAsker } from "./linkedAccessCheckHttp.ts";
 import { startAutomationHooksSync, type AutomationHooksSync } from "./automationHooksSync.ts";
 import { deliverAutomationHook, makeAutomationHooksSyncer } from "./automationHooksSyncHttp.ts";
+import { makeHubAppResultPoster, startHubAppCalls, type HubAppCalls } from "./hubAppCalls.ts";
+import { hubAppsServices } from "./hubAppsServices.ts";
 import { AutomationHookStore } from "../automationHooks/Services/AutomationHookStore.ts";
 import { AgentControlAutomationService } from "../agentControl/Services/AgentControlAutomation.ts";
 import { AgentControlAutomationRepository } from "../persistence/Services/AgentControlAutomations.ts";
@@ -540,6 +542,9 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
     const hookRepository = yield* Effect.serviceOption(AgentControlAutomationRepository);
     const hooksAvailable =
       Option.isSome(hookStore) && Option.isSome(hookAutomations) && Option.isSome(hookRepository);
+    // Connected apps' requests (`docs/hub-apps.md`); set once the connector exists.
+    let hubAppCalls: HubAppCalls | undefined;
+    const hubApps = Option.getOrUndefined(yield* hubAppsServices);
     // Linked nodes (`docs/linked-nodes.md`): this node's inbound links decide what a linked-node
     // channel may do, and the links' side reaches this connector through `NodeLinkHub`.
     const nodeLinkStore = yield* Effect.serviceOption(NodeLinkStore);
@@ -1064,11 +1069,22 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
       },
       onLinkedAccessChanged: () => linkedAccessCheck?.request("nudge"),
       onAutomationHooksPending: () => automationHooksSync?.request("nudge"),
+      ...(hubApps === undefined
+        ? {}
+        : {
+            hubApps: {
+              readPolicy: () => runPromise(hubApps.policy),
+              onCall: (call) => hubAppCalls?.take(call),
+            },
+          }),
       // A TLS-authenticated Hub said this node is revoked: every link it issued on the Hub's
       // word ends now, and the devices link again once the node is enrolled again. Pairings the
       // owner made by hand and the owner's own sessions carry no link and stay.
-      // A revoked node issues no link until it enrolls again.
-      onRevoked: () => void revokeLinkedSessions({ allLinks: true }, { resweep: true }),
+      // A revoked node issues no link until it enrolls again. Its account's apps lose it too.
+      onRevoked: () => {
+        hubAppCalls?.cancelAll();
+        void revokeLinkedSessions({ allLinks: true }, { resweep: true });
+      },
       processLock,
       // Only a lock actually held: past an unusable one the connector asks
       // again each time it needs the identity.
@@ -1226,6 +1242,34 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
           }),
       );
     }
+    if (connectorConfig.enabled && connectorConfig.origin && hubApps !== undefined) {
+      const hubOrigin = connectorConfig.origin;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const calls = startHubAppCalls({
+            run: (call, signal) =>
+              Effect.runPromiseWith(runtimeContext)(hubApps.handle(call), { signal }),
+            post: makeHubAppResultPoster({ hubOrigin }),
+            now: Date.now,
+            setTimeout: (callback, delayMs) => setTimeout(callback, delayMs),
+            clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+            onWarning: (message) => void runPromise(Effect.logWarning(message)),
+          });
+          hubAppCalls = calls;
+          return calls;
+        }),
+        (calls) =>
+          Effect.sync(() => {
+            hubAppCalls = undefined;
+            calls.stop();
+          }),
+      );
+      // The Hub hears of a changed ceiling at once; one that stayed the same is not sent again.
+      yield* hubApps.settingsChanges.pipe(
+        Stream.runForEach(() => Effect.sync(() => connector.refreshHubAppsPolicy())),
+        Effect.forkScoped,
+      );
+    }
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         void connector.start();
@@ -1321,6 +1365,7 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
       // Registrations are Hub-scoped, like the approved-client records: leaving erases them.
       leave: async () => {
         const status = await connector.leave();
+        hubAppCalls?.cancelAll();
         // Every link the Hub vouched for ends with the identity, as when the Hub revokes this
         // node: nothing can check them against the Hub any more, so they would otherwise stand
         // until they expire. Pairings the owner made by hand and the owner's own sessions stay.

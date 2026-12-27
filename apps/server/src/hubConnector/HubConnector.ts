@@ -19,6 +19,8 @@ import {
 import { formatNodePublicKeyFingerprint } from "@ryco/shared/nodeIdentity";
 import { E2EE_MAX_CLOCK_SKEW } from "@ryco/shared/relayE2eeConstants";
 
+import { NODE_HUB_APPS_FEATURE, type HubAppNodePolicy } from "@ryco/contracts/hub-app-calls";
+
 import type { HubConnectorConfig } from "../config.ts";
 import type { HubEnrollmentMetadata } from "../hubIdentity/HubEnrollmentClient.ts";
 import type { HubIdentityProcessLock } from "../hubIdentity/HubIdentityProcessLock.ts";
@@ -216,6 +218,13 @@ export class RelayInboundFrameOrder {
   }
 }
 
+export interface HubConnectorHubApps {
+  /** What this node allows right now; read for every connection and every change. */
+  readonly readPolicy: () => Promise<HubAppNodePolicy>;
+  /** One `node.hub-apps.call`'s bytes. Must not block: other frames wait for it. */
+  readonly onCall: (call: Uint8Array) => void;
+}
+
 export class HubConnector {
   readonly #config: HubConnectorConfig;
   readonly #identity: HubIdentityRuntimeShape;
@@ -234,6 +243,10 @@ export class HubConnector {
   readonly #onOnline: () => void;
   readonly #onLinkedAccessChanged: () => void;
   readonly #onAutomationHooksPending: () => void;
+  readonly #hubApps: HubConnectorHubApps | undefined;
+  /** The policy frame last sent on the current connection, and the send in progress. */
+  #sentHubAppsPolicy: { readonly generation: number; readonly policy: string } | undefined;
+  #hubAppsPolicyChain: Promise<void> = Promise.resolve();
   readonly #onRevoked: () => void;
   readonly #networkFingerprint: () => string;
   readonly #livenessWatchEnabled: boolean;
@@ -349,6 +362,11 @@ export class HubConnector {
      */
     readonly onAutomationHooksPending?: () => void;
     /**
+     * Connected apps (`docs/hub-apps.md`). Listed as the `hub-apps` feature; used only on a
+     * connection whose Hub acknowledged it.
+     */
+    readonly hubApps?: HubConnectorHubApps;
+    /**
      * The Hub refused this node's connection as revoked (`revoked`, `node_revoked`): each time
      * the connector enters its terminal `revoked` state, never on a failure it retries. Must not
      * block.
@@ -390,7 +408,11 @@ export class HubConnector {
       authorization: this.#identity.e2eeClientAuthorization,
     });
     this.#onE2eeEnrollmentRevoked = options.onE2eeEnrollmentRevoked ?? (() => undefined);
-    this.#features = options.features ?? [];
+    this.#hubApps = options.hubApps;
+    this.#features = [
+      ...(options.features ?? []),
+      ...(options.hubApps === undefined ? [] : [NODE_HUB_APPS_FEATURE]),
+    ];
     this.#selectedStatusStaging = options.selectedStatusStaging;
     this.#onOnline = options.onOnline ?? (() => undefined);
     this.#onLinkedAccessChanged = options.onLinkedAccessChanged ?? (() => undefined);
@@ -1091,7 +1113,8 @@ export class HubConnector {
         // received pong past the probe deadline or prevent answering Hub pings.
         // Channel and authorization frames keep their order (see
         // `RelayInboundFrameOrder`).
-        if (frame.type === "ping" || frame.type === "pong") {
+        // An app's request belongs to no channel either, and somebody waits for its answer.
+        if (frame.type === "ping" || frame.type === "pong" || frame.type === "node.hub-apps.call") {
           void this.#handleFrame(generation, frame).catch(handleFrameFailure);
           return;
         }
@@ -1184,6 +1207,7 @@ export class HubConnector {
       );
       this.#scheduleStableReset(generation);
       this.#scheduleHeartbeatTimeout(generation, ready.limits.deadConnectionTimeoutMs);
+      this.refreshHubAppsPolicy();
       this.#onOnline();
     } catch (error: unknown) {
       if (session.proofRefused) this.#proofFirst = true;
@@ -1357,6 +1381,63 @@ export class HubConnector {
     }, decision.delayMs);
   }
 
+  /** Whether this connection's Hub serves connected apps: an older one closes on their frames. */
+  #acknowledgedHubApps(): boolean {
+    const ready = this.#session?.ready;
+    return (
+      this.#hubApps !== undefined &&
+      ready !== undefined &&
+      ready.protocolMinor >= RELAY_ACCOUNT_GRANT_MINOR &&
+      ready.features?.includes(NODE_HUB_APPS_FEATURE) === true
+    );
+  }
+
+  /**
+   * Tells the Hub whether apps may use this node and its ceilings, when that differs from what
+   * this connection last said. Called when it comes online and when the settings change; the
+   * settings are read inside the turn, so the last turn always sends the latest.
+   */
+  refreshHubAppsPolicy(): void {
+    const hubApps = this.#hubApps;
+    if (hubApps === undefined) return;
+    this.#hubAppsPolicyChain = this.#hubAppsPolicyChain
+      .then(async () => {
+        const generation = this.#state.generation;
+        if (!this.#isOnline(generation) || !this.#acknowledgedHubApps()) return;
+        const { enabled, maxRuntimeMode, approvals } = await hubApps.readPolicy();
+        const ready = this.#session?.ready;
+        if (!this.#isOnline(generation) || ready === undefined) return;
+        const policy = JSON.stringify([enabled, maxRuntimeMode, approvals]);
+        const sent = this.#sentHubAppsPolicy;
+        if (sent?.generation === generation && sent.policy === policy) return;
+        if (
+          this.#sendQueue?.enqueueControl({
+            type: "node.hub-apps.policy",
+            protocolMajor: ready.protocolMajor,
+            protocolMinor: ready.protocolMinor,
+            enabled,
+            maxRuntimeMode,
+            approvals,
+          }) !== true
+        ) {
+          // The Hub would go on with an older answer, which may allow more than this one.
+          await this.#handleFailure(generation, "internal_error");
+          return;
+        }
+        this.#sentHubAppsPolicy = { generation, policy };
+        this.#flushAndScheduleDrain(generation);
+      })
+      .catch(() => undefined);
+  }
+
+  #isOnline(generation: number): boolean {
+    return (
+      this.#state.isCurrent(generation) &&
+      !this.#stopping &&
+      this.#state.snapshot().state === "online"
+    );
+  }
+
   /** A timer-driven republish; `refreshE2eeState` handles its failure. */
   #refreshE2eeStatementInBackground(generation: number): void {
     if (!this.#state.isCurrent(generation) || this.#stopping) return;
@@ -1419,6 +1500,9 @@ export class HubConnector {
       this.#onLinkedAccessChanged();
     } else if (frame.type === "node.automation-hooks.pending") {
       this.#onAutomationHooksPending();
+    } else if (frame.type === "node.hub-apps.call" && this.#acknowledgedHubApps()) {
+      this.#hubApps?.onCall(frame.call);
+      return;
     } else if (
       frame.type === "channel.open" ||
       frame.type === "data" ||

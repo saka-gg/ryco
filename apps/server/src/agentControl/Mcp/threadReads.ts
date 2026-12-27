@@ -405,21 +405,19 @@ const readMessageContinuation = (
     });
   });
 
-export const readThreadPage = (
-  projections: ThreadReadSource,
-  input: AgentControlMcpReadThreadInput,
-  visible: ThreadVisibility = allThreadsVisible,
+/**
+ * One page of a thread's messages, oldest first: the newest `limit` of them, or those before
+ * `cursor`. The caller has checked that its reader may see the thread.
+ */
+export const readThreadMessages = (
+  projections: Pick<ThreadReadSource, "getThreadWindow" | "getThreadHistoryPage">,
+  input: {
+    readonly threadId: OrchestrationThreadShell["id"];
+    readonly limit: number;
+    readonly cursor: string | undefined;
+  },
 ) =>
   Effect.gen(function* () {
-    const limit = readThreadMessageLimit(input.messageLimit);
-    const shell = yield* findVisibleThread(projections, input.threadId, visible);
-    if (input.message !== undefined) {
-      if (input.cursor !== undefined) {
-        return yield* failTool("Pass either cursor or message, not both.");
-      }
-      return yield* readMessageContinuation(projections, shell, input.message);
-    }
-
     const getThreadWindow = projections.getThreadWindow;
     const getThreadHistoryPage = projections.getThreadHistoryPage;
     if (getThreadWindow === undefined || getThreadHistoryPage === undefined) {
@@ -439,7 +437,7 @@ export const readThreadPage = (
     if (input.cursor === undefined) {
       const window = yield* getThreadWindow({
         threadId: input.threadId,
-        limits: { messages: limit, proposedPlans: 1, activities: 1, checkpoints: 1 },
+        limits: { messages: input.limit, proposedPlans: 1, activities: 1, checkpoints: 1 },
       }).pipe(Effect.mapError(mapHistoryError));
       messages = window.thread.messages;
       pageInfo = window.history.messages;
@@ -451,7 +449,7 @@ export const readThreadPage = (
         threadId: input.threadId,
         collection: "messages",
         mode: { kind: "before", cursor: cursor.value },
-        limit,
+        limit: input.limit,
       }).pipe(Effect.mapError(mapHistoryError));
       if (historyPage.collection !== "messages") {
         return yield* failTool("Thread read failed.");
@@ -459,8 +457,30 @@ export const readThreadPage = (
       messages = historyPage.items;
       pageInfo = historyPage.page;
     }
+    return { messages, pageInfo, followUpQueue };
+  });
 
-    return yield* toReadThreadResult({ shell, messages, pageInfo, followUpQueue });
+export const readThreadPage = (
+  projections: ThreadReadSource,
+  input: AgentControlMcpReadThreadInput,
+  visible: ThreadVisibility = allThreadsVisible,
+) =>
+  Effect.gen(function* () {
+    const limit = readThreadMessageLimit(input.messageLimit);
+    const shell = yield* findVisibleThread(projections, input.threadId, visible);
+    if (input.message !== undefined) {
+      if (input.cursor !== undefined) {
+        return yield* failTool("Pass either cursor or message, not both.");
+      }
+      return yield* readMessageContinuation(projections, shell, input.message);
+    }
+
+    const page = yield* readThreadMessages(projections, {
+      threadId: input.threadId,
+      limit,
+      cursor: input.cursor,
+    });
+    return yield* toReadThreadResult({ shell, ...page });
   });
 
 const WAIT_THREADS_TIMEOUT_MS_DEFAULT = 30_000;
@@ -488,12 +508,44 @@ export interface ThreadWaitWake {
 }
 
 /**
- * Wait until any requested thread settles or needs attention. The wait wakes on
+ * Wait until any of the threads is `settled`, or gone from the caller's sight. The wait wakes on
  * the threads' orchestration events that can settle them (and on `wake.extra`),
  * and re-checks at least every 5 seconds otherwise. `access` runs before every
  * check and yields the caller's current visibility, so a revoked grant or
  * disabled policy ends the wait instead of leaking later state.
  */
+export const waitForThreads = <E>(
+  projections: Pick<ThreadReadSource, "getThreadShellById">,
+  input: {
+    readonly ids: ReadonlyArray<OrchestrationThreadShell["id"]>;
+    readonly timeoutMs: number;
+    readonly settled: (thread: OrchestrationThreadShell) => boolean;
+  },
+  access: Effect.Effect<ThreadVisibility, E>,
+  wake: ThreadWaitWake,
+) =>
+  waitUntil({
+    sources: [
+      ...(wake.domainEvents === undefined
+        ? []
+        : [threadWakeSource(wake.domainEvents, input.ids, isThreadWaitWakeEvent)]),
+      ...(wake.extra ?? []),
+    ],
+    timeoutMs: input.timeoutMs,
+    ...(wake.recheckMs === undefined ? {} : { recheckMs: wake.recheckMs }),
+    check: Effect.gen(function* () {
+      const visible = yield* access;
+      const states = yield* Effect.forEach(input.ids, (id) => projections.getThreadShellById(id), {
+        concurrency: 4,
+      });
+      const done = states.some(
+        (state) => Option.isNone(state) || !visible(state.value) || input.settled(state.value),
+      );
+      return { done, value: visible };
+    }),
+  }).pipe(Effect.map(({ value: visible, timedOut }) => ({ visible, timedOut })));
+
+/** Wait until any requested thread settles or needs attention, then read what each said last. */
 export const waitThreads = <E>(
   projections: ThreadReadSource,
   input: typeof AgentControlWaitThreadsInput.Type,
@@ -502,29 +554,19 @@ export const waitThreads = <E>(
 ) =>
   Effect.gen(function* () {
     const ids = [...new Set(input.threadIds)];
-    const { value: visible, timedOut } = yield* waitUntil({
-      sources: [
-        ...(wake.domainEvents === undefined
-          ? []
-          : [threadWakeSource(wake.domainEvents, ids, isThreadWaitWakeEvent)]),
-        ...(wake.extra ?? []),
-      ],
-      timeoutMs: Math.min(
-        input.timeoutMs ?? WAIT_THREADS_TIMEOUT_MS_DEFAULT,
-        WAIT_THREADS_TIMEOUT_MS_MAX,
-      ),
-      ...(wake.recheckMs === undefined ? {} : { recheckMs: wake.recheckMs }),
-      check: Effect.gen(function* () {
-        const visible = yield* access;
-        const states = yield* Effect.forEach(ids, (id) => projections.getThreadShellById(id), {
-          concurrency: 4,
-        });
-        const done = states.some(
-          (state) => Option.isNone(state) || !visible(state.value) || threadSettled(state.value),
-        );
-        return { done, value: visible };
-      }),
-    });
+    const { visible, timedOut } = yield* waitForThreads(
+      projections,
+      {
+        ids,
+        timeoutMs: Math.min(
+          input.timeoutMs ?? WAIT_THREADS_TIMEOUT_MS_DEFAULT,
+          WAIT_THREADS_TIMEOUT_MS_MAX,
+        ),
+        settled: threadSettled,
+      },
+      access,
+      wake,
+    );
     const threads = yield* Effect.forEach(
       ids,
       (threadId) =>

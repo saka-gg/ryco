@@ -32,7 +32,7 @@ import { FakePtyAdapter, type FakePtyProcess } from "../../terminal/testUtils/fa
 import { MIRROR_IDLE_MS } from "../../terminal/agent/AgentTerminals.ts";
 import { NO_DELEGATION_LIMITS } from "../../orchestration/delegationLimits.ts";
 import { AgentControlCapabilityDeniedError } from "../Errors.ts";
-import type { AgentControlPolicyShape } from "../Services/AgentControlPolicy.ts";
+import type { AgentControlSessionPolicyShape } from "../Services/AgentControlPolicy.ts";
 import type {
   AgentControlSessionRecord,
   AgentControlTurnAuthority,
@@ -115,7 +115,7 @@ const baseTools: AgentControlMcpTools = {
   callTool: () => Effect.succeed({ content: [{ type: "text", text: "base" }], isError: true }),
 };
 
-const policy: AgentControlPolicyShape = {
+const policy: AgentControlSessionPolicyShape = {
   isEnabled: Effect.succeed(true),
   delegationLimits: Effect.succeed(NO_DELEGATION_LIMITS),
   requireEnabled: () => Effect.void,

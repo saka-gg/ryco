@@ -11,6 +11,8 @@ import type {
   AgentControlIntegrationId,
   ProjectId,
 } from "@ryco/contracts";
+import type { HubAppCallAccess } from "@ryco/contracts/hub-app-calls";
+import type { HubAppConnectionId } from "@ryco/contracts/hub-apps";
 import { Context } from "effect";
 import type { Effect, PubSub, Redacted, Scope } from "effect";
 
@@ -105,6 +107,18 @@ export interface AgentControlExternalIntegrationServiceShape {
     AgentControlExternalAuthenticatedIdentity,
     AgentControlExternalIntegrationServiceError
   >;
+  /**
+   * The integration a connected app's request acts as (`docs/hub-apps.md`): made on its first
+   * request, and brought in line with the name and access the Hub sends. Fails with
+   * `AgentControlDisabledError` while connected apps are off here, and with `revoked` for an app
+   * the owner blocked on this node. It has no credential and never reaches the loopback listener.
+   */
+  readonly admitConnectedApp: (input: {
+    readonly connectionId: HubAppConnectionId;
+    readonly name: string;
+    readonly access: HubAppCallAccess;
+  }) => Effect.Effect<AgentControlExternalIntegration, AgentControlExternalIntegrationServiceError>;
+  /** For a connected app, its access within this node's current ceilings. */
   readonly revalidate: (
     integrationId: AgentControlIntegrationId,
   ) => Effect.Effect<AgentControlExternalIntegration, AgentControlExternalIntegrationServiceError>;

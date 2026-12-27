@@ -487,7 +487,7 @@ const makeAgentControlProposalStore = Effect.gen(function* () {
 
   const submit: AgentControlProposalStoreShape["submit"] = (input) =>
     Effect.gen(function* () {
-      yield* policy.requireEnabled("AgentControlProposalStore.submit");
+      yield* policy.requireEnabledFor(input.principal, "AgentControlProposalStore.submit");
 
       const routine =
         input.authorizeRoutine === true && isRoutineAgentControlAction(input.principal, input.plan);
@@ -519,7 +519,11 @@ const makeAgentControlProposalStore = Effect.gen(function* () {
               proposal,
               principalScope,
               extraMetadata: {
-                authorization: routine ? "private-session-routine" : "user-approval-required",
+                authorization: !routine
+                  ? "user-approval-required"
+                  : input.principal.kind === "external-integration"
+                    ? "connected-app-routine"
+                    : "private-session-routine",
               },
               eventKind: AGENT_CONTROL_AUDIT_EVENT_KINDS.proposalCreated,
               createdAt: input.now,
@@ -629,8 +633,12 @@ const makeAgentControlProposalStore = Effect.gen(function* () {
 
   const decide: AgentControlProposalStoreShape["decide"] = (input) =>
     Effect.gen(function* () {
-      yield* policy.requireEnabled("AgentControlProposalStore.decide");
+      yield* policy.requirePipelineEnabled("AgentControlProposalStore.decide");
       const current = yield* getOrNotFound(input.proposalId);
+      // Only the requester's own feature lets its request run; any open one can be turned down.
+      if (input.decision === "approved") {
+        yield* policy.requireEnabledFor(current.principal, "AgentControlProposalStore.decide");
+      }
       yield* failIfExpired(current, input.decidedAt);
 
       const result =
@@ -661,8 +669,12 @@ const makeAgentControlProposalStore = Effect.gen(function* () {
 
   const beginExecution: AgentControlProposalStoreShape["beginExecution"] = (input) =>
     Effect.gen(function* () {
-      yield* policy.requireEnabled("AgentControlProposalStore.beginExecution");
+      yield* policy.requirePipelineEnabled("AgentControlProposalStore.beginExecution");
       const current = yield* getOrNotFound(input.proposalId);
+      yield* policy.requireEnabledFor(
+        current.principal,
+        "AgentControlProposalStore.beginExecution",
+      );
       yield* failIfExpired(current, input.now);
 
       return yield* transitionTo({

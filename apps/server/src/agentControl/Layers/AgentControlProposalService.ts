@@ -50,7 +50,7 @@ const makeAgentControlProposalService = (options?: AgentControlProposalServiceLi
 
     const getQueue: AgentControlProposalServiceShape["getQueue"] = (input) =>
       Effect.gen(function* () {
-        yield* policy.requireEnabled("AgentControlProposalService.getQueue");
+        yield* policy.requirePipelineEnabled("AgentControlProposalService.getQueue");
         // Revision before the sweep and reads: change events published in
         // between carry a higher revision, so a subscriber replays rather
         // than misses them; replays are idempotent upserts.
@@ -75,7 +75,7 @@ const makeAgentControlProposalService = (options?: AgentControlProposalServiceLi
 
     const getProposal: AgentControlProposalServiceShape["getProposal"] = (proposalId) =>
       Effect.gen(function* () {
-        yield* policy.requireEnabled("AgentControlProposalService.getProposal");
+        yield* policy.requirePipelineEnabled("AgentControlProposalService.getProposal");
         yield* sweepNow;
         return yield* store.getById(proposalId);
       });
@@ -91,7 +91,7 @@ const makeAgentControlProposalService = (options?: AgentControlProposalServiceLi
       input: DecideAgentControlProposalRequest,
     ) =>
       Effect.gen(function* () {
-        yield* policy.requireEnabled("AgentControlProposalService.decide");
+        yield* policy.requirePipelineEnabled("AgentControlProposalService.decide");
         return yield* store.decide({
           proposalId: input.proposalId,
           decision,
@@ -123,7 +123,7 @@ const makeAgentControlProposalService = (options?: AgentControlProposalServiceLi
      */
     const accept: AgentControlProposalServiceShape["accept"] = (input) =>
       Effect.gen(function* () {
-        yield* policy.requireEnabled("AgentControlProposalService.accept");
+        yield* policy.requirePipelineEnabled("AgentControlProposalService.accept");
         const current = yield* store.getById(input.proposalId);
         if (Option.isNone(current) || !isAgentControlClientExecutedKind(current.value.plan.kind)) {
           return yield* decide("approved", input);

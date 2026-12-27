@@ -5,7 +5,7 @@ routine actions through the durable operation queue. Archiving, runtime permissi
 project linking/unlinking or workspace changes, executable project scripts, system prompts, and
 device lifecycle changes still require user approval. Routine input on the device attached to a
 thread needs one approval per task (see `ryco_device` below). Standalone integrations remain
-approval-only.
+approval-only; [connected apps](#connected-apps) follow their own approval setting.
 
 Agent Control also gives agents visual replies: with it on, they can answer with inline HTML pages
 such as charts, tables, diagrams and mockups, shown in the thread above their written reply (see
@@ -983,6 +983,22 @@ main, active, and unverifiable workspaces stay blocked.
 
 Standalone integrations cannot create or remove projects, change settings, or use devices, the
 computer, or the browser.
+
+### Connected apps
+
+An assistant that reaches this node through its Hub ([hub-apps.md](hub-apps.md)) is an external
+integration too: `hubConnectionId` marks it, its access follows the Hub's within the node's own
+ceilings (`ServerSettings.hubApps`), and it has no credential here. It differs in three ways:
+
+- It works while Agent Control is off, and Agent Control being on does not let it in. The proposal
+  queue, its approvals and expiry run while either is on (`AgentControlPolicy.requirePipelineEnabled`);
+  a request runs only while its requester's own feature is on (`requireEnabledFor`).
+- With approvals off on both sides, its principal carries `routine`, and the routine changes listed in
+  `agentControl/connectedApps.ts` run without waiting. Execution checks that both sides still allow it.
+- It alone may be granted `external.runtime.auto-accept-edits`, `external.runtime.auto`,
+  `external.projects.manage` (adding a project always waits for approval) and `external.routine`.
+
+Revoking it blocks the app on this node; deleting it forgets it, and its next request makes a new one.
 
 ## Repair and disconnect
 
