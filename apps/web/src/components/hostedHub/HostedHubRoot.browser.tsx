@@ -916,7 +916,10 @@ describe("HostedHubRoot accessibility and responsive flows", () => {
       errorMessage: "Directory refresh failed.",
     });
     mounted = await render(<HostedHubRoot />);
-    await expect.element(page.getByRole("status")).toMatchTextContent(/Directory data is stale/);
+    // In the page itself: the workspace's sidebar can hold status regions of its own.
+    await expect
+      .element(page.getByRole("main").getByRole("status"))
+      .toMatchTextContent(/Directory data is stale/);
     await expect.element(page.getByRole("button", { name: /^Studio online/ })).toBeDisabled();
     await expect.element(page.getByRole("button", { name: /^Travel offline/ })).toBeDisabled();
     await expect.element(page.getByText("Online", { exact: true })).toBeVisible();

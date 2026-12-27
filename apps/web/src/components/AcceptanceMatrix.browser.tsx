@@ -511,6 +511,10 @@ describe("acceptance matrix — hosted entry surfaces and connection controls", 
       expect(rowBox.right).toBeLessThanOrEqual(390);
       expectNoDocumentHorizontalOverflow(390);
     } finally {
+      // The device list is the phone tier's: at desktop width its address opens
+      // home, inside the workspace, which needs a router this suite has none of.
+      await mounted?.unmount();
+      mounted = null;
       document.documentElement.style.fontSize = previousFontSize;
       await page.viewport(1_280, 720);
     }
