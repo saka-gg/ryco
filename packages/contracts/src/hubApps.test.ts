@@ -28,16 +28,14 @@ describe("connected apps", () => {
   });
 
   it("is off on a node until its owner turns it on", () => {
-    expect(DEFAULT_SERVER_SETTINGS.agentControl.hubApps).toEqual({
+    expect(DEFAULT_SERVER_SETTINGS.hubApps).toEqual({
       enabled: false,
       maxRuntimeMode: "full-access",
       approvals: "none",
     });
-    expect(
-      Schema.decodeUnknownSync(ServerSettingsPatch)({
-        agentControl: { hubApps: { enabled: true } },
-      }),
-    ).toEqual({ agentControl: { hubApps: { enabled: true } } });
+    expect(Schema.decodeUnknownSync(ServerSettingsPatch)({ hubApps: { enabled: true } })).toEqual({
+      hubApps: { enabled: true },
+    });
   });
 
   it("refuses an update with a field it does not know", () => {

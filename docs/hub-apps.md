@@ -106,7 +106,8 @@ mode beyond the ceiling is refused. Adding a project always waits.
 
 **Trust.** The Hub's word alone starts work on a node here, which nothing else on a node allows. That
 is why it is off until the owner turns it on from the node itself, or from a signed-in owner session
-on it, and why the ceilings are the node's.
+on it, and why the ceilings are the node's. The setting (`hubApps`) belongs to one device: shared
+device settings never carry it to another.
 
 **Compatibility.** The node lists the `hub-apps` relay feature; a Hub that serves apps acknowledges it
 in `ready`, and only then does the node send its policy ([relay-protocol.md](relay-protocol.md)). A

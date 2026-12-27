@@ -820,8 +820,9 @@ export type AgentControlDelegationLimits = typeof AgentControlDelegationLimits.T
 
 /**
  * Connected apps (`docs/hub-apps.md`): whether apps connected to this node's Hub may use it, and
- * the most any of them may do here, whatever the Hub says. Off until the owner turns it on, and
- * independent of `agentControl.enabled`, which is about agents running in Ryco.
+ * the most any of them may do here, whatever the Hub says. Off until the owner turns it on for
+ * this device: never shared between devices, and independent of `agentControl`, which is about
+ * agents running in Ryco.
  */
 export const HubAppsSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -835,7 +836,6 @@ export type HubAppsSettings = typeof HubAppsSettings.Type;
 export const AgentControlSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   delegation: AgentControlDelegationLimits.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  hubApps: HubAppsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type AgentControlSettings = typeof AgentControlSettings.Type;
 
@@ -1333,6 +1333,7 @@ export const ServerSettings = Schema.Struct({
   statisticsOutsideSessions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   agentControl: AgentControlSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  hubApps: HubAppsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   // Ryco's own MCP servers, added to every provider session that can take them per session
   // (`agentTools.ts`). Node-scoped: each is a command this node runs or an address it calls, so
   // never shared between devices. Sensitive values live in the secret store.
@@ -1535,13 +1536,13 @@ export const ServerSettingsPatch = Schema.Struct({
           maxConcurrentTasks: DelegationMaxConcurrentTasks,
         }),
       ),
-      hubApps: Schema.optionalKey(
-        Schema.Struct({
-          enabled: Schema.optionalKey(Schema.Boolean),
-          maxRuntimeMode: Schema.optionalKey(RuntimeMode),
-          approvals: Schema.optionalKey(HubAppApprovals),
-        }),
-      ),
+    }),
+  ),
+  hubApps: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      maxRuntimeMode: Schema.optionalKey(RuntimeMode),
+      approvals: Schema.optionalKey(HubAppApprovals),
     }),
   ),
   providers: Schema.optionalKey(
