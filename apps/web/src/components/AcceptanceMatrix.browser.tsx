@@ -192,6 +192,24 @@ const ENTRY_SURFACES: readonly EntrySurface[] = [
       ) ?? null,
   },
   {
+    // Home without a device: the Hub's own page on every tier. With devices the
+    // desktop's home is the workspace's, which `HostedNodeDirectory` covers.
+    name: "first-device",
+    seed: () => {
+      navigateHub({ kind: "nodes" }, { replace: true });
+      useHostedHubStore.setState({
+        accountStatus: "authenticated",
+        account,
+        session,
+        directoryStatus: "ready",
+        browserStatus: "current",
+        nodes: [],
+      });
+    },
+    marker: () => waitForVisibleByText("Add your first device"),
+    primaryAction: () => findButtonByText("Add device"),
+  },
+  {
     name: "connecting",
     seed: () => {
       window.history.replaceState(
@@ -391,7 +409,7 @@ describe("acceptance matrix — hosted entry surfaces and connection controls", 
       await sweepEntrySurfaces({
         width: 768,
         tier: "desktop",
-        surfaces: ["sign-in", "node-directory"],
+        surfaces: ["sign-in", "first-device"],
       });
       // Desktop-density guard: the phone-only 44px floor must not leak into
       // the desktop tier (size="lg" resolves below 44px there).
@@ -493,6 +511,10 @@ describe("acceptance matrix — hosted entry surfaces and connection controls", 
       expect(rowBox.right).toBeLessThanOrEqual(390);
       expectNoDocumentHorizontalOverflow(390);
     } finally {
+      // The device list is the phone tier's: at desktop width its address opens
+      // home, inside the workspace, which needs a router this suite has none of.
+      await mounted?.unmount();
+      mounted = null;
       document.documentElement.style.fontSize = previousFontSize;
       await page.viewport(1_280, 720);
     }
@@ -1198,7 +1220,7 @@ const PROVING_TESTS: readonly ProvingCell[] = [
   {
     cell: "step8 entry — desktop tier keeps flow layout and compact density",
     file: "HES",
-    test: "puts the desktop directory in the Hub shell with its account controls in the Hub bar",
+    test: "puts the desktop home of an account without devices in the Hub shell",
   },
   {
     cell: "step8 pairing — reachable + 44px",

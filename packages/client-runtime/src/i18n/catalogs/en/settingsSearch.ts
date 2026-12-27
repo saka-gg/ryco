@@ -237,6 +237,11 @@ export const settingsSearchMessages = defineMessages("settingsSearch", {
     "Pair local Codex or Claude MCP clients with scoped, revocable access.",
   "private-agent-control.keywords":
     "mcp ssh claude desktop model context protocol tools pairing codex claude approval agent control",
+  "connected-apps.title": "Connected apps",
+  "connected-apps.description":
+    "Let ChatGPT, Claude and other apps connected on your Hub use this device.",
+  "connected-apps.keywords":
+    "chatgpt claude cursor hub mcp assistant oauth plugin connector remote block",
   "mcp-servers.title": "MCP Servers",
   "mcp-servers.description": "Manage Codex, Claude, and other provider-native MCP servers.",
   "mcp-servers.keywords": "model context protocol tools add server oauth profiles providers",

@@ -1,4 +1,9 @@
-import { EnvironmentId } from "@ryco/contracts";
+import {
+  AgentControlIntegrationId,
+  EnvironmentId,
+  type AgentControlExternalIntegration,
+  type ServerSettings,
+} from "@ryco/contracts";
 import { SettingsEditingScopeProvider, SettingsTargetProvider } from "../../settingsTarget";
 import "../../index.css";
 import type { ReactNode } from "react";
@@ -7,10 +12,27 @@ import { page } from "vite-plus/test/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 
+type HubAppsSettingsValue = ServerSettings["hubApps"];
+
+const { DEFAULT_HUB_APPS } = vi.hoisted(() => ({
+  DEFAULT_HUB_APPS: {
+    enabled: false,
+    maxRuntimeMode: "full-access",
+    approvals: "none",
+  } as HubAppsSettingsValue,
+}));
+
 const harness = vi.hoisted(() => ({
   enabled: false,
   delegation: { maxDepth: null as number | null, maxTasksPerTree: null as number | null },
   hosted: false,
+  hubApps: DEFAULT_HUB_APPS,
+  hubIdentity: vi.fn(),
+  agentControlApi: {
+    listIntegrations: vi.fn(),
+    revokeIntegration: vi.fn(),
+    deleteIntegration: vi.fn(),
+  },
   updateSettings: vi.fn(),
   settingsAllowed: true,
   settingsReason: null as string | null,
@@ -29,9 +51,23 @@ vi.mock("../../hooks/useSettings", () => ({
   useSettings: <T,>(
     selector: (settings: {
       agentControl: { enabled: boolean; delegation: typeof harness.delegation };
+      hubApps: HubAppsSettingsValue;
     }) => T,
-  ): T => selector({ agentControl: { enabled: harness.enabled, delegation: harness.delegation } }),
+  ): T =>
+    selector({
+      agentControl: { enabled: harness.enabled, delegation: harness.delegation },
+      hubApps: harness.hubApps,
+    }),
   useUpdateSettings: () => ({ updateSettings: harness.updateSettings }),
+}));
+
+vi.mock("../../environmentApi", () => ({
+  readEnvironmentApi: () => ({ agentControl: harness.agentControlApi }),
+}));
+
+vi.mock("../../environments/primary", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../environments/primary")>()),
+  fetchHubIdentity: harness.hubIdentity,
 }));
 
 vi.mock("../../hostedHub/capabilities", () => ({
@@ -65,6 +101,7 @@ import {
   DeviceComputerUseSettings,
   loadDeviceComputerUseSettings,
 } from "./IntegrationsSettingsPanel";
+import { HubAppsSettings } from "./HubAppsSettings";
 import { SharedSettingsSourceProvider } from "./sharedSettings/sharedSettingsSource";
 import {
   createTestSharedSettings,
@@ -210,14 +247,113 @@ describe("DeviceComputerUseSettings", () => {
   });
 });
 
+function hubApp(
+  id: string,
+  displayName: string,
+  patch: Partial<AgentControlExternalIntegration> = {},
+): { readonly integration: AgentControlExternalIntegration } {
+  return {
+    integration: {
+      integrationId: AgentControlIntegrationId.make(id),
+      displayName,
+      clientKind: "generic-mcp",
+      projectScope: { kind: "all" },
+      capabilities: [],
+      rateLimitPerMinute: 60,
+      activeTaskLimit: 1,
+      activeTaskCount: 0,
+      expiresAt: null,
+      revokedAt: null,
+      pairingState: "paired",
+      pairingCodeExpiresAt: null,
+      pairedAt: null,
+      createdAt: "2026-08-18T00:00:00.000Z",
+      updatedAt: "2026-08-18T00:00:00.000Z",
+      lastUsedAt: "2026-08-18T00:00:00.000Z",
+      hubConnectionId: `hac_${"a".repeat(22)}`,
+      ...patch,
+    },
+  };
+}
+
 describe("AgentControlSettingsPanel", () => {
   beforeEach(() => {
     harness.enabled = false;
+    harness.hubApps = DEFAULT_HUB_APPS;
     harness.delegation = { maxDepth: null, maxTasksPerTree: null };
     harness.hosted = false;
     harness.settingsAllowed = true;
     harness.settingsReason = null;
     vi.clearAllMocks();
+    harness.hubIdentity.mockResolvedValue({ enrolled: "active" });
+    harness.agentControlApi.listIntegrations.mockResolvedValue({ integrations: [] });
+    harness.agentControlApi.revokeIntegration.mockResolvedValue(undefined);
+    harness.agentControlApi.deleteIntegration.mockResolvedValue({ deleted: true });
+  });
+
+  it("lets connected apps in on this device alone, without Agent Control", async () => {
+    const network = renderAgentControl();
+    const toggle = page.getByRole("switch", { name: "Let connected apps use Studio Mac" });
+    await expect.element(toggle).not.toBeChecked();
+    await expect.element(page.getByText("Threads run with")).not.toBeInTheDocument();
+    await toggle.click();
+    expect(harness.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      hubApps: { ...DEFAULT_HUB_APPS, enabled: true },
+    });
+    // Never by way of the settings devices share.
+    expect(network.settings("local").hubApps.enabled).toBe(false);
+  });
+
+  it("limits what apps may do here, whatever the Hub allows", async () => {
+    harness.hubApps = { ...DEFAULT_HUB_APPS, enabled: true };
+    renderAgentControl();
+    await page.getByRole("switch", { name: "Ask me first" }).click();
+    expect(harness.updateSettings).toHaveBeenLastCalledWith({
+      hubApps: { enabled: true, maxRuntimeMode: "full-access", approvals: "device" },
+    });
+  });
+
+  it("lists the apps that used this device, to block, unblock and forget", async () => {
+    harness.hubApps = { ...DEFAULT_HUB_APPS, enabled: true };
+    const standalone = hubApp("integration-standalone", "Terminal agent");
+    delete (standalone.integration as { hubConnectionId?: unknown }).hubConnectionId;
+    harness.agentControlApi.listIntegrations.mockResolvedValue({
+      integrations: [
+        hubApp("integration-claude", "Claude"),
+        hubApp("integration-chatgpt", "ChatGPT", { revokedAt: "2026-08-19T00:00:00.000Z" }),
+        standalone,
+      ],
+    });
+    renderAgentControl();
+
+    await expect.element(page.getByText("Claude", { exact: true })).toBeVisible();
+    // When it was last here, not that it still is: the Hub may have ended it since.
+    await expect.element(page.getByText(/^Last used/).first()).toBeVisible();
+    await expect.element(page.getByText("Terminal agent")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Block Claude" }).click();
+    expect(harness.agentControlApi.revokeIntegration).toHaveBeenCalledExactlyOnceWith({
+      integrationId: "integration-claude",
+    });
+    await expect.element(page.getByRole("button", { name: "Forget Claude" })).toBeEnabled();
+    await page.getByRole("button", { name: "Forget Claude" }).click();
+    await page.getByRole("button", { name: "Unblock ChatGPT" }).click();
+    await vi.waitFor(() =>
+      expect(harness.agentControlApi.deleteIntegration.mock.calls).toEqual([
+        [{ integrationId: "integration-claude" }],
+        [{ integrationId: "integration-chatgpt" }],
+      ]),
+    );
+  });
+
+  it("says a device without a Hub needs one, and offers no switch that would do nothing", async () => {
+    harness.hubIdentity.mockResolvedValue({ enrolled: "none" });
+    await render(
+      <OnDevice target={LOCAL_TARGET}>
+        <HubAppsSettings disabled={false} disabledReason={null} />
+      </OnDevice>,
+    );
+    await expect.element(page.getByText(/Link Studio Mac to your Ryco account/)).toBeVisible();
+    await expect.element(page.getByRole("switch")).not.toBeInTheDocument();
   });
 
   it("persists the Agent Control feature gate from Settings", async () => {
@@ -240,7 +376,12 @@ describe("AgentControlSettingsPanel", () => {
     renderAgentControl();
 
     await expect.element(page.getByLabelText("Enable Agent Control")).toBeDisabled();
-    await expect.element(page.getByText("Only an owner can change this setting.")).toBeVisible();
+    // Connected apps have a switch of their own below, off for the same reason.
+    const reasons = page.getByText("Only an owner can change this setting.");
+    await expect.element(reasons.first()).toBeVisible();
+    await expect
+      .element(page.getByRole("switch", { name: "Let connected apps use Studio Mac" }))
+      .toBeDisabled();
   });
 
   it("separates automatic and external setup when Agent Control is enabled", async () => {

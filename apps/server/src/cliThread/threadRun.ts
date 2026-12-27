@@ -33,7 +33,6 @@ import { isChatProject } from "@ryco/shared/projectKind";
 import { describeQueueHold } from "@ryco/shared/queueHold";
 import { isRestartReleasedSession } from "@ryco/shared/restartContinuation";
 import { isRuntimeModeAbove } from "@ryco/shared/runtimeMode";
-import { truncate } from "@ryco/shared/String";
 import { turnStartEndedMessageId } from "@ryco/shared/turnStart";
 import { isThreadTurnRunning } from "@ryco/shared/turnRunning";
 import { Option, Schema } from "effect";
@@ -533,15 +532,6 @@ export const resolveStartModel = (
     ? { modelSelection: projectDefault }
     : { modelSelection: { instanceId: instanceId.value, model } };
 };
-
-/** The thread title a prompt gives: its first line, shortened like the apps shorten it. */
-export const threadTitleFromPrompt = (prompt: string): string =>
-  truncate(
-    prompt
-      .split(/\r?\n/u)
-      .find((line) => line.trim().length > 0)
-      ?.trim() ?? "New thread",
-  );
 
 /** Whether `target` is `root` or a path inside it. */
 const containsPath = (root: string, target: string): boolean =>

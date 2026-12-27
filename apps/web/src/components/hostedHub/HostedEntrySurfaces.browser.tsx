@@ -699,7 +699,7 @@ describe("hosted entry surfaces", () => {
     }
   });
 
-  it("puts the desktop directory in the Hub shell with its account controls in the Hub bar", async () => {
+  it("puts the desktop home of an account without devices in the Hub shell", async () => {
     // Desktop regression for every phone-gated change: the anchoring and the
     // receding chrome are still phone-only, and the desktop tier now renders
     // the standalone Hub shell — a bar above a page — rather than the floating
@@ -708,7 +708,11 @@ describe("hosted entry surfaces", () => {
     await vi.waitFor(() => {
       expect(document.documentElement.getAttribute("data-tier")).toBe("desktop");
     });
-    await renderSurface("node-directory");
+    // With devices, home is the workspace's page; without one it is the Hub's own.
+    seedSurface("node-directory");
+    useHostedHubStore.setState({ nodes: [] });
+    mounted = await render(<HostedHubRoot />);
+    await expect.element(page.getByRole("button", { name: "Add device" })).toBeVisible();
 
     // The account and signing out live in one account menu, named for the
     // account, rather than in two icon buttons.
@@ -742,12 +746,11 @@ describe("hosted entry surfaces", () => {
     expect(Number.parseFloat(columnStyle.borderTopLeftRadius)).toBe(0);
     expect(Number.parseFloat(columnStyle.borderTopWidth)).toBe(0);
 
-    // The action group is still in flow: the bottom anchoring is phone-only.
-    const refresh = control("Refresh nodes");
-    const actionGroup = refresh.parentElement!;
-    expect(getComputedStyle(actionGroup).position).toBe("static");
+    // Its action is in flow: the bottom anchoring is phone-only.
+    const addDevice = control("Add device");
+    expect(getComputedStyle(addDevice.parentElement!).position).toBe("static");
 
     // Desktop density is untouched: the entry buttons keep their compact size.
-    expect(refresh.getBoundingClientRect().height).toBeLessThan(TOUCH_FLOOR_PX);
+    expect(addDevice.getBoundingClientRect().height).toBeLessThan(TOUCH_FLOOR_PX);
   });
 });

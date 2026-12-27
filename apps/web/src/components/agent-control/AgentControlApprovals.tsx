@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { EnvironmentId, ThreadId } from "@ryco/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts";
 import {
   EMPTY_AGENT_CONTROL_QUEUE_STATE,
   selectAgentControlExternalActivity,
@@ -45,6 +45,11 @@ export function AgentControlApprovals({ environmentId }: AgentControlApprovalsPr
     () => (threadId: ThreadId) => threadShells?.[threadId]?.title,
     [threadShells],
   );
+  const projects = useStore((state) => state.environmentStateById[environmentId]?.projectById);
+  const getProjectTitle = useMemo(
+    () => (projectId: ProjectId) => projects?.[projectId]?.name,
+    [projects],
+  );
   const decisions = useAgentControlDecisions(environmentId);
 
   return (
@@ -52,6 +57,7 @@ export function AgentControlApprovals({ environmentId }: AgentControlApprovalsPr
       key={`external:${environmentId}`}
       environmentId={environmentId}
       getThreadTitle={getThreadTitle}
+      getProjectTitle={getProjectTitle}
       submittingIds={decisions.submittingIds}
       decisionErrorsById={decisions.decisionErrorsById}
       disabledReason={decisions.disabledReason}

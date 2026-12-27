@@ -262,6 +262,20 @@ describe("server boot import boundaries", () => {
     ]);
   });
 
+  it("loads connected apps' operations with an app's first request", () => {
+    // The Hub connector (itself loaded after the router serves) hands each request to them
+    // through import(); boot carries only the capability rules the validator shares.
+    const operations = /^apps\/server\/src\/hubApps\//u;
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(boot.filter((file) => operations.test(file))).toEqual([]);
+    expect(boot).toContain("apps/server/src/agentControl/connectedApps.ts");
+    const connector = staticGraph("src/hubConnector/HubConnectorLive.ts").files;
+    expect(connector.filter((file) => operations.test(file))).toEqual([]);
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(
+      "apps/server/src/hubApps/handleHubAppCall.ts",
+    );
+  });
+
   it("loads the native fork copies with the first native fork", () => {
     // Acceptance needs only the configuration fingerprint; the Codex and Claude copy code loads
     // with the first native fork, pin or cleanup.
@@ -1188,7 +1202,14 @@ describe.skipIf(!hasCurrentBuild)("built server bundle", () => {
     // event loop monitor slows down when quiet, the read cache backstop and the database's idle
     // reclaim and memory release got their timers, the simulator helper its idle stop, and the
     // Grok status check reads the CLI's sign-in state before it asks the CLI.
-    expect(bytes).toBeLessThan(7_081_000);
+    // 7.096 MB on 2026-12-27 for connected apps (+14.2 KB, both sides built on one machine): what
+    // the settings, the relay frames and Agent Control's validator, integrations and executor
+    // decode or check for an app. The contract the settings and principals name (4.3 KB), its
+    // access and ceilings as capabilities with its admission as an integration (6 KB), its
+    // project plans and evidence in the validator and executor, migration 113 and its repair
+    // check. The operations load with an app's first request, the requests' runner with the Hub
+    // connector.
+    expect(bytes).toBeLessThan(7_096_000);
     for (const chunk of serve.chunks) {
       const source = readFileSync(chunk, "utf8");
       // Region markers rolldown leaves in the output name the modules each chunk holds.

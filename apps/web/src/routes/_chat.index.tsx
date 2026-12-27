@@ -8,7 +8,8 @@ export const Route = createFileRoute("/_chat/")({
   loader: ({ context }) => {
     const phone = getPresentationTier() === "phone";
     const hostedStatic = context.authGateState.status === "hosted-static";
-    if (!phone && !hostedStatic) return;
+    const hub = context.authGateState.status === "hosted-hub";
+    if (!phone && !hostedStatic && !hub) return;
     return import("../components/routeViews/ChatIndexRouteView").then(
       (module) => module.preloadChatIndexSurface(hostedStatic, phone),
       () => undefined,

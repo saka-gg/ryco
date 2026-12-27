@@ -14,7 +14,8 @@ import {
   subscribeRoutedHostedNode,
   type RoutedHostedNode,
 } from "./nodeRoutes";
-import { HUB_ROUTE_TOP_SEGMENTS } from "./hubRoutes";
+import { getPresentationTier } from "../lib/presentationTier";
+import { HUB_ROUTE_TOP_SEGMENTS, navigateHubPathname } from "./hubRoutes";
 import {
   HOSTED_SESSION_SYNC_FAILURE_MESSAGE,
   hostedHubController,
@@ -508,14 +509,22 @@ export function selectHostedNodeRoute(nodeId: string): boolean {
   return true;
 }
 
+/** Open home from the Hub's navigation, leaving any notice about a link behind. */
+export function openHostedHome(): void {
+  setNotice(null);
+  if (!enterHostedHomeRoute()) navigateHubPathname("/");
+}
+
 /**
- * User-facing "All nodes": open the Hub catalog. The selection cursor stays
- * where it is and this releases only the route's lease; retained work and the
- * bounded LRU transport remain owned by the hosted workspace coordinator.
+ * User-facing "Manage devices": open the account's devices, which are on home,
+ * or on the phone tier's own list. The selection cursor stays where it is and
+ * this releases only the route's lease; retained work and the bounded LRU
+ * transport remain owned by the hosted workspace coordinator.
  */
 export function leaveHostedNodeRouteToDirectory(): boolean {
   if (!getInstalledHostedNodeHistory()) return false;
   setNotice(null);
+  if (getPresentationTier() !== "phone") return enterHostedHomeRoute();
   // Already on the directory route (for example a second tap while the
   // teardown is in flight): the leave is handled without pushing a duplicate
   // "/" history entry.

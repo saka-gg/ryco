@@ -256,12 +256,15 @@ describe("user-facing return to the node directory (All nodes)", () => {
     expect(win.location.pathname).toBe("/");
     expect(useHostedHubStore.getState().selectedNode?.id).toBe(routedNode.id);
 
-    // The user-facing "All nodes" action opens the directory, a page no node
-    // owns: the cursor stays, and the node's session stays warm until the
+    // The user-facing "Manage devices" action opens the page with the devices,
+    // home, which no node owns: the cursor stays, and the node's session stays warm until the
     // workspace needs its slot (or the tab stays hidden), so going back to it
     // is immediate.
+    history.push(`/${environmentId}/t_1`);
+    history.flush();
+    expect(win.location.pathname).toBe(`/node/${routedNode.id}/${environmentId}/t_1`);
     expect(leaveHostedNodeRouteToDirectory()).toBe(true);
-    await vi.waitFor(() => expect(win.location.pathname).toBe("/nodes"));
+    await vi.waitFor(() => expect(win.location.pathname).toBe("/"));
     expect(hostedClient.dispose).not.toHaveBeenCalled();
     expect(listEnvironmentConnections()).toHaveLength(2);
     expect(
@@ -284,7 +287,7 @@ describe("user-facing return to the node directory (All nodes)", () => {
     expect(state.nodes).toHaveLength(1);
     expect(state.nodes[0]).toMatchObject({ id: routedNode.id, revokedAt: null });
     expect(state.nodes[0]!.presence.online).toBe(true);
-    expect(win.location.pathname).toBe("/nodes");
+    expect(win.location.pathname).toBe("/");
 
     // A second tap mid- or post-teardown is a handled no-op: no duplicate
     // "/" history entry is pushed.
@@ -293,7 +296,7 @@ describe("user-facing return to the node directory (All nodes)", () => {
     expect(leaveHostedNodeRouteToDirectory()).toBe(true);
     history.flush();
     expect(win.entries().length).toBe(entryCountAfterLeave);
-    expect(win.location.pathname).toBe("/nodes");
+    expect(win.location.pathname).toBe("/");
 
     // No sensitive material reached the URL or history entries.
     const serialized = JSON.stringify(win.entries());

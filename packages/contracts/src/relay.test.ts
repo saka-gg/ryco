@@ -4,7 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   RELAY_CLOSE_REASONS,
   RELAY_FRAME_TYPES,
+  RELAY_HUB_APPS_CALL_MAX_BYTES,
   RELAY_INITIAL_LIMITS,
+  RELAY_MAX_CONTROL_FRAME_BYTES,
   RELAY_PROTOCOL_MINOR,
   RELAY_MAX_DATA_CHUNK_BYTES,
   RelayChannelId,
@@ -100,6 +102,14 @@ const validFrames = [
   },
   { type: "node.linked-access.changed", ...version3 },
   { type: "node.automation-hooks.pending", ...version3 },
+  {
+    type: "node.hub-apps.policy",
+    ...version3,
+    enabled: true,
+    maxRuntimeMode: "full-access",
+    approvals: "none",
+  },
+  { type: "node.hub-apps.call", ...version3, call: new Uint8Array(64).fill(5) },
 ] as const;
 
 describe("relay schemas", () => {
@@ -108,7 +118,7 @@ describe("relay schemas", () => {
   it("decodes both authentication handshakes and every frame class", () => {
     const decoded = validFrames.map((frame) => decodeFrame(frame));
 
-    expect(decoded).toHaveLength(19);
+    expect(decoded).toHaveLength(21);
     expect(new Set(decoded.map((frame) => frame.type))).toEqual(new Set(RELAY_FRAME_TYPES));
   });
 
@@ -193,6 +203,15 @@ describe("relay schemas", () => {
       ...version3,
     });
     expect(() => decodeFrame({ type: "node.automation-hooks.pending", ...version })).toThrow();
+  });
+
+  it("needs protocol minor 3 and bounded bytes for a connected app's request", () => {
+    const call = (bytes: number, protocol: typeof version | typeof version3 = version3) =>
+      decodeFrame({ type: "node.hub-apps.call", ...protocol, call: new Uint8Array(bytes) });
+    expect(() => call(RELAY_HUB_APPS_CALL_MAX_BYTES)).not.toThrow();
+    expect(() => call(RELAY_HUB_APPS_CALL_MAX_BYTES + 1)).toThrow();
+    expect(() => call(64, version)).toThrow();
+    expect(RELAY_HUB_APPS_CALL_MAX_BYTES).toBeLessThan(RELAY_MAX_CONTROL_FRAME_BYTES);
   });
 
   it("rejects missing and unknown discriminants", () => {

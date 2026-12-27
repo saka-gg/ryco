@@ -263,6 +263,11 @@ export default {
     "Lokale MCP-Clients von Codex oder Claude mit begrenztem, widerrufbarem Zugriff koppeln.",
   "private-agent-control.keywords":
     "mcp ssh claude desktop model context protocol tools kopplung codex claude freigabe agent control",
+  "connected-apps.title": "Verbundene Apps",
+  "connected-apps.description":
+    "ChatGPT, Claude und andere auf deinem Hub verbundene Apps dürfen dieses Gerät nutzen.",
+  "connected-apps.keywords":
+    "chatgpt claude cursor hub mcp assistent oauth plugin konnektor remote blockieren",
   "mcp-servers.title": "MCP-Server",
   "mcp-servers.description": "MCP-Server von Codex, Claude und anderen Anbietern verwalten.",
   "mcp-servers.keywords": "model context protocol tools server hinzufügen oauth profile anbieter",

@@ -95,6 +95,8 @@ export const SERVER_SETTING_SHARING = {
   observability: "device-only",
   // On/off and delegation limits.
   agentControl: "shareable",
+  // Lets the Hub start work on this machine: each device's owner opts in there.
+  hubApps: "device-only",
   // Commands this machine runs, addresses it calls and their secrets; the project map is keyed
   // by node-local ids.
   mcpServers: "device-only",

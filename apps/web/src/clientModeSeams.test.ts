@@ -23,6 +23,10 @@ const SEAM_LOADERS: Record<
     () => import("./hostedHub/bootGate"),
     () => import("./hostedHub/bootGate.standard"),
   ],
+  "hostedHub/nodeRoutes.ts": [
+    () => import("./hostedHub/nodeRoutes"),
+    () => import("./hostedHub/nodeRoutes.standard"),
+  ],
   "hostedHub/transport.ts": [
     () => import("./hostedHub/transport"),
     () => import("./hostedHub/transport.standard"),
@@ -34,6 +38,10 @@ const SEAM_LOADERS: Record<
   "components/hostedHub/HostedConnectionControls.tsx": [
     () => import("./components/hostedHub/HostedConnectionControls"),
     () => import("./components/hostedHub/HostedConnectionControls.standard"),
+  ],
+  "components/hostedHub/home/WorkspaceHome.tsx": [
+    () => import("./components/hostedHub/home/WorkspaceHome"),
+    () => import("./components/hostedHub/home/WorkspaceHome.standard"),
   ],
   "components/NoActiveThreadHostedStatus.tsx": [
     () => import("./components/NoActiveThreadHostedStatus"),
@@ -122,6 +130,29 @@ describe("client-mode seams", () => {
     // through it.
     expect(standard.isHostedEnvironmentSessionAdoptable(environmentId)).toBe(false);
     expect(hosted.isHostedEnvironmentSessionAdoptable(environmentId)).toBe(false);
+  });
+
+  it("routes to no node in standard builds, as before the hosted history is installed", async () => {
+    const [hosted, standard] = await Promise.all([
+      import("./hostedHub/nodeRoutes"),
+      import("./hostedHub/nodeRoutes.standard"),
+    ]);
+    hosted.resetHostedNodeRoutesForTests();
+    expect(standard.getRoutedHostedNode()).toEqual(hosted.getRoutedHostedNode());
+    // One identity: `useSyncExternalStore` reads it on every render.
+    expect(standard.getRoutedHostedNode()).toBe(standard.getRoutedHostedNode());
+    for (const routes of [hosted, standard]) {
+      expect(routes.getInstalledHostedNodeHistory()).toBeNull();
+      expect(routes.enterHostedHomeRoute()).toBe(false);
+      expect(routes.adoptRoutedHostedNode("node_a")).toBe(false);
+      expect(routes.leaveHostedNodeRouteToHubDirectory()).toBe(false);
+      expect(routes.dropHostedNodeRouteSegment()).toBeUndefined();
+      expect(routes.clearHostedNodeRoute()).toBeUndefined();
+    }
+    const listener = vi.fn();
+    expect(standard.subscribeRoutedHostedNode(listener)()).toBeUndefined();
+    expect(listener).not.toHaveBeenCalled();
+    expect(() => standard.installHostedNodeHistory()).toThrow(/hosted-hub builds/u);
   });
 
   it("reports the signed-out hosted workspace and never grants a lease", async () => {

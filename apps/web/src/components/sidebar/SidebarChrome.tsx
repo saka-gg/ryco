@@ -1,5 +1,6 @@
 import {
   BarChart3Icon,
+  BlocksIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   PanelLeftOpenIcon,
@@ -185,26 +186,28 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
 });
 
 /**
- * The hosted account's page — signing out, installing or updating the app — on
- * the Hub. The desktop workspace has no connection menu to carry them, so they
- * are one entry here, alongside Settings in the footer.
+ * The Hub's pages about the account: its own page (signing out, installing or
+ * updating the app) and the connected apps. The desktop workspace has no
+ * connection menu to carry them, so they are one row here, alongside Settings
+ * in the footer.
  */
 function SidebarHubAccountEntry() {
   const t = useTranslation(sidebarMessages);
   const { isMobile, setOpenMobile } = useSidebar();
   const identity = useAccountIdentity();
   useEffect(() => loadAccountProfile(), []);
+  const openHubPage = (route: Parameters<typeof navigateHub>[0]) => {
+    if (isMobile) setOpenMobile(false);
+    navigateHub(route);
+  };
   return (
     <SidebarMenu>
-      <SidebarMenuItem>
+      <SidebarMenuItem className="flex items-center gap-1">
         <SidebarMenuButton
           size="sm"
           aria-label={t("account.label", { handle: identity.handle })}
-          className="text-muted-foreground"
-          onClick={() => {
-            if (isMobile) setOpenMobile(false);
-            navigateHub({ kind: "account", section: "overview" });
-          }}
+          className="min-w-0 flex-1 text-muted-foreground"
+          onClick={() => openHubPage({ kind: "account", section: "overview" })}
         >
           <span
             aria-hidden
@@ -214,6 +217,23 @@ function SidebarHubAccountEntry() {
           </span>
           <span className="truncate">{identity.handle}</span>
         </SidebarMenuButton>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={t("account.apps")}
+                onClick={() => openHubPage({ kind: "apps" })}
+                className={cn(SIDEBAR_HEADER_ACTION_CLASS_NAME, "size-8 justify-center")}
+              >
+                <BlocksIcon className="size-3.5" />
+              </button>
+            }
+          />
+          <TooltipPopup side="top" sideOffset={2}>
+            {t("account.apps")}
+          </TooltipPopup>
+        </Tooltip>
       </SidebarMenuItem>
     </SidebarMenu>
   );

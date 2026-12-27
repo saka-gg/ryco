@@ -1,0 +1,682 @@
+/**
+ * The changing operations of a connected app. Each one is an Agent Control request: an immutable,
+ * validated plan, recorded under the app's request id, that runs at once or waits for a person.
+ *
+ * A request id is looked up before anything else, so a retry after a lost answer finds the first
+ * request again even when names or defaults mean something else by then.
+ *
+ * @module hubApps/hubAppChanges
+ */
+import { createHash } from "node:crypto";
+import { basename, isAbsolute, resolve } from "node:path";
+
+import {
+  AGENT_CONTROL_EXTERNAL_PROPOSAL_TTL_MS,
+  AGENT_CONTROL_TERMINAL_PROPOSAL_STATUSES,
+  AgentControlRequestId,
+  ProjectId,
+  type AgentControlActionPlan,
+  type AgentControlProposal,
+  type ModelSelection,
+  type OrchestrationThreadShell,
+  type ProjectId as ProjectIdType,
+  type RuntimeMode,
+  type ThreadId,
+} from "@ryco/contracts";
+import type {
+  HubAppProjectsCreateInput,
+  HubAppProjectsUpdateInput,
+  HubAppRequest,
+  HubAppRequestsReadInput,
+  HubAppRequestState,
+  HubAppThreadsSendInput,
+  HubAppThreadsStartInput,
+  HubAppThreadsStopInput,
+  HubAppThreadsUpdateInput,
+} from "@ryco/contracts/hub-app-calls";
+import { isRuntimeModeAbove } from "@ryco/shared/runtimeMode";
+import { threadTitleFromPrompt } from "@ryco/shared/String";
+import { Effect, Option } from "effect";
+
+import { waitUntil, wakeOnSubscription } from "../agentControl/eventDrivenWait.ts";
+import {
+  interruptThreadPlan,
+  sendMessagePlan,
+  updateThreadPlan,
+} from "../agentControl/Mcp/controlPlans.ts";
+import { agentControlRiskTagsForPlan } from "../agentControl/proposalPresentation.ts";
+import { agentControlExternalCeiling } from "../agentControl/Services/AgentControlActionValidator.ts";
+import { expandHomePath } from "../pathExpansion.ts";
+import { resolveProjectPreferences } from "../project/projectPreferences.ts";
+import { failCall, HubAppFailure, requestIdReused } from "./hubAppFailure.ts";
+import {
+  describeSelection,
+  resolveModelSelection,
+  supportedRuntimeMode,
+  withEffort,
+} from "./hubAppModels.ts";
+import {
+  allowsProject,
+  boundedWaitMs,
+  findThread,
+  isOpenProject,
+  requireThread,
+  resolveProject,
+  viewThread,
+  visibleProjects,
+  type HubAppRequestContext,
+} from "./hubAppRequest.ts";
+import { isProjectRepository, toHubAppProject } from "./hubAppViews.ts";
+
+/** How long an answer waits for a change that runs at once: most worktrees are made by then. */
+const CHANGE_WAIT_MS = 20_000;
+/** Minimum spacing of woken checks of a request. */
+const REQUEST_WAKE_SPACING_MS = 250;
+
+const RUNTIME_MODE_LABELS: Record<RuntimeMode, string> = {
+  "approval-required": "Supervised",
+  "auto-accept-edits": "Auto-accept edits",
+  auto: "Auto",
+  "full-access": "Full access",
+};
+
+type Plan<K extends AgentControlActionPlan["kind"]> = Extract<AgentControlActionPlan, { kind: K }>;
+
+const principalOf = ({ integration }: HubAppRequestContext) => ({
+  kind: "external-integration" as const,
+  integrationId: integration.integrationId,
+});
+
+const findRequest = (context: HubAppRequestContext, requestId: string) =>
+  context.deps.proposals.findByRequest === undefined
+    ? Effect.succeed(Option.none<AgentControlProposal>())
+    : context.deps.proposals.findByRequest(
+        principalOf(context),
+        AgentControlRequestId.make(requestId),
+      );
+
+/**
+ * The answer to a retry of `requestId`, or null when it is new. `same` tells a retry from an id
+ * used again for something else.
+ */
+const replay = (
+  context: HubAppRequestContext,
+  requestId: string,
+  same: (plan: AgentControlActionPlan) => boolean,
+) =>
+  Effect.gen(function* () {
+    const existing = yield* findRequest(context, requestId);
+    if (Option.isNone(existing)) return null;
+    if (!same(existing.value.plan)) return yield* Effect.fail(requestIdReused);
+    return yield* answerFor(context, existing.value);
+  });
+
+/** What the approval card says first. The app's own name is on the card already. */
+const promptSummary = (context: HubAppRequestContext, plan: AgentControlActionPlan): string => {
+  const asks = (what: string) => `${context.integration.displayName} asks to ${what}`;
+  switch (plan.kind) {
+    case "createThreads":
+      return asks("start a thread");
+    case "sendMessage":
+      return asks("send a message to a thread");
+    case "interruptThread":
+      return asks("stop a thread");
+    case "updateThread":
+      return asks(
+        plan.archived === true
+          ? "archive a thread"
+          : plan.archived === false
+            ? "restore an archived thread"
+            : plan.title !== undefined
+              ? "rename a thread"
+              : "change a thread's model",
+      );
+    case "createProject":
+      return asks("add a project");
+    case "updateProject":
+      return asks("change a project's name or default model");
+    default:
+      return asks("make a change");
+  }
+};
+
+const submit = (context: HubAppRequestContext, requestId: string, plan: AgentControlActionPlan) =>
+  Effect.gen(function* () {
+    const { deps, integration } = context;
+    const principal = yield* deps.validator.validateExternalSubmission({ integration, plan });
+    const now = Date.now();
+    const { proposal } = yield* deps.proposals.submit({
+      principal,
+      requestId: AgentControlRequestId.make(requestId),
+      plan,
+      riskTags: agentControlRiskTagsForPlan(plan),
+      promptSummary: promptSummary(context, plan),
+      now: new Date(now).toISOString(),
+      expiresAt: new Date(now + AGENT_CONTROL_EXTERNAL_PROPOSAL_TTL_MS).toISOString(),
+      ...(principal.routine === true ? { authorizeRoutine: true } : {}),
+    });
+    return yield* answerFor(context, proposal);
+  });
+
+const isTerminal = (proposal: AgentControlProposal): boolean =>
+  AGENT_CONTROL_TERMINAL_PROPOSAL_STATUSES.includes(proposal.status);
+
+/** The request once it ended, or as it stands when the wait does. */
+const follow = (context: HubAppRequestContext, proposal: AgentControlProposal, waitMs: number) =>
+  Effect.gen(function* () {
+    if (isTerminal(proposal)) return proposal;
+    const { deps, integration } = context;
+    const { value } = yield* waitUntil({
+      sources: [
+        wakeOnSubscription(
+          deps.proposalEvents.subscribe,
+          (event) => event.proposal.proposalId === proposal.proposalId,
+        ),
+        wakeOnSubscription(
+          deps.integrations.subscribeChanges,
+          (changed) => changed === integration.integrationId,
+        ),
+      ],
+      timeoutMs: yield* boundedWaitMs(context, waitMs),
+      wakeSpacingMs: REQUEST_WAKE_SPACING_MS,
+      // Blocking the app or turning connected apps off ends the wait without an answer.
+      check: Effect.gen(function* () {
+        yield* deps.integrations.revalidate(integration.integrationId);
+        const current = Option.getOrElse(
+          yield* deps.proposals.getProposal(proposal.proposalId),
+          () => proposal,
+        );
+        return { done: isTerminal(current), value: current };
+      }),
+    });
+    return value;
+  });
+
+/** A change that runs at once is worth a short wait; one that needs a person is not. */
+const answerFor = (context: HubAppRequestContext, proposal: AgentControlProposal) =>
+  Effect.flatMap(
+    follow(context, proposal, proposal.status === "pending-user-approval" ? 0 : CHANGE_WAIT_MS),
+    (current) => toRequest(context, current),
+  );
+
+const targetThreadId = (proposal: AgentControlProposal): ThreadId | undefined => {
+  const { plan, result } = proposal;
+  if (
+    plan.kind === "sendMessage" ||
+    plan.kind === "interruptThread" ||
+    plan.kind === "updateThread"
+  ) {
+    return plan.threadId;
+  }
+  return result?.outcome === "completed"
+    ? (result.createdThreadIds?.[0] ?? result.execution?.affectedThreadIds[0])
+    : undefined;
+};
+
+/** The recorded reason without the words that only place it in Agent Control. */
+const plainReason = (message: string): string => {
+  const reason = message.replace(/^Agent Control plan validation failed \([\w-]+\): /u, "");
+  return /[.!?]$/u.test(reason) ? reason : `${reason}.`;
+};
+
+const RETRY_WITH_NEW_ID = "Use a new requestId to ask again.";
+
+const toRequest = (context: HubAppRequestContext, proposal: AgentControlProposal) =>
+  Effect.gen(function* () {
+    const answer = (
+      state: HubAppRequestState,
+      message: string,
+      found: Partial<Pick<HubAppRequest, "thread" | "project">> = {},
+    ): HubAppRequest => ({
+      requestId: proposal.requestId,
+      state,
+      message,
+      thread: found.thread ?? null,
+      project: found.project ?? null,
+    });
+    switch (proposal.status) {
+      case "pending-user-approval":
+        return answer(
+          "waiting",
+          `This waits for approval: open Ryco on the device, or the Hub's home page, and answer the request there, before ${proposal.expiresAt}. Then check on this request.`,
+        );
+      case "approved":
+      case "executing":
+        return answer(
+          "waiting",
+          proposal.plan.kind === "createThreads"
+            ? "Ryco is still setting the thread up. Nothing waits for you; check on this request again in a moment."
+            : "Ryco is still working on this. Nothing waits for you; check on this request again in a moment.",
+        );
+      case "rejected":
+      case "cancelled":
+        return answer("refused", "The request was declined in Ryco on the device.");
+      case "expired":
+        return answer(
+          "refused",
+          `Nobody answered the request in Ryco in time, so nothing was done. ${RETRY_WITH_NEW_ID}`,
+        );
+      case "failed":
+        return answer(
+          "failed",
+          `${plainReason(proposal.result?.outcome === "failed" ? proposal.result.error.message : "Ryco could not do it")} ${RETRY_WITH_NEW_ID}`,
+        );
+      case "completed":
+        return yield* describeDone(context, proposal, answer);
+    }
+  });
+
+const describeDone = (
+  context: HubAppRequestContext,
+  proposal: AgentControlProposal,
+  answer: (
+    state: HubAppRequestState,
+    message: string,
+    found?: Partial<Pick<HubAppRequest, "thread" | "project">>,
+  ) => HubAppRequest,
+) =>
+  Effect.gen(function* () {
+    const { plan } = proposal;
+    if (plan.kind === "createProject" || plan.kind === "updateProject") {
+      const project = yield* readProject(context, plan.projectId);
+      const allowed = allowsProject(context.integration, plan.projectId);
+      if (project === null || (plan.kind === "updateProject" && !allowed)) {
+        return answer("done", "Done. The project is no longer there.");
+      }
+      return answer(
+        "done",
+        plan.kind === "createProject"
+          ? `Added "${project.title}" as a project.${allowed ? "" : " This app may only use the projects picked for it, so add this one to them on the Hub, under Apps, to work in it."}`
+          : `"${project.title}" is up to date.`,
+        { project },
+      );
+    }
+    const threadId = targetThreadId(proposal);
+    const shell = threadId === undefined ? null : yield* findThread(context, threadId);
+    if (shell === null) return answer("done", "Done. The thread is no longer there.");
+    const thread = yield* viewThread(context, shell);
+    const title = `"${thread.title}"`;
+    switch (plan.kind) {
+      case "createThreads": {
+        const entry = plan.entries[0]!;
+        return answer(
+          "done",
+          `Started ${title} in "${thread.project.title}" with ${describeSelection(yield* context.deps.getProviders, entry.modelSelection)}, ${
+            entry.envMode === "worktree"
+              ? `in its own worktree${thread.branch === null ? "" : ` on branch ${thread.branch}`}`
+              : "in the project's own folder"
+          }, running with ${RUNTIME_MODE_LABELS[entry.runtimeMode]}.`,
+          { thread },
+        );
+      }
+      case "sendMessage":
+        return answer(
+          "done",
+          proposal.result?.execution?.delivery === "steered"
+            ? `${title} got the message in its running turn.`
+            : `${title} has the message in its queue and takes it as soon as it is free.`,
+          { thread },
+        );
+      case "interruptThread":
+        return answer("done", `Stopped ${title}.`, { thread });
+      default:
+        return answer("done", `${title} is up to date.`, { thread });
+    }
+  });
+
+const readProject = (context: HubAppRequestContext, projectId: ProjectIdType) =>
+  Effect.gen(function* () {
+    const { deps } = context;
+    const project = yield* deps.projections.getProjectShellById(projectId);
+    return Option.isNone(project)
+      ? null
+      : toHubAppProject(project.value, {
+          settings: yield* deps.getSettings,
+          providers: yield* deps.getProviders,
+        });
+  });
+
+const requireText = (text: string, what: string) => {
+  const trimmed = text.trim();
+  return trimmed.length > 0
+    ? Effect.succeed(trimmed)
+    : failCall("invalid", `The ${what} is empty. Say what the thread should do.`);
+};
+
+const ceilingOf = ({ integration }: HubAppRequestContext): RuntimeMode =>
+  agentControlExternalCeiling(integration).runtimeMode;
+
+const RAISE_CEILING =
+  'To allow more, raise "Threads run with" for this app on the Hub, under Apps, and in Ryco on this device, under Settings → Agent Control → Connected apps.';
+
+export const startThread = (context: HubAppRequestContext, input: HubAppThreadsStartInput) =>
+  Effect.gen(function* () {
+    const { deps, integration } = context;
+    const prompt = yield* requireText(input.prompt, "prompt");
+    const earlier = yield* replay(
+      context,
+      input.requestId,
+      (plan) => plan.kind === "createThreads" && plan.entries[0]?.prompt === prompt,
+    );
+    if (earlier !== null) return earlier;
+
+    const project = yield* resolveProject(context, input.project);
+    const providers = yield* deps.getProviders;
+    const modelSelection = yield* resolveModelSelection({
+      providers,
+      settings: yield* deps.getSettings,
+      project,
+      model: input.model,
+      agent: input.agent,
+      effort: input.effort,
+    });
+    const ceiling = ceilingOf(context);
+    if (input.runtimeMode !== undefined && isRuntimeModeAbove(input.runtimeMode, ceiling)) {
+      return yield* failCall(
+        "refused",
+        `This app may start threads here with ${RUNTIME_MODE_LABELS[ceiling]} at most, not ${RUNTIME_MODE_LABELS[input.runtimeMode]}. Leave runtimeMode out to use that. ${RAISE_CEILING}`,
+      );
+    }
+    const runtimeMode = supportedRuntimeMode(
+      providers,
+      modelSelection,
+      input.runtimeMode ?? ceiling,
+    );
+    if (input.runtimeMode !== undefined && runtimeMode !== input.runtimeMode) {
+      return yield* failCall(
+        "invalid",
+        `${describeSelection(providers, modelSelection)} cannot run with ${RUNTIME_MODE_LABELS[input.runtimeMode]}. Leave runtimeMode out, or name another model.`,
+      );
+    }
+
+    const isRepository = isProjectRepository(project);
+    const envMode = input.workspace ?? (isRepository ? "worktree" : "local");
+    if (envMode === "worktree" && !isRepository) {
+      return yield* failCall(
+        "invalid",
+        `"${project.title}" is not a Git repository, so a thread there has no worktree of its own. Leave workspace out to work in the project's folder.`,
+      );
+    }
+    if (envMode === "local" && input.baseBranch !== undefined) {
+      return yield* failCall(
+        "invalid",
+        "baseBranch is where a new worktree starts from; this thread works in the project's own folder. Leave one of the two out.",
+      );
+    }
+
+    const entry: Plan<"createThreads">["entries"][number] = {
+      projectId: project.id,
+      title: input.title ?? threadTitleFromPrompt(prompt),
+      prompt,
+      modelSelection,
+      runtimeMode,
+      envMode,
+      ...(input.baseBranch === undefined ? {} : { baseRef: input.baseBranch }),
+    };
+    const submitted = yield* deps.tasks.submitTask({
+      integration,
+      requestId: AgentControlRequestId.make(input.requestId),
+      entry,
+      promptSummary: promptSummary(context, { kind: "createThreads", entries: [entry] }),
+    });
+    const proposal = yield* deps.proposals.getProposal(submitted.task.proposalId);
+    return Option.isNone(proposal)
+      ? yield* failCall("failed", "Ryco lost track of the request. Try again.")
+      : yield* answerFor(context, proposal.value);
+  });
+
+const refuseArchived = (thread: OrchestrationThreadShell) =>
+  thread.archivedAt === null
+    ? Effect.void
+    : failCall("refused", `"${thread.title}" is archived. Restore it first, then ask again.`);
+
+export const sendMessage = (context: HubAppRequestContext, input: HubAppThreadsSendInput) =>
+  Effect.gen(function* () {
+    const text = yield* requireText(input.message, "message");
+    const earlier = yield* replay(
+      context,
+      input.requestId,
+      (plan) =>
+        plan.kind === "sendMessage" && plan.threadId === input.threadId && plan.text === text,
+    );
+    if (earlier !== null) return earlier;
+    const thread = yield* requireThread(context, input.threadId);
+    yield* refuseArchived(thread);
+    const ceiling = ceilingOf(context);
+    if (isRuntimeModeAbove(thread.runtimeMode, ceiling)) {
+      return yield* failCall(
+        "refused",
+        `"${thread.title}" runs with ${RUNTIME_MODE_LABELS[thread.runtimeMode]}, and this app may only use threads here that run with ${RUNTIME_MODE_LABELS[ceiling]} or less. ${RAISE_CEILING} Or start a new thread instead.`,
+      );
+    }
+    return yield* submit(
+      context,
+      input.requestId,
+      sendMessagePlan({
+        requestId: AgentControlRequestId.make(input.requestId),
+        threadId: thread.id,
+        text,
+        delivery: input.delivery ?? "queue",
+      }),
+    );
+  });
+
+const isRunningTurn = (thread: OrchestrationThreadShell): boolean =>
+  thread.session?.status === "running" && thread.session.activeTurnId !== null;
+
+export const stopThread = (context: HubAppRequestContext, input: HubAppThreadsStopInput) =>
+  Effect.gen(function* () {
+    const earlier = yield* replay(
+      context,
+      input.requestId,
+      (plan) => plan.kind === "interruptThread" && plan.threadId === input.threadId,
+    );
+    if (earlier !== null) return earlier;
+    const thread = yield* requireThread(context, input.threadId);
+    if (!isRunningTurn(thread)) {
+      return {
+        requestId: input.requestId,
+        state: "done",
+        message: `"${thread.title}" has no running turn, so there was nothing to stop.`,
+        thread: yield* viewThread(context, thread),
+        project: null,
+      } satisfies HubAppRequest;
+    }
+    return yield* submit(
+      context,
+      input.requestId,
+      interruptThreadPlan({
+        requestId: AgentControlRequestId.make(input.requestId),
+        threadId: thread.id,
+      }),
+    );
+  });
+
+export const updateThread = (context: HubAppRequestContext, input: HubAppThreadsUpdateInput) =>
+  Effect.gen(function* () {
+    const { deps } = context;
+    const earlier = yield* replay(
+      context,
+      input.requestId,
+      (plan) => plan.kind === "updateThread" && plan.threadId === input.threadId,
+    );
+    if (earlier !== null) return earlier;
+    if (
+      input.title === undefined &&
+      input.archived === undefined &&
+      input.model === undefined &&
+      input.effort === undefined
+    ) {
+      return yield* failCall("invalid", "Say what to change: title, archived, model or effort.");
+    }
+    const thread = yield* requireThread(context, input.threadId);
+    if (input.archived === true && isRunningTurn(thread)) {
+      return yield* failCall(
+        "refused",
+        `"${thread.title}" is still working. Stop it first, or wait for it, then archive it.`,
+      );
+    }
+    const edits =
+      input.title !== undefined || input.model !== undefined || input.effort !== undefined;
+    if (edits && input.archived !== false) yield* refuseArchived(thread);
+    let modelSelection: ModelSelection | undefined;
+    if (input.model !== undefined) {
+      const project = yield* deps.projections.getProjectShellById(thread.projectId);
+      modelSelection = yield* resolveModelSelection({
+        providers: yield* deps.getProviders,
+        settings: yield* deps.getSettings,
+        project: Option.getOrElse(project, () => ({
+          id: thread.projectId,
+          defaultModelSelection: null,
+        })),
+        current: thread.modelSelection,
+        model: input.model,
+        effort: input.effort,
+      });
+    } else if (input.effort !== undefined) {
+      modelSelection = yield* withEffort(
+        yield* deps.getProviders,
+        thread.modelSelection,
+        input.effort,
+      );
+    }
+    return yield* submit(
+      context,
+      input.requestId,
+      updateThreadPlan({
+        requestId: AgentControlRequestId.make(input.requestId),
+        threadId: thread.id,
+        title: input.title,
+        archived: input.archived,
+        modelSelection,
+      }),
+    );
+  });
+
+/** The same for every retry, so a request sent twice at once is one plan. */
+const requestedProjectId = (context: HubAppRequestContext, requestId: string): ProjectIdType =>
+  ProjectId.make(
+    `project-${createHash("sha256")
+      .update(`${context.integration.integrationId}:${requestId}`)
+      .digest("hex")
+      .slice(0, 32)}`,
+  );
+
+export const createProject = (context: HubAppRequestContext, input: HubAppProjectsCreateInput) =>
+  Effect.gen(function* () {
+    const { deps } = context;
+    const earlier = yield* replay(
+      context,
+      input.requestId,
+      (plan) => plan.kind === "createProject",
+    );
+    if (earlier !== null) return earlier;
+    const path = expandHomePath(input.path);
+    if (!isAbsolute(path)) {
+      return yield* failCall(
+        "invalid",
+        "Give the folder's full path on the device, such as ~/code/app.",
+      );
+    }
+    const known = (yield* visibleProjects(context)).find(
+      (project) => project.workspaceRoot === resolve(path) && isOpenProject(project),
+    );
+    if (known !== undefined) {
+      return {
+        requestId: input.requestId,
+        state: "done",
+        message: `This folder is the project "${known.title}" already.`,
+        thread: null,
+        project: yield* readProject(context, known.id),
+      } satisfies HubAppRequest;
+    }
+    const plan = yield* deps.projectPlans
+      .prepareCreate({
+        projectId: requestedProjectId(context, input.requestId),
+        title: input.title ?? (basename(path) || path),
+        workspaceRoot: path,
+      })
+      .pipe(
+        // One answer for all of them: it says nothing about folders outside this app's projects.
+        Effect.mapError(
+          () =>
+            new HubAppFailure(
+              "failed",
+              "This folder cannot be added: it does not exist on the device, Ryco may not use it, or it is a project already.",
+            ),
+        ),
+      );
+    return yield* submit(context, input.requestId, plan);
+  });
+
+export const updateProject = (context: HubAppRequestContext, input: HubAppProjectsUpdateInput) =>
+  Effect.gen(function* () {
+    const { deps } = context;
+    const earlier = yield* replay(
+      context,
+      input.requestId,
+      (plan) => plan.kind === "updateProject",
+    );
+    if (earlier !== null) return earlier;
+    if (
+      input.title === undefined &&
+      input.defaultModel === undefined &&
+      input.defaultEffort === undefined
+    ) {
+      return yield* failCall(
+        "invalid",
+        "Say what to change: title, defaultModel or defaultEffort.",
+      );
+    }
+    const project = yield* resolveProject(context, input.project);
+    const settings = yield* deps.getSettings;
+    const providers = yield* deps.getProviders;
+    const before = settings.projectPreferences[project.id]?.initialModelSelection ?? null;
+    const after =
+      input.defaultModel !== undefined
+        ? yield* resolveModelSelection({
+            providers,
+            settings,
+            project,
+            model: input.defaultModel,
+            effort: input.defaultEffort,
+          })
+        : input.defaultEffort !== undefined
+          ? yield* withEffort(
+              providers,
+              resolveProjectPreferences({ settings, project }).initialModelSelection.value,
+              input.defaultEffort,
+            )
+          : null;
+    const titleChanges = input.title !== undefined && input.title !== project.title;
+    const modelChanges = after !== null && JSON.stringify(after) !== JSON.stringify(before);
+    if (!titleChanges && !modelChanges) {
+      return {
+        requestId: input.requestId,
+        state: "done",
+        message: `"${project.title}" is like that already.`,
+        thread: null,
+        project: toHubAppProject(project, { settings, providers }),
+      } satisfies HubAppRequest;
+    }
+    const plan = yield* deps.projectPlans.prepareUpdate({
+      projectId: project.id,
+      expectedUpdatedAt: project.updatedAt,
+      ...(titleChanges ? { title: input.title } : {}),
+      ...(modelChanges && after !== null ? { initialModelSelection: { before, after } } : {}),
+    });
+    return yield* submit(context, input.requestId, plan);
+  });
+
+export const readRequest = (context: HubAppRequestContext, input: HubAppRequestsReadInput) =>
+  Effect.gen(function* () {
+    const found = yield* findRequest(context, input.requestId);
+    if (Option.isNone(found)) {
+      return yield* failCall(
+        "not-found",
+        "This app made no request with that requestId on this device.",
+      );
+    }
+    const current = yield* follow(context, found.value, (input.timeoutSeconds ?? 0) * 1_000);
+    return yield* toRequest(context, current);
+  });

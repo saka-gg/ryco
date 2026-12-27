@@ -32,4 +32,5 @@ export const sidebarMessages = defineMessages("sidebar", {
     other: "Automations, {count} runs waiting for approval",
   },
   "account.label": "Account: {handle}",
+  "account.apps": "Connected apps",
 });

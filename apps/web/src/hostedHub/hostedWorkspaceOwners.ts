@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 import { startHostedWorkspaceCoordinator } from "./hostedConnectionCoordinator";
+import { parseHubRoute } from "./hubRoutes";
 import {
   getHostedNodeRouteNotice,
   parseHostedScopedThreadPath,
@@ -66,12 +67,21 @@ export function useHostedWorkspaceOwners(): void {
 }
 
 /**
- * Code-only prefetch of the thread route view for a cold start that lands on a
- * thread, so its chunk graph downloads during the access check instead of
- * after the hosted root has mounted and routed. Starts no session, relay or
- * store work; a failed fetch is left for the route's own lazy load to retry.
+ * Code-only prefetch of the page a cold start lands on, a thread or one of the
+ * Hub's own on-demand pages, so its chunk graph downloads during the access
+ * check instead of after the hosted root has mounted and routed. Starts no
+ * session, relay or store work; a failed fetch is left for the page's own lazy
+ * load to retry.
  */
 export function prefetchHostedRouteCode(logicalPathname: string): void {
+  switch (parseHubRoute(logicalPathname)?.kind) {
+    case "connect":
+      void import("../components/hostedHub/apps/HubConnectPage").catch(() => undefined);
+      return;
+    case "apps":
+      void import("../components/hostedHub/apps/HubAppsPage").catch(() => undefined);
+      return;
+  }
   if (parseHostedScopedThreadPath(logicalPathname) === null) return;
   void import("../components/routeViews/ChatThreadRouteView").catch(() => undefined);
 }

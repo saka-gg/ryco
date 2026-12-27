@@ -249,6 +249,21 @@ describe("response streaming mode", () => {
   });
 });
 
+describe("connected apps patches", () => {
+  it("changes the fields named and leaves the others and Agent Control alone", () => {
+    const on = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      hubApps: { enabled: true, maxRuntimeMode: "auto" },
+    });
+    expect(on.hubApps).toEqual({ enabled: true, maxRuntimeMode: "auto", approvals: "none" });
+    const asks = applyServerSettingsPatch(on, { hubApps: { approvals: "device" } });
+    expect(asks.hubApps).toEqual({ enabled: true, maxRuntimeMode: "auto", approvals: "device" });
+    expect(asks.agentControl).toEqual(DEFAULT_SERVER_SETTINGS.agentControl);
+    expect(applyServerSettingsPatch(asks, { agentControl: { enabled: true } }).hubApps).toEqual(
+      asks.hubApps,
+    );
+  });
+});
+
 describe("node auto-settle rule patches", () => {
   it("sets the rule, Off included, and keeps it absent until then", () => {
     expect(Object.hasOwn(DEFAULT_SERVER_SETTINGS, "threadAutoSettleAfterDays")).toBe(false);

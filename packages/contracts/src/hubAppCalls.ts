@@ -1,0 +1,453 @@
+/**
+ * How the Hub hands a connected app's request to a node, and the node's answer
+ * (`docs/hub-apps.md`; what an app may do is in `hubApps.ts`).
+ *
+ * The Hub is the MCP server, so unlike relay channels it reads these requests and answers. A node
+ * takes part only after its owner turned connected apps on there, and applies its own ceilings and
+ * checks to every request; the Hub's access is never more than what the node also allows.
+ *
+ * - The node lists {@link NODE_HUB_APPS_FEATURE} in its relay `auth`. A Hub that serves apps
+ *   acknowledges it in `ready`; the node then sends its {@link HubAppNodePolicy} in
+ *   `node.hub-apps.policy`, and again whenever it changes.
+ * - Hub → node: the relay control frame `node.hub-apps.call` carries one {@link HubAppCall} as
+ *   UTF-8 JSON.
+ * - Node → Hub: `POST /api/node/hub-apps/results` carries the {@link HubAppCallResultInput}. The
+ *   call's single-use `replyToken`, which only that node's connection received, authenticates it,
+ *   so an answer costs no node proof challenge.
+ *
+ * Nothing of a call or its answer is stored or logged by the Hub.
+ */
+import * as Schema from "effect/Schema";
+
+import { ProjectId, ThreadId } from "./baseSchemas.ts";
+import {
+  HubAppApprovals,
+  HubAppConnectionId,
+  HubAppPermission,
+  HubAppProjectId,
+  HUB_APP_NAME_MAX_CHARS,
+  HUB_APP_PERMISSIONS,
+  HUB_APP_PROJECTS_PER_NODE_MAX,
+} from "./hubApps.ts";
+import { RELAY_HUB_APPS_CALL_MAX_BYTES } from "./relayConstants.ts";
+import { RuntimeMode } from "./runtimeMode.ts";
+import { SpaceRole } from "./spaceRole.ts";
+
+/** The relay node feature of a node that takes connected apps' requests. */
+export const NODE_HUB_APPS_FEATURE = "hub-apps";
+
+/** The largest encoded {@link HubAppCall}, in UTF-8 bytes. It leaves room in a control frame. */
+export const HUB_APP_CALL_MAX_BYTES = RELAY_HUB_APPS_CALL_MAX_BYTES;
+/** The largest encoded {@link HubAppCallResultInput}, in UTF-8 bytes. */
+export const HUB_APP_RESULT_MAX_BYTES = 512 * 1_024;
+/** The longest a `threads.wait` may hold; every other request answers well within it. */
+export const HUB_APP_WAIT_MAX_SECONDS = 45;
+/** The Hub gives up on a call this long after it sent it. */
+export const HUB_APP_CALL_TIMEOUT_MS = 55_000;
+/** Requests one node works on at once; the Hub refuses more until one is answered. */
+export const HUB_APP_NODE_CONCURRENT_CALLS_MAX = 16;
+
+// --- Node → Hub: what this node allows ------------------------------------------------
+
+/** `node.hub-apps.policy`: the node's own say. `enabled: false` keeps every app out. */
+export const HubAppNodePolicy = Schema.Struct({
+  enabled: Schema.Boolean,
+  maxRuntimeMode: RuntimeMode,
+  approvals: HubAppApprovals,
+});
+export type HubAppNodePolicy = typeof HubAppNodePolicy.Type;
+
+// --- Hub → node: one request ----------------------------------------------------------
+
+export const HubAppCallId = Schema.String.check(Schema.isPattern(/^hcl_[A-Za-z0-9_-]{22}$/u));
+export type HubAppCallId = typeof HubAppCallId.Type;
+/** 32 random bytes, unpadded base64url. */
+export const HubAppReplyToken = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
+
+/** The connection's access on this node: what the Hub granted, before the node's own ceilings. */
+export const HubAppCallAccess = Schema.Struct({
+  /** The account's role on this node. A viewer's app only reads, whatever it was given. */
+  role: SpaceRole,
+  permissions: Schema.Array(HubAppPermission).check(Schema.isMaxLength(HUB_APP_PERMISSIONS.length)),
+  maxRuntimeMode: RuntimeMode,
+  approvals: HubAppApprovals,
+  /** The only projects it may use, or `null` for every project. */
+  projectIds: Schema.NullOr(
+    Schema.Array(HubAppProjectId).check(Schema.isMaxLength(HUB_APP_PROJECTS_PER_NODE_MAX)),
+  ),
+});
+export type HubAppCallAccess = typeof HubAppCallAccess.Type;
+
+export const HubAppCall = Schema.Struct({
+  version: Schema.Literal(1),
+  callId: HubAppCallId,
+  replyToken: HubAppReplyToken,
+  /** Unix milliseconds. The node starts nothing after it, and gives up a wait before it. */
+  expiresAt: Schema.Int,
+  connection: Schema.Struct({
+    connectionId: HubAppConnectionId,
+    /** The name the account gave the app, shown beside what it does in Ryco. */
+    name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(HUB_APP_NAME_MAX_CHARS)),
+  }),
+  access: HubAppCallAccess,
+  /** One of {@link HUB_APP_OPERATIONS}; a node answers `unsupported` to one it does not know. */
+  operation: Schema.String.check(Schema.isMaxLength(64)),
+  /** The operation's input, checked against its own schema by the node. */
+  input: Schema.Unknown,
+});
+export type HubAppCall = typeof HubAppCall.Type;
+
+// --- Node → Hub: the answer -----------------------------------------------------------
+
+export const HUB_APP_RESULTS_PATH = "/api/node/hub-apps/results";
+
+export const HubAppCallErrorCode = Schema.Literals([
+  /** The input does not fit the operation. */
+  "invalid",
+  /** No such project, thread, model or request, or it is outside the app's access. */
+  "not-found",
+  /** The name fits several; the message lists them. */
+  "ambiguous",
+  /** The app's access, or this node's ceilings, do not allow it. */
+  "refused",
+  /** Connected apps are off on this node, or this app was blocked there. */
+  "off",
+  /** This node's Ryco does not know the operation. */
+  "unsupported",
+  "rate-limited",
+  /** The node could not do it. */
+  "failed",
+]);
+export type HubAppCallErrorCode = typeof HubAppCallErrorCode.Type;
+
+export const HubAppCallOutcome = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("ok"), value: Schema.Unknown }),
+  Schema.Struct({
+    kind: Schema.Literal("error"),
+    code: HubAppCallErrorCode,
+    /** One or two plain sentences for the app and its person: what is wrong and what to do. */
+    message: Schema.String.check(Schema.isMaxLength(1_000)),
+  }),
+]);
+export type HubAppCallOutcome = typeof HubAppCallOutcome.Type;
+
+/** `POST` here answers `204`, or `404` for a call the Hub no longer waits for. */
+export const HubAppCallResultInput = Schema.Struct({
+  callId: HubAppCallId,
+  replyToken: HubAppReplyToken,
+  outcome: HubAppCallOutcome,
+});
+export type HubAppCallResultInput = typeof HubAppCallResultInput.Type;
+
+// --- Operations ------------------------------------------------------------------------
+
+/**
+ * What each operation needs, any one of them. The Hub checks it before it asks; the node checks it
+ * again.
+ */
+export const HUB_APP_OPERATIONS = {
+  "projects.list": ["projects:read"],
+  "models.list": ["projects:read"],
+  "threads.list": ["threads:read"],
+  "threads.read": ["threads:read"],
+  "threads.search": ["threads:read"],
+  "threads.wait": ["threads:read"],
+  "threads.changes": ["changes:read"],
+  "threads.start": ["threads:write"],
+  "threads.send": ["threads:write"],
+  "threads.stop": ["threads:write"],
+  "threads.update": ["threads:write"],
+  "projects.create": ["projects:write"],
+  "projects.update": ["projects:write"],
+  "requests.read": ["threads:write", "projects:write"],
+} as const satisfies Record<string, ReadonlyArray<HubAppPermission>>;
+export type HubAppOperation = keyof typeof HUB_APP_OPERATIONS;
+
+const Name = Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(256));
+const Title = Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(200));
+const Text = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100_000));
+const Cursor = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(1_024));
+const Limit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }));
+/** Names one change, so a retry after a lost answer never does it twice. */
+const RequestId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u));
+/**
+ * How a person says it: a project's id, title or folder name; a model's slug or name ("fable
+ * 5.2"); an effort level ("high"). The node matches it ignoring case and punctuation, takes the
+ * one it fits, and answers `ambiguous` or `not-found` with the choices otherwise.
+ */
+const Spoken = Name;
+
+export const HubAppProject = Schema.Struct({
+  projectId: ProjectId,
+  title: Schema.String,
+  /** The last part of its path. */
+  folder: Schema.NullOr(Schema.String),
+  /** Whether threads can work in their own Git worktree. */
+  isRepository: Schema.Boolean,
+  defaultModel: Schema.NullOr(Schema.String),
+  updatedAt: Schema.String,
+});
+export type HubAppProject = typeof HubAppProject.Type;
+
+export const HubAppProjectsListInput = Schema.Struct({
+  query: Schema.optionalKey(Spoken),
+  limit: Schema.optionalKey(Limit),
+  cursor: Schema.optionalKey(Cursor),
+});
+export type HubAppProjectsListInput = typeof HubAppProjectsListInput.Type;
+export const HubAppProjectsListResult = Schema.Struct({
+  projects: Schema.Array(HubAppProject),
+  nextCursor: Schema.NullOr(Schema.String),
+});
+export type HubAppProjectsListResult = typeof HubAppProjectsListResult.Type;
+
+export const HubAppModelsListInput = Schema.Struct({ query: Schema.optionalKey(Spoken) });
+export type HubAppModelsListInput = typeof HubAppModelsListInput.Type;
+export const HubAppModelsListResult = Schema.Struct({
+  agents: Schema.Array(
+    Schema.Struct({
+      /** The provider instance: "Claude", "Codex (work)". */
+      agent: Schema.String,
+      instanceId: Schema.String,
+      available: Schema.Boolean,
+      models: Schema.Array(
+        Schema.Struct({
+          model: Schema.String,
+          name: Schema.String,
+          efforts: Schema.Array(Schema.String),
+          defaultEffort: Schema.NullOr(Schema.String),
+        }),
+      ),
+    }),
+  ),
+});
+export type HubAppModelsListResult = typeof HubAppModelsListResult.Type;
+
+/** `waiting`: it needs its person, to approve something or answer a question in Ryco. */
+export const HubAppThreadStatus = Schema.Literals(["idle", "working", "waiting", "failed"]);
+export type HubAppThreadStatus = typeof HubAppThreadStatus.Type;
+
+export const HubAppThread = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  project: Schema.Struct({ projectId: ProjectId, title: Schema.String }),
+  status: HubAppThreadStatus,
+  /** What it waits for, in a few words, while `waiting`. */
+  waitingFor: Schema.NullOr(Schema.String),
+  model: Schema.NullOr(Schema.String),
+  branch: Schema.NullOr(Schema.String),
+  archived: Schema.Boolean,
+  updatedAt: Schema.String,
+});
+export type HubAppThread = typeof HubAppThread.Type;
+
+export const HubAppThreadsListInput = Schema.Struct({
+  project: Schema.optionalKey(Spoken),
+  /** `active` (the default): not archived. `working`: only threads that work or wait now. */
+  filter: Schema.optionalKey(Schema.Literals(["active", "working", "archived"])),
+  limit: Schema.optionalKey(Limit),
+  cursor: Schema.optionalKey(Cursor),
+});
+export type HubAppThreadsListInput = typeof HubAppThreadsListInput.Type;
+export const HubAppThreadsListResult = Schema.Struct({
+  threads: Schema.Array(HubAppThread),
+  nextCursor: Schema.NullOr(Schema.String),
+});
+export type HubAppThreadsListResult = typeof HubAppThreadsListResult.Type;
+
+export const HubAppMessage = Schema.Struct({
+  messageId: Schema.String,
+  role: Schema.Literals(["user", "assistant", "system"]),
+  text: Schema.String,
+  /** `text` is only its beginning. */
+  truncated: Schema.Boolean,
+  at: Schema.String,
+});
+export type HubAppMessage = typeof HubAppMessage.Type;
+
+export const HubAppThreadsReadInput = Schema.Struct({
+  threadId: ThreadId,
+  messageLimit: Schema.optionalKey(Limit),
+  /** Older messages, from an earlier answer's `nextCursor`. */
+  cursor: Schema.optionalKey(Cursor),
+});
+export type HubAppThreadsReadInput = typeof HubAppThreadsReadInput.Type;
+export const HubAppThreadsReadResult = Schema.Struct({
+  thread: HubAppThread,
+  /** Oldest first within the page; the first page holds the newest. */
+  messages: Schema.Array(HubAppMessage),
+  nextCursor: Schema.NullOr(Schema.String),
+});
+export type HubAppThreadsReadResult = typeof HubAppThreadsReadResult.Type;
+
+export const HubAppThreadsSearchInput = Schema.Struct({
+  query: Name,
+  project: Schema.optionalKey(Spoken),
+  limit: Schema.optionalKey(Limit),
+});
+export type HubAppThreadsSearchInput = typeof HubAppThreadsSearchInput.Type;
+export const HubAppThreadsSearchResult = Schema.Struct({
+  matches: Schema.Array(
+    Schema.Struct({
+      threadId: ThreadId,
+      title: Schema.NullOr(Schema.String),
+      snippet: Schema.String,
+      at: Schema.String,
+    }),
+  ),
+});
+export type HubAppThreadsSearchResult = typeof HubAppThreadsSearchResult.Type;
+
+export const HubAppThreadsWaitInput = Schema.Struct({
+  threadIds: Schema.Array(ThreadId).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
+  timeoutSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: HUB_APP_WAIT_MAX_SECONDS })),
+  ),
+});
+export type HubAppThreadsWaitInput = typeof HubAppThreadsWaitInput.Type;
+/** Answers as soon as one of them stops working, with where each stands and what it said last. */
+export const HubAppThreadsWaitResult = Schema.Struct({
+  threads: Schema.Array(
+    Schema.Struct({ thread: HubAppThread, lastReply: Schema.NullOr(HubAppMessage) }),
+  ),
+  /** Every one of them still works. */
+  timedOut: Schema.Boolean,
+});
+export type HubAppThreadsWaitResult = typeof HubAppThreadsWaitResult.Type;
+
+export const HubAppThreadsChangesInput = Schema.Struct({ threadId: ThreadId });
+export type HubAppThreadsChangesInput = typeof HubAppThreadsChangesInput.Type;
+export const HubAppThreadsChangesResult = Schema.Struct({
+  thread: HubAppThread,
+  files: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      additions: Schema.NullOr(Schema.Int),
+      deletions: Schema.NullOr(Schema.Int),
+    }),
+  ),
+  /** A unified diff, cut at a line when it is long. */
+  patch: Schema.String,
+  truncated: Schema.Boolean,
+});
+export type HubAppThreadsChangesResult = typeof HubAppThreadsChangesResult.Type;
+
+/**
+ * How a change went. `waiting`: a person has to approve it in Ryco on the device first; ask again
+ * with `requests.read`. `refused`: they declined it, or it ran out of time.
+ */
+export const HubAppRequestState = Schema.Literals(["done", "waiting", "refused", "failed"]);
+export type HubAppRequestState = typeof HubAppRequestState.Type;
+
+export const HubAppRequest = Schema.Struct({
+  requestId: RequestId,
+  state: HubAppRequestState,
+  /** What happened, in a sentence. */
+  message: Schema.String,
+  /** The thread it made or changed, once it did. */
+  thread: Schema.NullOr(HubAppThread),
+  project: Schema.NullOr(HubAppProject),
+});
+export type HubAppRequest = typeof HubAppRequest.Type;
+
+export const HubAppThreadsStartInput = Schema.Struct({
+  requestId: RequestId,
+  project: Spoken,
+  prompt: Text,
+  title: Schema.optionalKey(Title),
+  /** Absent: the project's default model, then the device's. */
+  model: Schema.optionalKey(Spoken),
+  /** Which agent runs it when several offer the model: a provider instance's name or id. */
+  agent: Schema.optionalKey(Spoken),
+  effort: Schema.optionalKey(Spoken),
+  /** Absent: a new worktree in a Git repository, the project's own folder otherwise. */
+  workspace: Schema.optionalKey(Schema.Literals(["worktree", "local"])),
+  /** The branch a new worktree starts from; the project's current one when absent. */
+  baseBranch: Schema.optionalKey(Name),
+  /** Absent: the most the connection and the node allow. */
+  runtimeMode: Schema.optionalKey(RuntimeMode),
+});
+export type HubAppThreadsStartInput = typeof HubAppThreadsStartInput.Type;
+
+export const HubAppThreadsSendInput = Schema.Struct({
+  requestId: RequestId,
+  threadId: ThreadId,
+  message: Text,
+  /** `queue` (the default): after what it does now. `steer`: into the turn that runs. */
+  delivery: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
+});
+export type HubAppThreadsSendInput = typeof HubAppThreadsSendInput.Type;
+
+export const HubAppThreadsStopInput = Schema.Struct({ requestId: RequestId, threadId: ThreadId });
+export type HubAppThreadsStopInput = typeof HubAppThreadsStopInput.Type;
+
+export const HubAppThreadsUpdateInput = Schema.Struct({
+  requestId: RequestId,
+  threadId: ThreadId,
+  title: Schema.optionalKey(Title),
+  archived: Schema.optionalKey(Schema.Boolean),
+  model: Schema.optionalKey(Spoken),
+  effort: Schema.optionalKey(Spoken),
+});
+export type HubAppThreadsUpdateInput = typeof HubAppThreadsUpdateInput.Type;
+
+export const HubAppProjectsCreateInput = Schema.Struct({
+  requestId: RequestId,
+  /** An existing folder on the device, `~` allowed. A person always approves it there. */
+  path: Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(4_096)),
+  title: Schema.optionalKey(Title),
+});
+export type HubAppProjectsCreateInput = typeof HubAppProjectsCreateInput.Type;
+
+export const HubAppProjectsUpdateInput = Schema.Struct({
+  requestId: RequestId,
+  project: Spoken,
+  title: Schema.optionalKey(Title),
+  defaultModel: Schema.optionalKey(Spoken),
+  defaultEffort: Schema.optionalKey(Spoken),
+});
+export type HubAppProjectsUpdateInput = typeof HubAppProjectsUpdateInput.Type;
+
+/** `threads.start|send|stop|update`, `projects.create|update` and this all answer `HubAppRequest`. */
+export const HubAppRequestsReadInput = Schema.Struct({
+  requestId: RequestId,
+  /** Wait this long for a person to decide. */
+  timeoutSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: HUB_APP_WAIT_MAX_SECONDS })),
+  ),
+});
+export type HubAppRequestsReadInput = typeof HubAppRequestsReadInput.Type;
+
+export const HUB_APP_OPERATION_INPUTS = {
+  "projects.list": HubAppProjectsListInput,
+  "models.list": HubAppModelsListInput,
+  "threads.list": HubAppThreadsListInput,
+  "threads.read": HubAppThreadsReadInput,
+  "threads.search": HubAppThreadsSearchInput,
+  "threads.wait": HubAppThreadsWaitInput,
+  "threads.changes": HubAppThreadsChangesInput,
+  "threads.start": HubAppThreadsStartInput,
+  "threads.send": HubAppThreadsSendInput,
+  "threads.stop": HubAppThreadsStopInput,
+  "threads.update": HubAppThreadsUpdateInput,
+  "projects.create": HubAppProjectsCreateInput,
+  "projects.update": HubAppProjectsUpdateInput,
+  "requests.read": HubAppRequestsReadInput,
+} as const satisfies Record<HubAppOperation, unknown>;
+
+export const HUB_APP_OPERATION_RESULTS = {
+  "projects.list": HubAppProjectsListResult,
+  "models.list": HubAppModelsListResult,
+  "threads.list": HubAppThreadsListResult,
+  "threads.read": HubAppThreadsReadResult,
+  "threads.search": HubAppThreadsSearchResult,
+  "threads.wait": HubAppThreadsWaitResult,
+  "threads.changes": HubAppThreadsChangesResult,
+  "threads.start": HubAppRequest,
+  "threads.send": HubAppRequest,
+  "threads.stop": HubAppRequest,
+  "threads.update": HubAppRequest,
+  "projects.create": HubAppRequest,
+  "projects.update": HubAppRequest,
+  "requests.read": HubAppRequest,
+} as const satisfies Record<HubAppOperation, unknown>;

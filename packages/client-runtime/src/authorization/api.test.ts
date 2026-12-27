@@ -3,6 +3,7 @@ import {
   NativeAccountGrantRelayTicketRequest,
   NativeE2eeEnrollmentUpsertRequest,
 } from "@ryco/contracts/native-e2ee";
+import { DEFAULT_HUB_APP_ACCESS } from "@ryco/contracts/hub-apps";
 import { NodeLinkId } from "@ryco/contracts/node-links";
 import * as Schema from "effect/Schema";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -2336,6 +2337,140 @@ describe("HostedHubApi account credential management", () => {
         code: "invalid_response",
       });
     }
+  });
+
+  /* ------------------------------------------------------------ connected apps */
+
+  const APP_ID = `hac_${"a".repeat(22)}`;
+  const AUTHORIZATION_ID = `har_${"b".repeat(43)}`;
+  const APP_NODE = {
+    nodeId: "node_aaaaaaaaaaaaaaaaaaaaaa",
+    environmentId: "env_aaaaaaaaaaaaaaaaaaaaaa",
+    label: "Laptop",
+    role: "owner",
+    status: "on",
+    maxRuntimeMode: "full-access",
+    approvals: "none",
+  } as const;
+  const APP_CLIENT = {
+    name: "Claude",
+    identityHost: "claude.ai",
+    host: "claude.ai",
+    brand: "claude",
+  } as const;
+  const APP = {
+    connectionId: APP_ID,
+    name: "Claude",
+    kind: "oauth",
+    client: APP_CLIENT,
+    access: DEFAULT_HUB_APP_ACCESS,
+    createdAt: 1,
+    updatedAt: 1,
+    lastUsedAt: null,
+    expiresAt: null,
+  } as const;
+
+  it("reads connected apps, and an app's sign-in, without fields it does not know", async () => {
+    const { api, requests, reply } = await authenticated();
+    const overview = {
+      protocolVersion: 1,
+      mcpUrl: "https://hub.example.test/mcp",
+      connections: [APP],
+      nodes: [APP_NODE],
+    };
+    reply({ ...overview, future: true, connections: [{ ...APP, future: true }] });
+    await expect(api.getHubApps()).resolves.toEqual(overview);
+
+    const authorization = {
+      authorizationId: AUTHORIZATION_ID,
+      client: APP_CLIENT,
+      requestedPermissions: [],
+      expiresAt: 5,
+      existing: null,
+      nodes: [APP_NODE],
+    };
+    reply(authorization);
+    await expect(api.getHubAppAuthorization(AUTHORIZATION_ID)).resolves.toEqual(authorization);
+
+    reply({ entries: [{ at: 1, tool: "start_thread", nodeId: null, outcome: "ok" }] });
+    await expect(api.listHubAppActivity(APP_ID)).resolves.toHaveLength(1);
+
+    expect(requests.slice(-3).map(({ input }) => input)).toEqual([
+      "/api/account/apps",
+      `/api/account/app-authorizations/${AUTHORIZATION_ID}`,
+      `/api/account/apps/${APP_ID}/activity`,
+    ]);
+    for (const request of requests.slice(-3)) {
+      expect(request.init).toMatchObject({ method: "GET", credentials: "same-origin" });
+    }
+  });
+
+  it("answers null where a missing route or request is the answer, and throws elsewhere", async () => {
+    const { api, reply } = await authenticated();
+    reply({ error: "not_found" }, 404);
+    await expect(api.getHubApps()).resolves.toBeNull();
+    await expect(api.getHubAppAuthorization(AUTHORIZATION_ID)).resolves.toBeNull();
+    await expect(api.listHubAppActivity(APP_ID)).rejects.toMatchObject({ status: 404 });
+    await expect(api.disconnectHubApp(APP_ID)).rejects.toMatchObject({ status: 404 });
+    reply({ protocolVersion: 1, connections: "none" });
+    await expect(api.getHubApps()).rejects.toMatchObject({ code: "invalid_response" });
+  });
+
+  it("sends every connected-app change with session-bound CSRF", async () => {
+    const { api, requests, reply } = await authenticated();
+    reply({ connection: APP });
+    await expect(api.updateHubApp(APP_ID, { name: "Claude" })).resolves.toEqual(APP);
+    reply({ disconnected: true });
+    await expect(api.disconnectHubApp(APP_ID)).resolves.toBeUndefined();
+    reply({ connection: APP, token: "token-canary" });
+    await expect(
+      api.createHubAppToken({
+        name: "Script",
+        access: DEFAULT_HUB_APP_ACCESS,
+        expiresInDays: null,
+      }),
+    ).resolves.toEqual({ connection: APP, token: "token-canary" });
+    reply({ redirectUrl: "https://claude.ai/callback?code=1" });
+    await expect(
+      api.approveHubAppAuthorization(AUTHORIZATION_ID, {
+        name: "Claude",
+        access: DEFAULT_HUB_APP_ACCESS,
+      }),
+    ).resolves.toBe("https://claude.ai/callback?code=1");
+    await expect(api.denyHubAppAuthorization(AUTHORIZATION_ID)).resolves.toBe(
+      "https://claude.ai/callback?code=1",
+    );
+
+    const sent = requests.slice(1);
+    expect(sent.map(({ input }) => input)).toEqual([
+      `/api/account/apps/${APP_ID}/update`,
+      `/api/account/apps/${APP_ID}/disconnect`,
+      "/api/account/apps/tokens",
+      `/api/account/app-authorizations/${AUTHORIZATION_ID}/approve`,
+      `/api/account/app-authorizations/${AUTHORIZATION_ID}/deny`,
+    ]);
+    for (const request of sent) {
+      expect(request.init).toMatchObject({ method: "POST", credentials: "same-origin" });
+      expect(headersOf(request.init).get("X-Ryco-CSRF")).toBe("csrf-canary");
+    }
+  });
+
+  it("refuses a malformed connected-app change before it reaches the wire", async () => {
+    const { api, requests } = await authenticated();
+    const before = requests.length;
+    await expect(api.disconnectHubApp("hac_../../sessions")).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(api.getHubAppAuthorization("har_short")).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(api.updateHubApp(APP_ID, { name: "" })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(
+      api.createHubAppToken({ name: "x", access: DEFAULT_HUB_APP_ACCESS, expiresInDays: 9999 }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(requests).toHaveLength(before);
   });
 
   it("confirms an email address with the mailed code", async () => {

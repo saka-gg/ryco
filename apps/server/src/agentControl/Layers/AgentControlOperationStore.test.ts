@@ -93,6 +93,7 @@ disabledLayer("AgentControlOperationStore (feature disabled)", (it) => {
       const store = yield* AgentControlOperationStore;
       const proposal = {
         status: "executing",
+        principal: { kind: "provider-session" },
       } as AgentControlProposal;
 
       const error = yield* Effect.flip(

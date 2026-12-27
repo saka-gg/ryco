@@ -115,8 +115,9 @@ either side ignores a name it does not know, and a relay that predates the field
 not part of the signed transcript. A frame type that comes with a feature is sent only on a
 connection whose auth listed that feature, never to an older node (an unknown frame type ends the
 node's connection). `linked-access-check` asks for `node.linked-access.changed`
-([hub-linked-access-check.md](hub-linked-access-check.md)), and `automation-hooks` for
-`node.automation-hooks.pending` ([automation-webhooks.md](automation-webhooks.md)).
+([hub-linked-access-check.md](hub-linked-access-check.md)), `automation-hooks` for
+`node.automation-hooks.pending` ([automation-webhooks.md](automation-webhooks.md)), and `hub-apps`
+for `node.hub-apps.call` ([hub-apps.md](hub-apps.md)).
 
 Client authentication:
 
@@ -196,6 +197,13 @@ Protocol 1.3 adds the E2EE authorization frames of `relay-e2ee-protocol.md` §18
 that listed the `linked-access-check` feature when a member's access to it may have changed, and
 `node.automation-hooks.pending` (no fields either), which it sends to a node that listed the
 `automation-hooks` feature when it holds webhook requests for one of the node's automation hooks.
+
+It also adds the two frames of connected apps ([hub-apps.md](hub-apps.md)). A node sends
+`node.hub-apps.policy` (`enabled`, `maxRuntimeMode`, `approvals`) after a `ready` that acknowledged
+its `hub-apps` feature, and again whenever that changes; to a Hub that did not acknowledge the
+feature it sends nothing. The Hub sends `node.hub-apps.call` (`call`, the UTF-8 JSON of one request,
+2 to 196,608 bytes) only to a node that listed the feature and whose latest policy is enabled.
+Unlike channel data, the Hub reads and writes what is in it: it is the party the app talks to.
 
 An omitted `channel.close.reason` is an orderly close. When present, it must be one of the stable
 close reasons. `retryAfterMs` is an integer from 0 through 300,000 and is available only in protocol

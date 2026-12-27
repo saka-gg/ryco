@@ -1,9 +1,12 @@
 import type {
+  AgentControlCreateThreadEntry,
   AgentControlExternalCreateTaskInput,
+  AgentControlExternalIntegration,
   AgentControlExternalTaskId,
   AgentControlExternalTaskResult,
   AgentControlExternalWaitForTaskInput,
   AgentControlIntegrationId,
+  AgentControlRequestId,
 } from "@ryco/contracts";
 import { Context } from "effect";
 import type { Effect } from "effect";
@@ -25,6 +28,18 @@ export interface AgentControlExternalTaskServiceShape {
   readonly create: (input: {
     readonly integrationId: AgentControlIntegrationId;
     readonly request: AgentControlExternalCreateTaskInput;
+  }) => Effect.Effect<AgentControlExternalTaskResult, AgentControlExternalTaskServiceError>;
+  /**
+   * Submits one thread for an integration the caller has just authorized (`authorizeTool`), with
+   * the same scope and ceiling checks, idempotency and task limit as `create`. For a connected app
+   * whose changes run without asking it starts at once; otherwise it waits for a person.
+   */
+  readonly submitTask: (input: {
+    readonly integration: AgentControlExternalIntegration;
+    readonly requestId: AgentControlRequestId;
+    readonly entry: AgentControlCreateThreadEntry;
+    /** What the approval card says first. Never prompt text, paths or credentials. */
+    readonly promptSummary: string;
   }) => Effect.Effect<AgentControlExternalTaskResult, AgentControlExternalTaskServiceError>;
   readonly read: (input: {
     readonly integrationId: AgentControlIntegrationId;

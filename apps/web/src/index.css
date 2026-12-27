@@ -3793,6 +3793,74 @@ label:has(> select#reasoning-effort) select {
   }
 }
 
+/* ── Hub website motion ──────────────────────────────────────────────────
+   Opacity and transform only. The entrance plays once per page load, on the
+   first visit to home (`takeHomeEntrance`), and shares the settings panels'
+   rise; the class is taken off afterwards so a list that reorders never
+   replays it. The durations are the motion tokens, zero under reduced motion. */
+.hub-enter {
+  animation: settings-panel-enter var(--app-motion-duration-stack, 260ms) var(--app-motion-ease)
+    both;
+  animation-delay: calc(var(--i, 0) * var(--app-motion-duration-stack, 260ms) * 40 / 260);
+}
+
+/* A device that can be opened lifts a hair under the pointer. */
+.hub-device-card {
+  transition:
+    border-color var(--app-motion-duration-pop, 200ms) ease-out,
+    box-shadow var(--app-motion-duration-pop, 200ms) ease-out,
+    transform var(--app-motion-duration-pop, 200ms) ease-out;
+}
+@media (hover: hover) {
+  .hub-device-card-live:hover {
+    border-color: color-mix(in srgb, var(--foreground) 24%, transparent);
+    box-shadow: 0 8px 24px -16px rgb(0 0 0 / 0.35);
+    transform: translateY(-1px);
+  }
+}
+
+/* The live dot on an online device: slower than the activity pulses, which say
+   that something is working. */
+.hub-presence-pulse {
+  animation: status-ping 3.2s cubic-bezier(0.2, 0.75, 0.25, 1) infinite;
+  animation-play-state: var(--app-motion-activity-play-state, running);
+}
+
+/* A done mark arriving: the copied tick, the connected disc and its check. */
+@keyframes hub-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+@keyframes hub-check-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.hub-pop {
+  animation: hub-pop var(--app-motion-duration-pop, 200ms) var(--app-motion-ease) both;
+}
+.hub-check-draw {
+  stroke-dasharray: 1;
+  animation: hub-check-draw var(--app-motion-duration-pane, 360ms) var(--app-motion-ease) 120ms both;
+}
+:root[data-ryco-motion-paused] .hub-presence-pulse {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hub-enter,
+  .hub-presence-pulse,
+  .hub-pop,
+  .hub-check-draw {
+    animation: none;
+  }
+  .hub-device-card,
+  .hub-device-card-live:hover {
+    transform: none;
+  }
+}
+
 /* Keybinding capture: the chip breathes while it waits for a combination. */
 @keyframes keybinding-chip-pulse {
   0%,

@@ -3,13 +3,15 @@ import {
   AGENT_CONTROL_EXTERNAL_PROPOSAL_TTL_MS,
   AGENT_CONTROL_MCP_WAIT_TIMEOUT_MS_DEFAULT,
   AGENT_CONTROL_MCP_WAIT_TIMEOUT_MS_MAX,
-  AGENT_CONTROL_RISK_TAGS,
   AGENT_CONTROL_TERMINAL_PROPOSAL_STATUSES,
+  type AgentControlCreateThreadEntry,
+  type AgentControlExternalIntegration,
   AgentControlExternalTaskId,
   type AgentControlExternalTaskResult,
   type AgentControlProposal,
   type AgentControlProposalStatus,
 } from "@ryco/contracts";
+import { isRuntimeModeAbove } from "@ryco/shared/runtimeMode";
 import { Effect, Layer, Option, PubSub } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -20,7 +22,11 @@ import {
 import { AgentControlExternalIntegrationError } from "../Errors.ts";
 import { wakeOnSubscription, waitUntil } from "../eventDrivenWait.ts";
 import { computeAgentControlPlanDigest } from "../planDigest.ts";
-import { AgentControlActionValidator } from "../Services/AgentControlActionValidator.ts";
+import { agentControlRiskTagsForPlan } from "../proposalPresentation.ts";
+import {
+  AgentControlActionValidator,
+  agentControlExternalCeiling,
+} from "../Services/AgentControlActionValidator.ts";
 import { AgentControlExternalIntegrationService } from "../Services/AgentControlExternalIntegration.ts";
 import {
   AgentControlExternalTaskService,
@@ -165,53 +171,30 @@ export const makeAgentControlExternalTask = (options?: AgentControlExternalTaskL
         outcome: input.outcome,
       });
 
-    const create: AgentControlExternalTaskServiceShape["create"] = (input) =>
+    /** Whether `integration` may start `entry`: its capability, project, checkout and runtime mode. */
+    const allowsEntry = (
+      integration: AgentControlExternalIntegration,
+      entry: AgentControlCreateThreadEntry,
+    ): boolean => {
+      const ceiling = agentControlExternalCeiling(integration);
+      return (
+        integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalCreateTask) &&
+        (integration.projectScope.kind === "all" ||
+          integration.projectScope.projectIds.includes(entry.projectId)) &&
+        (entry.envMode !== "local" || ceiling.envMode === "local") &&
+        !isRuntimeModeAbove(entry.runtimeMode, ceiling.runtimeMode)
+      );
+    };
+
+    const submitTask: AgentControlExternalTaskServiceShape["submitTask"] = (input) =>
       Effect.gen(function* () {
-        const request = input.request;
-        const integration = yield* integrations.authorizeTool({
-          integrationId: input.integrationId,
-          tool: "ryco_create_task",
-          requiredCapability: AGENT_CONTROL_CAPABILITIES.externalCreateTask,
-          projectId: request.projectId,
-        });
-        const environment = request.environment ?? "worktree";
-        const runtimeMode = request.runtimeMode ?? "approval-required";
-        if (
-          environment === "local" &&
-          !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalSharedCheckout)
-        ) {
-          return yield* fail("capability-denied");
-        }
-        if (
-          runtimeMode === "full-access" &&
-          !integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalFullAccess)
-        ) {
-          return yield* fail("capability-denied");
-        }
-        const plan = {
-          kind: "createThreads" as const,
-          entries: [
-            {
-              projectId: request.projectId,
-              title: request.title ?? "External task",
-              prompt: request.prompt,
-              modelSelection: {
-                instanceId: request.providerInstanceId,
-                model: request.model,
-                options: request.options,
-              },
-              runtimeMode,
-              ...(request.tokenMode === undefined ? {} : { tokenMode: request.tokenMode }),
-              envMode: environment,
-            },
-          ],
-        };
+        const { integration, requestId, entry } = input;
+        const { integrationId } = integration;
+        if (!allowsEntry(integration, entry)) return yield* fail("capability-denied");
+        const plan = { kind: "createThreads" as const, entries: [entry] };
         const planDigest = computeAgentControlPlanDigest(plan);
 
-        const existing = yield* repository.findTaskByRequest({
-          integrationId: input.integrationId,
-          requestId: request.requestId,
-        });
+        const existing = yield* repository.findTaskByRequest({ integrationId, requestId });
         if (Option.isSome(existing)) {
           if (existing.value.planDigest !== planDigest) return yield* fail("task-conflict");
           return yield* resultFor(existing.value, true);
@@ -222,14 +205,14 @@ export const makeAgentControlExternalTask = (options?: AgentControlExternalTaskL
         const taskId = AgentControlExternalTaskId.make(crypto.randomUUID());
         const task: StoredAgentControlExternalTask = {
           taskId,
-          integrationId: input.integrationId,
-          requestId: request.requestId,
+          integrationId,
+          requestId,
           planDigest,
           proposalId: null,
-          projectId: request.projectId,
-          providerInstanceId: request.providerInstanceId,
-          environment,
-          runtimeMode,
+          projectId: entry.projectId,
+          providerInstanceId: entry.modelSelection.instanceId,
+          environment: entry.envMode,
+          runtimeMode: entry.runtimeMode,
           createdAt: now.toISOString(),
           updatedAt: now.toISOString(),
           releasedAt: null,
@@ -240,10 +223,7 @@ export const makeAgentControlExternalTask = (options?: AgentControlExternalTaskL
             Effect.gen(function* () {
               // Recheck under the write transaction. An idempotent concurrent retry
               // returns the winner and never consumes a second slot.
-              const raced = yield* repository.findTaskByRequest({
-                integrationId: input.integrationId,
-                requestId: request.requestId,
-              });
+              const raced = yield* repository.findTaskByRequest({ integrationId, requestId });
               if (Option.isSome(raced)) {
                 if (raced.value.planDigest !== planDigest) return yield* fail("task-conflict");
                 return {
@@ -253,43 +233,24 @@ export const makeAgentControlExternalTask = (options?: AgentControlExternalTaskL
                 };
               }
               // Credential/scope may have changed while plan validation read provider state.
-              const current = yield* integrations.revalidate(input.integrationId);
-              const stillInScope =
-                current.projectScope.kind === "all" ||
-                current.projectScope.projectIds.includes(request.projectId);
-              if (
-                !stillInScope ||
-                !current.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalCreateTask) ||
-                (environment === "local" &&
-                  !current.capabilities.includes(
-                    AGENT_CONTROL_CAPABILITIES.externalSharedCheckout,
-                  )) ||
-                (runtimeMode === "full-access" &&
-                  !current.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalFullAccess))
-              ) {
-                return yield* fail("capability-denied");
-              }
-              const reserved = yield* repository.reserveCapacity(input.integrationId);
+              const current = yield* integrations.revalidate(integrationId);
+              if (!allowsEntry(current, entry)) return yield* fail("capability-denied");
+              const reserved = yield* repository.reserveCapacity(integrationId);
               if (!reserved) return yield* fail("capacity-exhausted");
               const inserted = yield* repository.insertTask(task);
               if (!inserted) return yield* fail("task-conflict");
               const submitted = yield* proposals.submit({
                 principal,
-                requestId: request.requestId,
+                requestId,
                 plan,
-                riskTags: [
-                  AGENT_CONTROL_RISK_TAGS.createsThreads,
-                  AGENT_CONTROL_RISK_TAGS.startsProviderTurn,
-                  ...(environment === "local" ? [AGENT_CONTROL_RISK_TAGS.sharedLocalCheckout] : []),
-                  ...(runtimeMode === "full-access"
-                    ? [AGENT_CONTROL_RISK_TAGS.elevatedRuntimeMode]
-                    : []),
-                ],
-                promptSummary: `External integration ${integration.displayName} requested one task`,
+                riskTags: agentControlRiskTagsForPlan(plan),
+                promptSummary: input.promptSummary,
                 now: now.toISOString(),
                 expiresAt: new Date(
                   now.getTime() + AGENT_CONTROL_EXTERNAL_PROPOSAL_TTL_MS,
                 ).toISOString(),
+                // Only a connected app's principal ever carries it (`isRoutineAgentControlAction`).
+                ...(principal.routine === true ? { authorizeRoutine: true } : {}),
               });
               const attached = yield* repository.attachTaskProposal({
                 taskId,
@@ -309,9 +270,38 @@ export const makeAgentControlExternalTask = (options?: AgentControlExternalTaskL
         yield* auditTask({
           task: created.task,
           proposal: created.proposal,
-          outcome: "pending-approval",
+          outcome: created.proposal.status === "approved" ? "routine" : "pending-approval",
         });
         return yield* resultFor(created.task, created.replayed);
+      });
+
+    const create: AgentControlExternalTaskServiceShape["create"] = (input) =>
+      Effect.gen(function* () {
+        const request = input.request;
+        const integration = yield* integrations.authorizeTool({
+          integrationId: input.integrationId,
+          tool: "ryco_create_task",
+          requiredCapability: AGENT_CONTROL_CAPABILITIES.externalCreateTask,
+          projectId: request.projectId,
+        });
+        return yield* submitTask({
+          integration,
+          requestId: request.requestId,
+          entry: {
+            projectId: request.projectId,
+            title: request.title ?? "External task",
+            prompt: request.prompt,
+            modelSelection: {
+              instanceId: request.providerInstanceId,
+              model: request.model,
+              options: request.options,
+            },
+            runtimeMode: request.runtimeMode ?? "approval-required",
+            ...(request.tokenMode === undefined ? {} : { tokenMode: request.tokenMode }),
+            envMode: request.environment ?? "worktree",
+          },
+          promptSummary: `External integration ${integration.displayName} requested one task`,
+        });
       });
 
     const read: AgentControlExternalTaskServiceShape["read"] = (input) =>
@@ -422,7 +412,13 @@ export const makeAgentControlExternalTask = (options?: AgentControlExternalTaskL
       );
     }
 
-    return { create, read, wait, recoverCapacity } satisfies AgentControlExternalTaskServiceShape;
+    return {
+      create,
+      submitTask,
+      read,
+      wait,
+      recoverCapacity,
+    } satisfies AgentControlExternalTaskServiceShape;
   });
 
 export const AgentControlExternalTaskServiceLive = Layer.effect(

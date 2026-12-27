@@ -538,7 +538,7 @@ describe("the device bar and This app", () => {
     expect(useSettingsDialogStore.getState().deviceTab).toBe("access");
     // ...and links to the node's own page on the Hub, which opens with its details.
     await page.getByRole("button", { name: "Open on Hub" }).click();
-    expect(getHubPathname()).toBe("/nodes");
+    expect(getHubPathname()).toBe("/");
     expect(peekHubNodeDetailRequest()).toBe(studio.id);
     clearHubNodeDetailRequest();
     window.history.replaceState(null, "", "/");

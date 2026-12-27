@@ -1,0 +1,64 @@
+import { CheckIcon, CopyIcon } from "lucide-react";
+
+import { cn } from "~/lib/utils";
+import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
+import { Button } from "../../ui/button";
+
+/**
+ * A value to copy: the text itself, selectable, and one button that says when
+ * it has it. The whole field is not a button, so the text can be read and
+ * selected like any other.
+ */
+export function CopyField({
+  label,
+  value,
+  size = "md",
+  multiline = false,
+  className,
+}: {
+  /** What the value is, for the button's name: "Copy address". */
+  readonly label: string;
+  readonly value: string;
+  readonly size?: "md" | "lg";
+  readonly multiline?: boolean;
+  readonly className?: string;
+}) {
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 gap-2 rounded-xl border border-border/70 bg-background/60 pr-1.5",
+        multiline ? "items-start py-1.5" : "items-center",
+        size === "lg" ? "min-h-12 pl-4" : "min-h-10 pl-3",
+        className,
+      )}
+    >
+      <code
+        className={cn(
+          "min-w-0 flex-1 rounded-sm font-mono outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          multiline
+            ? "overflow-x-auto whitespace-pre py-1.5 [scrollbar-width:none]"
+            : "whitespace-pre-wrap py-1.5 [overflow-wrap:anywhere]",
+          size === "lg" ? "text-sm" : "text-xs leading-relaxed",
+        )}
+        // A wide block scrolls inside its field, so the field takes the keyboard too.
+        {...(multiline ? { tabIndex: 0, role: "region", "aria-label": label } : {})}
+      >
+        {value}
+      </code>
+      <Button
+        size={size === "lg" ? "sm" : "xs"}
+        variant={size === "lg" ? "outline" : "ghost"}
+        aria-label={isCopied ? "Copied" : `Copy ${label.toLowerCase()}`}
+        onClick={() => copyToClipboard(value, undefined)}
+      >
+        {isCopied ? (
+          <CheckIcon aria-hidden className="hub-pop text-success" />
+        ) : (
+          <CopyIcon aria-hidden />
+        )}
+        {isCopied ? "Copied" : "Copy"}
+      </Button>
+    </div>
+  );
+}

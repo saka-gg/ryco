@@ -4,6 +4,7 @@ import type {
   AgentControlRemoveProjectPlan,
   AgentControlUpdateProjectPlan,
   IsoDateTime,
+  ModelSelection,
   ProjectId,
 } from "@ryco/contracts";
 import { Context } from "effect";
@@ -22,6 +23,10 @@ export interface PrepareAgentControlProjectUpdateInput extends AgentControlProje
   readonly expectedUpdatedAt: IsoDateTime;
   readonly title?: string | undefined;
   readonly workspaceRoot?: string | undefined;
+  /** The project's own default model (its creation preference): as the caller read it, and next. */
+  readonly initialModelSelection?:
+    | { readonly before: ModelSelection | null; readonly after: ModelSelection }
+    | undefined;
 }
 
 export interface PrepareAgentControlProjectRemoveInput {

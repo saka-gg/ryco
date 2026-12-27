@@ -52,6 +52,7 @@ const integration = (
   createdAt,
   updatedAt: createdAt,
   lastUsedAt: null,
+  hubConnectionId: null,
   ...overrides,
 });
 

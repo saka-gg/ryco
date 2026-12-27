@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { readEnvironmentApi } from "../../../environmentApi";
-import { useAgentControlSyncEnvironmentIds } from "../../agent-control/agentControlSyncGate";
+import { useAgentControlEnabledEnvironmentIds } from "../../agent-control/agentControlSyncGate";
 import { useEvent } from "../../../hooks/useEvent";
 import type { SidebarProjectSnapshot } from "../../../sidebarProjectGrouping";
 import {
@@ -65,7 +65,7 @@ export function useAutomationProjectCounts(
 
   // A device whose Agent Control is off refuses the read: never ask it.
   const allCheckouts = useMemo(() => checkoutsOf(snapshots), [snapshots]);
-  const readableEnvironmentIds = useAgentControlSyncEnvironmentIds(
+  const readableEnvironmentIds = useAgentControlEnabledEnvironmentIds(
     useMemo(() => allCheckouts.map((checkout) => checkout.environmentId), [allCheckouts]),
   );
   const request = useEvent(() => {

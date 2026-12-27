@@ -242,6 +242,7 @@ const withHarness = <A, E>(
       const initialIntegration = yield* Ref.get(integrationRef);
       yield* repository.insertIntegration({
         ...initialIntegration,
+        hubConnectionId: initialIntegration.hubConnectionId ?? null,
         pairingCodeHash: null,
         credentialAudience: "external-mcp",
         credentialHash: "a".repeat(64),

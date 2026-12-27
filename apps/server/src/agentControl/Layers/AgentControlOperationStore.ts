@@ -29,7 +29,10 @@ const makeAgentControlOperationStore = Effect.gen(function* () {
 
   const createForProposal: AgentControlOperationStoreShape["createForProposal"] = (input) =>
     Effect.gen(function* () {
-      yield* policy.requireEnabled("AgentControlOperationStore.createForProposal");
+      yield* policy.requireEnabledFor(
+        input.proposal.principal,
+        "AgentControlOperationStore.createForProposal",
+      );
       if (input.proposal.status !== "executing") {
         return yield* new AgentControlInvalidTransitionError({
           entity: "operation",
@@ -91,7 +94,9 @@ const makeAgentControlOperationStore = Effect.gen(function* () {
       // transitions (compensating, terminal settles) stay available so
       // restart cleanup can settle stragglers while the gate is off.
       if (input.nextStatus === "running") {
-        yield* policy.requireEnabled("AgentControlOperationStore.transition");
+        yield* input.principal === undefined
+          ? policy.requireEnabled("AgentControlOperationStore.transition")
+          : policy.requireEnabledFor(input.principal, "AgentControlOperationStore.transition");
       }
       const issue = operationTransitionIssue({
         from: input.expectedStatus,

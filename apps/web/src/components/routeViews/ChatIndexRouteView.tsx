@@ -2,7 +2,9 @@ import { getRouteApi } from "@tanstack/react-router";
 import { Suspense } from "react";
 
 import { AppBootLoadingSurface } from "../AppBootLoadingSurface";
+import { preloadWorkspaceHome, WorkspaceHome } from "../hostedHub/home/WorkspaceHome";
 import { NoActiveThreadState } from "../NoActiveThreadState";
+import { isHostedHubMode } from "../../env";
 import { useSavedEnvironmentRegistryStore } from "../../environments/runtime";
 import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { preloadableLazy } from "../../lib/preloadableLazy";
@@ -27,7 +29,8 @@ export function preloadChatIndexSurface(
   if (hostedStatic && Object.keys(useSavedEnvironmentRegistryStore.getState().byId).length === 0) {
     return HostedStaticOnboardingState.preload();
   }
-  return phone ? PhoneHome.preload() : undefined;
+  if (phone) return PhoneHome.preload();
+  return isHostedHubMode() ? preloadWorkspaceHome() : undefined;
 }
 
 const chatIndexRouteApi = getRouteApi("/_chat/");
@@ -48,7 +51,7 @@ export function ChatIndexRoute() {
   }
 
   // The phone tier lands on Home (the project-grouped thread list); desktop
-  // keeps the empty no-active-thread surface and its last-thread redirect.
+  // keeps the empty no-active-thread surface.
   if (presentationTier === "phone") {
     return (
       <Suspense fallback={null}>
@@ -56,6 +59,9 @@ export function ChatIndexRoute() {
       </Suspense>
     );
   }
+
+  // The Hub's own home: devices, threads to continue, connected apps.
+  if (isHostedHubMode()) return <WorkspaceHome />;
 
   return <NoActiveThreadState />;
 }

@@ -40,7 +40,7 @@ import {
   AgentControlDisabledError,
   AgentControlPlanValidationError,
 } from "../Errors.ts";
-import type { AgentControlPolicyShape } from "../Services/AgentControlPolicy.ts";
+import type { AgentControlSessionPolicyShape } from "../Services/AgentControlPolicy.ts";
 import type { AgentControlAutomationShape } from "../Services/AgentControlAutomation.ts";
 import type { AgentControlSessionRecord } from "../Services/AgentControlSessionRegistry.ts";
 import {
@@ -289,7 +289,7 @@ const activeAuthority = {
 
 // ── Stub deps ─────────────────────────────────────────────────────────
 
-const allowPolicy: AgentControlPolicyShape = {
+const allowPolicy: AgentControlSessionPolicyShape = {
   isEnabled: Effect.succeed(true),
   delegationLimits: Effect.succeed(NO_DELEGATION_LIMITS),
   requireEnabled: () => Effect.void,

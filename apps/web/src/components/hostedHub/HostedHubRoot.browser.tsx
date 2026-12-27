@@ -22,7 +22,8 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
     select(hubHistory.location),
   useParams: () => undefined,
   useRouter: () => ({ state: { matches: [] }, history: hubHistory, navigate }),
-  Outlet: () => null,
+  // The workspace's page: home at `/`, which is what most of these cases open.
+  Outlet: () => <RoutePage />,
   Link: ({ children }: { readonly children?: ReactNode }) => <a href="/">{children}</a>,
 }));
 
@@ -48,6 +49,7 @@ import {
   useHostedHubStore,
 } from "../../hostedHub/state";
 import {
+  getHubPathname,
   navigateHub,
   navigateHubPathname,
   resetHubRoutesForTests,
@@ -57,6 +59,10 @@ import { useAccountProfileStore } from "../../hostedHub/accountIdentity";
 import type { HostedHubNode } from "../../hostedHub/types";
 import { selectEnvironmentState, useStore } from "../../store";
 import { HostedHubRoot } from "./HostedHubRoot";
+import { WorkspaceHome } from "./home/WorkspaceHome";
+import { resetHubHomeForTests } from "./home/hubHomeStore";
+import { resetHubAppsForTests } from "../../hostedHub/hubApps";
+import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { HostedThreadConnectionBadge } from "./HostedConnectionControls";
 import { preloadHostedRootAppShell } from "./hostedRootAppShell";
 import { hostedRelayTrustDisclosure } from "./HostedRelayTrustNotice.logic";
@@ -124,6 +130,12 @@ function node(id: string, online: boolean, role: "viewer" | "operator" | "owner"
   };
 }
 
+/** What the router's outlet renders for the address, as far as these cases go. */
+function RoutePage() {
+  const phone = usePresentationTier() === "phone";
+  return !phone && getHubPathname() === "/" ? <WorkspaceHome /> : null;
+}
+
 let mounted: Awaited<ReturnType<typeof render>> | null = null;
 
 /**
@@ -174,6 +186,9 @@ beforeEach(() => {
   useAccountProfileStore.setState(useAccountProfileStore.getInitialState(), true);
   vi.spyOn(hostedHubApi, "getAccountProfile").mockResolvedValue(null);
   vi.spyOn(hostedHubApi, "listAccountSessions").mockResolvedValue(null);
+  vi.spyOn(hostedHubApi, "getHubApps").mockResolvedValue(null);
+  resetHubAppsForTests();
+  resetHubHomeForTests();
 });
 
 afterEach(async () => {
@@ -217,6 +232,7 @@ function verifiedPasswordReset(input: { readonly requiresTotp: boolean }) {
 
 describe("HostedHubRoot accessibility and responsive flows", () => {
   it("opens home and discovers uncached device lists without replacing the workspace", async () => {
+    await page.viewport(1_280, 720);
     navigateHubPathname("/", { replace: true });
     installHostedNodeHistory(window);
     const selectable = node("node_aaaaaaaaaaaaaaaaaaaaaa", true, "operator");
@@ -244,9 +260,8 @@ describe("HostedHubRoot accessibility and responsive flows", () => {
     await vi.waitFor(() => {
       expect(document.querySelector('[data-slot="sidebar-wrapper"]')).not.toBeNull();
     });
-    await expect
-      .element(page.getByRole("heading", { name: /^Your nodes?$/ }))
-      .not.toBeInTheDocument();
+    // Home is the workspace's own page: its devices beside the thread list.
+    await expect.element(page.getByRole("heading", { name: "Your device" })).toBeVisible();
     await vi.waitFor(() => expect(acquire).toHaveBeenCalledWith(selectable.id));
     expect(selectNode).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe("/");
@@ -387,7 +402,7 @@ describe("HostedHubRoot accessibility and responsive flows", () => {
     // Home for an account with no machine is the page that adds the first one,
     // not an empty workspace.
     await expect
-      .element(page.getByRole("heading", { name: "Add your first machine" }))
+      .element(page.getByRole("heading", { name: "Add your first device" }))
       .toBeVisible();
     expect(document.querySelector('[data-slot="sidebar-wrapper"]')).toBeNull();
   });
@@ -449,6 +464,7 @@ describe("HostedHubRoot accessibility and responsive flows", () => {
 
   it("contains hosted admission and node selection at 320 CSS pixels", async () => {
     await page.viewport(320, 568);
+    await vi.waitFor(() => expect(getPresentationTier()).toBe("phone"));
     try {
       mounted = await render(<HostedHubRoot />);
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
@@ -900,7 +916,10 @@ describe("HostedHubRoot accessibility and responsive flows", () => {
       errorMessage: "Directory refresh failed.",
     });
     mounted = await render(<HostedHubRoot />);
-    await expect.element(page.getByRole("status")).toMatchTextContent(/Directory data is stale/);
+    // In the page itself: the workspace's sidebar can hold status regions of its own.
+    await expect
+      .element(page.getByRole("main").getByRole("status"))
+      .toMatchTextContent(/Directory data is stale/);
     await expect.element(page.getByRole("button", { name: /^Studio online/ })).toBeDisabled();
     await expect.element(page.getByRole("button", { name: /^Travel offline/ })).toBeDisabled();
     await expect.element(page.getByText("Online", { exact: true })).toBeVisible();
@@ -1192,15 +1211,13 @@ describe("HostedHubRoot accessibility and responsive flows", () => {
     vi.spyOn(hostedHubController, "refreshDirectory").mockResolvedValue();
     mounted = await render(<HostedHubRoot />);
 
-    await page.getByRole("button", { name: "Enroll node" }).click();
+    await page.getByRole("button", { name: "Add device" }).click();
     await expect.element(page.getByLabelText("Device code")).toHaveFocus();
     await page.getByLabelText("Device code").fill("SECR-ETCANARY123");
-    await page.getByRole("button", { name: "Review node" }).click();
+    await page.getByRole("button", { name: "Review device" }).click();
 
     expect(lookup).toHaveBeenCalledWith("SECR-ETCANARY123", expect.any(AbortSignal));
-    await expect
-      .element(page.getByRole("heading", { name: "Is this your machine?" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Is this your device?" })).toBeVisible();
     await expect.element(page.getByText("Trusted studio")).toBeVisible();
     await expect.element(page.getByText(`SHA256:${"a".repeat(43)}`)).toBeVisible();
     expect(JSON.stringify(useHostedHubStore.getState())).not.toContain("ETCANARY123");
@@ -1208,9 +1225,9 @@ describe("HostedHubRoot accessibility and responsive flows", () => {
     expect(JSON.stringify(sessionStorage)).not.toContain("ETCANARY123");
     expect(location.href).not.toContain("ETCANARY123");
 
-    await page.getByRole("button", { name: "Approve node" }).click();
+    await page.getByRole("button", { name: "Approve device" }).click();
     expect(approve).toHaveBeenCalledWith("SECR-ETCANARY123", expect.any(AbortSignal));
-    await expect.element(page.getByRole("heading", { name: "Machine added" })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Device added" })).toBeVisible();
   });
 
   it("requires confirmation before denying and hides enrollment from non-owners", async () => {
@@ -1234,9 +1251,9 @@ describe("HostedHubRoot accessibility and responsive flows", () => {
     });
     const deny = vi.spyOn(hostedHubApi, "denyNodeEnrollment").mockResolvedValue();
     mounted = await render(<HostedHubRoot />);
-    await page.getByRole("button", { name: "Enroll node" }).click();
+    await page.getByRole("button", { name: "Add device" }).click();
     await page.getByLabelText("Device code").fill("WXYZ-1234");
-    await page.getByRole("button", { name: "Review node" }).click();
+    await page.getByRole("button", { name: "Review device" }).click();
     await page.getByRole("button", { name: "Deny", exact: true }).click();
     expect(deny).not.toHaveBeenCalled();
     await expect.element(page.getByText(/Denial is permanent/)).toBeVisible();
@@ -1253,7 +1270,7 @@ describe("HostedHubRoot accessibility and responsive flows", () => {
       nodes: [],
     });
     mounted = await render(<HostedHubRoot />);
-    await expect.element(page.getByRole("button", { name: "Enroll node" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Add device" })).not.toBeInTheDocument();
   });
 
   it("expires the hosted session when enrollment authorization is lost", async () => {
@@ -1268,9 +1285,9 @@ describe("HostedHubRoot accessibility and responsive flows", () => {
       new HostedHubApiError("session_invalid", 401),
     );
     mounted = await render(<HostedHubRoot />);
-    await page.getByRole("button", { name: "Enroll node" }).click();
+    await page.getByRole("button", { name: "Add device" }).click();
     await page.getByLabelText("Device code").fill("ABCD-EFGH");
-    await page.getByRole("button", { name: "Review node" }).click();
+    await page.getByRole("button", { name: "Review device" }).click();
     await expect.element(page.getByRole("heading", { name: "Your session expired" })).toBeVisible();
   });
 
@@ -1401,7 +1418,7 @@ describe("HostedHubRoot accessibility and responsive flows", () => {
     await page.getByRole("button", { name: "Sign out" }).click();
     expect(signOut).toHaveBeenCalledOnce();
     await page.getByRole("button", { name: "Manage devices" }).click();
-    await vi.waitFor(() => expect(window.location.pathname).toBe("/nodes"));
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/"));
   });
 
   it("draws the thread badge's session code for every hosted role", async () => {
@@ -1760,6 +1777,8 @@ describe("hosted Hub routes", () => {
     const items = page.getByRole("menuitem");
     await vi.waitFor(() => {
       expect(items.elements().map((item) => item.textContent?.trim())).toEqual([
+        "Home",
+        "Connected apps",
         "Profile",
         "Sign-in & security",
         "Sessions & devices",
@@ -1853,7 +1872,7 @@ describe("hosted Hub routes", () => {
     // A reload must not land on a sign-in form for an account already in use.
     await vi.waitFor(() => expect(window.location.pathname).toBe("/"));
     await expect
-      .element(page.getByRole("heading", { name: "Add your first machine" }))
+      .element(page.getByRole("heading", { name: "Add your first device" }))
       .toBeVisible();
   });
 });
@@ -1888,7 +1907,7 @@ describe("hosted thread alerts", () => {
     expect(alerts()).toBe(mountedAlerts);
 
     navigateHub({ kind: "nodes" });
-    await expect.element(page.getByRole("heading", { name: /^Your nodes?$/ })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Your device" })).toBeVisible();
     expect(alerts()).toBe(mountedAlerts);
 
     // An in-app switch to a node the store holds no shell for.

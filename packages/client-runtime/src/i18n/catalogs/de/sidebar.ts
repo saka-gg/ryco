@@ -36,4 +36,5 @@ export default {
     other: "Automationen, {count} Läufe warten auf Freigabe",
   },
   "account.label": "Konto: {handle}",
+  "account.apps": "Verbundene Apps",
 } as const satisfies TranslationCatalog<typeof sidebarMessages.source>;

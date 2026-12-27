@@ -8,6 +8,7 @@ import {
   applyExternalIntegrationList,
   applyExternalIntegrationPairing,
   emptyExternalIntegrationSettingsState,
+  isAgentControlHubApp,
 } from "./externalIntegrations.ts";
 
 const detail: AgentControlExternalIntegrationDetail = {
@@ -53,5 +54,24 @@ describe("external integration settings state", () => {
     });
     expect(refreshed.pairingCodes).toEqual({});
     expect(JSON.stringify(refreshed)).not.toContain("credential");
+  });
+
+  it("leaves connected apps out: they have no pairing or grants to manage here", () => {
+    const app: AgentControlExternalIntegrationDetail = {
+      ...detail,
+      integration: {
+        ...detail.integration,
+        integrationId: AgentControlIntegrationId.make("integration-hub-app"),
+        hubConnectionId: `hac_${"a".repeat(22)}`,
+      },
+    };
+    expect(isAgentControlHubApp(app.integration)).toBe(true);
+    expect(isAgentControlHubApp(detail.integration)).toBe(false);
+    expect(
+      applyExternalIntegrationList(emptyExternalIntegrationSettingsState(), {
+        integrations: [app, detail],
+        topology: { available: true, reason: null },
+      }).integrations,
+    ).toEqual([detail]);
   });
 });

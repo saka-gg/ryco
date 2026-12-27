@@ -7,6 +7,7 @@ import { AGENT_CONTROL_MESSAGE_ID_PREFIX, DEFAULT_SERVER_SETTINGS } from "@ryco/
 import { buildGeneratedWorktreeBranchName } from "@ryco/shared/git";
 import { agentSentMessageId } from "@ryco/shared/interThreadMessage";
 import { setupProjectScript } from "@ryco/shared/projectScripts";
+import { threadTitleFromPrompt } from "@ryco/shared/String";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { hasDelegationLimits } from "../../orchestration/delegationLimits.ts";
 import { existsSync } from "node:fs";
@@ -130,9 +131,15 @@ const isProjectAction = (proposal: AgentControlProposal): boolean =>
   proposal.plan.kind === "importProject" ||
   proposal.plan.kind === "copyProjectToNode";
 
+const isConnectedAppRequest = (proposal: AgentControlProposal): boolean =>
+  proposal.principal.kind === "external-integration" &&
+  proposal.principal.hubConnectionId !== undefined;
+
 /** Actions whose failure the agent reads in the node's own words (what to do about it). */
 const explainsFailure = (proposal: AgentControlProposal): boolean =>
   isProjectAction(proposal) ||
+  // A connected app has nothing but this answer to tell its person what went wrong.
+  isConnectedAppRequest(proposal) ||
   // A linked node's refusal or an unreachable link: the agent reads why.
   isLinkedNodePlan(proposal.plan) ||
   proposal.plan.kind === "pullRequestWatch" ||
@@ -1193,23 +1200,50 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
             },
           });
           yield* validator.revalidateExecution(proposal);
-          yield* dispatch("project-metadata-updated", {
-            type: "project.meta.update",
-            commandId: commandIdFor(operation.operationId, "project-update"),
-            projectId: plan.projectId,
-            expectedUpdatedAt: plan.before.updatedAt,
-            ...(plan.after.customSystemPrompt === undefined
-              ? {}
-              : { customSystemPrompt: plan.after.customSystemPrompt }),
-            ...(plan.after.scripts === undefined ? {} : { scripts: plan.after.scripts }),
-            ...(plan.after.preferredRemoteName === undefined
-              ? {}
-              : { preferredRemoteName: plan.after.preferredRemoteName }),
-            ...(plan.after.title === plan.before.title ? {} : { title: plan.after.title }),
-            ...(plan.after.workspaceRoot === plan.before.workspaceRoot
-              ? {}
-              : { workspaceRoot: plan.after.workspaceRoot }),
-          });
+          const model = plan.after.initialModelSelection;
+          const { initialModelSelection: _model, ...metadata } = plan.after;
+          // A plan that only changes the default model leaves the project's record alone.
+          const metadataChanges = Object.entries(metadata).some(
+            ([key, value]) =>
+              JSON.stringify(value) !== JSON.stringify(plan.before[key as keyof typeof metadata]),
+          );
+          if (model === undefined || metadataChanges) {
+            yield* dispatch("project-metadata-updated", {
+              type: "project.meta.update",
+              commandId: commandIdFor(operation.operationId, "project-update"),
+              projectId: plan.projectId,
+              expectedUpdatedAt: plan.before.updatedAt,
+              ...(plan.after.customSystemPrompt === undefined
+                ? {}
+                : { customSystemPrompt: plan.after.customSystemPrompt }),
+              ...(plan.after.scripts === undefined ? {} : { scripts: plan.after.scripts }),
+              ...(plan.after.preferredRemoteName === undefined
+                ? {}
+                : { preferredRemoteName: plan.after.preferredRemoteName }),
+              ...(plan.after.title === plan.before.title ? {} : { title: plan.after.title }),
+              ...(plan.after.workspaceRoot === plan.before.workspaceRoot
+                ? {}
+                : { workspaceRoot: plan.after.workspaceRoot }),
+            });
+          }
+          if (model !== undefined) {
+            if (Option.isNone(settingsService))
+              return yield* Effect.fail(new Error("Settings service unavailable."));
+            const current = yield* settingsService.value.getSettings;
+            if (
+              JSON.stringify(
+                current.projectPreferences[plan.projectId]?.initialModelSelection ?? null,
+              ) !== JSON.stringify(plan.before.initialModelSelection ?? null)
+            ) {
+              return yield* Effect.fail(
+                new Error("The project's default model changed after the request was prepared."),
+              );
+            }
+            yield* settingsService.value.updateSettings({
+              projectPreferences: { [plan.projectId]: { initialModelSelection: model } },
+            });
+            yield* checkpoint(appendStep(operation.state, "project-default-model-set"));
+          }
           return operation;
         }
 
@@ -1823,6 +1857,11 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
               runtimeMode: entry.runtimeMode,
               interactionMode: "default" as const,
               tokenMode,
+              // Nobody named the app's thread: it gets its generated title like any new one.
+              ...(isConnectedAppRequest(proposal) &&
+              entry.title === threadTitleFromPrompt(entry.prompt)
+                ? { titleSeed: entry.title }
+                : {}),
               // A task's chat links the chats its task links to, as a sent message would.
               ...(threadReferences.length > 0 ? { threadReferences } : {}),
               createdAt,
@@ -2230,6 +2269,7 @@ export const makeAgentControlExecution = (options?: AgentControlExecutionLiveOpt
           state: created.operation.state,
           result: null,
           updatedAt: new Date().toISOString(),
+          principal: executing.principal,
         });
 
         if (computeAgentControlPlanDigest(executing.plan) !== executing.planDigest) {

@@ -3,6 +3,30 @@ import { EnvironmentId } from "@ryco/contracts/base-schemas";
 import { RelayNodeId } from "@ryco/contracts/relay";
 import type { HubNodeLink, HubNodeLinkCreateInput } from "@ryco/contracts/node-link-relay";
 import {
+  HUB_APPS_PATH,
+  HUB_APP_TOKENS_PATH,
+  HubAppActivityResult,
+  HubAppAuthorization,
+  HubAppAuthorizationAnswer,
+  HubAppAuthorizationApproveInput,
+  HubAppAuthorizationId,
+  HubAppConnectionId,
+  HubAppConnectionResult,
+  HubAppDisconnectResult,
+  HubAppsOverview,
+  HubAppTokenCreateInput,
+  HubAppTokenCreateResult,
+  HubAppUpdateInput,
+  hubAppActivityPath,
+  hubAppAuthorizationApprovePath,
+  hubAppAuthorizationDenyPath,
+  hubAppAuthorizationPath,
+  hubAppDisconnectPath,
+  hubAppUpdatePath,
+  type HubAppActivityEntry,
+  type HubAppConnection,
+} from "@ryco/contracts/hub-apps";
+import {
   NATIVE_HANDOFF_CODE_LIFETIME_MS,
   NATIVE_HANDOFF_APPROVE_PATH_SUFFIX,
   NATIVE_HANDOFF_CANCEL_PATH_SUFFIX,
@@ -597,10 +621,11 @@ function decodeContract<S extends Schema.Top>(
   schema: S,
   value: unknown,
   failure: "invalid_request" | "invalid_response",
+  onExcessProperty: "error" | "ignore" = "error",
 ): S["Type"] {
   try {
     return Schema.decodeUnknownSync(schema as unknown as Schema.Decoder<unknown>)(value, {
-      onExcessProperty: "error",
+      onExcessProperty,
     }) as S["Type"];
   } catch {
     throw new HostedHubApiError(failure, failure === "invalid_request" ? 400 : 502);
@@ -2492,6 +2517,144 @@ export class HostedHubApi {
       throw new HostedHubApiError("invalid_response", 502);
     }
     return result.revokedCount as number;
+  }
+
+  // --- Connected apps (`docs/hub-apps.md`) ---------------------------------
+
+  /**
+   * The account's connected apps, the address they use, and which nodes take part.
+   * Resolves `null` on a Hub that does not serve connected apps.
+   */
+  async getHubApps(signal?: AbortSignal): Promise<HubAppsOverview | null> {
+    return this.#optionalHubAppsRead(HUB_APPS_PATH, HubAppsOverview, signal);
+  }
+
+  /** Rename an app or change what it may do. It applies to the app's next request. */
+  async updateHubApp(
+    connectionId: HubAppConnectionId,
+    input: HubAppUpdateInput,
+    signal?: AbortSignal,
+  ): Promise<HubAppConnection> {
+    const result = await this.#changeHubApps(
+      hubAppUpdatePath(decodeContract(HubAppConnectionId, connectionId, "invalid_request")),
+      decodeContract(HubAppUpdateInput, input, "invalid_request"),
+      HubAppConnectionResult,
+      signal,
+    );
+    return result.connection;
+  }
+
+  /** End an app and every token it holds. */
+  async disconnectHubApp(connectionId: HubAppConnectionId, signal?: AbortSignal): Promise<void> {
+    const result = await this.#changeHubApps(
+      hubAppDisconnectPath(decodeContract(HubAppConnectionId, connectionId, "invalid_request")),
+      {},
+      HubAppDisconnectResult,
+      signal,
+    );
+    if (!result.disconnected) throw new HostedHubApiError("invalid_response", 502);
+  }
+
+  /** Make an access token for an app that cannot sign in. Only this answer carries the token. */
+  async createHubAppToken(
+    input: HubAppTokenCreateInput,
+    signal?: AbortSignal,
+  ): Promise<HubAppTokenCreateResult> {
+    return this.#changeHubApps(
+      HUB_APP_TOKENS_PATH,
+      decodeContract(HubAppTokenCreateInput, input, "invalid_request"),
+      HubAppTokenCreateResult,
+      signal,
+    );
+  }
+
+  /** An app's newest requests: the tool, the node, the outcome and when. */
+  async listHubAppActivity(
+    connectionId: HubAppConnectionId,
+    signal?: AbortSignal,
+  ): Promise<ReadonlyArray<HubAppActivityEntry>> {
+    const result = await this.#request(
+      hubAppActivityPath(decodeContract(HubAppConnectionId, connectionId, "invalid_request")),
+      signal ? { signal } : {},
+    );
+    return decodeContract(HubAppActivityResult, result, "invalid_response", "ignore").entries;
+  }
+
+  /** An app's sign-in waiting for an answer; `null` once it expired or was answered. */
+  async getHubAppAuthorization(
+    authorizationId: HubAppAuthorizationId,
+    signal?: AbortSignal,
+  ): Promise<HubAppAuthorization | null> {
+    return this.#optionalHubAppsRead(
+      hubAppAuthorizationPath(
+        decodeContract(HubAppAuthorizationId, authorizationId, "invalid_request"),
+      ),
+      HubAppAuthorization,
+      signal,
+    );
+  }
+
+  /** Connect the app with this access. Resolves where the browser goes next. */
+  async approveHubAppAuthorization(
+    authorizationId: HubAppAuthorizationId,
+    input: HubAppAuthorizationApproveInput,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const result = await this.#changeHubApps(
+      hubAppAuthorizationApprovePath(
+        decodeContract(HubAppAuthorizationId, authorizationId, "invalid_request"),
+      ),
+      decodeContract(HubAppAuthorizationApproveInput, input, "invalid_request"),
+      HubAppAuthorizationAnswer,
+      signal,
+    );
+    return result.redirectUrl;
+  }
+
+  /** Refuse the app's sign-in. Resolves where the browser goes to say so. */
+  async denyHubAppAuthorization(
+    authorizationId: HubAppAuthorizationId,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const result = await this.#changeHubApps(
+      hubAppAuthorizationDenyPath(
+        decodeContract(HubAppAuthorizationId, authorizationId, "invalid_request"),
+      ),
+      {},
+      HubAppAuthorizationAnswer,
+      signal,
+    );
+    return result.redirectUrl;
+  }
+
+  /** A read whose `404` is an answer. A field a newer Hub adds is no reason to fail one. */
+  async #optionalHubAppsRead<S extends Schema.Top>(
+    pathname: string,
+    schema: S,
+    signal: AbortSignal | undefined,
+  ): Promise<S["Type"] | null> {
+    try {
+      const result = await this.#request(pathname, signal ? { signal } : {});
+      return decodeContract(schema, result, "invalid_response", "ignore");
+    } catch (error) {
+      if (error instanceof HostedHubApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async #changeHubApps<S extends Schema.Top>(
+    pathname: string,
+    body: unknown,
+    schema: S,
+    signal: AbortSignal | undefined,
+  ): Promise<S["Type"]> {
+    const result = await this.#request(pathname, {
+      method: "POST",
+      body,
+      csrf: true,
+      ...(signal ? { signal } : {}),
+    });
+    return decodeContract(schema, result, "invalid_response", "ignore");
   }
 
   /**

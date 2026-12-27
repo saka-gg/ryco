@@ -7,7 +7,7 @@
  * reads and winding-down transitions (compensating, terminal settles) stay
  * available while the feature gate is off so restart cleanup can always
  * settle stragglers — but operations cannot be created or moved into
- * `running` while disabled.
+ * `running` while the requester's feature is off (Agent Control, or connected apps for an app).
  *
  * @module AgentControlOperationStore
  */
@@ -16,6 +16,7 @@ import type {
   AgentControlOperationId,
   AgentControlOperationState,
   AgentControlOperationStatus,
+  AgentControlPrincipal,
   AgentControlProposal,
   AgentControlResultEnvelope,
   IsoDateTime,
@@ -57,6 +58,8 @@ export interface TransitionAgentControlOperationInput {
   readonly state: AgentControlOperationState;
   readonly result: AgentControlResultEnvelope | null;
   readonly updatedAt: IsoDateTime;
+  /** Who asked, for a move into `running`. Absent: Agent Control itself must be on. */
+  readonly principal?: AgentControlPrincipal | undefined;
 }
 
 export interface CheckpointAgentControlOperationInput {

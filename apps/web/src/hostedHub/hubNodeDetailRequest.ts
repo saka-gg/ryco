@@ -1,18 +1,19 @@
-import { navigateHub } from "./hubRoutes";
+import { getPresentationTier } from "../lib/presentationTier";
+import { navigateHub, navigateHubPathname } from "./hubRoutes";
 
 /**
- * A node whose details the Hub's node list opens next (a device's Access tab in settings links
- * to its Hub page). Kept in memory, never in the address: hosted addresses name no node.
+ * A node whose details the Hub's home opens next (a device's Access tab in settings links to it). Kept in memory, never in the address: hosted addresses name no node.
  */
 let pendingNodeId: string | null = null;
 
-/** Opens the Hub's node list with this node's details shown. */
+/** Opens the page with the account's devices, with this node's details shown. */
 export function openHubNodeDetail(nodeId: string): void {
   pendingNodeId = nodeId;
-  navigateHub({ kind: "nodes" });
+  if (getPresentationTier() === "phone") navigateHub({ kind: "nodes" });
+  else navigateHubPathname("/");
 }
 
-/** The node the list should open, read without taking it (render may run twice). */
+/** The node that page should open, read without taking it (render may run twice). */
 export function peekHubNodeDetailRequest(): string | null {
   return pendingNodeId;
 }

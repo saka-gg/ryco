@@ -5,6 +5,7 @@ import {
   AgentControlIntegrationId,
   AgentControlProposalId,
 } from "@ryco/contracts";
+import { HubAppConnectionId } from "@ryco/contracts/hub-apps";
 import { Effect, Layer, Schema, Struct } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
@@ -52,14 +53,15 @@ const makeAgentControlExternalRepository = Effect.gen(function* () {
         integration_id, display_name, client_kind, project_scope_json, capabilities_json,
         rate_limit_per_minute, active_task_limit, active_task_count, expires_at, revoked_at,
         pairing_state, pairing_code_hash, pairing_code_expires_at, paired_at,
-        credential_audience, credential_hash, created_at, updated_at, last_used_at
+        credential_audience, credential_hash, created_at, updated_at, last_used_at,
+        hub_connection_id
       ) VALUES (
         ${row.integrationId}, ${row.displayName}, ${row.clientKind}, ${row.projectScope},
         ${row.capabilities}, ${row.rateLimitPerMinute}, ${row.activeTaskLimit},
         ${row.activeTaskCount}, ${row.expiresAt}, ${row.revokedAt}, ${row.pairingState},
         ${row.pairingCodeHash}, ${row.pairingCodeExpiresAt}, ${row.pairedAt},
         ${row.credentialAudience}, ${row.credentialHash}, ${row.createdAt}, ${row.updatedAt},
-        ${row.lastUsedAt}
+        ${row.lastUsedAt}, ${row.hubConnectionId}
       )
       ON CONFLICT DO NOTHING
       RETURNING integration_id AS "integrationId"
@@ -79,7 +81,7 @@ const makeAgentControlExternalRepository = Effect.gen(function* () {
         pairing_code_hash AS "pairingCodeHash", pairing_code_expires_at AS "pairingCodeExpiresAt",
         paired_at AS "pairedAt", credential_audience AS "credentialAudience",
         credential_hash AS "credentialHash", created_at AS "createdAt", updated_at AS "updatedAt",
-        last_used_at AS "lastUsedAt"
+        last_used_at AS "lastUsedAt", hub_connection_id AS "hubConnectionId"
       FROM agent_control_external_integrations WHERE integration_id = ${integrationId} LIMIT 1
     `,
   });
@@ -96,7 +98,7 @@ const makeAgentControlExternalRepository = Effect.gen(function* () {
         pairing_code_hash AS "pairingCodeHash", pairing_code_expires_at AS "pairingCodeExpiresAt",
         paired_at AS "pairedAt", credential_audience AS "credentialAudience",
         credential_hash AS "credentialHash", created_at AS "createdAt", updated_at AS "updatedAt",
-        last_used_at AS "lastUsedAt"
+        last_used_at AS "lastUsedAt", hub_connection_id AS "hubConnectionId"
       FROM agent_control_external_integrations ORDER BY created_at ASC, integration_id ASC
     `,
   });
@@ -113,10 +115,28 @@ const makeAgentControlExternalRepository = Effect.gen(function* () {
         pairing_code_hash AS "pairingCodeHash", pairing_code_expires_at AS "pairingCodeExpiresAt",
         paired_at AS "pairedAt", credential_audience AS "credentialAudience",
         credential_hash AS "credentialHash", created_at AS "createdAt", updated_at AS "updatedAt",
-        last_used_at AS "lastUsedAt"
+        last_used_at AS "lastUsedAt", hub_connection_id AS "hubConnectionId"
       FROM agent_control_external_integrations
       WHERE credential_hash = ${credentialHash} AND credential_audience = 'external-mcp'
       LIMIT 1
+    `,
+  });
+
+  const findHubConnectionRow = SqlSchema.findOneOption({
+    Request: Schema.Struct({ hubConnectionId: HubAppConnectionId }),
+    Result: IntegrationDbRow,
+    execute: ({ hubConnectionId }) => sql`
+      SELECT integration_id AS "integrationId", display_name AS "displayName",
+        client_kind AS "clientKind", project_scope_json AS "projectScope",
+        capabilities_json AS "capabilities", rate_limit_per_minute AS "rateLimitPerMinute",
+        active_task_limit AS "activeTaskLimit", active_task_count AS "activeTaskCount",
+        expires_at AS "expiresAt", revoked_at AS "revokedAt", pairing_state AS "pairingState",
+        pairing_code_hash AS "pairingCodeHash", pairing_code_expires_at AS "pairingCodeExpiresAt",
+        paired_at AS "pairedAt", credential_audience AS "credentialAudience",
+        credential_hash AS "credentialHash", created_at AS "createdAt", updated_at AS "updatedAt",
+        last_used_at AS "lastUsedAt", hub_connection_id AS "hubConnectionId"
+      FROM agent_control_external_integrations
+      WHERE hub_connection_id = ${hubConnectionId} LIMIT 1
     `,
   });
 
@@ -161,6 +181,7 @@ const makeAgentControlExternalRepository = Effect.gen(function* () {
         credential_audience = NULL, credential_hash = NULL, updated_at = ${input.now}
       WHERE integration_id = ${input.integrationId}
         AND revoked_at IS NULL
+        AND hub_connection_id IS NULL
         AND (expires_at IS NULL OR expires_at > ${input.now})
       RETURNING integration_id AS "integrationId"
     `,
@@ -193,6 +214,7 @@ const makeAgentControlExternalRepository = Effect.gen(function* () {
         credential_hash = ${input.credentialHash}, updated_at = ${input.now}
       WHERE integration_id = ${input.integrationId}
         AND revoked_at IS NULL
+        AND hub_connection_id IS NULL
         AND (expires_at IS NULL OR expires_at > ${input.now})
       RETURNING integration_id AS "integrationId"
     `,
@@ -216,6 +238,7 @@ const makeAgentControlExternalRepository = Effect.gen(function* () {
         AND pairing_code_hash = ${input.pairingCodeHash}
         AND pairing_code_expires_at > ${input.now}
         AND revoked_at IS NULL
+        AND hub_connection_id IS NULL
         AND (expires_at IS NULL OR expires_at > ${input.now})
       RETURNING integration_id AS "integrationId"
     `,
@@ -308,6 +331,9 @@ const makeAgentControlExternalRepository = Effect.gen(function* () {
     );
   const getIntegration: AgentControlExternalRepositoryShape["getIntegration"] = (integrationId) =>
     map("ExternalRepository.getIntegration", getIntegrationRow({ integrationId }));
+  const findByHubConnection: AgentControlExternalRepositoryShape["findByHubConnection"] = (
+    hubConnectionId,
+  ) => map("ExternalRepository.findByHubConnection", findHubConnectionRow({ hubConnectionId }));
   const listIntegrations: AgentControlExternalRepositoryShape["listIntegrations"] = () =>
     map("ExternalRepository.listIntegrations", listIntegrationRows(undefined));
   const updateIntegrationSettings: AgentControlExternalRepositoryShape["updateIntegrationSettings"] =
@@ -470,6 +496,7 @@ const makeAgentControlExternalRepository = Effect.gen(function* () {
   return {
     insertIntegration,
     getIntegration,
+    findByHubConnection,
     listIntegrations,
     updateIntegrationSettings,
     restartPairing,

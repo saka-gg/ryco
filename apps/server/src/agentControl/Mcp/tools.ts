@@ -116,7 +116,7 @@ import type { CliProxyCachedHub } from "../../cliProxy/CliProxyServiceTag.ts";
 import type { DeviceServiceShape } from "../../device/Services/DeviceService.ts";
 import { fitScreenshotToBase64Budget } from "../../screenshotFit.ts";
 import type { WorkspaceAccessPolicyShape } from "../../workspace/Services/WorkspaceAccessPolicy.ts";
-import type { AgentControlPolicyShape } from "../Services/AgentControlPolicy.ts";
+import type { AgentControlSessionPolicyShape } from "../Services/AgentControlPolicy.ts";
 import type { AgentControlActionValidatorShape } from "../Services/AgentControlActionValidator.ts";
 import type { AgentControlAutomationShape } from "../Services/AgentControlAutomation.ts";
 import type { AgentControlDiagnosticsShape } from "../Services/AgentControlDiagnostics.ts";
@@ -190,7 +190,7 @@ export interface AgentControlMcpToolResult {
 }
 
 export interface AgentControlMcpToolDeps {
-  readonly policy: AgentControlPolicyShape;
+  readonly policy: AgentControlSessionPolicyShape;
   readonly proposals: Pick<AgentControlProposalServiceShape, "getProposal"> &
     Partial<Pick<AgentControlProposalServiceShape, "submit" | "findByRequest">>;
   readonly proposalEvents: Pick<AgentControlProposalEventsShape, "subscribe">;

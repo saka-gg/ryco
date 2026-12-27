@@ -26,7 +26,7 @@ import {
 } from "../../providerTools/deviceToolActions.ts";
 import { DeviceControlConsents, deviceConsentRequestId } from "../deviceControlConsent.ts";
 import { AgentControlCapabilityDeniedError, AgentControlDisabledError } from "../Errors.ts";
-import type { AgentControlPolicyShape } from "../Services/AgentControlPolicy.ts";
+import type { AgentControlSessionPolicyShape } from "../Services/AgentControlPolicy.ts";
 import type { SubmitAgentControlProposalInput } from "../Services/AgentControlProposalStore.ts";
 import type {
   AgentControlSessionRecord,
@@ -166,7 +166,7 @@ async function harness(options: HarnessOptions = {}) {
   const submitted: SubmitAgentControlProposalInput[] = [];
   const authorityReads: string[] = [];
 
-  const policy: AgentControlPolicyShape = {
+  const policy: AgentControlSessionPolicyShape = {
     isEnabled: Effect.succeed(options.enabled ?? true),
     delegationLimits: Effect.succeed(NO_DELEGATION_LIMITS),
     requireEnabled: () => Effect.void,

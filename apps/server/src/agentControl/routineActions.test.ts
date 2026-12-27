@@ -138,3 +138,32 @@ describe("routine device control", () => {
     ).toBe(false);
   });
 });
+
+describe("routine connected app changes", () => {
+  const app = (routine: boolean): AgentControlPrincipal => ({
+    kind: "external-integration",
+    integrationId: AgentControlIntegrationId.make("app-1"),
+    hubConnectionId: `hac_${"a".repeat(22)}`,
+    ...(routine ? { routine: true as const } : {}),
+  });
+  const update = (
+    change: Omit<Extract<AgentControlActionPlan, { kind: "updateThread" }>, "kind" | "threadId">,
+  ): AgentControlActionPlan => ({ kind: "updateThread", threadId, ...change });
+
+  it("names and files a thread at once only when the app and the node both say so", () => {
+    for (const plan of [update({ title: "Renamed" }), update({ archived: true })]) {
+      expect(isRoutineAgentControlAction(app(true), plan)).toBe(true);
+      expect(isRoutineAgentControlAction(app(false), plan)).toBe(false);
+    }
+  });
+
+  it("asks before an update that starts work or changes what a turn may do", () => {
+    for (const plan of [
+      update({ title: "Renamed", persistentGoal: "Ship it" }),
+      update({ goalStatus: "complete" }),
+      update({ runtimeMode: "full-access" }),
+      update({ interactionMode: "default" }),
+    ])
+      expect(isRoutineAgentControlAction(app(true), plan)).toBe(false);
+  });
+});
