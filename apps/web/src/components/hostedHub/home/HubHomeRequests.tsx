@@ -17,7 +17,7 @@ import {
   proposalSyncKey,
   useAutomationProposalSync,
 } from "../../automations/data/useAutomationProposalSync";
-import { HomeSectionHeading } from "./homeParts";
+import { HubSectionHeading } from "../shell/HubSection";
 import type * as HubHomeRequestCardsModule from "./HubHomeRequestCards";
 import { environmentsAskedLately } from "./hubHome.logic";
 
@@ -87,7 +87,7 @@ export function HubHomeRequests({
   if (requests.length === 0 || !ready) return null;
   return (
     <section className="settings-subsections-enter mt-10">
-      <HomeSectionHeading title="Waiting for your approval" />
+      <HubSectionHeading title="Waiting for your approval" />
       <div className="space-y-4">
         {requests.map(({ node, pending }) => (
           <LazyRequestCards

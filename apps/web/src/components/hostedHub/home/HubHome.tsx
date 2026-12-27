@@ -35,7 +35,8 @@ import { useHostedDirectory, type HostedDirectory } from "../directory/useHosted
 import { sortNodes } from "../HostedNodeDisplay.logic";
 import { HostedPwaControls } from "../HostedPwaControls";
 import { HostedRelayTrustDisclosure } from "../HostedRelayTrustNotice";
-import { HomeEntrance, HomeSectionHeading } from "./homeParts";
+import { HubChangingText, HubEntrance, useHubEntrance, useHubListMotion } from "../shell/HubMotion";
+import { HubSectionHeading } from "../shell/HubSection";
 import { HubHomeApps } from "./HubHomeApps";
 import { HubHomeDeviceCard } from "./HubHomeDeviceCard";
 import { HubHomeOpenDevice } from "./HubHomeOpenDevice";
@@ -48,13 +49,11 @@ import {
   homeStateLine,
   homeThreadRows,
 } from "./hubHome.logic";
-import { takeHomeEntrance, useHubHomeStore } from "./hubHomeStore";
+import { useHubHomeStore } from "./hubHomeStore";
 
 /** Apps change in other tabs and on other devices; home is no place to watch them closely. */
 const HOME_APPS_POLL_MS = 60_000;
 const HOME_THREAD_ROWS = 5;
-/** Longer than the last item's delay and duration together (`.hub-enter`). */
-const ENTRANCE_MS = 700;
 
 /**
  * The Hub's home: the account's devices, what is worth continuing, and the
@@ -76,7 +75,8 @@ export function HubHome({ frame }: { readonly frame: "workspace" | "hub" }) {
   const setOpenNodeId = useHubHomeStore((state) => state.setOpenNodeId);
   const nowMs = useRelativeTimeTick(60_000);
   const requests = useDeviceRequests(nodes, apps.overview, nowMs);
-  const entering = useHomeEntrance();
+  // From the first devices, not from the skeletons that stood in for them.
+  const entering = useHubEntrance("home", empty || nodes.length > 0);
   const enroll = () => navigateHub({ kind: "nodes-enroll" });
 
   const activity = useMemo(() => deviceActivityByEnvironment(threads, nodes), [nodes, threads]);
@@ -157,28 +157,19 @@ export function HubHome({ frame }: { readonly frame: "workspace" | "hub" }) {
         </ContinueSection>
       ) : null}
       {empty || apps.overview === null ? null : (
-        <HomeEntrance index={7} active={entering}>
+        <HubEntrance index={5} active={entering}>
           <HubHomeApps overview={apps.overview} nowMs={nowMs} />
-        </HomeEntrance>
+        </HubEntrance>
       )}
-      <footer className="mt-12 border-border/50 border-t pt-5">
-        <HostedRelayTrustDisclosure />
-        <HostedPwaControls />
-      </footer>
+      <HubEntrance index={6} active={entering}>
+        <footer className="mt-12 border-border/50 border-t pt-5">
+          <HostedRelayTrustDisclosure />
+          <HostedPwaControls />
+        </footer>
+      </HubEntrance>
       <HostedDirectoryDetail directory={{ ...directory, select: async (node) => open(node) }} />
     </div>
   );
-}
-
-/** True while the first visit's entrance plays; a list that reorders later never replays it. */
-function useHomeEntrance(): boolean {
-  const [entering, setEntering] = useState(takeHomeEntrance);
-  useEffect(() => {
-    if (!entering) return;
-    const timer = globalThis.setTimeout(() => setEntering(false), ENTRANCE_MS);
-    return () => globalThis.clearTimeout(timer);
-  }, [entering]);
-  return entering;
 }
 
 function HomeHeader({
@@ -224,7 +215,9 @@ function HomeHeader({
         {stateLine === null ? (
           <Skeleton className="mt-2.5 h-4 w-48 rounded" />
         ) : (
-          <p className="mt-1.5 text-muted-foreground text-sm">{stateLine}</p>
+          <p className="mt-1.5 text-muted-foreground text-sm">
+            <HubChangingText text={stateLine} />
+          </p>
         )}
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -282,6 +275,7 @@ function DevicesSection({
   const { nodes, status, browserStatus } = directory;
   const loading = status === "loading";
   const ordered = sortNodes(nodes);
+  const listRef = useHubListMotion<HTMLUListElement>(ordered.map((node) => node.id).join(" "));
   // Apps are worth a line on every card once there is one to use them, or the
   // person has begun: a device already on is somebody setting this up.
   const appNodes = new Map(
@@ -293,7 +287,7 @@ function DevicesSection({
 
   return (
     <section className="mt-9">
-      <HomeSectionHeading
+      <HubSectionHeading
         title={ordered.length === 1 ? "Your device" : "Your devices"}
         actions={
           <Tooltip>
@@ -302,6 +296,7 @@ function DevicesSection({
                 <Button
                   size="icon-xs"
                   variant="ghost"
+                  className="-mr-1.5"
                   aria-label="Refresh devices"
                   disabled={loading}
                   onClick={() => void hostedHubController.refreshDirectory()}
@@ -320,10 +315,11 @@ function DevicesSection({
         }
       />
       <ul
+        ref={listRef}
         role="list"
         aria-busy={loading}
         className={cn(
-          "grid gap-3 @lg:grid-cols-2",
+          "relative grid gap-3 @lg:grid-cols-2",
           // Two or four cards fill two columns; any other number reads better in three.
           ordered.length !== 1 &&
             ordered.length !== 2 &&
@@ -351,7 +347,7 @@ function DevicesSection({
             // keeps them and reports itself on the control that was pressed.
             [0, 1, 2].map((index) => (
               <li key={index}>
-                <Skeleton className="h-32 w-full rounded-2xl" />
+                <Skeleton className="h-38 w-full rounded-2xl" />
               </li>
             ))
           : null}
@@ -384,9 +380,9 @@ function ContinueSection({
   const failed = homeDiscovery.failedEnvironmentIds.length > 0;
   if (!hasRows && loadingLabel === null && !failed) return null;
   return (
-    <HomeEntrance index={4} active={entering} className="mt-10">
+    <HubEntrance index={4} active={entering} className="mt-10">
       <section>
-        <HomeSectionHeading
+        <HubSectionHeading
           title="Continue"
           detail={
             loadingLabel === null ? null : (
@@ -398,7 +394,7 @@ function ContinueSection({
           children
         ) : (
           // As tall as a full list, so what follows stays put when it arrives.
-          <Skeleton className="h-51 w-full rounded-2xl" />
+          <Skeleton className="h-55 w-full rounded-2xl" />
         )}
         {failed ? (
           <div className="mt-3 flex flex-wrap items-center gap-3 text-muted-foreground text-sm">
@@ -411,6 +407,6 @@ function ContinueSection({
           </div>
         ) : null}
       </section>
-    </HomeEntrance>
+    </HubEntrance>
   );
 }
