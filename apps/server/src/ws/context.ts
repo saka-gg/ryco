@@ -62,7 +62,6 @@ import {
 } from "@ryco/contracts";
 import { WsApplicationRpcGroup } from "@ryco/contracts/node-rpc";
 import { RpcGroup } from "effect/rpc";
-import { issueLinkedDirectAccess } from "../auth/linkedDirectAccess.ts";
 
 import { AgentControlProposalService } from "../agentControl/Services/AgentControlProposalService.ts";
 import { ChatAttachmentUploads } from "../attachmentUpload.ts";
@@ -166,6 +165,7 @@ import {
 } from "./RpcPrincipal.ts";
 import { AtlassianConnectionService } from "../atlassian/AtlassianConnectionService.ts";
 import { JiraWorkItemService } from "../atlassian/JiraWorkItemServiceTag.ts";
+import { LocalNetworkAccess } from "../localNetwork/LocalNetworkAccess.ts";
 import { AdvertisedEndpointRegistry } from "../remote/Services/AdvertisedEndpointRegistry.ts";
 import { LocalDiagnosticsMetrics } from "../observability/Services/LocalDiagnosticsMetrics.ts";
 import { rpcAccessFor } from "./RpcAccessPolicy.ts";
@@ -385,6 +385,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     const diagnostics = yield* Diagnostics;
     const localDiagnosticsMetrics = yield* LocalDiagnosticsMetrics;
     const advertisedEndpointRegistry = yield* AdvertisedEndpointRegistry;
+    const localNetworkAccess = yield* Effect.serviceOption(LocalNetworkAccess);
     const chatBootstrap: ChatBootstrapDependencies = {
       chatFolders: Option.getOrUndefined(chatFolders),
       projects: projectionSnapshotQuery,
@@ -1299,15 +1300,26 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
     // `relay_native` admitted the request.
     const issueLinkedDirectAccessForChannel = (input: AuthIssueLinkedDirectAccessInput) =>
       Effect.gen(function* () {
-        const [environment, endpoints] = yield* Effect.all([
-          serverEnvironment.getDescriptor,
-          advertisedEndpointRegistry.list,
-        ]);
+        const authority = principal.relayAuthority?.() ?? { trustSource: "none" as const };
+        const [environment, endpoints, localNetwork, { issueLinkedDirectAccess }] =
+          yield* Effect.all([
+            serverEnvironment.getDescriptor,
+            advertisedEndpointRegistry.list,
+            // Only a device that may use them has the addresses opened.
+            input.localNetwork === true &&
+            authority.trustSource !== "none" &&
+            Option.isSome(localNetworkAccess)
+              ? localNetworkAccess.value.open
+              : Effect.succeed(null),
+            Effect.promise(() => import("../auth/linkedDirectAccess.ts")),
+          ]);
         const issued = yield* issueLinkedDirectAccess({
-          authority: principal.relayAuthority?.() ?? { trustSource: "none" },
+          authority,
           deviceLabel: input.deviceLabel,
           environment,
           endpoints,
+          localNetwork,
+          addressesOnly: input.addressesOnly === true,
           bootstrapCredentials,
         }).pipe(Effect.orDie);
         if (issued === null) {

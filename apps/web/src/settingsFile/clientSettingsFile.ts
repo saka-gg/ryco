@@ -67,6 +67,7 @@ export const CLIENT_SETTINGS_FILE_SCOPE = {
   nodeRouteOrder: true,
   // Names this account's devices.
   nodeRouteOrderByEnvironment: false,
+  hubOnlyEnvironmentIds: false,
   chatWidth: true,
   deviceAutoShowFloating: true,
   favorites: false,
