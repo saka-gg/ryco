@@ -8,11 +8,7 @@ import { refreshHubDirectory, useHubDirectoryState } from "../../../hostedHub/hu
 import { openHubPage } from "../../../hostedHub/hubNavigation";
 import type { HostedHubNode } from "../../../hostedHub/types";
 import { updateClientNodeRouteOrder } from "../../../hooks/nodeRouteSettings";
-import {
-  updateClientHubOnlyEnvironment,
-  useSettings,
-  useUpdateSettings,
-} from "../../../hooks/useSettings";
+import { useSettings, useUpdateSettings } from "../../../hooks/useSettings";
 import { preloadableLazy, useLazyComponentReady } from "../../../lib/preloadableLazy";
 import {
   linkDesktopMachineDirectAccess,
@@ -217,8 +213,7 @@ function HubOnlySwitch({
   readonly hubOnly: boolean;
 }) {
   const change = (only: boolean) => {
-    updateClientHubOnlyEnvironment(node.environmentId, only);
-    // The connection follows at once; what it does not reach now it does the next time.
+    // Kept first, so a device that does not answer now follows the next time.
     void (
       only
         ? unlinkDesktopMachineDirectAccess(node.environmentId)
