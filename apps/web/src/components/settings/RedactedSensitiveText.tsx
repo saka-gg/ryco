@@ -29,6 +29,8 @@ function redactedPlaceholder(value: string): string {
 export function RedactedSensitiveText(props: {
   readonly value: string | null | undefined;
   readonly ariaLabel: string;
+  /** The name once shown. Without it the button keeps `ariaLabel`, which never says the value. */
+  readonly revealedAriaLabel?: string | undefined;
   readonly revealTooltip: string;
   readonly hideTooltip: string;
   readonly className?: string;
@@ -51,7 +53,7 @@ export function RedactedSensitiveText(props: {
               props.className,
             )}
             onClick={() => setRevealed((current) => !current)}
-            aria-label={props.ariaLabel}
+            aria-label={revealed ? (props.revealedAriaLabel ?? props.ariaLabel) : props.ariaLabel}
           >
             {revealed ? value : redacted}
           </button>
