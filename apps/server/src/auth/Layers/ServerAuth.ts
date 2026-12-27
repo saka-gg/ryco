@@ -651,22 +651,19 @@ export const makeServerAuth = Effect.gen(function* () {
 
   const authenticateWebSocketUpgrade: ServerAuthShape["authenticateWebSocketUpgrade"] = (request) =>
     Effect.gen(function* () {
-      if (
-        !isAcceptedWebSocketOrigin({
-          origin: request.headers.origin,
-          host: request.headers.host,
-          config,
-        })
-      ) {
-        yield* Effect.logWarning("Rejected websocket upgrade from unexpected origin.", {
-          origin: request.headers.origin ?? null,
-          host: request.headers.host ?? null,
-        });
-        return yield* new AuthError({
-          message: "WebSocket origin is not allowed.",
-          status: 403,
-        });
-      }
+      const refuseOrigin = Effect.logWarning("Rejected websocket upgrade from unexpected origin.", {
+        origin: request.headers.origin ?? null,
+        host: request.headers.host ?? null,
+      }).pipe(
+        Effect.andThen(
+          Effect.fail(new AuthError({ message: "WebSocket origin is not allowed.", status: 403 })),
+        ),
+      );
+      const acceptedOrigin = isAcceptedWebSocketOrigin({
+        origin: request.headers.origin,
+        host: request.headers.host,
+        config,
+      });
 
       const requestUrl = HttpServerRequest.toURL(request);
       if (Option.isSome(requestUrl)) {
@@ -679,11 +676,19 @@ export const makeServerAuth = Effect.gen(function* () {
                 ? toCredentialCheckUnavailable(cause)
                 : toCredentialRejection(cause),
             ),
+            // The app's own page on another computer has that computer's origin. Its one-time
+            // token was bought with a bearer no other page holds, like any bearer request; a
+            // token a browser's cookie bought stays with the pages this node serves.
+            Effect.filterOrElse(
+              (session) => acceptedOrigin || session.method === "bearer-session-token",
+              () => refuseOrigin,
+            ),
             Effect.flatMap(attachNodeLink),
           );
         }
       }
 
+      if (!acceptedOrigin) return yield* refuseOrigin;
       return yield* new AuthError({
         message: "WebSocket token required.",
         status: 401,
