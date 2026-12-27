@@ -81,8 +81,8 @@ vi.mock("../hooks/clientSettingsStore", () => ({
   getClientSettingsSnapshot: () => ({ hubOnlyEnvironmentIds: settings.hubOnlyEnvironmentIds }),
 }));
 vi.mock("../hooks/useSettings", () => ({
-  updateClientHubOnlyEnvironment: (environmentId: string, hubOnly: boolean) => {
-    settings.hubOnlyEnvironmentIds = hubOnly ? [environmentId] : [];
+  persistClientSettingsUpdate: async (patch: { hubOnlyEnvironmentIds: string[] }) => {
+    settings.hubOnlyEnvironmentIds = patch.hubOnlyEnvironmentIds;
   },
 }));
 

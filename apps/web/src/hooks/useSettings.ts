@@ -12,7 +12,7 @@
 import { useCallback, useContext, useSyncExternalStore } from "react";
 import { RegistryContext } from "@effect/atom-react";
 
-import type { EnvironmentId, ServerSettings } from "@ryco/contracts";
+import type { ServerSettings } from "@ryco/contracts";
 import {
   type ClientSettings,
   DEFAULT_CLIENT_SETTINGS,
@@ -230,19 +230,6 @@ export function updateClientAutoSettleAfterDays(
 /** The Claude resume review on this device, written by the review's "Don't ask again". */
 export function updateClientClaudeResumeReview(enabled: boolean): void {
   persistClientSettings({ ...getClientSettingsSnapshot(), claudeResumeReview: enabled });
-}
-
-/** Whether this app reaches one of the account's devices only through the Hub. */
-export function updateClientHubOnlyEnvironment(
-  environmentId: EnvironmentId,
-  hubOnly: boolean,
-): void {
-  const settings = getClientSettingsSnapshot();
-  const others = (settings.hubOnlyEnvironmentIds ?? []).filter((id) => id !== environmentId);
-  persistClientSettings({
-    ...settings,
-    hubOnlyEnvironmentIds: hubOnly ? [...others, environmentId] : others,
-  });
 }
 
 /**
