@@ -18,6 +18,7 @@ export function createDesktopNativeSecretStore(input: {
   readonly directory: string;
   readonly namespace: string;
   readonly protection: DesktopSecretProtection;
+  readonly platform?: NodeJS.Platform;
 }): DesktopNativeSecretStore {
   let records;
   try {

@@ -414,13 +414,14 @@ export function isDesktopHubFileSecretStoreSupported(platform: NodeJS.Platform):
 /**
  * Whether Desktop main can run native Ryco account sign-in.
  *
- * Native account setup needs the macOS hardware-backed security helper. Every
- * other shipped desktop enrols its node through the Hub's device-code ceremony
- * instead, so the settings panel must not wait on an account flow that can
- * never start there.
+ * Native account setup needs the security helper, which keeps the account's
+ * keys in the Secure Enclave or in a PC's TPM. A PC may have none
+ * (`checkDesktopAccountKeyHardware`), and there is no helper for Linux: those
+ * enrol their node through the Hub's device-code ceremony instead, so the
+ * settings panel must not wait on an account flow that can never start there.
  */
 export function isDesktopHostedIdentitySupported(platform: NodeJS.Platform): boolean {
-  return platform === "darwin";
+  return platform === "darwin" || platform === "win32";
 }
 
 /** A settings file exists but could not be understood. */

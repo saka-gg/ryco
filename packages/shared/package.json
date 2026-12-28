@@ -35,6 +35,7 @@
     "./loopbackHost": "./src/loopbackHost.ts",
     "./privateAddress": "./src/privateAddress.ts",
     "./localNetworkAddresses": "./src/localNetworkAddresses.ts",
+    "./renameWithRetry": "./src/renameWithRetry.ts",
     "./nearbyDiscovery": "./src/nearbyDiscovery.ts",
     "./nearbyAdding": "./src/nearbyAdding.ts",
     "./sourceControlDetailContent": "./src/sourceControlDetailContent.ts",

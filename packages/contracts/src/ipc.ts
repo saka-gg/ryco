@@ -558,6 +558,12 @@ export interface PickFolderOptions {
   initialPath?: string | null;
 }
 
+/**
+ * What an account sign-in needs and this PC has not: a TPM 2.0 for the keys, or
+ * an answer about it from Windows.
+ */
+export type DesktopHostedIdentityMissing = "no-tpm" | "check-failed";
+
 export interface DesktopHubLaunchConfig {
   /**
    * The operator (or account setup) explicitly turned the connector on. When
@@ -575,6 +581,8 @@ export interface DesktopHubLaunchConfig {
    * false the node enrols through the Hub's device-code ceremony instead.
    */
   readonly hostedIdentitySupported: boolean;
+  /** Why not, on a system where it could be. */
+  readonly hostedIdentityMissing?: DesktopHostedIdentityMissing;
   /**
    * The saved launch configuration differs from what the running backend
    * serves, so it applies only after a relaunch. Absent means false.

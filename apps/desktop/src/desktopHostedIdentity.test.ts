@@ -489,6 +489,44 @@ describe("Desktop hosted identity coordinator", () => {
     expect(nodeClaimDescriptor).toHaveBeenCalledTimes(2);
   });
 
+  it("knows this computer when it was added with a code, which the Hub does not turn into a claim", async () => {
+    const local = {
+      hubOrigin: "https://hub.example.test",
+      environmentId: "env_pc",
+      nodeId: "node_pc",
+    };
+    const node = {
+      id: "node_pc",
+      environmentId: "env_pc",
+      effectiveRole: "owner",
+      revokedAt: null,
+    };
+    const signIn = async (nodes: readonly unknown[], descriptor: object = local) => {
+      const status = await coordinator({
+        api: {
+          hasSessionMaterial: true,
+          restoreSession: vi.fn().mockResolvedValue({ account: { id: "account-1" } }),
+          listNodes: vi.fn().mockResolvedValue(nodes),
+        } as Partial<HostedHubApi>,
+        control: {
+          nodeClaimDescriptor: vi.fn().mockRejectedValue(new Error("refused")),
+          localIntroductionDescriptor: vi.fn().mockResolvedValue(descriptor),
+        } as unknown as DesktopHubControlClient,
+        trust: { list: vi.fn().mockResolvedValue([]) } as unknown as DesktopE2eeTrustStore,
+      }).connect();
+      return status.status === "ready" ? status.nodeId : status.status;
+    };
+
+    await expect(signIn([{ ...node, id: "node_mac" }, node])).resolves.toBe("node_pc");
+    // Nobody else's node, and nothing the backend of another Hub says.
+    await expect(signIn([{ ...node, effectiveRole: "viewer" }])).resolves.toBeNull();
+    await expect(signIn([{ ...node, environmentId: "env_mac" }])).resolves.toBeNull();
+    await expect(signIn([{ ...node, revokedAt: 1 }])).resolves.toBeNull();
+    await expect(
+      signIn([node], { ...local, hubOrigin: "https://other.example.test" }),
+    ).resolves.toBeNull();
+  });
+
   it("records the connector enable before an interactive claim, and skips the claim without it", async () => {
     // A claim that outlived an unrecorded enable came back disabled at the next
     // launch, because standby turns any existing identity off.

@@ -62,6 +62,34 @@ describe("Desktop native security helper", () => {
     ).toBe("/Applications/Ryco.app/Contents/Resources/ryco-desktop-security-helper");
   });
 
+  it("finds the Windows helper by its file name there", () => {
+    const helper = { isPackaged: true, resourcesPath: "/resources", moduleDirectory: "/ignored" };
+    expect(resolveDesktopNativeSecurityHelperPath({ ...helper, platform: "win32" })).toBe(
+      "/resources/ryco-desktop-security-helper.exe",
+    );
+  });
+
+  it("takes a key only from this system's security chip", async () => {
+    const answer = (backing: string) => async () => ({
+      ok: true,
+      backing,
+      keyRecord: signingRecord,
+      publicKey: base64(point),
+    });
+    const key = (platform: NodeJS.Platform, backing: string) =>
+      new DesktopNativeSecurityHelper({
+        run: answer(backing),
+        store: memoryStore(),
+        platform,
+      }).getSigningKey();
+    await expect(key("win32", "tpm")).resolves.toMatchObject({ algorithm: "ES256" });
+    await expect(key("win32", "secure-enclave")).rejects.toMatchObject({
+      code: "hardware_unavailable",
+    });
+    await expect(key("win32", "software")).rejects.toMatchObject({ code: "hardware_unavailable" });
+    await expect(key("darwin", "tpm")).rejects.toMatchObject({ code: "hardware_unavailable" });
+  });
+
   it("isolates development and preview records while preserving the production namespace", () => {
     const legacyProductionNamespace = desktopNativeSecurityNamespace(
       "ryco.desktop.installation.v1",

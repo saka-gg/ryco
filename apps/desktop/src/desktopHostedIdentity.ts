@@ -130,7 +130,7 @@ export type DesktopHostedIdentitySetup = (input: {
   readonly interactive: boolean;
 }) => Promise<{
   readonly nodeId: string;
-  readonly localNodeHandle: string;
+  readonly localNodeHandle: string | null;
 }>;
 
 export interface DesktopHostedGitHubActionResult {
@@ -296,9 +296,34 @@ export class DesktopHostedIdentityCoordinator {
             localNodeHandle: pin.localNodeHandle,
           };
         } catch (cause) {
-          return this.#retainedLocalNode(accountId, cause);
+          return this.#retainedLocalNode(accountId, cause).catch(() =>
+            this.#enrolledLocalNode(cause),
+          );
         }
       });
+  }
+
+  /**
+   * A node added with a code, or by another device, belongs to the account
+   * without a claim, and the Hub refuses to turn it into a claimed one. This
+   * computer's own backend says which node it is; when the account owns that
+   * node, it is this computer and not another machine beside it.
+   */
+  async #enrolledLocalNode(cause: unknown): Promise<{
+    readonly nodeId: string;
+    readonly localNodeHandle: null;
+  }> {
+    const local = await this.#control.localIntroductionDescriptor().catch(() => null);
+    if (local === null || local.hubOrigin !== this.#origin) throw cause;
+    const node = (await this.#api.listNodes()).find(
+      (candidate) =>
+        candidate.id === local.nodeId &&
+        candidate.environmentId === local.environmentId &&
+        candidate.effectiveRole === "owner" &&
+        candidate.revokedAt === null,
+    );
+    if (node === undefined) throw cause;
+    return { nodeId: node.id, localNodeHandle: null };
   }
 
   /**
