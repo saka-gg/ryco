@@ -204,7 +204,7 @@ describe("resolveModelSelection", () => {
 });
 
 describe("speed", () => {
-  const codex = { instanceId: "codex", model: "gpt-5.6-codex" };
+  const codex: ModelSelection = { instanceId: CODEX.instanceId, model: "gpt-5.6-codex" };
 
   it("runs a named model at the tier asked for, beside its effort level", async () => {
     expect(await resolve({ model: "gpt 5.6 codex", effort: "high", speed: "ultrafast" })).toEqual({
