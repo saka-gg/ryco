@@ -6,7 +6,7 @@
  */
 import { ThreadId } from "@ryco/contracts";
 import { assert, it } from "@effect/vitest";
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Layer, Option } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlStatement from "effect/sql/Statement";
 
@@ -391,6 +391,106 @@ layer("bounded long-thread reads", (it) => {
 
       yield* sql`DELETE FROM projection_thread_messages WHERE thread_id = ${threadId}`;
       yield* sql`DELETE FROM projection_turns WHERE thread_id = ${threadId}`;
+    }),
+  );
+
+  it.effect("looks for background-task evidence only in threads that recorded a task", () =>
+    Effect.gen(function* () {
+      const query = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("evidence-gate");
+      const now = "2026-10-01T00:00:00.000Z";
+      yield* sql`INSERT INTO projection_threads
+        (thread_id, project_id, title, model_selection_json, runtime_mode, interaction_mode, created_at, updated_at)
+        VALUES (${threadId}, 'evidence-project', 'Worker', '{"instanceId":"codex","model":"gpt-5"}', 'full-access', 'default', ${now}, ${now})`;
+      yield* sql`INSERT INTO projection_thread_sessions (thread_id, status, provider_name, runtime_session_id, updated_at)
+        VALUES (${threadId}, 'ready', 'codex', 'epoch', ${now})`;
+      const add = (id: string, sequence: number, kind: string, payload: object) =>
+        sql`INSERT INTO projection_thread_activities
+          (activity_id, thread_id, turn_id, tone, kind, summary, payload_json, sequence, created_at)
+          VALUES (${id}, ${threadId}, NULL, 'info', ${kind}, 'Ran', ${JSON.stringify(payload)}, ${sequence}, ${now})`;
+      const evidence = capturing(
+        /AS "hasRecords"|WITH sampled AS/,
+        query.getThreadWindow!({
+          threadId,
+          limits: { messages: 1, proposedPlans: 1, activities: 1, checkpoints: 1 },
+        }),
+      );
+
+      yield* add("tool", 1, "tool.completed", { output: "x".repeat(10_000) });
+      const without = yield* evidence;
+      assert.lengthOf(without.statements, 1);
+      // Every activity lookup of the check is answered by an index alone: no row, no payload.
+      const activitySteps = (yield* planOf(without.statements[0]!)).filter((step) =>
+        step.includes("projection_thread_activities"),
+      );
+      assert.isNotEmpty(activitySteps);
+      assert.isTrue(
+        activitySteps.every((step) => /^SEARCH \S+ USING COVERING INDEX/.test(step)),
+        JSON.stringify(activitySteps),
+      );
+
+      yield* add("task", 2, "task.started", {
+        taskId: "live",
+        runtimeSessionId: "epoch",
+        agentKind: "background",
+        isBackgrounded: true,
+      });
+      yield* add("later", 3, "tool.completed", {});
+      const withTask = yield* evidence;
+      assert.lengthOf(withTask.statements, 2);
+      assert.isTrue(
+        withTask.result.thread.activities.some(
+          (activity) => activity.kind === "background-work.checkpoint",
+        ),
+      );
+    }),
+  );
+
+  it.effect("reads the newest finished reply of a period with one backwards seek", () =>
+    Effect.gen(function* () {
+      const query = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("reply-within");
+      const at = (second: number) => `2026-10-01T00:00:0${second}.000Z`;
+      yield* sql`INSERT INTO projection_threads
+        (thread_id, project_id, title, model_selection_json, runtime_mode, interaction_mode, created_at, updated_at)
+        VALUES (${threadId}, 'reply-project', 'Worker', '{"instanceId":"codex","model":"gpt-5"}', 'full-access', 'default', ${at(0)}, ${at(0)})`;
+      for (const [id, role, second, streaming] of [
+        ["early", "assistant", 1, 0],
+        ["reply-a", "assistant", 3, 0],
+        ["reply-b", "assistant", 3, 0],
+        ["question", "user", 4, 0],
+        ["unfinished", "assistant", 5, 1],
+        ["next", "assistant", 6, 0],
+      ] as const) {
+        yield* sql`INSERT INTO projection_thread_messages
+          (message_id, thread_id, turn_id, role, text, is_streaming, created_at, updated_at)
+          VALUES (${id}, ${threadId}, NULL, ${role}, ${`text of ${id}`}, ${streaming}, ${at(second)}, ${at(second)})`;
+      }
+      const read = (from: number, before: number) =>
+        query.getThreadAssistantTextWithin!({
+          threadId,
+          createdFrom: at(from),
+          createdBefore: at(before),
+        });
+      const { result, statements } = yield* capturing(/AS message/, read(3, 6));
+      assert.deepEqual(result, Option.some("text of reply-b"));
+      assert.deepEqual(yield* read(1, 3), Option.some("text of early"));
+      assert.deepEqual(yield* read(4, 6), Option.none());
+      const plan = yield* planOf(statements[0]!);
+      assert.isTrue(
+        plan.some((step) =>
+          /^SEARCH message USING INDEX \S+ \(thread_id=\? AND created_at>\? AND created_at<\?\)/.test(
+            step,
+          ),
+        ),
+        JSON.stringify(plan),
+      );
+      assert.isFalse(plan.some((step) => step.includes("TEMP B-TREE FOR ORDER BY")));
+
+      yield* sql`UPDATE projection_threads SET deleted_at = ${at(9)} WHERE thread_id = ${threadId}`;
+      assert.deepEqual(yield* read(3, 6), Option.none());
     }),
   );
 });

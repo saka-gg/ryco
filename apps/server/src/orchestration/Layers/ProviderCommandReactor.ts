@@ -696,6 +696,35 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     );
   };
 
+  /** The newest finished reply created in `[createdFrom, createdBefore)`. */
+  const resolveAssistantTextWithin = (input: {
+    readonly threadId: ThreadId;
+    readonly createdFrom: string;
+    readonly createdBefore: string;
+  }) => {
+    const targeted = projectionSnapshotQuery.getThreadAssistantTextWithin;
+    if (targeted) {
+      return targeted(input).pipe(Effect.map(Option.getOrUndefined));
+    }
+    return projectionSnapshotQuery.getThreadDetailById(input.threadId).pipe(
+      Effect.map(
+        Option.match({
+          onNone: () => undefined,
+          onSome: (thread) =>
+            thread.messages
+              .filter(
+                (entry) =>
+                  entry.role === "assistant" &&
+                  !entry.streaming &&
+                  entry.createdAt >= input.createdFrom &&
+                  entry.createdAt < input.createdBefore,
+              )
+              .at(-1)?.text,
+        }),
+      ),
+    );
+  };
+
   /**
    * Whether a fresh session would lose part of the thread's conversation: a turn reached the
    * provider, whatever its outcome (a stopped or failed turn still left its prompt and partial
@@ -1454,23 +1483,11 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     const previousComputerPlan = computerTurnPlan(input.threadId);
     const previousAssistantText =
       input.computerUse && previousComputerPlan?.createdAt
-        ? yield* projectionSnapshotQuery.getThreadDetailById(input.threadId).pipe(
-            Effect.map(
-              Option.match({
-                onNone: () => undefined,
-                onSome: (detail) =>
-                  detail.messages
-                    .filter(
-                      (entry) =>
-                        entry.role === "assistant" &&
-                        !entry.streaming &&
-                        entry.createdAt >= previousComputerPlan.createdAt! &&
-                        entry.createdAt < input.createdAt,
-                    )
-                    .at(-1)?.text,
-              }),
-            ),
-          )
+        ? yield* resolveAssistantTextWithin({
+            threadId: input.threadId,
+            createdFrom: previousComputerPlan.createdAt,
+            createdBefore: input.createdAt,
+          })
         : undefined;
     const originalCua = usesOriginalCua(
       input.computerUse

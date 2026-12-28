@@ -291,6 +291,13 @@ const ProjectionThreadActivityWindowDbRowSchema = ProjectionThreadActivityDbRowS
     payloadBytes: NonNegativeInt,
   }),
 );
+/** The activity kinds background-task evidence is read from. */
+const BACKGROUND_EVIDENCE_KINDS = [
+  ...TASK_ACTIVITY_KINDS,
+  "background-work.session-boundary",
+] as const;
+/** How many of a thread's newest activities the evidence covers. */
+const BACKGROUND_EVIDENCE_SCAN_ROWS = 1024;
 /** Bound one worker response for preview inputs, except when a single row is larger. */
 const ACTIVITY_PREVIEW_READ_BATCH_BYTES = 2 * 1024 * 1024;
 const ACTIVITY_INLINE_BYTES = TOOL_ACTIVITY_PREVIEW_MAX_BYTES;
@@ -2203,6 +2210,69 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
       `,
   });
 
+  // Whether a thread has any row the evidence below is read from. Most threads have none, and the
+  // evidence query costs over a millisecond even then: its window functions open about twenty
+  // temporary b-trees. Index-only, so no activity row or payload is read.
+  const getBackgroundEvidenceScope = SqlSchema.findOneOption({
+    Request: ThreadIdLookupInput,
+    Result: Schema.Struct({
+      runtimeSessionId: Schema.NullOr(Schema.String),
+      hasRecords: Schema.Number,
+      scanTruncated: Schema.Number,
+      newestSequence: Schema.NullOr(NonNegativeInt),
+      newestCreatedAt: Schema.NullOr(IsoDateTime),
+    }),
+    execute: ({ threadId }) => {
+      const newestFirst = sql`
+        FROM projection_thread_activities INDEXED BY idx_projection_thread_activities_thread_sequence_created_id
+        WHERE thread_id = ${threadId}
+        ORDER BY sequence DESC, created_at DESC, activity_id DESC`;
+      return sql`
+        SELECT s.runtime_session_id AS "runtimeSessionId",
+          EXISTS (
+            SELECT 1 FROM ${threadActivitiesByKind(sql)}
+            WHERE kind IN ${sql.in(BACKGROUND_EVIDENCE_KINDS)} AND thread_id = ${threadId}
+          ) AS "hasRecords",
+          EXISTS (
+            SELECT 1 ${newestFirst} LIMIT 1 OFFSET ${BACKGROUND_EVIDENCE_SCAN_ROWS}
+          ) AS "scanTruncated",
+          (SELECT sequence ${newestFirst} LIMIT 1) AS "newestSequence",
+          (SELECT created_at ${newestFirst} LIMIT 1) AS "newestCreatedAt"
+        FROM projection_thread_sessions s
+        WHERE s.thread_id = ${threadId}
+      `;
+    },
+  });
+
+  /**
+   * The evidence rows of `listBackgroundTaskEvidence`, without running it for a thread that
+   * holds no task record. Such a thread's only possible row says that the scan bound cut its
+   * history, as the full query reports it.
+   */
+  const readBackgroundTaskEvidence = (threadId: ThreadId) =>
+    getBackgroundEvidenceScope({ threadId }).pipe(
+      Effect.flatMap((scope) => {
+        if (Option.isNone(scope)) return Effect.succeed([]);
+        const { hasRecords, scanTruncated, runtimeSessionId, newestSequence, newestCreatedAt } =
+          scope.value;
+        if (hasRecords) return listBackgroundTaskEvidence({ threadId });
+        if (!scanTruncated || newestCreatedAt === null) return Effect.succeed([]);
+        return Effect.succeed([
+          {
+            activityId: EventId.make("background-work:evidence-omitted"),
+            threadId,
+            turnId: null,
+            tone: "info",
+            kind: "background-work.omitted",
+            summary: "Older background task details unavailable",
+            payload: { runtimeSessionId },
+            sequence: newestSequence,
+            createdAt: newestCreatedAt,
+          } satisfies Schema.Schema.Type<typeof ProjectionThreadActivityDbRowSchema>,
+        ]);
+      }),
+    );
+
   // Recover bounded lifecycle evidence independently of the paginated transcript.
   // Only the current runtime epoch participates. Rank each independent field:
   // sparse progress must not erase a prior pause or foreground transition.
@@ -2212,15 +2282,20 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     execute: ({ threadId }) => sql`
       WITH sampled AS MATERIALIZED (
         -- Index range scan, bounded BEFORE any JSON parsing or window ranking.
-        -- At most 1025 index entries and 4 KiB per payload (4 MiB + sentinel).
+        -- At most 1025 index entries and 4 KiB per payload (4 MiB + sentinel). Only the kinds
+        -- evidence is read from load their payload, and octet_length sizes it from the record
+        -- header: tool outputs are most of a thread's bytes and never read here.
         SELECT activity_id, thread_id, turn_id, tone, kind, substr(summary, 1, 180) AS summary,
-          CASE WHEN length(CAST(payload_json AS BLOB)) <= 4096 THEN payload_json ELSE '{}' END AS payload_json,
-          length(CAST(payload_json AS BLOB)) > 4096 AS oversized, sequence, created_at
+          CASE WHEN kind IN ${sql.in(BACKGROUND_EVIDENCE_KINDS)} AND octet_length(payload_json) <= 4096
+            THEN payload_json ELSE '{}' END AS payload_json,
+          octet_length(payload_json) > 4096 AS oversized, sequence, created_at
         FROM projection_thread_activities INDEXED BY idx_projection_thread_activities_thread_sequence_created_id
         WHERE thread_id = ${threadId}
-        ORDER BY sequence DESC, created_at DESC, activity_id DESC LIMIT 1025
+        ORDER BY sequence DESC, created_at DESC, activity_id DESC
+        LIMIT ${BACKGROUND_EVIDENCE_SCAN_ROWS + 1}
       ), bounded AS MATERIALIZED (
-        SELECT * FROM sampled ORDER BY sequence DESC, created_at DESC, activity_id DESC LIMIT 1024
+        SELECT * FROM sampled ORDER BY sequence DESC, created_at DESC, activity_id DESC
+        LIMIT ${BACKGROUND_EVIDENCE_SCAN_ROWS}
       ), scoped AS (
         SELECT a.*, json_extract(a.payload_json, '$.taskId') AS task_id,
           ROW_NUMBER() OVER (ORDER BY a.sequence DESC, a.created_at DESC, a.activity_id DESC) AS rank
@@ -2288,7 +2363,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         (SELECT created_at FROM sampled ORDER BY sequence DESC, created_at DESC, activity_id DESC LIMIT 1), 0
       FROM projection_thread_sessions s WHERE s.thread_id = ${threadId} AND (
         EXISTS (SELECT 1 FROM bounded WHERE oversized = 1 AND kind LIKE 'task.%') OR (
-          (SELECT count(*) FROM sampled) > 1024 AND NOT EXISTS (
+          (SELECT count(*) FROM sampled) > ${BACKGROUND_EVIDENCE_SCAN_ROWS} AND NOT EXISTS (
             SELECT 1 FROM bounded WHERE kind = 'background-work.session-boundary'
               AND json_extract(payload_json, '$.runtimeSessionId') = s.runtime_session_id
           )
@@ -2739,6 +2814,33 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
         AND ${artifactMessageCondition}
       ORDER BY created_at DESC, message_id DESC
       LIMIT ${limit}
+    `,
+  });
+
+  // A backwards seek on (thread_id, created_at, message_id) that stops at the first match.
+  const getThreadAssistantTextWithinRow = SqlSchema.findOneOption({
+    Request: Schema.Struct({
+      threadId: ThreadId,
+      createdFrom: Schema.String,
+      createdBefore: Schema.String,
+    }),
+    Result: Schema.Struct({
+      text: Schema.String,
+      assembledText: Schema.NullOr(MessageTextFromSql),
+    }),
+    execute: ({ threadId, createdFrom, createdBefore }) => sql`
+      SELECT ${messageTextColumns(sql, "message")}
+      FROM projection_thread_messages AS message
+      INNER JOIN projection_threads AS thread
+        ON thread.thread_id = message.thread_id
+      WHERE message.thread_id = ${threadId}
+        AND thread.deleted_at IS NULL
+        AND message.created_at >= ${createdFrom}
+        AND message.created_at < ${createdBefore}
+        AND message.role = 'assistant'
+        AND message.is_streaming = 0
+      ORDER BY message.created_at DESC, message.message_id DESC
+      LIMIT 1
     `,
   });
 
@@ -4871,7 +4973,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                   ),
                 ),
               ),
-              listBackgroundTaskEvidence({ threadId: input.threadId }).pipe(
+              readBackgroundTaskEvidence(input.threadId).pipe(
                 Effect.mapError(
                   toPersistenceSqlOrDecodeError(
                     "ProjectionSnapshotQuery.getThreadWindow:backgroundEvidence:query",
@@ -5488,6 +5590,19 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
       Effect.map(Option.map(mapMessageRow)),
     );
 
+  const getThreadAssistantTextWithin: NonNullable<
+    ProjectionSnapshotQueryShape["getThreadAssistantTextWithin"]
+  > = (input) =>
+    getThreadAssistantTextWithinRow(input).pipe(
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "ProjectionSnapshotQuery.getThreadAssistantTextWithin:query",
+          "ProjectionSnapshotQuery.getThreadAssistantTextWithin:decodeRow",
+        ),
+      ),
+      Effect.map(Option.map(resolveMessageText)),
+    );
+
   const listThreadArtifactMessages: NonNullable<
     ProjectionSnapshotQueryShape["listThreadArtifactMessages"]
   > = (input) =>
@@ -5696,6 +5811,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     getThreadTitleMessages,
     getThreadHistoryPage,
     getThreadMessageById,
+    getThreadAssistantTextWithin,
     listThreadArtifactMessages,
     listThreadMessagesByTurn,
     getThreadHistoryRepairContext,
