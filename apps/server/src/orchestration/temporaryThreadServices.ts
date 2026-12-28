@@ -19,7 +19,10 @@ import { CheckpointStore } from "../checkpointing/Services/CheckpointStore.ts";
 import { readLifecycleMarker, writeLifecycleMarker } from "../persistence/lifecycleMarkers.ts";
 import { ProviderEventLoggers } from "../provider/Layers/ProviderEventLoggers.ts";
 import { ProviderService } from "../provider/Services/ProviderService.ts";
-import { ProviderSessionDirectory } from "../provider/Services/ProviderSessionDirectory.ts";
+import {
+  type ProviderRuntimeBinding,
+  ProviderSessionDirectory,
+} from "../provider/Services/ProviderSessionDirectory.ts";
 import { emptyFolderEntries } from "../project/chatFolderCleanup.ts";
 import { isChatFolderNameOf } from "../project/chatFolderNames.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -31,6 +34,8 @@ import { OrchestrationEngineService } from "./Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "./Services/ProjectionSnapshotQuery.ts";
 import { ThreadDeletionReactor } from "./Services/ThreadDeletionReactor.ts";
 import {
+  conversationKey,
+  conversationsToDelete,
   makeThreadErasure,
   type ProviderConversation,
   ThreadErasureError,
@@ -85,33 +90,33 @@ export const runNodeTemporaryThreads = Effect.gen(function* () {
 
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
 
-  /** What the thread's provider session is now, as its driver needs it to delete it. */
+  /** The provider session a thread's binding names, as its driver needs it to delete it. */
+  const conversationOf = (binding: ProviderRuntimeBinding): ProviderConversation | null => {
+    const { providerInstanceId, resumeCursor, runtimePayload } = binding;
+    if (providerInstanceId === undefined || resumeCursor == null) return null;
+    const cwd = readCwd(runtimePayload);
+    return { instanceId: providerInstanceId, resumeCursor, ...(cwd ? { cwd } : {}) };
+  };
   const currentConversation = (threadId: ThreadId) =>
-    directory.getBinding(threadId).pipe(
-      Effect.map((binding): ProviderConversation | null => {
-        const { providerInstanceId, resumeCursor, runtimePayload } = Option.getOrElse(
-          binding,
-          () => ({ providerInstanceId: undefined, resumeCursor: null, runtimePayload: null }),
-        );
-        if (providerInstanceId === undefined || resumeCursor == null) return null;
-        const cwd = readCwd(runtimePayload);
-        return { instanceId: providerInstanceId, resumeCursor, ...(cwd ? { cwd } : {}) };
-      }),
+    directory
+      .getBinding(threadId)
+      .pipe(
+        Effect.map((binding) => (Option.isSome(binding) ? conversationOf(binding.value) : null)),
+      );
+  const conversationsOfOthers = (threadId: ThreadId) =>
+    directory.listBindings().pipe(
+      Effect.map((bindings) =>
+        bindings.flatMap((binding) => {
+          const conversation = binding.threadId === threadId ? null : conversationOf(binding);
+          return conversation === null ? [] : [conversation];
+        }),
+      ),
     );
   const notedConversations = (threadId: ThreadId) =>
     readLifecycleMarker(conversationsMarker(threadId)).pipe(
       withSql,
       Effect.map((stored) => parseConversations(Option.getOrUndefined(stored))),
     );
-  /** The cursor also counts turns: only another session is another conversation. */
-  const sessionKey = (conversation: ProviderConversation) => {
-    const cursor = conversation.resumeCursor as Readonly<Record<string, unknown>>;
-    return JSON.stringify([
-      conversation.instanceId,
-      cursor["resume"] ?? cursor["threadId"] ?? cursor["sessionId"] ?? cursor,
-    ]);
-  };
-
   const erasure = makeThreadErasure(sql, {
     awaitCleanup: (threadId, deletionSequence) =>
       Effect.gen(function* () {
@@ -136,13 +141,10 @@ export const runNodeTemporaryThreads = Effect.gen(function* () {
       Effect.gen(function* () {
         const noted = yield* notedConversations(threadId);
         const current = yield* currentConversation(threadId);
-        return [
-          ...new Map(
-            [...noted, ...(current === null ? [] : [current])].map(
-              (conversation) => [sessionKey(conversation), conversation] as const,
-            ),
-          ).values(),
-        ];
+        return conversationsToDelete(
+          [...noted, ...(current === null ? [] : [current])],
+          yield* conversationsOfOthers(threadId),
+        );
       }).pipe(Effect.mapError((cause) => new ThreadErasureError({ step: "conversation", cause }))),
     deleteConversation: (conversation) =>
       (providers.deleteConversation?.(conversation) ?? Effect.void).pipe(
@@ -208,7 +210,7 @@ export const runNodeTemporaryThreads = Effect.gen(function* () {
         const current = yield* currentConversation(threadId);
         if (current === null) return;
         const noted = yield* notedConversations(threadId);
-        if (noted.some((entry) => sessionKey(entry) === sessionKey(current))) return;
+        if (noted.some((entry) => conversationKey(entry) === conversationKey(current))) return;
         yield* writeLifecycleMarker(
           conversationsMarker(threadId),
           JSON.stringify([...noted, current]),

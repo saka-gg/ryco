@@ -54,6 +54,29 @@ export interface ProviderConversation {
   readonly cwd?: string;
 }
 
+/** The cursor also counts turns: only another session is another conversation. */
+export function conversationKey(conversation: ProviderConversation): string {
+  const cursor = conversation.resumeCursor as Readonly<Record<string, unknown>>;
+  return JSON.stringify([
+    conversation.instanceId,
+    cursor["resume"] ?? cursor["threadId"] ?? cursor["sessionId"] ?? cursor,
+  ]);
+}
+
+/**
+ * Which conversations go with a chat: each once, and none that another thread continues. Every
+ * thread has a session of its own today; deleting a shared one would take that thread's memory.
+ */
+export function conversationsToDelete(
+  own: ReadonlyArray<ProviderConversation>,
+  ofOtherThreads: ReadonlyArray<ProviderConversation>,
+): ReadonlyArray<ProviderConversation> {
+  const kept = new Set(ofOtherThreads.map(conversationKey));
+  return [...new Map(own.map((entry) => [conversationKey(entry), entry] as const)).values()].filter(
+    (entry) => !kept.has(conversationKey(entry)),
+  );
+}
+
 export interface ThreadErasureDeps {
   /** Its session is stopped and its terminals are gone, with their history. */
   readonly awaitCleanup: (
