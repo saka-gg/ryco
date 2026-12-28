@@ -61,7 +61,10 @@ export function LinkedNodesSettings() {
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   const linkable = nodes.filter((node) => node.unavailable === null);
-  const unavailable = nodes.filter((node) => node.unavailable !== null);
+  // The devices above say which one is offline; what else keeps one from linking is said here.
+  const unavailable = nodes.filter(
+    (node) => node.unavailable !== null && node.unavailable !== "offline",
+  );
 
   return (
     <SettingsSection
