@@ -56,8 +56,8 @@ vi.mock("react", async (importOriginal) => {
     },
   };
 });
-vi.mock("@ryco/shared/htmlRender", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@ryco/shared/htmlRender")>();
+vi.mock("@ryco/shared/htmlRenderMetadata", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ryco/shared/htmlRenderMetadata")>();
   return { ...actual, htmlRenderOfAttachment: vi.fn(actual.htmlRenderOfAttachment) };
 });
 vi.mock("react-native", () => ({
