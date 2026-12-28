@@ -24,6 +24,7 @@ import { NODE_HUB_APPS_FEATURE, type HubAppNodePolicy } from "@ryco/contracts/hu
 import type { HubConnectorConfig } from "../config.ts";
 import type { HubEnrollmentMetadata } from "../hubIdentity/HubEnrollmentClient.ts";
 import type { HubIdentityProcessLock } from "../hubIdentity/HubIdentityProcessLock.ts";
+import type { PendingHubEnrollmentState } from "../hubIdentity/LocalHubIdentityState.ts";
 import type { NodeE2eeAdvertisement } from "../hubIdentity/NodeE2eeCapabilityStatement.ts";
 import type { E2eeAccountGrantNodeVerificationInput } from "@ryco/shared/relayE2eeHandshake";
 import {
@@ -218,6 +219,15 @@ export class RelayInboundFrameOrder {
   }
 }
 
+/**
+ * Whether somebody can still approve this pending record at the Hub. An account sign-in keeps its
+ * prepared key in the same slot (`native-claim`): nobody approves that one, and the next sign-in or
+ * enrollment takes it over, so waiting for it would never end.
+ */
+function awaitsApproval(pending: PendingHubEnrollmentState | null): boolean {
+  return pending !== null && (pending.kind ?? "device-code") === "device-code";
+}
+
 export interface HubConnectorHubApps {
   /** What this node allows right now; read for every connection and every change. */
   readonly readPolicy: () => Promise<HubAppNodePolicy>;
@@ -289,6 +299,12 @@ export class HubConnector {
   #retryNotBefore = 0;
   #started = false;
   #stopping = false;
+  /** Turned off by the owner while this process runs; only `resume` ends it (`pause`). */
+  #paused = false;
+  /** The teardown of a pause in progress, which a `resume` waits for. */
+  #pausing: Promise<void> | undefined;
+  /** Running `asIdentityOwner` operations: a pause leaves them the identity. */
+  #ownerOperations = 0;
   #connecting: number | null = null;
   /**
    * The Hub-issued id of the identity this connector authenticates with.
@@ -440,7 +456,7 @@ export class HubConnector {
    * because the machine slept or moved, not because of what was tried before.
    */
   nudge(): void {
-    if (!this.#started || this.#stopping) return;
+    if (!this.#started || this.#stopping || this.#paused) return;
     this.#attempt = 0;
     const status = this.#state.snapshot();
     if (status.state === "online") {
@@ -537,7 +553,9 @@ export class HubConnector {
   }
 
   status(): HubConnectorStatus {
-    return this.#state.snapshot();
+    return this.#paused
+      ? { ...this.#state.snapshot(), paused: true as const }
+      : this.#state.snapshot();
   }
 
   e2eeSnapshot(): HubConnectorE2eeSnapshot {
@@ -599,7 +617,7 @@ export class HubConnector {
     if (this.#started || this.#stopping) return;
     this.#started = true;
     const generation = this.#state.generation;
-    if (!this.#config.enabled) return;
+    if (!this.#config.enabled || this.#paused) return;
     if (!this.#runsConnector()) {
       this.#state.transition("degraded", {
         degradedMode: "operator_action_required",
@@ -615,7 +633,32 @@ export class HubConnector {
   }
 
   /**
-   * Retry now, on an operator's say-so.
+   * Turn the connector off now, on the owner's say-so, without ending the
+   * process: the socket and its channels close and every retry is dropped.
+   *
+   * Nothing but `resume` turns it on again: a wake, a network change and
+   * whatever was in flight all leave it alone. The identity is kept, and handed
+   * back so that another local copy may use it meanwhile. Whether the next
+   * launch starts it is the caller's to save.
+   */
+  async pause(): Promise<HubConnectorStatus> {
+    if (this.#stopping || !this.#config.enabled) return this.status();
+    this.#paused = true;
+    this.#stopLivenessWatch();
+    this.#attempt = 0;
+    // Closes the socket and drops the timers before its first await.
+    const teardown = this.#teardownConnection();
+    this.#state.transition("disabled");
+    const pausing = teardown.then(async () => {
+      if (this.#paused && this.#ownerOperations === 0) await this.#handBackIdentity();
+    });
+    this.#pausing = pausing.catch(() => undefined);
+    await pausing;
+    return this.status();
+  }
+
+  /**
+   * Retry now, on an operator's say-so, or connect again after `pause`.
    *
    * Clears any scheduled retry and the slow-retry budgets: an owner pressing
    * Retry after stopping a duplicate process, or unlocking a keychain, has
@@ -624,6 +667,12 @@ export class HubConnector {
    */
   async resume(): Promise<void> {
     if (!this.#started || this.#stopping || !this.#config.enabled) return;
+    if (this.#paused) {
+      await this.#pausing;
+      if (this.#stopping) return;
+      this.#paused = false;
+      if (this.#runsConnector()) this.#startLivenessWatch();
+    }
     if (this.#state.snapshot().state === "revoked") return;
     if (
       this.#session !== undefined ||
@@ -667,10 +716,9 @@ export class HubConnector {
     }
     if (!this.#state.isCurrent(generation) || this.#stopping) return;
     if (identity.activeNode === null) {
-      this.#state.transition(
-        identity.pendingEnrollment === null ? "enrolling" : "awaiting_approval",
-      );
-      if (identity.pendingEnrollment !== null) this.#scheduleEnrollmentPoll(0);
+      const approval = awaitsApproval(identity.pendingEnrollment);
+      this.#state.transition(approval ? "awaiting_approval" : "enrolling");
+      if (approval) this.#scheduleEnrollmentPoll(0);
       return;
     }
     if (identity.activeNode.hubOrigin !== this.#config.origin) {
@@ -693,9 +741,10 @@ export class HubConnector {
    */
   async #claimIdentity(generation: number): Promise<boolean> {
     const claim = await this.#takeIdentity();
-    if (this.#stopping) {
-      // `stop()` handed the identity back while this claim was in flight.
-      await this.#handBackIdentity();
+    if (this.#stopping || this.#paused) {
+      // `stop()` or `pause()` handed the identity back while this claim was in flight. An owner
+      // operation that a pause left running still needs it, and hands it back itself.
+      if (this.#stopping || this.#ownerOperations === 0) await this.#handBackIdentity();
       return false;
     }
     if (!this.#state.isCurrent(generation)) return false;
@@ -747,8 +796,13 @@ export class HubConnector {
     await this.#identity.completeStartup?.();
   }
 
-  /** Whether this connector is configured to connect, and so keeps a claim it takes. */
+  /** Whether this connector may connect now, and so keeps a claim it takes. */
   #runsConnector(): boolean {
+    return !this.#paused && this.#canRun();
+  }
+
+  /** Whether this connector is configured to connect at all. */
+  #canRun(): boolean {
     return (
       this.#config.enabled &&
       this.#config.configurationIssue === undefined &&
@@ -789,20 +843,22 @@ export class HubConnector {
 
   async asIdentityOwner<A>(operation: () => Promise<A>): Promise<A> {
     if (this.#stopping) throw new Error("Hub identity is unavailable while stopping.");
-    const claim = await this.#takeIdentity();
-    if (claim === "held") throw new HubIdentityInUseError();
+    this.#ownerOperations += 1;
+    let claim: "owned" | "claimed" | "unlocked" | "held" | undefined;
     try {
+      claim = await this.#takeIdentity();
+      if (claim === "held") throw new HubIdentityInUseError();
       await this.#completeIdentityStartup();
       return await operation();
     } finally {
-      if (claim === "claimed") {
-        if (!this.#runsConnector() || this.#stopping) {
-          await this.#handBackIdentity();
-        } else if (this.#state.snapshot().failure === "connection_replaced") {
-          // Only the local lock wait is nudgeable; a Hub displacement keeps
-          // its spacing (`nudge`).
-          this.nudge();
-        }
+      this.#ownerOperations -= 1;
+      if (!this.#runsConnector() || this.#stopping) {
+        // The last one out: a pause leaves the identity to the operations it finds running.
+        if (this.#ownsIdentity && this.#ownerOperations === 0) await this.#handBackIdentity();
+      } else if (claim === "claimed" && this.#state.snapshot().failure === "connection_replaced") {
+        // Only the local lock wait is nudgeable; a Hub displacement keeps its
+        // spacing (`nudge`).
+        this.nudge();
       }
     }
   }
@@ -815,7 +871,7 @@ export class HubConnector {
     if (!this.#state.isCurrent(initialGeneration) || this.#stopping) {
       throw new Error("Hub enrollment start was superseded.");
     }
-    if (state.activeNode !== null || state.pendingEnrollment !== null) {
+    if (state.activeNode !== null || awaitsApproval(state.pendingEnrollment)) {
       throw new Error("Hub enrollment cannot be started in the current state.");
     }
     const generation = this.#state.invalidateGeneration();
@@ -901,7 +957,7 @@ export class HubConnector {
           ...(fingerprint === null || fingerprint === undefined ? {} : { fingerprint }),
         };
       }
-      if (state.pendingEnrollment !== null) return { enrolled: "pending" };
+      if (awaitsApproval(state.pendingEnrollment)) return { enrolled: "pending" };
       return { enrolled: "none" };
     } catch {
       return { enrolled: "unknown" };
@@ -1068,8 +1124,8 @@ export class HubConnector {
     // socket, timer, or channel survives the teardown above. `enrolling` is only
     // honest once the connector is actually configured to enroll.
     this.#state.transition("disabled");
-    if (this.#runsConnector()) {
-      this.#state.transition("enrolling");
+    if (this.#canRun()) {
+      if (!this.#paused) this.#state.transition("enrolling");
       this.#started = true;
     }
     await releaseLeaveClaim();
@@ -1079,6 +1135,7 @@ export class HubConnector {
   async #connect(): Promise<void> {
     if (
       this.#stopping ||
+      this.#paused ||
       this.#session !== undefined ||
       (this.#connecting !== null && this.#state.isCurrent(this.#connecting))
     )
@@ -1227,6 +1284,7 @@ export class HubConnector {
     if (
       !this.#started ||
       this.#stopping ||
+      this.#paused ||
       !this.#config.enabled ||
       this.#config.configurationIssue !== undefined ||
       this.#config.origin === undefined

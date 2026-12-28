@@ -46,6 +46,7 @@ function service(
   return {
     connectorEnabled: true,
     status: () => status,
+    pause: async () => status,
     resume: async () => undefined,
     enroll: async () => {
       throw new Error("unused");

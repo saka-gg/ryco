@@ -26,7 +26,28 @@ export const settingsWindowsMessages = defineMessages("settingsWindows", {
   "firewall.failed": "Windows did not take the rule. Your other devices are still kept out.",
   "accountKeys.title": "Ryco account",
   "accountKeys.noTpm":
-    "You can’t sign in to your account on this PC: Ryco keeps an account’s keys only in a TPM 2.0 security chip, and Windows offers none here. It may be turned off in the PC’s firmware settings (UEFI). Your other devices can still use this PC once it is added with a code.",
+    "Sign in, and your other devices show up here. Windows offers Ryco no security chip on this PC, so it asks you first whether Windows may keep your account’s keys instead.",
+  "accountKeys.signIn": "Sign in",
+  "accountKeys.signingIn": "Opening sign-in…",
+  "accountKeys.failed": "Signing in did not work. Try again.",
+  "withoutChip.title": "Sign in without a security chip?",
+  "withoutChip.body":
+    "This PC has no security chip that Ryco can use, so Windows would keep your account’s keys, encrypted for your Windows user. A harmful program that runs as you could copy them and use your account elsewhere, until you remove this PC from your account on another device.",
+  "withoutChip.tip":
+    "Many PCs have the chip and only turned it off. Look for “Intel PTT” or “AMD fTPM” in the firmware settings (UEFI). Then this question is gone.",
+  "withoutChip.cancel": "Cancel",
+  "withoutChip.continue": "Continue to sign-in",
+  "withoutChip.row": "Without a security chip",
+  "withoutChip.rowDescription":
+    "Windows keeps your account’s keys on this PC, because it has no security chip that Ryco can use.",
+  "withoutChip.chipAvailable":
+    "This PC has a security chip now. Let it keep your account’s keys: Ryco restarts, and you sign in once more.",
+  "withoutChip.end": "Delete keys",
+  "withoutChip.useChip": "Use the chip",
+  "withoutChip.endTitle": "Delete this PC’s account keys?",
+  "withoutChip.endBody":
+    "Ryco signs out, takes this app out of your account, deletes the keys and restarts. Your chats stay, on this PC and on your other devices, and you can sign in again at any time.",
+  "withoutChip.endFailed": "The keys were not deleted. Try again.",
   "accountKeys.checkFailed":
     "Windows did not say whether this PC has a TPM 2.0 security chip for your account’s keys, so you can’t sign in yet.",
   "accountKeys.checkAgain": "Check again",

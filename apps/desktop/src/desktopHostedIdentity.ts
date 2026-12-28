@@ -172,6 +172,9 @@ interface DesktopPreparedAccountWork {
   readonly settled: Promise<void>;
 }
 
+/** How long signing out waits for the Hub before it goes on without it. */
+const DESKTOP_SIGN_OUT_TIMEOUT_MS = 5_000;
+
 export class DesktopHostedIdentityCoordinator {
   readonly #origin: string;
   readonly #installationId: string;
@@ -458,8 +461,20 @@ export class DesktopHostedIdentityCoordinator {
     return this.#api.hasSessionMaterial;
   }
 
+  /**
+   * Signs this installation out, at the Hub and here. Without an answer in time
+   * it is signed out here all the same: the Hub's session then ends by itself,
+   * and nothing is left that could use it (it is bound to this device's key).
+   * A key that no chip holds leaves the account as well, until the next sign-in.
+   */
   async disconnect(): Promise<void> {
     await this.#idle();
+    if (this.#security.custody === "windows") await this.#revokeOwnEnrollment();
+    if (this.#api.hasSessionMaterial) {
+      await this.#api
+        .signOut(AbortSignal.timeout(DESKTOP_SIGN_OUT_TIMEOUT_MS))
+        .catch(() => undefined);
+    }
     // A prepared restore answered for the credentials this clears; the next
     // resume must not adopt it (or its account work) as the signed-out
     // installation's session.
@@ -468,6 +483,26 @@ export class DesktopHostedIdentityCoordinator {
     this.#api.clearSessionMaterial();
     await this.#credentials.clear();
     await this.#nativeE2eeEnrollment?.invalidate("signed-out");
+  }
+
+  /**
+   * Takes this device out of the account at the Hub, which ends every sign-in of
+   * its key in the same step. The key may be deleted next, and nobody could
+   * remove its entry from the account's devices from here any more.
+   */
+  async #revokeOwnEnrollment(): Promise<void> {
+    const enrollment = this.#nativeE2eeEnrollment?.getState().ready?.enrollment;
+    if (enrollment === undefined) return;
+    await this.#api
+      .revokeE2eeDevice(
+        enrollment.enrollmentId,
+        {
+          expectedEnrollmentRevision: enrollment.enrollmentRevision,
+          reasonCode: "device_signed_out",
+        },
+        AbortSignal.timeout(DESKTOP_SIGN_OUT_TIMEOUT_MS),
+      )
+      .catch(() => undefined);
   }
 
   get nativeE2eeEnrollmentState(): NativeE2eeEnrollmentState | null {

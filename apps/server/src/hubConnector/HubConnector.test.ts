@@ -2084,6 +2084,87 @@ describe("HubConnector", () => {
       await connector.stop();
     });
 
+    it("stays off once the owner turned it off, whatever the machine or the network does", async () => {
+      let network = "192.168.1.2";
+      const { clock, sockets, connector } = await onlineConnector({ network: () => network });
+
+      const status = await connector.pause();
+      expect(status).toMatchObject({ state: "disabled", paused: true });
+      expect(sockets[0]!.closeCalls).toBe(1);
+      expect(clock.timers.size).toBe(0);
+
+      // A late close of that socket, a wake, a new network and a nudge change nothing.
+      sockets[0]!.emit("close", {} as CloseEvent);
+      clock.sleep(10 * 60_000);
+      network = "10.0.0.7";
+      connector.nudge();
+      await clock.advance(120_000);
+      await settle();
+      expect(sockets).toHaveLength(1);
+      expect(connector.status()).toMatchObject({ state: "disabled", paused: true });
+
+      const resuming = connector.resume();
+      await settle();
+      expect(sockets).toHaveLength(2);
+      sockets[1]!.emit("open", {} as Event);
+      sockets[1]!.emit("message", {
+        data: encoded({
+          type: "ready",
+          protocolMajor: 1,
+          protocolMinor: 2,
+          limits: RELAY_INITIAL_LIMITS,
+        }),
+      } as MessageEvent);
+      await resuming;
+      expect(connector.status().state).toBe("online");
+      expect(connector.status().paused).toBeUndefined();
+
+      // The watch is back too: a wake proves this socket again.
+      clock.sleep(10 * 60_000);
+      await clock.advance(5_000);
+      await settle();
+      expect(sentFrames(sockets[1]!).some((frame) => frame.type === "ping")).toBe(true);
+      await connector.stop();
+      expect(clock.timers.size).toBe(0);
+    });
+
+    it("drops the retry it was waiting for when it is turned off", async () => {
+      const { clock, sockets, connector } = await onlineConnector();
+      sockets[0]!.emit("close", {} as CloseEvent);
+      await settle();
+      expect(connector.status()).toMatchObject({ degradedMode: "backing_off" });
+
+      await connector.pause();
+      expect(clock.timers.size).toBe(0);
+      await clock.advance(10 * 60_000);
+      await settle();
+      expect(sockets).toHaveLength(1);
+      expect(connector.status()).toEqual(
+        expect.objectContaining({ state: "disabled", paused: true }),
+      );
+      expect(connector.status().nextRetryAt).toBeUndefined();
+      await connector.stop();
+    });
+
+    it("lets go of an attempt that is under way when it is turned off", async () => {
+      const { clock, sockets, connector } = await onlineConnector();
+      sockets[0]!.emit("close", {} as CloseEvent);
+      await settle();
+      await clock.advance(1_000);
+      await settle();
+      expect(sockets).toHaveLength(2);
+
+      const paused = connector.pause();
+      sockets[1]!.emit("open", {} as Event);
+      await paused;
+      await settle();
+      expect(connector.status()).toMatchObject({ state: "disabled", paused: true });
+      expect(sockets[1]!.closeCalls).toBeGreaterThan(0);
+      expect(clock.timers.size).toBe(0);
+      await expect(connector.enroll()).rejects.toThrow("unavailable");
+      await connector.stop();
+    });
+
     it("retries immediately when the network changes while backing off", async () => {
       let network = "192.168.1.2";
       const { clock, sockets, connector } = await onlineConnector({ network: () => network });
@@ -2389,6 +2470,143 @@ describe("HubConnector", () => {
       failure: "identity_store_unavailable",
     });
     expect(clock.timers.size).toBe(0);
+    await connector.stop();
+  });
+
+  it("does not wait for an approval of a sign-in that broke off", async () => {
+    const clock = scheduler();
+    let polls = 0;
+    const activeIdentity = identity();
+    const connector = new HubConnector({
+      config: enabledConfig,
+      identity: {
+        ...activeIdentity,
+        readState: async () => ({
+          ...(await activeIdentity.readState()),
+          activeNode: null,
+          pendingEnrollment: {
+            kind: "native-claim" as const,
+            hubOrigin: "https://relay.example",
+            keySecretName: "node-key.native-claim.fixture",
+            pollingSecretName: "native-claim.marker.fixture",
+            label: null,
+            deviceCode: null,
+            createdAt: 1,
+            expiresAt: null,
+            pollIntervalMs: null,
+            cleanupRequested: false,
+          },
+        }),
+        pollEnrollment: async () => {
+          polls += 1;
+          throw new Error("not resumable");
+        },
+      },
+      transport: {
+        open: () => {
+          throw new Error("unused");
+        },
+      },
+      channels: { open: async () => Promise.reject(new Error("unused")) },
+      enrollmentMetadata,
+      livenessWatch: false,
+      scheduler: clock.value,
+    });
+    await connector.start();
+    await clock.advance(10 * 60_000);
+    await settle();
+    // Ready for a sign-in or an enrollment, not "reconnecting" for good.
+    expect(connector.status().state).toBe("enrolling");
+    expect(polls).toBe(0);
+    expect(clock.timers.size).toBe(0);
+    expect(await connector.identitySummary()).toEqual({ enrolled: "none" });
+    await connector.stop();
+  });
+
+  it("leaves the identity to another local copy while it is turned off", async () => {
+    const clock = scheduler();
+    const lockCalls: string[] = [];
+    const connector = new HubConnector({
+      config: enabledConfig,
+      identity: identity(),
+      transport: { open: () => new FakeSocket() },
+      channels: { open: async () => Promise.reject(new Error("unused")) },
+      enrollmentMetadata,
+      livenessWatch: false,
+      scheduler: clock.value,
+      processLock: {
+        acquire: async () => {
+          lockCalls.push("acquire");
+          return "acquired";
+        },
+        release: async () => {
+          lockCalls.push("release");
+        },
+      },
+    });
+    void connector.start();
+    await settle();
+    expect(lockCalls).toEqual(["acquire"]);
+
+    // An operation that is running keeps the identity until it is done.
+    let finish: () => void = () => undefined;
+    const operation = connector.asIdentityOwner(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    await settle();
+    await connector.pause();
+    expect(lockCalls).toEqual(["acquire"]);
+    finish();
+    await operation;
+    expect(lockCalls).toEqual(["acquire", "release"]);
+
+    // Leaving works while it is off, and does not turn it on.
+    expect(await connector.leave()).toMatchObject({ state: "disabled", paused: true });
+    expect(lockCalls).toEqual(["acquire", "release", "acquire", "release"]);
+    void connector.resume();
+    await settle();
+    expect(connector.status().paused).toBeUndefined();
+    expect(connector.status().state).not.toBe("disabled");
+    await connector.stop();
+  });
+
+  it("leaves the identity to a running operation when it is turned off while both still claim it", async () => {
+    const clock = scheduler();
+    const lockCalls: string[] = [];
+    const answers: Array<() => void> = [];
+    const connector = new HubConnector({
+      config: enabledConfig,
+      identity: identity(),
+      transport: { open: () => new FakeSocket() },
+      channels: { open: async () => Promise.reject(new Error("unused")) },
+      enrollmentMetadata,
+      livenessWatch: false,
+      scheduler: clock.value,
+      processLock: {
+        acquire: () => {
+          lockCalls.push("acquire");
+          return new Promise((resolve) => answers.push(() => resolve("acquired")));
+        },
+        release: async () => {
+          lockCalls.push("release");
+        },
+      },
+    });
+    void connector.start();
+    let finish: () => void = () => undefined;
+    const operation = connector.asIdentityOwner(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    await settle();
+    expect(answers).toHaveLength(2);
+    const paused = connector.pause();
+    for (const answer of answers) answer();
+    await paused;
+    await settle();
+    expect(lockCalls).toEqual(["acquire", "acquire"]);
+    finish();
+    await operation;
+    expect(lockCalls).toEqual(["acquire", "acquire", "release"]);
     await connector.stop();
   });
 

@@ -5,8 +5,8 @@ import type {
 } from "@ryco/client-runtime/authorization";
 import {
   accountE2eeDeviceFacts,
-  accountE2eeDevicePlatformLabel,
   accountE2eeDeviceStatusLabel,
+  accountE2eeDeviceSummary,
   type AccountE2eeDeviceFact,
 } from "@ryco/client-runtime/machineAccess/accountE2eeDevices";
 
@@ -55,7 +55,7 @@ export function deriveEncryptedDevicesView(input: {
       key: `${device.enrollmentId}:${String(device.enrollmentRevision)}`,
       device,
       title: device.deviceLabel,
-      detail: `${accountE2eeDevicePlatformLabel(device)} · Ryco ${device.appVersion}`,
+      detail: accountE2eeDeviceSummary(device),
       statusLabel: accountE2eeDeviceStatusLabel(device),
       active,
       facts: accountE2eeDeviceFacts(device, input.formatTime),

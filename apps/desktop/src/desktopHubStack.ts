@@ -20,6 +20,7 @@ installE2eeNodeNativePrimitives();
 export { checkDesktopAccountKeyHardware, openDesktopAccountKeys } from "./desktopAccountKeys.ts";
 export {
   createNativeSecurityHelperRunner,
+  desktopKeyCustody,
   resolveDesktopNativeSecurityHelperPath,
 } from "./nativeSecurityHelper.ts";
 export { startDesktopHubSession } from "./desktopHubSession.ts";

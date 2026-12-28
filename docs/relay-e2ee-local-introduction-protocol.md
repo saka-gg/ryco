@@ -80,7 +80,8 @@ non-synchronizing, non-backup secure-store class required by relay E2EE protocol
 be borrowed and zeroized exactly as that section requires.
 
 An implementation that cannot establish the required custody MUST report LTI as unavailable. It
-MUST NOT substitute a software P-256 key, silently perform ordinary first-contact promotion, or
+MUST NOT substitute a software P-256 key (including one that relay E2EE protocol 1 §6.1 allows a
+desktop without a security chip), silently perform ordinary first-contact promotion, or
 label the result verified. The existing explicit pairing ceremony remains available.
 
 ## 4. Constants and identifiers

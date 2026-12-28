@@ -565,6 +565,12 @@ export interface PickFolderOptions {
 export type DesktopHostedIdentityMissing = "no-tpm" | "check-failed";
 
 /**
+ * The person allowed this PC to keep the account's keys without a security chip.
+ * `chip-available` once Windows offers one after all.
+ */
+export type DesktopHostedIdentityWithoutChip = "allowed" | "chip-available";
+
+/**
  * Whether the account's other devices reach this PC directly, as Windows
  * Firewall has it: `closed` is what Ryco's button changes, `managed` is above it.
  */
@@ -584,6 +590,12 @@ export interface DesktopWindowsFirewall {
   readonly openNetworkSettings: () => Promise<void>;
 }
 
+/**
+ * Where the Hub address comes from: app.ryco.space, `RYCO_HUB_ORIGIN` in the
+ * environment Ryco was started with, or a settings field of earlier versions.
+ */
+export type DesktopHubOriginSource = "default" | "environment" | "saved";
+
 export interface DesktopHubLaunchConfig {
   /**
    * The operator (or account setup) explicitly turned the connector on. When
@@ -592,6 +604,8 @@ export interface DesktopHubLaunchConfig {
    */
   readonly enabled: boolean;
   readonly origin: string | null;
+  /** Absent means `default`. */
+  readonly originSource?: DesktopHubOriginSource;
   readonly nodeName: string | null;
   readonly allowFileSecretStore: boolean;
   /** Whether this host can use the hardened permissioned-file fallback. */
@@ -603,6 +617,8 @@ export interface DesktopHubLaunchConfig {
   readonly hostedIdentitySupported: boolean;
   /** Why not, on a system where it could be. */
   readonly hostedIdentityMissing?: DesktopHostedIdentityMissing;
+  /** Supported all the same, because the person allowed it. Windows only. */
+  readonly hostedIdentityWithoutChip?: DesktopHostedIdentityWithoutChip;
   /**
    * The saved launch configuration differs from what the running backend
    * serves, so it applies only after a relaunch. Absent means false.
@@ -894,23 +910,6 @@ export type DesktopNativeE2eeHandshakeFinishResult =
       readonly kind: "fatal";
       readonly row: string;
       readonly reason: string;
-    };
-
-export type DesktopHubOriginRejection =
-  | "empty"
-  | "too_long"
-  | "not_a_url"
-  | "insecure_scheme"
-  | "has_credentials"
-  | "has_path"
-  | "invalid";
-
-export type DesktopHubOriginValidation =
-  | { readonly ok: true; readonly origin: string; readonly normalized: boolean }
-  | {
-      readonly ok: false;
-      readonly reason: DesktopHubOriginRejection;
-      readonly suggestion?: string;
     };
 
 export type DesktopQuitShortcutMode = "press-twice" | "hold" | "immediately";
@@ -1497,9 +1496,11 @@ export interface DesktopBridge {
   /**
    * Persist hub launch configuration and relaunch to apply it.
    *
-   * The connector is built during server startup, so a change cannot take effect
-   * in the running process — the same reason network access and Tailscale Serve
-   * relaunch. Callers must confirm with the operator first.
+   * The connector is built during server startup, so most changes cannot take
+   * effect in the running process — the same reason network access and Tailscale
+   * Serve relaunch. Callers must confirm with the operator first. `enabled` is
+   * the exception: a connector this backend was launched with pauses and resumes
+   * in place, over its own HTTP API, and then only the choice is saved here.
    *
    * `applyOnNextLaunch` is accepted only with `enabled: true` and nothing else,
    * and only while the running backend runs its connector in standby: it
@@ -1515,14 +1516,18 @@ export interface DesktopBridge {
    */
   setHubLaunchConfig: (input: {
     readonly enabled?: boolean;
-    readonly origin?: string | null;
+    /** Back to app.ryco.space, from an address an earlier version saved. */
+    readonly resetOrigin?: true;
     readonly nodeName?: string | null;
     readonly allowFileSecretStore?: boolean;
+    /**
+     * Whether this PC may keep the account's keys without a security chip, sent
+     * alone. Taking it back signs out, deletes those keys and relaunches.
+     */
+    readonly accountKeysWithoutChip?: boolean;
     readonly applyOnNextLaunch?: boolean;
     readonly deferRelaunch?: boolean;
   }) => Promise<DesktopHubLaunchConfigResult>;
-  /** Validate a typed Hub address without persisting it. */
-  validateHubOrigin: (raw: string) => Promise<DesktopHubOriginValidation>;
   getAdvertisedEndpoints: () => Promise<readonly AdvertisedEndpoint[]>;
   getPathForFile?: (file: File) => string;
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;

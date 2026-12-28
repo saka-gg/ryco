@@ -1,6 +1,6 @@
 /**
  * desktopAccountKeys - This installation's identity in a Ryco account: its id,
- * its protected records and its keys in the security chip.
+ * its protected records and its keys.
  *
  * @module desktopAccountKeys
  */
@@ -17,6 +17,7 @@ import {
   desktopNativeInstallationNamespace,
   DesktopNativeSecurityHelper,
   desktopNativeSecurityNamespace,
+  type DesktopKeyCustody,
   type NativeSecurityHelperRunner,
 } from "./nativeSecurityHelper.ts";
 import {
@@ -30,6 +31,8 @@ export interface DesktopAccountKeys {
   readonly installationId: Awaited<ReturnType<typeof getOrCreateDesktopInstallationId>>;
   readonly records: DesktopProtectedRecordStore;
   readonly security: DesktopNativeSecurityHelper;
+  /** Ends this installation: its keys, its records and its id. */
+  readonly forget: () => Promise<void>;
 }
 
 /**
@@ -38,24 +41,27 @@ export interface DesktopAccountKeys {
  * A security chip can lose its keys: a PC's TPM is cleared by some firmware
  * updates, or replaced with the mainboard. Everything the installation kept is
  * bound to those keys, so it starts over as a new one and the person signs in
- * again. Nothing else ever replaces a key.
+ * again. Windows' own key store loses them when somebody empties it. Nothing
+ * else ever replaces a key.
  */
 export async function openDesktopAccountKeys(input: {
   readonly origin: string;
   readonly variant: DesktopAuthorizationVariant;
   readonly directory: string;
   readonly protection: DesktopSecretProtection;
+  /** Where the keys live; `run` was made for the same (`createNativeSecurityHelperRunner`). */
+  readonly custody: DesktopKeyCustody;
   readonly run: NativeSecurityHelperRunner;
   readonly platform?: NodeJS.Platform;
 }): Promise<DesktopAccountKeys> {
   const { directory, protection, platform = process.platform } = input;
   const installation = createDesktopProtectedRecordStore({
     directory,
-    namespace: desktopNativeInstallationNamespace(input.variant),
+    namespace: desktopNativeInstallationNamespace(input.variant, input.custody),
     protection,
     platform,
   });
-  const open = async () => {
+  const open = async (): Promise<DesktopAccountKeys> => {
     const installationId = await getOrCreateDesktopInstallationId(installation);
     const store = {
       directory,
@@ -63,28 +69,30 @@ export async function openDesktopAccountKeys(input: {
       protection,
       platform,
     };
+    const security = new DesktopNativeSecurityHelper({
+      run: input.run,
+      store: createDesktopNativeSecretStore(store),
+      custody: input.custody,
+    });
     return {
-      namespace: store.namespace,
-      keys: {
-        installationId,
-        records: createDesktopProtectedRecordStore(store),
-        security: new DesktopNativeSecurityHelper({
-          run: input.run,
-          store: createDesktopNativeSecretStore(store),
-          platform,
-        }),
+      installationId,
+      records: createDesktopProtectedRecordStore(store),
+      security,
+      forget: async () => {
+        await security.forgetKeys();
+        // The id first: without it the records below belong to nobody.
+        await installation.delete(DESKTOP_INSTALLATION_RECORD);
+        deleteDesktopProtectedRecords({ directory, namespace: store.namespace });
       },
     };
   };
-  const { namespace, keys } = await open();
+  const keys = await open();
   if (!(await keys.security.signingKeyLost())) return keys;
-  // The id first: without it the records below belong to nobody.
-  await installation.delete(DESKTOP_INSTALLATION_RECORD);
-  deleteDesktopProtectedRecords({ directory, namespace });
-  return (await open()).keys;
+  await keys.forget();
+  return open();
 }
 
-/** Why this PC cannot hold an account's keys; `null` when it can. */
+/** Why this PC has no chip for an account's keys; `null` when it has one. */
 export async function checkDesktopAccountKeyHardware(
   run: NativeSecurityHelperRunner,
 ): Promise<DesktopHostedIdentityMissing | null> {

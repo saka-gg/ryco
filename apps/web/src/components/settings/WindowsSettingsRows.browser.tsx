@@ -5,11 +5,12 @@ import type {
   DesktopWindowsFirewallAnswer,
   DesktopWindowsFirewallState,
 } from "@ryco/contracts";
+import type { ComponentProps } from "react";
 import { page } from "vite-plus/test/browser";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 
-import { AccountKeysMissingRow, WindowsFirewallRow } from "./WindowsSettingsRows";
+import { AccountKeysMissingRow, WindowsFirewallRow, WithoutChipRow } from "./WindowsSettingsRows";
 
 const pc = { state: "closed" as DesktopWindowsFirewallState };
 const allow = vi.fn<() => Promise<DesktopWindowsFirewallAnswer>>();
@@ -82,20 +83,62 @@ describe("Windows Firewall in the settings", () => {
   });
 });
 
-describe("a PC that cannot hold an account's keys", () => {
-  it("says why, and offers another look only when Windows did not answer", async () => {
+describe("signing in on a PC without a security chip", () => {
+  const row = (props: Partial<ComponentProps<typeof AccountKeysMissingRow>>) => (
+    <AccountKeysMissingRow
+      missing="no-tpm"
+      pending={false}
+      failed={false}
+      onCheckAgain={() => undefined}
+      onSignIn={() => undefined}
+      {...props}
+    />
+  );
+
+  it("asks once whether Windows may keep the keys, and signs in only after a yes", async () => {
+    const onSignIn = vi.fn();
+    mounted = await render(row({ onSignIn }));
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog.getByText(/could copy them and use your account/)).toBeVisible();
+    await expect.element(dialog.getByText(/Intel PTT/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(onSignIn).not.toHaveBeenCalled();
+
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await dialog.getByRole("button", { name: "Continue to sign-in" }).click();
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers another look when Windows did not answer, and is not there elsewhere", async () => {
     const onCheckAgain = vi.fn();
-    mounted = await render(<AccountKeysMissingRow missing="no-tpm" onCheckAgain={onCheckAgain} />);
-    await expect.element(page.getByText(/only in a TPM 2\.0 security chip/)).toBeVisible();
-    expect(page.getByRole("button").query()).toBeNull();
-    await mounted.rerender(
-      <AccountKeysMissingRow missing="check-failed" onCheckAgain={onCheckAgain} />,
-    );
+    mounted = await render(row({ missing: "check-failed", onCheckAgain }));
     await page.getByRole("button", { name: "Check again" }).click();
     expect(onCheckAgain).toHaveBeenCalledTimes(1);
-    await mounted.rerender(
-      <AccountKeysMissingRow missing={undefined} onCheckAgain={onCheckAgain} />,
-    );
+    await mounted.rerender(row({ missing: undefined }));
     expect(page.getByText("Ryco account").query()).toBeNull();
+  });
+
+  it("deletes the keys only after a yes that says the chats stay", async () => {
+    const onEnd = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error("no"));
+    onEnd.mockResolvedValue(undefined);
+    mounted = await render(<WithoutChipRow state="allowed" onEnd={onEnd} />);
+    await page.getByRole("button", { name: "Delete keys" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog.getByText(/Your chats stay/)).toBeVisible();
+    expect(onEnd).not.toHaveBeenCalled();
+    await dialog.getByRole("button", { name: "Delete keys" }).click();
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("The keys were not deleted. Try again.");
+  });
+
+  it("offers the chip once the PC has one", async () => {
+    mounted = await render(<WithoutChipRow state="chip-available" onEnd={async () => undefined} />);
+    await expect.element(page.getByText(/has a security chip now/)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Use the chip" })).toBeVisible();
+    await mounted.rerender(<WithoutChipRow state={undefined} onEnd={async () => undefined} />);
+    expect(page.getByRole("button").query()).toBeNull();
   });
 });

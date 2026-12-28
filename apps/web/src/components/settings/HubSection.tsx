@@ -24,6 +24,7 @@ import {
   fetchHubIdentity,
   fetchHubStatus,
   leaveHub,
+  pauseHubConnector,
   resumeHubConnector,
   startHubEnrollment,
 } from "~/environments/primary";
@@ -42,7 +43,7 @@ import { DataList, DataListItem } from "../ui/data-list";
 import { Input } from "../ui/input";
 import { HubAdvancedOptions } from "./HubAdvancedOptions";
 import { HubNearbyRows } from "./HubNearbyRows";
-import { AccountKeysMissingRow, WindowsFirewallRow } from "./WindowsSettingsRows";
+import { AccountKeysMissingRow, WindowsFirewallRow, WithoutChipRow } from "./WindowsSettingsRows";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useRelativeTimeTick } from "../../hooks/useRelativeTimeTick";
 import { SignedInAccountRows } from "./hub/SignedInAccountRows";
@@ -112,9 +113,6 @@ export function HubSection({
   const nowMs = useRelativeTimeTick(1_000);
   const [snapshot, setSnapshot] = useState<HubSnapshot | null>(null);
   const [config, setConfig] = useState<DesktopHubLaunchConfig | null>(null);
-  const [originDraft, setOriginDraft] = useState("");
-  const [originError, setOriginError] = useState<string | null>(null);
-  const [originSuggestion, setOriginSuggestion] = useState<string | null>(null);
   const [nodeNameDraft, setNodeNameDraft] = useState("");
   const [nodeNameError, setNodeNameError] = useState<string | null>(null);
   const [savingNodeName, setSavingNodeName] = useState(false);
@@ -209,7 +207,6 @@ export function HubSection({
       .then((value) => {
         if (!mountedRef.current) return;
         setConfig(value);
-        setOriginDraft(value.origin ?? "");
         setNodeNameDraft(value.nodeName ?? "");
         setConfigError(null);
       })
@@ -267,6 +264,27 @@ export function HubSection({
     },
     [desktopBridge, guardRelaunch, t],
   );
+
+  const signInWithoutChip = useCallback(async () => {
+    if (!desktopBridge) return;
+    setHostedIdentityPending(true);
+    try {
+      await desktopBridge.setHubLaunchConfig({ accountKeysWithoutChip: true });
+      await reloadConfig();
+    } catch {
+      if (!mountedRef.current) return;
+      setHostedIdentityPending(false);
+      setHostedIdentityError(t("error.secureSetup"));
+      return;
+    }
+    await runHostedIdentityAction("connect");
+  }, [desktopBridge, reloadConfig, runHostedIdentityAction, t]);
+
+  const endKeysWithoutChip = useCallback(async () => {
+    if (!desktopBridge) return;
+    await guardRelaunch(hubLaunchChange(desktopBridge, { accountKeysWithoutChip: false }));
+    await reloadConfig();
+  }, [desktopBridge, guardRelaunch, reloadConfig]);
 
   const runHostedGitHubAction = useCallback(
     async (action: "connect" | "disconnect", totpCode?: string) => {
@@ -355,15 +373,36 @@ export function HubSection({
           case "leave":
             await leaveHub();
             break;
-          case "enable":
-          case "disable": {
+          case "disable":
+            // At once: the connection closes and nothing retries. Then the
+            // next launch is told to stay off too.
             if (!desktopBridge) return;
+            clearHubEnrollmentIntent(readIntentStorage());
+            await pauseHubConnector();
+            await refreshCurrent();
+            await desktopBridge.setHubLaunchConfig({ enabled: false }).catch(() => {
+              throw new Error(t("error.turnOffNotSaved"));
+            });
+            await reloadConfig();
+            return;
+          case "enable": {
+            if (!desktopBridge) return;
+            if (snapshot?.status.paused === true) {
+              // Turned off in this run: the same connector connects again.
+              if (enrollAfterEnable) {
+                recordHubEnrollmentIntent(readIntentStorage(), Date.now());
+              }
+              await desktopBridge.setHubLaunchConfig({ enabled: true });
+              await resumeHubConnector();
+              await reloadConfig();
+              break;
+            }
             // A relaunch ends this renderer. A cancelled one changed nothing; a
             // deferred one saved the change, which the panel then shows, as it
             // does one the running backend already served without a relaunch.
-            const save = hubLaunchChange(desktopBridge, { enabled: action === "enable" });
+            const save = hubLaunchChange(desktopBridge, { enabled: true });
             const outcome = await guardRelaunch(async (timing) => {
-              if (action === "enable" && enrollAfterEnable) {
+              if (enrollAfterEnable) {
                 recordHubEnrollmentIntent(readIntentStorage(), Date.now());
               } else {
                 clearHubEnrollmentIntent(readIntentStorage());
@@ -398,7 +437,16 @@ export function HubSection({
         if (mountedRef.current) setPendingAction(null);
       }
     },
-    [config, desktopBridge, enrollAfterEnable, guardRelaunch, refreshCurrent, reloadConfig, t],
+    [
+      config,
+      desktopBridge,
+      enrollAfterEnable,
+      guardRelaunch,
+      refreshCurrent,
+      reloadConfig,
+      snapshot?.status.paused,
+      t,
+    ],
   );
 
   // Turning the connector on relaunched Ryco; finish what the operator started
@@ -415,40 +463,19 @@ export function HubSection({
     void runAction("enroll");
   }, [connectorState, enrollAfterEnable, pendingAction, restartRequired, runAction]);
 
-  const handleOriginBlur = useCallback(async () => {
-    if (!desktopBridge || originDraft.trim() === "") {
-      setOriginError(null);
-      setOriginSuggestion(null);
-      return;
+  const resetHubAddress = useCallback(async () => {
+    if (!desktopBridge) return;
+    setPendingAction("restart");
+    try {
+      const outcome = await guardRelaunch(hubLaunchChange(desktopBridge, { resetOrigin: true }));
+      if (outcome === "scheduled" || outcome === "applied") await reloadConfig();
+      if (outcome !== "relaunched" && mountedRef.current) setPendingAction(null);
+    } catch (cause) {
+      if (!mountedRef.current) return;
+      setError(errorMessage(cause, t("error.saveOrigin")));
+      setPendingAction(null);
     }
-    const result = await desktopBridge.validateHubOrigin(originDraft);
-    if (!mountedRef.current) return;
-    if (result.ok) {
-      setOriginDraft(result.origin);
-      setOriginError(null);
-      setOriginSuggestion(null);
-      return;
-    }
-    setOriginSuggestion(result.suggestion ?? null);
-    setOriginError(t(`origin.${result.reason}`));
-  }, [desktopBridge, originDraft, t]);
-
-  const saveOrigin = useCallback(
-    async (origin: string) => {
-      if (!desktopBridge) return;
-      setPendingAction("enable");
-      try {
-        const outcome = await guardRelaunch(hubLaunchChange(desktopBridge, { origin }));
-        if (outcome === "scheduled" || outcome === "applied") await reloadConfig();
-        if (outcome !== "relaunched" && mountedRef.current) setPendingAction(null);
-      } catch (cause) {
-        if (!mountedRef.current) return;
-        setError(errorMessage(cause, t("error.saveOrigin")));
-        setPendingAction(null);
-      }
-    },
-    [desktopBridge, guardRelaunch, reloadConfig, t],
-  );
+  }, [desktopBridge, guardRelaunch, reloadConfig, t]);
 
   const updateNodeNameDraft = useCallback(
     (value: string) => {
@@ -522,11 +549,12 @@ export function HubSection({
 
   const stale = snapshot !== null && nowMs - snapshot.readAt > STALE_AFTER_MS;
   const editable = snapshot === null ? false : canEditHubOrigin(snapshot.identity);
-  const originChanged = originDraft.trim() !== (config?.origin ?? "");
+  const originSource = config?.originSource ?? "default";
   const nodeNameChanged = nodeNameDraft.trim() !== (config?.nodeName ?? "");
   const automaticNativeSetupWaiting = setup.automaticNativeSetupWaiting;
   // Without an account to sign in to here, joining the Hub is this computer's connection to it.
-  const showConnection = part !== "account" || !setup.showAccountRow;
+  const canSignIn = setup.showAccountRow || config?.hostedIdentityMissing === "no-tpm";
+  const showConnection = part !== "account" || !canSignIn;
   const showAccount = part !== "computer";
   const signedIn =
     part === "account" && hostedIdentity?.status === "ready" && !automaticNativeSetupWaiting;
@@ -558,13 +586,22 @@ export function HubSection({
         <SettingsRow
           title={t("hub.connection")}
           description={
-            automaticNativeSetupWaiting
-              ? t("hub.connectAccountBelow")
-              : presentation === null
-                ? t("hub.loading")
-                : presentation.detail === null || addingNearby
+            automaticNativeSetupWaiting ? (
+              t("hub.connectAccountBelow")
+            ) : presentation === null ? (
+              t("hub.loading")
+            ) : (
+              <>
+                {presentation.detail === null || addingNearby
                   ? t("hub.connectionDescription")
-                  : presentation.detail
+                  : presentation.detail}
+                {part === "computer" &&
+                snapshot?.identity.enrolled !== "none" &&
+                snapshot?.status.state !== "disabled" ? (
+                  <span className="block">{t("hub.connectionSeparate")}</span>
+                ) : null}
+              </>
+            )
           }
           status={
             <>
@@ -614,6 +651,7 @@ export function HubSection({
                   }),
                   presentation.action === "leave" ? "destructive-outline" : "outline",
                 )}
+                {presentation.canTurnOff === true ? renderAction("disable", "outline") : null}
                 {renderAction(
                   offeredHubAction({
                     action: presentation.secondaryAction,
@@ -700,7 +738,10 @@ export function HubSection({
       {showAccount ? (
         <AccountKeysMissingRow
           missing={config?.hostedIdentityMissing}
+          pending={hostedIdentityPending}
+          failed={hostedIdentityError !== null}
           onCheckAgain={() => void reloadConfig()}
+          onSignIn={() => void signInWithoutChip()}
         />
       ) : null}
 
@@ -811,6 +852,10 @@ export function HubSection({
         />
       ) : null}
 
+      {showAccount ? (
+        <WithoutChipRow state={config?.hostedIdentityWithoutChip} onEnd={endKeysWithoutChip} />
+      ) : null}
+
       {part !== "account" || joining ? <HubNearbyRows onAdding={setAddingNearby} /> : null}
 
       {showAccount && hostedIdentity?.status === "ready" && hostedIdentity.github !== undefined ? (
@@ -854,49 +899,27 @@ export function HubSection({
         />
       ) : null}
 
-      {showAddress ? (
+      {showAddress && config !== null ? (
         <SettingsRow
           title={t("address.title")}
-          description={editable ? t("address.description") : t("address.locked")}
-          status={
-            originError ? (
-              <span className="block text-destructive">
-                {originError}
-                {originSuggestion ? (
-                  <button
-                    type="button"
-                    className="ml-1 break-all rounded-sm underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={() => {
-                      setOriginDraft(originSuggestion);
-                      setOriginError(null);
-                      setOriginSuggestion(null);
-                    }}
-                  >
-                    {t("address.useSuggestion", { origin: originSuggestion })}
-                  </button>
-                ) : null}
-              </span>
-            ) : null
+          description={
+            originSource === "saved" && !editable
+              ? t("address.savedEnrolled")
+              : t(`address.${originSource}`)
           }
           control={
             <>
-              <Input
-                value={originDraft}
-                disabled={!editable || pendingAction !== null}
-                // oxlint-disable-next-line ryco/no-untranslated-text -- the start of an address
-                placeholder="https://…"
-                className="w-64 font-mono text-xs"
-                onChange={(event) => setOriginDraft(event.currentTarget.value)}
-                onBlur={() => void handleOriginBlur()}
-              />
-              {editable && originChanged && originError === null && originDraft.trim() !== "" ? (
+              <span className="break-all font-mono text-xs text-muted-foreground">
+                {config.origin}
+              </span>
+              {originSource === "saved" && editable ? (
                 <Button
                   size="xs"
                   variant="outline"
                   disabled={pendingAction !== null}
-                  onClick={() => void saveOrigin(originDraft.trim())}
+                  onClick={() => void resetHubAddress()}
                 >
-                  {t("address.saveAndRestart")}
+                  {t("address.useDefault")}
                 </Button>
               ) : null}
             </>
@@ -934,7 +957,7 @@ export function HubSection({
                   disabled={pendingAction !== null || savingNodeName}
                   onClick={() => void saveNodeName()}
                 >
-                  {savingNodeName ? t("name.saving") : t("address.saveAndRestart")}
+                  {savingNodeName ? t("name.saving") : t("name.saveAndRestart")}
                 </Button>
               ) : null}
             </>

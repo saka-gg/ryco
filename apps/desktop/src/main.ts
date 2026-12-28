@@ -161,6 +161,7 @@ import {
   resolveDesktopUserDataPath,
 } from "./desktopPaths.ts";
 import { registerDeferredIpcHandlers } from "./deferredIpc.ts";
+import { DESKTOP_HUB_ORIGIN_ENVIRONMENT, resolveDesktopHubAddress } from "./desktopHubAddress.ts";
 import {
   DESKTOP_STARTUP_MARKS_CHANNEL,
   formatRendererStartupMarks,
@@ -541,6 +542,7 @@ let desktopNativeIdentityContext: {
   readonly installationId: string;
   readonly records: DesktopProtectedRecordStore;
   readonly security: DesktopNativeSecurityHelper;
+  readonly forget: () => Promise<void>;
   readonly trust: InstanceType<typeof DesktopHubStack.DesktopE2eeTrustStore>;
   readonly prekey: InstanceType<typeof DesktopHubStack.DesktopE2eePrekeyIssuer>;
   readonly nativeE2eePlatform: ReturnType<typeof DesktopHubStack.createDesktopNativeE2eePlatform>;
@@ -793,7 +795,7 @@ let backendObservabilitySettings = readPersistedBackendObservabilitySettings();
  * an explicit act.
  */
 let desktopSettingsUnreadable = false;
-let desktopSettings = ((): DesktopSettings => {
+const savedDesktopSettings = ((): DesktopSettings => {
   try {
     return readDesktopSettings(
       DESKTOP_SETTINGS_PATH,
@@ -818,6 +820,12 @@ let desktopSettings = ((): DesktopSettings => {
     return resolveDefaultDesktopSettings(app.getVersion(), DESKTOP_FLAVOR);
   }
 })();
+const desktopHubAddress = resolveDesktopHubAddress({
+  environment: readEnv(DESKTOP_HUB_ORIGIN_ENVIRONMENT),
+  saved: savedDesktopSettings.hubOrigin,
+  warn: (message) => console.warn(`[desktop] ${message}`),
+});
+let desktopSettings = desktopHubAddress.inUse(savedDesktopSettings);
 let desktopServerExposureMode: DesktopServerExposureMode = desktopSettings.serverExposureMode;
 
 const expectedBackendExitChildren = new WeakSet<ChildProcess.ChildProcess>();
@@ -1153,6 +1161,17 @@ const desktopHostedIdentityMissing = async (): Promise<DesktopHostedIdentityMiss
     ? checkedDesktopAccountKeyHardware().catch(() => "check-failed" as const)
     : null;
 
+/** Signs out and ends an installation whose keys are in Windows' own key store. */
+async function forgetDesktopAccountKeysWithoutChip(): Promise<void> {
+  if (!desktopSettings.hubAccountKeysWithoutChip) return;
+  await disconnectDesktopHostedIdentity();
+  // Signed out, these keys open nothing any more: one that cannot be deleted
+  // must not keep the person from ending this.
+  await ensureDesktopNativeIdentityContext()
+    .then((context) => context.forget())
+    .catch(() => writeDesktopLogHeader("account keys without a chip could not be deleted"));
+}
+
 const ensureDesktopNativeIdentityContext = lazyAsyncResource(
   async (): Promise<NonNullable<typeof desktopNativeIdentityContext>> => {
     if (desktopNativeIdentityContext !== null) return desktopNativeIdentityContext;
@@ -1163,17 +1182,23 @@ const ensureDesktopNativeIdentityContext = lazyAsyncResource(
     const {
       createDesktopNativeE2eePlatform,
       createNativeSecurityHelperRunner,
+      desktopKeyCustody,
       DesktopE2eePrekeyIssuer,
       DesktopE2eeTrustStore,
       openDesktopAccountKeys,
     } = stack;
-    const { installationId, records, security } = await openDesktopAccountKeys({
+    const custody = desktopKeyCustody(process.platform, desktopSettings.hubAccountKeysWithoutChip);
+    const { installationId, records, security, forget } = await openDesktopAccountKeys({
       origin: desktopSettings.hubOrigin,
       variant: desktopAuthorizationVariant(),
       directory: NATIVE_SECURITY_DIR,
       protection: getDesktopSecretStorage(),
-      run: createNativeSecurityHelperRunner(desktopSecurityHelperPath(stack)),
+      custody,
+      run: createNativeSecurityHelperRunner(desktopSecurityHelperPath(stack), { custody }),
     });
+    // Without a key there is no identity to keep: a PC whose person then allows
+    // keys without a chip gets one at the next try, without a restart.
+    await security.getSigningKey();
     const prekey = new DesktopE2eePrekeyIssuer({
       origin: desktopSettings.hubOrigin,
       security,
@@ -1184,6 +1209,7 @@ const ensureDesktopNativeIdentityContext = lazyAsyncResource(
       installationId,
       records,
       security,
+      forget,
       trust: new DesktopE2eeTrustStore(records),
       prekey,
       nativeE2eePlatform: createDesktopNativeE2eePlatform({
@@ -1439,6 +1465,18 @@ function resetDesktopWorkspaceRendererState(): void {
   });
 }
 
+/** Signs this app out of the account. Never fails: what the Hub did not hear, it forgets itself. */
+async function disconnectDesktopHostedIdentity(): Promise<void> {
+  desktopHostedIdentityResumeRetry?.stop();
+  if (desktopWorkspaceClient) {
+    await desktopWorkspaceClient.signOut().catch(() => undefined);
+    return;
+  }
+  desktopNativeE2eeHandshakeService?.dispose();
+  await desktopHostedIdentityCoordinator?.disconnect().catch(() => undefined);
+  desktopHostedIdentityStatus = { status: "signed-out" };
+}
+
 async function ensureDesktopWorkspaceClient(): Promise<DesktopWorkspaceClient> {
   if (desktopWorkspaceClient !== null) return desktopWorkspaceClient;
   const origin = desktopSettings.hubOrigin;
@@ -1642,7 +1680,7 @@ async function runDesktopHostedIdentity(
 function enableDesktopHubConnectorForAccountSetup(): void {
   if (desktopSettings.hubOrigin === null || desktopSettings.hubConnectorEnabled) return;
   const nextSettings = setDesktopHubPreference(desktopSettings, { enabled: true });
-  writeDesktopSettings(DESKTOP_SETTINGS_PATH, nextSettings);
+  writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(nextSettings));
   desktopSettings = nextSettings;
   desktopKeepAwake?.sync();
 }
@@ -1735,7 +1773,7 @@ async function applyDesktopServerExposureMode(
   backendAdvertisedHost = exposure.advertisedHost;
 
   if (options?.persist) {
-    writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopSettings);
+    writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(desktopSettings));
   }
 
   return getDesktopServerExposureState();
@@ -2040,7 +2078,7 @@ function persistDesktopBackendPort(): void {
   }
   const nextSettings: DesktopSettings = { ...desktopSettings, backendPort };
   try {
-    writeDesktopSettings(DESKTOP_SETTINGS_PATH, nextSettings);
+    writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(nextSettings));
     desktopSettings = nextSettings;
   } catch (error) {
     writeDesktopLogHeader(
@@ -4643,7 +4681,7 @@ function notifyRenderersToReconnect(): void {
  * use this; a failed write throws before anything is published.
  */
 function commitDesktopSettings(next: DesktopSettings): void {
-  writeDesktopSettings(DESKTOP_SETTINGS_PATH, next);
+  writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(next));
   desktopSettings = next;
 }
 
@@ -4735,7 +4773,9 @@ function registerIpcHandlers(): void {
 
   registerServerAccessIpc({
     desktopHostedIdentityMissing,
+    forgetDesktopAccountKeysWithoutChip,
     desktopSettings: () => desktopSettings,
+    desktopHubOriginSource: () => desktopHubAddress.source(desktopSettings),
     commitDesktopSettings,
     desktopServerExposureMode: () => desktopServerExposureMode,
     getDesktopServerExposureState,
@@ -4820,14 +4860,7 @@ function registerIpcHandlers(): void {
   });
   ipcMain.removeHandler(DISCONNECT_HOSTED_IDENTITY_CHANNEL);
   ipcMain.handle(DISCONNECT_HOSTED_IDENTITY_CHANNEL, async () => {
-    desktopHostedIdentityResumeRetry?.stop();
-    if (desktopWorkspaceClient) {
-      await desktopWorkspaceClient.signOut().catch(() => undefined);
-    } else {
-      desktopNativeE2eeHandshakeService?.dispose();
-      await desktopHostedIdentityCoordinator?.disconnect().catch(() => undefined);
-      desktopHostedIdentityStatus = { status: "signed-out" };
-    }
+    await disconnectDesktopHostedIdentity();
     return hostedIdentityView();
   });
   ipcMain.removeHandler(CONNECT_HOSTED_GITHUB_CHANNEL);

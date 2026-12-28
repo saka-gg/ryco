@@ -7,7 +7,6 @@ describe("validateHubOrigin", () => {
     expect(validateHubOrigin("https://hub.example.com")).toEqual({
       ok: true,
       origin: "https://hub.example.com",
-      normalized: false,
     });
   });
 
@@ -26,20 +25,19 @@ describe("validateHubOrigin", () => {
     }
   });
 
-  it("reports a path rather than silently discarding it, and offers the bare origin", () => {
+  it("reports a path rather than silently discarding it", () => {
     // Silently stripping would change what the operator asked for without
     // saying so; a path is a different intent, not a typo.
     expect(validateHubOrigin("https://hub.example.com/nodes")).toEqual({
       ok: false,
       reason: "has_path",
-      suggestion: "https://hub.example.com",
     });
     expect(validateHubOrigin("https://hub.example.com/?a=b")).toMatchObject({
       reason: "has_path",
     });
   });
 
-  it("names each rejection distinctly so the field can explain itself", () => {
+  it("names each rejection distinctly so the log can explain it", () => {
     expect(validateHubOrigin("")).toEqual({ ok: false, reason: "empty" });
     expect(validateHubOrigin("   ")).toEqual({ ok: false, reason: "empty" });
     expect(validateHubOrigin(`https://${"a".repeat(600)}.com`)).toEqual({

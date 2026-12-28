@@ -33,6 +33,12 @@ const leaveFailure = () =>
     status: 400,
   });
 
+const pauseFailure = () =>
+  new AuthError({
+    message: "Hub connector could not be turned off.",
+    status: 400,
+  });
+
 const resumeFailure = () =>
   new AuthError({
     message: "Hub connector resume failed.",
@@ -142,6 +148,26 @@ export const hubConnectorResumeRouteLayer = HttpRouter.add(
       catch: resumeFailure,
     });
     return HttpServerResponse.jsonUnsafe(connector.status(), { status: 200 });
+  }).pipe(Effect.catchTag("AuthError", respondToAuthError)),
+);
+
+/**
+ * Turn the connector off now: its connection closes and nothing retries until
+ * `/api/hub/resume`. The identity stays. It holds while this process runs; the
+ * caller saves whether the next one starts connected.
+ */
+export const hubConnectorPauseRouteLayer = HttpRouter.add(
+  "POST",
+  "/api/hub/pause",
+  Effect.gen(function* () {
+    yield* authenticateOwner;
+    yield* rejectCrossOriginMutation;
+    const connector = yield* awaitHubConnector;
+    const status = yield* Effect.tryPromise({
+      try: () => connector.pause(),
+      catch: pauseFailure,
+    });
+    return HttpServerResponse.jsonUnsafe(status, { status: 200 });
   }).pipe(Effect.catchTag("AuthError", respondToAuthError)),
 );
 
@@ -626,6 +652,7 @@ export const hubConnectorRoutesLayer = Layer.mergeAll(
   hubConnectorStatusRouteLayer,
   hubConnectorEnrollmentRouteLayer,
   hubConnectorEnrollmentCancelRouteLayer,
+  hubConnectorPauseRouteLayer,
   hubConnectorResumeRouteLayer,
   hubConnectorEnrollmentReadRouteLayer,
   hubConnectorIdentityRouteLayer,

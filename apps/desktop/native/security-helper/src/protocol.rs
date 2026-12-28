@@ -13,13 +13,11 @@ use zeroize::Zeroize;
 
 use crate::agreement;
 use crate::error::{HelperError, Result};
-use crate::provider::{HardwareKey, KeyProvider, KeyUsage};
+use crate::provider::{DeviceKey, KeyProvider, KeyUsage};
 use crate::{records, signature};
 
 const MAXIMUM_REQUEST_BYTES: usize = 128 * 1024;
 const MAXIMUM_PAYLOAD_BYTES: usize = 64 * 1024;
-/// What the Hub is told about where the signing key lives.
-const BACKING: &str = "tpm";
 
 type Request = Map<String, Value>;
 
@@ -132,14 +130,14 @@ fn perform<P: KeyProvider>(provider: &P, request: &Request) -> Result<Request> {
         "hardware.check" => {
             exact_keys(request, &["operation"])?;
             provider.check()?;
-            answer([("backing", BACKING.to_owned())])
+            answer([("backing", P::CUSTODY.to_owned())])
         }
         "signing.create" => {
             exact_keys(request, &["operation"])?;
             let (key, blob) = provider.create(KeyUsage::Signing)?;
             let record = records::encode(KeyUsage::Signing, &blob, &[])?;
             answer([
-                ("backing", BACKING.to_owned()),
+                ("backing", P::CUSTODY.to_owned()),
                 ("keyRecord", STANDARD.encode(record)),
                 ("publicKey", STANDARD.encode(key.public_point()?)),
             ])
@@ -148,7 +146,7 @@ fn perform<P: KeyProvider>(provider: &P, request: &Request) -> Result<Request> {
             exact_keys(request, &["operation", "keyRecord"])?;
             let key = signing_key(provider, request)?;
             answer([
-                ("backing", BACKING.to_owned()),
+                ("backing", P::CUSTODY.to_owned()),
                 ("publicKey", STANDARD.encode(key.public_point()?)),
             ])
         }
@@ -176,6 +174,13 @@ fn perform<P: KeyProvider>(provider: &P, request: &Request) -> Result<Request> {
             exact_keys(request, &["operation", "keyRecord"])?;
             let secret = agreement::open(provider, &record(request)?)?;
             answer([("secretKey", STANDARD.encode(secret.as_ref()))])
+        }
+        "key.delete" => {
+            exact_keys(request, &["operation", "keyRecord"])?;
+            let record = record(request)?;
+            let (usage, blob) = records::key(&record)?;
+            provider.delete(usage, blob)?;
+            answer([])
         }
         _ => Err(HelperError::InvalidRequest),
     }
@@ -288,6 +293,32 @@ mod tests {
             one(
                 &provider,
                 json!({ "operation": "signing.inspect", "keyRecord": record })
+            ),
+            refused("operation_failed")
+        );
+    }
+
+    #[test]
+    fn deletes_the_key_of_either_record_and_can_be_asked_twice() {
+        let provider = SoftwareProvider::default();
+        for made in ["signing", "agreement"] {
+            let created = one(&provider, json!({ "operation": format!("{made}.create") }));
+            let record = &created["keyRecord"];
+            let delete = json!({ "operation": "key.delete", "keyRecord": record });
+            assert_eq!(one(&provider, delete.clone()), json!({ "ok": true }));
+            assert_eq!(
+                one(
+                    &provider,
+                    json!({ "operation": format!("{made}.inspect"), "keyRecord": record })
+                ),
+                refused("key_lost")
+            );
+            assert_eq!(one(&provider, delete), json!({ "ok": true }));
+        }
+        assert_eq!(
+            one(
+                &provider,
+                json!({ "operation": "key.delete", "keyRecord": STANDARD.encode("nothing") })
             ),
             refused("operation_failed")
         );

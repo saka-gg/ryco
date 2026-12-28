@@ -106,6 +106,7 @@ describe("Desktop native E2EE handshake service", () => {
       },
       now: () => 1_800_000_100_000,
       security: {
+        custody: "secure-enclave",
         getSigningPublicKey: async () => clientPublic,
         getSigningKey: async () => ({
           algorithm: "ES256",
@@ -214,6 +215,7 @@ describe("Desktop native E2EE handshake service", () => {
       }),
       now: () => 1_800_000_100_000,
       security: {
+        custody: "secure-enclave",
         getSigningPublicKey: async () => clientPublic,
         getSigningKey: async () => ({
           algorithm: "ES256",
@@ -285,6 +287,7 @@ describe("Desktop native E2EE handshake service", () => {
       identityStatus: () => identity,
       now: () => 1_800_000_100_000,
       security: {
+        custody: "secure-enclave",
         getSigningPublicKey: async () => clientPublic,
         getSigningKey: async () => ({
           algorithm: "ES256",
@@ -484,6 +487,7 @@ describe("Desktop native E2EE handshake service", () => {
       }),
       now: () => 1_800_000_100_000,
       security: {
+        custody: "secure-enclave",
         getSigningPublicKey,
         getSigningKey: async () => ({
           algorithm: "ES256",
@@ -532,6 +536,7 @@ describe("Desktop native E2EE handshake service", () => {
     const clientPublic = rawP256(generateKeyPairSync("ec", { namedCurve: "prime256v1" }).publicKey);
     const agreement = generateE2eeAgreementKeyPair();
     const security = {
+      custody: "secure-enclave" as const,
       getSigningPublicKey: async () => clientPublic,
       getSigningKey: async () => {
         throw new Error("unused");

@@ -1,3 +1,4 @@
+import type { DesktopHubLaunchConfig } from "@ryco/contracts";
 import { useEffect, useState } from "react";
 import { useDesktopWorkspaceState } from "../platform/desktopWorkspace";
 import { useSettingsDialogStore } from "../settingsDialogStore";
@@ -5,7 +6,14 @@ import {
   relaunchIfHubRestartRequired,
   useDesktopRelaunchGuard,
 } from "./settings/useDesktopRelaunchGuard";
+import { WithoutChipSignInDialog } from "./settings/WithoutChipSignInDialog";
 import { Button } from "./ui/button";
+
+function signInOffer(config: DesktopHubLaunchConfig): "sign-in" | "ask-first" | null {
+  if (config.origin === null) return null;
+  if (config.hostedIdentitySupported === true) return "sign-in";
+  return config.hostedIdentityMissing === "no-tpm" ? "ask-first" : null;
+}
 
 /** Native main owns sign-in, protected storage, and automatic node setup. */
 export function DesktopAccountConnect() {
@@ -13,8 +21,10 @@ export function DesktopAccountConnect() {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   // Native account setup only exists where main can run it. Elsewhere the node
-  // enrols from Account settings, and this prompt would fail on every click.
-  const [supported, setSupported] = useState<boolean | null>(null);
+  // enrols from Account settings, and this prompt would fail on every click. A
+  // PC without a security chip can sign in once the person agreed to that.
+  const [offer, setOffer] = useState<"sign-in" | "ask-first" | null>(null);
+  const [asking, setAsking] = useState(false);
   const { guardRelaunch, dialog: relaunchGuardDialog } = useDesktopRelaunchGuard();
   const bridge = window.desktopBridge;
   const connect = bridge?.connectHostedIdentity;
@@ -24,16 +34,35 @@ export function DesktopAccountConnect() {
     void bridge
       .getHubLaunchConfig()
       .then((config) => {
-        if (active) setSupported(config.origin !== null && config.hostedIdentitySupported === true);
+        if (active) setOffer(signInOffer(config));
       })
       .catch(() => {
-        if (active) setSupported(false);
+        if (active) setOffer(null);
       });
     return () => {
       active = false;
     };
   }, [bridge]);
-  if (!connect || supported !== true || workspace.status === "ready") return null;
+  if (!connect || offer === null || workspace.status === "ready") return null;
+  const signIn = async (withoutChip: boolean) => {
+    setPending(true);
+    setFailed(false);
+    try {
+      if (withoutChip) {
+        await bridge?.setHubLaunchConfig({ accountKeysWithoutChip: true });
+        setOffer("sign-in");
+      }
+      const state = await connect();
+      setFailed(state.status === "unavailable");
+      if (state.status === "ready" && bridge) {
+        await relaunchIfHubRestartRequired({ bridge, guardRelaunch });
+      }
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(false);
+    }
+  };
 
   return (
     <div className="mt-6 space-y-3">
@@ -43,21 +72,7 @@ export function DesktopAccountConnect() {
       <div className="flex flex-wrap justify-center gap-2">
         <Button
           disabled={pending}
-          onClick={async () => {
-            setPending(true);
-            setFailed(false);
-            try {
-              const state = await connect();
-              setFailed(state.status === "unavailable");
-              if (state.status === "ready" && bridge) {
-                await relaunchIfHubRestartRequired({ bridge, guardRelaunch });
-              }
-            } catch {
-              setFailed(true);
-            } finally {
-              setPending(false);
-            }
-          }}
+          onClick={() => (offer === "ask-first" ? setAsking(true) : void signIn(false))}
         >
           {pending ? "Opening sign-in…" : "Connect Ryco account"}
         </Button>
@@ -73,6 +88,11 @@ export function DesktopAccountConnect() {
           Account setup is temporarily unavailable. Retry or open Account settings for details.
         </p>
       ) : null}
+      <WithoutChipSignInDialog
+        open={asking}
+        onOpenChange={setAsking}
+        onContinue={() => void signIn(true)}
+      />
       {relaunchGuardDialog}
     </div>
   );

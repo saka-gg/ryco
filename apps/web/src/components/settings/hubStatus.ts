@@ -19,10 +19,8 @@ type HubMessageKey = Extract<
  * What the Hub row offers the operator.
  *
  * `none` is not "nothing is wrong" — it is "there is nothing useful for a person
- * to press", which is true while the connector is working and true while it is
- * backing off from a network failure on its own. A slow retry of a failure a
- * person can clear sooner — a locked keychain, a duplicate process — still
- * offers Retry.
+ * to press". A connector that waits for its next attempt offers Retry, and one
+ * that is after a connection at all can be turned off (`canTurnOff`).
  */
 export type HubAction =
   | "none"
@@ -46,6 +44,11 @@ export interface HubPresentation {
   readonly action: HubAction;
   /** A second, lower-emphasis action. */
   readonly secondaryAction: HubAction;
+  /**
+   * The connector is busy getting or keeping a connection, so the person may
+   * stop it: offered beside the actions above.
+   */
+  readonly canTurnOff?: true;
   /** True when the connector will retry on its own and the operator need not act. */
   readonly retrying: boolean;
 }
@@ -252,6 +255,7 @@ export function presentHubStatus(
         detail: null,
         action: "none",
         secondaryAction: "none",
+        canTurnOff: true,
         retrying: false,
       };
 
@@ -263,6 +267,7 @@ export function presentHubStatus(
         detail: null,
         action: "none",
         secondaryAction: "none",
+        canTurnOff: true,
         retrying: false,
       };
 
@@ -297,6 +302,7 @@ export function presentHubStatus(
             } ${t(selfHealing.hint)}`,
             action: "retry",
             secondaryAction: selfHealing.secondaryAction,
+            canTurnOff: true,
             retrying: true,
           };
         }
@@ -306,6 +312,8 @@ export function presentHubStatus(
           ping: true,
           headline: t("status.reconnecting"),
           detail: [
+            // Why, first: a person cannot act on "Reconnecting" alone.
+            status.failure === undefined ? null : t(OPERATOR_FAILURES[status.failure].headline),
             countdown === null
               ? null
               : countdown === "now"
@@ -315,8 +323,9 @@ export function presentHubStatus(
           ]
             .filter((part): part is string => part !== null)
             .join(" · "),
-          action: "none",
+          action: "retry",
           secondaryAction: "none",
+          canTurnOff: true,
           retrying: true,
         };
       }
@@ -371,7 +380,8 @@ export function presentHubStatus(
 }
 
 /**
- * Whether the Hub address may be edited.
+ * Whether this computer is free to join a Hub, so its name there and the Hub
+ * itself may still change.
  *
  * `unknown` is treated exactly like `active`: when custody cannot be read, an
  * identity may well exist, and offering to re-point it would strand the node in

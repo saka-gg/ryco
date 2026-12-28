@@ -121,6 +121,17 @@ describe("native E2EE account contracts", () => {
     ).toThrow();
   });
 
+  it("takes a device without a security chip only from a PC", () => {
+    const decode = Schema.decodeUnknownSync(NativeE2eeEnrollmentUpsertRequest);
+    const without = { ...enrollmentRequest, reportedKeyBacking: "unavailable" };
+    for (const platform of ["windows", "linux"]) {
+      expect(decode({ ...without, platform })).toMatchObject({ platform });
+    }
+    for (const platform of ["darwin", "ios", "android"]) {
+      expect(() => decode({ ...without, platform })).toThrow();
+    }
+  });
+
   it("bounds account device management", () => {
     expect(
       decode(AccountE2eeDeviceListResponse, {

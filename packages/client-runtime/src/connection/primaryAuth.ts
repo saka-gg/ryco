@@ -319,6 +319,7 @@ export function createPrimaryAuth(deps: PrimaryAuthDependencies) {
       ),
     startHubEnrollment: () => post<HubEnrollmentStartResult>("/api/hub/enrollment"),
     cancelHubEnrollment: () => post<HubConnectorStatus>("/api/hub/enrollment/cancel"),
+    pauseHubConnector: () => post<HubConnectorStatus>("/api/hub/pause"),
     resumeHubConnector: () => post<HubConnectorStatus>("/api/hub/resume"),
     leaveHub: () => post<HubConnectorStatus>("/api/hub/leave"),
     // ─── the node's E2EE operator surface (§6.4, §7.5, §12.5, §12.6, §13.4–§13.6) ───

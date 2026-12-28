@@ -102,6 +102,7 @@ describe.skipIf(process.platform !== "darwin" || !existsSync(builtHelper))(
       const records = new Map<string, string>();
       const security = new DesktopNativeSecurityHelper({
         run: createNativeSecurityHelperRunner(builtHelper),
+        custody: "secure-enclave",
         store: {
           read: async (kind) => records.get(kind) ?? null,
           create: async (kind, value) => {

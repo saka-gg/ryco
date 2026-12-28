@@ -1,7 +1,7 @@
-//! P-256 keys in memory, for the tests of what surrounds the TPM. Never part of
+//! P-256 keys in memory, for the tests of what surrounds the real ones. Never part of
 //! the shipped helper (`#[cfg(test)]`).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use p256::ecdsa::signature::hazmat::PrehashSigner;
 use p256::elliptic_curve::sec1::ToEncodedPoint;
@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::error::{HelperError, Result};
-use crate::provider::{HardwareKey, KeyProvider, KeyUsage, PublicPoint};
+use crate::provider::{DeviceKey, KeyProvider, KeyUsage, PublicPoint};
 
 #[derive(Default)]
 pub struct SoftwareProvider {
@@ -17,12 +17,14 @@ pub struct SoftwareProvider {
     pub missing: Cell<bool>,
     /// As after the TPM was cleared: keys made before are gone.
     pub epoch: Cell<u8>,
+    pub deleted: RefCell<Vec<Vec<u8>>>,
 }
 
 pub struct SoftwareKey(p256::SecretKey);
 
 impl KeyProvider for SoftwareProvider {
     type Key = SoftwareKey;
+    const CUSTODY: &'static str = "tpm";
 
     fn check(&self) -> Result<()> {
         if self.missing.get() {
@@ -54,16 +56,21 @@ impl KeyProvider for SoftwareProvider {
         if blob.len() != 34 || blob[1] != usage as u8 {
             return Err(HelperError::OperationFailed);
         }
-        if blob[0] != self.epoch.get() {
+        if blob[0] != self.epoch.get() || self.deleted.borrow().iter().any(|gone| gone == blob) {
             return Err(HelperError::KeyLost);
         }
         p256::SecretKey::from_slice(&blob[2..])
             .map(SoftwareKey)
             .map_err(|_| HelperError::OperationFailed)
     }
+
+    fn delete(&self, _usage: KeyUsage, blob: &[u8]) -> Result<()> {
+        self.deleted.borrow_mut().push(blob.to_vec());
+        Ok(())
+    }
 }
 
-impl HardwareKey for SoftwareKey {
+impl DeviceKey for SoftwareKey {
     fn public_point(&self) -> Result<PublicPoint> {
         Ok(self
             .0

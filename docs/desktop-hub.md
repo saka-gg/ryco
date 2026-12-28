@@ -3,8 +3,9 @@
 One account manages every device, so the desktop app shows what the Hub's website does: its home at
 `/`, and everything to manage in **Settings**, beside what it belongs to. The account's handle is at
 the foot of the sidebar and opens Settings → Account; the button beside it opens Connected apps.
-Signing in takes a computer with a security chip for the account's keys, a Mac or a PC with Windows and
-a TPM 2.0 ([Which computers can sign in](#which-computers-can-sign-in)).
+Signing in works on a Mac and on a PC with Windows
+([Which computers can sign in](#which-computers-can-sign-in)). Each computer that signs in is added to
+the account and sees the others without anything else to set up.
 
 ## For the user
 
@@ -23,23 +24,28 @@ a TPM 2.0 ([Which computers can sign in](#which-computers-can-sign-in)).
   that differ between them. A device paired without the account is on the same map.
 - **Add a device**, from there, has every way to add one ([adding-devices.md](adding-devices.md)).
 - **This computer → Access** has this computer's own connection to the Hub, its address, and whether
-  the account's other devices may reach it over its local network, on Windows with its firewall.
+  the account's other devices may reach it over its local network, on Windows with its firewall. That
+  connection belongs to the computer, not to the sign-in: it stays while the app is signed out. While
+  it reconnects, the row says why and offers **Retry now** and **Turn off**, which works at once
+  ([hub-connector.md](hub-connector.md#turning-it-off-while-it-runs)).
 
 ![Every device, and how this computer reaches it](images/desktop-hub/connections.webp)
 
 ## Which computers can sign in
 
-An account's keys on a device never leave its security chip, so there has to be one that Ryco can use.
+An account's keys on a device are made there and stay in its security chip. A PC may have none that Ryco
+can use; its person can then let Windows keep them.
 
 | System  | Keys                                                                      | Helper                                |
 | ------- | ------------------------------------------------------------------------- | ------------------------------------- |
 | macOS   | Secure Enclave                                                            | `apps/desktop/native/macos`           |
 | Windows | TPM 2.0, through Windows' Platform Crypto Provider                        | `apps/desktop/native/security-helper` |
+|         | without one, if the person agrees: Windows' own key store                 | the same, with `--windows-store`      |
 | Linux   | none yet: `/dev/tpmrm0` is closed to ordinary users on most distributions | —                                     |
 
-- There is no software key in place of a missing chip. A PC without a usable TPM (none, an old one, or
-  one turned off in the firmware) says so in the settings. It can still be added to an account with a
-  code; it then serves the account's other devices and does not see them itself.
+- Ryco never takes other keys by itself. On a PC without a usable TPM (none, an old one, or one turned off
+  in the firmware) **Sign in** first asks whether Windows may keep them, and says what that costs. The
+  answer is `hubAccountKeysWithoutChip` in the desktop settings.
 - Desktop main asks the helper once per launch (`hardware.check`, which makes no key) and reports the
   answer as `hostedIdentitySupported` and `hostedIdentityMissing` of the Hub launch configuration.
 - What the app keeps on disk (the wrapped keys, the session token, the trusted devices) is encrypted by
@@ -47,11 +53,35 @@ An account's keys on a device never leave its security chip, so there has to be 
 - A TPM forgets its keys when it is cleared, which some firmware updates do, or replaced with the
   mainboard. The helper tells that apart from a TPM that is busy (`key_lost`). The app then starts over as
   a new installation: signed out, and signing in once more makes new keys.
+- **Signing out** ends the session at the Hub and forgets it here. Without an answer within five seconds
+  the app is signed out all the same; what is left at the Hub is bound to this device's key and useless
+  without it. Threads are never deleted by it: this computer's stay, and those of other devices are read
+  again after the next sign-in.
 - After sign-in in the browser, Windows starts Ryco with the `ryco://` address; the running app takes it
   over from that second start. The app registers the address for the person's account at each launch.
 - A computer that was added with a code, or by another device, before its app signed in stays that node.
   The Hub does not turn it into a claimed one; its own backend says which node it is, and the app then
   treats it as this computer.
+
+### Without a security chip
+
+Windows encrypts the keys for the person's Windows account, signs with them in a process of its own and
+exports none of them (`src/windows_store.rs`). A chip protects them from a program that runs as that
+person; Windows' key store does not reliably. So:
+
+- The Hub records the device as one whose key backing is `unavailable`, and the account's device lists
+  say **No security chip**. Nothing ever calls such a key hardware-backed.
+- "Verified locally" ([relay-e2ee-local-introduction-protocol.md](relay-e2ee-local-introduction-protocol.md))
+  stays refused. Its connections are account-trusted, or verified by comparing the safety number.
+- The keys belong to an installation of their own, apart from the chip's: neither opens or replaces the
+  other's.
+- Signing out takes the app out of the account's devices at the Hub as well, which ends every sign-in of
+  its key; the next sign-in puts it back. **Settings → Account → Without a security chip → Delete keys**
+  signs out, deletes the keys and restarts Ryco. When the PC has a chip after all,
+  the same row offers **Use the chip**.
+- A device can be removed from the account on any other device at any time.
+- The Hub has to know such devices. An older one refuses the enrollment: the app is signed in then, and
+  its other devices stay unverified.
 
 ## How it works
 

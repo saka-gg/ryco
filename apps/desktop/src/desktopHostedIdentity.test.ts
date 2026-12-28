@@ -33,14 +33,19 @@ function coordinator(input: {
   readonly trust?: Partial<DesktopE2eeTrustStore>;
   readonly control?: Partial<DesktopHubControlClient>;
   readonly nativeE2eePlatform?: NativeE2eePlatformService;
+  readonly custody?: DesktopLocalIntroductionSecurity["custody"];
   readonly allowsBackgroundNodeClaim?: () => boolean;
   readonly beforeInteractiveNodeClaim?: () => void | Promise<void>;
   readonly nativeE2eeRecovery?: NativeE2eeEnrollmentRecovery;
 }) {
+  // Assigned, not spread: some tests change what a getter of theirs answers.
+  const api = Object.assign(input.api, {
+    signOut: input.api.signOut ?? vi.fn(async () => undefined),
+  }) as HostedHubApi;
   return new DesktopHostedIdentityCoordinator({
     origin: "https://hub.example.test",
     installationId: `install_${"A".repeat(22)}`,
-    api: input.api as HostedHubApi,
+    api,
     credentials: {
       hydrate: vi.fn().mockResolvedValue(undefined),
       flush: vi.fn().mockResolvedValue(undefined),
@@ -48,7 +53,7 @@ function coordinator(input: {
       ...input.credentials,
     } as DesktopHostedSessionCredentials,
     control: (input.control ?? {}) as DesktopHubControlClient,
-    security: {} as DesktopLocalIntroductionSecurity,
+    security: { custody: input.custody ?? "secure-enclave" } as DesktopLocalIntroductionSecurity,
     records: {} as DesktopProtectedRecordStore,
     ...(input.trust === undefined ? {} : { trust: input.trust as DesktopE2eeTrustStore }),
     ...(input.setup === undefined ? {} : { setup: input.setup }),
@@ -332,6 +337,68 @@ describe("Desktop hosted identity coordinator", () => {
       hubOrigin: "https://hub.example.test",
       accountId: secondAccountId,
     });
+  });
+
+  it("ends the session at the Hub when it signs out, and here also without the Hub", async () => {
+    const clear = vi.fn(async () => undefined);
+    for (const signOut of [
+      vi.fn(async (_signal?: AbortSignal) => undefined),
+      vi.fn(async (_signal?: AbortSignal) => {
+        throw new Error("offline");
+      }),
+    ]) {
+      const clearSessionMaterial = vi.fn();
+      clear.mockClear();
+      const identity = coordinator({
+        api: { hasSessionMaterial: true, signOut, clearSessionMaterial },
+        credentials: { clear },
+      });
+      await identity.disconnect();
+      expect(signOut).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+      expect(clearSessionMaterial).toHaveBeenCalledOnce();
+      expect(clear).toHaveBeenCalledOnce();
+    }
+    // Nothing to end at the Hub.
+    const signOut = vi.fn();
+    await coordinator({
+      api: { hasSessionMaterial: false, signOut, clearSessionMaterial: vi.fn() },
+      credentials: { clear },
+    }).disconnect();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("leaves the account too when it signs out a key that no chip holds", async () => {
+    const accountId = `acct_${"a".repeat(22)}`;
+    const signedOut = async (custody: "windows" | "tpm") => {
+      const calls: unknown[] = [];
+      const upsertE2eeDeviceEnrollment = vi.fn(async (request) => activeEnrollmentSummary(request));
+      const identity = coordinator({
+        api: {
+          hasSessionMaterial: true,
+          restoreSession: vi.fn().mockResolvedValue({ account: { id: accountId } }),
+          upsertE2eeDeviceEnrollment,
+          revokeE2eeDevice: vi.fn(async (enrollmentId, request) => {
+            calls.push([enrollmentId, request]);
+            throw new Error("offline");
+          }),
+          signOut: vi.fn(async () => void calls.push("signOut")),
+          clearSessionMaterial: vi.fn(),
+          listNodes: vi.fn().mockResolvedValue([]),
+        },
+        custody,
+        setup: vi.fn().mockResolvedValue({ nodeId: "node-local", localNodeHandle: null }),
+        nativeE2eePlatform: enrollmentPlatform(vi.fn(async () => undefined)),
+      });
+      await identity.resume();
+      await identity.disconnect();
+      return { calls, enrollmentId: upsertE2eeDeviceEnrollment.mock.calls[0]![0].enrollmentId };
+    };
+    const without = await signedOut("windows");
+    expect(without.calls).toEqual([
+      [without.enrollmentId, { expectedEnrollmentRevision: 1, reasonCode: "device_signed_out" }],
+      "signOut",
+    ]);
+    expect((await signedOut("tpm")).calls).toEqual(["signOut"]);
   });
 
   it("keeps local account trust ready when account-grant enrollment is unavailable", async () => {

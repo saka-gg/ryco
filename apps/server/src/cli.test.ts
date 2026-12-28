@@ -230,6 +230,7 @@ const withLiveHubCliServer = <A, E, R>(
         hubConnectorReadyLayer({
           connectorEnabled: true,
           status: () => waitingStatus,
+          pause: async () => waitingStatus,
           resume: async () => undefined,
           enroll: async () => {
             await new Promise((resolve) => setTimeout(resolve, 1_100));

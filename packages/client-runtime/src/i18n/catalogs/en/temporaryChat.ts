@@ -5,6 +5,7 @@ export const temporaryChatMessages = defineMessages("temporaryChat", {
   title: "Temporary chat",
   "pill.off": "Temporary",
   "pill.offHint": "Start a chat that deletes itself",
+  "pill.hint": "{status}. Right-click to choose when.",
   "pill.label": "Temporary chat: {status}",
 
   "span.seconds": { one: "{count} second", other: "{count} seconds" },
@@ -26,7 +27,7 @@ export const temporaryChatMessages = defineMessages("temporaryChat", {
   "status.waiting": "Stays while it waits for your answer",
   "status.children": "Deleted together with the chat that started it",
 
-  "panel.draftTitle": "This chat deletes itself",
+  "panel.settingsTitle": "New temporary chats",
   "panel.openTitle": "Temporary chat",
   "panel.description":
     "Its device deletes it for good, with everything Ryco stored of it. Whatever comes first:",
@@ -51,7 +52,6 @@ export const temporaryChatMessages = defineMessages("temporaryChat", {
     "{provider} may keep what was sent to it, as its own terms say. Its files on the device are deleted.",
   "panel.staysProviderCopy":
     "{provider} keeps its own copy of the conversation on the device. Ryco cannot delete it.",
-  "panel.off": "Make it an ordinary chat",
   "panel.default": "Use this for new temporary chats",
 
   "keep.action": "Keep this chat",

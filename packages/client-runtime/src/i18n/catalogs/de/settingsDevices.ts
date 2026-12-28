@@ -46,12 +46,11 @@ export default {
   "ssh.connectFailed": "SSH-Host konnte nicht verbunden werden.",
   "remote.hostRequired": "Gib einen Backend-Host ein.",
   "remote.codeRequired": "Gib einen Kopplungscode ein.",
-  "hosted.blocked": "Gehostete App blockiert",
-  "hosted.setupRequired": "Einrichtung für gehostete App nötig",
-  "hosted.blockedDescription":
-    "Die gehostete HTTPS-App kann keine HTTP-Endpunkte erreichen, weil Browser gemischte Inhalte blockieren.",
-  "hosted.setupRequiredDescription":
-    "Richte HTTPS-Zugriff ein, bevor du diesen Endpunkt aus der gehosteten App nutzt.",
+  "address.loopbackOnly": "Nur dieser Computer",
+  "address.loopbackDescription":
+    "Diese Adresse gilt nur auf diesem Computer. Andere Geräte nutzen seine Netzwerkadresse, Tailscale oder den Hub.",
+  "address.directDescription":
+    "Für die Ryco-Apps und für einen Browser, der diese Adresse öffnet. Die Website erreicht diesen Computer stattdessen über den Hub.",
   "link.hostedAppLink": "Link zur gehosteten App",
   "link.backendPairingUrl": "Kopplungs-URL des Backends",
   "link.copied.hosted-link": "Link zur gehosteten App kopiert",

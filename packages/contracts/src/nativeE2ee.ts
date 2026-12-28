@@ -83,6 +83,10 @@ export type NodeE2eeContinuityId = typeof NodeE2eeContinuityId.Type;
 export const NativeE2eePlatform = Schema.Literals(["darwin", "linux", "windows", "ios", "android"]);
 export type NativeE2eePlatform = typeof NativeE2eePlatform.Type;
 
+/**
+ * Where a device says its identity key lives. `unavailable`: in no security
+ * chip, so nothing but its operating system keeps the key from being copied.
+ */
 export const NativeE2eeReportedKeyBacking = Schema.Literals([
   "secure-enclave",
   "strongbox",
@@ -92,15 +96,6 @@ export const NativeE2eeReportedKeyBacking = Schema.Literals([
   "unavailable",
 ]);
 export type NativeE2eeReportedKeyBacking = typeof NativeE2eeReportedKeyBacking.Type;
-
-export const NativeE2eeUsableKeyBacking = Schema.Literals([
-  "secure-enclave",
-  "strongbox",
-  "tee",
-  "tpm",
-  "hardware-backed",
-]);
-export type NativeE2eeUsableKeyBacking = typeof NativeE2eeUsableKeyBacking.Type;
 
 export const NativeE2eeEnrollmentStatus = Schema.Literals(["active", "revoked", "superseded"]);
 export type NativeE2eeEnrollmentStatus = typeof NativeE2eeEnrollmentStatus.Type;
@@ -220,13 +215,22 @@ export const NativeE2eeEnrollmentUpsertRequest = rejectExcessProperties(
     certificateExpiresAt: EpochMs,
     platform: NativeE2eePlatform,
     appVersion: AppVersion,
-    reportedKeyBacking: NativeE2eeUsableKeyBacking,
+    reportedKeyBacking: NativeE2eeReportedKeyBacking,
     deviceLabel: DeviceLabel,
     requestedMaximumRole: RelayEffectiveRole,
     requestedCapabilities: BoundedCapabilities,
     enrollmentNonce: Base64Url32,
     idempotencyKey: IdempotencyKey,
-  }),
+  }).check(
+    // Every phone and Mac Ryco runs on has a chip; a PC may have none.
+    Schema.makeFilter((request) =>
+      request.reportedKeyBacking === "unavailable" &&
+      request.platform !== "windows" &&
+      request.platform !== "linux"
+        ? "this platform keeps its key in a security chip"
+        : undefined,
+    ),
+  ),
 );
 export type NativeE2eeEnrollmentUpsertRequest = typeof NativeE2eeEnrollmentUpsertRequest.Type;
 

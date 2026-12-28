@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.98"
 license = "MIT"
 publish = false
-description = "Ryco's Hub account device keys on Windows, held by the TPM"
+description = "Ryco's Hub account device keys on Windows, held by the TPM or, where allowed, by Windows"
 
 [lib]
 name = "ryco_desktop_security_helper"

@@ -8,6 +8,8 @@ import {
   uncompressedPointToJwk,
 } from "@ryco/client-runtime/relay";
 
+import type { NativeE2eeReportedKeyBacking } from "@ryco/contracts/native-e2ee";
+
 import type { DesktopAuthorizationVariant } from "./nativeAuthorization.ts";
 import { isRecord } from "@ryco/shared/unknownValue";
 
@@ -28,7 +30,9 @@ type NativeSecurityRequest =
   | { readonly operation: "signing.sign"; readonly keyRecord: string; readonly payload: string }
   | { readonly operation: "agreement.create" }
   | { readonly operation: "agreement.inspect"; readonly keyRecord: string }
-  | { readonly operation: "agreement.borrow"; readonly keyRecord: string };
+  | { readonly operation: "agreement.borrow"; readonly keyRecord: string }
+  /** Windows only: forgets what Windows itself keeps of a record's key. */
+  | { readonly operation: "key.delete"; readonly keyRecord: string };
 
 type NativeSecretKind = "signing" | "agreement";
 
@@ -128,12 +132,43 @@ export function desktopNativeSecurityNamespace(scope: string): string {
 }
 
 /**
+ * Where an installation's keys live. `windows` is Windows' own key store, for a
+ * PC without a security chip whose person allowed it (docs/desktop-hub.md).
+ */
+export type DesktopKeyCustody = "secure-enclave" | "tpm" | "windows";
+
+/** The custody of this system: chosen by the person, never fallen back to. */
+export const desktopKeyCustody = (
+  platform: NodeJS.Platform,
+  withoutChip: boolean,
+): DesktopKeyCustody => (platform !== "win32" ? "secure-enclave" : withoutChip ? "windows" : "tpm");
+
+/** What the Hub is told. Windows' key store is no hardware, and says so. */
+export const reportedKeyBacking = (custody: DesktopKeyCustody): NativeE2eeReportedKeyBacking =>
+  custody === "windows" ? "unavailable" : custody;
+
+/** What the helper is started with to keep keys in `custody`. */
+export const securityHelperArguments = (custody: DesktopKeyCustody): readonly string[] =>
+  custody === "windows" ? ["--windows-store"] : [];
+
+/**
  * Keep development and preview safeStorage records isolated from the installed app.
  * Production retains the legacy scope so existing enrolled identities remain readable.
+ * Keys without a chip belong to an installation of their own: neither ever
+ * opens, replaces or vouches for the other's.
  */
-export function desktopNativeInstallationNamespace(variant: DesktopAuthorizationVariant): string {
+export function desktopNativeInstallationNamespace(
+  variant: DesktopAuthorizationVariant,
+  custody: DesktopKeyCustody,
+): string {
   const scope = "ryco.desktop.installation.v1";
-  return desktopNativeSecurityNamespace(variant === "production" ? scope : `${scope}\0${variant}`);
+  return desktopNativeSecurityNamespace(
+    [
+      scope,
+      ...(variant === "production" ? [] : [variant]),
+      ...(custody === "windows" ? ["windows-store"] : []),
+    ].join("\0"),
+  );
 }
 
 export function resolveDesktopNativeSecurityHelperPath(input: {
@@ -148,10 +183,6 @@ export function resolveDesktopNativeSecurityHelperPath(input: {
     ? Path.join(input.resourcesPath, fileName)
     : Path.resolve(input.moduleDirectory, "../resources", fileName);
 }
-
-/** Where this system's helper keeps the keys, as the Hub records it. */
-export const desktopKeyBacking = (platform: NodeJS.Platform): "secure-enclave" | "tpm" =>
-  platform === "win32" ? "tpm" : "secure-enclave";
 
 /**
  * How long an idle helper stays up for the next request. A Hub resume or an
@@ -182,6 +213,7 @@ interface HelperSession {
 export function createNativeSecurityHelperRunner(
   helperPath: string,
   options: {
+    readonly custody?: DesktopKeyCustody;
     readonly idleMs?: number;
     readonly timeoutMs?: number;
     readonly spawn?: typeof ChildProcess.spawn;
@@ -191,6 +223,8 @@ export function createNativeSecurityHelperRunner(
   const timeoutMs =
     options.timeoutMs ?? (process.platform === "win32" ? TPM_HELPER_TIMEOUT_MS : HELPER_TIMEOUT_MS);
   const spawn = options.spawn ?? ChildProcess.spawn;
+  const helperArguments =
+    options.custody === undefined ? [] : securityHelperArguments(options.custody);
   let session: HelperSession | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   let relayHolds = 0;
@@ -208,7 +242,10 @@ export function createNativeSecurityHelperRunner(
   };
 
   const open = (): HelperSession => {
-    const child = spawn(helperPath, [], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+    const child = spawn(helperPath, helperArguments, {
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
+    });
     const current: HelperSession = {
       child,
       buffer: Buffer.alloc(0),
@@ -344,19 +381,19 @@ export class DesktopNativeSecurityHelper {
   #signingKeyPromise: Promise<DpopSigningKey> | undefined;
   #agreementRecordPromise: Promise<string> | undefined;
   readonly #publicKeyListeners = new Set<() => void>();
-  readonly #backing: "secure-enclave" | "tpm";
+  readonly custody: DesktopKeyCustody;
 
   constructor(input: {
     readonly run: NativeSecurityHelperRunner;
     readonly store: DesktopNativeSecretStore;
-    readonly platform?: NodeJS.Platform;
+    readonly custody: DesktopKeyCustody;
   }) {
     this.#run = input.run;
     this.#store = input.store;
-    this.#backing = desktopKeyBacking(input.platform ?? process.platform);
+    this.custody = input.custody;
   }
 
-  /** Whether there was a signing key and the security chip no longer knows it. */
+  /** Whether there was a signing key and its keeper no longer knows it. */
   async signingKeyLost(): Promise<boolean> {
     if ((await this.#store.read("signing").catch(() => null)) === null) return false;
     return this.getSigningKey().then(
@@ -392,10 +429,31 @@ export class DesktopNativeSecurityHelper {
     if (existing !== null) return { keyRecord: validateKeyRecord(existing), created: null };
     const response = successfulResponse(await this.#run({ operation }));
     const keyRecord = validateKeyRecord(response.keyRecord);
-    if (await this.#store.create(kind, keyRecord)) return { keyRecord, created: response };
+    let committed = false;
+    try {
+      committed = await this.#store.create(kind, keyRecord);
+    } finally {
+      // Without its record nobody asks Windows for this key again.
+      if (!committed) await this.#forgetKey(keyRecord);
+    }
+    if (committed) return { keyRecord, created: response };
     const winner = await this.#store.read(kind);
     if (winner === null) return failure("operation_failed");
     return { keyRecord: validateKeyRecord(winner), created: null };
+  }
+
+  /** A chip's key goes with its record; Windows' own store has to be told. */
+  async #forgetKey(keyRecord: string): Promise<void> {
+    if (this.custody !== "windows") return;
+    await this.#run({ operation: "key.delete", keyRecord }).catch(() => undefined);
+  }
+
+  /** Before the records go: what is kept of their keys outside of them. */
+  async forgetKeys(): Promise<void> {
+    for (const kind of ["signing", "agreement"] as const) {
+      const keyRecord = await this.#store.read(kind).catch(() => null);
+      if (keyRecord !== null) await this.#forgetKey(keyRecord);
+    }
   }
 
   async getSigningKey(): Promise<DpopSigningKey> {
@@ -427,7 +485,7 @@ export class DesktopNativeSecurityHelper {
           ? ["backing", "ok", "publicKey"]
           : ["backing", "keyRecord", "ok", "publicKey"],
       ) ||
-      response.backing !== this.#backing
+      response.backing !== this.custody
     ) {
       return failure("hardware_unavailable");
     }
