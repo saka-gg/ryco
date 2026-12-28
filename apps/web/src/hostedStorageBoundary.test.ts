@@ -25,6 +25,8 @@ const RAW_LOCAL_STORAGE_ALLOWED: Readonly<Record<string, string>> = {
   "hostedInboxPreferences.ts": "The documented schema-validated inbox preference record.",
   "hostedHub/readCache.ts":
     "Remembered-browser preference and the account pointer of its encrypted cache.",
+  "hostedHub/rememberedHubAccount.ts":
+    "Desktop app only (its Hub account's handle and devices); imported by `.standard` modules alone.",
   "hostedHub/bootHints.ts": "A signed-in boolean hint; no account, node or content data.",
   "settingsSharing/settingsSharingRuntime.ts":
     "Account-namespaced settings-sharing state, erased by the hosted account reset.",
