@@ -57,6 +57,27 @@ function exactControlToken(expected: string, presented: string): boolean {
   return Crypto.timingSafeEqual(Buffer.from(expected, "ascii"), Buffer.from(presented, "ascii"));
 }
 
+/**
+ * Whether the request came from this computer. A listener bound to loopback
+ * takes nothing else, so there a runtime that does not report the peer address
+ * may be believed. A listener the person opened to the network (Desktop's
+ * network access binds `0.0.0.0`) also takes connections from other machines:
+ * only a peer address the runtime reports as loopback counts, never a missing one.
+ */
+function requestIsFromThisComputer(input: {
+  readonly bindHost: string | undefined;
+  readonly remoteAddress: string | undefined;
+  readonly allowMissingRemoteAddress?: boolean;
+}): boolean {
+  if (isLoopbackRemoteAddress(input.remoteAddress)) return true;
+  return (
+    input.remoteAddress === undefined &&
+    input.allowMissingRemoteAddress === true &&
+    input.bindHost !== undefined &&
+    LOOPBACK_BIND_HOSTS.has(input.bindHost.trim().toLowerCase())
+  );
+}
+
 export function desktopLocalControlIsAuthorized(input: {
   readonly mode: string;
   readonly bindHost: string | undefined;
@@ -68,11 +89,8 @@ export function desktopLocalControlIsAuthorized(input: {
 }): boolean {
   return (
     input.mode === "desktop" &&
-    input.bindHost !== undefined &&
-    LOOPBACK_BIND_HOSTS.has(input.bindHost.trim().toLowerCase()) &&
     input.origin === undefined &&
-    (isLoopbackRemoteAddress(input.remoteAddress) ||
-      (input.allowMissingRemoteAddress === true && input.remoteAddress === undefined)) &&
+    requestIsFromThisComputer(input) &&
     input.configuredToken !== undefined &&
     input.presentedToken !== undefined &&
     exactControlToken(input.configuredToken, input.presentedToken)
@@ -92,9 +110,10 @@ export const requireDesktopLocalControl = Effect.gen(function* () {
       origin: request.headers.origin,
       remoteAddress,
       // Effect's Node HTTP adapter exposes the peer address. Under Bun 1.4,
-      // the same adapter currently supplies an empty request source. The
-      // listener is still bound exclusively to loopback and the request must
-      // present the exact 256-bit per-child control credential with no Origin.
+      // the same adapter currently supplies an empty request source. That is
+      // believed only for a listener bound exclusively to loopback, and the
+      // request must present the exact 256-bit per-child control credential
+      // with no Origin.
       allowMissingRemoteAddress:
         (process.versions as Readonly<Record<string, string | undefined>>).bun !== undefined,
     })

@@ -176,6 +176,26 @@ it.layer(NodeServices.layer)("Desktop Local Trusted Introduction HTTP control", 
     ),
   );
 
+  // Desktop's network access makes the backend listen on every interface. Its
+  // main process still calls over loopback, and a computer in that state could
+  // not be added to an account while this was refused.
+  it.effect("serves Desktop's own loopback calls while the backend is open to the network", () =>
+    withRoutes({ host: "0.0.0.0" }, (origin) =>
+      Effect.gen(function* () {
+        const response = yield* post(origin, LOCAL_INTRODUCTION_DESCRIPTOR_PATH, { token: TOKEN });
+        assert.equal(response.status, 200);
+        for (const options of [
+          {},
+          { token: OTHER_TOKEN },
+          { token: TOKEN, originHeader: origin },
+        ]) {
+          const refused = yield* post(origin, LOCAL_INTRODUCTION_DESCRIPTOR_PATH, options);
+          assert.equal(refused.status, 404);
+        }
+      }),
+    ),
+  );
+
   it.effect("decodes a bounded completion and returns only the public approval", () => {
     let observed: { requestTbs: Uint8Array; requestSignature: Uint8Array } | undefined;
     const requestTbs = Uint8Array.from([1, 2, 3, 4]);
@@ -262,7 +282,7 @@ it.layer(NodeServices.layer)("Desktop Local Trusted Introduction HTTP control", 
   );
 });
 
-it("requires Desktop mode, a loopback listener/source, no browser Origin, and the exact token", () => {
+it("requires Desktop mode, a request from this computer, no browser Origin, and the exact token", () => {
   const baseline = {
     mode: "desktop",
     bindHost: "127.0.0.1",
@@ -273,7 +293,30 @@ it("requires Desktop mode, a loopback listener/source, no browser Origin, and th
   } as const;
   assert.isTrue(desktopLocalControlIsAuthorized(baseline));
   assert.isFalse(desktopLocalControlIsAuthorized({ ...baseline, mode: "web" }));
-  assert.isFalse(desktopLocalControlIsAuthorized({ ...baseline, bindHost: "0.0.0.0" }));
+  // Desktop's network access binds every interface; its own main process still calls over loopback.
+  for (const bindHost of ["0.0.0.0", "::", undefined]) {
+    assert.isTrue(desktopLocalControlIsAuthorized({ ...baseline, bindHost }));
+    assert.isTrue(desktopLocalControlIsAuthorized({ ...baseline, bindHost, remoteAddress: "::1" }));
+    for (const remoteAddress of ["192.0.2.2", "::ffff:192.0.2.2", "fe80::1", undefined]) {
+      assert.isFalse(desktopLocalControlIsAuthorized({ ...baseline, bindHost, remoteAddress }));
+    }
+    // A peer address the runtime does not report is believed for a loopback listener only.
+    assert.isFalse(
+      desktopLocalControlIsAuthorized({
+        ...baseline,
+        bindHost,
+        remoteAddress: undefined,
+        allowMissingRemoteAddress: true,
+      }),
+    );
+    assert.isFalse(
+      desktopLocalControlIsAuthorized({ ...baseline, bindHost, presentedToken: OTHER_TOKEN }),
+    );
+    assert.isFalse(
+      desktopLocalControlIsAuthorized({ ...baseline, bindHost, origin: "http://127.0.0.1" }),
+    );
+    assert.isFalse(desktopLocalControlIsAuthorized({ ...baseline, bindHost, mode: "web" }));
+  }
   assert.isFalse(
     desktopLocalControlIsAuthorized({
       ...baseline,
@@ -296,14 +339,6 @@ it("requires Desktop mode, a loopback listener/source, no browser Origin, and th
   assert.isTrue(
     desktopLocalControlIsAuthorized({
       ...baseline,
-      remoteAddress: undefined,
-      allowMissingRemoteAddress: true,
-    }),
-  );
-  assert.isFalse(
-    desktopLocalControlIsAuthorized({
-      ...baseline,
-      bindHost: "0.0.0.0",
       remoteAddress: undefined,
       allowMissingRemoteAddress: true,
     }),
