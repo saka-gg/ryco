@@ -156,6 +156,25 @@ describe("a Hub machine's linked routes", () => {
     });
   });
 
+  it("asks an address that did not answer again once the Hub fails too", async () => {
+    let answers = false;
+    const routes = createHubLinkedRoutes(
+      ports({
+        fetchDescriptorId: async () => {
+          if (!answers) throw new Error("unreachable");
+          return DIRECT;
+        },
+      }),
+    );
+    await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
+    answers = true;
+    // The Hub carries the machine meanwhile: the address waits for the upgrader's check.
+    await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
+    await expect(
+      routes.resolve(HUB, signal(), undefined, { relayFailed: true }),
+    ).resolves.not.toBeNull();
+  });
+
   it("hands over an open socket, and leaves an address that refuses one alone for a while", async () => {
     let now = NOW;
     let refuses = true;

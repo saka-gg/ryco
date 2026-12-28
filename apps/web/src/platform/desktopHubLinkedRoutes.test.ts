@@ -74,10 +74,12 @@ const main = vi.hoisted(() => {
   const told: Array<ReadonlyArray<{ address: string; certificateSha256: string }>> = [];
   /** Sockets open at once, unless the address is one that refuses them. */
   const refusing = new Set<string>();
+  const opened: EventTarget[] = [];
   class FakeWebSocket extends EventTarget {
     readyState = 0;
     constructor(readonly url: string) {
       super();
+      opened.push(this);
       queueMicrotask(() => {
         const refused = refusing.has(new URL(url).host);
         this.readyState = refused ? 3 : 1;
@@ -100,7 +102,7 @@ const main = vi.hoisted(() => {
       },
     },
   });
-  return { told, refusing };
+  return { told, refusing, opened };
 });
 
 import { RELAY_ROUTE, environmentRouteKey } from "@ryco/client-runtime/connection";
@@ -109,7 +111,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@ryco/contracts/settings";
 
 import { replaceClientSettingsSnapshot } from "../hooks/clientSettingsStore";
 import { createRouteWalk } from "./desktopWorkspaceRoutes";
-import type { DesktopWorkspaceLiveRoute } from "./desktopWorkspaceSocket";
+import { DIRECT_SILENCE_MS, type DesktopWorkspaceLiveRoute } from "./desktopWorkspaceSocket";
 
 import {
   createDesktopHubLinkedRoutes,
@@ -509,16 +511,18 @@ describe("Desktop's routes to a Hub machine", () => {
         let emit: (event: DesktopWorkspaceTransportEvent) => void = () => undefined;
         let hold: Promise<void> = Promise.resolve();
         let underWay: Promise<void> | null = null;
+        let relayAnswers = true;
+        const closed: string[] = [];
         const reportDirect = vi.fn(async (_report: { readonly direct: boolean }) => undefined);
         const bridge = {
           reportDesktopWorkspaceDirectRoute: reportDirect,
           prepareDesktopWorkspaceTransport: async () => ({ transportId: String(++transports) }),
           activateDesktopWorkspaceTransport: async (transportId: string) => {
-            emit({ type: "open", transportId });
+            if (relayAnswers) emit({ type: "open", transportId });
             return { ok: true } as const;
           },
           sendDesktopWorkspaceTransport: () => undefined,
-          closeDesktopWorkspaceTransport: () => undefined,
+          closeDesktopWorkspaceTransport: (transportId: string) => void closed.push(transportId),
           onDesktopWorkspaceTransportEvent: (listener: typeof emit) => {
             emit = listener;
             return () => undefined;
@@ -549,7 +553,13 @@ describe("Desktop's routes to a Hub machine", () => {
         return {
           route: () => useNodeRoutesStore.getState().byEnvironmentId[HUB]?.inUse,
           walk,
+          closed,
           reportDirect,
+          /** The relay opens a channel only once told to: the machine itself hangs. */
+          holdRelay: () => {
+            relayAnswers = false;
+            return () => emit({ type: "open", transportId: String(transports) });
+          },
           holdReplacement: () => {
             let release: () => void = () => undefined;
             hold = new Promise((resolve) => {
@@ -603,10 +613,64 @@ describe("Desktop's routes to a Hub machine", () => {
         }
       });
 
+      const request = { id: "1", tag: "git.status", stream: false };
+      /** The network drops packets: the machine's addresses answer nothing, and nothing closes. */
+      const goSilent = () => remote.descriptors.clear();
+
+      it("leaves a local network that went silent for the Hub", async () => {
+        const { route, walk, reportDirect } = await connect();
+        try {
+          expect(reportDirect).toHaveBeenLastCalledWith({ environmentId: HUB, direct: true });
+          goSilent();
+          walk.socketFactory.lifecycleHandlers.onRequestStart?.(request);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS - 1);
+          expect(route()).toBe("lan");
+          await vi.advanceTimersByTimeAsync(1);
+          await vi.waitFor(() => expect(route()).toBe("hub"));
+          expect(reportDirect).toHaveBeenLastCalledWith({ environmentId: HUB, direct: false });
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("stays while the machine answers and only a request takes its time", async () => {
+        const { walk } = await connect();
+        const { lifecycleHandlers: on, live: before } = walk.socketFactory;
+        try {
+          const reads = remote.descriptorReads;
+          on.onRequestStart?.(request);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS);
+          await vi.waitFor(() => expect(remote.descriptorReads).toBe(reads + 1));
+          await vi.advanceTimersByTimeAsync(60_000);
+          expect(walk.socketFactory.live).toBe(before);
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("keeps the connection to a machine that hangs itself, on the Hub too", async () => {
+        const { route, walk, holdRelay, closed } = await connect();
+        const { lifecycleHandlers: on, live: before } = walk.socketFactory;
+        const socket = main.opened.at(-1)!;
+        const openRelay = holdRelay();
+        try {
+          goSilent();
+          on.onHeartbeatPing?.();
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS + 1_000);
+          expect(route()).toBe("lan");
+          // It is back before the relay reaches it: nothing is worth a switch any more.
+          socket.dispatchEvent(new Event("message"));
+          openRelay();
+          await vi.waitFor(() => expect(closed).toHaveLength(1));
+          expect(walk.socketFactory.live).toBe(before);
+        } finally {
+          walk.stop();
+        }
+      });
+
       it("counts a lost direct connection as direct while the machine may just restart", async () => {
         const { walk, reportDirect } = await connect();
         try {
-          expect(reportDirect).toHaveBeenLastCalledWith({ environmentId: HUB, direct: true });
           const lost = { code: 1006, reason: "" };
           walk.socketFactory.lifecycleHandlers.onClose?.(lost, { intentional: false });
           await vi.advanceTimersByTimeAsync(20_000);

@@ -5,6 +5,7 @@ import {
   createEnvironmentRouteUpgrader,
   environmentRouteKey,
   environmentRouteKind,
+  routeCheckAccepted,
   type BetterRouteTrigger,
 } from "@ryco/client-runtime/connection";
 import { createHubLinkedRoutes } from "@ryco/client-runtime/connection/hubLinkedRoutes";
@@ -105,6 +106,20 @@ export function createDesktopHubLinkedRoutes(
   };
 }
 
+/** Whether the machine still answers at a direct route it is connected over, as itself. */
+export async function desktopHubRouteAnswers(
+  hubEnvironmentId: EnvironmentId,
+  routeKey: DesktopWorkspaceActiveRoute,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const route = linkedRoutes
+    .routesFor(hubEnvironmentId)
+    .find((candidate) => environmentRouteKey(candidate) === routeKey);
+  if (route === undefined) return false;
+  const result = (await linkedRoutes.checkRoutes([route], signal)).get(routeKey);
+  return result !== undefined && routeCheckAccepted(route, result);
+}
+
 const routeChecksByHubId = new Map<
   string,
   { readonly check: () => void; readonly withdraw: () => void }
@@ -127,6 +142,8 @@ export function keepDesktopHubRouteUpgraded(input: {
   readonly mayUpgrade: () => boolean;
   /** The routes changed: an upgrade under way was for the old ones. */
   readonly routesChanged: () => void;
+  /** This app is on another network: a direct route that just failed may work again. */
+  readonly networkChanged?: () => void;
   /** Move a working connection to the better route that just answered, a direct one or the relay. */
   readonly upgrade: (routeKey: DesktopWorkspaceActiveRoute) => void;
   /** Leave the connection's route now: it was withdrawn. */
@@ -175,6 +192,7 @@ export function keepDesktopHubRouteUpgraded(input: {
   const trigger = (reason: BetterRouteTrigger) => {
     if (reason === "network-changed" || reason === "routes-changed") linkedRoutes.clearUnanswered();
     if (reason === "routes-changed") input.routesChanged();
+    if (reason === "network-changed") input.networkChanged?.();
     if (input.readLive()?.routeKey === environmentRouteKey(RELAY_ROUTE)) {
       input.onRelay?.({ fresh: reason === "network-changed" });
     }

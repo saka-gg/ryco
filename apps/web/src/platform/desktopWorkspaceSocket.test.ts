@@ -443,6 +443,61 @@ describe("desktop transport frame buffers", () => {
       }
     });
 
+    it("goes back to a direct route soon after one loss, later after each further one", async () => {
+      vi.useFakeTimers();
+      try {
+        const bridge = relayBridge();
+        const lan = "https://192.168.1.20:3783";
+        const factory = new DesktopWorkspaceIpcSocketFactory(
+          EnvironmentId.make("env_hub"),
+          {
+            ...bridge,
+            onDesktopWorkspaceTransportEvent: (listener) => {
+              queueMicrotask(() => listener({ type: "open", transportId: "R".repeat(32) }));
+              return () => undefined;
+            },
+          },
+          { resolve: async () => opened("wss://192.168.1.20:3783/ws", lan) },
+        );
+        const { lifecycleHandlers: on } = factory;
+        const connect = async () => {
+          factory.createSocket(await factory.nextUrl());
+          await vi.advanceTimersByTimeAsync(0);
+          on.onOpen?.();
+          return factory.activeRoute;
+        };
+        const lose = () => on.onClose?.({ code: 1006, reason: "" }, { intentional: false });
+        const upgradableAfter = async () => {
+          for (let seconds = 0; seconds <= 600; seconds += 1) {
+            if (factory.mayUpgrade) return seconds;
+            await vi.advanceTimersByTimeAsync(1_000);
+          }
+          return null;
+        };
+        const waits: Array<number | null> = [];
+        for (let loss = 0; loss < 5; loss += 1) {
+          on.onSessionStart?.();
+          expect(await connect()).toBe(lan);
+          lose();
+          expect(await connect()).toBe("relay");
+          waits.push(await upgradableAfter());
+        }
+        expect(waits).toEqual([30, 60, 120, 240, 300]);
+
+        // One that lasted starts over, and another network holds nothing back.
+        on.onSessionStart?.();
+        expect(await connect()).toBe(lan);
+        await vi.advanceTimersByTimeAsync(300_000);
+        lose();
+        expect(await connect()).toBe("relay");
+        expect(factory.mayUpgrade).toBe(false);
+        factory.networkChanged();
+        expect(factory.mayUpgrade).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("tells the walk when the relay just failed, so the ways after the Hub are tried too", async () => {
       const resolve = vi.fn(async (_signal: AbortSignal, _options?: object) => null);
       const factory = new DesktopWorkspaceIpcSocketFactory(

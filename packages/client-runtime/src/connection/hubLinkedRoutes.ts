@@ -380,14 +380,18 @@ export function createHubLinkedRoutes<Socket = never>(ports: HubLinkedRoutesPort
     ): Promise<HubLinkedRouteAttempt<Socket> | null> {
       const startedAt = nowMs();
       const linked = routesFor(hubEnvironmentId);
-      const routes = (
-        options?.relayFailed === true ? linked : beforeRelay(hubEnvironmentId, linked)
-      ).filter((route) => {
-        const key = environmentRouteKey(route);
-        return (
-          !heldSince(unanswered, key, startedAt) && !heldSince(socketRefusedAt, key, startedAt)
-        );
-      });
+      const relayFailed = options?.relayFailed === true;
+      // With the relay gone too there is nothing to hold up: an address left out
+      // because it did not answer may be the only way back to the machine.
+      const routes = (relayFailed ? linked : beforeRelay(hubEnvironmentId, linked)).filter(
+        (route) => {
+          const key = environmentRouteKey(route);
+          return (
+            (relayFailed || !heldSince(unanswered, key, startedAt)) &&
+            !heldSince(socketRefusedAt, key, startedAt)
+          );
+        },
+      );
       if (routes.length === 0) return null;
       const justProven = routes.some((route) => {
         const at = provenAt.get(environmentRouteKey(route));

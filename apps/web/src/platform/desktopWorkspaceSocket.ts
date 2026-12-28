@@ -143,6 +143,12 @@ export class DesktopWorkspaceIpcSocket {
     this.#listeners.set(type, registrations);
   }
 
+  /** As a WebSocket's: says again that the socket opened, to listeners that came after it did. */
+  dispatchEvent(event: Event): boolean {
+    this.#emit({ type: event.type });
+    return true;
+  }
+
   removeEventListener(type: string, listener: SocketListener): void {
     const registrations = this.#listeners.get(type);
     if (!registrations) return;
@@ -215,6 +221,13 @@ export interface DesktopWorkspaceDirectRoute {
   readonly socket: WebSocket;
 }
 
+/** A way opened beside the live connection, for the next attempt to take: a direct route or the relay. */
+interface OpenedRoute {
+  readonly routeKey: DesktopWorkspaceActiveRoute;
+  readonly url: string;
+  readonly socket: WebSocket | DesktopWorkspaceIpcSocket;
+}
+
 /**
  * Opens a direct route's socket. `null` when the machine, or something in
  * front of it, refused it; closed again when `signal` aborts first.
@@ -270,18 +283,36 @@ export interface DesktopWorkspaceLiveRoute {
 const QUIET_WAIT_MS = 10_000;
 const QUIET_CHECK_MS = 100;
 
+/**
+ * How long a direct connection may leave what was sent on it without a sound
+ * before its address is checked. A network that drops packets closes nothing:
+ * without the check, requests hang until the heartbeat gives up, up to 24 s.
+ */
+export const DIRECT_SILENCE_MS = 3_000;
+
+/** A direct route that failed waits this long, and twice as long after each further failure. */
+const DIRECT_RETRY_MIN_MS = 30_000;
+
+const relayUrl = (transportId: string) => `ws://desktop-workspace.invalid/${transportId}`;
+
 export class DesktopWorkspaceIpcSocketFactory {
   readonly #environmentId: EnvironmentId;
   readonly #bridge: DesktopWorkspaceTransportBridge;
   readonly #directRoutes: DesktopWorkspaceDirectRoutes | null;
   #pendingTransportId: string | null = null;
-  #pendingDirect: DesktopWorkspaceDirectRoute | null = null;
-  /** The route an upgrade opened beside the live connection, for the next attempt to take. */
-  #upgradeTo: DesktopWorkspaceDirectRoute | null = null;
+  #pendingOpened: OpenedRoute | null = null;
+  /** The route opened beside the live connection, for the next attempt to take. */
+  #upgradeTo: OpenedRoute | null = null;
   #pendingRouteCheck: AbortController | null = null;
   #activeRoute: DesktopWorkspaceActiveRoute | null = null;
   /** Do not drop a working fallback for an address that just failed at the socket layer. */
   #directUpgradeAfter = 0;
+  /** Direct connections lost in a row, none of which lasted. */
+  #directFailures = 0;
+  /** When the last direct connection opened. */
+  #directSince: number | null = null;
+  /** Runs while something sent on the direct socket waits for any sound from the machine. */
+  #silence: ReturnType<typeof setTimeout> | null = null;
   /**
    * The relay ended this machine for good (authorization withdrawn, not
    * verified, update required). Until a relay socket opens again, no attempt
@@ -298,6 +329,7 @@ export class DesktopWorkspaceIpcSocketFactory {
   /** Requests waiting for their one answer; streams resume on the next socket by themselves. */
   readonly #requests = new Set<string>();
   readonly #onLiveChange: (() => void) | undefined;
+  readonly #onSilent: (() => void) | undefined;
   readonly #policy = new HostedReconnectPolicy();
 
   readonly lifecycleHandlers: WsProtocolLifecycleHandlers = {
@@ -324,6 +356,7 @@ export class DesktopWorkspaceIpcSocketFactory {
     },
     onHeartbeatPing: () => {
       this.#pingedAt = performance.now();
+      this.#listen();
     },
     onHeartbeatPong: () => {
       if (this.#pingedAt === null || this.#live === null) return;
@@ -332,7 +365,9 @@ export class DesktopWorkspaceIpcSocketFactory {
       if (roundTripMs !== this.#live.roundTripMs) this.#setLive({ ...this.#live, roundTripMs });
     },
     onRequestStart: ({ id, stream }) => {
-      if (!stream) this.#requests.add(id);
+      if (stream) return;
+      this.#requests.add(id);
+      this.#listen();
     },
     onRequestExit: ({ id }) => this.#requests.delete(id),
     onRequestInterrupt: ({ id }) => this.#requests.delete(id),
@@ -377,14 +412,99 @@ export class DesktopWorkspaceIpcSocketFactory {
     return true;
   }
 
+  /**
+   * Opens another way to the machine beside a direct connection that went
+   * silent: the next route that answers, or the relay. That it opened says the
+   * machine is there and only the old way is gone. False when nothing opens or
+   * the connection was heard meanwhile; it then stays as it is.
+   */
+  async openOtherWay(signal: AbortSignal): Promise<boolean> {
+    this.#dropUpgrade();
+    const live = this.#live;
+    const opened =
+      (await this.#directRoutes?.resolve(signal, { relayFailed: false }).catch(() => null)) ??
+      (signal.aborted || this.#relayRefused
+        ? null
+        : await this.#openRelay(signal).catch(() => null));
+    if (opened === null) return false;
+    if (signal.aborted || !this.isSilent || this.#live?.connectedAt !== live?.connectedAt) {
+      opened.socket.close();
+      return false;
+    }
+    this.#upgradeTo = opened;
+    this.#directLost();
+    return true;
+  }
+
+  async #openRelay(signal: AbortSignal): Promise<OpenedRoute | null> {
+    const prepared = await this.#bridge.prepareDesktopWorkspaceTransport?.(this.#environmentId);
+    if (!prepared) return null;
+    const socket = this.#relaySocket(prepared.transportId);
+    const opened = await new Promise<boolean>((resolve) => {
+      signal.addEventListener("abort", () => resolve(false), { once: true });
+      socket.addEventListener("open", () => resolve(true), { once: true });
+      socket.addEventListener("close", () => resolve(false), { once: true });
+      if (signal.aborted) resolve(false);
+    });
+    if (opened) return { routeKey: "relay", url: socket.url, socket };
+    socket.close();
+    return null;
+  }
+
+  /** Something that wants an answer went out: on a direct route, notice when nothing comes back. */
+  #listen(): void {
+    if (this.#silence !== null || this.#live === null || this.#live.routeKey === "relay") return;
+    this.#silence = globalThis.setTimeout(() => this.#onSilent?.(), DIRECT_SILENCE_MS);
+  }
+
+  readonly #heard = (): void => {
+    if (this.#silence === null) return;
+    globalThis.clearTimeout(this.#silence);
+    this.#silence = null;
+  };
+
+  /** Whether something sent on the open direct connection still waits for any sound. */
+  get isSilent(): boolean {
+    return this.#silence !== null;
+  }
+
+  /** The silence was looked into: the next request or heartbeat that goes unanswered counts again. */
+  listenAgain(): void {
+    this.#heard();
+  }
+
+  /** Each loss holds direct routes back for longer, unless the connection had lasted. */
+  #directLost(): void {
+    const connectedAt = this.#live?.connectedAt ?? this.#directSince;
+    const now = Date.now();
+    if (connectedAt !== null && now - connectedAt >= BETTER_ROUTE_HOLDBACK_MS) {
+      this.#directFailures = 0;
+    }
+    this.#directUpgradeAfter =
+      now + Math.min(BETTER_ROUTE_HOLDBACK_MS, DIRECT_RETRY_MIN_MS * 2 ** this.#directFailures);
+    this.#directFailures += 1;
+  }
+
+  /**
+   * This app is on another network: what held direct routes back may be gone,
+   * and so may the way of an open direct connection.
+   */
+  networkChanged(): void {
+    this.#listen();
+    this.#directUpgradeAfter = 0;
+    this.#directFailures = 0;
+  }
+
   /** The routes changed: an upgrade opened for the old ones goes, and nothing is held back. */
   routesChanged(): void {
     this.#dropUpgrade();
-    this.#directUpgradeAfter = 0;
+    this.networkChanged();
   }
 
   #setLive(next: DesktopWorkspaceLiveRoute | null): void {
+    if (next?.connectedAt !== this.#live?.connectedAt) this.#heard();
     if (next === null) this.#pingedAt = null;
+    else this.#directSince = next.routeKey === "relay" ? null : next.connectedAt;
     if (next === this.#live) return;
     this.#live = next;
     this.#onLiveChange?.();
@@ -393,8 +513,8 @@ export class DesktopWorkspaceIpcSocketFactory {
   #invalidatePending(): void {
     this.#generation += 1;
     this.#currentSocket = null;
-    this.#pendingDirect?.socket.close();
-    this.#pendingDirect = null;
+    this.#pendingOpened?.socket.close();
+    this.#pendingOpened = null;
     this.#pendingRouteCheck?.abort();
     this.#pendingRouteCheck = null;
     if (this.#pendingTransportId) {
@@ -408,11 +528,14 @@ export class DesktopWorkspaceIpcSocketFactory {
     bridge: DesktopWorkspaceTransportBridge,
     directRoutes?: DesktopWorkspaceDirectRoutes,
     onLiveChange?: () => void,
+    /** A direct connection did not make a sound for {@link DIRECT_SILENCE_MS} after it was asked something. */
+    onSilent?: () => void,
   ) {
     this.#environmentId = environmentId;
     this.#bridge = bridge;
     this.#directRoutes = directRoutes ?? null;
     this.#onLiveChange = onLiveChange;
+    this.#onSilent = onSilent;
   }
 
   /** The open connection's route, or null while there is none. */
@@ -452,7 +575,7 @@ export class DesktopWorkspaceIpcSocketFactory {
     if (this.#disposed) return false;
     const directSocket =
       this.#activeRoute !== null && this.#activeRoute !== "relay" ? this.#currentSocket : null;
-    if (directSocket === null && this.#pendingDirect === null && this.#pendingRouteCheck === null) {
+    if (directSocket === null && this.#pendingOpened === null && this.#pendingRouteCheck === null) {
       this.#dropUpgrade();
       return false;
     }
@@ -470,8 +593,8 @@ export class DesktopWorkspaceIpcSocketFactory {
     if (this.#disposed || !this.#retryable)
       throw new Error("Desktop workspace requires attention.");
     const generation = this.#generation;
-    this.#pendingDirect?.socket.close();
-    this.#pendingDirect = null;
+    this.#pendingOpened?.socket.close();
+    this.#pendingOpened = null;
     const upgrade = this.#upgradeTo;
     this.#upgradeTo = null;
     // A second URL on the same RPC session means the previous socket failed,
@@ -484,10 +607,10 @@ export class DesktopWorkspaceIpcSocketFactory {
     const failedDirect = failed && this.#activeRoute !== "relay";
     const relayFailed = failed && this.#activeRoute === "relay";
     this.#currentSocket = null;
-    if (failedDirect) this.#directUpgradeAfter = Date.now() + BETTER_ROUTE_HOLDBACK_MS;
+    if (failedDirect) this.#directLost();
     if (upgrade !== null) {
       if (!this.#relayRefused && upgrade.socket.readyState === OPEN) {
-        this.#pendingDirect = upgrade;
+        this.#pendingOpened = upgrade;
         return upgrade.url;
       }
       upgrade.socket.close();
@@ -512,7 +635,7 @@ export class DesktopWorkspaceIpcSocketFactory {
           this.#bridge.closeDesktopWorkspaceTransport?.(this.#pendingTransportId);
           this.#pendingTransportId = null;
         }
-        this.#pendingDirect = direct;
+        this.#pendingOpened = direct;
         return direct.url;
       }
     }
@@ -527,20 +650,24 @@ export class DesktopWorkspaceIpcSocketFactory {
     if (this.#pendingTransportId)
       this.#bridge.closeDesktopWorkspaceTransport?.(this.#pendingTransportId);
     this.#pendingTransportId = prepared.transportId;
-    return `ws://desktop-workspace.invalid/${prepared.transportId}`;
+    return relayUrl(prepared.transportId);
   }
 
   createSocket(url: string): DesktopWorkspaceIpcSocket | WebSocket {
-    const direct = this.#pendingDirect;
-    this.#pendingDirect = null;
-    if (direct !== null) {
-      if (url !== direct.url) throw new Error("Desktop workspace route changed under the attempt.");
-      // The node's own socket, authenticated by the linked bearer's one-time
-      // token in the URL; the relay's credentials never reach it. It is open
-      // already, which its listeners, added once this returns, still have to hear.
-      const { socket } = direct;
+    const opened = this.#pendingOpened;
+    this.#pendingOpened = null;
+    if (opened !== null) {
+      if (url !== opened.url) throw new Error("Desktop workspace route changed under the attempt.");
+      // A direct route's is the node's own socket, authenticated by the linked
+      // bearer's one-time token in the URL; the relay's credentials never reach
+      // it. It is open already, which its listeners, added once this returns,
+      // still have to hear.
+      const { socket } = opened;
       this.#currentSocket = socket;
-      this.#activeRoute = direct.routeKey;
+      this.#activeRoute = opened.routeKey;
+      if (opened.routeKey !== "relay") {
+        (socket as WebSocket).addEventListener("message", this.#heard);
+      }
       queueMicrotask(() => {
         if (socket.readyState === OPEN) socket.dispatchEvent(new Event("open"));
       });
@@ -551,8 +678,15 @@ export class DesktopWorkspaceIpcSocketFactory {
     if (!transportId || !url.endsWith(`/${transportId}`)) {
       throw new Error("Desktop workspace transport requires a fresh opaque handle.");
     }
+    const socket = this.#relaySocket(transportId);
+    this.#currentSocket = socket;
+    this.#activeRoute = "relay";
+    return socket;
+  }
+
+  #relaySocket(transportId: string): DesktopWorkspaceIpcSocket {
     const socket = new DesktopWorkspaceIpcSocket({
-      url,
+      url: relayUrl(transportId),
       transportId,
       bridge: this.#bridge,
       onClose: (event) => {
@@ -562,8 +696,6 @@ export class DesktopWorkspaceIpcSocketFactory {
         this.#retryAfterMs = event.retryAfterMs;
       },
     });
-    this.#currentSocket = socket;
-    this.#activeRoute = "relay";
     return socket;
   }
 }

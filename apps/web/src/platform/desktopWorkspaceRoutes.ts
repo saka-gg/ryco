@@ -5,6 +5,7 @@ import { HostedWsTransport } from "../rpc/wsTransport";
 import { keepDesktopMachineDirectAccess } from "./desktopHubLinkedDirectAccess";
 import {
   createDesktopHubLinkedRoutes,
+  desktopHubRouteAnswers,
   foldHubLinkedDirectAccessOnce,
   keepDesktopHubRouteUpgraded,
 } from "./desktopHubLinkedRoutes";
@@ -65,6 +66,9 @@ interface DesktopWorkspaceRoutesInput {
 /** How long a lost direct connection still counts as direct: a machine that restarts is back by then. */
 const DIRECT_LOST_AFTER_MS = 30_000;
 
+/** How long another way may take to open beside a connection that went silent. */
+const OTHER_WAY_TIMEOUT_MS = 10_000;
+
 /** The part that decides; exported for its tests. */
 export function createRouteWalk(input: DesktopWorkspaceRoutesInput) {
   const { machine, bridge } = input;
@@ -94,6 +98,7 @@ export function createRouteWalk(input: DesktopWorkspaceRoutesInput) {
       reportDirect(socketFactory.live);
       kept?.liveChanged();
     },
+    () => void silent().catch(() => undefined),
   );
   /**
    * Main ends the connections of machines the Hub reports offline. One that
@@ -127,6 +132,25 @@ export function createRouteWalk(input: DesktopWorkspaceRoutesInput) {
         kept?.liveChanged();
       });
   };
+  /**
+   * A direct connection stopped making a sound. While its address answers, the
+   * machine only takes its time. Otherwise the way there is gone, though nothing
+   * closed: the connection moves once another way is open, so a machine that is
+   * itself frozen keeps the one it has.
+   */
+  const silent = async () => {
+    const from = socketFactory.live;
+    if (from === null || replacing > 0) return;
+    const deadline = AbortSignal.timeout(OTHER_WAY_TIMEOUT_MS);
+    try {
+      if (await desktopHubRouteAnswers(machine.environmentId, from.routeKey, deadline)) return;
+      if (!socketFactory.isSilent || stopped) return;
+      upgrading?.abort();
+      if ((await socketFactory.openOtherWay(deadline)) && !stopped) reconnect();
+    } finally {
+      socketFactory.listenAgain();
+    }
+  };
   const upgrade = async (routeKey: string) => {
     upgrading?.abort();
     const own = new AbortController();
@@ -152,6 +176,7 @@ export function createRouteWalk(input: DesktopWorkspaceRoutesInput) {
           upgrading?.abort();
           socketFactory.routesChanged();
         },
+        networkChanged: () => socketFactory.networkChanged(),
         withdrawDirectAccess: () => socketFactory.withdrawDirectAccess(),
         onRelay: (options) => keepDesktopMachineDirectAccess(machine, options),
         upgrade: (routeKey) => void upgrade(routeKey).catch(() => undefined),

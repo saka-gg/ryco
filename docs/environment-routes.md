@@ -131,9 +131,15 @@ the link there.
   or resume. One check runs at a time.
 - An upgrade that lands elsewhere holds its target back for 5 minutes.
 - A Desktop connection that loses its direct WebSocket tries the relay next, even when the
-  direct address still answers HTTP requests. It keeps a working relay for 5 minutes before
-  checking for upgrades again. If the relay also drops, the next retry checks direct routes
-  again. A terminal relay refusal still stops automatic retries.
+  direct address still answers HTTP requests. It then keeps a working relay for 30 s before it
+  upgrades again, twice as long after each further loss, at most 5 minutes; a direct connection that
+  lasted 5 minutes, or a network change, starts that over. If the relay also drops, the next retry
+  checks every direct route again, the ones that did not answer before included. A terminal relay
+  refusal still stops automatic retries.
+- A network that drops packets closes nothing. When a request or a keepalive on a direct connection
+  has brought no sound for 3 s, Desktop checks the address. If that does not answer either, it opens
+  the next way beside the silent one, and moves once that is open: a machine that is itself
+  frozen opens none, and keeps the connection it has.
 - What the Hub says of a machine's presence does not end a direct connection: the machine may only
   have lost the Hub. The app tells Desktop main which machines it reaches directly, and those count as
   online until the direct connection has been gone for 30 s. A machine whose access the directory
