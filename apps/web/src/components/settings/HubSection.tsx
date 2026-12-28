@@ -54,6 +54,7 @@ import { Button } from "../ui/button";
 import { DataList, DataListItem } from "../ui/data-list";
 import { Input } from "../ui/input";
 import { HubAdvancedOptions } from "./HubAdvancedOptions";
+import { HubNearbyRows } from "./HubNearbyRows";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useRelativeTimeTick } from "../../hooks/useRelativeTimeTick";
 import {
@@ -814,6 +815,8 @@ export function HubSection({
           ) : null}
         </AnimatedHeight>
       </SettingsRow>
+
+      <HubNearbyRows />
 
       {setup.showAccountRow ? (
         <SettingsRow

@@ -524,6 +524,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.deepStrictEqual(mac.extendInfo, {
         CFBundleIconName: "AppIcon",
         NSMicrophoneUsageDescription: "Ryco uses the microphone when you dictate into a message.",
+        NSLocalNetworkUsageDescription:
+          "Ryco finds your other computers on this network and connects to them directly.",
+        NSBonjourServices: ["_ryco._tcp"],
       });
       assert.deepInclude(stable.extraResources as ReadonlyArray<unknown>, catalog);
       assert.ok(DESKTOP_BUILD_FILES.includes("!apps/desktop/resources/Assets.car"));
@@ -541,6 +544,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       // Only the icon name goes; dictation still explains the microphone.
       assert.deepStrictEqual((nightly.mac as { readonly extendInfo?: unknown }).extendInfo, {
         NSMicrophoneUsageDescription: "Ryco uses the microphone when you dictate into a message.",
+        NSLocalNetworkUsageDescription:
+          "Ryco finds your other computers on this network and connects to them directly.",
+        NSBonjourServices: ["_ryco._tcp"],
       });
       assert.notDeepInclude(nightly.extraResources as ReadonlyArray<unknown>, catalog);
     }),
@@ -654,6 +660,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
             CFBundleIconName: "AppIcon",
             NSMicrophoneUsageDescription:
               "Ryco uses the microphone when you dictate into a message.",
+            NSLocalNetworkUsageDescription:
+              "Ryco finds your other computers on this network and connects to them directly.",
+            NSBonjourServices: ["_ryco._tcp"],
           },
           category: "public.app-category.developer-tools",
           identity: "-",

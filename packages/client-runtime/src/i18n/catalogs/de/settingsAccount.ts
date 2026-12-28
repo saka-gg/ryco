@@ -209,6 +209,28 @@ export default {
     "Der Gerätecode leitet die Anfrage nur weiter. Er beweist nicht, welchen Rechner du freigibst.",
   "enrollment.fingerprintDiffers":
     "Weicht der Fingerabdruck auf dem Hub auch nur um ein Zeichen ab, lehne ihn dort ab und brich hier ab.",
+  "nearby.title": "Von einem anderen Gerät hinzufügen",
+  "nearby.description":
+    "Ryco auf einem anderen deiner Computer in diesem Netzwerk findet diesen und fügt ihn seinem Konto hinzu. Du stimmst hier zuerst zu.",
+  "nearby.open": "Auffindbar machen",
+  "nearby.stop": "Beenden",
+  "nearby.findable": "In diesem Netzwerk auffindbar",
+  "nearby.findableFor":
+    "Noch {minutes} Min. auffindbar. Wähle auf dem anderen Computer auf der Startseite „Add device“.",
+  "nearby.failed": "Ryco hat nicht geantwortet. Versuche es erneut.",
+  "nearby.compare":
+    "Stimme nur zu, wenn der andere Computer diesen Code zeigt. Sein Konto kann dann Dateien, Terminals und Agenten dieses Computers nutzen.",
+  "nearby.agree": "Gleicher Code, hinzufügen",
+  "nearby.refuse": "Nicht meiner",
+  "nearby.request.asking": "{name} ({address}) möchte diesen Computer seinem Konto hinzufügen.",
+  "nearby.request.adding": "Ein Code vom Hub wird geholt …",
+  "nearby.request.approving": "Du hast zugestimmt. Wähle jetzt „Add device“ auf {name}.",
+  "nearby.request.added": "Dieser Computer gehört jetzt zum Konto von {name}.",
+  "nearby.request.failed":
+    "Dieser Computer wurde nicht hinzugefügt. Versuche es von {name} aus erneut.",
+  "nearby.allowTitle": "Im lokalen Netzwerk auffindbar",
+  "nearby.allowDescription":
+    "Nur solange dieser Computer kein Konto hat, und nur für eine Ryco-App, die nach Geräten sucht. Er nennt dann seinen Namen und seine Ryco-Version.",
   "account.title": "Ryco-Konto",
   "account.checking": "Native Kontoeinrichtung dieses Macs wird geprüft …",
   "account.finishDescription":

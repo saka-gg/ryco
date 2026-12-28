@@ -346,6 +346,7 @@ import {
   CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL,
   CREATE_HUB_NODE_LINK_CHANNEL,
   HUB_ACCOUNT_CHANNEL,
+  NEARBY_DEVICES_CHANNEL,
   LOCAL_NETWORK_CERTIFICATES_CHANNEL,
   DESKTOP_COMPUTER_USE_IPC,
 } from "./desktopIpcChannels.ts";
@@ -4854,6 +4855,18 @@ function registerIpcHandlers(): void {
   handleAppInvoke(
     LOCAL_NETWORK_CERTIFICATES_CHANNEL,
     (_event, rawCertificates: unknown) => localNetworkCertificates.replace(rawCertificates),
+    { requireMainFrame: true },
+  );
+  const loadNearbyDevices = lazyAsyncResource(async () => {
+    const nearby = await import("./nearbyDevices.ts");
+    return nearby.createNearbyDevices({
+      hubOrigin: () => desktopSettings.hubOrigin,
+      name: desktopHostedDeviceLabel,
+    });
+  });
+  handleAppInvoke(
+    NEARBY_DEVICES_CHANNEL,
+    async (_event, rawCall: unknown) => (await loadNearbyDevices())(rawCall),
     { requireMainFrame: true },
   );
   ipcMain.removeHandler(HUB_ACCOUNT_CHANNEL);

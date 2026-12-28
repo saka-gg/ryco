@@ -87,6 +87,7 @@ import {
   CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL,
   CREATE_HUB_NODE_LINK_CHANNEL,
   HUB_ACCOUNT_CHANNEL,
+  NEARBY_DEVICES_CHANNEL,
   LOCAL_NETWORK_CERTIFICATES_CHANNEL,
   DESKTOP_BROWSER_IPC,
   DESKTOP_COMPUTER_USE_IPC,
@@ -457,6 +458,13 @@ const bridge: DesktopBridge = {
   cancelHostedGitHubConnection: () => ipcRenderer.invoke(CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL),
   createHubNodeLink: (input) => ipcRenderer.invoke(CREATE_HUB_NODE_LINK_CHANNEL, input),
   hubAccount: (request) => ipcRenderer.invoke(HUB_ACCOUNT_CHANNEL, request),
+  nearbyDevices: {
+    scanNetwork: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "scanNetwork" }),
+    scanTailscale: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "scanTailscale" }),
+    ask: (id) => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "ask", id }),
+    answer: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "answer" }),
+    cancel: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "cancel" }),
+  },
   setLocalNetworkCertificates: (certificates) =>
     ipcRenderer.invoke(LOCAL_NETWORK_CERTIFICATES_CHANNEL, certificates),
   getDesktopWorkspaceState: () => ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.getState),

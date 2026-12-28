@@ -24,7 +24,7 @@ const GENTLE = "cubic-bezier(0.22, 1, 0.36, 1)";
 /** Longer than the last item's delay and duration together (`.hub-enter`). */
 const ENTRANCE_MS = 700;
 
-type HubEntrancePage = "home" | "apps" | "connect" | "connections";
+type HubEntrancePage = "home" | "apps" | "connect" | "connections" | "add-device";
 const enteredPages = new Set<HubEntrancePage>();
 
 /**
