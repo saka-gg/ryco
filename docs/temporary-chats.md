@@ -11,16 +11,21 @@ provider as in any other chat, and the provider's own terms decide what it keeps
 
 ## Starting one
 
-- **Temporary** above the composer of a new chat, a switch: one press makes the draft temporary, the
-  next makes it an ordinary chat again. A right-click on it (or the keyboard's menu key) opens when new
+- Press **Temporary** above the composer to make the draft temporary. Press it again to return to
+  an ordinary chat. Right-click the button or use the keyboard's menu key to choose when new
   temporary chats are deleted.
 - **New temporary chat** in the command palette.
 - The `chat.newTemporary` shortcut, ⌘⌥⇧N on macOS and Ctrl+Alt+Shift+N elsewhere.
 
+In a Git project, a temporary chat can use the project root or an existing worktree. If **New
+worktree** was on, pressing **Temporary** switches the draft to the project root. Choose an
+existing worktree in **Work in** to use it instead. Ryco also prevents handoffs and delegated
+chats from creating worktrees for a temporary chat.
+
 A chat that was already used cannot become temporary. The draft of a task offers no
-switch either, because the task keeps its chat. A node that does not support temporary chats
-(`temporaryThreads` in its capabilities) shows no switch, and a temporary draft is never sent to
-one: you see an error and nothing is sent.
+button either, because the task keeps its chat. A node that does not support temporary chats
+(`temporaryThreads` in its capabilities) shows no button. If you send a temporary draft to one,
+you see an error and nothing is sent.
 
 New temporary chats start with the rule behind that right-click, which is also under **Settings → Inbox &
 threads → Temporary chats** and belongs to the app you use. Out of the box that is one hour without

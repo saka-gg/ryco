@@ -958,6 +958,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
             });
           }
           const resolved = yield* resolveBootstrapPreferences({
+            threadId: command.threadId,
             bootstrap,
             settings: serverSettings,
             projects: projectionSnapshotQuery,
