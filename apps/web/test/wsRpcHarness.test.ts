@@ -40,18 +40,21 @@ describe("BrowserWsRpcHarness", () => {
     await vi.waitFor(() => expect(answer).toBeDefined());
     await request("2", WS_METHODS.subscribeWorktreeSetup, { threadId: "thread-1" });
 
-    expect(replies).toEqual([
-      {
-        _tag: "Exit",
-        requestId: "2",
-        exit: {
-          _tag: "Failure",
-          cause: [
-            { _tag: "Die", defect: `Unknown request tag: ${WS_METHODS.subscribeWorktreeSetup}` },
-          ],
+    // It comes from the server behind the harness, so not in the same tick.
+    await vi.waitFor(() =>
+      expect(replies).toEqual([
+        {
+          _tag: "Exit",
+          requestId: "2",
+          exit: {
+            _tag: "Failure",
+            cause: [
+              { _tag: "Die", defect: `Unknown request tag: ${WS_METHODS.subscribeWorktreeSetup}` },
+            ],
+          },
         },
-      },
-    ]);
+      ]),
+    );
     expect(harness.requests.map(({ _tag }) => _tag)).toEqual([
       ORCHESTRATION_WS_METHODS.dispatchCommand,
       WS_METHODS.subscribeWorktreeSetup,
