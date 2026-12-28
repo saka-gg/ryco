@@ -15,7 +15,6 @@ import {
   hostedNodeRevokeFailure,
   hostedNodeRevokedNotice,
   hostedNodeRevokeRetryable,
-  HOSTED_NODE_REVOKE_CONSEQUENCES,
   HOSTED_NODE_REVOKE_REASON_CODE,
 } from "./hostedNodeRevoke.ts";
 
@@ -23,6 +22,7 @@ const NODE = {
   id: "node_aaaaaaaaaaaaaaaaaaaaaa",
   label: "Studio",
 } as const;
+const { consequences } = hostedNodeRevokeConfirmation(NODE);
 
 describe("revoke confirmation", () => {
   it("names the node in its title and carries the identifier the label cannot supply", () => {
@@ -51,14 +51,14 @@ describe("revoke confirmation", () => {
   });
 
   it("states every consequence, and does not drop one silently", () => {
-    expect(HOSTED_NODE_REVOKE_CONSEQUENCES.map((entry) => entry.id)).toEqual([
+    expect(consequences.map((entry) => entry.id)).toEqual([
       "access",
       "direct",
       "directory",
       "return",
       "reach",
     ]);
-    for (const consequence of HOSTED_NODE_REVOKE_CONSEQUENCES) {
+    for (const consequence of consequences) {
       expect(consequence.text.length, `${consequence.id} is empty`).toBeGreaterThan(20);
     }
   });
@@ -70,7 +70,7 @@ describe("revoke confirmation", () => {
     // node-local sessions this call does not touch. An owner revoking a stolen
     // laptop who reads "everyone authorized on it" believes the machine is
     // locked down when the thief still reaches it over the LAN.
-    const access = HOSTED_NODE_REVOKE_CONSEQUENCES.find((entry) => entry.id === "access")!;
+    const access = consequences.find((entry) => entry.id === "access")!;
     const lower = access.text.toLowerCase();
     expect(lower).toContain("everyone");
     expect(lower).toContain("hub");
@@ -78,7 +78,7 @@ describe("revoke confirmation", () => {
   });
 
   it("names the door this does not close, and where that one is closed", () => {
-    const direct = HOSTED_NODE_REVOKE_CONSEQUENCES.find((entry) => entry.id === "direct")!;
+    const direct = consequences.find((entry) => entry.id === "direct")!;
     const lower = direct.text.toLowerCase();
     expect(lower).toContain("paired directly");
     // The remaining step is useless if the owner is not told what it is.
@@ -91,7 +91,7 @@ describe("revoke confirmation", () => {
     // `resume()` early-returns on `revoked`, so the only exit is `leave()`.
     // "Enroll it again" on its own sends an owner to a machine that refuses
     // before a device code is ever issued, and reads as a Hub bug.
-    const returning = HOSTED_NODE_REVOKE_CONSEQUENCES.find((entry) => entry.id === "return")!;
+    const returning = consequences.find((entry) => entry.id === "return")!;
     const lower = returning.text.toLowerCase();
     expect(lower).toContain("enroll");
     expect(lower).toContain("not a reconnection");
@@ -104,14 +104,14 @@ describe("revoke confirmation", () => {
     // which is a claim about grants rather than about the directory listing. The
     // Hub answers null from `authorizedDirectoryEntry` for a revoked node on
     // EVERY account, so the copy was weaker than the guarantee.
-    const directory = HOSTED_NODE_REVOKE_CONSEQUENCES.find((entry) => entry.id === "directory")!;
+    const directory = consequences.find((entry) => entry.id === "directory")!;
     expect(directory.text.toLowerCase()).toContain("every account");
   });
 
   it("says the revocation is recorded on the Hub and holds for an unreachable node", () => {
     // The one claim an owner is buying this control for: a node that is gone
     // does not have to come back in order to be revoked.
-    const reach = HOSTED_NODE_REVOKE_CONSEQUENCES.find((entry) => entry.id === "reach")!;
+    const reach = consequences.find((entry) => entry.id === "reach")!;
     const lower = reach.text.toLowerCase();
     expect(lower).toContain("hub");
     expect(lower).toContain("offline");

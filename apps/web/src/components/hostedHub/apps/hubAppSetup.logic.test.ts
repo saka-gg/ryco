@@ -1,3 +1,5 @@
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -9,6 +11,7 @@ import {
 } from "./hubAppSetup.logic";
 
 const MCP_URL = "https://hub.example.com/mcp";
+const t = sourceTranslator(hubAppsMessages);
 
 describe("connecting an assistant", () => {
   it("fills the address into each assistant that has a link", () => {
@@ -37,8 +40,8 @@ describe("connecting an assistant", () => {
   });
 
   it("gives the exact commands of the terminal agents", () => {
-    const commands = hubAppSetups(MCP_URL).flatMap((setup) =>
-      setup.steps.flatMap((step) => (step.copy?.label === "Command" ? [step.copy.value] : [])),
+    const commands = hubAppSetups(t, MCP_URL).flatMap((setup) =>
+      setup.steps.flatMap((step) => (step.copy?.label === "Copy command" ? [step.copy.value] : [])),
     );
     expect(commands).toEqual([
       "claude mcp add --transport http ryco https://hub.example.com/mcp",
@@ -48,7 +51,7 @@ describe("connecting an assistant", () => {
   });
 
   it("starts with Claude, and gives every assistant steps of its own", () => {
-    const setups = hubAppSetups(MCP_URL);
+    const setups = hubAppSetups(t, MCP_URL);
     expect(setups[0]?.id).toBe("claude");
     expect(new Set(setups.map((setup) => setup.id)).size).toBe(setups.length);
     for (const setup of setups) expect(setup.steps.length, setup.id).toBeGreaterThan(0);

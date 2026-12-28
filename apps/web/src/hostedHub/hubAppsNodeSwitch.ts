@@ -8,7 +8,7 @@ import {
   updateEnvironmentServerSettings,
   useSavedEnvironmentRuntimeStore,
 } from "../environments/runtime";
-import { noteHubAppsTurnedOn } from "./hubApps";
+import { type HubAppsTranslator, noteHubAppsTurnedOn } from "./hubApps";
 import { awaitHubNodeSettings, retainHubNode } from "./hubDirectory";
 import { openAppAddress } from "./hubNavigation";
 
@@ -25,12 +25,19 @@ export type TurnOnHubAppsResult =
 export async function turnOnHubApps(input: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly t: HubAppsTranslator;
 }): Promise<TurnOnHubAppsResult> {
-  const { environmentId, label } = input;
+  const { environmentId, label: device, t } = input;
   const release = retainHubNode(environmentId);
   try {
     const refusal = await awaitHubNodeSettings(input);
-    if (refusal !== null) return { ok: false, message: refusal };
+    if (refusal !== null) {
+      const message =
+        refusal.reason === "unreachable"
+          ? t("device.unreachable", { device })
+          : (refusal.message ?? t("device.notAllowed", { device }));
+      return { ok: false, message };
+    }
     await updateEnvironmentServerSettings(environmentId, { hubApps: { enabled: true } });
     // An older Ryco drops the setting it does not know instead of refusing it.
     // The Hub calls such a device unsupported and no switch is offered for one,
@@ -38,12 +45,12 @@ export async function turnOnHubApps(input: {
     const settings =
       useSavedEnvironmentRuntimeStore.getState().byId[environmentId]?.serverConfig?.settings;
     if (settings && settings.hubApps?.enabled !== true) {
-      return { ok: false, message: `Update Ryco on ${label} to use connected apps there.` };
+      return { ok: false, message: t("device.tooOld", { device }) };
     }
     noteHubAppsTurnedOn(environmentId);
     return { ok: true };
   } catch {
-    return { ok: false, message: `${label} did not save the change. Try again.` };
+    return { ok: false, message: t("device.notSaved", { device }) };
   } finally {
     release();
   }
@@ -65,8 +72,9 @@ export interface HubAppsNodeSwitch {
 export function useHubAppsNodeSwitch(input: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly t: HubAppsTranslator;
 }): HubAppsNodeSwitch {
-  const { environmentId, label } = input;
+  const { environmentId, label, t } = input;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingRef = useRef(false);
@@ -75,11 +83,11 @@ export function useHubAppsNodeSwitch(input: {
     pendingRef.current = true;
     setPending(true);
     setError(null);
-    void turnOnHubApps({ environmentId, label }).then((result) => {
+    void turnOnHubApps({ environmentId, label, t }).then((result) => {
       pendingRef.current = false;
       setPending(false);
       if (!result.ok) setError(result.message);
     });
-  }, [environmentId, label]);
+  }, [environmentId, label, t]);
   return { pending, error, turnOn };
 }

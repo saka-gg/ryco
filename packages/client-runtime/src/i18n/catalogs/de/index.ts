@@ -4,8 +4,11 @@
  */
 import type { LocaleMessages } from "../namespaces.ts";
 import automations from "./automations.ts";
+import hubApps from "./hubApps.ts";
+import hubNearby from "./hubNearby.ts";
 import mobileMachine from "./mobileMachine.ts";
 import mobileSettings from "./mobileSettings.ts";
+import nodeRevoke from "./nodeRevoke.ts";
 import projectSettingsDialog from "./projectSettingsDialog.ts";
 import pullRequests from "./pullRequests.ts";
 import pullRequestsChanges from "./pullRequestsChanges.ts";
@@ -42,8 +45,11 @@ import tasks from "./tasks.ts";
 
 const messages: LocaleMessages = {
   automations,
+  hubApps,
+  hubNearby,
   mobileMachine,
   mobileSettings,
+  nodeRevoke,
   projectSettingsDialog,
   pullRequests,
   pullRequestsChanges,

@@ -3,6 +3,7 @@ import {
   type EnvironmentId,
   WS_METHODS,
 } from "@ryco/contracts";
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import { settingsAgentControlMessages } from "@ryco/client-runtime/i18n/messages/settingsAgentControl";
 import { isAgentControlHubApp } from "@ryco/client-runtime/state/settings";
 import { AppWindowIcon, RefreshCwIcon } from "lucide-react";
@@ -20,7 +21,7 @@ import { useLocaleFormatters } from "../../i18n/formatters";
 import { errorMessage } from "../../lib/errorMessage";
 import { useDesktopWorkspaceState } from "../../platform/desktopWorkspace";
 import { useSettingsTarget, type SettingsTarget } from "../../settingsTarget";
-import { runtimeModeConfig, runtimeModeOptions } from "../chat/sessionPolicyPresentation";
+import { runtimeModeOptions } from "../chat/sessionPolicyPresentation";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
@@ -142,6 +143,7 @@ export function HubAppsDeviceRows({
   readonly disabledReason: string | null | undefined;
 }) {
   const t = useTranslation(settingsAgentControlMessages);
+  const tApps = useTranslation(hubAppsMessages);
   const target = useSettingsTarget();
   const hubApps = useSettings((settings) => settings.hubApps);
   const { updateSettings } = useUpdateSettings();
@@ -179,7 +181,7 @@ export function HubAppsDeviceRows({
                 ariaLabel={t("hubApps.runWith")}
                 options={runtimeModeOptions.map((mode) => ({
                   value: mode,
-                  label: runtimeModeConfig[mode].label,
+                  label: tApps(`mode.${mode}.label`),
                 }))}
                 onValueChange={(maxRuntimeMode) =>
                   updateSettings({ hubApps: { ...hubApps, maxRuntimeMode } })

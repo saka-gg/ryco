@@ -1,7 +1,9 @@
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import { HUB_APP_ACCOUNT_LABEL_MAX_CHARS, type HubAppConnection } from "@ryco/contracts/hub-apps";
 import { useEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { useTranslation } from "../../../i18n";
 import { RedactedSensitiveText } from "../../settings/RedactedSensitiveText";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
@@ -18,13 +20,14 @@ export function HubAppAccountLabel({
   readonly appName: string;
   readonly className?: string;
 }) {
+  const t = useTranslation(hubAppsMessages);
   return (
     <RedactedSensitiveText
       value={label}
-      ariaLabel={`Show the account of ${appName}`}
-      revealedAriaLabel={`${label}. Hide the account of ${appName}`}
-      revealTooltip="Show account"
-      hideTooltip="Hide account"
+      ariaLabel={t("account.showLabel", { app: appName })}
+      revealedAriaLabel={t("account.hideLabel", { account: label, app: appName })}
+      revealTooltip={t("account.show")}
+      hideTooltip={t("account.hide")}
       className={cn(
         "max-w-full truncate rounded-sm font-sans text-xs leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
@@ -45,6 +48,7 @@ export function HubAppAccountIdentity({
   readonly connection: Pick<HubAppConnection, "account" | "name">;
   readonly className?: string;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const { label = null, reference = null } = connection.account ?? {};
   if (label !== null) {
     return (
@@ -56,7 +60,7 @@ export function HubAppAccountIdentity({
   if (reference === null) return null;
   return (
     <span className={cn("truncate text-muted-foreground text-xs tabular-nums", className)}>
-      Account ID {reference}
+      {t("account.id", { reference })}
     </span>
   );
 }
@@ -67,7 +71,7 @@ export function HubAppAccountIdentity({
  */
 export function HubAppAccountField({
   id,
-  title = "Account",
+  title,
   appName,
   saved = null,
   value,
@@ -85,6 +89,8 @@ export function HubAppAccountField({
   readonly disabled?: boolean;
   readonly onChange: (value: string) => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
+  const name = title ?? t("account.title");
   const [editing, setEditing] = useState(saved === null);
   const inputRef = useRef<HTMLInputElement>(null);
   const focusInputRef = useRef(false);
@@ -99,7 +105,8 @@ export function HubAppAccountField({
       {editing || saved === null ? (
         <>
           <Label htmlFor={id} className="flex gap-1.5">
-            {title} <span className="font-normal text-muted-foreground">(optional)</span>
+            {name}{" "}
+            <span className="font-normal text-muted-foreground">{t("account.optional")}</span>
           </Label>
           <Input
             ref={inputRef}
@@ -107,7 +114,7 @@ export function HubAppAccountField({
             className="mt-1.5"
             value={value}
             maxLength={HUB_APP_ACCOUNT_LABEL_MAX_CHARS}
-            placeholder="name@example.com"
+            placeholder={t("account.placeholder")}
             disabled={disabled}
             autoComplete="off"
             spellCheck={false}
@@ -118,7 +125,7 @@ export function HubAppAccountField({
       ) : (
         <div role="group" aria-labelledby={`${id}-title`}>
           <Label render={<p />} id={`${id}-title`} className="flex">
-            {title}
+            {name}
           </Label>
           <div className="mt-1.5 flex h-9 items-center justify-between gap-2 rounded-lg bg-muted/70 pr-1 pl-3 sm:h-8">
             <HubAppAccountLabel label={saved} appName={appName} className="text-sm" />
@@ -126,13 +133,13 @@ export function HubAppAccountField({
               size="xs"
               variant="ghost"
               disabled={disabled}
-              aria-label="Change the account"
+              aria-label={t("account.changeLabel")}
               onClick={() => {
                 focusInputRef.current = true;
                 setEditing(true);
               }}
             >
-              Change
+              {t("account.change")}
             </Button>
           </div>
         </div>
@@ -146,12 +153,22 @@ export function HubAppAccountField({
 
 /** The code of the id the assistant sent, and what it does and does not say. */
 export function HubAppAccountReference({ reference }: { readonly reference: string }) {
+  const t = useTranslation(hubAppsMessages);
   return (
     <p className="text-muted-foreground text-xs leading-relaxed">
-      <span className="text-foreground">
-        Account ID <span className="font-medium tabular-nums">{reference}</span>
-      </span>{" "}
-      is always the same account. It never says whose.
+      {t.rich("account.idExplained", {
+        reference,
+        name: (chunks) => (
+          <span key="name" className="text-foreground">
+            {chunks}
+          </span>
+        ),
+        code: (chunks) => (
+          <span key="code" className="font-medium text-foreground tabular-nums">
+            {chunks}
+          </span>
+        ),
+      })}
     </p>
   );
 }

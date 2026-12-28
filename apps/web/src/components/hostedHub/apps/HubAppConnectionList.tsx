@@ -1,10 +1,12 @@
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import type { HubAppConnection, HubAppConnectionId, HubAppNode } from "@ryco/contracts/hub-apps";
 import { ChevronRightIcon } from "lucide-react";
 import { useId } from "react";
 
 import { cn } from "~/lib/utils";
 import { useRelativeTimeTick } from "../../../hooks/useRelativeTimeTick";
-import { runtimeModeConfig } from "../../chat/sessionPolicyPresentation";
+import { useTranslation } from "../../../i18n";
+import { useLocaleFormatters } from "../../../i18n/formatters";
 import { HUB_ITEM_ATTRIBUTE, useHubListMotion } from "../shell/HubMotion";
 import { HUB_SURFACE_CLASS_NAME } from "../shell/HubSection";
 import { HubAppAccountIdentity } from "./HubAppAccount";
@@ -30,6 +32,8 @@ export function HubAppConnectionList({
   /** With the row, for the sheet to open from. */
   readonly onOpen: (connection: HubAppConnection, row: HTMLElement | null) => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
+  const formatters = useLocaleFormatters();
   const nowMs = useRelativeTimeTick(60_000);
   const idPrefix = useId();
   const listRef = useHubListMotion<HTMLUListElement>(
@@ -45,11 +49,11 @@ export function HubAppConnectionList({
       )}
     >
       {connections.map((connection) => {
-        const expiry = expiryLabel(connection, nowMs);
+        const expiry = expiryLabel(t, connection, nowMs);
         const factsId = `${idPrefix}-${connection.connectionId}`;
         const facts = [
-          connectionOrigin(connection),
-          ...hubAppAccessSummary(connection.access, nodes, (mode) => runtimeModeConfig[mode].label),
+          connectionOrigin(t, connection),
+          ...hubAppAccessSummary(t, connection.access, nodes),
         ];
         return (
           <li
@@ -83,7 +87,7 @@ export function HubAppConnectionList({
               {/* Its two lines are as tall as the two beside them, so they share their baselines. */}
               <p className="flex shrink-0 flex-wrap gap-x-2 text-muted-foreground text-xs tabular-nums @lg:flex-col @lg:gap-0.5 @lg:text-right">
                 <span className="whitespace-nowrap @lg:leading-5">
-                  {lastUsedLabel(connection, nowMs)}
+                  {lastUsedLabel(t, formatters, connection, nowMs)}
                 </span>
                 {expiry ? (
                   <span

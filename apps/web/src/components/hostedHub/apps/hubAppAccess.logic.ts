@@ -12,41 +12,7 @@ import {
 } from "@ryco/contracts/hub-apps";
 import type { RuntimeMode } from "@ryco/contracts";
 
-export interface HubAppPermissionPresentation {
-  readonly permission: HubAppPermission;
-  readonly label: string;
-  readonly description: string;
-}
-
-/** The permissions in the order they build on each other, in plain words. */
-export const HUB_APP_PERMISSION_PRESENTATION: ReadonlyArray<HubAppPermissionPresentation> = [
-  {
-    permission: "projects:read",
-    label: "See projects",
-    description: "Project names, and the agents and models each device offers.",
-  },
-  {
-    permission: "threads:read",
-    label: "Read threads",
-    description: "List, read, search and wait for your threads.",
-  },
-  {
-    permission: "changes:read",
-    label: "Read code changes",
-    description: "The code a thread added or removed.",
-  },
-  {
-    permission: "threads:write",
-    label: "Run threads",
-    description: "Start threads, send messages, stop, rename and archive them.",
-  },
-  {
-    permission: "projects:write",
-    label: "Manage projects",
-    description:
-      "Add projects and change their name or default model. Adding one always asks you on the device.",
-  },
-];
+import type { HubAppsTranslator } from "../../../hostedHub/hubApps";
 
 /** What a permission is of no use without: a thread needs a project, a diff needs its thread. */
 const NEEDS: Readonly<Record<HubAppPermission, ReadonlyArray<HubAppPermission>>> = {
@@ -174,10 +140,10 @@ export function anyDeviceTakesApps(
 }
 
 /** Why the access cannot be saved as it stands, or `null` when it can. */
-export function hubAppAccessIssue(access: HubAppAccess): string | null {
-  if (access.permissions.length === 0) return "Allow at least one thing.";
+export function hubAppAccessIssue(t: HubAppsTranslator, access: HubAppAccess): string | null {
+  if (access.permissions.length === 0) return t("access.issue.permissions");
   if (access.nodeScope.kind === "selected" && access.nodeScope.nodeIds.length === 0) {
-    return "Pick at least one device.";
+    return t("access.issue.devices");
   }
   return null;
 }
@@ -239,52 +205,63 @@ export function hubAppNodeCeilingNote(
 
 // --- An access in a few words -------------------------------------------------------------
 
-function devicesSummary(access: HubAppAccess, nodes: ReadonlyArray<HubAppNode>): string {
-  if (access.nodeScope.kind === "all") return "All devices";
-  const known = new Set(nodes.map((node) => node.nodeId));
-  const picked = access.nodeScope.nodeIds.filter((id) => known.has(id));
-  if (picked.length === 0) return "No devices";
-  if (picked.length === 1) {
-    return nodes.find((node) => node.nodeId === picked[0])?.label ?? "1 device";
-  }
-  return `${String(picked.length)} of ${String(nodes.length)} devices`;
+/** Names in a sentence: "a", "a and b", "a, b and c". */
+export function listInSentence(t: HubAppsTranslator, names: ReadonlyArray<string>): string {
+  const last = names.at(-1) ?? "";
+  return names.length < 2
+    ? last
+    : t("common.listAnd", { items: names.slice(0, -1).join(", "), last });
 }
 
-function permissionSummary(access: HubAppAccess): string {
+/** The picked devices the account has; `null`: every device. */
+function pickedNodes(
+  access: HubAppAccess,
+  nodes: ReadonlyArray<HubAppNode>,
+): ReadonlyArray<HubAppNode> | null {
+  return access.nodeScope.kind === "all"
+    ? null
+    : nodes.filter((node) => hubAppMayUseNode(access, node.nodeId));
+}
+
+function devicesSummary(
+  t: HubAppsTranslator,
+  access: HubAppAccess,
+  nodes: ReadonlyArray<HubAppNode>,
+): string {
+  const picked = pickedNodes(access, nodes);
+  if (picked === null) return t("summary.allDevices");
+  if (picked.length === 0) return t("summary.noDevices");
+  if (picked.length === 1) return picked[0]!.label;
+  return t("summary.someDevices", { count: picked.length, total: nodes.length });
+}
+
+function permissionSummary(t: HubAppsTranslator, access: HubAppAccess): string {
   const has = (permission: HubAppPermission) => access.permissions.includes(permission);
-  if (has("threads:write"))
-    return has("projects:write") ? "Runs threads, manages projects" : "Runs threads";
-  if (has("projects:write")) return "Manages projects";
-  if (has("threads:read") || has("changes:read")) return "Reads threads";
-  if (has("projects:read")) return "Sees projects";
-  return "No access";
+  if (has("threads:write")) {
+    return t(has("projects:write") ? "summary.runsAndManages" : "summary.runs");
+  }
+  if (has("projects:write")) return t("summary.manages");
+  if (has("threads:read") || has("changes:read")) return t("summary.reads");
+  if (has("projects:read")) return t("summary.sees");
+  return t("summary.nothing");
 }
 
 /** "Runs threads · 2 of 3 devices · Full access", as parts for the caller to join. */
 export function hubAppAccessSummary(
+  t: HubAppsTranslator,
   access: HubAppAccess,
   nodes: ReadonlyArray<HubAppNode>,
-  runtimeModeLabel: (mode: RuntimeMode) => string,
 ): ReadonlyArray<string> {
-  const parts = [permissionSummary(access), devicesSummary(access, nodes)];
+  const parts = [permissionSummary(t, access), devicesSummary(t, access, nodes)];
   if (access.permissions.includes("threads:write")) {
     parts.push(
-      access.approvals === "device" ? "Asks you first" : runtimeModeLabel(access.maxRuntimeMode),
+      access.approvals === "device"
+        ? t("summary.asksFirst")
+        : t(`mode.${access.maxRuntimeMode}.label`),
     );
   }
   return parts;
 }
-
-/**
- * What each mode lets a thread do, in full words. The mode's own label ("Auto") tells a person who
- * never used Ryco nothing, and this is where they decide.
- */
-const RUNTIME_MODE_EFFECT: Readonly<Record<RuntimeMode, string>> = {
-  "approval-required": "Threads ask you before they run commands or change files",
-  "auto-accept-edits": "Threads change files on their own and ask you before anything else",
-  auto: "Threads do routine things on their own and ask you before risky ones",
-  "full-access": "Threads run any command and change any file on the device without asking you",
-};
 
 export interface HubAppAccessSentence {
   readonly id: "read" | "write" | "mode" | "manage" | "devices";
@@ -293,55 +270,49 @@ export interface HubAppAccessSentence {
   readonly caution?: boolean;
 }
 
-/** The same access as the short list a person reads before they press Connect. */
+function devicesSentence(
+  t: HubAppsTranslator,
+  access: HubAppAccess,
+  nodes: ReadonlyArray<HubAppNode>,
+): string {
+  const picked = pickedNodes(access, nodes);
+  if (picked === null) return t("may.allDevices");
+  if (picked.length === 0) return t("may.noDevices");
+  if (picked.length === 1) return t("may.oneDevice", { device: picked[0]!.label });
+  return t("may.someDevices", { count: picked.length, total: nodes.length });
+}
+
+/**
+ * The same access as the short list a person reads before they press Connect. What a mode lets a
+ * thread do is said in full there (`may.mode.*`): its own label ("Auto") tells a person who never
+ * used Ryco nothing, and this is where they decide.
+ */
 export function hubAppAccessSentences(
+  t: HubAppsTranslator,
   access: HubAppAccess,
   nodes: ReadonlyArray<HubAppNode>,
 ): ReadonlyArray<HubAppAccessSentence> {
   const has = (permission: HubAppPermission) => access.permissions.includes(permission);
   const sentences: HubAppAccessSentence[] = [];
-  const readable = [
-    has("projects:read") ? "projects" : null,
-    has("threads:read") ? "threads" : null,
-    has("changes:read") ? "code changes" : null,
-  ].filter((entry): entry is string => entry !== null);
+  const readable = (["projects:read", "threads:read", "changes:read"] as const).filter(has);
   if (readable.length > 0) {
-    const last = readable.at(-1)!;
-    sentences.push({
-      id: "read",
-      text: `Read your ${
-        readable.length === 1 ? last : `${readable.slice(0, -1).join(", ")} and ${last}`
-      }`,
-    });
+    const things = listInSentence(
+      t,
+      readable.map((permission) => t(`may.read.${permission}`)),
+    );
+    sentences.push({ id: "read", text: t("may.read", { things }) });
   }
   if (has("threads:write")) {
     sentences.push(
-      {
-        id: "write",
-        text:
-          access.approvals === "device"
-            ? "Start threads and send messages, each after you approve it"
-            : "Start threads and send messages without asking you first",
-      },
+      { id: "write", text: t(`may.write.${access.approvals}`) },
       {
         id: "mode",
-        text: RUNTIME_MODE_EFFECT[access.maxRuntimeMode],
+        text: t(`may.mode.${access.maxRuntimeMode}`),
         ...(access.maxRuntimeMode === "full-access" ? { caution: true } : {}),
       },
     );
   }
-  if (has("projects:write")) {
-    sentences.push({
-      id: "manage",
-      text: "Change your projects' names and default models. Adding one always asks you",
-    });
-  }
-  sentences.push({
-    id: "devices",
-    text:
-      access.nodeScope.kind === "all"
-        ? "On all your devices, including ones you add later"
-        : `On ${devicesSummary(access, nodes)}`,
-  });
+  if (has("projects:write")) sentences.push({ id: "manage", text: t("may.manage") });
+  sentences.push({ id: "devices", text: devicesSentence(t, access, nodes) });
   return sentences;
 }

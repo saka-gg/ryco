@@ -1,3 +1,4 @@
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import type {
   HubAppAccess,
   HubAppActivityEntry,
@@ -10,6 +11,8 @@ import { useCallback, useEffect, useId, useState, type RefCallback } from "react
 
 import { cn } from "~/lib/utils";
 import { useRelativeTimeTick } from "../../../hooks/useRelativeTimeTick";
+import { useTranslation } from "../../../i18n";
+import { useLocaleFormatters } from "../../../i18n/formatters";
 import { readMotionDurationMs } from "../../../lib/perf/motion";
 import { hubAccountApi } from "../../../hostedHub/hubAccountApi";
 import {
@@ -39,7 +42,6 @@ import {
   SheetTitle,
 } from "../../ui/sheet";
 import { Skeleton } from "../../ui/skeleton";
-import { formatEpoch, shortAge } from "../HostedNodeDisplay.logic";
 import { HUB_GROUP_CLASS_NAME } from "../shell/HubSection";
 import { HubAppAccessEditor } from "./HubAppAccessEditor";
 import { HubAppAccountField, HubAppAccountReference } from "./HubAppAccount";
@@ -48,9 +50,8 @@ import { PendingLabel } from "./HubAppDeviceStatus";
 import { HubAppConnectionIcon } from "./HubAppIcon";
 import { hubAppAccessIssue, sameHubAppAccess } from "./hubAppAccess.logic";
 import {
-  ACTIVITY_OUTCOME_LABELS,
+  ageLabel,
   connectionOrigin,
-  exactTime,
   expiredLabel,
   expiryLabel,
   lastUsedLabel,
@@ -78,6 +79,8 @@ export function HubAppSheet({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
+  const formatters = useLocaleFormatters();
   const nameId = useId();
   const accountId = useId();
   const openRef = useOpenFromRow(fromTop);
@@ -93,11 +96,11 @@ export function HubAppSheet({
   const trimmedName = name.trim();
   const nameChanged = trimmedName !== connection.name;
   const accessChanged = !sameHubAppAccess(access, connection.access);
-  const issue = trimmedName.length === 0 ? "Give this app a name." : hubAppAccessIssue(access);
+  const issue = trimmedName.length === 0 ? t("common.nameMissing") : hubAppAccessIssue(t, access);
   const accountChange = connection.account ? accountLabelChange(account, savedAccount) : {};
   const dirty = nameChanged || accessChanged || accountChange.accountLabel !== undefined;
-  const expiry = expiryLabel(connection, nowMs);
-  const signInEnded = connection.kind === "oauth" && expiredLabel(connection, nowMs) !== null;
+  const expiry = expiryLabel(t, connection, nowMs);
+  const signInEnded = connection.kind === "oauth" && expiredLabel(t, connection, nowMs) !== null;
 
   const save = async () => {
     if (saving || issue !== null) return;
@@ -110,7 +113,7 @@ export function HubAppSheet({
     });
     setSaving(false);
     if (result.ok) onOpenChange(false);
-    else setError(result.message);
+    else setError(t(`change.${result.failure}`));
   };
 
   return (
@@ -133,7 +136,11 @@ export function HubAppSheet({
                   {connection.name}
                 </SheetTitle>
                 <SheetDescription className="mt-0.5 truncate text-xs">
-                  {[connectionOrigin(connection), lastUsedLabel(connection, nowMs), expiry?.text]
+                  {[
+                    connectionOrigin(t, connection),
+                    lastUsedLabel(t, formatters, connection, nowMs),
+                    expiry?.text,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </SheetDescription>
@@ -144,14 +151,13 @@ export function HubAppSheet({
             <div ref={openRef} className="space-y-7">
               {signInEnded ? (
                 <p className={cn(HUB_GROUP_CLASS_NAME, "px-4 py-3 text-sm leading-relaxed")}>
-                  This app was not used for a long time, so its sign-in ended. Connect it again from{" "}
-                  {connection.name} to go on with the access below.
+                  {t("app.signInEnded", { app: connection.name })}
                 </p>
               ) : null}
               <div className="grid items-start gap-4 sm:grid-cols-2">
                 <div className="min-w-0">
                   <Label htmlFor={nameId} className="flex">
-                    Name
+                    {t("common.name")}
                   </Label>
                   <Input
                     id={nameId}
@@ -169,7 +175,7 @@ export function HubAppSheet({
                     appName={connection.name}
                     saved={savedAccount}
                     value={account}
-                    hint="To tell your accounts apart. Only you see it."
+                    hint={t("app.accountHint")}
                     disabled={saving}
                     onChange={setAccount}
                   />
@@ -188,7 +194,7 @@ export function HubAppSheet({
               />
               <RecentActivity connection={connection} nodes={nodes} nowMs={nowMs} />
               <p className="text-muted-foreground text-xs">
-                Connected {formatEpoch(connection.createdAt)}
+                {t("app.connectedOn", { date: formatters.date(connection.createdAt) })}
               </p>
             </div>
           </SheetPanel>
@@ -199,17 +205,17 @@ export function HubAppSheet({
               disabled={saving}
               onClick={() => setConfirming(true)}
             >
-              <UnplugIcon aria-hidden /> Disconnect
+              <UnplugIcon aria-hidden /> {t("app.disconnect")}
             </Button>
             <p role="status" className="text-destructive-foreground text-xs empty:hidden">
               {error ?? (dirty ? issue : null)}
             </p>
             <Button
               disabled={!dirty || issue !== null || saving}
-              aria-label={saving ? "Saving" : undefined}
+              aria-label={saving ? t("app.saving") : undefined}
               onClick={() => void save()}
             >
-              <PendingLabel pending={saving}>Save</PendingLabel>
+              <PendingLabel pending={saving}>{t("app.save")}</PendingLabel>
             </Button>
           </SheetFooter>
         </SheetPopup>
@@ -259,6 +265,7 @@ function DisconnectDialog({
   readonly onOpenChange: (open: boolean) => void;
   readonly onDisconnected: () => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const disconnect = async () => {
@@ -268,7 +275,7 @@ function DisconnectDialog({
     const result = await disconnectHubApp(connection.connectionId);
     setPending(false);
     if (!result.ok) {
-      setError(result.message);
+      setError(t(`change.${result.failure}`));
       return;
     }
     onOpenChange(false);
@@ -284,11 +291,8 @@ function DisconnectDialog({
     >
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>Disconnect {connection.name}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            It loses access to every device at once. Threads it started keep running, and you can
-            connect it again later.
-          </AlertDialogDescription>
+          <AlertDialogTitle>{t("app.disconnectTitle", { app: connection.name })}</AlertDialogTitle>
+          <AlertDialogDescription>{t("app.disconnectDescription")}</AlertDialogDescription>
           {error ? (
             <p role="alert" className="text-destructive-foreground text-sm">
               {error}
@@ -297,10 +301,10 @@ function DisconnectDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" disabled={pending} />}>
-            Cancel
+            {t("common.cancel")}
           </AlertDialogClose>
           <Button variant="destructive" disabled={pending} onClick={() => void disconnect()}>
-            {pending ? "Disconnecting…" : "Disconnect"}
+            {t(pending ? "app.disconnecting" : "app.disconnect")}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -324,6 +328,8 @@ function RecentActivity({
   readonly nodes: ReadonlyArray<HubAppNode>;
   readonly nowMs: number;
 }) {
+  const t = useTranslation(hubAppsMessages);
+  const formatters = useLocaleFormatters();
   const [read, setRead] = useState<ActivityRead>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [showAll, setShowAll] = useState(false);
@@ -344,21 +350,19 @@ function RecentActivity({
 
   return (
     <section>
-      <h3 className="font-medium text-sm">Recent activity</h3>
-      <p className="mt-0.5 text-muted-foreground text-xs">
-        What it asked for in the last 30 days. Never what was in it.
-      </p>
+      <h3 className="font-medium text-sm">{t("activity.title")}</h3>
+      <p className="mt-0.5 text-muted-foreground text-xs">{t("activity.description")}</p>
       {read.status === "loading" ? (
         <Skeleton className="mt-2.5 h-24 w-full rounded-xl" />
       ) : read.status === "error" ? (
         <p role="status" className="mt-2.5 text-muted-foreground text-sm">
-          The activity could not be loaded.{" "}
+          {t("activity.failed")}{" "}
           <Button size="xs" variant="outline" onClick={() => setAttempt((value) => value + 1)}>
-            Try again
+            {t("common.tryAgain")}
           </Button>
         </p>
       ) : read.entries.length === 0 ? (
-        <p className="mt-2.5 text-muted-foreground text-sm">Nothing yet.</p>
+        <p className="mt-2.5 text-muted-foreground text-sm">{t("activity.none")}</p>
       ) : (
         <>
           <ul role="list" className={cn(HUB_GROUP_CLASS_NAME, "mt-2.5 divide-y divide-border/50")}>
@@ -368,12 +372,12 @@ function RecentActivity({
                 // The device gives way on a phone, where the tool and how it went matter more.
                 className="grid grid-cols-[minmax(0,1fr)_5.25rem_4.75rem] items-baseline gap-3 px-4 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,9rem)_5.25rem_4.75rem]"
               >
-                <span className="truncate">{toolLabel(entry.tool)}</span>
+                <span className="truncate">{toolLabel(t, entry.tool)}</span>
                 <span className="hidden truncate text-muted-foreground text-xs sm:block">
                   {entry.nodeId === null
                     ? null
                     : (nodes.find((node) => node.nodeId === entry.nodeId)?.label ??
-                      "Removed device")}
+                      t("activity.removedDevice"))}
                 </span>
                 <span
                   className={cn(
@@ -385,14 +389,14 @@ function RecentActivity({
                         : "text-destructive-foreground",
                   )}
                 >
-                  {ACTIVITY_OUTCOME_LABELS[entry.outcome]}
+                  {t(`activity.outcome.${entry.outcome}`)}
                 </span>
                 <time
                   dateTime={new Date(entry.at).toISOString()}
-                  title={exactTime(entry.at)}
+                  title={formatters.date(entry.at)}
                   className="whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums"
                 >
-                  {shortAge(entry.at, nowMs)}
+                  {ageLabel(t, formatters, entry.at, nowMs)}
                 </time>
               </li>
             ))}
@@ -404,7 +408,7 @@ function RecentActivity({
               className="mt-2 text-muted-foreground"
               onClick={() => setShowAll(true)}
             >
-              Show all {read.entries.length}
+              {t("activity.showAll", { count: read.entries.length })}
             </Button>
           ) : null}
         </>
