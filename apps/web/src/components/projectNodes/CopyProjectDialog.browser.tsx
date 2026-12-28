@@ -740,7 +740,10 @@ describe("CopyProjectDialog", () => {
 
       await dialog().getByRole("button", { name: "Add a node" }).click();
       expect(onClose).toHaveBeenCalled();
-      expect(useSettingsDialogStore.getState()).toMatchObject({ open: true, section: "add-device" });
+      expect(useSettingsDialogStore.getState()).toMatchObject({
+        open: true,
+        section: "add-device",
+      });
     } finally {
       useSettingsDialogStore.getState().closeSettings();
       await screen.unmount();
