@@ -55,6 +55,7 @@ import { DataList, DataListItem } from "../ui/data-list";
 import { Input } from "../ui/input";
 import { HubAdvancedOptions } from "./HubAdvancedOptions";
 import { HubNearbyRows } from "./HubNearbyRows";
+import { AccountKeysMissingRow, WindowsFirewallRow } from "./WindowsSettingsRows";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useRelativeTimeTick } from "../../hooks/useRelativeTimeTick";
 import {
@@ -818,6 +819,11 @@ export function HubSection({
       </SettingsRow>
 
       <HubNearbyRows onAdding={setAddingNearby} />
+      <WindowsFirewallRow />
+      <AccountKeysMissingRow
+        missing={config?.hostedIdentityMissing}
+        onCheckAgain={() => void reloadConfig()}
+      />
 
       {setup.showAccountRow ? (
         <SettingsRow

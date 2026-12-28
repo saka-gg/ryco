@@ -835,6 +835,10 @@
       "types": "./src/i18n/catalogs/en/settingsUsage.ts",
       "import": "./src/i18n/catalogs/en/settingsUsage.ts"
     },
+    "./i18n/messages/settingsWindows": {
+      "types": "./src/i18n/catalogs/en/settingsWindows.ts",
+      "import": "./src/i18n/catalogs/en/settingsWindows.ts"
+    },
     "./i18n/messages/sidebar": {
       "types": "./src/i18n/catalogs/en/sidebar.ts",
       "import": "./src/i18n/catalogs/en/sidebar.ts"

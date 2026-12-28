@@ -34,6 +34,7 @@ import settingsSharing from "./settingsSharing.ts";
 import settingsSourceControl from "./settingsSourceControl.ts";
 import settingsUpdates from "./settingsUpdates.ts";
 import settingsUsage from "./settingsUsage.ts";
+import settingsWindows from "./settingsWindows.ts";
 import sidebar from "./sidebar.ts";
 import statistics from "./statistics.ts";
 import tasks from "./tasks.ts";
@@ -70,6 +71,7 @@ const messages: LocaleMessages = {
   settingsSourceControl,
   settingsUpdates,
   settingsUsage,
+  settingsWindows,
   sidebar,
   statistics,
   tasks,

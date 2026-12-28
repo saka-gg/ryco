@@ -232,13 +232,13 @@ export default {
   "nearby.allowDescription":
     "Nur solange dieser Computer kein Konto hat, und nur für eine Ryco-App, die nach Geräten sucht. Er nennt dann seinen Namen und seine Ryco-Version.",
   "account.title": "Ryco-Konto",
-  "account.checking": "Native Kontoeinrichtung dieses Macs wird geprüft …",
+  "account.checking": "Kontoeinrichtung dieses Computers wird geprüft …",
   "account.finishDescription":
-    "Du bist angemeldet. Schließe die Einrichtung ab, um diesen Mac beim Hub zu registrieren und das lokale Vertrauen automatisch zu verifizieren.",
+    "Du bist angemeldet. Schließe die Einrichtung ab, um diesen Computer beim Hub zu registrieren und das lokale Vertrauen automatisch zu verifizieren.",
   "account.readyDescription":
-    "Du bist angemeldet. Ryco wählt die sichere Verbindung dieses Geräts automatisch; der Gerätestatus dieses Macs steht oben.",
+    "Du bist angemeldet. Ryco wählt die sichere Verbindung dieses Geräts automatisch; der Gerätestatus dieses Computers steht oben.",
   "account.signedOutDescription":
-    "Melde dich in deinem Browser an. Ryco übernimmt das Gerät dieses Macs und verifiziert sein lokales Vertrauen automatisch.",
+    "Melde dich in deinem Browser an. Ryco nimmt diesen Computer in dein Konto auf und verifiziert sein lokales Vertrauen automatisch.",
   "account.failedDescription":
     "Die automatische sichere Einrichtung wurde nicht abgeschlossen. Gerät und Vertrauensstatus bleiben erhalten, während du es erneut versuchst.",
   "account.status.nodeSetupNeeded": "Angemeldet · Geräteeinrichtung nötig",

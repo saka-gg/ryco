@@ -34,6 +34,7 @@ import { settingsSharingMessages } from "./settingsSharing.ts";
 import { settingsSourceControlMessages } from "./settingsSourceControl.ts";
 import { settingsUpdatesMessages } from "./settingsUpdates.ts";
 import { settingsUsageMessages } from "./settingsUsage.ts";
+import { settingsWindowsMessages } from "./settingsWindows.ts";
 import { sidebarMessages } from "./sidebar.ts";
 import { statisticsMessages } from "./statistics.ts";
 import { tasksMessages } from "./tasks.ts";
@@ -70,6 +71,7 @@ export const SOURCE_NAMESPACES = [
   settingsSourceControlMessages,
   settingsUpdatesMessages,
   settingsUsageMessages,
+  settingsWindowsMessages,
   sidebarMessages,
   statisticsMessages,
   tasksMessages,

@@ -349,6 +349,7 @@ import {
   CREATE_HUB_NODE_LINK_CHANNEL,
   HUB_ACCOUNT_CHANNEL,
   NEARBY_DEVICES_CHANNEL,
+  WINDOWS_FIREWALL_CHANNEL,
   LOCAL_NETWORK_CERTIFICATES_CHANNEL,
   DESKTOP_COMPUTER_USE_IPC,
 } from "./desktopIpcChannels.ts";
@@ -4863,6 +4864,21 @@ function registerIpcHandlers(): void {
     (_event, rawCertificates: unknown) => localNetworkCertificates.replace(rawCertificates),
     { requireMainFrame: true },
   );
+  if (process.platform === "win32") {
+    const loadWindowsFirewall = lazyAsyncResource(async () => {
+      const firewall = await import("./windowsFirewall.ts");
+      return firewall.createWindowsFirewall({
+        resourcesPath: process.resourcesPath,
+        executable: process.execPath,
+        openExternal: async (url) => await shell.openExternal(url),
+      });
+    });
+    handleAppInvoke(
+      WINDOWS_FIREWALL_CHANNEL,
+      async (_event, rawCall: unknown) => (await loadWindowsFirewall())(rawCall),
+      { requireMainFrame: true },
+    );
+  }
   const loadNearbyDevices = lazyAsyncResource(async () => {
     const nearby = await import("./nearbyDevices.ts");
     return nearby.createNearbyDevices({

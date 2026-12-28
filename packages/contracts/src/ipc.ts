@@ -564,6 +564,26 @@ export interface PickFolderOptions {
  */
 export type DesktopHostedIdentityMissing = "no-tpm" | "check-failed";
 
+/**
+ * Whether the account's other devices reach this PC directly, as Windows
+ * Firewall has it: `closed` is what Ryco's button changes, `managed` is above it.
+ */
+export type DesktopWindowsFirewallState =
+  | "open"
+  | "closed"
+  | "public-network"
+  | "managed"
+  | "unknown";
+/** The state after the press; `declined` when no administrator agreed. */
+export type DesktopWindowsFirewallAnswer = DesktopWindowsFirewallState | "declined";
+
+export interface DesktopWindowsFirewall {
+  readonly state: () => Promise<DesktopWindowsFirewallState>;
+  /** Windows asks for an administrator. Call it from the person's own press only. */
+  readonly allow: () => Promise<DesktopWindowsFirewallAnswer>;
+  readonly openNetworkSettings: () => Promise<void>;
+}
+
 export interface DesktopHubLaunchConfig {
   /**
    * The operator (or account setup) explicitly turned the connector on. When
@@ -1357,6 +1377,8 @@ export interface DesktopBridge {
   hubAccount?: (request: DesktopHubAccountRequest) => Promise<DesktopHubAccountResult>;
   /** Finds computers to add to the account, and asks one. Absent from older desktop builds. */
   nearbyDevices?: DesktopNearbyDevices;
+  /** Windows only. */
+  windowsFirewall?: DesktopWindowsFirewall;
   /**
    * Secret-free native workspace client projection and scoped operations. Only
    * the state read carries snapshot bodies; the replies to commands are

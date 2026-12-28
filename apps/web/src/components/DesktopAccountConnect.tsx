@@ -38,7 +38,7 @@ export function DesktopAccountConnect() {
   return (
     <div className="mt-6 space-y-3">
       <p className="text-sm text-muted-foreground">
-        Sign in to bring your machines together. Ryco adds this Mac automatically.
+        Sign in to bring your machines together. Ryco adds this computer automatically.
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         <Button

@@ -218,13 +218,13 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "nearby.allowDescription":
     "Only while this computer has no account, and only to a Ryco app that looks for devices. It then says its name and its version of Ryco.",
   "account.title": "Ryco account",
-  "account.checking": "Checking this Mac's native account setup…",
+  "account.checking": "Checking this computer's account setup…",
   "account.finishDescription":
-    "You are signed in. Finish setup to register this Mac with the Hub and verify local trust automatically.",
+    "You are signed in. Finish setup to register this computer with the Hub and verify local trust automatically.",
   "account.readyDescription":
-    "You are signed in. Ryco chooses this device's secure connection automatically; this Mac's node status is shown above.",
+    "You are signed in. Ryco chooses this device's secure connection automatically; this computer's node status is shown above.",
   "account.signedOutDescription":
-    "Sign in in your browser. Ryco will claim this Mac's node and verify its local trust automatically.",
+    "Sign in in your browser. Ryco will claim this computer's node and verify its local trust automatically.",
   "account.failedDescription":
     "Automatic secure setup did not finish. Existing node and trust state are preserved while you retry.",
   "account.status.nodeSetupNeeded": "Signed in · Node setup needed",
