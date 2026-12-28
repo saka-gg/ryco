@@ -41,7 +41,7 @@ export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
       {
         title: "Network access and your account together",
         summary:
-          'With network access turned on, the desktop app could not add its computer to your account: it showed "This computer is not in your account yet", and Try again never helped. It now joins with network access on, and Devices & connections can again tell whether your other devices reach this computer through the Hub.',
+          'With network access turned on, the desktop app could not add its computer to your account: it showed "This computer is not in your account yet", and Try again never helped. The computer now joins with network access on, so you no longer have to turn it off first.',
       },
     ],
   },
