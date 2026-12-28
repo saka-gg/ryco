@@ -4,6 +4,8 @@
  * Hub requests run in main) does not load the client.
  */
 
+import type { NativeNodeClaimRejectionReason } from "@ryco/contracts/hosted-identity";
+
 /**
  * Which account operation a request belongs to.
  *
@@ -150,6 +152,8 @@ export class HostedHubApiError extends Error {
   readonly inferred: boolean;
   /** A bounded client-known cause; never populated from provider or server detail. */
   readonly reason: HostedHubFailureReason | null;
+  /** Why the Hub refused a node claim, when it said (`NativeNodeClaimRejectionReason`). */
+  readonly nodeClaimReason: NativeNodeClaimRejectionReason | null;
 
   constructor(
     code: string,
@@ -158,6 +162,7 @@ export class HostedHubApiError extends Error {
     intent?: HostedAccountIntent,
     wireCode?: string,
     reason?: HostedHubFailureReason,
+    nodeClaimReason?: NativeNodeClaimRejectionReason,
   ) {
     super(reason ? hostedHubFailureExplanation(reason).message : messageForCode(code, intent));
     this.name = "HostedHubApiError";
@@ -168,6 +173,7 @@ export class HostedHubApiError extends Error {
     this.wireCode = wireCode ?? code;
     this.inferred = wireCode !== undefined && wireCode !== code;
     this.reason = reason ?? null;
+    this.nodeClaimReason = nodeClaimReason ?? null;
   }
 }
 

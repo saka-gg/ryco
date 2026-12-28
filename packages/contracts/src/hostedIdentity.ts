@@ -1149,11 +1149,25 @@ export const NativeNodeClaimFinishResponse = rejectExcessProperties(
 );
 export type NativeNodeClaimFinishResponse = typeof NativeNodeClaimFinishResponse.Type;
 
+/**
+ * Why a Hub refused a claim, where the computer itself can do something about it.
+ * `node_removed`: the key it signed with belongs to a node that was removed from
+ * the account. `environment_taken`: another computer holds its environment id (a
+ * copied Ryco home, or a node of another account). Either way it forgets its Hub
+ * identity and claims again as a new one.
+ */
+export const NativeNodeClaimRejectionReason = Schema.Literals([
+  "environment_taken",
+  "node_removed",
+]);
+export type NativeNodeClaimRejectionReason = typeof NativeNodeClaimRejectionReason.Type;
+
 export const NativeNodeClaimError = Schema.Union([
   rejectExcessProperties(
     Schema.Struct({
       error: Schema.Literal("node_claim_rejected"),
       retryable: Schema.Literal(false),
+      reason: Schema.optional(NativeNodeClaimRejectionReason),
     }),
   ),
   rejectExcessProperties(

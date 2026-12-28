@@ -21,11 +21,14 @@ import { SettingsRow } from "../settingsLayout";
  * (passkeys, password, two-factor, email, recovery codes) stays on the website.
  */
 export function SignedInAccountRows({
+  joined,
   securityUrl,
   pending,
   failed,
   onSignOut,
 }: {
+  /** Main says this computer is in the account. */
+  readonly joined: boolean;
   readonly securityUrl: string | null;
   readonly pending: boolean;
   readonly failed: boolean;
@@ -35,6 +38,18 @@ export function SignedInAccountRows({
   const [confirming, setConfirming] = useState(false);
   return (
     <>
+      {joined ? (
+        <SettingsRow
+          title={t("devices.thisComputer")}
+          description={t("join.joined")}
+          status={
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block size-2 shrink-0 rounded-full bg-success" aria-hidden />
+              {t("join.status.inAccount")}
+            </span>
+          }
+        />
+      ) : null}
       <SettingsRow
         title={t("account.security")}
         description={t("account.securityDescription")}

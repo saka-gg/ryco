@@ -30,6 +30,7 @@ import {
   clearNodeE2eeRefusals,
   createNodeE2eeClientApprovalQr,
   fetchHubEnrollment,
+  fetchHubIdentity,
   fetchNodeE2eeClients,
   fetchNodeE2eeContinuity,
   fetchNodeE2eeFallback,
@@ -106,6 +107,7 @@ import {
   nodePendingPartitionWarning,
   nodeOperatorDataAvailability,
   mergeNodeSecurityReads,
+  nodeSecurityNotJoined,
   nodeSecurityReadFailure,
   nodePairingWindowRows,
   nodePolicyChangeDestructive,
@@ -429,6 +431,8 @@ function PrimaryNodeSecuritySettings() {
 
   const [snapshot, setSnapshot] = useState<NodeSecuritySnapshot>(EMPTY_SNAPSHOT);
   const [error, setError] = useState<string | null>(null);
+  // In no account: nothing to read, which is said once and is not an error.
+  const [notJoined, setNotJoined] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [preview, setPreview] = useState<{
@@ -494,9 +498,15 @@ function PrimaryNodeSecuritySettings() {
       (enrollment) => enrollment?.fingerprint ?? null,
       () => undefined,
     );
+    const enrolled = await fetchHubIdentity().then(
+      (identity) => identity.enrolled,
+      () => undefined,
+    );
     if (!mountedRef.current) return;
-    const failure = nodeSecurityReadFailure(t, results);
-    failuresRef.current = failure === null ? 0 : failuresRef.current + 1;
+    const outside = nodeSecurityNotJoined(results, enrolled);
+    const failure = outside ? null : nodeSecurityReadFailure(t, results);
+    setNotJoined(outside);
+    failuresRef.current = failure === null && !outside ? 0 : failuresRef.current + 1;
     setSnapshot((previous) => ({
       ...mergeNodeSecurityReads(previous, results),
       enrollmentFingerprint:
@@ -802,12 +812,18 @@ function PrimaryNodeSecuritySettings() {
           <AlertDescription>{notice}</AlertDescription>
         </Alert>
       ) : null}
+      {notJoined ? (
+        <Alert variant="info">
+          <AlertTitle>{t("panel.notJoinedTitle")}</AlertTitle>
+          <AlertDescription>{t("panel.notJoinedBody")}</AlertDescription>
+        </Alert>
+      ) : null}
 
       {/* Panel 6, hosted only. There is no channel in local mode, so there is
           nothing here to describe and no warning to raise about its absence. */}
       {mode === "hosted" ? <ThisConnectionSection /> : null}
 
-      {!availability.available ? (
+      {notJoined ? null : !availability.available ? (
         <SettingsSection
           id={
             mode === "hosted"

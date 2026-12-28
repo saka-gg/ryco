@@ -60,6 +60,7 @@ import {
   type DesktopAppBranding,
   type DesktopHostedIdentityActionResult,
   type DesktopHostedIdentityMissing,
+  type DesktopComputerJoinProblem,
   type DesktopHostedIdentityState,
   type DesktopServerExposureMode,
   type DesktopServerExposureState,
@@ -304,6 +305,7 @@ import {
   resolveDesktopAuthorizationCallback,
   type DesktopAuthorizationVariant,
 } from "./nativeAuthorization.ts";
+import { desktopComputerJoinState } from "./desktopComputerJoin.ts";
 import type {
   DesktopHostedGitHubActionResult,
   DesktopHostedIdentityCoordinator,
@@ -1662,12 +1664,33 @@ async function runDesktopHostedIdentity(
     desktopHostedIdentityStatus =
       desktopSettings.hubOrigin !== null ? { status: "unavailable" } : { status: "signed-out" };
   }
-  writeDesktopLogHeader(`native hosted identity status=${desktopHostedIdentityStatus.status}`);
+  // A closed code, never an id or anything a Hub said: why "it does nothing" has an answer.
+  writeDesktopLogHeader(
+    `native hosted identity status=${desktopHostedIdentityStatus.status}${
+      desktopHostedIdentityStatus.status === "ready"
+        ? ` computer=${
+            desktopHostedIdentityStatus.nodeId !== null
+              ? "joined"
+              : (desktopComputerJoinProblemNow() ?? "waiting")
+          }`
+        : ""
+    }`,
+  );
   // A Connect that settled the status ends a background retry series; the
   // series watches its own resumes.
   if (interactive)
     desktopHostedIdentityResumeRetry?.noteOutcome(desktopHostedIdentityStatus.status);
   return desktopHostedIdentityStatus;
+}
+
+/** Why this computer is not in the signed-in account right now; see `desktopComputerJoinState`. */
+function desktopComputerJoinProblemNow(): DesktopComputerJoinProblem | undefined {
+  return desktopComputerJoinState({
+    status: desktopHostedIdentityStatus,
+    connectionTurnedOff:
+      desktopSettings.hubConnectorDisabledByUser && !desktopSettings.hubConnectorEnabled,
+    restartRequired: desktopHubRestartRequired(),
+  });
 }
 
 /**
@@ -4792,13 +4815,17 @@ function registerIpcHandlers(): void {
     relaunchDesktopApp,
   });
 
-  const hostedIdentityView = (): DesktopHostedIdentityState =>
-    desktopHostedIdentityStatus.status === "ready" && desktopHostedIdentityStatus.github
-      ? {
-          status: desktopHostedIdentityStatus.status,
-          github: desktopHostedIdentityStatus.github,
-        }
-      : { status: desktopHostedIdentityStatus.status };
+  const hostedIdentityView = (): DesktopHostedIdentityState => {
+    const status = desktopHostedIdentityStatus;
+    if (status.status !== "ready") return { status: status.status };
+    const computerProblem = desktopComputerJoinProblemNow();
+    return {
+      status: status.status,
+      ...(status.github ? { github: status.github } : {}),
+      ...(status.nodeId === null ? {} : { computerJoined: true as const }),
+      ...(computerProblem === undefined ? {} : { computerProblem }),
+    };
+  };
   const hostedIdentityStepUp = (rawInput: unknown): { readonly totpCode?: string } => {
     if (rawInput === undefined || rawInput === null) return {};
     if (typeof rawInput !== "object" || Array.isArray(rawInput)) {

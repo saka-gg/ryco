@@ -194,6 +194,34 @@ describe("NodeNativeClaimService", () => {
     ).rejects.toMatchObject({ code: "native_node_claim_conflict" });
   });
 
+  it("takes the account's name for a node whose first claim was not saved here", async () => {
+    const states = stateStore();
+    const service = makeNodeNativeClaimService({
+      stateStore: states,
+      signingIdentity: makeNodeSigningIdentity(memoryStore()),
+      now: () => NOW,
+    });
+    const descriptor = await service.prepare(HUB_ORIGIN);
+    expect(descriptor.state).toBe("prepared");
+    const fingerprint = formatNodePublicKeyFingerprint(descriptor.fingerprint);
+    const result = resultFor(fingerprint);
+    // The Hub already knows this key from a claim whose answer was lost, and the
+    // node was renamed in the account since.
+    await expect(
+      service.commit({
+        hubOrigin: HUB_ORIGIN,
+        expectedLabel: "Studio Mac",
+        claim: claimFor(fingerprint),
+        result: {
+          ...result,
+          disposition: "reconnected" as const,
+          node: { ...result.node, label: "Renamed Mac" },
+        },
+      }),
+    ).resolves.toMatchObject({ nodeId: result.node.id });
+    expect(states.current().activeNode).not.toBeNull();
+  });
+
   it("fails closed on another origin, stale claims, or a changed Hub result", async () => {
     const states = stateStore();
     const service = makeNodeNativeClaimService({

@@ -48,6 +48,7 @@ import {
   nodeSafetyNumberView,
   mergeNodeSecurityReads,
   nodeSecurityMode,
+  nodeSecurityNotJoined,
   nodeSecurityReadFailure,
   nodeSessionRows,
   nodeSessionVerificationView,
@@ -1163,6 +1164,39 @@ describe("each operator read stands on its own", () => {
     expect(nodeSecurityReadFailure(t, results)).toBe(
       "Unable to read client authorization records.",
     );
+  });
+
+  it("tells a computer that is in no account from one whose reads fail", () => {
+    const down = {
+      clients: refused("Hub E2EE operation failed."),
+      sessions: refused("Hub E2EE operation failed."),
+      policy: refused("Hub E2EE operation failed."),
+      prekey: refused("Hub E2EE operation failed."),
+      continuity: refused("Hub E2EE operation failed."),
+      fallback: refused("Hub E2EE operation failed."),
+    };
+    // Nothing to read is a state to say plainly, with or without a code that waits.
+    expect(nodeSecurityNotJoined(down, "none")).toBe(true);
+    expect(nodeSecurityNotJoined(down, "pending")).toBe(true);
+    // A computer that is in an account and cannot be read has a failure to show.
+    expect(nodeSecurityNotJoined(down, "active")).toBe(false);
+    expect(nodeSecurityNotJoined(down, "unknown")).toBe(false);
+    expect(nodeSecurityNotJoined(down, undefined)).toBe(false);
+    // Reads that answer are shown, whatever the identity says.
+    expect(
+      nodeSecurityNotJoined(
+        {
+          ...down,
+          clients: answered(LISTING),
+          sessions: answered({ sessions: [] }),
+          policy: answered(null as never),
+          prekey: answered({ present: false }),
+          continuity: answered<NodeE2eeContinuity>({ status: "identity_in_use" }),
+          fallback: answered(null as never),
+        },
+        "none",
+      ),
+    ).toBe(false);
   });
 
   it("reports no failure once every read answers", () => {

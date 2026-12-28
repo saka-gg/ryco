@@ -270,11 +270,10 @@ export function makeNodeNativeClaimService(options: {
           input.result.status !== "claimed" ||
           input.result.node.environmentId !== input.claim.environmentId ||
           input.result.node.fingerprint !== input.claim.nodeFingerprint ||
-          // An existing node keeps its account-managed name across OS-name changes and restarts.
+          // An existing node keeps its account-managed name across OS-name changes and
+          // restarts, also one whose first claim reached the Hub and was not saved here.
           (input.result.node.label !== expectedLabel &&
-            !(
-              validated.descriptor.state === "active" && input.result.disposition === "reconnected"
-            )) ||
+            input.result.disposition !== "reconnected") ||
           input.result.node.effectiveRole !== "owner"
         ) {
           return claimError("native_node_claim_conflict");

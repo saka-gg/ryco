@@ -4321,6 +4321,39 @@ describe("HostedHubApi public hosted identity contracts", () => {
     }
   });
 
+  it("keeps the Hub's reason for a refused node claim, and nothing else it says there", async () => {
+    const credentials = inMemoryBearerCredentials();
+    credentials.writeBearerToken?.("native-token-sensitive-canary");
+    const { service } = recordingDpopSigner();
+    const api = createBearerApi(service, credentials);
+    const finish = () =>
+      api.finishNativeNodeClaim({
+        claimId: "nclaim_aaaaaaaaaaaaaaaaaaaaaa",
+        challenge: opaque,
+        signature: `${"A".repeat(85)}Q`,
+        idempotencyKey: "C".repeat(43),
+      } as never);
+    const refuse = (body: Record<string, unknown>) => {
+      globalThis.fetch = vi.fn(async () => response(body, 409));
+    };
+
+    for (const reason of ["node_removed", "environment_taken"] as const) {
+      refuse({ error: "node_claim_rejected", retryable: false, reason });
+      await expect(finish()).rejects.toMatchObject({
+        code: "node_claim_rejected",
+        status: 409,
+        nodeClaimReason: reason,
+      });
+    }
+    refuse({ error: "node_claim_rejected", retryable: false });
+    await expect(finish()).rejects.toMatchObject({ nodeClaimReason: null });
+    refuse({ error: "node_claim_rejected", retryable: false, reason: "anything else" });
+    await expect(finish()).rejects.toMatchObject({ nodeClaimReason: null });
+    // A reason belongs to a refused claim, not to any other failure.
+    refuse({ error: "conflict", reason: "node_removed" });
+    await expect(finish()).rejects.toMatchObject({ nodeClaimReason: null });
+  });
+
   it("forwards caller cancellation without publishing a synthetic Hub error", async () => {
     globalThis.fetch = vi.fn(
       async (_input: RequestInfo | URL, init?: RequestInit) =>

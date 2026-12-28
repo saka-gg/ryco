@@ -123,6 +123,36 @@ describe("primary auth platform fakes", () => {
     );
   });
 
+  it("says what a failed node route said as words, never as its JSON", async () => {
+    const fetch = vi.fn();
+    const auth = createPrimaryAuth({
+      endpoint: {
+        origin: () => "https://app.test",
+        readPrimaryTarget: () => null,
+        resolveHttpUrl: (path) => `https://app.test${path}`,
+        resolveWsUrl: (url) => url,
+      },
+      httpClient: { fetch },
+      pairingCredentialSource: { take: async () => null },
+      readBootstrapCredential: () => null,
+      sessionCredentials: {
+        mode: "cookie",
+        readCsrfToken: () => null,
+        writeCsrfToken: () => undefined,
+      },
+    });
+
+    fetch.mockResolvedValueOnce(response({ error: "Hub E2EE operation failed." }, 400));
+    await expect(auth.fetchNodeE2eeClients()).rejects.toThrow(/^Hub E2EE operation failed\.$/);
+    // A body with nothing to say falls back to the caller's own words.
+    fetch.mockResolvedValueOnce(response({ code: 17 }, 500));
+    await expect(auth.fetchNodeE2eeClients()).rejects.toThrow(
+      /^Unable to read client authorization records\.$/,
+    );
+    fetch.mockResolvedValueOnce(response("Hub connector is off.", 503));
+    await expect(auth.leaveHub()).rejects.toThrow(/^Hub connector is off\.$/);
+  });
+
   describe("control-plane deadlines", () => {
     afterEach(() => {
       vi.useRealTimers();

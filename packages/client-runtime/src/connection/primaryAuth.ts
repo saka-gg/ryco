@@ -138,10 +138,20 @@ export function createPrimaryAuth(deps: PrimaryAuthDependencies) {
   };
   const fetchControlPlane = (pathname: string, init: Parameters<HttpClientService["fetch"]>[1]) =>
     fetchWithDeadline(deps.httpClient, deps.endpoint.resolveHttpUrl(pathname), init);
+  /** What a failed route said, as words: its `error` when the body is JSON, never the JSON itself. */
   const readErrorMessage = async (
     response: Awaited<ReturnType<HttpClientService["fetch"]>>,
     fallbackMessage: string,
-  ) => (await response.text()) || fallbackMessage;
+  ) => {
+    const text = (await response.text()).trim();
+    if (!text.startsWith("{")) return text || fallbackMessage;
+    try {
+      const error = (JSON.parse(text) as { readonly error?: unknown }).error;
+      return typeof error === "string" && error.trim() ? error.trim() : fallbackMessage;
+    } catch {
+      return fallbackMessage;
+    }
+  };
   const fetchSessionState = async (): Promise<AuthSessionState> =>
     retryTransientBootstrap(async () => {
       const response = await fetchControlPlane("/api/auth/session", credentials);

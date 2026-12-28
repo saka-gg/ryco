@@ -46,6 +46,8 @@ export default {
   "panel.errorTitle": "Das hat nicht geklappt",
   "panel.errorFallback": "Das hat nicht geklappt.",
   "panel.doneTitle": "Erledigt",
+  "panel.notJoinedTitle": "Dieser Computer ist noch in keinem Ryco-Konto",
+  "panel.notJoinedBody": "Sobald er es ist, steht hier, was seine Verbindungen schützt.",
   "panel.previewFailed": "Die Vorschau dieser Änderung ist fehlgeschlagen.",
   "panel.qrFailed": "Der QR-Code für das Telefon konnte nicht erstellt werden.",
   "panel.readFailed": "Der Sicherheitsstatus des Geräts konnte nicht gelesen werden.",

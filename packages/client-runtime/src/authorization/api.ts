@@ -588,6 +588,11 @@ async function responseJson(
       retryAfterMs,
       intent,
       narrowed.wire,
+      undefined,
+      body.error === "node_claim_rejected" &&
+        (body.reason === "environment_taken" || body.reason === "node_removed")
+        ? body.reason
+        : undefined,
     );
   }
   return body;

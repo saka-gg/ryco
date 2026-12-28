@@ -61,6 +61,44 @@ describe("Desktop main-only Hub control client", () => {
     });
   });
 
+  it("asks the child to make room for a claim, and hears a conflict as one", async () => {
+    const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      Response.json({ protocolVersion: 1, status: "reset" }),
+    );
+    const client = createDesktopHubControlClient({
+      baseUrl: () => "http://127.0.0.1:13773",
+      controlToken: () => token,
+      fetch,
+    });
+    await expect(client.resetNodeClaim("identity")).resolves.toEqual({
+      protocolVersion: 1,
+      status: "reset",
+    });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe("http://127.0.0.1:13773/api/desktop/hub/native-node-claim/reset");
+    expect(init?.body).toBe(JSON.stringify({ what: "identity" }));
+    expect(new Headers(init?.headers).get("x-ryco-desktop-control")).toBe(token);
+
+    fetch.mockResolvedValueOnce(
+      Response.json({ error: "native_node_claim_conflict" }, { status: 409 }),
+    );
+    await expect(client.resetNodeClaim("pending-enrollment")).rejects.toMatchObject({
+      code: "native_node_claim_conflict",
+    });
+
+    // What the child knows about why it cannot take part comes along.
+    fetch.mockResolvedValueOnce(
+      Response.json(
+        { error: "native_node_claim_unavailable", detail: "connection-off" },
+        { status: 503 },
+      ),
+    );
+    await expect(client.nodeClaimDescriptor()).rejects.toMatchObject({
+      code: "local_control_unavailable",
+      detail: "connection-off",
+    });
+  });
+
   it("collapses authentication and unavailable errors while preserving stable conflicts", async () => {
     const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
       Response.json({ error: "local_introduction_conflict" }, { status: 409 }),

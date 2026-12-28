@@ -3,6 +3,7 @@ import {
   DESKTOP_NATIVE_NODE_CLAIM_PROTOCOL_VERSION,
   DesktopNativeNodeClaimCommitRequest,
   type DesktopNativeNodeClaimErrorResponse,
+  DesktopNativeNodeClaimResetRequest,
   DesktopNativeNodeClaimSignRequest,
 } from "@ryco/contracts/desktop-native-node-claim";
 import { Data, Effect } from "effect";
@@ -13,6 +14,7 @@ import { ServerEnvironment } from "../environment/Services/ServerEnvironment.ts"
 import {
   NodeNativeClaimError,
   type NodeNativeClaimErrorCode,
+  type NodeNativeClaimErrorDetail,
 } from "../hubIdentity/NodeNativeClaimError.ts";
 import {
   DESKTOP_LOCAL_NO_STORE_HEADERS,
@@ -21,11 +23,20 @@ import {
   requireDesktopLocalControl,
 } from "./localIntroductionHttp.ts";
 import { resolveHubEnrollmentLabel } from "./HubEnrollmentLabel.ts";
-import { awaitHubConnector } from "./HubConnectorService.ts";
+import { awaitHubConnector, type HubConnectorServiceShape } from "./HubConnectorService.ts";
 
 class NativeClaimOperationFailed extends Data.TaggedError("NativeClaimOperationFailed")<{
   readonly cause: unknown;
+  /** The connector could not open its key store, which is why nothing here works. */
+  readonly keyStore?: boolean;
 }> {}
+
+/** A failed identity operation, with whether the key store is what failed. */
+const operationFailed = (connector: HubConnectorServiceShape) => (cause: unknown) =>
+  new NativeClaimOperationFailed({
+    cause,
+    keyStore: connector.status().failure === "identity_store_unavailable",
+  });
 
 function activeHubConfig(
   config: ServerConfigShape,
@@ -35,7 +46,13 @@ function activeHubConfig(
 > {
   const hub = config.hubConnector;
   if (hub?.enabled !== true || hub.origin === undefined || hub.configurationIssue !== undefined) {
-    return Effect.fail(new NodeNativeClaimError("native_node_claim_unavailable"));
+    // Started without its Hub connection: only a restart with it turned on changes that.
+    return Effect.fail(
+      new NodeNativeClaimError(
+        "native_node_claim_unavailable",
+        hub?.enabled !== true ? "connection-off" : undefined,
+      ),
+    );
   }
   return Effect.succeed({ origin: hub.origin, nodeName: hub.nodeName });
 }
@@ -52,8 +69,15 @@ function errorStatus(code: NodeNativeClaimErrorCode): number {
   }
 }
 
-function errorResponse(code: NodeNativeClaimErrorCode, status = errorStatus(code)) {
-  const body: DesktopNativeNodeClaimErrorResponse = { error: code };
+function errorResponse(
+  code: NodeNativeClaimErrorCode,
+  status = errorStatus(code),
+  detail?: NodeNativeClaimErrorDetail,
+) {
+  const body: DesktopNativeNodeClaimErrorResponse = {
+    error: code,
+    ...(detail === undefined ? {} : { detail }),
+  };
   return HttpServerResponse.jsonUnsafe(body, {
     status,
     headers: DESKTOP_LOCAL_NO_STORE_HEADERS,
@@ -72,8 +96,18 @@ const handleFailure = (error: unknown) => {
     );
   }
   const cause = error instanceof NativeClaimOperationFailed ? error.cause : error;
-  if (cause instanceof NodeNativeClaimError) return Effect.succeed(errorResponse(cause.code));
-  return Effect.succeed(errorResponse("native_node_claim_unavailable"));
+  if (cause instanceof NodeNativeClaimError) {
+    return Effect.succeed(errorResponse(cause.code, undefined, cause.detail));
+  }
+  return Effect.succeed(
+    errorResponse(
+      "native_node_claim_unavailable",
+      undefined,
+      error instanceof NativeClaimOperationFailed && error.keyStore === true
+        ? "key-store"
+        : undefined,
+    ),
+  );
 };
 
 export const handleNativeNodeClaimDescriptor = Effect.gen(function* () {
@@ -85,7 +119,7 @@ export const handleNativeNodeClaimDescriptor = Effect.gen(function* () {
   const connector = yield* awaitHubConnector;
   const descriptor = yield* Effect.tryPromise({
     try: () => connector.nativeNodeClaim.prepare(hub.origin),
-    catch: (cause) => new NativeClaimOperationFailed({ cause }),
+    catch: operationFailed(connector),
   });
   const label = resolveHubEnrollmentLabel({
     configuredNodeName: hub.nodeName,
@@ -124,7 +158,7 @@ export const handleNativeNodeClaimSign = Effect.gen(function* () {
         hubOrigin: hub.origin,
         claim: body.claim,
       }),
-    catch: (cause) => new NativeClaimOperationFailed({ cause }),
+    catch: operationFailed(connector),
   });
   return HttpServerResponse.jsonUnsafe(
     {
@@ -159,7 +193,7 @@ export const handleNativeNodeClaimCommit = Effect.gen(function* () {
         claim: body.claim,
         result: body.result,
       }),
-    catch: (cause) => new NativeClaimOperationFailed({ cause }),
+    catch: operationFailed(connector),
   });
   // The connector may already be parked in `enrolling` from startup. The
   // native claim committed an active identity out-of-band, so wake that same
@@ -178,6 +212,41 @@ export const handleNativeNodeClaimCommit = Effect.gen(function* () {
       status: "active",
       result: body.result,
     },
+    { status: 200, headers: DESKTOP_LOCAL_NO_STORE_HEADERS },
+  );
+}).pipe(Effect.catch(handleFailure));
+
+/**
+ * Makes room for a claim, for the person's own sign-in (`automaticNodeClaim.ts`).
+ *
+ * A device code that still waits for approval is cancelled: signing in is the
+ * newer wish. Forgetting the identity is what leaving a Hub does, with a new
+ * environment id: the Hub said that this one's node was removed, or that the id
+ * belongs to another computer, so nothing that works is given up.
+ */
+export const handleNativeNodeClaimReset = Effect.gen(function* () {
+  yield* requireDesktopLocalControl;
+  yield* requireBoundedDesktopJsonBody(DESKTOP_NATIVE_NODE_CLAIM_MAX_BODY_BYTES);
+  const body = yield* HttpServerRequest.schemaBodyJson(DesktopNativeNodeClaimResetRequest).pipe(
+    Effect.mapError(() => new DesktopLocalControlRefused({ reason: "body" })),
+  );
+  yield* activeHubConfig(yield* ServerConfig);
+  const connector = yield* awaitHubConnector;
+  yield* Effect.tryPromise({
+    try: async () => {
+      if (body.what === "identity") {
+        await connector.leave();
+      } else if (connector.status().state === "awaiting_approval") {
+        await connector.cancelEnrollment();
+      } else {
+        // Nothing waits: what is in the way is not a device code.
+        throw new NodeNativeClaimError("native_node_claim_conflict");
+      }
+    },
+    catch: operationFailed(connector),
+  });
+  return HttpServerResponse.jsonUnsafe(
+    { protocolVersion: DESKTOP_NATIVE_NODE_CLAIM_PROTOCOL_VERSION, status: "reset" },
     { status: 200, headers: DESKTOP_LOCAL_NO_STORE_HEADERS },
   );
 }).pipe(Effect.catch(handleFailure));

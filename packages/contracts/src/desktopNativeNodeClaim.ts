@@ -20,6 +20,14 @@ export const DESKTOP_NATIVE_NODE_CLAIM_SIGN_PATH =
   "/api/desktop/hub/native-node-claim/sign" as const;
 export const DESKTOP_NATIVE_NODE_CLAIM_COMMIT_PATH =
   "/api/desktop/hub/native-node-claim/commit" as const;
+/**
+ * Makes room for a claim, on the person's own sign-in only: `pending-enrollment`
+ * cancels a device code that still waits for approval, `identity` forgets this
+ * node's Hub identity (what leaving a Hub does), so the next descriptor is a new
+ * node's.
+ */
+export const DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH =
+  "/api/desktop/hub/native-node-claim/reset" as const;
 export const DESKTOP_NATIVE_NODE_CLAIM_MAX_BODY_BYTES = 16 * 1_024;
 /**
  * Desktop main asks its own backend, over the same per-child local control
@@ -80,6 +88,19 @@ export const DesktopNativeNodeClaimCommitResponse = rejectExcessProperties(
 );
 export type DesktopNativeNodeClaimCommitResponse = typeof DesktopNativeNodeClaimCommitResponse.Type;
 
+export const DesktopNativeNodeClaimResetRequest = rejectExcessProperties(
+  Schema.Struct({ what: Schema.Literals(["pending-enrollment", "identity"]) }),
+);
+export type DesktopNativeNodeClaimResetRequest = typeof DesktopNativeNodeClaimResetRequest.Type;
+
+export const DesktopNativeNodeClaimResetResponse = rejectExcessProperties(
+  Schema.Struct({
+    protocolVersion: Schema.Literal(DESKTOP_NATIVE_NODE_CLAIM_PROTOCOL_VERSION),
+    status: Schema.Literal("reset"),
+  }),
+);
+export type DesktopNativeNodeClaimResetResponse = typeof DesktopNativeNodeClaimResetResponse.Type;
+
 export const DesktopHubReachabilityResponse = rejectExcessProperties(
   Schema.Struct({
     protocolVersion: Schema.Literal(DESKTOP_NATIVE_NODE_CLAIM_PROTOCOL_VERSION),
@@ -101,6 +122,11 @@ export const DesktopNativeNodeClaimErrorResponse = rejectExcessProperties(
       "native_node_claim_conflict",
       "native_node_claim_expired",
     ]),
+    /**
+     * Why the backend cannot take part, where it knows: it was started without
+     * its Hub connection, or its key store does not open.
+     */
+    detail: Schema.optional(Schema.Literals(["connection-off", "key-store"])),
   }),
 );
 export type DesktopNativeNodeClaimErrorResponse = typeof DesktopNativeNodeClaimErrorResponse.Type;

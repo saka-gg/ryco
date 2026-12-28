@@ -98,6 +98,35 @@ export default {
   "network.description":
     "Verschlüsselt und nur für Geräte deines Kontos. Aus: Sie erreichen diesen Computer über Tailscale oder den Hub.",
 
+  "join.waiting": "Du bist angemeldet. Dieser Computer ist noch nicht in deinem Konto.",
+  "join.joined":
+    "Dieser Computer ist in deinem Konto. Sein Schlüssel bleibt auf diesem Computer, und deine anderen Geräte erreichen ihn Ende-zu-Ende-verschlüsselt.",
+  "join.status.waiting": "Angemeldet · Dieser Computer ist noch nicht hinzugefügt",
+  "join.status.joined": "Angemeldet · Dieser Computer ist in deinem Konto",
+  "join.status.inAccount": "In deinem Konto",
+  "join.action.add": "Diesen Computer hinzufügen",
+  "join.action.retry": "Erneut versuchen",
+  "join.action.restart": "Ryco neu starten",
+  "join.adding": "Computer wird hinzugefügt …",
+  "join.problem.unreachable":
+    "Ryco hat dein Konto nicht erreicht, deshalb ist dieser Computer noch nicht darin. Prüfe die Internetverbindung und versuche es erneut.",
+  "join.problem.connection-off":
+    "Die Verbindung dieses Computers ist ausgeschaltet, deshalb ist er nicht in deinem Konto. Beim Hinzufügen wird sie eingeschaltet.",
+  "join.problem.restart-needed":
+    "Die Verbindung ist eingeschaltet. Ryco muss einmal neu starten, dann kommt dieser Computer von selbst ins Konto.",
+  "join.problem.key-store":
+    "Ryco kann den Schlüsselspeicher dieses Computers nicht öffnen, deshalb kann er nicht ins Konto. Entsperre ihn oder starte Ryco neu und versuche es dann erneut.",
+  "join.problem.removed":
+    "Dieser Computer wurde aus deinem Konto entfernt. Füge ihn wieder hinzu, wenn du ihn zurückhaben willst.",
+  "join.problem.environment-taken":
+    "Ein anderer Computer nutzt die Identität dieses Computers, zum Beispiel nach dem Kopieren der Ryco-Daten. Versuche es erneut, dann bekommt dieser eine eigene.",
+  "join.problem.other-hub":
+    "Dieser Computer gehört noch zu einem anderen Hub. Verlasse ihn auf der Seite „Zugriff“ dieses Computers und versuche es dann erneut.",
+  "join.problem.refused":
+    "Dein Konto hat diesen Computer nicht angenommen. Versuche es erneut, oder melde dich ab und wieder an.",
+  "join.problem.not-ready":
+    "Dieser Computer konnte gerade nicht hinzugefügt werden. Versuche es erneut und starte Ryco neu, wenn es weiter scheitert.",
+
   "account.security": "Anmeldung und Sicherheit",
   "account.securityDescription":
     "Passkeys, Passwort, Zwei-Faktor, E-Mail und Wiederherstellungscodes verwaltest du auf der Website.",
