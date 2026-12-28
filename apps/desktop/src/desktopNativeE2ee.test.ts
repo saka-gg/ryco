@@ -54,7 +54,7 @@ describe("Desktop native account E2EE platform", () => {
           expiresAt: 200,
         }) satisfies DesktopE2eePrekeyCertificate,
     };
-    const platform = createDesktopNativeE2eePlatform({
+    const input: Parameters<typeof createDesktopNativeE2eePlatform>[0] = {
       origin,
       installationId: `install_${"i".repeat(22)}`,
       appVersion: "1.2.3",
@@ -63,6 +63,7 @@ describe("Desktop native account E2EE platform", () => {
       prekey: prekey as never,
       platform: "darwin",
       security: {
+        custody: "secure-enclave",
         getSigningPublicKey: async () => identityPublicKey,
         getSigningKey: async () => {
           throw new Error("not needed");
@@ -71,7 +72,8 @@ describe("Desktop native account E2EE platform", () => {
         withAgreementSecretKey: async (use) => use(Uint8Array.from(agreement.secretKey)),
       },
       randomBytes: (length) => new Uint8Array(length).fill(7),
-    });
+    };
+    const platform = createDesktopNativeE2eePlatform(input);
 
     expect(await platform.getOrCreateEnrollmentId()).toMatch(/^enr_[A-Za-z0-9_-]{22}$/u);
     expect(await platform.getOrCreateEnrollmentId()).toBe(await platform.getOrCreateEnrollmentId());
@@ -79,6 +81,14 @@ describe("Desktop native account E2EE platform", () => {
       publicKey: identityPublicKey,
       backing: "secure-enclave",
     });
+    // Windows' own key store is no hardware, and the Hub hears so.
+    await expect(
+      createDesktopNativeE2eePlatform({
+        ...input,
+        platform: "win32",
+        security: { ...input.security, custody: "windows" },
+      }).ensureIdentity(),
+    ).resolves.toMatchObject({ backing: "unavailable" });
     await expect(
       platform.ensureClientPrekey({ hubOrigin: origin, accountId }),
     ).resolves.toMatchObject({

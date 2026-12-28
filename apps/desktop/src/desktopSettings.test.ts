@@ -66,6 +66,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -85,6 +86,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -100,6 +102,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -119,6 +122,7 @@ describe("desktopSettings", () => {
           hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
           hubNodeName: null,
           hubAllowFileSecretStore: false,
+          hubAccountKeysWithoutChip: false,
           backendPort: null,
           appIconVariant: "ember",
         },
@@ -135,6 +139,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -154,6 +159,7 @@ describe("desktopSettings", () => {
           hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
           hubNodeName: null,
           hubAllowFileSecretStore: false,
+          hubAccountKeysWithoutChip: false,
           backendPort: null,
           appIconVariant: "ember",
         },
@@ -170,6 +176,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -189,6 +196,7 @@ describe("desktopSettings", () => {
           hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
           hubNodeName: null,
           hubAllowFileSecretStore: false,
+          hubAccountKeysWithoutChip: false,
           backendPort: null,
           appIconVariant: "ember",
         },
@@ -205,6 +213,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -695,6 +704,7 @@ describe("desktopSettings", () => {
       hubOrigin: "https://hub.example.com",
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });
@@ -722,6 +732,7 @@ describe("desktopSettings", () => {
       hubOrigin: DEFAULT_DESKTOP_SETTINGS.hubOrigin,
       hubNodeName: null,
       hubAllowFileSecretStore: false,
+      hubAccountKeysWithoutChip: false,
       backendPort: null,
       appIconVariant: "ember",
     });

@@ -54,8 +54,8 @@ into (§4). `relay-protocol.md` references this document.
   ([hosted-hub-client.md](./hosted-hub-client.md)). This protocol treats the Hub as untrusted for
   payload confidentiality and integrity while it remains the authorization and routing authority.
 - **Node** — the execution endpoint holding the durable Ed25519 node identity key.
-- **Signed native tier** — a native mobile client holding a hardware-backed device identity key;
-  uses the Noise IK pattern (§3.4).
+- **Signed native tier** — a native client holding a device identity key that is hardware-backed, with
+  the one exception of §6.1 for desktops; uses the Noise IK pattern (§3.4).
 - **Locally verified native authorization** — suite `0x01` IK admitted through Local Trusted
   Introduction or a durable approved-client record (§13.6).
 - **Account-enrolled native authorization** — suite `0x02` IK admitted through a short-lived,
@@ -2075,6 +2075,15 @@ This protocol adds no identity key and changes no identity-key algorithm:
 - **Native client**: the hardware-backed P-256 device key (Secure Enclave / StrongBox; ECDSA,
   sign-only). Within this protocol it signs exactly one new structure, the client
   agreement-prekey certificate (§7.4), only through its named encoder.
+
+  A **desktop** without a usable security chip MAY keep this key in its operating system's own key
+  store instead, only after its person agreed to exactly that on that device, and never as a silent
+  fallback. The key MUST be non-exportable through the platform's interface and bound to the person's
+  operating-system account. The client MUST report its backing as `unavailable`, MUST NOT present the
+  key as hardware-backed, and MUST NOT use Local Trusted Introduction. It keeps the other two ways to
+  authorization: suite `0x02` (§18) and the explicit ceremony of §13. A phone never has this exception.
+  §6.2 and §6.3 apply unchanged, with the agreement key wrapped by a second key of the same store.
+
 - **Web**: no client identity key exists, by design (§1.3, §2.4).
 
 `"ed25519"` is the only node identity algorithm this protocol version accepts in any E2EE

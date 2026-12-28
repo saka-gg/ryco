@@ -34,8 +34,8 @@ import { Spinner } from "../ui/spinner";
 import {
   ACCOUNT_E2EE_TRUST_EXPLANATION,
   accountE2eeDeviceFacts,
-  accountE2eeDevicePlatformLabel,
   accountE2eeDeviceStatusLabel,
+  accountE2eeDeviceSummary,
   normalizeAccountE2eeDeviceLabel,
 } from "@ryco/client-runtime/machineAccess/accountE2eeDevices";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -124,7 +124,7 @@ export function AccountE2eeDevices() {
                   </Badge>
                 </span>
               }
-              description={`${accountE2eeDevicePlatformLabel(device)} · Ryco ${device.appVersion}`}
+              description={accountE2eeDeviceSummary(device)}
               status={directoryStatus === "stale" ? t("e2ee.stale") : null}
               control={
                 active ? (

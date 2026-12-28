@@ -565,6 +565,12 @@ export interface PickFolderOptions {
 export type DesktopHostedIdentityMissing = "no-tpm" | "check-failed";
 
 /**
+ * The person allowed this PC to keep the account's keys without a security chip.
+ * `chip-available` once Windows offers one after all.
+ */
+export type DesktopHostedIdentityWithoutChip = "allowed" | "chip-available";
+
+/**
  * Whether the account's other devices reach this PC directly, as Windows
  * Firewall has it: `closed` is what Ryco's button changes, `managed` is above it.
  */
@@ -603,6 +609,8 @@ export interface DesktopHubLaunchConfig {
   readonly hostedIdentitySupported: boolean;
   /** Why not, on a system where it could be. */
   readonly hostedIdentityMissing?: DesktopHostedIdentityMissing;
+  /** Supported all the same, because the person allowed it. Windows only. */
+  readonly hostedIdentityWithoutChip?: DesktopHostedIdentityWithoutChip;
   /**
    * The saved launch configuration differs from what the running backend
    * serves, so it applies only after a relaunch. Absent means false.
@@ -1518,6 +1526,11 @@ export interface DesktopBridge {
     readonly origin?: string | null;
     readonly nodeName?: string | null;
     readonly allowFileSecretStore?: boolean;
+    /**
+     * Whether this PC may keep the account's keys without a security chip, sent
+     * alone. Taking it back signs out, deletes those keys and relaunches.
+     */
+    readonly accountKeysWithoutChip?: boolean;
     readonly applyOnNextLaunch?: boolean;
     readonly deferRelaunch?: boolean;
   }) => Promise<DesktopHubLaunchConfigResult>;

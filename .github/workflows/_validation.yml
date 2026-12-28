@@ -625,8 +625,8 @@ jobs:
 
   # The account's keys on a PC and Ryco's firewall rules: Rust that only Windows
   # compiles and whose calls only Windows answers. The runner may have no TPM;
-  # the key test then checks that the helper says so, and the same calls run
-  # against Windows' software provider. The firewall test writes and removes
+  # the key test then checks that the helper says so. Keys in Windows' own store,
+  # for a PC without one, are made, used and deleted for real. The firewall test writes and removes
   # rules for programs that do not exist, which needs the runner's administrator.
   windows-helpers:
     name: Windows helpers
@@ -677,8 +677,10 @@ jobs:
           node scripts/build-native-security-helper.mjs
           node scripts/build-windows-firewall-helper.mjs
 
-      - name: Test the records on a real Windows profile
-        run: bun run --cwd apps/desktop test -- src/protectedRecordStore.test.ts src/desktopAccountKeys.test.ts
+      - name: Test the records and the built helper on a real Windows profile
+        env:
+          RYCO_TEST_WINDOWS_HELPER: "1"
+        run: bun run --cwd apps/desktop test -- src/protectedRecordStore.test.ts src/desktopAccountKeys.test.ts src/desktopAccountKeys.windows.test.ts
 
   # Nothing else bundles apps/mobile, and its unit tests never run Metro. A
   # production export runs Metro resolution, Babel (React Compiler included),

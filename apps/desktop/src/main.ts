@@ -541,6 +541,7 @@ let desktopNativeIdentityContext: {
   readonly installationId: string;
   readonly records: DesktopProtectedRecordStore;
   readonly security: DesktopNativeSecurityHelper;
+  readonly forget: () => Promise<void>;
   readonly trust: InstanceType<typeof DesktopHubStack.DesktopE2eeTrustStore>;
   readonly prekey: InstanceType<typeof DesktopHubStack.DesktopE2eePrekeyIssuer>;
   readonly nativeE2eePlatform: ReturnType<typeof DesktopHubStack.createDesktopNativeE2eePlatform>;
@@ -1153,6 +1154,18 @@ const desktopHostedIdentityMissing = async (): Promise<DesktopHostedIdentityMiss
     ? checkedDesktopAccountKeyHardware().catch(() => "check-failed" as const)
     : null;
 
+/** Signs out and ends an installation whose keys are in Windows' own key store. */
+async function forgetDesktopAccountKeysWithoutChip(): Promise<void> {
+  if (!desktopSettings.hubAccountKeysWithoutChip) return;
+  await desktopHostedIdentityCoordinator?.revokeOwnEnrollment();
+  await disconnectDesktopHostedIdentity();
+  // Signed out, these keys open nothing any more: one that cannot be deleted
+  // must not keep the person from ending this.
+  await ensureDesktopNativeIdentityContext()
+    .then((context) => context.forget())
+    .catch(() => writeDesktopLogHeader("account keys without a chip could not be deleted"));
+}
+
 const ensureDesktopNativeIdentityContext = lazyAsyncResource(
   async (): Promise<NonNullable<typeof desktopNativeIdentityContext>> => {
     if (desktopNativeIdentityContext !== null) return desktopNativeIdentityContext;
@@ -1163,17 +1176,23 @@ const ensureDesktopNativeIdentityContext = lazyAsyncResource(
     const {
       createDesktopNativeE2eePlatform,
       createNativeSecurityHelperRunner,
+      desktopKeyCustody,
       DesktopE2eePrekeyIssuer,
       DesktopE2eeTrustStore,
       openDesktopAccountKeys,
     } = stack;
-    const { installationId, records, security } = await openDesktopAccountKeys({
+    const custody = desktopKeyCustody(process.platform, desktopSettings.hubAccountKeysWithoutChip);
+    const { installationId, records, security, forget } = await openDesktopAccountKeys({
       origin: desktopSettings.hubOrigin,
       variant: desktopAuthorizationVariant(),
       directory: NATIVE_SECURITY_DIR,
       protection: getDesktopSecretStorage(),
-      run: createNativeSecurityHelperRunner(desktopSecurityHelperPath(stack)),
+      custody,
+      run: createNativeSecurityHelperRunner(desktopSecurityHelperPath(stack), { custody }),
     });
+    // Without a key there is no identity to keep: a PC whose person then allows
+    // keys without a chip gets one at the next try, without a restart.
+    await security.getSigningKey();
     const prekey = new DesktopE2eePrekeyIssuer({
       origin: desktopSettings.hubOrigin,
       security,
@@ -1184,6 +1203,7 @@ const ensureDesktopNativeIdentityContext = lazyAsyncResource(
       installationId,
       records,
       security,
+      forget,
       trust: new DesktopE2eeTrustStore(records),
       prekey,
       nativeE2eePlatform: createDesktopNativeE2eePlatform({
@@ -1437,6 +1457,18 @@ function resetDesktopWorkspaceRendererState(): void {
     client: desktopWorkspaceClient,
     relay: { closeAll: () => desktopWorkspaceRelayManager?.closeRenderer() },
   });
+}
+
+/** Signs this app out of the account. Never fails: what the Hub did not hear, it forgets itself. */
+async function disconnectDesktopHostedIdentity(): Promise<void> {
+  desktopHostedIdentityResumeRetry?.stop();
+  if (desktopWorkspaceClient) {
+    await desktopWorkspaceClient.signOut().catch(() => undefined);
+    return;
+  }
+  desktopNativeE2eeHandshakeService?.dispose();
+  await desktopHostedIdentityCoordinator?.disconnect().catch(() => undefined);
+  desktopHostedIdentityStatus = { status: "signed-out" };
 }
 
 async function ensureDesktopWorkspaceClient(): Promise<DesktopWorkspaceClient> {
@@ -4735,6 +4767,7 @@ function registerIpcHandlers(): void {
 
   registerServerAccessIpc({
     desktopHostedIdentityMissing,
+    forgetDesktopAccountKeysWithoutChip,
     desktopSettings: () => desktopSettings,
     commitDesktopSettings,
     desktopServerExposureMode: () => desktopServerExposureMode,
@@ -4820,14 +4853,7 @@ function registerIpcHandlers(): void {
   });
   ipcMain.removeHandler(DISCONNECT_HOSTED_IDENTITY_CHANNEL);
   ipcMain.handle(DISCONNECT_HOSTED_IDENTITY_CHANNEL, async () => {
-    desktopHostedIdentityResumeRetry?.stop();
-    if (desktopWorkspaceClient) {
-      await desktopWorkspaceClient.signOut().catch(() => undefined);
-    } else {
-      desktopNativeE2eeHandshakeService?.dispose();
-      await desktopHostedIdentityCoordinator?.disconnect().catch(() => undefined);
-      desktopHostedIdentityStatus = { status: "signed-out" };
-    }
+    await disconnectDesktopHostedIdentity();
     return hostedIdentityView();
   });
   ipcMain.removeHandler(CONNECT_HOSTED_GITHUB_CHANNEL);

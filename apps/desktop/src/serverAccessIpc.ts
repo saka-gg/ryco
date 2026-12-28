@@ -37,6 +37,8 @@ import {
 export interface ServerAccessIpcDeps {
   /** What keeps this computer from holding an account's keys, or `null`. */
   readonly desktopHostedIdentityMissing: () => Promise<DesktopHostedIdentityMissing | null>;
+  /** Signs out and deletes the account's keys that this PC keeps without a chip. */
+  readonly forgetDesktopAccountKeysWithoutChip: () => Promise<void>;
   readonly desktopSettings: () => DesktopSettings;
   /** Writes the settings file, then publishes `next` as main's current settings. */
   readonly commitDesktopSettings: (next: DesktopSettings) => void;
@@ -145,6 +147,7 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
         await deps.refreshDesktopHubReachability();
       }
       const missing = await deps.desktopHostedIdentityMissing();
+      const withoutChip = deps.desktopSettings().hubAccountKeysWithoutChip;
       return {
         enabled: deps.desktopSettings().hubConnectorEnabled,
         origin: deps.desktopSettings().hubOrigin,
@@ -152,8 +155,12 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
         allowFileSecretStore: deps.desktopSettings().hubAllowFileSecretStore,
         fileSecretStoreFallbackSupported: isDesktopHubFileSecretStoreSupported(process.platform),
         hostedIdentitySupported:
-          isDesktopHostedIdentitySupported(process.platform) && missing === null,
-        ...(missing === null ? {} : { hostedIdentityMissing: missing }),
+          isDesktopHostedIdentitySupported(process.platform) && (missing === null || withoutChip),
+        ...(withoutChip
+          ? { hostedIdentityWithoutChip: missing === null ? "chip-available" : "allowed" }
+          : missing === null
+            ? {}
+            : { hostedIdentityMissing: missing }),
         restartRequired: deps.desktopHubRestartRequired(),
       };
     },
@@ -177,6 +184,7 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
         readonly origin?: unknown;
         readonly nodeName?: unknown;
         readonly allowFileSecretStore?: unknown;
+        readonly accountKeysWithoutChip?: unknown;
         readonly applyOnNextLaunch?: unknown;
         readonly deferRelaunch?: unknown;
       };
@@ -184,6 +192,30 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
         throw new Error("Invalid Hub launch configuration input.");
       }
       const deferRelaunch = readDeferRelaunch(input, "Invalid Hub launch configuration input.");
+      if (input.accountKeysWithoutChip !== undefined) {
+        const allowed = input.accountKeysWithoutChip;
+        const alone = Object.keys(input).every(
+          (key) => key === "accountKeysWithoutChip" || key === "deferRelaunch",
+        );
+        // Allowed only where there is no chip, and by its own press: never beside another change.
+        if (
+          typeof allowed !== "boolean" ||
+          !alone ||
+          (allowed && (await deps.desktopHostedIdentityMissing()) !== "no-tpm")
+        ) {
+          throw new Error("Invalid Hub launch configuration input.");
+        }
+        const settings = deps.desktopSettings();
+        if (settings.hubAccountKeysWithoutChip === allowed) return { relaunching: false };
+        if (!allowed) await deps.forgetDesktopAccountKeysWithoutChip();
+        deps.commitDesktopSettings(
+          setDesktopHubPreference(deps.desktopSettings(), { accountKeysWithoutChip: allowed }),
+        );
+        // What runs still belongs to the identity that is gone.
+        const relaunching = !allowed && !deferRelaunch;
+        if (relaunching) deps.relaunchDesktopApp("account-keys-without-chip-ended");
+        return { relaunching };
+      }
       if (input.applyOnNextLaunch !== undefined && typeof input.applyOnNextLaunch !== "boolean") {
         throw new Error("Invalid Hub launch configuration input.");
       }

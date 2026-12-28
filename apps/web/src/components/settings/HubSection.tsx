@@ -42,7 +42,7 @@ import { DataList, DataListItem } from "../ui/data-list";
 import { Input } from "../ui/input";
 import { HubAdvancedOptions } from "./HubAdvancedOptions";
 import { HubNearbyRows } from "./HubNearbyRows";
-import { AccountKeysMissingRow, WindowsFirewallRow } from "./WindowsSettingsRows";
+import { AccountKeysMissingRow, WindowsFirewallRow, WithoutChipRow } from "./WindowsSettingsRows";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useRelativeTimeTick } from "../../hooks/useRelativeTimeTick";
 import { SignedInAccountRows } from "./hub/SignedInAccountRows";
@@ -267,6 +267,27 @@ export function HubSection({
     },
     [desktopBridge, guardRelaunch, t],
   );
+
+  const signInWithoutChip = useCallback(async () => {
+    if (!desktopBridge) return;
+    setHostedIdentityPending(true);
+    try {
+      await desktopBridge.setHubLaunchConfig({ accountKeysWithoutChip: true });
+      await reloadConfig();
+    } catch {
+      if (!mountedRef.current) return;
+      setHostedIdentityPending(false);
+      setHostedIdentityError(t("error.secureSetup"));
+      return;
+    }
+    await runHostedIdentityAction("connect");
+  }, [desktopBridge, reloadConfig, runHostedIdentityAction, t]);
+
+  const endKeysWithoutChip = useCallback(async () => {
+    if (!desktopBridge) return;
+    await guardRelaunch(hubLaunchChange(desktopBridge, { accountKeysWithoutChip: false }));
+    await reloadConfig();
+  }, [desktopBridge, guardRelaunch, reloadConfig]);
 
   const runHostedGitHubAction = useCallback(
     async (action: "connect" | "disconnect", totpCode?: string) => {
@@ -700,7 +721,10 @@ export function HubSection({
       {showAccount ? (
         <AccountKeysMissingRow
           missing={config?.hostedIdentityMissing}
+          pending={hostedIdentityPending}
+          failed={hostedIdentityError !== null}
           onCheckAgain={() => void reloadConfig()}
+          onSignIn={() => void signInWithoutChip()}
         />
       ) : null}
 
@@ -809,6 +833,10 @@ export function HubSection({
             )
           }
         />
+      ) : null}
+
+      {showAccount ? (
+        <WithoutChipRow state={config?.hostedIdentityWithoutChip} onEnd={endKeysWithoutChip} />
       ) : null}
 
       {part !== "account" || joining ? <HubNearbyRows onAdding={setAddingNearby} /> : null}

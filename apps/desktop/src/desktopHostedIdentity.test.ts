@@ -37,10 +37,14 @@ function coordinator(input: {
   readonly beforeInteractiveNodeClaim?: () => void | Promise<void>;
   readonly nativeE2eeRecovery?: NativeE2eeEnrollmentRecovery;
 }) {
+  // Assigned, not spread: some tests change what a getter of theirs answers.
+  const api = Object.assign(input.api, {
+    signOut: input.api.signOut ?? vi.fn(async () => undefined),
+  }) as HostedHubApi;
   return new DesktopHostedIdentityCoordinator({
     origin: "https://hub.example.test",
     installationId: `install_${"A".repeat(22)}`,
-    api: input.api as HostedHubApi,
+    api,
     credentials: {
       hydrate: vi.fn().mockResolvedValue(undefined),
       flush: vi.fn().mockResolvedValue(undefined),
@@ -332,6 +336,64 @@ describe("Desktop hosted identity coordinator", () => {
       hubOrigin: "https://hub.example.test",
       accountId: secondAccountId,
     });
+  });
+
+  it("ends the session at the Hub when it signs out, and here also without the Hub", async () => {
+    const clear = vi.fn(async () => undefined);
+    for (const signOut of [
+      vi.fn(async (_signal?: AbortSignal) => undefined),
+      vi.fn(async (_signal?: AbortSignal) => {
+        throw new Error("offline");
+      }),
+    ]) {
+      const clearSessionMaterial = vi.fn();
+      clear.mockClear();
+      const identity = coordinator({
+        api: { hasSessionMaterial: true, signOut, clearSessionMaterial },
+        credentials: { clear },
+      });
+      await identity.disconnect();
+      expect(signOut).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+      expect(clearSessionMaterial).toHaveBeenCalledOnce();
+      expect(clear).toHaveBeenCalledOnce();
+    }
+    // Nothing to end at the Hub.
+    const signOut = vi.fn();
+    await coordinator({
+      api: { hasSessionMaterial: false, signOut, clearSessionMaterial: vi.fn() },
+      credentials: { clear },
+    }).disconnect();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it("takes its own enrollment out of the account before its key is deleted", async () => {
+    const accountId = `acct_${"a".repeat(22)}`;
+    const revokeE2eeDevice = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const upsertE2eeDeviceEnrollment = vi.fn(async (request) => activeEnrollmentSummary(request));
+    const identity = coordinator({
+      api: {
+        hasSessionMaterial: true,
+        restoreSession: vi.fn().mockResolvedValue({ account: { id: accountId } }),
+        upsertE2eeDeviceEnrollment,
+        revokeE2eeDevice,
+        listNodes: vi.fn().mockResolvedValue([]),
+      },
+      setup: vi.fn().mockResolvedValue({ nodeId: "node-local", localNodeHandle: null }),
+      nativeE2eePlatform: enrollmentPlatform(vi.fn()),
+    });
+    // Not in the account: nothing to take out.
+    await identity.revokeOwnEnrollment();
+    expect(revokeE2eeDevice).not.toHaveBeenCalled();
+
+    await identity.resume();
+    await expect(identity.revokeOwnEnrollment()).resolves.toBeUndefined();
+    expect(revokeE2eeDevice).toHaveBeenCalledExactlyOnceWith(
+      upsertE2eeDeviceEnrollment.mock.calls[0]![0].enrollmentId,
+      { expectedEnrollmentRevision: 1, reasonCode: "device_keys_deleted" },
+      expect.any(AbortSignal),
+    );
   });
 
   it("keeps local account trust ready when account-grant enrollment is unavailable", async () => {

@@ -6,6 +6,7 @@ import {
   accountE2eeDeviceBackingLabel,
   accountE2eeDeviceFacts,
   accountE2eeDeviceStatusLabel,
+  accountE2eeDeviceSummary,
   normalizeAccountE2eeDeviceLabel,
 } from "./accountE2eeDevices.ts";
 
@@ -34,6 +35,17 @@ describe("account E2EE device presentation", () => {
     expect(accountE2eeDeviceBackingLabel(device)).toBe("Hardware-backed TEE · reported by device");
     expect(ACCOUNT_E2EE_TRUST_EXPLANATION).toContain("does not protect against a malicious Hub");
     expect(ACCOUNT_E2EE_TRUST_EXPLANATION).toContain("independent node verification");
+  });
+
+  it("says in its row that a device has no security chip, and nothing of one that has", () => {
+    expect(accountE2eeDeviceSummary(device)).toBe("Android · Ryco 1.2.3");
+    expect(
+      accountE2eeDeviceSummary({
+        ...device,
+        platform: "windows",
+        reportedKeyBacking: "unavailable",
+      }),
+    ).toBe("Windows · Ryco 1.2.3 · No security chip");
   });
 
   it("shows public enrollment history and fingerprints without grant material", () => {

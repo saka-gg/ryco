@@ -23,6 +23,7 @@ import {
 } from "@ryco/shared/relayE2eeKeys";
 
 import type { DesktopHubControlClient } from "./desktopHubControl.ts";
+import type { DesktopKeyCustody } from "./nativeSecurityHelper.ts";
 import { DesktopE2eeTrustStore, type DesktopVerifiedE2eePin } from "./desktopE2eeTrust.ts";
 import type { DesktopProtectedRecordStore } from "./protectedRecordStore.ts";
 
@@ -48,6 +49,7 @@ function fail(code: DesktopLocalIntroductionErrorCode): never {
 }
 
 export interface DesktopLocalIntroductionSecurity {
+  readonly custody: DesktopKeyCustody;
   readonly getSigningPublicKey: () => Promise<Uint8Array>;
   readonly getSigningKey: () => Promise<DpopSigningKey>;
   readonly ensureAgreementPublicKey: () => Promise<Uint8Array>;
@@ -103,6 +105,8 @@ export async function runDesktopLocalTrustedIntroduction(input: {
   readonly now?: () => number;
   readonly randomBytes?: (length: number) => Uint8Array;
 }): Promise<DesktopVerifiedE2eePin> {
+  // "Verified" is for keys a chip holds (§3 of docs/relay-e2ee-local-introduction-protocol.md).
+  if (input.security.custody === "windows") return fail("local_introduction_custody_unavailable");
   const now = input.now ?? Date.now;
   const randomBytes =
     input.randomBytes ?? ((length: number) => Uint8Array.from(Crypto.randomBytes(length)));

@@ -12,8 +12,8 @@ afterEach(() => {
   for (const root of roots.splice(0)) FS.rmSync(root, { recursive: true, force: true });
 });
 
-/** A TPM as the Windows helper presents it; `clear()` is what a firmware update does. */
-function pc() {
+/** The Windows helper as it presents a TPM or Windows' own store; `clear()` is what a firmware update does. */
+function pc(custody: "tpm" | "windows" = "tpm") {
   const root = FS.mkdtempSync(Path.join(OS.tmpdir(), "ryco-account-keys-"));
   roots.push(root);
   let keys = 0;
@@ -24,32 +24,39 @@ function pc() {
       keys += 1;
       const keyRecord = Buffer.from(`key-${String(keys)}`).toString("base64");
       known.add(keyRecord);
-      return { ok: true, backing: "tpm", keyRecord, publicKey: point };
+      return { ok: true, backing: custody, keyRecord, publicKey: point };
     }
     if (request.operation === "signing.inspect") {
       return known.has(request.keyRecord)
-        ? { ok: true, backing: "tpm", publicKey: point }
+        ? { ok: true, backing: custody, publicKey: point }
         : { ok: false, error: "key_lost" };
+    }
+    if (request.operation === "key.delete") {
+      known.delete(request.keyRecord);
+      return { ok: true };
     }
     throw new Error("unexpected");
   });
+  const input: Omit<Parameters<typeof openDesktopAccountKeys>[0], "run"> = {
+    origin: "https://hub.example",
+    variant: "production",
+    directory: Path.join(root, "keys"),
+    protection: {
+      isEncryptionAvailable: () => true,
+      encryptString: (text) => Buffer.from(text),
+      decryptString: (bytes) => bytes.toString(),
+    },
+    custody,
+    platform: "win32",
+  };
   return {
     run,
+    input,
     directory: Path.join(root, "keys"),
+    kept: () => known.size,
     clear: () => (known = new Set()),
     open: (runner: NativeSecurityHelperRunner = run) =>
-      openDesktopAccountKeys({
-        origin: "https://hub.example",
-        variant: "production",
-        directory: Path.join(root, "keys"),
-        protection: {
-          isEncryptionAvailable: () => true,
-          encryptString: (text) => Buffer.from(text),
-          decryptString: (bytes) => bytes.toString(),
-        },
-        run: runner,
-        platform: "win32",
-      }),
+      openDesktopAccountKeys({ ...input, run: runner }),
   };
 }
 
@@ -100,6 +107,36 @@ describe("openDesktopAccountKeys", () => {
       throw new Error("the helper is gone");
     };
     expect((await machine.open(crashed)).installationId).toBe(first.installationId);
+  });
+});
+
+describe("an installation without a security chip", () => {
+  it("ends with its keys in Windows, its records and its id", async () => {
+    const machine = pc("windows");
+    const first = await machine.open();
+    await first.security.getSigningKey();
+    await first.records.write("hub-session-token", "token");
+    expect(machine.kept()).toBe(1);
+
+    await first.forget();
+    expect(machine.kept()).toBe(0);
+    expect(FS.readdirSync(machine.directory)).toEqual([]);
+    expect((await machine.open()).installationId).not.toBe(first.installationId);
+  });
+
+  it("is another one than the chip's, so neither ends the other", async () => {
+    const machine = pc("windows");
+    const without = await machine.open();
+    await without.security.getSigningKey();
+    const withChip = await openDesktopAccountKeys({
+      ...machine.input,
+      custody: "tpm",
+      run: async () => ({ ok: false, error: "key_lost" }),
+    });
+    expect(withChip.installationId).not.toBe(without.installationId);
+    await withChip.forget();
+    expect((await machine.open()).installationId).toBe(without.installationId);
+    expect(machine.kept()).toBe(1);
   });
 });
 

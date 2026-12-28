@@ -20,11 +20,20 @@ const BACKING_LABELS: Record<HostedAccountE2eeDevice["reportedKeyBacking"], stri
   tee: "Hardware-backed TEE",
   tpm: "TPM",
   "hardware-backed": "Hardware backed",
-  unavailable: "Unavailable",
+  unavailable: "No security chip",
 };
 
-export function accountE2eeDevicePlatformLabel(device: HostedAccountE2eeDevice): string {
+function accountE2eeDevicePlatformLabel(device: HostedAccountE2eeDevice): string {
   return PLATFORM_LABELS[device.platform];
+}
+
+/** What a device's row says under its name; one without a security chip says so there. */
+export function accountE2eeDeviceSummary(device: HostedAccountE2eeDevice): string {
+  return [
+    accountE2eeDevicePlatformLabel(device),
+    `Ryco ${device.appVersion}`,
+    ...(device.reportedKeyBacking === "unavailable" ? [BACKING_LABELS.unavailable] : []),
+  ].join(" · ");
 }
 
 /** Web can report what a native client enrolled; it cannot remotely attest that claim. */

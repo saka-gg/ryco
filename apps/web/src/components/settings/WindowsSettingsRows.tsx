@@ -1,10 +1,24 @@
 import { settingsWindowsMessages } from "@ryco/client-runtime/i18n/messages/settingsWindows";
-import type { DesktopHostedIdentityMissing, DesktopWindowsFirewallAnswer } from "@ryco/contracts";
+import type {
+  DesktopHostedIdentityMissing,
+  DesktopHostedIdentityWithoutChip,
+  DesktopWindowsFirewallAnswer,
+} from "@ryco/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useTranslation } from "../../i18n";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
+import { WithoutChipSignInDialog } from "./WithoutChipSignInDialog";
 
 const PRESENTATION = {
   open: { text: "firewall.open", status: "firewall.status.open", dot: "bg-success" },
@@ -112,29 +126,126 @@ export function WindowsFirewallRow() {
   );
 }
 
-/** Why this PC cannot sign in to an account, in place of the row that would (docs/desktop-hub.md). */
+/**
+ * Signing in on a PC whose Windows offers no security chip, in place of the row
+ * that a computer with one has (docs/desktop-hub.md).
+ */
 export function AccountKeysMissingRow({
   missing,
+  pending,
+  failed,
   onCheckAgain,
+  onSignIn,
 }: {
   /** `DesktopHubLaunchConfig.hostedIdentityMissing`. */
   readonly missing: DesktopHostedIdentityMissing | undefined;
+  readonly pending: boolean;
+  readonly failed: boolean;
   /** Reads the launch configuration again, which asks Windows again. */
   readonly onCheckAgain: () => void;
+  /** The person agreed that Windows keeps the keys. */
+  readonly onSignIn: () => void;
 }) {
   const t = useTranslation(settingsWindowsMessages);
+  const [asking, setAsking] = useState(false);
   if (missing === undefined) return null;
+  const unknown = missing === "check-failed";
   return (
-    <SettingsRow
-      title={t("accountKeys.title")}
-      description={t(missing === "no-tpm" ? "accountKeys.noTpm" : "accountKeys.checkFailed")}
-      control={
-        missing === "check-failed" ? (
-          <Button size="xs" variant="outline" onClick={onCheckAgain}>
-            {t("accountKeys.checkAgain")}
+    <>
+      <SettingsRow
+        title={t("accountKeys.title")}
+        description={t(unknown ? "accountKeys.checkFailed" : "accountKeys.noTpm")}
+        status={
+          failed ? (
+            <span role="alert" className="text-destructive">
+              {t("accountKeys.failed")}
+            </span>
+          ) : null
+        }
+        control={
+          unknown ? (
+            <Button size="xs" variant="outline" onClick={onCheckAgain}>
+              {t("accountKeys.checkAgain")}
+            </Button>
+          ) : (
+            <Button size="xs" disabled={pending} onClick={() => setAsking(true)}>
+              {t(pending ? "accountKeys.signingIn" : "accountKeys.signIn")}
+            </Button>
+          )
+        }
+      />
+      <WithoutChipSignInDialog open={asking} onOpenChange={setAsking} onContinue={onSignIn} />
+    </>
+  );
+}
+
+/** What the person allowed, and the way back: to nothing kept, or to a chip that turned up. */
+export function WithoutChipRow({
+  state,
+  onEnd,
+}: {
+  /** `DesktopHubLaunchConfig.hostedIdentityWithoutChip`. */
+  readonly state: DesktopHostedIdentityWithoutChip | undefined;
+  /** Signs out, deletes the keys and relaunches. Rejects when nothing was deleted. */
+  readonly onEnd: () => Promise<void>;
+}) {
+  const t = useTranslation(settingsWindowsMessages);
+  const [confirming, setConfirming] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (state === undefined) return null;
+  const chip = state === "chip-available";
+  const label = t(chip ? "withoutChip.useChip" : "withoutChip.end");
+  const end = async () => {
+    setEnding(true);
+    setFailed(false);
+    await onEnd().catch(() => setFailed(true));
+    setEnding(false);
+    setConfirming(false);
+  };
+  return (
+    <>
+      <SettingsRow
+        title={t("withoutChip.row")}
+        description={t(chip ? "withoutChip.chipAvailable" : "withoutChip.rowDescription")}
+        status={
+          failed ? (
+            <span role="alert" className="text-destructive">
+              {t("withoutChip.endFailed")}
+            </span>
+          ) : null
+        }
+        control={
+          <Button
+            size="xs"
+            variant={chip ? "default" : "outline"}
+            onClick={() => setConfirming(true)}
+          >
+            {label}
           </Button>
-        ) : null
-      }
-    />
+        }
+      />
+      <AlertDialog
+        open={confirming}
+        onOpenChange={(open) => {
+          if (!ending) setConfirming(open);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("withoutChip.endTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("withoutChip.endBody")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              {t("withoutChip.cancel")}
+            </AlertDialogClose>
+            <Button disabled={ending} onClick={() => void end()}>
+              {label}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </>
   );
 }

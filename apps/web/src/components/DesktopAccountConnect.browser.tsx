@@ -5,7 +5,7 @@ import { render } from "vitest-browser-react";
 import { DesktopAccountConnect } from "./DesktopAccountConnect";
 
 const state = vi.hoisted(() => ({ status: "signed-out" }));
-const launchConfig = (hostedIdentitySupported: boolean) =>
+const launchConfig = (hostedIdentitySupported: boolean, more: object = {}) =>
   vi.fn().mockResolvedValue({
     enabled: false,
     origin: "https://app.ryco.space",
@@ -13,6 +13,7 @@ const launchConfig = (hostedIdentitySupported: boolean) =>
     allowFileSecretStore: false,
     fileSecretStoreFallbackSupported: true,
     hostedIdentitySupported,
+    ...more,
   });
 vi.mock("../platform/desktopWorkspace", () => ({ useDesktopWorkspaceState: () => state }));
 
@@ -60,6 +61,29 @@ describe("desktop account onboarding", () => {
     mounted = await render(<DesktopAccountConnect />);
     expect(document.querySelector("button")).toBeNull();
     expect(connect).not.toHaveBeenCalled();
+  });
+
+  it("asks on a PC without a security chip first, then signs in with the same press", async () => {
+    const connect = vi.fn(async () => ({ status: "signed-out" }));
+    const setHubLaunchConfig = vi.fn(async () => ({ relaunching: false }));
+    Object.defineProperty(window, "desktopBridge", {
+      configurable: true,
+      value: {
+        connectHostedIdentity: connect,
+        getHubLaunchConfig: launchConfig(false, { hostedIdentityMissing: "no-tpm" }),
+        setHubLaunchConfig,
+      },
+    });
+    mounted = await render(<DesktopAccountConnect />);
+    await page.getByRole("button", { name: "Connect Ryco account", exact: true }).click();
+    expect(setHubLaunchConfig).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Continue to sign-in" }).click();
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce());
+    expect(setHubLaunchConfig).toHaveBeenCalledExactlyOnceWith({ accountKeysWithoutChip: true });
+    // Asked once: the next try goes straight to the browser.
+    await page.getByRole("button", { name: "Connect Ryco account", exact: true }).click();
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
+    expect(setHubLaunchConfig).toHaveBeenCalledOnce();
   });
 
   it("hides the native sign-in prompt where account setup cannot run", async () => {

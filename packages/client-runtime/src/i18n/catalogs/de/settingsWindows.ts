@@ -33,7 +33,28 @@ export default {
     "Windows hat die Regel nicht übernommen. Deine anderen Geräte bleiben ausgesperrt.",
   "accountKeys.title": "Ryco-Konto",
   "accountKeys.noTpm":
-    "Auf diesem PC kannst du dich nicht bei deinem Konto anmelden: Ryco bewahrt die Schlüssel eines Kontos nur in einem TPM-2.0-Sicherheitschip auf, und Windows bietet hier keinen an. Vielleicht ist er in den Firmware-Einstellungen (UEFI) des PCs ausgeschaltet. Deine anderen Geräte können diesen PC trotzdem nutzen, sobald er mit einem Code hinzugefügt ist.",
+    "Melde dich an, dann erscheinen hier deine anderen Geräte. Windows bietet Ryco auf diesem PC keinen Sicherheitschip an. Deshalb fragt Ryco dich vorher, ob Windows die Schlüssel deines Kontos aufbewahren darf.",
+  "accountKeys.signIn": "Anmelden",
+  "accountKeys.signingIn": "Anmeldung wird geöffnet …",
+  "accountKeys.failed": "Die Anmeldung hat nicht geklappt. Versuche es noch einmal.",
+  "withoutChip.title": "Ohne Sicherheitschip anmelden?",
+  "withoutChip.body":
+    "Dieser PC hat keinen Sicherheitschip, den Ryco nutzen kann. Windows würde deshalb die Schlüssel deines Kontos aufbewahren, verschlüsselt für deinen Windows-Benutzer. Ein schädliches Programm, das unter deinem Benutzer läuft, könnte sie kopieren und dein Konto woanders nutzen, bis du diesen PC auf einem anderen Gerät aus deinem Konto entfernst.",
+  "withoutChip.tip":
+    "Viele PCs haben den Chip, er ist nur ausgeschaltet. Suche in den Firmware-Einstellungen (UEFI) nach „Intel PTT“ oder „AMD fTPM“. Dann entfällt diese Frage.",
+  "withoutChip.cancel": "Abbrechen",
+  "withoutChip.continue": "Weiter zur Anmeldung",
+  "withoutChip.row": "Ohne Sicherheitschip",
+  "withoutChip.rowDescription":
+    "Windows bewahrt die Schlüssel deines Kontos auf diesem PC auf, weil er keinen Sicherheitschip hat, den Ryco nutzen kann.",
+  "withoutChip.chipAvailable":
+    "Dieser PC hat jetzt einen Sicherheitschip. Lass ihn die Schlüssel deines Kontos aufbewahren: Ryco startet neu, und du meldest dich noch einmal an.",
+  "withoutChip.end": "Schlüssel löschen",
+  "withoutChip.useChip": "Chip verwenden",
+  "withoutChip.endTitle": "Kontoschlüssel dieses PCs löschen?",
+  "withoutChip.endBody":
+    "Ryco meldet sich ab, nimmt diese App aus deinem Konto, löscht die Schlüssel und startet neu. Deine Chats bleiben auf diesem PC und auf deinen anderen Geräten, und du kannst dich jederzeit wieder anmelden.",
+  "withoutChip.endFailed": "Die Schlüssel wurden nicht gelöscht. Versuche es noch einmal.",
   "accountKeys.checkFailed":
     "Windows hat nicht gesagt, ob dieser PC einen TPM-2.0-Sicherheitschip für die Schlüssel deines Kontos hat. Deshalb kannst du dich noch nicht anmelden.",
   "accountKeys.checkAgain": "Erneut prüfen",

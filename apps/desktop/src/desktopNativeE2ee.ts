@@ -15,7 +15,7 @@ import { encodeClientE2eePrekeyCertificateCarrier } from "@ryco/shared/relayE2ee
 
 import { DesktopE2eePrekeyIssuer } from "./desktopE2eePrekey.ts";
 import type { DesktopLocalIntroductionSecurity } from "./localTrustedIntroduction.ts";
-import { desktopKeyBacking, type DesktopNativeSecurityHelper } from "./nativeSecurityHelper.ts";
+import { type DesktopNativeSecurityHelper, reportedKeyBacking } from "./nativeSecurityHelper.ts";
 import type { DesktopProtectedRecordStore } from "./protectedRecordStore.ts";
 
 const ACCOUNT_TRUST_RECORD = "e2ee-account-trust";
@@ -211,7 +211,7 @@ export function createDesktopNativeE2eePlatform(input: {
       return {
         publicKey,
         fingerprint: e2eeKeyFingerprint("client-identity", publicKey),
-        backing: desktopKeyBacking(platform),
+        backing: reportedKeyBacking(input.security.custody),
       };
     },
     ensureClientPrekey: async (namespace) => {

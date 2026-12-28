@@ -44,6 +44,11 @@ export interface DesktopSettings {
   readonly hubOrigin: string | null;
   readonly hubNodeName: string | null;
   readonly hubAllowFileSecretStore: boolean;
+  /**
+   * Windows: the person allowed this PC to keep the account's keys without a
+   * security chip (docs/desktop-hub.md). Never set by Ryco itself.
+   */
+  readonly hubAccountKeysWithoutChip: boolean;
   readonly tailscaleServeEnabled: boolean;
   readonly tailscaleServePort: number;
   /**
@@ -129,6 +134,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   hubOrigin: DEFAULT_HOSTED_APP_ORIGIN,
   hubNodeName: null,
   hubAllowFileSecretStore: false,
+  hubAccountKeysWithoutChip: false,
   tailscaleServeEnabled: false,
   tailscaleServePort: DEFAULT_TAILSCALE_SERVE_PORT,
   keepAwakeMode: DEFAULT_DESKTOP_KEEP_AWAKE_MODE,
@@ -290,6 +296,7 @@ export function setDesktopHubPreference(
     readonly origin?: string | null;
     readonly nodeName?: string | null;
     readonly allowFileSecretStore?: boolean;
+    readonly accountKeysWithoutChip?: boolean;
   },
 ): DesktopSettings {
   const nodeName =
@@ -317,12 +324,14 @@ export function setDesktopHubPreference(
     hubOrigin: input.origin === undefined ? settings.hubOrigin : input.origin,
     hubNodeName: nodeName,
     hubAllowFileSecretStore: input.allowFileSecretStore ?? settings.hubAllowFileSecretStore,
+    hubAccountKeysWithoutChip: input.accountKeysWithoutChip ?? settings.hubAccountKeysWithoutChip,
   };
   return next.hubConnectorEnabled === settings.hubConnectorEnabled &&
     next.hubConnectorDisabledByUser === settings.hubConnectorDisabledByUser &&
     next.hubOrigin === settings.hubOrigin &&
     next.hubNodeName === settings.hubNodeName &&
-    next.hubAllowFileSecretStore === settings.hubAllowFileSecretStore
+    next.hubAllowFileSecretStore === settings.hubAllowFileSecretStore &&
+    next.hubAccountKeysWithoutChip === settings.hubAccountKeysWithoutChip
     ? settings
     : next;
 }
@@ -416,7 +425,8 @@ export function isDesktopHubFileSecretStoreSupported(platform: NodeJS.Platform):
  *
  * Native account setup needs the security helper, which keeps the account's
  * keys in the Secure Enclave or in a PC's TPM. A PC may have none
- * (`checkDesktopAccountKeyHardware`), and there is no helper for Linux: those
+ * (`checkDesktopAccountKeyHardware`) until the person allows it to do without
+ * (`hubAccountKeysWithoutChip`), and there is no helper for Linux: those
  * enrol their node through the Hub's device-code ceremony instead, so the
  * settings panel must not wait on an account flow that can never start there.
  */
@@ -464,6 +474,7 @@ export function readDesktopSettings(
       readonly hubOrigin?: unknown;
       readonly hubNodeName?: unknown;
       readonly hubAllowFileSecretStore?: unknown;
+      readonly hubAccountKeysWithoutChip?: unknown;
       readonly backendPort?: unknown;
       readonly appIcon?: unknown;
       readonly appIconVariant?: unknown;
@@ -511,6 +522,7 @@ export function readDesktopSettings(
           : defaultSettings.hubOrigin,
       hubNodeName,
       hubAllowFileSecretStore: parsed.hubAllowFileSecretStore === true,
+      hubAccountKeysWithoutChip: parsed.hubAccountKeysWithoutChip === true,
       backendPort: normalizeDesktopBackendPort(parsed.backendPort),
       appIconVariant: readStoredAppIconVariant(parsed),
     };
