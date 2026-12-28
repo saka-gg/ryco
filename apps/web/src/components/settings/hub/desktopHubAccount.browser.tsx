@@ -652,4 +652,26 @@ describe("the Hub account in the desktop app", () => {
     await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
     await expect.element(page.getByText("@sam")).not.toBeInTheDocument();
   });
+
+  it("says in one line that this computer is in the account, and how it is protected", async () => {
+    Object.assign(window.desktopBridge!, {
+      getHostedIdentityState: async () => ({ status: "ready", computerJoined: true }),
+    });
+    await show(<DesktopAccountSettings />);
+    await expect.element(page.getByText("In your account")).toBeVisible();
+    await expect
+      .element(page.getByText(/Its key stays on this computer.*encrypted end to end/))
+      .toBeVisible();
+  });
+
+  it("offers to add this computer, and to sign out, while it is signed in and out of the account", async () => {
+    Object.assign(window.desktopBridge!, {
+      getHostedIdentityState: async () => ({ status: "ready", computerProblem: "unreachable" }),
+    });
+    await show(<DesktopAccountSettings />);
+    await expect.element(page.getByText(/could not reach your account/)).toBeVisible();
+    await page.getByRole("button", { name: "Try again" }).click();
+    expect(window.desktopBridge!.connectHostedIdentity).toHaveBeenCalledOnce();
+    await expect.element(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  });
 });

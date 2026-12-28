@@ -31,6 +31,7 @@ import { SettingsEditingScopeProvider, SettingsTargetProvider } from "../../sett
 import { DEFAULT_CLIENT_SETTINGS } from "@ryco/contracts/settings";
 import { AddDeviceSettings } from "./hub/AddDeviceSettings";
 import { ConnectionsSettings } from "./ConnectionsSettings";
+import { HubSection } from "./HubSection";
 import { KeybindingsSettingsPanel } from "./KeybindingsSettings";
 import { ProvidersSettingsPanel } from "./ProvidersSettingsPanel";
 import { requestProviderEditor, useProviderEditorRequest } from "./providerEditorRequest";
@@ -3153,7 +3154,7 @@ describe("ConnectionsSettings Hub section", () => {
       },
     );
 
-    await expect.element(page.getByText("Ready for account setup")).toBeVisible();
+    await expect.element(page.getByText("Sign in to add this computer")).toBeVisible();
     await expect.element(page.getByText(/this computer joins it by itself/)).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Start enrollment" }))
@@ -3268,7 +3269,9 @@ describe("ConnectionsSettings Hub section", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await vi.waitFor(() => expect(connectHostedIdentity).toHaveBeenCalledOnce());
     // The status poll is a static stub here; the account side is what settles.
-    await expect.element(page.getByText("Signed in · Node setup needed")).toBeVisible();
+    await expect
+      .element(page.getByText("Signed in · This computer is not added yet").first())
+      .toBeVisible();
     expect(restartApp).not.toHaveBeenCalled();
     await expect
       .element(page.getByText("Restart while agents are working?"))
@@ -3386,9 +3389,7 @@ describe("ConnectionsSettings Hub section", () => {
     await expect
       .element(page.getByRole("heading", { name: "Ryco account", exact: true }))
       .not.toBeInTheDocument();
-    await expect
-      .element(page.getByRole("button", { name: "Retry secure setup" }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   it("holds enrollment back while saved Hub settings wait on a restart", async () => {
@@ -3411,8 +3412,10 @@ describe("ConnectionsSettings Hub section", () => {
       .not.toBeInTheDocument();
   });
 
-  it("offers Finish setup when account login completed before the local node claim", async () => {
-    const connectHostedIdentity = vi.fn().mockResolvedValue({ status: "ready" as const });
+  it("offers to add this computer when account login completed before the local node claim", async () => {
+    const connectHostedIdentity = vi
+      .fn()
+      .mockResolvedValue({ status: "ready" as const, computerJoined: true as const });
     stubHubFetch({
       status: { ...baseStatus, state: "disabled" },
       identity: { enrolled: "none" },
@@ -3425,13 +3428,167 @@ describe("ConnectionsSettings Hub section", () => {
       },
     );
 
-    await expect.element(page.getByText("Signed in · Node setup needed")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Finish setup" })).toBeVisible();
+    await expect
+      .element(page.getByText("Signed in · This computer is not added yet").first())
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText("You are signed in. This computer is not in your account yet.").first(),
+      )
+      .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+    // Signing out and in again stays in reach while the computer is out.
+    await expect.element(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Finish setup" }).click();
+    await page.getByRole("button", { name: "Add this computer" }).click();
     expect(connectHostedIdentity).toHaveBeenCalledOnce();
+  });
+
+  it("says why a signed-in computer stayed out, and what the button does about it", async () => {
+    // Removed from the account: the backend still holds its identity, so only
+    // main can say that it is out. The press joins it again.
+    const connectHostedIdentity = vi
+      .fn()
+      .mockResolvedValue({ status: "ready" as const, computerJoined: true as const });
+    stubHubFetch({
+      status: {
+        ...baseStatus,
+        state: "degraded",
+        degradedMode: "backing_off",
+        failure: "authentication_failed",
+      },
+      identity: { enrolled: "active" },
+    });
+    await renderHub(
+      { enabled: true, origin: "https://hub.example.com" },
+      {
+        getHostedIdentityState: vi
+          .fn()
+          .mockResolvedValue({ status: "ready", computerProblem: "removed" }),
+        connectHostedIdentity,
+      },
+    );
+
+    await expect
+      .element(page.getByText(/This computer was removed from your account/))
+      .toBeVisible();
+    await expect
+      .element(page.getByText("Signed in · This computer is not added yet"))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Add this computer" }).click();
+    expect(connectHostedIdentity).toHaveBeenCalledOnce();
+    await expect
+      .element(page.getByText("Signed in · This computer is in your account"))
+      .toBeVisible();
+    await expect
+      .element(page.getByText(/This computer was removed from your account/))
+      .not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["unreachable", /could not reach your account/, "Try again"],
+    ["key-store", /cannot open this computer's key store/, "Try again"],
+    ["environment-taken", /Another computer uses this computer's identity/, "Try again"],
+    ["refused", /did not accept this computer/, "Try again"],
+    ["connection-off", /connection is turned off/, "Add this computer"],
+    ["restart-needed", /has to restart once/, "Restart Ryco"],
+  ] as const)(
+    "names the %s problem in plain words with one button",
+    async (problem, text, button) => {
+      stubHubFetch({
+        status: { ...baseStatus, state: "disabled" },
+        identity: { enrolled: "none" },
+      });
+      await renderHub(
+        { enabled: false, origin: "https://hub.example.com" },
+        {
+          getHostedIdentityState: vi
+            .fn()
+            .mockResolvedValue({ status: "ready", computerProblem: problem }),
+          connectHostedIdentity: vi.fn().mockResolvedValue({ status: "ready" }),
+        },
+      );
+
+      await expect.element(page.getByText(text).first()).toBeVisible();
+      await expect.element(page.getByRole("button", { name: button }).first()).toBeVisible();
+      // Never a code, an id, or what a Hub said.
+      expect(document.body.textContent).not.toContain(problem);
+      expect(document.body.textContent).not.toContain("{");
+    },
+  );
+
+  it("restarts through the guard and nothing else when the connection had been turned off", async () => {
+    // "Turn off", a restart, then the press: the backend was started without
+    // its connection, main saved the enable, and only a relaunch runs it.
+    activeDesktopTurns.count = 1;
+    const restartApp = vi.fn().mockResolvedValue(undefined);
+    let restartRequired = false;
+    const connectHostedIdentity = vi.fn().mockImplementation(async () => {
+      restartRequired = true;
+      return { status: "ready" as const, computerProblem: "restart-needed" as const };
+    });
+    stubHubFetch({
+      status: { ...baseStatus, state: "disabled" },
+      identity: { enrolled: "none" },
+    });
+    await renderHub(undefined, {
+      getHubLaunchConfig: async () => ({
+        enabled: restartRequired,
+        origin: "https://hub.example.com",
+        nodeName: null,
+        allowFileSecretStore: false,
+        fileSecretStoreFallbackSupported: true,
+        hostedIdentitySupported: true,
+        restartRequired,
+      }),
+      getHostedIdentityState: vi
+        .fn()
+        .mockResolvedValue({ status: "ready", computerProblem: "connection-off" }),
+      connectHostedIdentity,
+      restartApp,
+    });
+
+    await page.getByRole("button", { name: "Add this computer" }).click();
+    await expect.element(page.getByText("Restart while agents are working?")).toBeVisible();
+    expect(restartApp).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Restart now" }).click();
+    await vi.waitFor(() => expect(restartApp).toHaveBeenCalledOnce());
+  });
+
+  it("lets a person sign in, or add the computer, on its own Access page", async () => {
+    // The page had the hint and the state, and nothing to press.
+    const connectHostedIdentity = vi.fn().mockResolvedValue({ status: "ready" as const });
+    stubHubFetch({
+      status: { ...baseStatus, state: "disabled" },
+      identity: { enrolled: "none" },
+    });
+    window.desktopBridge = createDesktopBridgeStub({
+      getHubLaunchConfig: async () => ({
+        enabled: false,
+        origin: "https://hub.example.com",
+        nodeName: null,
+        allowFileSecretStore: false,
+        fileSecretStoreFallbackSupported: true,
+        hostedIdentitySupported: true,
+      }),
+      getHostedIdentityState: vi.fn().mockResolvedValue({ status: "signed-out" }),
+      connectHostedIdentity,
+    });
+    setServerConfigSnapshot(createBaseServerConfig());
+    mounted = await render(
+      <AppAtomRegistryProvider>
+        <HubSection desktopBridge={window.desktopBridge} part="computer" />
+      </AppAtomRegistryProvider>,
+    );
+
+    await expect.element(page.getByText("Sign in to add this computer")).toBeVisible();
+    await page.getByRole("button", { name: "Sign in" }).click();
+    expect(connectHostedIdentity).toHaveBeenCalledOnce();
+    // Signed in, and still out: the same row now adds it.
+    await expect.element(page.getByRole("button", { name: "Add this computer" })).toBeVisible();
+    await expect
+      .element(page.getByText("Signed in · This computer is not added yet"))
+      .toBeVisible();
   });
 
   it("restarts Desktop when the startup credential store was unavailable", async () => {
@@ -3453,7 +3610,9 @@ describe("ConnectionsSettings Hub section", () => {
   });
 
   it("runs automatic native account setup without exposing Hub identifiers", async () => {
-    const connectHostedIdentity = vi.fn().mockResolvedValue({ status: "ready" as const });
+    const connectHostedIdentity = vi
+      .fn()
+      .mockResolvedValue({ status: "ready" as const, computerJoined: true as const });
     stubHubFetch({
       status: { ...baseStatus, state: "online" },
       identity: { enrolled: "active" },
@@ -3468,7 +3627,9 @@ describe("ConnectionsSettings Hub section", () => {
 
     await expect.element(page.getByText("Not signed in")).toBeInTheDocument();
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect.element(page.getByText("Secure setup complete")).toBeInTheDocument();
+    await expect
+      .element(page.getByText("Signed in · This computer is in your account"))
+      .toBeInTheDocument();
     expect(connectHostedIdentity).toHaveBeenCalledOnce();
     expect(document.body.textContent).not.toContain("account-");
     expect(document.body.textContent).not.toContain("node-");
