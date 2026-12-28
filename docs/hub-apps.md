@@ -8,14 +8,14 @@ may do and where.
 
 ## For the user
 
-1. Open **Apps**, on the Hub or in the desktop app ([desktop-hub.md](desktop-hub.md)), and copy the
-   address, `https://<hub>/mcp`. The page has an **Add to**
+1. Open **Apps** on the Hub, or **Settings → Connected apps** in the desktop app
+   ([desktop-hub.md](desktop-hub.md)), and copy the address, `https://<hub>/mcp`. The page has an **Add to**
    shortcut or the exact steps for each assistant.
 2. Add it to the assistant as a custom MCP server or connector that signs in with OAuth. There is no
    client id or secret to fill in.
 3. The assistant opens the Hub. Sign in, choose what it may do and on which devices, and approve.
 4. Turn connected apps on for each device that should take part: on the Hub's home page, or in Ryco
-   on that device under **Settings → Agent Control → Connected apps**.
+   on that device under **Settings → Connected apps**.
 
 ![An app asks to connect](images/hub-apps/connect.webp)
 

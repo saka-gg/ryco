@@ -16,7 +16,6 @@ import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { AgentControlMcpInstallations } from "./AgentControlMcpInstallations";
-import { HubAppsSettings } from "./HubAppsSettings";
 import { ExternalIntegrationsSettings } from "./IntegrationsSettings";
 import { SettingsSelect, type SettingsSelectOption } from "./SettingsSelect";
 import { SharedSettingRow, sharedControlLabel } from "./sharedSettings/SharedSettingRow";
@@ -136,7 +135,6 @@ function NodeIntegrationsSettingsPanel() {
           )}
         />
       </SettingsSection>
-      <HubAppsSettings disabled={!settingsCapability.allowed} disabledReason={settingsReason} />
       {enabled ? (
         <>
           <SettingsCard>

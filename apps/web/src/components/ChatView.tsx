@@ -2283,7 +2283,7 @@ export default function ChatView(props: ChatViewProps) {
               {switchingOn ? "Switching on..." : "Switch on"}
             </Button>
             <Button size="xs" variant="outline" onClick={() => openSettings("devices")}>
-              Connections
+              Devices & connections
             </Button>
           </>
         ),
@@ -2324,7 +2324,7 @@ export default function ChatView(props: ChatViewProps) {
                 : "Reconnect"}
             </Button>
             <Button size="xs" variant="outline" onClick={() => openSettings("devices")}>
-              Connections
+              Devices & connections
             </Button>
           </>
         ),

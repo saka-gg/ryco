@@ -51,7 +51,7 @@ export async function turnOnHubApps(input: {
 
 /** Open the device's own Connected apps settings, where the same switch is. */
 export function openHubAppsDeviceSettings(environmentId: EnvironmentId): void {
-  useSettingsDialogStore.getState().openSettings("agent-control", environmentId);
+  useSettingsDialogStore.getState().openSettings("apps", environmentId);
   openAppAddress(SETTINGS_ROUTE_PATH);
 }
 

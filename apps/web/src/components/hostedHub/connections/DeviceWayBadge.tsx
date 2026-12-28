@@ -2,7 +2,7 @@ import { useNodeRoutesStore } from "@ryco/client-runtime/state/nodeRoutes";
 import type { EnvironmentId } from "@ryco/contracts";
 
 import { useThisDeviceId } from "../../../hostedHub/hubDirectory";
-import { ROUTE_NAMES } from "./connections.logic";
+import { ROUTE_SHORT_NAMES } from "./connections.logic";
 import { RouteIcon } from "./RouteIcon";
 
 /**
@@ -14,14 +14,14 @@ export function DeviceWayBadge({ environmentId }: { readonly environmentId: Envi
   const inUse = useNodeRoutesStore((state) => state.byEnvironmentId[environmentId]?.inUse ?? null);
   if (thisDevice) return <span className="truncate text-muted-foreground">This computer</span>;
   if (inUse === null) return null;
-  const { short, name } = ROUTE_NAMES[inUse];
+  const way = ROUTE_SHORT_NAMES[inUse];
   return (
     <span
       className="flex min-w-0 items-center gap-1.5 text-muted-foreground"
-      title={`Connected over: ${name}`}
+      title={`Connected over: ${way}`}
     >
       <RouteIcon kind={inUse} className="size-3.5 shrink-0" />
-      <span className="truncate">{short}</span>
+      <span className="truncate">{way}</span>
     </span>
   );
 }

@@ -53,7 +53,7 @@ export function SetUpOptions({
         <p className="font-medium text-sm">On your account</p>
         <p className="mt-1 text-muted-foreground text-xs leading-relaxed">
           {runsRyco
-            ? `On ${target.name} open Settings → Hub in the Ryco app, or run this in a terminal and link it to your account. If it has another account, choose Leave this Hub there first.`
+            ? `On ${target.name} open Settings → Account in the Ryco app, or run this in a terminal and link it to your account. If it has another account, choose Leave this Hub on its Access page first.`
             : `Run this on ${target.name}. It asks a few questions, installs Ryco and links the computer to your account, so all your devices reach it.`}
         </p>
         <div className="mt-2.5 space-y-2">
@@ -121,7 +121,7 @@ function SshSetUp({ target }: { readonly target: SetUpTarget }) {
             variant="outline"
             onClick={() => useSettingsDialogStore.getState().openSettings("devices")}
           >
-            Show in Settings
+            Show device
           </Button>
         </div>
       ) : (

@@ -252,9 +252,9 @@ export function HostedNodeEnrollmentFlow({
           {source === "desktop" ? (
             <div className="mt-3 space-y-2 text-sm text-muted-foreground">
               <p>
-                In Ryco Desktop open <span className="text-foreground">Settings → Hub</span> and
-                choose <span className="text-foreground">Connect account</span>. Signing in there
-                links the computer on its own, with no code.
+                In Ryco Desktop open <span className="text-foreground">Settings → Account</span> and
+                choose <span className="text-foreground">Sign in</span>. Signing in there links the
+                computer on its own, with no code.
               </p>
               <p>
                 Using a Hub other than the default? Set its address to{" "}

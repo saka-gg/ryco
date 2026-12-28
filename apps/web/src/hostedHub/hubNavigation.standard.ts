@@ -1,12 +1,18 @@
 import { readAppRouter } from "../lib/routeChunkPreload";
+import { useSettingsDialogStore } from "../settingsDialogStore";
 
-/** `./hubNavigation` in the desktop app: ordinary routes of its own router. */
+/**
+ * `./hubNavigation` in the desktop app: home is the workspace's own, and
+ * everything else about the account is in settings, beside what it belongs to.
+ */
 type Hosted = typeof import("./hubNavigation");
 
-export const HUB_NAVIGATION: Hosted["HUB_NAVIGATION"] = ["home", "apps", "connections", "account"];
+/** The website's bar, which this app does not have. */
+export const HUB_NAVIGATION: Hosted["HUB_NAVIGATION"] = [];
 
 export const openHubPage: Hosted["openHubPage"] = (page) => {
-  openAppAddress(page === "home" ? "/" : `/hub/${page}`);
+  if (page === "home") openAppAddress("/");
+  else useSettingsDialogStore.getState().openSettings(page);
 };
 
 export const openAppAddress: Hosted["openAppAddress"] = (pathname) => {

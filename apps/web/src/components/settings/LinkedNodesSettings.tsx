@@ -1,8 +1,8 @@
 // FILE: LinkedNodesSettings.tsx
-// Purpose: Settings → All devices → Linked nodes: for every node this app owns and that serves
+// Purpose: Settings → Devices & connections → Linked devices: for every node this app owns and that serves
 //          link RPCs, the links it holds in both directions (role, Ask/Auto for agent writes,
-//          last connection, direct and/or through the Hub, Remove), the nodes that can't be
-//          linked with their reason, and the "Link nodes" dialog.
+//          last connection, direct and/or through the Hub, Remove), and the "Link devices"
+//          dialog.
 // Layer: Web UI, its own lazily loaded chunk. Orchestration: `@ryco/client-runtime/nodeLinks`.
 
 import {
@@ -98,14 +98,11 @@ export function LinkedNodesSettings() {
         onChanged={refresh}
         onRepair={setDialog}
       />
-      {unavailable.map((node) => (
-        <SettingsRow
-          key={node.key}
-          className="opacity-70"
-          title={node.label}
-          description={linkableNodeReason(t, node)}
-        />
-      ))}
+      {unavailable.length > 0 ? (
+        <SettingsBlock className="text-xs text-muted-foreground/80">
+          {unavailable.map((node) => linkableNodeReason(t, node)).join(" · ")}
+        </SettingsBlock>
+      ) : null}
       {dialog ? (
         <LinkNodesDialog
           open
@@ -162,7 +159,9 @@ interface ListProps {
 // Each node publishes its answer independently. Changing the set of connected
 // servers or refreshing remounts this group so a stale answer cannot pair rows.
 function LinkLists(props: ListProps) {
+  const t = useTranslation(settingsNodeLinksMessages);
   const [reported, setLists] = useState<ReadonlyMap<EnvironmentId, NodeLinkList>>(() => new Map());
+  const [failures, setFailures] = useState<ReadonlyMap<EnvironmentId, string>>(() => new Map());
   const lists = useMemo(
     () => resolveInboundLinkAliases(reported, props.nodes),
     [reported, props.nodes],
@@ -170,10 +169,42 @@ function LinkLists(props: ListProps) {
   const loaded = useCallback((id: EnvironmentId, list: NodeLinkList) => {
     setLists((current) => new Map(current).set(id, list));
   }, []);
-  return props.nodes.map((node) =>
-    node.unavailable === null && !node.needsConnection ? (
-      <NodeLinksBlock {...props} key={node.key} node={node} lists={lists} onLoaded={loaded} />
-    ) : null,
+  const failed = useCallback((id: EnvironmentId, message: string) => {
+    setFailures((current) => new Map(current).set(id, message));
+  }, []);
+  const connected = props.nodes.filter(
+    (node) => node.unavailable === null && !node.needsConnection,
+  );
+  const loading = connected.some(
+    ({ environmentId }) => !lists.has(environmentId) && !failures.has(environmentId),
+  );
+  const nothing =
+    failures.size === 0 &&
+    connected.every(({ environmentId }) => {
+      const list = lists.get(environmentId);
+      return !list || (list.outbound.length === 0 && list.inbound.length === 0);
+    });
+  return (
+    <>
+      {connected.map((node) => (
+        <NodeLinksBlock
+          {...props}
+          key={node.key}
+          node={node}
+          lists={lists}
+          loadError={failures.get(node.environmentId) ?? null}
+          onLoaded={loaded}
+          onLoadFailed={failed}
+        />
+      ))}
+      {/* Said once for all of them: a device without links has nothing of its own to show. */}
+      {nothing && connected.length >= 2 ? (
+        <SettingsBlock className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          {loading ? <Spinner className="size-3" /> : null}
+          {t(loading ? "node.loading" : "section.empty")}
+        </SettingsBlock>
+      ) : null}
+    </>
   );
 }
 
@@ -188,12 +219,13 @@ function NodeLinksBlock(
   props: ListProps & {
     readonly node: LinkableNode;
     readonly lists: ReadonlyMap<EnvironmentId, NodeLinkList>;
+    readonly loadError: string | null;
     readonly onLoaded: (id: EnvironmentId, list: NodeLinkList) => void;
+    readonly onLoadFailed: (id: EnvironmentId, message: string) => void;
   },
 ) {
-  const { node, nodes, lists, onLoaded, onChanged } = props;
+  const { node, nodes, lists, loadError, onLoaded, onLoadFailed, onChanged } = props;
   const t = useTranslation(settingsNodeLinksMessages);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<{
     readonly linkId: NodeLinkId;
     readonly kind: "remove" | "update";
@@ -207,13 +239,13 @@ function NodeLinksBlock(
         if (active) onLoaded(node.environmentId, list);
       },
       (error: unknown) => {
-        if (active) setLoadError(describeNodeLinkError(error).message);
+        if (active) onLoadFailed(node.environmentId, describeNodeLinkError(error).message);
       },
     );
     return () => {
       active = false;
     };
-  }, [node.key, node.environmentId, onLoaded]);
+  }, [node.key, node.environmentId, onLoaded, onLoadFailed]);
 
   const change = async (
     linkId: NodeLinkId,
@@ -242,21 +274,13 @@ function NodeLinksBlock(
   };
 
   const list = lists.get(node.environmentId);
-  const loading = !list && loadError === null;
   const incoming =
     list?.inbound.filter((link) => peerLinkState(node.environmentId, link, lists) !== "paired") ??
     [];
-  if (list && list.outbound.length === 0 && list.inbound.length > 0 && incoming.length === 0)
-    return null;
+  if (loadError === null && !list?.outbound.length && incoming.length === 0) return null;
   return (
     <SettingsBlock className="space-y-2" data-node-links={node.key}>
       <h3 className="text-[13px] font-medium text-foreground">{node.label}</h3>
-      {loading ? (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Spinner className="size-3" />
-          {t("node.loading")}
-        </p>
-      ) : null}
       {loadError !== null ? (
         <p className="flex items-center gap-2 text-xs text-destructive-foreground">
           {t("node.loadFailed", { message: loadError })}
@@ -264,9 +288,6 @@ function NodeLinksBlock(
             {t("node.retry")}
           </Button>
         </p>
-      ) : null}
-      {list && list.outbound.length === 0 && list.inbound.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t("node.none")}</p>
       ) : null}
       {list && (list.outbound.length > 0 || incoming.length > 0) ? (
         <ul className="divide-y divide-border/60 rounded-md border border-border/60">

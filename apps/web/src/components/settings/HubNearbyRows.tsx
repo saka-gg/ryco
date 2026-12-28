@@ -111,17 +111,22 @@ export function HubNearbyRows({
             )
           }
         >
-          <AnimatedHeight>
-            {state.request === null ? null : (
-              <NearbyRequest
-                request={state.request}
-                onAnswer={(accept) =>
-                  void act({ action: "answer", requestId: state.request!.id, accept })
-                }
-                onStop={() => void act({ action: "close" })}
-              />
-            )}
-          </AnimatedHeight>
+          {/* The row's own gap comes with what it shows, so nothing leaves none. */}
+          <div className="-mt-3">
+            <AnimatedHeight>
+              {state.request === null ? null : (
+                <div className="pt-3">
+                  <NearbyRequest
+                    request={state.request}
+                    onAnswer={(accept) =>
+                      void act({ action: "answer", requestId: state.request!.id, accept })
+                    }
+                    onStop={() => void act({ action: "close" })}
+                  />
+                </div>
+              )}
+            </AnimatedHeight>
+          </div>
         </SettingsRow>
       ) : null}
       {added ? null : (

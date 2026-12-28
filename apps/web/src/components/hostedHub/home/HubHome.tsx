@@ -66,7 +66,12 @@ export function HubHome({ frame }: { readonly frame: "workspace" | "hub" }) {
   const threads = useStore(useShallow(selectSidebarThreadsAcrossEnvironments));
   const projects = useStore(useShallow(selectProjectsAcrossEnvironments));
   const apps = useHubApps(HOME_APPS_POLL_MS);
-  const openNodeId = useHubHomeStore((state) => state.openNodeId);
+  const openNodeId = useHubHomeStore((state) =>
+    state.requestedEnvironmentId === null
+      ? state.openNodeId
+      : (nodes.find((node) => node.environmentId === state.requestedEnvironmentId)?.id ??
+        state.openNodeId),
+  );
   const setOpenNodeId = useHubHomeStore((state) => state.setOpenNodeId);
   const nowMs = useRelativeTimeTick(60_000);
   const requests = useDeviceRequests(nodes, apps.overview, nowMs);

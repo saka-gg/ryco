@@ -20,6 +20,7 @@ import settingsComputerUse from "./settingsComputerUse.ts";
 import settingsData from "./settingsData.ts";
 import settingsDevices from "./settingsDevices.ts";
 import settingsDiagnostics from "./settingsDiagnostics.ts";
+import settingsHub from "./settingsHub.ts";
 import settingsInbox from "./settingsInbox.ts";
 import settingsKeyboard from "./settingsKeyboard.ts";
 import settingsNode from "./settingsNode.ts";
@@ -56,6 +57,7 @@ const messages: LocaleMessages = {
   settingsData,
   settingsDevices,
   settingsDiagnostics,
+  settingsHub,
   settingsInbox,
   settingsKeyboard,
   settingsNode,

@@ -7,7 +7,6 @@ import { inferEnvironmentMachineKind } from "@ryco/shared/environmentIcon";
 import { KeyRoundIcon, RadarIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
-import { openHubPage } from "../../../hostedHub/hubNavigation";
 import { cn } from "../../../lib/utils";
 import { EnvironmentMachineIcon } from "../../EnvironmentMachineIcon";
 import { Button } from "../../ui/button";
@@ -21,7 +20,6 @@ import {
   useHubListMotion,
 } from "../shell/HubMotion";
 import { HubPage } from "../shell/HubPage";
-import { HubPageFrame } from "../shell/HubPageFrame";
 import {
   HUB_DISCLOSURE_CLASS_NAME,
   HUB_SURFACE_CLASS_NAME,
@@ -44,47 +42,57 @@ import {
 } from "./useNearbyDevices";
 
 /**
- * Adding a device in the desktop app (docs/adding-devices.md): what is nearby
- * needs a press and a look at two codes; everything else has its way here too.
+ * Adding a computer to the account in the desktop app (docs/adding-devices.md):
+ * what is nearby needs a press and a look at two codes; everything else has its
+ * way here too. `onDone` leaves once one was added, or nothing more is wanted.
  */
-export function AddDevicePage() {
+export function AddAccountDevice({
+  otherWays,
+  onDone,
+}: {
+  /** Below what was found: the ways to a device that has nothing to do with the account. */
+  readonly otherWays: ReactNode;
+  readonly onDone: () => void;
+}) {
   const [adding, setAdding] = useState<DesktopNearbyNetworkDevice | null>(null);
   const [enteringCode, setEnteringCode] = useState(false);
   const bridge = window.desktopBridge?.nearbyDevices;
-  const home = () => openHubPage("home");
+  if (bridge === undefined || enteringCode) {
+    return (
+      <HostedNodeEnrollmentFlow
+        onClose={onDone}
+        onCancel={bridge === undefined ? onDone : () => setEnteringCode(false)}
+      />
+    );
+  }
+  if (adding !== null) {
+    return (
+      <NearbyAddFlow
+        bridge={bridge}
+        device={adding}
+        onBack={() => setAdding(null)}
+        onDone={onDone}
+      />
+    );
+  }
   return (
-    <HubPageFrame current={null}>
-      <div className="w-full max-w-3xl">
-        {bridge === undefined || enteringCode ? (
-          <HostedNodeEnrollmentFlow
-            onClose={home}
-            onCancel={bridge === undefined ? home : () => setEnteringCode(false)}
-          />
-        ) : adding === null ? (
-          <FoundNearby
-            bridge={bridge}
-            onAdd={setAdding}
-            onEnterCode={() => setEnteringCode(true)}
-          />
-        ) : (
-          <NearbyAddFlow
-            bridge={bridge}
-            device={adding}
-            onBack={() => setAdding(null)}
-            onDone={home}
-          />
-        )}
-      </div>
-    </HubPageFrame>
+    <FoundNearby
+      bridge={bridge}
+      otherWays={otherWays}
+      onAdd={setAdding}
+      onEnterCode={() => setEnteringCode(true)}
+    />
   );
 }
 
 function FoundNearby({
   bridge,
+  otherWays,
   onAdd,
   onEnterCode,
 }: {
   readonly bridge: DesktopNearbyDevices;
+  readonly otherWays: ReactNode;
   readonly onAdd: (device: DesktopNearbyNetworkDevice) => void;
   readonly onEnterCode: () => void;
 }) {
@@ -110,6 +118,9 @@ function FoundNearby({
         </HubEntrance>
         <HubEntrance index={2} active={entering}>
           <FromSsh network={network} tailscale={tailscale} onEnterCode={onEnterCode} />
+        </HubEntrance>
+        <HubEntrance index={3} active={entering}>
+          {otherWays}
         </HubEntrance>
       </div>
     </HubPage>
@@ -205,8 +216,8 @@ function NothingYet({ state }: { readonly state: NearbyNetwork["state"] }) {
         </p>
         <p className="mt-1">
           Let the other computer be found:{" "}
-          <span className="text-foreground">Settings → Hub → Add from another device</span> in the
-          Ryco app, or{" "}
+          <span className="text-foreground">Settings → Account → Add from another device</span> in
+          the Ryco app, or{" "}
           <code className="whitespace-nowrap font-mono text-foreground">ryco serve --hub</code> in a
           terminal. It has to be on the same network and without an account.
         </p>

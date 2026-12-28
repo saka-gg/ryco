@@ -412,15 +412,15 @@ describe("local first-run onboarding", () => {
     );
   });
 
-  it("links the tour to Connections and returns to the tour when Settings closes", async () => {
+  it("links the tour to settings and returns to the tour when Settings closes", async () => {
     await mount();
     await continueButton().click();
     await continueButton().click();
     await expect
       .element(page.getByText(`WELCOME TO RYCO · 3 OF ${ONBOARDING_STEPS.length}`))
       .toBeVisible();
-    // All devices shows the Hub section only in the desktop app, and so does the tour.
-    expect(page.getByRole("button", { name: "Ryco Hub" }).elements()).toHaveLength(0);
+    // Only the desktop app holds a Hub account.
+    expect(page.getByRole("button", { name: "Ryco account" }).elements()).toHaveLength(0);
     await page.getByRole("button", { name: "Pairing link" }).click();
     // This computer's own page, where its pairing lives.
     expect(useSettingsDialogStore.getState()).toMatchObject({
@@ -441,27 +441,26 @@ describe("local first-run onboarding", () => {
       .element(page.getByText(`WELCOME TO RYCO · 3 OF ${ONBOARDING_STEPS.length}`))
       .toBeVisible();
     await page.getByRole("button", { name: "Connect a computer" }).click();
-    expect(useSettingsSearchRevealStore.getState().request?.targetId).toBe("Remote environments");
+    expect(useSettingsDialogStore.getState().section).toBe("add-device");
   });
 
-  it("links the desktop app's tour to its Hub section", async () => {
+  it("links the desktop app's tour to its Hub account", async () => {
     window.desktopBridge = {} as DesktopBridge;
     try {
       await mount();
       await continueButton().click();
       await continueButton().click();
-      await page.getByRole("button", { name: "Ryco Hub" }).click();
+      await page.getByRole("button", { name: "Ryco account" }).click();
       expect(useSettingsDialogStore.getState()).toMatchObject({
         open: true,
-        section: "devices",
+        section: "account",
       });
-      expect(useSettingsSearchRevealStore.getState().request?.targetId).toBe("Hub");
     } finally {
       Reflect.deleteProperty(window, "desktopBridge");
     }
   });
 
-  it("disables the Connections links while the machine reconnects", async () => {
+  it("disables the links to settings while the machine reconnects", async () => {
     await mount();
     await continueButton().click();
     await continueButton().click();

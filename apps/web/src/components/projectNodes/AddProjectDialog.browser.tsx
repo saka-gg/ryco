@@ -307,7 +307,7 @@ describe("AddProjectDialog", () => {
         .element(dialog().getByRole("radio", { name: /hetzner-build/ }), ELEMENT_WAIT)
         .toBeDisabled();
       await expect
-        .element(dialog().getByText("Settings → Connections"), ELEMENT_WAIT)
+        .element(dialog().getByText("Settings → Devices & connections"), ELEMENT_WAIT)
         .toBeVisible();
 
       await mini.click();

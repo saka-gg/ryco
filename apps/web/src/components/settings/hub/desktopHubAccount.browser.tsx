@@ -1,5 +1,5 @@
-// The Hub's pages in the desktop app: the website's own, answered by desktop main.
-import "../../index.css";
+// The Hub account in the desktop app, its home and in its settings, answered by desktop main.
+import "../../../index.css";
 
 import {
   EnvironmentId,
@@ -17,31 +17,36 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { render } from "vitest-browser-react";
 
 // As a desktop build resolves them (`src/clientModeSeams.ts`).
-vi.mock("../../hostedHub/hubAccount", () => import("../../hostedHub/hubAccount.standard"));
-vi.mock("../../hostedHub/hubAccountApi", () => import("../../hostedHub/hubAccountApi.standard"));
-vi.mock("../../hostedHub/hubDirectory", () => import("../../hostedHub/hubDirectory.standard"));
-vi.mock("../../hostedHub/hubNavigation", async () => ({
-  ...(await import("../../hostedHub/hubNavigation.standard")),
+vi.mock("../../../hostedHub/hubAccount", () => import("../../../hostedHub/hubAccount.standard"));
+vi.mock(
+  "../../../hostedHub/hubAccountApi",
+  () => import("../../../hostedHub/hubAccountApi.standard"),
+);
+vi.mock(
+  "../../../hostedHub/hubDirectory",
+  () => import("../../../hostedHub/hubDirectory.standard"),
+);
+vi.mock("../../../hostedHub/hubNavigation", async () => ({
+  ...(await import("../../../hostedHub/hubNavigation.standard")),
   openHubPage,
   openAppAddress: vi.fn(),
 }));
-vi.mock("./home/HubHomeFooter", () => import("./home/HubHomeFooter.standard"));
-vi.mock("./shell/HubPageFrame", () => import("./shell/HubPageFrame.standard"));
+vi.mock(
+  "../../hostedHub/home/HubHomeFooter",
+  () => import("../../hostedHub/home/HubHomeFooter.standard"),
+);
 
-const { openHubPage, route, workspace } = vi.hoisted(() => ({
+const { openHubPage, workspace } = vi.hoisted(() => ({
   openHubPage: vi.fn(),
-  route: { page: "apps" },
   workspace: { state: null as unknown, listeners: new Set<() => void>() },
 }));
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
-  getRouteApi: () => ({ useParams: () => route }),
   useNavigate: () => vi.fn(),
   useParams: () => undefined,
-  Navigate: () => <p>Left the page</p>,
   Link: ({ children }: { readonly children: React.ReactNode }) => <a href="#thread">{children}</a>,
 }));
-vi.mock("../../platform/desktopWorkspace", async (importOriginal) => {
+vi.mock("../../../platform/desktopWorkspace", async (importOriginal) => {
   const { useSyncExternalStore } = await import("react");
   const read = () => workspace.state;
   const subscribe = (listener: () => void) => {
@@ -49,7 +54,7 @@ vi.mock("../../platform/desktopWorkspace", async (importOriginal) => {
     return () => workspace.listeners.delete(listener);
   };
   return {
-    ...(await importOriginal<typeof import("../../platform/desktopWorkspace")>()),
+    ...(await importOriginal<typeof import("../../../platform/desktopWorkspace")>()),
     readDesktopWorkspaceState: read,
     subscribeDesktopWorkspaceState: subscribe,
     useDesktopWorkspaceState: () => useSyncExternalStore(subscribe, read),
@@ -59,13 +64,20 @@ vi.mock("../../platform/desktopWorkspace", async (importOriginal) => {
 
 import { publishNodeConnection } from "@ryco/client-runtime/state/nodeRoutes";
 
-import { getClientSettingsSnapshot } from "../../hooks/clientSettingsStore";
-import { resetHubAppsForTests } from "../../hostedHub/hubApps";
-import { forgetHubAccount } from "../../hostedHub/rememberedHubAccount";
-import { SidebarProvider } from "../ui/sidebar";
-import { AnchoredToastProvider, ToastProvider } from "../ui/toast";
-import { DesktopHome, HubRoute } from "./desktopHubPages";
-import { resetHubHomeForTests } from "./home/hubHomeStore";
+import { getClientSettingsSnapshot } from "../../../hooks/clientSettingsStore";
+import { resetHubAppsForTests } from "../../../hostedHub/hubApps";
+import { forgetHubAccount } from "../../../hostedHub/rememberedHubAccount";
+import { useSettingsDialogStore } from "../../../settingsDialogStore";
+import { DesktopHome } from "../../hostedHub/home/DesktopHome";
+import { resetHubHomeForTests } from "../../hostedHub/home/hubHomeStore";
+import { useDesktopWorkspaceState } from "../../../platform/desktopWorkspace";
+import { SidebarProvider } from "../../ui/sidebar";
+import { AnchoredToastProvider, ToastProvider } from "../../ui/toast";
+import type { SettingsDeviceChoice } from "../useSettingsDevices";
+import { AddDeviceSettings } from "./AddDeviceSettings";
+import { ConnectedAppsSettings } from "./ConnectedAppsSettings";
+import { DesktopAccountSettings } from "./DesktopAccountSettings";
+import { DeviceConnections } from "./DeviceConnections";
 
 const LAPTOP = EnvironmentId.make("env_a");
 const SERVER = EnvironmentId.make("env_b");
@@ -178,6 +190,45 @@ const say = (state: DesktopWorkspaceStateProjection) => {
   for (const listener of workspace.listeners) listener();
 };
 
+const choice = (
+  environmentId: EnvironmentId,
+  label: string,
+  status: SettingsDeviceChoice["status"],
+): SettingsDeviceChoice => ({
+  environmentId,
+  label,
+  status,
+  disabled: false,
+  kind: "hub",
+  lastSeenAt: null,
+});
+const COMPUTER: SettingsDeviceChoice = {
+  ...choice(EnvironmentId.make("env_own"), "Studio Mac", null),
+  kind: "this-computer",
+};
+
+/** Settings → Devices & connections, listing this computer and what the workspace knows. */
+function Devices({
+  onOpenSettings = () => undefined,
+}: {
+  readonly onOpenSettings?: (environmentId: EnvironmentId) => void;
+}) {
+  const { machines } = useDesktopWorkspaceState();
+  return (
+    <DeviceConnections
+      choices={[
+        COMPUTER,
+        ...machines.map((entry) =>
+          choice(entry.environmentId, entry.label, entry.online ? null : "offline"),
+        ),
+      ]}
+      primaryEnvironmentId={COMPUTER.environmentId}
+      hubAccount
+      onOpenSettings={onOpenSettings}
+    />
+  );
+}
+
 /** What the first row of an order says it is. */
 const firstWay = (list: Locator) => list.element().querySelector("li p")?.textContent;
 
@@ -196,7 +247,12 @@ beforeEach(async () => {
   await page.viewport(1_280, 860);
   Reflect.set(window, "desktopBridge", {
     hubAccount,
-    getHubLaunchConfig: async () => ({ origin: "https://hub.example.com" }),
+    getHubLaunchConfig: async () => ({
+      origin: "https://hub.example.com",
+      hostedIdentitySupported: true,
+    }),
+    connectHostedIdentity: vi.fn(async () => ({ status: "ready" })),
+    getHostedIdentityState: async () => ({ status: "ready" }),
     disconnectHostedIdentity: vi.fn(async () => ({ status: "signed-out" })),
   });
   hubAccount.mockClear();
@@ -265,7 +321,6 @@ function findNearby(changes: Partial<DesktopNearbyDevices> = {}) {
       source: "ssh-config",
     },
   ];
-  route.page = "add-device";
   return { answer, cancel, device, nearby, person };
 }
 const asked = (method: DesktopHubAccountRequest["method"]) =>
@@ -280,7 +335,7 @@ describe("adding a device in the desktop app", () => {
   it("adds a found one with a press and a look at the code, and names it", async () => {
     const { device, nearby, person } = findNearby();
     ANSWERS.lookupNodeEnrollment = ENROLLMENT;
-    await show(<HubRoute />);
+    await show(<AddDeviceSettings hubAccount />);
     await page.getByRole("button", { name: "Add Studio" }).click();
     await expect.element(page.getByRole("heading", { name: "Is this Studio?" })).toHaveFocus();
     await expect.element(page.getByLabelText("Code 4 8 2 9 1 3")).toBeVisible();
@@ -306,21 +361,21 @@ describe("adding a device in the desktop app", () => {
     ]);
     await page.getByLabelText("Name").fill("Studio in the attic");
     await page.getByRole("button", { name: "Done" }).click();
-    await expect.poll(() => openHubPage.mock.lastCall).toEqual(["home"]);
+    await expect.poll(() => useSettingsDialogStore.getState().section).toBe("devices");
     expect(asked("renameNode")).toEqual([
       { method: "renameNode", nodeId: nodeId("c"), label: "Studio in the attic" },
     ]);
     // The device keeps what it was given, and is not offered again while it still answers.
     expect(nearby.cancel).not.toHaveBeenCalled();
     await mounted?.unmount();
-    await show(<HubRoute />);
+    await show(<AddDeviceSettings hubAccount />);
     await expect.element(page.getByText("Nothing new here yet")).toBeVisible();
   });
 
   it("adds nothing when the device showed another code, or is another one to the Hub", async () => {
     const { answer, cancel, person } = findNearby();
     ANSWERS.lookupNodeEnrollment = ENROLLMENT;
-    await show(<HubRoute />);
+    await show(<AddDeviceSettings hubAccount />);
     await page.getByRole("button", { name: "Add Studio" }).click();
     await expect.poll(() => answer.mock.calls.length).toBe(1);
     person.agree({ ok: true, deviceCode: "WDJB-MJHT", fingerprint: "SHA256:abc" });
@@ -339,7 +394,7 @@ describe("adding a device in the desktop app", () => {
 
   it("lets the device go when the person leaves, and says why it was not added", async () => {
     const { answer, cancel, person } = findNearby();
-    await show(<HubRoute />);
+    await show(<AddDeviceSettings hubAccount />);
     await page.getByRole("button", { name: "Add Studio" }).click();
     await expect.element(page.getByText("Waiting for Studio…")).toBeVisible();
     await page.getByRole("button", { name: "Cancel" }).click();
@@ -376,7 +431,7 @@ describe("adding a device in the desktop app", () => {
         ],
       }),
     });
-    await show(<HubRoute />);
+    await show(<AddDeviceSettings hubAccount />);
     await expect.element(page.getByText("Update Ryco there first")).toBeVisible();
     await expect.element(page.getByText("MacBook is on your account already.")).toBeVisible();
     await expect.element(page.getByText("Offline", { exact: true })).toBeVisible();
@@ -400,7 +455,7 @@ describe("adding a device in the desktop app", () => {
   });
 });
 
-describe("the Hub in the desktop app", () => {
+describe("the Hub account in the desktop app", () => {
   it("shows the website's home from what main answers", async () => {
     await show(<DesktopHome />);
     await expect.element(page.getByRole("heading", { level: 1, name: /, sam$/ })).toBeVisible();
@@ -436,11 +491,17 @@ describe("the Hub in the desktop app", () => {
     await expect.element(page.getByText("Pick a thread to continue")).toBeVisible();
   });
 
-  it("manages the apps with the same page", async () => {
-    route.page = "apps";
-    await show(<HubRoute />);
-    await expect.element(page.getByRole("heading", { level: 1, name: "Apps" })).toBeVisible();
+  it("manages the apps, and every device's own switch and limits, in settings", async () => {
+    await show(<ConnectedAppsSettings />);
     await expect.element(page.getByText("https://hub.example.com/mcp").first()).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Where apps may work" })).toBeVisible();
+    // The device's own settings, once it is connected.
+    const limits = page.getByRole("button", { name: "Limits for connected apps on MacBook" });
+    await limits.click();
+    await expect.element(limits).toHaveAttribute("aria-expanded", "true");
+    await expect
+      .element(page.getByText("Its limits show once MacBook is connected."))
+      .toBeVisible();
     await page
       .getByRole("button", { name: /ChatGPT/ })
       .first()
@@ -453,7 +514,6 @@ describe("the Hub in the desktop app", () => {
   });
 
   it("shows the way to each device, and keeps the order a person chooses", async () => {
-    route.page = "connections";
     say({
       ...SIGNED_IN,
       machines: [machine(LAPTOP, "MacBook", true), machine(SERVER, "Workstation", false)],
@@ -467,7 +527,8 @@ describe("the Hub in the desktop app", () => {
       connectedAt: 1,
       roundTripMs: 2.4,
     });
-    await show(<HubRoute />);
+    const onOpenSettings = vi.fn();
+    await show(<Devices onOpenSettings={onOpenSettings} />);
     const laptop = page.getByRole("button", { name: "MacBook: LAN · 2 ms" });
     await expect.element(laptop).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Workstation: Offline" })).toBeVisible();
@@ -491,7 +552,12 @@ describe("the Hub in the desktop app", () => {
     await expect.poll(() => firstWay(own)).toBe("Local network");
 
     // The keyboard moves a way as the pointer does.
-    await page.getByRole("button", { name: "Close the ways to MacBook" }).click();
+    // Everything else about the device is there too.
+    await expect.element(page.getByText("Encrypted · Account trusted · Connected")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Remove…" })).toBeVisible();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    expect(onOpenSettings).toHaveBeenLastCalledWith(LAPTOP);
+    await page.getByRole("button", { name: "Close MacBook" }).click();
     const handle = general.getByRole("button", { name: /^Move Tailscale/ });
     (handle.element() as HTMLElement).focus();
     await userEvent.keyboard("{Space}");
@@ -507,7 +573,6 @@ describe("the Hub in the desktop app", () => {
   });
 
   it("shows a device it is connected to directly as there, though the Hub does not reach it", async () => {
-    route.page = "connections";
     const lost = machine(SERVER, "Workstation", true);
     say({
       ...SIGNED_IN,
@@ -522,7 +587,7 @@ describe("the Hub in the desktop app", () => {
       connectedAt: 1,
       roundTripMs: 1,
     });
-    await show(<HubRoute />);
+    await show(<Devices />);
     await expect
       .element(page.getByRole("button", { name: "Workstation: LAN · 1 ms" }))
       .toBeVisible();
@@ -532,15 +597,59 @@ describe("the Hub in the desktop app", () => {
     await expect.element(page.getByRole("button", { name: "Workstation: Offline" })).toBeVisible();
   });
 
-  it("signs out only after a confirmation, and leaves the page with the account", async () => {
-    route.page = "account";
-    await show(<HubRoute />);
+  it("shows a device paired directly on the same map, without ways of the account", async () => {
+    say(SIGNED_IN);
+    await show(
+      <DeviceConnections
+        choices={[COMPUTER, { ...choice(SERVER, "Build box", null), kind: "ssh" }]}
+        primaryEnvironmentId={COMPUTER.environmentId}
+        hubAccount
+        onOpenSettings={() => undefined}
+      />,
+    );
+    await page.getByRole("button", { name: "Build box: SSH" }).click();
+    await expect.element(page.getByText(/^Paired with this app directly/)).toBeVisible();
+    await expect
+      .element(page.getByRole("switch", { name: "Only through the Hub" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("takes a device off the account after a confirmation", async () => {
+    say({ ...SIGNED_IN, machines: [machine(SERVER, "Workstation", false)] });
+    await show(<Devices />);
+    await page.getByRole("button", { name: "Workstation: Offline" }).click();
+    await page.getByRole("button", { name: "Remove…" }).click();
+    expect(asked("revokeNode")).toEqual([]);
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /^Revoke/ })
+      .click();
+    await expect.poll(() => asked("revokeNode").length).toBe(1);
+  });
+
+  it("asks to sign in where the devices would be, and leads to every way to add one", async () => {
+    say({ ...SIGNED_OUT, sessionKnown: true });
+    await show(<Devices />);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    expect(useSettingsDialogStore.getState().section).toBe("account");
+    await page.getByRole("button", { name: /^Add a device/ }).click();
+    expect(useSettingsDialogStore.getState().section).toBe("add-device");
+    await mounted?.unmount();
+    await show(<AddDeviceSettings hubAccount />);
+    await expect.element(page.getByText("Another Ryco by its address")).toBeVisible();
+    await expect.element(page.getByText("Found nearby")).not.toBeInTheDocument();
+  });
+
+  it("signs out only after a confirmation, and then offers to sign in again", async () => {
+    await show(<DesktopAccountSettings />);
     await expect.element(page.getByText("@sam").first()).toBeVisible();
+    await expect.element(page.getByText("Where you're signed in")).toBeVisible();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     expect(window.desktopBridge!.disconnectHostedIdentity).not.toHaveBeenCalled();
     await page.getByRole("alertdialog").getByRole("button", { name: "Sign out" }).click();
     expect(window.desktopBridge!.disconnectHostedIdentity).toHaveBeenCalledOnce();
     say({ ...SIGNED_OUT, sessionKnown: true });
-    await expect.element(page.getByText("Left the page")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    await expect.element(page.getByText("@sam")).not.toBeInTheDocument();
   });
 });

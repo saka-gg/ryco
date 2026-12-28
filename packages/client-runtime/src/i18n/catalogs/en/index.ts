@@ -20,6 +20,7 @@ import { settingsComputerUseMessages } from "./settingsComputerUse.ts";
 import { settingsDataMessages } from "./settingsData.ts";
 import { settingsDevicesMessages } from "./settingsDevices.ts";
 import { settingsDiagnosticsMessages } from "./settingsDiagnostics.ts";
+import { settingsHubMessages } from "./settingsHub.ts";
 import { settingsInboxMessages } from "./settingsInbox.ts";
 import { settingsKeyboardMessages } from "./settingsKeyboard.ts";
 import { settingsNodeMessages } from "./settingsNode.ts";
@@ -56,6 +57,7 @@ export const SOURCE_NAMESPACES = [
   settingsDataMessages,
   settingsDevicesMessages,
   settingsDiagnosticsMessages,
+  settingsHubMessages,
   settingsInboxMessages,
   settingsKeyboardMessages,
   settingsNodeMessages,

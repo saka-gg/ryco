@@ -13,7 +13,7 @@ export function DesktopAccountConnect() {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   // Native account setup only exists where main can run it. Elsewhere the node
-  // enrols from Connection settings, and this prompt would fail on every click.
+  // enrols from Account settings, and this prompt would fail on every click.
   const [supported, setSupported] = useState<boolean | null>(null);
   const { guardRelaunch, dialog: relaunchGuardDialog } = useDesktopRelaunchGuard();
   const bridge = window.desktopBridge;
@@ -63,14 +63,14 @@ export function DesktopAccountConnect() {
         </Button>
         <Button
           variant="ghost"
-          onClick={() => useSettingsDialogStore.getState().openSettings("devices")}
+          onClick={() => useSettingsDialogStore.getState().openSettings("account")}
         >
-          Connection settings
+          Account settings
         </Button>
       </div>
       {failed ? (
         <p role="status" className="text-sm text-destructive">
-          Account setup is temporarily unavailable. Retry or open Connection settings for details.
+          Account setup is temporarily unavailable. Retry or open Account settings for details.
         </p>
       ) : null}
       {relaunchGuardDialog}

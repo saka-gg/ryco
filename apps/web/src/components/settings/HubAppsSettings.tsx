@@ -1,4 +1,8 @@
-import type { AgentControlExternalIntegration, EnvironmentId } from "@ryco/contracts";
+import {
+  type AgentControlExternalIntegration,
+  type EnvironmentId,
+  WS_METHODS,
+} from "@ryco/contracts";
 import { settingsAgentControlMessages } from "@ryco/client-runtime/i18n/messages/settingsAgentControl";
 import { isAgentControlHubApp } from "@ryco/client-runtime/state/settings";
 import { AppWindowIcon, RefreshCwIcon } from "lucide-react";
@@ -7,6 +11,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { readEnvironmentApi } from "../../environmentApi";
 import { fetchHubIdentity } from "../../environments/primary";
 import { isHostedHubMode } from "../../env";
+import { useHostedRpcCapability } from "../../hostedHub/capabilities";
+import { hostedCapabilityCopy } from "../../hostedHub/switchTarget";
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 import { useRelativeTimeTick } from "../../hooks/useRelativeTimeTick";
 import { useTranslation } from "../../i18n";
@@ -24,6 +30,7 @@ import { SettingsSelect } from "./SettingsSelect";
 import {
   DeviceBound,
   SettingsBlock,
+  SettingsPageContainer,
   SettingsRow,
   SettingsRowChipProvider,
   SettingsSection,
@@ -67,24 +74,25 @@ function useDeviceHubLink(target: SettingsTarget | null): "linked" | "unlinked" 
  * device's own word, so every row writes this device alone and never the shared
  * device settings. Works with Agent Control itself off.
  */
-export function HubAppsSettings({
+function HubAppsSettings({
+  asksToSignIn,
   disabled,
   disabledReason,
 }: {
+  readonly asksToSignIn: boolean;
   readonly disabled: boolean;
   readonly disabledReason: string | null | undefined;
 }) {
   const t = useTranslation(settingsAgentControlMessages);
   const target = useSettingsTarget();
   const hubApps = useSettings((settings) => settings.hubApps);
-  const { updateSettings } = useUpdateSettings();
   const link = useDeviceHubLink(target);
   const device = target?.nodeLabel ?? t("computerUse.thisDevice");
 
   // Nothing to switch before there is a Hub; a device that left one can still
   // turn off what it had on.
   if (link === "unlinked" && !hubApps.enabled) {
-    return (
+    return asksToSignIn ? null : (
       <SettingsSection
         title={t("hubApps.title")}
         description={t("hubApps.needsHub", { device })}
@@ -97,6 +105,49 @@ export function HubAppsSettings({
 
   return (
     <SettingsSection title={t("hubApps.title")} description={t("hubApps.description")}>
+      <HubAppsDeviceRows disabled={disabled} disabledReason={disabledReason} />
+    </SettingsSection>
+  );
+}
+
+/** Connected apps on the device the page shows, for a client without the account's own apps page. */
+export function HubAppsSettingsPanel({
+  asksToSignIn = false,
+}: {
+  /** The page already says that apps need an account, so an unlinked device adds nothing. */
+  readonly asksToSignIn?: boolean;
+}) {
+  const target = useSettingsTarget();
+  const capability = useHostedRpcCapability(
+    WS_METHODS.serverUpdateSettings,
+    target?.environmentId ?? null,
+  );
+  return (
+    <SettingsPageContainer>
+      <HubAppsSettings
+        asksToSignIn={asksToSignIn}
+        disabled={!capability.allowed}
+        disabledReason={hostedCapabilityCopy(capability, target?.nodeLabel)}
+      />
+    </SettingsPageContainer>
+  );
+}
+
+/** The target device's switch, its limits, and the apps that used it. */
+export function HubAppsDeviceRows({
+  disabled,
+  disabledReason,
+}: {
+  readonly disabled: boolean;
+  readonly disabledReason: string | null | undefined;
+}) {
+  const t = useTranslation(settingsAgentControlMessages);
+  const target = useSettingsTarget();
+  const hubApps = useSettings((settings) => settings.hubApps);
+  const { updateSettings } = useUpdateSettings();
+  const device = target?.nodeLabel ?? t("computerUse.thisDevice");
+  return (
+    <>
       <SettingsRow
         title={t("hubApps.enable", { device })}
         description={t("hubApps.enableDescription")}
@@ -165,7 +216,7 @@ export function HubAppsSettings({
           />
         </SettingsRowChipProvider>
       </DeviceBound>
-    </SettingsSection>
+    </>
   );
 }
 

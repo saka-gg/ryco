@@ -4,33 +4,21 @@ import type {
   NodeRouteState,
   NodeRouteStatus,
 } from "@ryco/client-runtime/state/nodeRoutes";
+import type { settingsHubMessages } from "@ryco/client-runtime/i18n/messages/settingsHub";
 import type { NodeLinkOutbound } from "@ryco/contracts/node-links";
 import type { NodeRouteKind } from "@ryco/contracts/node-routes";
 
-/** The ways to a device, as the app says them. */
-export const ROUTE_NAMES: Readonly<
-  Record<NodeRouteKind, { readonly short: string; readonly name: string; readonly detail: string }>
-> = {
-  lan: {
-    short: "LAN",
-    name: "Local network",
-    detail: "The same Wi-Fi or cable. The fastest way, encrypted to the device itself.",
-  },
-  tailscale: {
-    short: "Tailscale",
-    name: "Tailscale",
-    detail: "Your private network, from anywhere both devices are signed in to it.",
-  },
-  public: {
-    short: "Direct",
-    name: "Public address",
-    detail: "An HTTPS address of the device's own on the internet.",
-  },
-  hub: {
-    short: "Hub",
-    name: "Ryco Hub",
-    detail: "From anywhere, with nothing to set up. Encrypted end to end.",
-  },
+import type { Translator } from "../../../i18n";
+
+/** The words of `settingsHub`, which name the ways and how each is. */
+export type HubSettingsTranslator = Translator<typeof settingsHubMessages.source>;
+
+/** The ways to a device in the space of a line or a badge. Names, so not translated. */
+export const ROUTE_SHORT_NAMES: Readonly<Record<NodeRouteKind, string>> = {
+  lan: "LAN",
+  tailscale: "Tailscale",
+  public: "Direct",
+  hub: "Hub",
 };
 
 export type DeviceLineState = "connected" | "connecting" | "idle" | "offline";
@@ -51,22 +39,25 @@ export function deviceLineState(input: {
 }
 
 export function lineLabel(
+  t: HubSettingsTranslator,
   state: DeviceLineState,
   connection: NodeConnectionStatus | null,
+  /** For a device paired with this app directly: how it is reached. */
+  paired: string | null = null,
 ): { readonly kind: NodeRouteKind | null; readonly text: string } {
   switch (state) {
     case "connected": {
       const kind = connection?.inUse ?? null;
-      if (kind === null) return { kind, text: "Connected" };
+      if (kind === null) return { kind, text: paired ?? t("line.connected") };
       const latency = latencyLabel(connection?.roundTripMs ?? null);
-      return { kind, text: [ROUTE_NAMES[kind].short, latency].filter(Boolean).join(" · ") };
+      return { kind, text: [ROUTE_SHORT_NAMES[kind], latency].filter(Boolean).join(" · ") };
     }
     case "connecting":
-      return { kind: null, text: "Connecting…" };
+      return { kind: null, text: t("line.connecting") };
     case "offline":
-      return { kind: null, text: "Offline" };
+      return { kind: null, text: t("line.offline") };
     case "idle":
-      return { kind: null, text: "Not connected" };
+      return { kind: null, text: t("line.idle") };
   }
 }
 
@@ -75,21 +66,15 @@ export function latencyLabel(roundTripMs: number | null): string | null {
   return roundTripMs < 1 ? "<1 ms" : `${String(Math.round(roundTripMs))} ms`;
 }
 
-const STATE_WORDS: Readonly<Record<NodeRouteState, string>> = {
-  "in-use": "In use",
-  available: "Ready",
-  unchecked: "Not checked yet",
-  unreachable: "Not reachable",
-  refused: "Refused",
-};
-
 export function routeStateLabel(
+  t: HubSettingsTranslator,
   status: NodeRouteStatus | null,
   connection: NodeConnectionStatus | null,
 ): string {
-  if (status === null) return "Not offered";
+  if (status === null) return t("route.state.none");
   const latency = status.state === "in-use" ? latencyLabel(connection?.roundTripMs ?? null) : null;
-  return latency === null ? STATE_WORDS[status.state] : `${STATE_WORDS[status.state]} · ${latency}`;
+  const words = t(`route.state.${status.state}`);
+  return latency === null ? words : `${words} · ${latency}`;
 }
 
 /** A device may have several addresses of one kind; the one that says most about it. */

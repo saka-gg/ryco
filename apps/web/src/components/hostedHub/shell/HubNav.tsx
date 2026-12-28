@@ -6,7 +6,6 @@ export type HubDestination = HubPageName;
 const LABELS: Readonly<Record<HubPageName, string>> = {
   home: "Home",
   apps: "Apps",
-  connections: "Connections",
   account: "Account",
   "add-device": "Add device",
 };

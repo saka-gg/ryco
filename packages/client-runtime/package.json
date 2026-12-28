@@ -779,6 +779,10 @@
       "types": "./src/i18n/catalogs/en/settingsDiagnostics.ts",
       "import": "./src/i18n/catalogs/en/settingsDiagnostics.ts"
     },
+    "./i18n/messages/settingsHub": {
+      "types": "./src/i18n/catalogs/en/settingsHub.ts",
+      "import": "./src/i18n/catalogs/en/settingsHub.ts"
+    },
     "./i18n/messages/settingsInbox": {
       "types": "./src/i18n/catalogs/en/settingsInbox.ts",
       "import": "./src/i18n/catalogs/en/settingsInbox.ts"

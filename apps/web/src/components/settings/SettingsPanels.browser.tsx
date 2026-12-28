@@ -29,7 +29,7 @@ import { syncDocumentPresentationTier } from "../../lib/presentationTier";
 import { useTierOverrideStore } from "../../tierOverrideStore";
 import { SettingsEditingScopeProvider, SettingsTargetProvider } from "../../settingsTarget";
 import { DEFAULT_CLIENT_SETTINGS } from "@ryco/contracts/settings";
-import { AddDeviceCard } from "./AddDeviceEntry";
+import { AddDeviceSettings } from "./hub/AddDeviceSettings";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 import { KeybindingsSettingsPanel } from "./KeybindingsSettings";
 import { ProvidersSettingsPanel } from "./ProvidersSettingsPanel";
@@ -851,7 +851,7 @@ describe("GeneralSettingsPanel observability", () => {
       </AppAtomRegistryProvider>,
     );
 
-    await expect.element(page.getByText("Manage local backend")).toBeInTheDocument();
+    await expect.element(page.getByText("Direct access")).toBeInTheDocument();
     await expect.element(page.getByLabelText("Enable network access")).toBeDisabled();
     await expect
       .element(
@@ -1988,7 +1988,7 @@ describe("GeneralSettingsPanel observability", () => {
     expect(revokedPairingLinkIds).toEqual(["pairing-link-0"]);
   });
 
-  it("opens Add a device from All devices, with no access subscription until then", async () => {
+  it("shows a pairing code from Add a device, with no access subscription until then", async () => {
     await page.viewport(1280, 800);
     window.desktopBridge = createDesktopBridgeStub({
       serverExposureState: {
@@ -2003,10 +2003,10 @@ describe("GeneralSettingsPanel observability", () => {
 
     mounted = await render(
       <AppAtomRegistryProvider>
-        <AddDeviceCard />
+        <AddDeviceSettings hubAccount={false} />
       </AppAtomRegistryProvider>,
     );
-    const card = page.getByRole("button", { name: /Add a device/ });
+    const card = page.getByRole("button", { name: "Show code" });
     await expect.element(card).toBeVisible();
     expect(authAccessHarness.listenerCount()).toBe(0);
 
@@ -2015,7 +2015,7 @@ describe("GeneralSettingsPanel observability", () => {
     expect(authAccessHarness.listenerCount()).toBe(1);
   });
 
-  it("keeps Access free of the header Add a device button; All devices has it", async () => {
+  it("keeps Access free of the header Add a device button, which has a page of its own", async () => {
     window.desktopBridge = createDesktopBridgeStub({
       serverExposureState: {
         mode: "local-only",
@@ -2032,11 +2032,11 @@ describe("GeneralSettingsPanel observability", () => {
         <ConnectionsSettings part="access" />
       </AppAtomRegistryProvider>,
     );
-    await expect.element(page.getByText("Manage local backend")).toBeVisible();
+    await expect.element(page.getByText("Direct access")).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Add a device" }))
       .not.toBeInTheDocument();
-    // Saved environments and the Hub live on All devices, not here.
+    // Saved environments live on Devices & connections, not here.
     await expect.element(page.getByText("Remote environments")).not.toBeInTheDocument();
   });
 
@@ -3045,13 +3045,11 @@ describe("ConnectionsSettings Hub section", () => {
     );
 
     await expect.element(page.getByText("Ready for account setup")).toBeVisible();
-    await expect
-      .element(page.getByText(/register this computer with this Hub automatically/))
-      .toBeVisible();
+    await expect.element(page.getByText(/this computer joins it by itself/)).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Start enrollment" }))
       .not.toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Connect account" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   });
 
   it("relaunches at once when no agent turn would be stopped", async () => {
@@ -3158,7 +3156,7 @@ describe("ConnectionsSettings Hub section", () => {
       },
     );
 
-    await page.getByRole("button", { name: "Connect account" }).click();
+    await page.getByRole("button", { name: "Sign in" }).click();
     await vi.waitFor(() => expect(connectHostedIdentity).toHaveBeenCalledOnce());
     // The status poll is a static stub here; the account side is what settles.
     await expect.element(page.getByText("Signed in · Node setup needed")).toBeVisible();
@@ -3196,7 +3194,7 @@ describe("ConnectionsSettings Hub section", () => {
       restartApp,
     });
 
-    await page.getByRole("button", { name: "Connect account" }).click();
+    await page.getByRole("button", { name: "Sign in" }).click();
     await expect.element(page.getByText("Restart while agents are working?")).toBeVisible();
     expect(restartApp).not.toHaveBeenCalled();
     await page.getByRole("button", { name: "Restart now" }).click();
@@ -3360,7 +3358,7 @@ describe("ConnectionsSettings Hub section", () => {
     );
 
     await expect.element(page.getByText("Not signed in")).toBeInTheDocument();
-    await page.getByRole("button", { name: "Connect account" }).click();
+    await page.getByRole("button", { name: "Sign in" }).click();
     await expect.element(page.getByText("Secure setup complete")).toBeInTheDocument();
     expect(connectHostedIdentity).toHaveBeenCalledOnce();
     expect(document.body.textContent).not.toContain("account-");
@@ -3554,7 +3552,7 @@ describe("ConnectionsSettings Hub section", () => {
       )
       .toBeInTheDocument();
     await expect
-      .element(page.getByText(/After enrollment, rename the device in Device settings/))
+      .element(page.getByText(/Rename it on its page under Overview/))
       .toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Leave this Hub" })).toBeInTheDocument();
   });

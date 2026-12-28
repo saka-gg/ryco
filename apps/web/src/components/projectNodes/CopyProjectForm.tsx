@@ -789,7 +789,7 @@ export function CopyProjectForm(props: CopyProjectFormProps) {
             variant="ghost"
             onClick={() => {
               props.onClose();
-              openSettings("devices");
+              openSettings("add-device");
             }}
           >
             Add a node

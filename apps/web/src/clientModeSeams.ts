@@ -43,7 +43,6 @@ export const CLIENT_MODE_SEAM_MODULES = [
   "components/hostedHub/HostedConnectionControls.tsx",
   "components/hostedHub/home/HubHomeFooter.tsx",
   "components/hostedHub/home/WorkspaceHome.tsx",
-  "components/hostedHub/shell/HubPageFrame.tsx",
   "components/NoActiveThreadHostedStatus.tsx",
   "pwa/lifecycle.ts",
 ] as const;

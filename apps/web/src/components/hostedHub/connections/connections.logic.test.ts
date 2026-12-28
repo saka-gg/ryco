@@ -1,3 +1,5 @@
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { settingsHubMessages } from "@ryco/client-runtime/i18n/messages/settingsHub";
 import type { NodeConnectionStatus, NodeRouteStatus } from "@ryco/client-runtime/state/nodeRoutes";
 import { EnvironmentId } from "@ryco/contracts";
 import { NodeLinkId, type NodeLinkOutbound } from "@ryco/contracts/node-links";
@@ -14,6 +16,8 @@ import {
   routeStateLabel,
   sameOrder,
 } from "./connections.logic";
+
+const t = sourceTranslator(settingsHubMessages);
 
 const route = (patch: Partial<NodeRouteStatus>): NodeRouteStatus => ({
   kind: "lan",
@@ -32,8 +36,8 @@ const connection = (patch: Partial<NodeConnectionStatus> = {}): NodeConnectionSt
 
 describe("the line to a device", () => {
   it("says the way in use with its round trip", () => {
-    expect(lineLabel("connected", connection())).toEqual({ kind: "lan", text: "LAN · 4 ms" });
-    expect(lineLabel("connected", connection({ roundTripMs: null })).text).toBe("LAN");
+    expect(lineLabel(t, "connected", connection())).toEqual({ kind: "lan", text: "LAN · 4 ms" });
+    expect(lineLabel(t, "connected", connection({ roundTripMs: null })).text).toBe("LAN");
     expect(latencyLabel(0.4)).toBe("<1 ms");
   });
 
@@ -44,7 +48,7 @@ describe("the line to a device", () => {
     expect(deviceLineState({ ...base, machineState: "connecting" })).toBe("connecting");
     // Never a guess at the way before the connection has said it.
     expect(deviceLineState({ ...base, machineState: "connected" })).toBe("connecting");
-    expect(lineLabel("connecting", null)).toEqual({ kind: null, text: "Connecting…" });
+    expect(lineLabel(t, "connecting", null)).toEqual({ kind: null, text: "Connecting…" });
   });
 
   it("starts at one point in the middle and ends at the middle of each row", () => {
@@ -67,8 +71,8 @@ describe("the ways to a device", () => {
     ];
     expect(bestStatusOfKind(routes, "lan")?.address).toBe("192.168.1.20:3774");
     expect(bestStatusOfKind(routes, "tailscale")).toBeNull();
-    expect(routeStateLabel(null, null)).toBe("Not offered");
-    expect(routeStateLabel(route({ state: "in-use" }), connection())).toBe("In use · 4 ms");
+    expect(routeStateLabel(t, null, null)).toBe("Not offered");
+    expect(routeStateLabel(t, route({ state: "in-use" }), connection())).toBe("In use · 4 ms");
   });
 
   it("moves one way in the order and keeps the others", () => {

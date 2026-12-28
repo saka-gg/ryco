@@ -1,9 +1,12 @@
+import { settingsHubMessages } from "@ryco/client-runtime/i18n/messages/settingsHub";
 import type { NodeConnectionStatus } from "@ryco/client-runtime/state/nodeRoutes";
+import type { EnvironmentId } from "@ryco/contracts";
 import { NODE_ROUTE_KINDS } from "@ryco/contracts/node-routes";
+import { PlusIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { cn } from "~/lib/utils";
-import type { HostedHubNode } from "../../../hostedHub/types";
+import { useTranslation } from "../../../i18n";
 import { DeviceIcon } from "../../DeviceIcon";
 import { HubChangingText, HubStatusDot } from "../shell/HubMotion";
 import { HUB_SURFACE_CLASS_NAME } from "../shell/HubSection";
@@ -11,24 +14,30 @@ import {
   bestStatusOfKind,
   lineGeometry,
   lineLabel,
-  ROUTE_NAMES,
   routeStateLabel,
   type DeviceLineState,
 } from "./connections.logic";
 import { RouteIcon } from "./RouteIcon";
 
+/** A device this app knows: of the Hub account, or paired with the app directly. */
 export interface MapDevice {
-  readonly node: HostedHubNode;
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly platformOs: string | null;
   readonly state: DeviceLineState;
+  /** The ways to a device of the account; null for the others and before there is one. */
   readonly connection: NodeConnectionStatus | null;
+  /** How a directly paired device is reached, in place of a way. Null for the account's. */
+  readonly paired: string | null;
+  /** When an offline device was last there, as a person reads it. */
+  readonly lastSeen: string | null;
 }
 
 const ROW_HEIGHT = 72;
 const ROW_GAP = 12;
 
 /**
- * This computer, the account's other devices, and a line to each that says the
- * way in use. A line is drawn from what the app knows: nothing is asked of a
+ * This computer, the other devices, and a line to each that says the way in use. A line is drawn from what the app knows: nothing is asked of a
  * device to show it.
  */
 export function ConnectionMap({
@@ -36,78 +45,138 @@ export function ConnectionMap({
   devices,
   selectedId,
   onSelect,
+  onAdd,
 }: {
-  readonly computer: { readonly label: string; readonly node: HostedHubNode | null };
+  readonly computer: {
+    readonly label: string;
+    readonly environmentId: EnvironmentId | null;
+    readonly onOpen: (() => void) | null;
+  };
   readonly devices: ReadonlyArray<MapDevice>;
-  readonly selectedId: string | null;
-  readonly onSelect: (nodeId: string | null) => void;
+  readonly selectedId: EnvironmentId | null;
+  readonly onSelect: (environmentId: EnvironmentId | null) => void;
+  /** Adding another one, as the last end of the lines. */
+  readonly onAdd: () => void;
 }) {
+  const t = useTranslation(settingsHubMessages);
   const linesRef = useRef<HTMLDivElement>(null);
   const width = useWidth(linesRef);
   const { height, lines } = lineGeometry({
-    count: devices.length,
+    count: devices.length + 1,
     rowHeight: ROW_HEIGHT,
     gap: ROW_GAP,
     width,
   });
   return (
     <div className="@container">
-      <div className="grid items-center @3xl:grid-cols-[14rem_minmax(8rem,1fr)_minmax(0,22rem)]">
-        <div className={cn(HUB_SURFACE_CLASS_NAME, "hidden items-center gap-3 p-4 @3xl:flex")}>
-          <span
-            aria-hidden
-            className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted"
-          >
-            <DeviceIcon
-              environmentId={computer.node?.environmentId ?? null}
-              label={computer.label}
-              className="size-5"
-            />
-          </span>
-          <div className="min-w-0">
-            <p className="truncate font-medium text-sm">{computer.label}</p>
-            <p className="mt-0.5 truncate text-muted-foreground text-xs">This computer</p>
-          </div>
-        </div>
-        <div ref={linesRef} aria-hidden className="relative hidden @3xl:block" style={{ height }}>
+      <div className="grid items-center @2xl:grid-cols-[13rem_minmax(8rem,1fr)_minmax(0,19rem)]">
+        <ComputerCard {...computer} />
+        <div ref={linesRef} aria-hidden className="relative hidden @2xl:block" style={{ height }}>
           <svg width={width} height={height} className="absolute inset-0 overflow-visible">
             {devices.map((device, index) => (
               <DeviceLine
-                key={device.node.id}
+                key={device.environmentId}
                 path={lines[index]!.path}
                 state={device.state}
                 inUse={device.connection?.inUse ?? null}
-                dimmed={selectedId !== null && selectedId !== device.node.id}
+                dimmed={selectedId !== null && selectedId !== device.environmentId}
                 index={index}
               />
             ))}
+            <path
+              d={lines[devices.length]!.path}
+              fill="none"
+              strokeWidth={1.5}
+              strokeLinecap="round"
+              strokeDasharray="1 7"
+              className="stroke-muted-foreground/30"
+            />
           </svg>
           {devices.map((device, index) => (
             <LineLabel
-              key={device.node.id}
+              key={device.environmentId}
               device={device}
               top={lines[index]!.labelTop}
-              dimmed={selectedId !== null && selectedId !== device.node.id}
+              dimmed={selectedId !== null && selectedId !== device.environmentId}
             />
           ))}
         </div>
         <ul
           role="list"
-          aria-label="Your other devices"
+          aria-label={t("devices.others")}
           className="grid"
           style={{ gap: ROW_GAP, gridAutoRows: ROW_HEIGHT }}
         >
           {devices.map((device) => (
             <DeviceRow
-              key={device.node.id}
+              key={device.environmentId}
               device={device}
-              selected={selectedId === device.node.id}
-              onSelect={() => onSelect(selectedId === device.node.id ? null : device.node.id)}
+              selected={selectedId === device.environmentId}
+              onSelect={() =>
+                onSelect(selectedId === device.environmentId ? null : device.environmentId)
+              }
             />
           ))}
+          <li className="min-w-0">
+            <button
+              type="button"
+              onClick={onAdd}
+              className="group/add flex h-full w-full min-w-0 cursor-pointer items-center gap-3 rounded-[min(var(--radius-xl),0.875rem)] border border-border/80 border-dashed px-4 text-left outline-none transition-colors hover:border-ring/60 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span
+                aria-hidden
+                className="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors group-hover/add:text-foreground"
+              >
+                <PlusIcon className="size-4.5" />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate font-medium text-sm">{t("devices.add")}</span>
+                <span className="mt-1 block truncate text-muted-foreground text-xs">
+                  {t("devices.addDetail")}
+                </span>
+              </span>
+            </button>
+          </li>
         </ul>
       </div>
     </div>
+  );
+}
+
+/** Where the lines start. It opens this computer's own settings, where there are some. */
+function ComputerCard({
+  label,
+  environmentId,
+  onOpen,
+}: {
+  readonly label: string;
+  readonly environmentId: EnvironmentId | null;
+  readonly onOpen: (() => void) | null;
+}) {
+  const t = useTranslation(settingsHubMessages);
+  return (
+    <button
+      type="button"
+      disabled={onOpen === null}
+      onClick={onOpen ?? undefined}
+      className={cn(
+        HUB_SURFACE_CLASS_NAME,
+        "hub-device-card hub-device-card-live hidden min-w-0 cursor-pointer items-center gap-3 p-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring @2xl:flex",
+      )}
+    >
+      <span
+        aria-hidden
+        className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted"
+      >
+        <DeviceIcon environmentId={environmentId} label={label} className="size-4.5" />
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate font-medium text-sm">{label}</span>
+        <span className="mt-0.5 block truncate text-muted-foreground text-xs">
+          {t("devices.thisComputer")}
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -172,7 +241,8 @@ function LineLabel({
   readonly top: number;
   readonly dimmed: boolean;
 }) {
-  const { kind, text } = lineLabel(device.state, device.connection);
+  const t = useTranslation(settingsHubMessages);
+  const { kind, text } = lineLabel(t, device.state, device.connection, device.paired);
   return (
     <span
       className={cn(
@@ -200,14 +270,15 @@ function DeviceRow({
   readonly selected: boolean;
   readonly onSelect: () => void;
 }) {
-  const { node, state, connection } = device;
-  const label = lineLabel(state, connection);
+  const t = useTranslation(settingsHubMessages);
+  const { environmentId, label: name, platformOs, state, connection, paired, lastSeen } = device;
+  const line = lineLabel(t, state, connection, paired);
   return (
     <li className="min-w-0">
       <button
         type="button"
         aria-pressed={selected}
-        aria-label={`${node.label}: ${label.text}`}
+        aria-label={`${name}: ${line.text}`}
         onClick={onSelect}
         className={cn(
           HUB_SURFACE_CLASS_NAME,
@@ -223,9 +294,9 @@ function DeviceRow({
           )}
         >
           <DeviceIcon
-            environmentId={node.environmentId}
-            label={node.label}
-            platformOs={node.platformOs}
+            environmentId={environmentId}
+            label={name}
+            {...(platformOs === null ? {} : { platformOs })}
             className="size-4.5"
           />
         </span>
@@ -236,7 +307,7 @@ function DeviceRow({
               state === "offline" && "text-muted-foreground",
             )}
           >
-            {node.label}
+            {name}
           </span>
           <span className="mt-1 flex items-center gap-2 text-muted-foreground text-xs">
             <HubStatusDot
@@ -251,15 +322,9 @@ function DeviceRow({
               )}
             />
             {/* The line says it where there is one. */}
-            <span className="@3xl:hidden">{label.text}</span>
-            <span className="hidden @3xl:inline">
-              {state === "connected"
-                ? "Connected"
-                : state === "connecting"
-                  ? "Connecting"
-                  : state === "offline"
-                    ? "Offline"
-                    : "Online"}
+            <span className="@2xl:hidden">{lastSeen ?? line.text}</span>
+            <span className="hidden @2xl:inline">
+              {lastSeen ?? t(state === "idle" ? "devices.online" : `line.${state}`)}
             </span>
           </span>
         </span>
@@ -271,6 +336,7 @@ function DeviceRow({
 
 /** Every way the device offers, the one in use in colour and one that does not answer faded. */
 function KnownWays({ connection }: { readonly connection: NodeConnectionStatus | null }) {
+  const t = useTranslation(settingsHubMessages);
   if (connection === null) return null;
   const known = NODE_ROUTE_KINDS.flatMap((kind) => {
     const status = bestStatusOfKind(connection.routes, kind);
@@ -282,7 +348,7 @@ function KnownWays({ connection }: { readonly connection: NodeConnectionStatus |
       {known.map((status) => (
         <span
           key={status.kind}
-          title={`${ROUTE_NAMES[status.kind].name}: ${routeStateLabel(status, connection)}`}
+          title={`${t(`route.${status.kind}.name`)}: ${routeStateLabel(t, status, connection)}`}
         >
           <RouteIcon
             kind={status.kind}
