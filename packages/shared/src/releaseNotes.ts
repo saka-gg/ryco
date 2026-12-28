@@ -32,6 +32,20 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.77",
+    date: "December 28, 2026",
+    dateTime: "2026-12-28",
+    summary: "A computer with network access turned on can be added to your Ryco account.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.77`,
+    highlights: [
+      {
+        title: "Network access and your account together",
+        summary:
+          'With network access turned on, the desktop app could not add its computer to your account: it showed "This computer is not in your account yet", and Try again never helped. It now joins with network access on, and Devices & connections can again tell whether your other devices reach this computer through the Hub.',
+      },
+    ],
+  },
+  {
     version: "0.1.76",
     date: "December 28, 2026",
     dateTime: "2026-12-28",
