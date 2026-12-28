@@ -25,7 +25,6 @@ import {
   refreshAccountSessions,
   revokeAccountSession,
   revokeOtherAccountSessions,
-  useAccountProfileRead,
   useAccountProfileStore,
   USERNAME_MAX_LENGTH,
   usernameIssue,
@@ -73,7 +72,10 @@ export function ProfileSection() {
   const [editing, setEditing] = useState(false);
   const nowMs = useRelativeTimeTick(60_000);
 
-  useAccountProfileRead();
+  const accountId = useHubAccountId();
+  useEffect(() => {
+    if (accountId !== null) void refreshAccountProfile();
+  }, [accountId]);
 
   const lockedUntil =
     profile?.usernameChangeAvailableAt != null && profile.usernameChangeAvailableAt > nowMs
