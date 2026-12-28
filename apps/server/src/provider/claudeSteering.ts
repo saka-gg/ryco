@@ -2,15 +2,39 @@ import type { SDKMessage, SDKResultMessage } from "@anthropic-ai/claude-agent-sd
 import type { ProviderRuntimeTurnStatus } from "@ryco/contracts";
 
 /**
- * Claude active-turn steering rules. A steer is an SDK user message offered with
- * `priority: "now"` and its own uuid while a Ryco turn runs. The CLI either folds it into the
- * running CLI turn or aborts that turn and runs it as the next one. The Ryco turn keeps its id
- * and absorbs every CLI segment until no accepted steer is pending, so these rules decide which
- * results belong to a turn, when a turn waits for a steer's segment instead of completing, and
- * what Stop does with steers the CLI still holds.
+ * Claude active-turn steering rules. A steer is an SDK user message offered with its own uuid
+ * and a priority while a Ryco turn runs (`ClaudeSteerDelivery`). At `next`, Claude Code keeps
+ * the message in its queue and folds it into the running CLI turn between tool rounds, or runs
+ * it as the next CLI turn when the reply ends first. At `now` it aborts the running CLI turn
+ * and runs the message next. The Ryco turn keeps its id and absorbs every CLI segment until no
+ * accepted steer is pending, so these rules decide which results belong to a turn, when a turn
+ * waits for a steer's segment instead of completing, and what Stop does with steers the CLI
+ * still holds. They hold for either priority: a fold shows only in the result's echo, an abort
+ * in its terminal reason.
  *
  * Pure module: no Effect services, no I/O.
  */
+
+/**
+ * When Claude reads a steered message (`ClaudeSettings.steerDelivery`).
+ * - `nextStep`: at the turn's next step. The reply or tool call in progress finishes first, so
+ *   nothing is cut off; Claude Code makes a slow search or fetch step aside for the message.
+ * - `now`: at once. Claude Code aborts the request in progress, which cuts the paragraph being
+ *   written and fails the tool calls in flight.
+ */
+export type ClaudeSteerDelivery = "nextStep" | "now";
+
+export const DEFAULT_CLAUDE_STEER_DELIVERY: ClaudeSteerDelivery = "nextStep";
+
+/** The configured delivery; anything other than `now` is the default (a typo never breaks steering). */
+export function resolveClaudeSteerDelivery(raw: string): ClaudeSteerDelivery {
+  return raw.trim() === "now" ? "now" : DEFAULT_CLAUDE_STEER_DELIVERY;
+}
+
+/** The SDK user-message priority that delivers a steer. */
+export function claudeSteerPriority(delivery: ClaudeSteerDelivery): "now" | "next" {
+  return delivery === "now" ? "now" : "next";
+}
 
 /** The interrupt control response carries `still_queued` (and `cancelled`). Steering requires it. */
 export const CLAUDE_CLI_CAPABILITY_INTERRUPT_RECEIPT = "interrupt_receipt_v1";
@@ -42,7 +66,7 @@ export function isInterruptedResult(result: SDKResultMessage): boolean {
   );
 }
 
-/** The CLI ended the segment by aborting it (a Stop or a `priority: "now"` steer). */
+/** The CLI ended the segment by aborting it (a Stop, or a steer delivered `now`). */
 export function isClaudeAbortTerminalReason(result: SDKResultMessage): boolean {
   const terminalReason = Reflect.get(result, "terminal_reason");
   return typeof terminalReason === "string" && ABORT_TERMINAL_REASONS.has(terminalReason);

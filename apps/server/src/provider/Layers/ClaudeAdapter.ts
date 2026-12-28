@@ -24,6 +24,8 @@ import {
   readClaudeInterruptReceipt,
   rememberDiscardedSteer,
   type ClaudeTurnClose,
+  claudeSteerPriority,
+  resolveClaudeSteerDelivery,
 } from "../claudeSteering.ts";
 import {
   CLAUDE_GOAL_CLEAR_PROMPT,
@@ -358,6 +360,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   );
   // How this instance compacts. A value this node does not know falls back to the default, so a
   // typo never makes the instance unavailable.
+  // When a steered message reaches Claude; an unknown value is the default, like the keys below.
+  const steerPriority = claudeSteerPriority(
+    resolveClaudeSteerDelivery(claudeSettings.steerDelivery),
+  );
   const autoCompactMode = resolveClaudeAutoCompactMode(claudeSettings.autoCompact);
   const autoCompactWindow = parseClaudeAutoCompactWindow(claudeSettings.autoCompactWindow);
   const ignoredAutoCompactSettings = {
@@ -5669,9 +5675,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   });
 
   /**
-   * Adds a user message to the exact running turn: an SDK user message with `priority: "now"`
-   * and its own uuid. The Ryco turn keeps its id and absorbs the CLI segments the steer starts.
-   * Refusals are `ProviderTurnNotSteerableError`, so the message stays queued as the next turn.
+   * Adds a user message to the exact running turn: an SDK user message with its own uuid, at the
+   * priority the instance's steer delivery asks for (`claudeSteerPriority`). The Ryco turn keeps
+   * its id and absorbs the CLI segments the steer starts. Refusals are
+   * `ProviderTurnNotSteerableError`, so the message stays queued as the next turn.
    */
   const steerTurn: NonNullable<ClaudeAdapterShape["steerTurn"]> = Effect.fn("steerTurn")(
     function* (input) {
@@ -5744,7 +5751,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           turnState.steerPromptUuids.add(steerUuid);
           const offered = yield* Queue.offer(context.promptQueue, {
             type: "message",
-            message: { ...message, uuid: steerUuid, priority: "now" },
+            message: { ...message, uuid: steerUuid, priority: steerPriority },
           });
           if (!offered) turnState.steerPromptUuids.delete(steerUuid);
           return offered ? ("registered" as const) : ("turn-ended" as const);
@@ -5759,6 +5766,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       yield* Effect.logInfo("claude.turn.steered", {
         threadId: input.threadId,
         turnId: turnState.turnId,
+        priority: steerPriority,
         awaiting: turnState.awaitingSteerContinuation !== undefined,
       });
       return { threadId: context.session.threadId, turnId: turnState.turnId };

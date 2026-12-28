@@ -8,6 +8,7 @@ import {
   claudeEchoedPromptUuids,
   claudeResultBelongsToTurn,
   classifyClaudeResultKind,
+  claudeSteerPriority,
   decideClaudeStop,
   decideClaudeTurnClose,
   decideClaudeTurnResult,
@@ -16,6 +17,7 @@ import {
   parseClaudeCliCapabilities,
   readClaudeInterruptReceipt,
   rememberDiscardedSteer,
+  resolveClaudeSteerDelivery,
   type ClaudeResultKind,
   type ClaudeStopDecisionInput,
   type ClaudeTurnCloseInput,
@@ -563,5 +565,19 @@ describe("isClaudeRootTurnFrame", () => {
         frame({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } }),
       ),
     ).toBe(true);
+  });
+});
+
+describe("steer delivery", () => {
+  it("joins at the next step by default, and for any value it does not know", () => {
+    expect(resolveClaudeSteerDelivery("nextStep")).toBe("nextStep");
+    expect(resolveClaudeSteerDelivery("")).toBe("nextStep");
+    expect(resolveClaudeSteerDelivery("immediately")).toBe("nextStep");
+    expect(claudeSteerPriority("nextStep")).toBe("next");
+  });
+
+  it("interrupts the current step only when asked to", () => {
+    expect(resolveClaudeSteerDelivery(" now ")).toBe("now");
+    expect(claudeSteerPriority("now")).toBe("now");
   });
 });

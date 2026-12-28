@@ -490,10 +490,19 @@ Ctrl+Enter, or ⇧⌘↵ / Ctrl+Shift+Enter when your Send shortcut is one of th
 
 How it works:
 
-- Ryco sends the message to Claude Code as a user message with `priority: "now"` and its own id.
-  Claude Code either folds it into the running request at the next tool boundary, or stops the
-  current request and runs the message next. Either way it stays one Ryco turn: the message
-  appears in that turn and the reply continues there, with one working state and one completion.
+- Ryco sends the message to Claude Code as a user message with its own id and a priority. By
+  default the priority is `next`: Claude Code keeps the message in its queue and reads it at the
+  turn's next step, between tool calls. The paragraph it is writing and the tool calls in flight
+  finish first, so nothing is cut off, and Claude Code makes a slow search or fetch step aside
+  for the message. If the reply ends before a next step, the message runs right after it. Either
+  way it stays one Ryco turn: the message appears in that turn and the reply continues there,
+  with one working state and one completion.
+- To make a steer interrupt instead, set **Steered messages** to **Interrupt the current step**
+  in the Claude instance's settings (`steerDelivery: "now"`). The message then goes out with
+  `priority: "now"`: Claude Code stops the request in progress, which ends the paragraph being
+  written and fails the tool calls in flight, and runs the message next. Use it when a long
+  command should not be allowed to finish; Stop followed by a new message does the same in two
+  steps.
 - The turn waits for the steered message's reply only while Claude Code reports more queued work
   (`queued_turn_count > 0`). It never waits on a timer.
 - While Claude waits for an approval, the composer stays usable on desktop and in the app: sending
@@ -508,9 +517,13 @@ How it works:
   never adds an error or a work-log row. A steer sent automatically by the follow-up setting is
   deferred silently; an explicit steer (the Steer button or the opposite shortcut) shows a
   "Not steered" notice saying why.
-- If a steer stops Claude's current request but Claude Code reports no further queued work, the
-  turn completes normally rather than as interrupted, so the queue keeps draining. The steered
-  message then runs as its own request and its reply appears in a background turn.
+- If an interrupting steer stops Claude's current request but Claude Code reports no further
+  queued work, the turn completes normally rather than as interrupted, so the queue keeps
+  draining. The steered message then runs as its own request and its reply appears in a
+  background turn.
+- A message steered at the next step waits for the step in progress. While a long command or a
+  subagent runs, Claude has not read it yet: the transcript shows it in the turn with "Picking
+  this up at the next step" until the turn's next output.
 
 Stop also stops pending steers. On Claude Code versions with `interrupt_cancel_queued_v1`, Stop
 cancels the queued steer with the interrupt. On versions with only `interrupt_receipt_v1`, Ryco
@@ -555,11 +568,13 @@ Known edges:
   the stopped turn, and that turn ends as stopped with the steer's result, so no background turn
   appears.
 
-Not yet verified against a live Claude Code: whether a `priority: "now"` message aborts the
-running request or folds into it, which `terminal_reason` an abort reports, and which
-`queued_turn_count` the aborted result carries. Ryco handles every combination above. The manual
-checks that settle them (steer mid-stream, steer during a Bash tool, Stop right after a steer on
-each capability level) still need to be run and their findings recorded here.
+What the two priorities do is read from Claude Code itself (2.1.337): a message with no priority
+is queued as `next` and absorbed into the running request between tool rounds, and a `now`
+message aborts the request. Not yet verified against a live Claude Code: which `terminal_reason`
+an abort reports and which `queued_turn_count` the aborted result carries. Ryco handles every
+combination above. The manual checks that settle them (steer mid-stream, steer during a Bash
+tool, Stop right after a steer on each capability level, each at both priorities) still need to
+be run and their findings recorded here.
 
 Replay tests play hand-authored Claude Agent SDK frames through the real adapter and orchestrator.
 They cover two of the edges above (a steer accepted as the turn finishes, and a dropped steer that

@@ -16,7 +16,10 @@ import {
 } from "@ryco/client-runtime/state/message-queue";
 
 import type { HeldSendView } from "../../heldSends";
+import { useDelayedUnmount } from "~/hooks/useDelayedUnmount";
+import { DISCLOSURE_CLEANUP_BUFFER_MS, DISCLOSURE_TRANSITION_MS } from "~/lib/disclosureMotion";
 import { cn } from "~/lib/utils";
+import { DisclosureRegion } from "../ui/DisclosureRegion";
 import { HeldSendStatus, type HeldSendActions } from "./HeldSendStatus";
 
 /**
@@ -121,9 +124,41 @@ function movableRange(rows: readonly FollowUpQueueRow[], index: number) {
  * Compact list of messages queued while a turn is running. Each row can be
  * edited, reordered or removed before it is sent on quiescence: by the node,
  * where it keeps the queue, else by this tab.
+ *
+ * The list opens and folds away instead of appearing and vanishing: a steered message passes
+ * through it on its way into the timeline, and the composer above the transcript would
+ * otherwise jump twice. A list the thread opens with is already open.
  */
-export const ComposerQueuedMessages = memo(function ComposerQueuedMessages({
+export const ComposerQueuedMessages = memo(function ComposerQueuedMessages(
+  props: ComposerQueuedMessagesProps,
+) {
+  const present = props.rows.length > 0;
+  // The rows last shown stay through the close, so the list folds away with its content.
+  const [shownRows, setShownRows] = useState(props.rows);
+  if (present && shownRows !== props.rows) setShownRows(props.rows);
+  const mounted =
+    useDelayedUnmount(present, DISCLOSURE_TRANSITION_MS + DISCLOSURE_CLEANUP_BUFFER_MS) || present;
+  const [entered, setEntered] = useState(present);
+  useEffect(() => {
+    if (!present) {
+      setEntered(false);
+      return;
+    }
+    const frame = requestAnimationFrame(() => setEntered(true));
+    return () => cancelAnimationFrame(frame);
+  }, [present]);
+
+  if (!mounted) return null;
+  return (
+    <DisclosureRegion open={present && entered}>
+      <QueuedMessagesList {...props} rows={present ? props.rows : shownRows} leaving={!present} />
+    </DisclosureRegion>
+  );
+});
+
+const QueuedMessagesList = memo(function QueuedMessagesList({
   rows,
+  leaving,
   hold = null,
   wait = null,
   onResume,
@@ -143,11 +178,10 @@ export const ComposerQueuedMessages = memo(function ComposerQueuedMessages({
   onCancelEdit,
   heldSends,
   heldSendActions,
-}: ComposerQueuedMessagesProps) {
-  if (rows.length === 0) {
-    return null;
-  }
-
+}: ComposerQueuedMessagesProps & {
+  /** Folding away: the rows are the last ones shown, and no longer anyone's queue. */
+  readonly leaving: boolean;
+}) {
   const held = hold ? describeQueueHold(hold) : null;
 
   return (
@@ -217,7 +251,7 @@ export const ComposerQueuedMessages = memo(function ComposerQueuedMessages({
           return (
             <li
               key={row.id}
-              data-queued-message-source={row.source}
+              data-queued-message-source={leaving ? undefined : row.source}
               className="flex flex-wrap items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted/50"
             >
               <span className="min-w-0 flex-1 truncate text-xs text-foreground" title={summary}>

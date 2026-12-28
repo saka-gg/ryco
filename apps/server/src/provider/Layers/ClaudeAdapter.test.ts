@@ -11853,7 +11853,7 @@ describe("ClaudeAdapterLive steering", () => {
     query.emit(result);
   };
 
-  it.effect("offers a steer as a now-priority message on the running turn", () => {
+  it.effect("offers a steer to the running turn for its next step", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
       const adapter = yield* ClaudeAdapter;
@@ -11869,11 +11869,32 @@ describe("ClaudeAdapterLive steering", () => {
       assert.equal(String(prompt.uuid), String(turn.turnId));
       assert.isUndefined(prompt.priority);
       const steered = yield* readPrompt;
-      assert.equal(steered.priority, "now");
+      // The reply and tool calls in progress finish first: nothing is cut off.
+      assert.equal(steered.priority, "next");
       assert.isString(steered.uuid);
       assert.notEqual(String(steered.uuid), String(turn.turnId));
       assert.equal(promptText(steered), "also check the tests");
       assert.equal((yield* adapter.listSessions())[0]?.activeTurnId, turn.turnId);
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
+  it.effect("offers a steer that interrupts the current step when the instance asks for it", () => {
+    const harness = makeHarness({ claudeConfig: { steerDelivery: "now" } });
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const log = yield* makeRuntimeEventLog(adapter);
+      const readPrompt = makePromptReader(harness);
+      const turn = yield* startPromptTurn(adapter, harness, log, "steer-now");
+
+      yield* steer(adapter, turn.turnId, "stop and check the tests");
+
+      yield* readPrompt;
+      const steered = yield* readPrompt;
+      assert.equal(steered.priority, "now");
+      assert.equal(promptText(steered), "stop and check the tests");
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),

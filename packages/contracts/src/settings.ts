@@ -509,9 +509,32 @@ export const ClaudeSettings = makeProviderSettingsSchema(
           "100,000 to 1,000,000. Compaction treats the context window as this size. Empty uses the model's window.",
       }),
     ),
+    // Lenient like `autoCompact`: an unknown value is the default (`resolveClaudeSteerDelivery`
+    // on the node).
+    steerDelivery: makeLenientTextSetting("nextStep").pipe(
+      Schema.annotateKey({
+        title: "Steered messages",
+        description:
+          "When Claude reads a message steered into a running turn. At the next step, the reply or tool call in progress finishes first. Interrupting stops it at once.",
+        providerSettingsForm: {
+          control: "select",
+          options: [
+            { value: "nextStep", label: "Join at the next step" },
+            { value: "now", label: "Interrupt the current step" },
+          ],
+        },
+      }),
+    ),
   },
   {
-    order: ["binaryPath", "homePath", "autoCompact", "autoCompactWindow", "launchArgs"],
+    order: [
+      "binaryPath",
+      "homePath",
+      "autoCompact",
+      "autoCompactWindow",
+      "steerDelivery",
+      "launchArgs",
+    ],
   },
 );
 export type ClaudeSettings = typeof ClaudeSettings.Type;
