@@ -509,7 +509,9 @@ describe("Desktop's routes to a Hub machine", () => {
         let emit: (event: DesktopWorkspaceTransportEvent) => void = () => undefined;
         let hold: Promise<void> = Promise.resolve();
         let underWay: Promise<void> | null = null;
+        const reportDirect = vi.fn(async (_report: { readonly direct: boolean }) => undefined);
         const bridge = {
+          reportDesktopWorkspaceDirectRoute: reportDirect,
           prepareDesktopWorkspaceTransport: async () => ({ transportId: String(++transports) }),
           activateDesktopWorkspaceTransport: async (transportId: string) => {
             emit({ type: "open", transportId });
@@ -547,6 +549,7 @@ describe("Desktop's routes to a Hub machine", () => {
         return {
           route: () => useNodeRoutesStore.getState().byEnvironmentId[HUB]?.inUse,
           walk,
+          reportDirect,
           holdReplacement: () => {
             let release: () => void = () => undefined;
             hold = new Promise((resolve) => {
@@ -595,6 +598,21 @@ describe("Desktop's routes to a Hub machine", () => {
           await vi.advanceTimersByTimeAsync(200);
           expect(route()).toBe("lan");
           expect(walk.socketFactory.live).toBe(before);
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("counts a lost direct connection as direct while the machine may just restart", async () => {
+        const { walk, reportDirect } = await connect();
+        try {
+          expect(reportDirect).toHaveBeenLastCalledWith({ environmentId: HUB, direct: true });
+          const lost = { code: 1006, reason: "" };
+          walk.socketFactory.lifecycleHandlers.onClose?.(lost, { intentional: false });
+          await vi.advanceTimersByTimeAsync(20_000);
+          expect(reportDirect).toHaveBeenCalledOnce();
+          await vi.advanceTimersByTimeAsync(10_000);
+          expect(reportDirect).toHaveBeenLastCalledWith({ environmentId: HUB, direct: false });
         } finally {
           walk.stop();
         }

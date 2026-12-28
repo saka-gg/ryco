@@ -92,6 +92,9 @@ export function projectDesktopWorkspaceSummary(
       label: machine.label,
       ...(machine.platform.os === "unknown" ? {} : { platformOs: machine.platform.os }),
       online: machine.presence.online,
+      ...(state.offHubEnvironmentIds.includes(machine.environmentId)
+        ? { offHub: true as const }
+        : {}),
       nativeTrust: machine.nativeTrust,
       connectionState: machine.connectionState,
       canReadMetadata: machine.canReadMetadata,

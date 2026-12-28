@@ -134,6 +134,10 @@ the link there.
   direct address still answers HTTP requests. It keeps a working relay for 5 minutes before
   checking for upgrades again. If the relay also drops, the next retry checks direct routes
   again. A terminal relay refusal still stops automatic retries.
+- What the Hub says of a machine's presence does not end a direct connection: the machine may only
+  have lost the Hub. The app tells Desktop main which machines it reaches directly, and those count as
+  online until the direct connection has been gone for 30 s. A machine whose access the directory
+  withdraws is still disconnected at once.
 
 ## What a surface can show
 

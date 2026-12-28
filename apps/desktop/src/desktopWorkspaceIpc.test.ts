@@ -70,6 +70,7 @@ describe("Desktop workspace IPC boundary", () => {
       "sendTransport",
       "closeTransport",
       "reportConnection",
+      "reportDirectRoute",
       "transportEvent",
       "networkOnline",
     ]);
@@ -198,6 +199,7 @@ describe("Desktop workspace state projections", () => {
     snapshots: [metadata],
     demand: createWorkspaceConnectionDemandState(3),
     queuedEnvironmentIds: [],
+    offHubEnvironmentIds: [],
     accountE2ee: "ready",
     ...overrides,
   });

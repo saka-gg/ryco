@@ -10,6 +10,7 @@ import {
 } from "./desktopHubLinkedRoutes";
 import {
   DesktopWorkspaceIpcSocketFactory,
+  type DesktopWorkspaceLiveRoute,
   type DesktopWorkspaceTransportBridge,
 } from "./desktopWorkspaceSocket";
 
@@ -53,12 +54,16 @@ export function createDesktopWorkspaceRoutes(input: DesktopWorkspaceRoutesInput)
 
 interface DesktopWorkspaceRoutesInput {
   readonly machine: { readonly environmentId: EnvironmentId; readonly label: string };
-  readonly bridge: DesktopWorkspaceTransportBridge & Pick<DesktopBridge, "threadWindow">;
+  readonly bridge: DesktopWorkspaceTransportBridge &
+    Pick<DesktopBridge, "threadWindow" | "reportDesktopWorkspaceDirectRoute">;
   /** Drops what an earlier Desktop kept under a machine's direct id. */
   readonly forgetFolded: (environmentId: EnvironmentId) => Promise<void>;
   /** Starts a new attempt, if this connection is still the machine's; settles once it is ready. */
   readonly reconnect: () => Promise<void>;
 }
+
+/** How long a lost direct connection still counts as direct: a machine that restarts is back by then. */
+const DIRECT_LOST_AFTER_MS = 30_000;
 
 /** The part that decides; exported for its tests. */
 export function createRouteWalk(input: DesktopWorkspaceRoutesInput) {
@@ -85,8 +90,33 @@ export function createRouteWalk(input: DesktopWorkspaceRoutesInput) {
     createDesktopHubLinkedRoutes(machine.environmentId, {
       onRefused: () => keepDesktopMachineDirectAccess(machine, { force: true }),
     }),
-    () => kept?.liveChanged(),
+    () => {
+      reportDirect(socketFactory.live);
+      kept?.liveChanged();
+    },
   );
+  /**
+   * Main ends the connections of machines the Hub reports offline. One that
+   * runs directly does not need the Hub, so main hears which ones do.
+   */
+  let direct = false;
+  let directLost: ReturnType<typeof setTimeout> | null = null;
+  const setDirect = (next: boolean) => {
+    if (directLost !== null) globalThis.clearTimeout(directLost);
+    directLost = null;
+    if (next === direct) return;
+    direct = next;
+    void bridge
+      .reportDesktopWorkspaceDirectRoute?.({ environmentId: machine.environmentId, direct })
+      .catch(() => undefined);
+  };
+  const reportDirect = (live: DesktopWorkspaceLiveRoute | null) => {
+    if (live !== null) setDirect(live.routeKey !== "relay");
+    else if (stopped) setDirect(false);
+    else if (direct) {
+      directLost ??= globalThis.setTimeout(() => setDirect(false), DIRECT_LOST_AFTER_MS);
+    }
+  };
   const reconnect = () => {
     replacing += 1;
     void input
@@ -130,6 +160,7 @@ export function createRouteWalk(input: DesktopWorkspaceRoutesInput) {
     },
     stop: () => {
       stopped = true;
+      setDirect(false);
       upgrading?.abort();
       kept?.stop();
     },

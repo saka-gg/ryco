@@ -5016,6 +5016,7 @@ function registerIpcHandlers(): void {
     DESKTOP_WORKSPACE_IPC.prepareTransport,
     DESKTOP_WORKSPACE_IPC.activateTransport,
     DESKTOP_WORKSPACE_IPC.reportConnection,
+    DESKTOP_WORKSPACE_IPC.reportDirectRoute,
   ]) {
     ipcMain.removeHandler(channel);
   }
@@ -5127,6 +5128,19 @@ function registerIpcHandlers(): void {
     (await ensureDesktopWorkspaceClient()).reportConnection(
       workspaceEnvironmentId(report.environmentId),
       report.connected,
+    );
+  });
+  ipcMain.handle(DESKTOP_WORKSPACE_IPC.reportDirectRoute, async (_event, raw: unknown) => {
+    const report = (typeof raw === "object" ? raw : null) as {
+      readonly environmentId?: unknown;
+      readonly direct?: unknown;
+    } | null;
+    if (typeof report?.direct !== "boolean") {
+      throw new Error("Desktop workspace route report is invalid.");
+    }
+    (await ensureDesktopWorkspaceClient()).reportDirectRoute(
+      workspaceEnvironmentId(report.environmentId),
+      report.direct,
     );
   });
 

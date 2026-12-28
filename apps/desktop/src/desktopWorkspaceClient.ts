@@ -19,6 +19,7 @@ import {
   type WorkspaceConnectionDemandState,
   type WorkspaceConnectionScope,
   type WorkspaceMachineCatalogEntry,
+  type WorkspaceMachineCatalogInput,
   type WorkspaceMetadataCache,
   type WorkspaceMetadataSnapshot,
   type WorkspaceNativeTrustState,
@@ -109,6 +110,8 @@ export interface DesktopWorkspaceClientSnapshot {
   readonly snapshots: ReadonlyArray<WorkspaceMetadataSnapshot>;
   readonly demand: WorkspaceConnectionDemandState;
   readonly queuedEnvironmentIds: ReadonlyArray<EnvironmentId>;
+  /** Online because this app is connected to them directly: the Hub does not reach them. */
+  readonly offHubEnvironmentIds: ReadonlyArray<EnvironmentId>;
   /** Null unless signed in. */
   readonly accountE2ee: DesktopWorkspaceAccountE2ee | null;
   /**
@@ -136,6 +139,7 @@ function stateRevision(state: DesktopWorkspaceClientSnapshot): string {
       .map((entry) => entry.environmentId)
       .toSorted(),
     state.queuedEnvironmentIds,
+    state.offHubEnvironmentIds,
     state.accountE2ee,
   ]);
 }
@@ -167,6 +171,10 @@ export class DesktopWorkspaceClient {
   #identityStatus: DesktopWorkspaceIdentityStatus = { status: "signed-out" };
   #sessionKnown = false;
   #catalog: ReadonlyArray<WorkspaceMachineCatalogEntry> = [];
+  /** What the Hub's directory last said, which the catalog is made of. */
+  #directory: ReadonlyArray<WorkspaceMachineCatalogInput> = [];
+  /** Machines this app is connected to over a direct route, which does not need the Hub. */
+  readonly #direct = new Set<EnvironmentId>();
   #demandOperation: Promise<WorkspaceConnectionDemandPlan> | null = null;
   // The demand planner runs one dial at a time. Losing eligibility invalidates
   // that dial even if a subsequent directory restores eligibility before it ends.
@@ -229,6 +237,9 @@ export class DesktopWorkspaceClient {
       snapshots: this.#availableSnapshots(),
       demand: this.#demand,
       queuedEnvironmentIds: this.#queued,
+      offHubEnvironmentIds: this.#directory
+        .filter((machine) => !machine.online && this.#direct.has(machine.environmentId))
+        .map((machine) => machine.environmentId),
       accountE2ee: ready === null ? null : this.#accountE2ee(ready),
     };
   }
@@ -292,7 +303,7 @@ export class DesktopWorkspaceClient {
     }
     this.#identityStatus = { status: "signed-out" };
     this.#sessionKnown = true;
-    this.#catalog = [];
+    this.#forgetCatalog();
     this.#snapshots.clear();
     this.#demand = createWorkspaceConnectionDemandState(UNIFIED_WORKSPACE_MAX_CONNECTIONS);
     this.#queued = [];
@@ -311,7 +322,7 @@ export class DesktopWorkspaceClient {
       .map((entry) => entry.environmentId);
     this.#identityStatus = { status: "unavailable" };
     this.#sessionKnown = true;
-    this.#catalog = [];
+    this.#forgetCatalog();
     this.#snapshots.clear();
     this.#demand = createWorkspaceConnectionDemandState(UNIFIED_WORKSPACE_MAX_CONNECTIONS);
     this.#queued = [];
@@ -338,6 +349,8 @@ export class DesktopWorkspaceClient {
     this.#rendererEpoch += 1;
     this.#rendererAttached = false;
     this.#warmRestoreOwed = true;
+    this.#direct.clear();
+    this.#reconcileCatalog();
     // A reconcile still running re-plans against this state once its current
     // step returns, and does not record what it asked of the gone document.
     this.#demandRevision += 1;
@@ -362,6 +375,37 @@ export class DesktopWorkspaceClient {
   attachRenderer(): void {
     this.#rendererAttached = true;
     if (this.#takeWarmRestore()) void this.#applyDemand(WAKE_STAGGER_MS);
+  }
+
+  /**
+   * This app's connection to a machine took a direct route, or left it. What
+   * the Hub says of the machine's presence is then no reason to end the
+   * connection: the machine may have lost the Hub, or the Hub just restarted.
+   */
+  reportDirectRoute(environmentId: EnvironmentId, direct: boolean): void {
+    if (direct === this.#direct.has(environmentId)) return;
+    if (direct) this.#direct.add(environmentId);
+    else this.#direct.delete(environmentId);
+    this.#reconcileCatalog();
+    void this.#releaseIneligibleConnections();
+    this.#publish();
+  }
+
+  #forgetCatalog(): void {
+    this.#directory = [];
+    this.#direct.clear();
+    this.#catalog = [];
+  }
+
+  /** The catalog of the directory last read. A machine reached directly is online, whatever the Hub says. */
+  #reconcileCatalog(): void {
+    this.#catalog = reconcileWorkspaceMachineCatalog(
+      this.#directory.map((machine) => ({
+        ...machine,
+        online: machine.online || this.#direct.has(machine.environmentId),
+      })),
+    );
+    this.#syncCatalogConnectionStates();
   }
 
   async refreshCatalog(): Promise<DesktopWorkspaceClientSnapshot> {
@@ -395,9 +439,6 @@ export class DesktopWorkspaceClient {
     const accountE2eeReady = this.#accountE2ee(identity) === "ready";
     const inputs = nodes.map((node, index) => {
       const pin = pins[index];
-      const connected = this.#demand.connections.find(
-        (entry) => entry.environmentId === node.environmentId,
-      )?.connected;
       return {
         environmentId: node.environmentId,
         nodeId: node.id,
@@ -416,11 +457,11 @@ export class DesktopWorkspaceClient {
         online: node.presence.online,
         lastSeenAt: node.presence.lastHeartbeatAt,
         observedAt: this.#now(),
-        connectionState: connected ? ("connected" as const) : ("disconnected" as const),
         revokedAt: node.revokedAt,
       };
     });
-    this.#catalog = reconcileWorkspaceMachineCatalog(inputs);
+    this.#directory = inputs;
+    this.#reconcileCatalog();
     this.#catalogIdentity = identity;
     this.#appliedCatalogRequest = request;
     // Machines stay connected: every directory read renews the kept set, so a
@@ -645,7 +686,7 @@ export class DesktopWorkspaceClient {
       // The Hub answered that this session is signed out: its warm set goes
       // with it. An unreachable Hub keeps it for the resume that follows.
       if (status.status === "signed-out") this.#forgetWarmSet({ deleteStored: true });
-      this.#catalog = [];
+      this.#forgetCatalog();
       this.#snapshots.clear();
       return this.#publish();
     }
@@ -928,10 +969,7 @@ export class DesktopWorkspaceClient {
           environmentId !== local &&
           !this.#warmCooldownUntil.has(environmentId) &&
           this.#catalog.some(
-            (machine) =>
-              machine.environmentId === environmentId &&
-              machine.canConnect &&
-              machine.presence.online,
+            (machine) => machine.environmentId === environmentId && machine.canConnect,
           ),
       )
       .slice(0, this.#demand.platformMaxConnections);

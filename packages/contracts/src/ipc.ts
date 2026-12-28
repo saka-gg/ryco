@@ -664,6 +664,8 @@ export interface DesktopWorkspaceMachineProjection {
   /** As the Hub directory states it; absent when it does not. */
   readonly platformOs?: ExecutionEnvironmentPlatformOs;
   readonly online: boolean;
+  /** Online because this app is connected to it directly: the Hub does not reach it. */
+  readonly offHub?: true;
   readonly nativeTrust: DesktopWorkspaceNativeTrustState;
   readonly connectionState: "disconnected" | "connecting" | "connected" | "error";
   /** Hub metadata can be renamed while the device is offline; this grants no runtime access. */
@@ -1450,6 +1452,11 @@ export interface DesktopBridge {
   reportDesktopWorkspaceConnection?: (input: {
     readonly environmentId: EnvironmentId;
     readonly connected: boolean;
+  }) => Promise<void>;
+  /** The connection to a machine took a direct route, which the Hub's presence says nothing about, or left it. */
+  reportDesktopWorkspaceDirectRoute?: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly direct: boolean;
   }) => Promise<void>;
   onDesktopWorkspaceTransportEvent?: (
     listener: (event: DesktopWorkspaceTransportEvent) => void,

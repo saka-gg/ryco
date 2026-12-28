@@ -258,7 +258,8 @@ function desktopNodeConnection(
 ) {
   const order = desktopNodeRouteOrder(hubEnvironmentId);
   const online = readDesktopWorkspaceState().machines.some(
-    (machine) => machine.environmentId === hubEnvironmentId && machine.online,
+    (machine) =>
+      machine.environmentId === hubEnvironmentId && machine.online && machine.offHub !== true,
   );
   const overHub = live?.routeKey === environmentRouteKey(RELAY_ROUTE);
   const hub: NodeRouteStatus = {

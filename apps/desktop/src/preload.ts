@@ -527,6 +527,8 @@ const bridge: DesktopBridge = {
     ipcRenderer.send(DESKTOP_WORKSPACE_IPC.closeTransport, transportId),
   reportDesktopWorkspaceConnection: (input) =>
     ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.reportConnection, input),
+  reportDesktopWorkspaceDirectRoute: (input) =>
+    ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.reportDirectRoute, input),
   onDesktopWorkspaceTransportEvent: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, transportEvent: unknown) => {
       if (typeof transportEvent !== "object" || transportEvent === null) return;
@@ -626,6 +628,7 @@ if (process.argv.includes("--ryco-thread-window")) {
   delete bridge.getDesktopThreadContentCacheEnabled;
   delete bridge.setDesktopThreadContentCacheEnabled;
   delete bridge.reportDesktopWorkspaceConnection;
+  delete bridge.reportDesktopWorkspaceDirectRoute;
   delete bridge.onDesktopWorkspaceConnectionCommand;
   delete bridge.beginDesktopWorkspaceVerification;
   delete bridge.cancelDesktopWorkspaceVerification;
