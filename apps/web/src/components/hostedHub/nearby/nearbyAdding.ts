@@ -70,9 +70,12 @@ export function addNearbyDevice(input: {
 
   const run = async () => {
     const asked = await bridge.ask(input.deviceId);
-    // Stopped before the device had answered: it must not keep the question.
-    if (operation.signal.aborted) return letGo();
-    if (!asked.ok) return show({ phase: "failed", failure: asked.failure });
+    // Stopped meanwhile: `stop` called the question off, and another one may be under way.
+    if (operation.signal.aborted) return;
+    if (!asked.ok) {
+      if (asked.failure !== "cancelled") show({ phase: "failed", failure: asked.failure });
+      return;
+    }
     show({ phase: "waiting", code: asked.code });
     const answer = await bridge.answer();
     if (operation.signal.aborted) return;

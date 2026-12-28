@@ -74,10 +74,10 @@ export type DesktopNearbyFailure =
   /** The device joins another Hub than the one this app is signed in to. */
   | "other-hub";
 
-/** `code`: the digits the device shows too. */
+/** `code`: the digits the device shows too. `cancelled`: called off, or another one was asked meanwhile. */
 export type DesktopNearbyAsk =
   | { readonly ok: true; readonly code: string }
-  | { readonly ok: false; readonly failure: DesktopNearbyFailure };
+  | { readonly ok: false; readonly failure: DesktopNearbyFailure | "cancelled" };
 
 /** What the person at the device answered: its Hub code, or why there is none. */
 export type DesktopNearbyAnswer =

@@ -292,6 +292,8 @@ export function createNearbyDevices(ports: NearbyDevicesPorts): (raw: unknown) =
   const post = ports.post ?? postJson;
   const known = new Map<string, FoundDevice & { readonly seenAt: number }>();
   let request: Request | null = null;
+  /** The question under way: one that was called off meanwhile must not take the place of the next. */
+  let asking = 0;
 
   const scanNetwork = shared(async (): Promise<DesktopNearbyNetworkScan> => {
     const networks = (ports.readNetworks ?? (() => localNetworks(networkInterfaces())))();
@@ -334,7 +336,7 @@ export function createNearbyDevices(ports: NearbyDevicesPorts): (raw: unknown) =
     return { state: "running", devices };
   });
 
-  const cancel = async () => {
+  const endRequest = async () => {
     const ended = request;
     request = null;
     if (ended === null || ended.cancelled) return;
@@ -342,8 +344,16 @@ export function createNearbyDevices(ports: NearbyDevicesPorts): (raw: unknown) =
     await ended.conversation.cancel().catch(() => undefined);
   };
 
+  const cancel = async () => {
+    asking += 1;
+    await endRequest();
+  };
+
   const ask = async (id: string): Promise<DesktopNearbyAsk> => {
-    await cancel();
+    asking += 1;
+    const own = asking;
+    await endRequest();
+    if (own !== asking) return { ok: false, failure: "cancelled" };
     const device = known.get(id);
     if (device === undefined) return { ok: false, failure: "unreachable" };
     if (device.announcement.protocol !== NEARBY_PROTOCOL_VERSION) {
@@ -354,6 +364,10 @@ export function createNearbyDevices(ports: NearbyDevicesPorts): (raw: unknown) =
       post: (step, body) =>
         post(device.address, device.announcement.port, NEARBY_PATHS[step], body),
     }).catch(() => ({ failure: "unreachable" as const }));
+    if (own !== asking) {
+      if (!("failure" in asked)) await asked.cancel().catch(() => undefined);
+      return { ok: false, failure: "cancelled" };
+    }
     if ("failure" in asked) return { ok: false, failure: asked.failure };
     request = { conversation: asked, cancelled: false };
     return { ok: true, code: asked.code };

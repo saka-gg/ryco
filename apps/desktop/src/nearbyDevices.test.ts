@@ -209,6 +209,41 @@ describe("asking a device", () => {
     expect(device.cancelled).toBe(1);
   });
 
+  it("lets go of a device that answers after the person went on to another", async () => {
+    const first = makeDevice();
+    const second = makeDevice();
+    let reached = false;
+    let firstAnswers: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      firstAnswers = resolve;
+    });
+    const { answer, ask, cancel, scan } = make({
+      askEveryNetwork: async () => [
+        { announcement, address: "192.168.1.9" },
+        { announcement: { ...announcement, instanceId: "other" }, address: "192.168.1.10" },
+      ],
+      post: async (address, port, path, body) => {
+        if (address === "192.168.1.10") return second.post(address, port, path, body);
+        if (path === NEARBY_PATHS.start) {
+          reached = true;
+          await slow;
+        }
+        return first.post(address, port, path, body);
+      },
+    });
+    await scan();
+    const asked = ask();
+    await expect.poll(() => reached).toBe(true);
+    await cancel();
+    expect(await ask("other")).toMatchObject({ ok: true });
+    firstAnswers();
+    expect(await asked).toEqual({ ok: false, failure: "cancelled" });
+    // The first one stops showing the request; the second one still has it.
+    expect([first.cancelled, second.cancelled]).toEqual([1, 0]);
+    second.agree();
+    expect(await answer()).toMatchObject({ ok: true, deviceCode: "WDJB-MJHT" });
+  });
+
   it("answers nothing but its own calls", async () => {
     const { call } = make();
     expect(() => call({ method: "ask", id: "a", address: "10.0.0.1" })).toThrow();
