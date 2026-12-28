@@ -14,6 +14,7 @@ import {
   linkDesktopMachineDirectAccess,
   unlinkDesktopMachineDirectAccess,
 } from "../../../platform/desktopHubLinkedDirectAccess";
+import { useDesktopComputerJoinProblem } from "../../../platform/desktopComputerJoin";
 import {
   retainDesktopWorkspaceInteractiveScope,
   useDesktopWorkspaceState,
@@ -58,10 +59,25 @@ export function DeviceConnections({
   const devices = useMapDevices(choices.filter((choice) => choice !== computer));
   const selected = devices.find((device) => device.environmentId === selectedId) ?? null;
   const setSection = useSettingsDialogStore((state) => state.setSection);
+  // Signed in, and this computer is missing from its own account: said where the devices are.
+  const [stayedOut] = useDesktopComputerJoinProblem(signedIn && hubAccount, computer?.status);
 
   return (
     <>
       <SettingsSection title={t("devices.title")} bare>
+        {stayedOut === null ? null : (
+          <SettingsNotice
+            title={t("join.notInAccount")}
+            className="mb-3"
+            action={
+              <Button size="xs" onClick={() => setSection("account")}>
+                <UserRoundIcon aria-hidden /> {t("join.openAccount")}
+              </Button>
+            }
+          >
+            {t(`join.problem.${stayedOut}`)}
+          </SettingsNotice>
+        )}
         {signedIn || !hubAccount ? null : (
           <SettingsNotice
             title={t("devices.signInTitle")}

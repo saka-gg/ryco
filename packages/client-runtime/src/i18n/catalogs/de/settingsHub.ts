@@ -108,6 +108,8 @@ export default {
   "join.action.retry": "Erneut versuchen",
   "join.action.restart": "Ryco neu starten",
   "join.adding": "Computer wird hinzugefügt …",
+  "join.notInAccount": "Dieser Computer ist noch nicht in deinem Konto",
+  "join.openAccount": "Konto öffnen",
   "join.problem.unreachable":
     "Ryco hat dein Konto nicht erreicht, deshalb ist dieser Computer noch nicht darin. Prüfe die Internetverbindung und versuche es erneut.",
   "join.problem.connection-off":

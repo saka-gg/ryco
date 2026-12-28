@@ -102,6 +102,8 @@ export const settingsHubMessages = defineMessages("settingsHub", {
   "join.action.retry": "Try again",
   "join.action.restart": "Restart Ryco",
   "join.adding": "Adding this computer…",
+  "join.notInAccount": "This computer is not in your account yet",
+  "join.openAccount": "Open Account",
   "join.problem.unreachable":
     "Ryco could not reach your account, so this computer is not in it yet. Check the internet connection and try again.",
   "join.problem.connection-off":

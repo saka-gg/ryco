@@ -1,7 +1,8 @@
 import { settingsHubMessages } from "@ryco/client-runtime/i18n/messages/settingsHub";
-import type { DesktopComputerJoinProblem, DesktopHubLaunchConfig } from "@ryco/contracts";
+import type { DesktopHubLaunchConfig } from "@ryco/contracts";
 import { useEffect, useState } from "react";
 import { useTranslation } from "../i18n";
+import { useDesktopComputerJoinProblem } from "../platform/desktopComputerJoin";
 import { useDesktopWorkspaceState } from "../platform/desktopWorkspace";
 import { useSettingsDialogStore } from "../settingsDialogStore";
 import {
@@ -24,8 +25,13 @@ export function DesktopAccountConnect() {
   const t = useTranslation(settingsHubMessages);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const signedIn = workspace.status === "ready";
   // Signed in, and this computer stayed out of the account: why, as main says it.
-  const [stayedOut, setStayedOut] = useState<DesktopComputerJoinProblem | null>(null);
+  // Read again when this computer appears among the machines: it joined.
+  const [stayedOut, setStayedOut] = useDesktopComputerJoinProblem(
+    signedIn,
+    workspace.localEnvironmentId,
+  );
   // Native account setup only exists where main can run it. Elsewhere the node
   // enrols from Account settings, and this prompt would fail on every click. A
   // PC without a security chip can sign in once the person agreed to that.
@@ -49,24 +55,6 @@ export function DesktopAccountConnect() {
       active = false;
     };
   }, [bridge]);
-  const signedIn = workspace.status === "ready";
-  const readIdentity = bridge?.getHostedIdentityState;
-  useEffect(() => {
-    if (!signedIn || !readIdentity) {
-      setStayedOut(null);
-      return;
-    }
-    let active = true;
-    void readIdentity()
-      .then((identity) => {
-        if (active) setStayedOut(identity.computerProblem ?? null);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-    // Again when this computer appears among the machines: it joined.
-  }, [signedIn, readIdentity, workspace.localEnvironmentId]);
   if (!connect || offer === null) return null;
   if (signedIn && stayedOut === null) return null;
   const signIn = async (withoutChip: boolean) => {

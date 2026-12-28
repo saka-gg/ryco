@@ -640,6 +640,19 @@ describe("the Hub account in the desktop app", () => {
     await expect.element(page.getByText("Found nearby")).not.toBeInTheDocument();
   });
 
+  it("says where the devices are that this computer is missing from its account, and leads to the fix", async () => {
+    Object.assign(window.desktopBridge!, {
+      getHostedIdentityState: async () => ({ status: "ready", computerProblem: "removed" }),
+    });
+    await show(<Devices />);
+    await expect.element(page.getByText("This computer is not in your account yet")).toBeVisible();
+    await expect
+      .element(page.getByText(/This computer was removed from your account/))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Open Account" }).click();
+    expect(useSettingsDialogStore.getState().section).toBe("account");
+  });
+
   it("signs out only after a confirmation, and then offers to sign in again", async () => {
     await show(<DesktopAccountSettings />);
     await expect.element(page.getByText("@sam").first()).toBeVisible();
