@@ -4,6 +4,8 @@ import {
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderInstanceId,
+  ThreadId,
+  type OrchestrationThreadShell,
   type OrchestrationProjectShell,
   type ThreadTurnStartBootstrap,
 } from "@ryco/contracts";
@@ -55,8 +57,10 @@ function fixture(
   const authorize = vi.fn(({ path }: { path: string }) => Effect.succeed(path));
   return {
     input: {
+      threadId: ThreadId.make("thread"),
       settings: { getSettings: Effect.sync(readSettings) },
       projects: {
+        getThreadShellById: () => Effect.succeed(Option.none<OrchestrationThreadShell>()),
         getProjectShellById: readProject,
         getActiveProjectByWorkspaceRoot: readProjectByRoot,
       },
@@ -69,6 +73,56 @@ function fixture(
 }
 
 describe("authoritative bootstrap preferences", () => {
+  const temporary = { afterMinutes: 60, onClose: false, onSettle: false };
+
+  it("refuses a new checkout for a temporary draft or an existing temporary thread", async () => {
+    const f = fixture(true);
+    const thread: OrchestrationThreadShell = {
+      ...createThread,
+      id: f.input.threadId,
+      temporary: { rule: temporary, since: createThread.createdAt },
+      latestTurn: null,
+      updatedAt: createThread.createdAt,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      session: null,
+      latestUserMessageAt: null,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      hasActionableProposedPlan: false,
+    };
+    for (const bootstrap of [
+      { createThread: { ...createThread, temporary }, prepareWorktree },
+      { prepareWorktree },
+    ]) {
+      await expect(
+        Effect.runPromise(
+          resolveBootstrapPreferences({
+            ...f.input,
+            bootstrap,
+            projects: {
+              ...f.input.projects,
+              getThreadShellById: () => Effect.succeed(Option.some(thread)),
+            },
+          }),
+        ),
+      ).rejects.toThrow("Temporary chats");
+    }
+    expect(f.authorize).not.toHaveBeenCalled();
+  });
+
+  it.each([null, "/fixture/existing"])("allows a temporary chat in %s", async (worktreePath) => {
+    const f = fixture(true);
+    const result = await Effect.runPromise(
+      resolveBootstrapPreferences({
+        ...f.input,
+        bootstrap: { createThread: { ...createThread, temporary, worktreePath } },
+      }),
+    );
+    expect(result.runSetupScript).toBe(false);
+  });
+
   it.each([true, false])(
     "inherits setup=%s for a new checkout using one authorized snapshot",
     async (runSetupScript) => {

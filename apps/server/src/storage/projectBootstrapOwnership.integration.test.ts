@@ -7,6 +7,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderInstanceId,
+  ThreadId,
   type OrchestrationProjectShell,
 } from "@ryco/contracts";
 import { applyServerSettingsPatch } from "@ryco/shared/serverSettings";
@@ -89,6 +90,7 @@ it.layer(
         });
         let settingsReads = 0;
         const resolved = yield* resolveBootstrapPreferences({
+          threadId: ThreadId.make("comparison-thread"),
           bootstrap: {
             requireWorktree: true,
             createThread: {
@@ -105,6 +107,7 @@ it.layer(
           },
           settings: { getSettings: Effect.sync(() => (settingsReads++, settings)) },
           projects: {
+            getThreadShellById: () => Effect.die("Unexpected lookup of a new thread"),
             getProjectShellById: () => Effect.succeed(Option.some(project)),
             getActiveProjectByWorkspaceRoot: () => Effect.die("Unexpected second project lookup"),
           },
