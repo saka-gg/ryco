@@ -67,3 +67,32 @@ export const THREAD_WINDOW_MAX_ENCODED_BYTES = 3.5 * 1024 * 1024;
 
 export const encodedJsonBytes = (value: unknown): number =>
   Buffer.byteLength(JSON.stringify(value), "utf8");
+
+/** At least the bytes `value` encodes to as JSON, from string lengths alone. */
+const encodedJsonBytesCeiling = (value: unknown): number => {
+  // One UTF-16 unit takes at most six bytes (`\u001f`, or a lone surrogate).
+  if (typeof value === "string") return value.length * 6 + 2;
+  // No JSON number, boolean or null is longer.
+  if (value === null || typeof value !== "object") return 25;
+  // Encodes to something its own properties do not show: only the real encoding tells.
+  if (typeof (value as { readonly toJSON?: unknown }).toJSON === "function") return Infinity;
+  let bytes = 2;
+  if (Array.isArray(value)) {
+    for (const entry of value) bytes += encodedJsonBytesCeiling(entry) + 1;
+    return bytes;
+  }
+  for (const key in value) {
+    bytes += key.length * 6 + 4;
+    bytes += encodedJsonBytesCeiling((value as Record<string, unknown>)[key]);
+  }
+  return bytes;
+};
+
+/**
+ * Whether `value` encodes to at most `maxBytes` of JSON. A thread window is almost always far
+ * below its limit, and a walk over its string lengths proves that for about a fiftieth of what
+ * encoding it costs the event loop (1 ms for a 550 KB window, which is then encoded again to be
+ * sent). Only a value the walk cannot clear is encoded to measure it.
+ */
+export const encodedJsonFits = (value: unknown, maxBytes: number): boolean =>
+  encodedJsonBytesCeiling(value) <= maxBytes || encodedJsonBytes(value) <= maxBytes;

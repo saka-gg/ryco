@@ -61,7 +61,7 @@ import { TASK_MESSAGE_PENDING_LIMIT_METHOD } from "../provider/Errors.ts";
 import { defineWsHandlers, type WsRpcContext } from "./context.ts";
 import { rpcAccessFor } from "./RpcAccessPolicy.ts";
 import {
-  encodedJsonBytes,
+  encodedJsonFits,
   ORCHESTRATION_SHELL_SNAPSHOT_PAGE_MAX_BYTES,
   THREAD_WINDOW_MAX_ENCODED_BYTES,
 } from "./context/constants.ts";
@@ -341,7 +341,7 @@ export const makeOrchestrationHandlers = (ctx: WsRpcContext) => {
     }).pipe(
       Effect.map((window) => (checkpointSummaries ? withCheckpointFileSummaries(window) : window)),
       Effect.flatMap((window) =>
-        encodedJsonBytes(window) <= THREAD_WINDOW_MAX_ENCODED_BYTES
+        encodedJsonFits(window, THREAD_WINDOW_MAX_ENCODED_BYTES)
           ? Effect.succeed(window)
           : Effect.promise(() => import("./threadWindowByteBudget.ts")).pipe(
               Effect.map((budget) => budget.fitThreadWindowToByteBudget(window)),
