@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, copyFileSync, cpSync, existsSync } from "node:fs";
+import { mkdirSync, copyFileSync, cpSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { homedir } from "node:os";
 import { readFileSync } from "node:fs";
 import {
   buildCachedNativeBinary,
@@ -13,30 +12,8 @@ import {
   sourceTreeFingerprint,
   swiftToolchainIdentity,
 } from "./native-build-cache.mjs";
+import { RUST_TOOLCHAIN, rustTool, windowsPeMatchesArch } from "./rust-tools.mjs";
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// Check the target architecture without executing the helper. In particular,
-// Windows on Arm can run an x64 executable under emulation, so --hello alone
-// cannot establish the architecture of the native artifact.
-export function windowsPeMatchesArch(bytes, arch) {
-  const machine = arch === "x64" ? 0x8664 : arch === "arm64" ? 0xaa64 : null;
-  if (machine === null || bytes.length < 64 || bytes[0] !== 0x4d || bytes[1] !== 0x5a) return false;
-  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const pe = header.getUint32(0x3c, true);
-  if (pe < 64 || pe > bytes.length - 26) return false;
-  if (header.getUint32(pe, true) !== 0x00004550 || header.getUint16(pe + 4, true) !== machine)
-    return false;
-  const optionalSize = header.getUint16(pe + 20, true);
-  const characteristics = header.getUint16(pe + 22, true);
-  // PE32+ fixed optional header, executable image rather than DLL, and bounds.
-  return (
-    optionalSize >= 112 &&
-    optionalSize <= bytes.length - pe - 24 &&
-    (characteristics & 0x0002) !== 0 &&
-    (characteristics & 0x2000) === 0 &&
-    header.getUint16(pe + 24, true) === 0x020b
-  );
-}
-
 export function buildComputerUseHelper(desktopDirectory = desktop, { development = false } = {}) {
   const source = join(desktopDirectory, "native/computer-use-helper");
   // arm64 on macOS (the Mac app is Apple Silicon only); the host's x64 or arm64 elsewhere.
@@ -48,7 +25,7 @@ export function buildComputerUseHelper(desktopDirectory = desktop, { development
   const cacheKey = fingerprint(
     "computer-use-v2",
     inputs,
-    "1.98.1",
+    RUST_TOOLCHAIN,
     process.platform,
     arch,
     process.platform === "darwin" ? swiftToolchainIdentity() : [],
@@ -58,14 +35,7 @@ export function buildComputerUseHelper(desktopDirectory = desktop, { development
   // Retain compiler intermediates outside cloud checkouts across worktrees.
   const targetDirectory = process.env.CARGO_TARGET_DIR
     ? resolve(source, process.env.CARGO_TARGET_DIR)
-    : join(nativeBuildCacheDirectory(), "cargo", "computer-use-1.98.1", cacheKey);
-  // A rustup.rs install puts the rustup proxies in CARGO_HOME/bin; a package-manager rustup
-  // (Homebrew on GitHub's macOS images) puts them on PATH instead.
-  const cargoBin = join(process.env.CARGO_HOME || join(homedir(), ".cargo"), "bin");
-  const rustTool = (name) => {
-    const installed = join(cargoBin, process.platform === "win32" ? `${name}.exe` : name);
-    return existsSync(installed) ? installed : name;
-  };
+    : join(nativeBuildCacheDirectory(), "cargo", `computer-use-${RUST_TOOLCHAIN}`, cacheKey);
   const cargo = rustTool("cargo");
   const rustup = rustTool("rustup");
   function run(command, args) {
@@ -77,7 +47,7 @@ export function buildComputerUseHelper(desktopDirectory = desktop, { development
       );
   }
   const buildArguments = [
-    "+1.98.1",
+    `+${RUST_TOOLCHAIN}`,
     "build",
     "--locked",
     "--release",
@@ -107,7 +77,7 @@ export function buildComputerUseHelper(desktopDirectory = desktop, { development
     build(binary) {
       if (process.platform === "darwin") {
         const target = "aarch64-apple-darwin";
-        run(rustup, ["target", "add", "--toolchain", "1.98.1", target]);
+        run(rustup, ["target", "add", "--toolchain", RUST_TOOLCHAIN, target]);
         run(cargo, [...buildArguments, "--target", target]);
         copyFileSync(join(targetDirectory, target, "release/ryco-computer-use"), binary);
       } else {

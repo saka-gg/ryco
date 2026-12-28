@@ -8,13 +8,33 @@ import type { NetworkInterfaceInfo } from "node:os";
 
 import { isPrivateLanIpv4 } from "./privateAddress.ts";
 
+interface PortRange {
+  readonly first: number;
+  readonly count: number;
+}
+
+/**
+ * Where Ryco takes connections from the local network: the account's own
+ * devices, and the app that adds this one. Each takes the first free port.
+ * The rules for Windows Firewall name the same ports
+ * (`apps/desktop/native/windows-firewall/src/policy.rs`).
+ */
+export const LOCAL_NETWORK_PORTS: PortRange = { first: 3783, count: 10 };
+export const NEARBY_PORTS: PortRange = { first: 3793, count: 5 };
+
+/** The ports to try in turn, and any free one after them. */
+export const portsToTry = ({ first, count }: PortRange): ReadonlyArray<number> => [
+  ...Array.from({ length: count }, (_, index) => first + index),
+  0,
+];
+
 /**
  * Interfaces that lead into this machine (containers, virtual machines, their
  * bridges), into a VPN, or to a phone tethered over it, never to the network
  * the person's other devices are on.
  */
 const NOT_A_LOCAL_NETWORK =
-  /^(?:lo\d*|docker|br-|bridge\d|veth(?!ernet)|virbr|vnet|vmnet|vboxnet|lxc|lxd|incus|cni|flannel|cali|cilium|podman|kube|nerdctl|utun|tun|tap|wg|ppp|ipsec|zt|nordlynx|proton|mullvad|awdl|llw|ap\d|vEthernet \((?:Default Switch|WSL|nat|docker))|virtualbox|vmware|hyper-v|tailscale|wireguard|openvpn|zerotier|loopback/iu;
+  /^(?:lo\d*$|local area connection\*|docker|br-|bridge\d|veth(?!ernet)|virbr|vnet|vmnet|vboxnet|lxc|lxd|incus|cni|flannel|cali|cilium|podman|kube|nerdctl|utun|tun|tap|wg|ppp|ipsec|zt|nordlynx|proton|mullvad|awdl|llw|ap\d|vEthernet \((?:Default Switch|WSL|nat|docker))|virtualbox|vmware|hyper-v|tailscale|wireguard|openvpn|zerotier|loopback/iu;
 
 export interface LocalNetworkAddress {
   readonly address: string;

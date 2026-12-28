@@ -3,7 +3,9 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { buildComputerUseHelper, windowsPeMatchesArch } from "./build-computer-use-helper.mjs";
+import { buildComputerUseHelper } from "./build-computer-use-helper.mjs";
+import { windowsPeMatchesArch } from "./rust-tools.mjs";
+import { windowsPeFixture } from "./windows-pe.fixture.mjs";
 
 vi.mock("node:child_process", () => ({ spawnSync: vi.fn() }));
 
@@ -13,19 +15,6 @@ afterEach(() => {
   vi.resetAllMocks();
   roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true }));
 });
-
-// Header-only fixture: it is data, not a runnable Windows program.
-function windowsPeFixture(arch) {
-  const bytes = Buffer.alloc(64 + 24 + 112);
-  bytes.write("MZ", 0, "ascii");
-  bytes.writeUInt32LE(64, 0x3c);
-  bytes.writeUInt32LE(0x00004550, 64);
-  bytes.writeUInt16LE(arch === "arm64" ? 0xaa64 : 0x8664, 68);
-  bytes.writeUInt16LE(112, 84);
-  bytes.writeUInt16LE(0x0002, 86);
-  bytes.writeUInt16LE(0x020b, 88);
-  return bytes;
-}
 
 function fixture(platform, environment = {}, cacheRoot, windowsBinaryArch) {
   const root = mkdtempSync(join(tmpdir(), "ryco-helper-build-test-"));

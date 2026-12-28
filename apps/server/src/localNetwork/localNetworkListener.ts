@@ -15,13 +15,11 @@ import * as Https from "node:https";
 import type { Socket } from "node:net";
 
 import { DIRECT_ROUTE_IDENTITY_PATH } from "@ryco/contracts/direct-route-identity";
+import { LOCAL_NETWORK_PORTS, portsToTry } from "@ryco/shared/localNetworkAddresses";
 import { isPrivateLanIpv4 } from "@ryco/shared/privateAddress";
 
 import type { LocalNetworkCertificate } from "./localNetworkCertificate.ts";
 
-/** The first port tried by a node that has none yet; it then keeps the one it got. */
-export const LOCAL_NETWORK_PORT = 3783;
-const LOCAL_NETWORK_PORT_ATTEMPTS = 10;
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 /** Far above one person's devices; a flood on the network stops here. */
 const MAX_CONNECTIONS_PER_ADDRESS = 64;
@@ -124,11 +122,11 @@ export function createLocalNetworkListener(input: {
       // Another program has the port now; with nothing else on it, take a new one.
       if (kept !== null || listening.size > 0) return kept;
     }
-    for (let attempt = 0; attempt < LOCAL_NETWORK_PORT_ATTEMPTS; attempt += 1) {
-      const server = await listen(address, LOCAL_NETWORK_PORT + attempt);
+    for (const candidate of portsToTry(LOCAL_NETWORK_PORTS)) {
+      const server = await listen(address, candidate);
       if (server !== null) return server;
     }
-    return listen(address, 0);
+    return null;
   };
 
   const closeServer = (server: Https.Server) =>

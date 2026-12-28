@@ -10,7 +10,8 @@ test-results/
 *.rej
 apps/*/dist
 .perf-results/
-apps/desktop/resources/ryco-desktop-security-helper
+apps/desktop/resources/ryco-desktop-security-helper*
+apps/desktop/resources/ryco-windows-firewall.exe
 apps/desktop/resources/ryco-window-material.node
 .astro
 packages/*/dist
