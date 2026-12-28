@@ -55,8 +55,27 @@ proxy arrangement to bypass production origin policy.
 
 ## Authentication and registration
 
-Desktop and mobile builds default to `https://app.ryco.space`; compatible custom Hub profiles
-remain supported. On macOS Desktop, **Connect Ryco account** starts browser authentication and
+Desktop and mobile builds use `https://app.ryco.space`; mobile keeps its compatible custom Hub
+profiles. Desktop has no field for another address: a person who runs a Hub of their own starts Ryco
+with it in the environment, and sign-in, the account pages it opens and the connector all use it.
+
+```sh
+open -a Ryco --env RYCO_HUB_ORIGIN=https://hub.example # macOS, this start only
+launchctl setenv RYCO_HUB_ORIGIN https://hub.example   # macOS, until the next login
+setx RYCO_HUB_ORIGIN https://hub.example               # Windows, for programs started afterwards
+RYCO_HUB_ORIGIN=https://hub.example ./Ryco.AppImage    # Linux
+```
+
+- It counts for every launch it is set for and is never written to the settings file. Ryco's own
+  restarts keep it. A value that is no Hub address (HTTPS, or HTTP to this computer) is ignored, and
+  the log says why without the value (`apps/desktop/src/desktopHubAddress.ts`).
+- It is Desktop's alone: the bundled server gets the address over its private channel and never the
+  variable, so terminals and agents do not see it.
+- An address that an earlier version saved from its settings field stays in use, so that nobody's own
+  Hub is lost with an update. Settings names it and offers **Use app.ryco.space** once this computer
+  has left that Hub.
+
+On macOS Desktop, **Connect Ryco account** starts browser authentication and
 automatically enables the local node connector after the session has been durably stored. The
 connector restart resumes the local claim and trusted introduction. Temporary local-node setup
 failure does not sign the account out or grant unverified remote access.

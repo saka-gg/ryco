@@ -10,6 +10,7 @@ import {
   makeHubEnrollmentClient,
 } from "./HubEnrollmentClient.ts";
 import { makeLocalHubIdentityStateStore } from "./LocalHubIdentityState.ts";
+import { makeNodeNativeClaimService } from "./NodeNativeClaimService.ts";
 import { makeNodeSigningIdentity } from "./NodeSigningIdentity.ts";
 import type { ProtectedSecretStore } from "./ProtectedSecretStore.ts";
 
@@ -178,6 +179,91 @@ describe("Hub enrollment client", () => {
     });
     expect(polls).toBe(1);
     expect((await test.stateStore.readOrCreate()).pendingEnrollment).toBeNull();
+  });
+
+  it("gives up on an enrollment nobody can finish instead of asking forever", async () => {
+    let clock = now;
+    let polls = 0;
+    const transport: HubEnrollmentTransport = {
+      start: async () => ({
+        deviceCode: "ABCD-EFGH",
+        pollingSecret,
+        expiresAt: now + 600_000,
+        pollIntervalMs: 5_000,
+      }),
+      poll: async () => {
+        polls += 1;
+        return { status: "pending", retryAfterMs: 5_000 };
+      },
+    };
+    const expired = { status: "unavailable", reason: "expired" };
+    const hub = "https://hub.example.com";
+
+    // Its secret is gone from the key store.
+    const lost = await harness(transport, { now: () => clock });
+    await lost.makeClient().start(hub, metadata);
+    const pending = (await lost.stateStore.readOrCreate()).pendingEnrollment;
+    lost.secretStore.values.delete(pending!.pollingSecretName);
+    expect(await lost.makeClient().poll(hub)).toEqual(expired);
+
+    // It was started at another Hub address.
+    const elsewhere = await harness(transport, { now: () => clock });
+    await elsewhere.makeClient().start("https://other.example.com", metadata);
+    expect(await elsewhere.makeClient().poll(hub)).toEqual(expired);
+
+    // Ryco ended before the Hub's answer to the start was saved.
+    const cut = await harness(transport, { now: () => clock });
+    await cut.makeClient().start(hub, metadata);
+    await cut.stateStore.update((state) => ({
+      ...state,
+      revision: state.revision + 1,
+      pendingEnrollment: {
+        ...state.pendingEnrollment!,
+        deviceCode: null,
+        expiresAt: null,
+        pollIntervalMs: null,
+      },
+    }));
+    await expect(cut.makeClient().poll(hub)).rejects.toMatchObject({
+      code: "enrollment_not_resumable",
+    });
+    clock += 60_000;
+    expect(await cut.makeClient().poll(hub)).toEqual(expired);
+
+    expect(polls).toBe(0);
+    for (const test of [lost, elsewhere, cut]) {
+      expect((await test.stateStore.readOrCreate()).pendingEnrollment).toBeNull();
+      expect(test.secretStore.values.size).toBe(0);
+    }
+  });
+
+  it("takes the place of an account sign-in that never finished", async () => {
+    const test = await harness(
+      {
+        start: async () => ({
+          deviceCode: "ABCD-EFGH",
+          pollingSecret,
+          expiresAt: now + 600_000,
+          pollIntervalMs: 5_000,
+        }),
+        poll: async () => ({ status: "pending", retryAfterMs: 5_000 }),
+      },
+      { now: () => now },
+    );
+    const claim = makeNodeNativeClaimService({
+      stateStore: test.stateStore,
+      signingIdentity: test.signingIdentity,
+      now: () => now,
+    });
+    await claim.prepare("https://hub.example.com");
+    const left = (await test.stateStore.readOrCreate()).pendingEnrollment!.keySecretName;
+
+    await test.makeClient().start("https://hub.example.com", metadata);
+    expect((await test.stateStore.readOrCreate()).pendingEnrollment).toMatchObject({
+      kind: "device-code",
+      deviceCode: "ABCD-EFGH",
+    });
+    expect(test.secretStore.values.has(left)).toBe(false);
   });
 
   it("recovers when the first approved poll response is lost", async () => {

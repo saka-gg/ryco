@@ -161,6 +161,7 @@ import {
   resolveDesktopUserDataPath,
 } from "./desktopPaths.ts";
 import { registerDeferredIpcHandlers } from "./deferredIpc.ts";
+import { DESKTOP_HUB_ORIGIN_ENVIRONMENT, resolveDesktopHubAddress } from "./desktopHubAddress.ts";
 import {
   DESKTOP_STARTUP_MARKS_CHANNEL,
   formatRendererStartupMarks,
@@ -793,7 +794,7 @@ let backendObservabilitySettings = readPersistedBackendObservabilitySettings();
  * an explicit act.
  */
 let desktopSettingsUnreadable = false;
-let desktopSettings = ((): DesktopSettings => {
+const savedDesktopSettings = ((): DesktopSettings => {
   try {
     return readDesktopSettings(
       DESKTOP_SETTINGS_PATH,
@@ -818,6 +819,12 @@ let desktopSettings = ((): DesktopSettings => {
     return resolveDefaultDesktopSettings(app.getVersion(), DESKTOP_FLAVOR);
   }
 })();
+const desktopHubAddress = resolveDesktopHubAddress({
+  environment: readEnv(DESKTOP_HUB_ORIGIN_ENVIRONMENT),
+  saved: savedDesktopSettings.hubOrigin,
+  warn: (message) => console.warn(`[desktop] ${message}`),
+});
+let desktopSettings = desktopHubAddress.inUse(savedDesktopSettings);
 let desktopServerExposureMode: DesktopServerExposureMode = desktopSettings.serverExposureMode;
 
 const expectedBackendExitChildren = new WeakSet<ChildProcess.ChildProcess>();
@@ -1642,7 +1649,7 @@ async function runDesktopHostedIdentity(
 function enableDesktopHubConnectorForAccountSetup(): void {
   if (desktopSettings.hubOrigin === null || desktopSettings.hubConnectorEnabled) return;
   const nextSettings = setDesktopHubPreference(desktopSettings, { enabled: true });
-  writeDesktopSettings(DESKTOP_SETTINGS_PATH, nextSettings);
+  writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(nextSettings));
   desktopSettings = nextSettings;
   desktopKeepAwake?.sync();
 }
@@ -1735,7 +1742,7 @@ async function applyDesktopServerExposureMode(
   backendAdvertisedHost = exposure.advertisedHost;
 
   if (options?.persist) {
-    writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopSettings);
+    writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(desktopSettings));
   }
 
   return getDesktopServerExposureState();
@@ -2040,7 +2047,7 @@ function persistDesktopBackendPort(): void {
   }
   const nextSettings: DesktopSettings = { ...desktopSettings, backendPort };
   try {
-    writeDesktopSettings(DESKTOP_SETTINGS_PATH, nextSettings);
+    writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(nextSettings));
     desktopSettings = nextSettings;
   } catch (error) {
     writeDesktopLogHeader(
@@ -4643,7 +4650,7 @@ function notifyRenderersToReconnect(): void {
  * use this; a failed write throws before anything is published.
  */
 function commitDesktopSettings(next: DesktopSettings): void {
-  writeDesktopSettings(DESKTOP_SETTINGS_PATH, next);
+  writeDesktopSettings(DESKTOP_SETTINGS_PATH, desktopHubAddress.stored(next));
   desktopSettings = next;
 }
 
@@ -4736,6 +4743,7 @@ function registerIpcHandlers(): void {
   registerServerAccessIpc({
     desktopHostedIdentityMissing,
     desktopSettings: () => desktopSettings,
+    desktopHubOriginSource: () => desktopHubAddress.source(desktopSettings),
     commitDesktopSettings,
     desktopServerExposureMode: () => desktopServerExposureMode,
     getDesktopServerExposureState,

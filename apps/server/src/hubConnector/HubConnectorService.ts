@@ -132,6 +132,7 @@ export interface HubConnectorServiceShape {
    */
   readonly connectorEnabled: boolean;
   readonly status: HubConnector["status"];
+  readonly pause: HubConnector["pause"];
   readonly resume: HubConnector["resume"];
   readonly enroll: HubConnector["enroll"];
   readonly readEnrollment: HubConnector["readEnrollment"];

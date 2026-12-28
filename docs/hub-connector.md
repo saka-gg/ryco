@@ -424,6 +424,12 @@ contains only bounded non-bearer metadata and protected-store references. The pe
 fallback is opt-in, POSIX-only, and enforces `0700` directories and `0600` regular key files. An
 enrolled node never silently replaces a missing, locked, or corrupt key.
 
+A ceremony nobody can finish ends as expired instead of being polled forever: its secret is gone from
+the key store, it was started at another Hub address, or Ryco ended before the Hub's answer to the
+start was saved. An account sign-in keeps the key it prepares in the same place (`native-claim`). One
+that broke off is no ceremony: the node reports `enrolling`, the next sign-in goes on with that key,
+and a device-code enrollment replaces it.
+
 The non-secret local identity state records the pending ceremony's exact proposed label and whether
 its protected material belongs to the `os` or
 `permissioned-file` custody class. Once material exists, Ryco reopens that same class on future
@@ -501,7 +507,7 @@ Local status exposes only these bounded states:
 
 | State                  | Meaning                                                                           |
 | ---------------------- | --------------------------------------------------------------------------------- |
-| `disabled`             | No polling, socket, reconnect timer, or relay channel exists.                     |
+| `disabled`             | No polling, socket, reconnect timer, or relay channel exists; see `paused` below. |
 | `enrolling`            | Enabled and ready to start device-code enrollment.                                |
 | `awaiting_approval`    | A protected enrollment ceremony is being polled.                                  |
 | `connecting`           | Proof preflight or network connection is in progress.                             |
@@ -517,6 +523,20 @@ consumer, and isolated internal transport failures retry automatically. Backoff 
 uses bounded jitter, honors a bounded `retryAfterMs`, and caps at the configured maximum. The
 attempt counter resets only after the connection remains online for the configured stable interval.
 Only one connection generation and one reconnect timer can exist for the configured Hub.
+
+### Turning it off while it runs
+
+`POST /api/hub/pause` (owner sessions of this node only) closes the connection and its channels and
+drops every retry, in any state. The status is then `disabled` with `paused: true`. Only
+`POST /api/hub/resume` ends it: a wake, a network change, a late answer and leaving the Hub do not.
+The identity stays, and its process lock is handed back, so another local copy may use it meanwhile.
+
+The pause lasts as long as the process. Desktop saves the choice beside it, so its next launch starts
+with the connector off; **Turn off** and **Enable** in its settings then need no restart. A connector
+that was off when Ryco started is not built to run, and turning it on still restarts the app. Signing
+in to the account turns the connection on, as before.
+
+### Retries
 
 Three failures usually clear on their own but could be real, so they retry on their own, much
 slower, schedules — reported as `backing_off` with the specific failure code and the next retry time,
@@ -573,7 +593,7 @@ orphaning key material or leaving state that points at keys which are already go
 `ryco hub resume` retries now instead of on the connector's own schedule, and prints the resulting
 status. It also resets the slow-retry budgets, so after stopping a duplicate process or unlocking a
 credential store the next attempt is immediate and a stopped `connection_replaced` gets a fresh
-hourly budget. Resume is deliberately a no-op for `revoked`, for a stopping connector, for a
+hourly budget. It also ends a pause. Resume is otherwise deliberately a no-op for `revoked`, for a stopping connector, for a
 disabled one, and for a connection that is already up or on its way up — it reports the unchanged
 state rather than implying it acted.
 

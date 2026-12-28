@@ -48,12 +48,11 @@ export const settingsDevicesMessages = defineMessages("settingsDevices", {
   "ssh.connectFailed": "Failed to connect SSH host.",
   "remote.hostRequired": "Enter a backend host.",
   "remote.codeRequired": "Enter a pairing code.",
-  "hosted.blocked": "Hosted app blocked",
-  "hosted.setupRequired": "Setup required for hosted app",
-  "hosted.blockedDescription":
-    "The hosted HTTPS app cannot connect to HTTP endpoints because browsers block mixed content.",
-  "hosted.setupRequiredDescription":
-    "Configure HTTPS access before using this endpoint from the hosted app.",
+  "address.loopbackOnly": "This computer only",
+  "address.loopbackDescription":
+    "This address only works on this computer. Other devices use its network address, Tailscale or the Hub.",
+  "address.directDescription":
+    "For Ryco's apps, and for a browser opened at this address. The website reaches this computer through the Hub instead.",
   "link.hostedAppLink": "Hosted app link",
   "link.backendPairingUrl": "Backend pairing URL",
   "link.copied.hosted-link": "Hosted app link copied",

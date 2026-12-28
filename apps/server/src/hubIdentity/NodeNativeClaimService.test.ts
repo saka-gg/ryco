@@ -205,9 +205,9 @@ describe("NodeNativeClaimService", () => {
     const fingerprint = formatNodePublicKeyFingerprint(descriptor.fingerprint);
     const claim = claimFor(fingerprint);
 
-    await expect(service.prepare("https://other.example.test")).rejects.toBeInstanceOf(
-      NodeNativeClaimError,
-    );
+    await expect(
+      service.sign({ hubOrigin: "https://other.example.test", claim }),
+    ).rejects.toBeInstanceOf(NodeNativeClaimError);
     await expect(
       service.sign({
         hubOrigin: HUB_ORIGIN,
@@ -226,6 +226,28 @@ describe("NodeNativeClaimService", () => {
       }),
     ).rejects.toMatchObject({ code: "native_node_claim_conflict" });
     expect(states.current().activeNode).toBeNull();
+  });
+
+  it("starts over for another Hub address and keeps no key of the unfinished sign-in", async () => {
+    const states = stateStore();
+    const secrets = memoryStore();
+    const service = makeNodeNativeClaimService({
+      stateStore: states,
+      signingIdentity: makeNodeSigningIdentity(secrets),
+      now: () => NOW,
+    });
+    const first = await service.prepare(HUB_ORIGIN);
+    const second = await service.prepare("https://other.example.test");
+    expect(second.state).toBe("prepared");
+    expect(second.fingerprint).not.toEqual(first.fingerprint);
+    expect(states.current().pendingEnrollment).toMatchObject({
+      kind: "native-claim",
+      hubOrigin: "https://other.example.test",
+    });
+    expect([...secrets.values.keys()]).toEqual([states.current().pendingEnrollment?.keySecretName]);
+    // The same address goes on with the same key.
+    const again = await service.prepare("https://other.example.test");
+    expect(again.fingerprint).toEqual(second.fingerprint);
   });
 
   it("does not take over a pending device-code enrollment key", async () => {

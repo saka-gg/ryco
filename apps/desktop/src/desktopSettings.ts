@@ -287,7 +287,8 @@ export function setDesktopHubPreference(
   settings: DesktopSettings,
   input: {
     readonly enabled?: boolean;
-    readonly origin?: string | null;
+    /** Drops an address saved by an earlier version. */
+    readonly resetOrigin?: boolean;
     readonly nodeName?: string | null;
     readonly allowFileSecretStore?: boolean;
   },
@@ -298,23 +299,12 @@ export function setDesktopHubPreference(
       : input.nodeName === null
         ? null
         : normalizeHubNodeName(input.nodeName);
-  // A newly selected Hub is an onboarding action, not a dormant launch
-  // preference. Start its connector on the same relaunch so native account
-  // sign-in can claim the colocated node without a second Enable step.
-  // Callers can still preserve an intentionally disabled connector by
-  // passing `enabled: false` explicitly.
-  const choosesConnector =
-    input.enabled !== undefined || (input.origin !== undefined && input.origin !== null);
-  const hubConnectorEnabled =
-    input.enabled ??
-    (input.origin !== undefined && input.origin !== null ? true : settings.hubConnectorEnabled);
   const next = {
     ...settings,
-    hubConnectorEnabled,
-    hubConnectorDisabledByUser: choosesConnector
-      ? !hubConnectorEnabled
-      : settings.hubConnectorDisabledByUser,
-    hubOrigin: input.origin === undefined ? settings.hubOrigin : input.origin,
+    hubConnectorEnabled: input.enabled ?? settings.hubConnectorEnabled,
+    hubConnectorDisabledByUser:
+      input.enabled === undefined ? settings.hubConnectorDisabledByUser : !input.enabled,
+    hubOrigin: input.resetOrigin === true ? DEFAULT_HOSTED_APP_ORIGIN : settings.hubOrigin,
     hubNodeName: nodeName,
     hubAllowFileSecretStore: input.allowFileSecretStore ?? settings.hubAllowFileSecretStore,
   };
@@ -389,6 +379,9 @@ export function desktopHubAllowsBackgroundNodeClaim(settings: DesktopSettings): 
  * resolved its standby connector to off (an existing identity, or no usable
  * key store): then nothing runs the enable until a relaunch does.
  * `runningConnectorEnabled` is what the backend reports, `null` while unknown.
+ *
+ * Nor does turning off a connector the backend was launched with, or turning
+ * that one on again: it pauses and resumes in place (`/api/hub/pause`).
  */
 export function desktopHubLaunchNeedsRestart(
   persisted: DesktopHubConnectorLaunch,
@@ -396,7 +389,7 @@ export function desktopHubLaunchNeedsRestart(
   runningConnectorEnabled: boolean | null,
 ): boolean {
   return (
-    persisted.enabled !== running.enabled ||
+    (persisted.enabled && !running.enabled) ||
     persisted.origin !== running.origin ||
     persisted.nodeName !== running.nodeName ||
     persisted.allowFileSecretStore !== running.allowFileSecretStore ||

@@ -68,6 +68,14 @@ const CEREMONY: HubEnrollmentCeremonyDetail = {
   pollIntervalMs: 5_000,
 };
 
+const PAUSED_STATUS: HubConnectorStatus = {
+  state: "disabled",
+  paused: true,
+  transitionedAt: "1970-01-01T00:00:00.000Z",
+  activeChannels: 0,
+  queuedBytes: 0,
+} as HubConnectorStatus;
+
 interface ConnectorStub {
   /** Statuses returned in order; the last one repeats once exhausted. */
   readonly statuses: ReadonlyArray<HubConnectorStatus>;
@@ -78,11 +86,16 @@ interface ConnectorStub {
 }
 
 const makeConnectorStub = (stub: ConnectorStub) => {
+  let pauseCalls = 0;
   let resumeCalls = 0;
   let statusIndex = 0;
   const service = {
     connectorEnabled: true,
     status: () => stub.statuses[Math.min(statusIndex, stub.statuses.length - 1)]!,
+    pause: async () => {
+      pauseCalls += 1;
+      return PAUSED_STATUS;
+    },
     resume: async () => {
       resumeCalls += 1;
       if (stub.resumeThrows) throw new Error("boom: origin https://hub.example.test node_abc123");
@@ -105,6 +118,7 @@ const makeConnectorStub = (stub: ConnectorStub) => {
   };
   return {
     service,
+    pauseCalls: () => pauseCalls,
     resumeCalls: () => resumeCalls,
   };
 };
@@ -147,6 +161,7 @@ const withHubRoutes = <A, E, R>(
     readonly origin: string;
     readonly ownerToken: string;
     readonly clientToken: string;
+    readonly pauseCalls: () => number;
     readonly resumeCalls: () => number;
   }) => Effect.Effect<A, E, R>,
   devUrl?: URL,
@@ -191,6 +206,7 @@ const withHubRoutes = <A, E, R>(
           origin: `http://127.0.0.1:${address.port}`,
           ownerToken: owner.token,
           clientToken: client.token,
+          pauseCalls: connector.pauseCalls,
           resumeCalls: connector.resumeCalls,
         });
       }).pipe(Effect.provide(Layer.mergeAll(appLayer, NodeServices.layer))),
@@ -247,6 +263,31 @@ const get = (origin: string, path: string, token?: string) =>
   );
 
 it.layer(NodeServices.layer)("hub connector http routes", (it) => {
+  it.effect("pause turns the connector off for an owner of this node, and nobody else", () =>
+    withHubRoutes(
+      { statuses: [ONLINE_STATUS] },
+      ({ origin, ownerToken, clientToken, pauseCalls }) =>
+        Effect.gen(function* () {
+          const refused = [
+            yield* post(origin, "/api/hub/pause"),
+            yield* post(origin, "/api/hub/pause", clientToken),
+            yield* post(origin, "/api/hub/pause", ownerToken, "https://elsewhere.example"),
+          ];
+          assert.deepEqual(
+            refused.map((response) => response.status),
+            [401, 403, 403],
+          );
+          assert.equal(pauseCalls(), 0);
+
+          const response = yield* post(origin, "/api/hub/pause", ownerToken);
+          assert.equal(response.status, 200);
+          const body = (yield* Effect.promise(() => response.json())) as HubConnectorStatus;
+          assert.deepEqual([body.state, body.paused], ["disabled", true]);
+          assert.equal(pauseCalls(), 1);
+        }),
+    ),
+  );
+
   it.effect("resume returns the resulting status to an owner session", () =>
     withHubRoutes(
       { statuses: [DEGRADED_OPERATOR_STATUS, ONLINE_STATUS] },

@@ -142,6 +142,9 @@ function validateMetadata(metadata: HubEnrollmentMetadata): HubEnrollmentMetadat
  */
 const ENROLLMENT_CLOCK_SKEW_ALLOWANCE_MS = E2EE_MAX_CLOCK_SKEW;
 
+/** Longer than the Hub is given to answer a start: a record without that answer is then left over. */
+const ENROLLMENT_START_GRACE_MS = 60_000;
+
 function validateStartResponse(
   response: HubEnrollmentStartResponse,
   now: number,
@@ -276,7 +279,12 @@ export function makeHubEnrollmentClient(
       return clientError("enrollment_invalid_input");
     }
     const metadata = validateMetadata(rawMetadata);
-    const initial = await dependencies.stateStore.readOrCreate();
+    let initial = await dependencies.stateStore.readOrCreate();
+    if (initial.activeNode === null && initial.pendingEnrollment?.kind === "native-claim") {
+      // The key of an account sign-in that never finished. The person chose this way instead.
+      await clearPending(initial.pendingEnrollment);
+      initial = await dependencies.stateStore.readOrCreate();
+    }
     if (initial.activeNode !== null || initial.pendingEnrollment !== null) {
       return clientError("enrollment_conflict");
     }
@@ -379,27 +387,31 @@ export function makeHubEnrollmentClient(
       return activePollResult(state.activeNode, state.environmentId);
     }
     const pending = state.pendingEnrollment;
-    if (
-      pending === null ||
-      (pending.kind ?? "device-code") !== "device-code" ||
-      pending.hubOrigin !== hubOrigin ||
-      pending.expiresAt === null ||
-      pending.pollIntervalMs === null
-    ) {
+    if (pending === null || (pending.kind ?? "device-code") !== "device-code") {
       return clientError("enrollment_not_resumable");
+    }
+    /** Nobody can finish it any more, so it goes instead of being asked about forever. */
+    const discard = async (): Promise<HubEnrollmentPollResponse> => {
+      await clearPending(pending).catch(() => clientError("enrollment_local_state_failed"));
+      return { status: "unavailable", reason: "expired" };
+    };
+    if (pending.hubOrigin !== hubOrigin) return discard();
+    if (pending.expiresAt === null || pending.pollIntervalMs === null) {
+      // Ryco ended before the Hub's answer was saved, or that answer is still on its way.
+      return now() >= pending.createdAt + ENROLLMENT_START_GRACE_MS
+        ? discard()
+        : clientError("enrollment_not_resumable");
     }
     if (pending.cleanupRequested) {
       await clearPending(pending).catch(() => clientError("enrollment_local_state_failed"));
       return { status: "unavailable", reason: "rejected" };
     }
-    if (now() >= pending.expiresAt + ENROLLMENT_CLOCK_SKEW_ALLOWANCE_MS) {
-      await clearPending(pending).catch(() => clientError("enrollment_local_state_failed"));
-      return { status: "unavailable", reason: "expired" };
-    }
+    if (now() >= pending.expiresAt + ENROLLMENT_CLOCK_SKEW_ALLOWANCE_MS) return discard();
     const pollingSecret = await dependencies.secretStore.get(pending.pollingSecretName);
     if (pollingSecret === null || pollingSecret.byteLength !== 32) {
+      // The key store answered: what it takes to ask the Hub is gone.
       pollingSecret?.fill(0);
-      return clientError("enrollment_not_resumable");
+      return discard();
     }
     let response: HubEnrollmentPollResponse;
     try {

@@ -90,7 +90,6 @@ export const GET_KEEP_AWAKE_STATE_CHANNEL = "desktop:get-keep-awake-state";
 export const SET_KEEP_AWAKE_MODE_CHANNEL = "desktop:set-keep-awake-mode";
 export const GET_HUB_LAUNCH_CONFIG_CHANNEL = "desktop:get-hub-launch-config";
 export const SET_HUB_LAUNCH_CONFIG_CHANNEL = "desktop:set-hub-launch-config";
-export const VALIDATE_HUB_ORIGIN_CHANNEL = "desktop:validate-hub-origin";
 export const RESTART_APP_CHANNEL = "desktop:restart-app";
 
 // Hosted account.

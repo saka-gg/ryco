@@ -110,7 +110,7 @@ export default {
     "Ryco bevorzugt weiterhin den Zugangsdatenspeicher des Systems. Das erlaubt nur die gehärtete POSIX-Datei als Ausweichlösung, wenn dieser Speicher nicht verfügbar ist.",
   "advanced.startup.title": "Wer den Start verantwortet",
   "advanced.startup.description":
-    "Die Desktop-App verwaltet die Hub-Startwerte ihres mitgelieferten Servers und startet ihn neu, um sie anzuwenden. Exportierte Hub-Umgebungsvariablen überschreiben dieses Panel nicht.",
+    "Die Desktop-App verwaltet die Hub-Startwerte ihres mitgelieferten Servers und startet ihn neu, um sie anzuwenden. Von den Hub-Umgebungsvariablen zählt hier nur RYCO_HUB_ORIGIN.",
   "advanced.startup.status":
     "Die Hub-Adresse bleibt außerhalb der normalen Servereinstellungen, der Diagnose und der Support-Ausgabe.",
   "advanced.cli.title": "CLI-Entsprechungen",
@@ -157,6 +157,8 @@ export default {
   "error.restartUnavailable": "Der Desktop-Neustart ist nicht verfügbar.",
   "error.generic": "Das hat nicht funktioniert.",
   "error.saveOrigin": "Die Hub-Adresse konnte nicht gespeichert werden.",
+  "error.turnOffNotSaved":
+    "Die Verbindung ist jetzt aus, aber Ryco konnte das nicht speichern. Beim nächsten Start verbindet es sich wieder.",
   "error.nodeNameLength": "Verwende höchstens 100 Zeichen.",
   "error.saveNodeName": "Der Hub-Gerätename konnte nicht gespeichert werden.",
   "error.saveKeyStorage":
@@ -167,13 +169,6 @@ export default {
     "Speicherung in einer geschützten Datei erlauben, wenn der Zugangsdatenspeicher des Systems nicht verfügbar ist? Ryco startet neu. Vorhandene Schlüssel werden nicht verschoben.",
   "confirm.stopFileStore":
     "Hub-Schlüssel nicht mehr in einer geschützten Datei speichern? Ryco startet neu.",
-  "origin.empty": "Gib eine Hub-Adresse ein.",
-  "origin.too_long": "Diese Adresse ist zu lang.",
-  "origin.not_a_url": "Das sieht nicht nach einer Adresse aus.",
-  "origin.insecure_scheme": "Eine Hub-Adresse muss https verwenden.",
-  "origin.has_credentials": "Entferne Benutzername und Passwort aus der Adresse.",
-  "origin.has_path": "Verwende nur die Adresse des Hubs, ohne Pfad.",
-  "origin.invalid": "Diese Adresse kann nicht verwendet werden.",
 
   "hub.title": "Hub",
   "hub.connection": "Verbindung",
@@ -182,6 +177,8 @@ export default {
   "hub.loading": "Wird geladen …",
   "hub.connectionDescription":
     "Erreiche diesen Computer von überall, auch hinter NAT oder CGNAT, ohne einen Port zu öffnen.",
+  "hub.connectionSeparate":
+    "Sie gehört zu diesem Computer, nicht zu deiner Anmeldung: Deine anderen Geräte erreichen ihn auch, während diese App abgemeldet ist.",
   "hub.stale": "{status} · zuletzt vor {seconds} s geprüft",
   "hub.readyForAccount": "Bereit für die Kontoeinrichtung",
   "hub.restartRequired": "Gespeicherte Hub-Einstellungen gelten nach dem Neustart von Ryco.",
@@ -257,11 +254,13 @@ export default {
     "GitHub funktioniert dann nicht mehr als Anmeldemethode für Ryco. Ryco lehnt die Änderung ab, wenn es deine einzige primäre Anmeldemethode ist. Der Repository-Zugriff ist davon getrennt.",
   "github.disconnectConfirm": "GitHub trennen",
   "address.title": "Hub-Adresse",
-  "address.description": "Die Adresse des Hubs, den du oder dein Team betreibt.",
-  "address.locked":
-    "Gesperrt, solange dieser Rechner registriert ist. Verlasse diesen Hub, um sie zu ändern.",
-  "address.useSuggestion": "{origin} verwenden",
-  "address.saveAndRestart": "Speichern und neu starten",
+  "address.default":
+    "Der Hub, den Ryco betreibt. Für einen anderen starte Ryco mit RYCO_HUB_ORIGIN.",
+  "address.environment": "Durch RYCO_HUB_ORIGIN festgelegt, wo Ryco gestartet wurde.",
+  "address.saved": "Diese Adresse hast du in einer früheren Version von Ryco eingegeben.",
+  "address.savedEnrolled":
+    "Diese Adresse hast du in einer früheren Version von Ryco eingegeben. Verlasse diesen Hub, um zu app.ryco.space zurückzukehren.",
+  "address.useDefault": "app.ryco.space verwenden",
   "name.title": "Gerätename",
   "name.description":
     "Wähle den Namen, der auf dem Freigabebildschirm des Hubs vorgeschlagen wird. Lass ihn leer für einen stabilen automatischen Namen.",
@@ -272,6 +271,7 @@ export default {
   "name.placeholder": "Automatisch: Rechnername · Gerätecode",
   "name.label": "Hub-Gerätename",
   "name.saving": "Wird gespeichert …",
+  "name.saveAndRestart": "Speichern und neu starten",
   "access.title": "Wer sich verbinden kann",
   "access.description":
     "Wird auf dem Hub verwaltet, nicht hier. Sitzungen über den Hub tragen eine Rolle: Betrachter lesen, Bediener bearbeiten Dateien und nutzen Terminals, Besitzer ändern zusätzlich Zugangsdaten und Serverrichtlinien.",

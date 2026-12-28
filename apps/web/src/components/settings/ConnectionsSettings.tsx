@@ -421,32 +421,16 @@ function endpointRowClassName(presentation: AccessSectionPresentation, isAvailab
   return cn(ENDPOINT_ROW_CLASSNAME, !isAvailable && "bg-muted/24");
 }
 
-function hostedHttpsCompatibilityLabel(
-  compatibility: AdvertisedEndpoint["compatibility"]["hostedHttpsApp"],
-  t: DevicesTranslator,
-): string | null {
-  switch (compatibility) {
-    case "mixed-content-blocked":
-      return t("hosted.blocked");
-    case "requires-configuration":
-      return t("hosted.setupRequired");
-    default:
-      return null;
-  }
-}
-
-function hostedHttpsCompatibilityDescription(
-  compatibility: AdvertisedEndpoint["compatibility"]["hostedHttpsApp"],
-  t: DevicesTranslator,
-): string | null {
-  switch (compatibility) {
-    case "mixed-content-blocked":
-      return t("hosted.blockedDescription");
-    case "requires-configuration":
-      return t("hosted.setupRequiredDescription");
-    default:
-      return null;
-  }
+/**
+ * Who can use a plain-HTTP address, or `null` for one that needs no word. It is
+ * no fault of the address: a page from an HTTPS website, app.ryco.space among
+ * them, may not call any HTTP address, whatever its port.
+ */
+function endpointAudience(endpoint: AdvertisedEndpoint, t: DevicesTranslator): string | null {
+  if (endpoint.reachability === "loopback") return t("address.loopbackDescription");
+  return endpoint.compatibility.hostedHttpsApp === "mixed-content-blocked"
+    ? t("address.directDescription")
+    : null;
 }
 
 /** The dialog's only reach into the node: mint a client code, revoke one code. */
@@ -1137,14 +1121,6 @@ const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow({
   const t = useTranslation(settingsDevicesMessages);
   const isAvailable = endpoint.status === "available";
   const needsTailscaleSetup = isTailscaleHttpsEndpoint(endpoint) && endpoint.status !== "available";
-  const hostedCompatibilityLabel = hostedHttpsCompatibilityLabel(
-    endpoint.compatibility.hostedHttpsApp,
-    t,
-  );
-  const hostedCompatibilityDescription = hostedHttpsCompatibilityDescription(
-    endpoint.compatibility.hostedHttpsApp,
-    t,
-  );
   const canDisableTailscaleServe =
     isTailscaleHttpsEndpoint(endpoint) && endpoint.status === "available";
   const shouldShowEndpointUrl = !needsTailscaleSetup;
@@ -1172,16 +1148,10 @@ const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow({
               {t("endpoint.setupRequired")}
             </Badge>
           ) : null}
-          {hostedCompatibilityLabel ? (
-            <span
-              className="inline-flex shrink-0"
-              title={hostedCompatibilityDescription ?? undefined}
-            >
-              <Badge size="sm" variant="warning">
-                <TriangleAlertIcon aria-hidden />
-                {hostedCompatibilityLabel}
-              </Badge>
-            </span>
+          {endpoint.reachability === "loopback" ? (
+            <Badge size="sm" variant="outline" className="shrink-0">
+              {t("address.loopbackOnly")}
+            </Badge>
           ) : null}
         </div>
         <div className="ml-auto flex min-h-6 shrink-0 items-center justify-end gap-2">
@@ -1273,25 +1243,10 @@ function NetworkAccessDescription({
     return fallback;
   }
 
-  const compatibilityLabel = hostedHttpsCompatibilityLabel(
-    endpoint.compatibility.hostedHttpsApp,
-    t,
-  );
+  const audience = endpointAudience(endpoint, t);
   const summary = (
     <>
       <span className="min-w-0 truncate">{endpoint.httpBaseUrl}</span>
-      {compatibilityLabel ? (
-        <span
-          className="inline-flex shrink-0 items-center gap-1 text-[11px] text-warning-foreground"
-          title={
-            hostedHttpsCompatibilityDescription(endpoint.compatibility.hostedHttpsApp, t) ??
-            undefined
-          }
-        >
-          <TriangleAlertIcon aria-hidden className="size-3" />
-          {compatibilityLabel}
-        </span>
-      ) : null}
       {hiddenEndpointCount > 0 ? (
         <span className="shrink-0 text-xs font-medium">
           {expanded ? t("common.hide") : `+${hiddenEndpointCount}`}
@@ -1301,21 +1256,24 @@ function NetworkAccessDescription({
   );
 
   return (
-    <span className="inline-flex min-w-0 max-w-full items-baseline gap-1">
-      <span className="shrink-0">{t("endpoint.reachableAt")}</span>
-      {hiddenEndpointCount > 0 ? (
-        <button
-          type="button"
-          className="inline-flex min-w-0 max-w-full items-baseline gap-2 border-b border-dotted border-muted-foreground/60 text-left text-muted-foreground underline-offset-4 hover:border-foreground hover:text-foreground"
-          onClick={onToggleExpanded}
-          aria-expanded={expanded}
-        >
-          {summary}
-        </button>
-      ) : (
-        <span className="inline-flex min-w-0 max-w-full items-baseline gap-2">{summary}</span>
-      )}
-    </span>
+    <>
+      <span className="inline-flex min-w-0 max-w-full items-baseline gap-1">
+        <span className="shrink-0">{t("endpoint.reachableAt")}</span>
+        {hiddenEndpointCount > 0 ? (
+          <button
+            type="button"
+            className="inline-flex min-w-0 max-w-full items-baseline gap-2 border-b border-dotted border-muted-foreground/60 text-left text-muted-foreground underline-offset-4 hover:border-foreground hover:text-foreground"
+            onClick={onToggleExpanded}
+            aria-expanded={expanded}
+          >
+            {summary}
+          </button>
+        ) : (
+          <span className="inline-flex min-w-0 max-w-full items-baseline gap-2">{summary}</span>
+        )}
+      </span>
+      {audience === null ? null : <span className="block">{audience}</span>}
+    </>
   );
 }
 
