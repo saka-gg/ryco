@@ -168,8 +168,14 @@ describe("Desktop native E2EE handshake service", () => {
       retryAfterMs: 4_000,
     });
     await expect(again()).resolves.toEqual({ kind: "unavailable", retryAfterMs: 4_000 });
-    resolve.mockResolvedValueOnce({ kind: "blocked", reason: "policy-rollback" });
-    await expect(again()).resolves.toEqual({ kind: "strict-unavailable" });
+    for (const refusal of [
+      { kind: "blocked", reason: "policy-rollback" },
+      { kind: "recovery-required", reason: "account-authorization-unavailable", refused: true },
+      { kind: "recovery-required", reason: "enrollment-unavailable" },
+    ] as const) {
+      resolve.mockResolvedValueOnce(refusal);
+      await expect(again()).resolves.toEqual({ kind: "strict-unavailable" });
+    }
     agreement.secretKey.fill(0);
   });
 

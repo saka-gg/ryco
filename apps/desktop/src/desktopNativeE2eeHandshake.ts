@@ -322,6 +322,7 @@ export class DesktopNativeE2eeHandshakeService {
       const accountAuthority = this.#accountAuthority;
       if (accountAuthority === undefined) return { kind: "strict-unavailable" };
       const enrollment = accountAuthority.enrollmentState();
+      if (enrollment?.status === "revoked") return { kind: "strict-unavailable" };
       if (enrollment?.status !== "ready" || enrollment.ready === null) {
         return { kind: "unavailable" };
       }
@@ -349,7 +350,11 @@ export class DesktopNativeE2eeHandshakeService {
           return { kind: "update-required" };
         }
         // The machine is offline, or the Hub is down, restarting or busy: nothing was refused.
-        if (resolution.kind === "recovery-required") {
+        if (
+          resolution.kind === "recovery-required" &&
+          resolution.reason === "account-authorization-unavailable" &&
+          resolution.refused !== true
+        ) {
           return {
             kind: "unavailable",
             ...(resolution.retryAfterMs === undefined

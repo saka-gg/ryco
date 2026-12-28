@@ -546,13 +546,17 @@ describe("Desktop's routes to a Hub machine", () => {
         let hold: Promise<void> = Promise.resolve();
         let underWay: Promise<void> | null = null;
         let relayAnswers = true;
+        let relayRefuses = false;
         const closed: string[] = [];
         const reportDirect = vi.fn(async (_report: { readonly direct: boolean }) => undefined);
         const bridge = {
           reportDesktopWorkspaceDirectRoute: reportDirect,
           prepareDesktopWorkspaceTransport: async () => ({ transportId: String(++transports) }),
           activateDesktopWorkspaceTransport: async (transportId: string) => {
-            if (relayAnswers) emit({ type: "open", transportId });
+            if (relayRefuses) {
+              const refusal = { code: 4401, reason: "Relay unavailable", retryable: false };
+              emit({ type: "close", transportId, ...refusal });
+            } else if (relayAnswers) emit({ type: "open", transportId });
             return { ok: true } as const;
           },
           sendDesktopWorkspaceTransport: () => undefined,
@@ -589,6 +593,10 @@ describe("Desktop's routes to a Hub machine", () => {
           walk,
           closed,
           reportDirect,
+          /** The Hub withdrew this account's access. */
+          refuseRelay: () => {
+            relayRefuses = true;
+          },
           /** The relay opens a channel only once told to: the machine itself hangs. */
           holdRelay: () => {
             relayAnswers = false;
@@ -672,6 +680,25 @@ describe("Desktop's routes to a Hub machine", () => {
           await vi.advanceTimersByTimeAsync(1);
           await vi.waitFor(() => expect(route()).toBe("hub"));
           expect(reportDirect).toHaveBeenLastCalledWith({ environmentId: HUB, direct: false });
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("ends the direct connection when the Hub refuses the machine meanwhile", async () => {
+        const { walk, refuseRelay } = await connect();
+        const { lifecycleHandlers: on } = walk.socketFactory;
+        const socket = main.opened.at(-1)! as WebSocket;
+        const close = vi.spyOn(socket, "close");
+        refuseRelay();
+        try {
+          goSilent();
+          on.onRequestStart?.(request);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS);
+          await vi.waitFor(() => expect(close).toHaveBeenCalled());
+          expect(on.shouldReconnect?.()).toBe(false);
+          await expect(walk.socketFactory.nextUrl()).rejects.toThrow("requires attention");
+          expect(walk.socketFactory.mayUpgrade).toBe(false);
         } finally {
           walk.stop();
         }

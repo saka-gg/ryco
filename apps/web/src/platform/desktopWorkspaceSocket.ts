@@ -311,6 +311,8 @@ export class DesktopWorkspaceIpcSocketFactory {
   #pendingOpened: OpenedRoute | null = null;
   /** The route opened beside the live connection, for the next attempt to take. */
   #upgradeTo: OpenedRoute | null = null;
+  /** The relay socket opened, or opening, beside a silent direct connection. */
+  #relayBeside: DesktopWorkspaceIpcSocket | null = null;
   #pendingRouteCheck: AbortController | null = null;
   #activeRoute: DesktopWorkspaceActiveRoute | null = null;
   /** Do not drop a working fallback for an address that just failed at the socket layer. */
@@ -457,6 +459,7 @@ export class DesktopWorkspaceIpcSocketFactory {
     const prepared = await this.#bridge.prepareDesktopWorkspaceTransport?.(this.#environmentId);
     if (!prepared) return null;
     const socket = this.#relaySocket(prepared.transportId);
+    this.#relayBeside = socket;
     const opened = await new Promise<boolean>((resolve) => {
       signal.addEventListener("abort", () => resolve(false), { once: true });
       socket.addEventListener("open", () => resolve(true), { once: true });
@@ -466,6 +469,13 @@ export class DesktopWorkspaceIpcSocketFactory {
     if (opened) return { routeKey: "relay", url: socket.url, socket };
     socket.close();
     return null;
+  }
+
+  /** The relay refused the machine: its direct connection ends too, and nothing tries again. */
+  #refusedBeside(): void {
+    this.#relayRefused = true;
+    this.#retryable = false;
+    if (this.#activeRoute !== "relay") this.#currentSocket?.close();
   }
 
   /** Something that wants an answer went out: on a direct route, notice when nothing comes back. */
@@ -713,7 +723,10 @@ export class DesktopWorkspaceIpcSocketFactory {
       transportId,
       bridge: this.#bridge,
       onClose: (event) => {
-        if (this.#currentSocket !== socket) return;
+        if (this.#currentSocket !== socket) {
+          if (this.#relayBeside === socket && event.retryable === false) this.#refusedBeside();
+          return;
+        }
         this.#retryable = event.retryable ?? true;
         if (event.retryable === false) this.#relayRefused = true;
         this.#retryAfterMs = event.retryAfterMs;
