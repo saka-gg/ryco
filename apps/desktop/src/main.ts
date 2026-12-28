@@ -1323,6 +1323,7 @@ const ensureDesktopWorkspaceRelayManager = lazyAsyncResource(
     });
     const manager = new DesktopWorkspaceRelayManager({
       sessionStream: () => desktopHubSession?.manager.streamFactory(),
+      onSuspect: () => desktopHubSession?.manager.probe(),
       authority: {
         resolveTarget: async (environmentId, pairingOnly) => {
           const client = await ensureDesktopWorkspaceClient();

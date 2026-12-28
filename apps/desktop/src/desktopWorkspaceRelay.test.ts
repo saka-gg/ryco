@@ -12,6 +12,7 @@ import {
   DESKTOP_WORKSPACE_MAX_RPC_FRAME_BYTES,
   DesktopWorkspaceRelayManager,
   RELAY_COMPRESSION_RETRY_AFTER_MS,
+  RELAY_SILENCE_MS,
   type DesktopWorkspaceRelayAuthority,
   type DesktopWorkspaceTransportEvent,
 } from "./desktopWorkspaceRelay.ts";
@@ -321,6 +322,7 @@ function relayFixture(
       typeof DesktopWorkspaceRelayManager
     >[0]["sessionStream"];
     readonly onTransportLost?: (environmentId: EnvironmentId) => void;
+    readonly onSuspect?: () => void;
   } = {},
 ) {
   const environmentId = EnvironmentId.make("environment-1");
@@ -362,6 +364,7 @@ function relayFixture(
     emit,
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.sessionStream === undefined ? {} : { sessionStream: options.sessionStream }),
+    ...(options.onSuspect === undefined ? {} : { onSuspect: options.onSuspect }),
     ...(options.onTransportLost === undefined ? {} : { onTransportLost: options.onTransportLost }),
   });
   return {
@@ -533,6 +536,33 @@ describe("desktop relay attempt ownership", () => {
     });
     expect(f.destroy).toHaveBeenCalledOnce();
     expect(f.authority.onAccountAuthorizationRevoked).not.toHaveBeenCalled();
+  });
+
+  it("has the session socket checked when a machine leaves what it was sent without a sound", async () => {
+    vi.useFakeTimers();
+    try {
+      const onSuspect = vi.fn();
+      const f = relayFixture({ onSuspect });
+      const activating = f.manager.prepare(f.environmentId);
+      await f.manager.activate(activating);
+      const { events } = f.socketFactory.mock.calls[0]![0];
+      f.manager.send(activating, Uint8Array.of(1));
+      vi.advanceTimersByTime(RELAY_SILENCE_MS - 1);
+      events.message(Uint8Array.of(2));
+      vi.advanceTimersByTime(60_000);
+      expect(onSuspect).not.toHaveBeenCalled();
+
+      f.manager.send(activating, Uint8Array.of(1));
+      vi.advanceTimersByTime(RELAY_SILENCE_MS);
+      expect(onSuspect).toHaveBeenCalledOnce();
+      // Still silent at the next thing sent: asked again. Nothing is left running afterwards.
+      f.manager.send(activating, Uint8Array.of(1));
+      f.manager.close(activating);
+      vi.advanceTimersByTime(60_000);
+      expect(onSuspect).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("tries again when an attempt could not be prepared for now, and not when it was refused", async () => {
