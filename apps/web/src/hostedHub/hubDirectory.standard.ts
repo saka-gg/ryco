@@ -70,9 +70,19 @@ interface ThisComputer {
 const keptUnder = (environmentId: EnvironmentId, { hubId, ownId }: ThisComputer) =>
   environmentId === hubId ? (ownId ?? environmentId) : environmentId;
 
-/** The device as this app opens it: here is the native app it may ask for. */
-const asShownHere = (node: HostedHubNode, computer: ThisComputer): HostedHubNode => ({
+/**
+ * The device as this app opens it: here is the native app it may ask for, and
+ * one it is connected to directly is there, though the Hub does not reach it.
+ */
+const asShownHere = (
+  node: HostedHubNode,
+  computer: ThisComputer,
+  reachedDirectly: boolean,
+): HostedHubNode => ({
   ...node,
+  ...(reachedDirectly && !node.presence.online
+    ? { presence: { ...node.presence, online: true } }
+    : {}),
   environmentId: keptUnder(node.environmentId, computer),
   ...(node.capabilities === undefined
     ? {}
@@ -112,7 +122,7 @@ export const refreshHubDirectory: Hosted["refreshHubDirectory"] = () => {
 
 export const useHubDirectoryState: Hosted["useHubDirectoryState"] = () => {
   const read = useDirectoryStore();
-  const { localEnvironmentId, status: session } = useDesktopWorkspaceState();
+  const { localEnvironmentId, machines, status: session } = useDesktopWorkspaceState();
   const remembered = useRememberedHubAccount();
   // Before main has restored its session, what the app last saw, still loading; without a
   // connection to the Hub, the same, as devices it cannot reach.
@@ -130,13 +140,21 @@ export const useHubDirectoryState: Hosted["useHubDirectoryState"] = () => {
     return () => poller.stop();
     // Again once main has said whose directory it is.
   }, [read.accountId]);
-  const shown = useMemo(
-    () =>
-      nodes.map((node) =>
-        asShownHere(node, { hubId: localEnvironmentId, ownId: primaryEnvironmentId }),
+  // As text, so that the list changes with these devices and not with every report of main's.
+  const offHub = machines
+    .filter((machine) => machine.offHub === true)
+    .map((machine) => machine.environmentId)
+    .join(" ");
+  const shown = useMemo(() => {
+    const direct = new Set<string>(offHub.split(" "));
+    return nodes.map((node) =>
+      asShownHere(
+        node,
+        { hubId: localEnvironmentId, ownId: primaryEnvironmentId },
+        direct.has(node.environmentId),
       ),
-    [localEnvironmentId, nodes, primaryEnvironmentId],
-  );
+    );
+  }, [localEnvironmentId, nodes, offHub, primaryEnvironmentId]);
   return useMemo(
     () => ({
       nodes: shown,

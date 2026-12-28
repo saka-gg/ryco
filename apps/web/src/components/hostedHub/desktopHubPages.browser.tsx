@@ -506,6 +506,32 @@ describe("the Hub in the desktop app", () => {
     await expect.poll(() => firstWay(general)).toBe("Local network");
   });
 
+  it("shows a device it is connected to directly as there, though the Hub does not reach it", async () => {
+    route.page = "connections";
+    const lost = machine(SERVER, "Workstation", true);
+    say({
+      ...SIGNED_IN,
+      machines: [machine(LAPTOP, "MacBook", true), { ...lost, offHub: true }],
+    });
+    publishNodeConnection(SERVER, {
+      routes: [
+        { kind: "lan", address: "192.168.1.30:3783", state: "in-use", checkedAt: 1 },
+        { kind: "hub", address: null, state: "unreachable", checkedAt: null },
+      ],
+      inUse: "lan",
+      connectedAt: 1,
+      roundTripMs: 1,
+    });
+    await show(<HubRoute />);
+    await expect
+      .element(page.getByRole("button", { name: "Workstation: LAN · 1 ms" }))
+      .toBeVisible();
+    // Once that connection is gone too, it is what the Hub says it is.
+    publishNodeConnection(SERVER, null);
+    say({ ...SIGNED_IN, machines: [machine(SERVER, "Workstation", false)] });
+    await expect.element(page.getByRole("button", { name: "Workstation: Offline" })).toBeVisible();
+  });
+
   it("signs out only after a confirmation, and leaves the page with the account", async () => {
     route.page = "account";
     await show(<HubRoute />);
