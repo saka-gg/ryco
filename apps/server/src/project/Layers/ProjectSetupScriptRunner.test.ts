@@ -10,7 +10,7 @@ import { ProjectionSnapshotQuery } from "../../orchestration/Services/Projection
 import { TerminalManager } from "../../terminal/Services/Manager.ts";
 import { ProjectSetupScriptRunner } from "../Services/ProjectSetupScriptRunner.ts";
 import { ProjectSetupScriptRunnerLive } from "./ProjectSetupScriptRunner.ts";
-import { startWorktreeDependencyReuse } from "../../vcs/worktreeDependencyReuseRegistry.ts";
+import { startWorktreeDependencyReuse } from "../../vcs/worktreeBackgroundJobs.ts";
 
 const makeProject = (scripts: OrchestrationProject["scripts"]): OrchestrationProject => ({
   id: ProjectId.make("project-1"),

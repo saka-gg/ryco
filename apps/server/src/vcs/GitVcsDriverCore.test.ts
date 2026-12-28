@@ -29,6 +29,7 @@ import {
   Scope,
   RcMap,
 } from "effect";
+import { TestClock } from "effect/testing";
 
 import { DEFAULT_SERVER_SETTINGS, GitCommandError, ProjectId } from "@ryco/contracts";
 import { beginWorktreeSetup } from "../project/worktreeSetupState.ts";
@@ -46,7 +47,10 @@ import {
   configureHostileDiffConfig,
   configureTestGitCommitIdentity,
 } from "./testing/GitTestRepo.ts";
-import { pendingWorktreeDependencyReuse } from "./worktreeDependencyReuseRegistry.ts";
+import {
+  pendingWorktreeDependencyReuse,
+  pendingWorktreeIndexRefresh,
+} from "./worktreeBackgroundJobs.ts";
 
 // Observe actual destination-lock acquisition for deterministic pre-mkdir races.
 // Preserve the real semaphore/map behavior; only the get boundary is observable.
@@ -447,8 +451,9 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
                     "# branch.head main",
                     "# branch.upstream origin/main",
                     "# branch.ab +0 -0",
+                    `1 .M N... 100644 100644 100644 ${"c".repeat(40)} ${"c".repeat(40)} a.ts`,
                     "",
-                  ].join("\n"),
+                  ].join("\0"),
                 );
               }
               if (command === "diff" || (command === "-c" && input.args.includes("diff"))) {
@@ -488,6 +493,8 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
           "--quiet",
           "--no-tags",
           "--no-auto-gc",
+          "--negotiation-tip=refs/remotes/*",
+          "--negotiation-tip=refs/ryco/pull-heads/*",
           "origin",
         ]);
         assert.deepStrictEqual(
@@ -512,13 +519,14 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
           }) satisfies GitVcsDriver.ExecuteGitResult;
         const base = "a".repeat(40);
         const head = "b".repeat(40);
+        let trackedChange = `1 .M N... 100644 100644 100644 ${base} ${base} src/a.ts\0`;
         const driver = yield* makeGitVcsDriverCore({
           executeOverride: (input) =>
             Effect.sync(() => {
               calls.push(input);
               const args = input.args.join(" ");
               if (args === "status --porcelain=2 --branch -z")
-                return ok("# branch.oid abc\0# branch.head feature/x\0");
+                return ok(`# branch.oid abc\0# branch.head feature/x\0${trackedChange}`);
               if (args === "-c diff.autoRefreshIndex=false diff HEAD --numstat -z")
                 return ok("1\t0\tsrc/a.ts\0");
               if (args === "symbolic-ref refs/remotes/origin/HEAD")
@@ -568,9 +576,19 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
 
         // The commit-pair results are reused while neither end moves.
         calls.length = 0;
-        yield* driver.statusDetailsLocal("/repo");
+        assert.deepStrictEqual((yield* driver.statusDetailsLocal("/repo")).workingTree.files, [
+          { path: "src/a.ts", insertions: 1, deletions: 0 },
+        ]);
         assert.isFalse(calls.some((call) => call.args[0] === "rev-list"));
         assert.isFalse(calls.some((call) => call.args.join(" ").includes("...")));
+
+        // Without a changed tracked file there are no lines to count.
+        calls.length = 0;
+        trackedChange = "? new file.txt\0";
+        assert.deepStrictEqual((yield* driver.statusDetailsLocal("/repo")).workingTree.files, [
+          { path: "new file.txt", insertions: 0, deletions: 0 },
+        ]);
+        assert.isFalse(calls.some((call) => call.args.includes("--numstat")));
       }).pipe(Effect.provide(OverrideTestLayer)),
     );
 
@@ -1072,7 +1090,12 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
                 // Git may register the checkout/branch before reading mapped data.
                 const result = yield* base.execute({
                   ...input,
-                  args: ["worktree", "add", "--no-checkout", ...input.args.slice(2)],
+                  args: [
+                    "worktree",
+                    "add",
+                    "--no-checkout",
+                    ...input.args.slice(input.args.indexOf("add") + 1),
+                  ],
                 });
                 yield* fs
                   .writeFileString(`${checkout}/retain.txt`, "partial checkout data")
@@ -1232,7 +1255,7 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
         const driver = yield* makeGitVcsDriverCore({
           executeOverride: (input) =>
             Effect.gen(function* () {
-              if (input.args[0] === "worktree" && input.args[1] === "add") {
+              if (input.operation === "GitVcsDriver.createWorktree") {
                 launches++;
                 // Keep Git from creating the destination until both callers have
                 // had a chance to pass an unguarded existence check.
@@ -1357,6 +1380,8 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
           [
             "fetch",
             "--no-tags",
+            "--negotiation-tip=refs/remotes/*",
+            "--negotiation-tip=refs/ryco/pull-heads/*",
             "origin",
             `+refs/heads/${initialBranch}:refs/remotes/origin/${initialBranch}`,
           ],
@@ -2113,7 +2138,14 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
             setup?.args,
             mode === "none"
               ? undefined
-              : ["submodule", "update", "--init", ...(mode === "recursive" ? ["--recursive"] : [])],
+              : [
+                  "submodule",
+                  "update",
+                  "--init",
+                  ...(mode === "recursive" ? ["--recursive"] : []),
+                  "--jobs",
+                  "4",
+                ],
           );
         }
       }),
@@ -2202,7 +2234,11 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
 
         assert.deepStrictEqual(
           calls.map((call) => call.operation),
-          ["GitVcsDriver.resolveGitCommonDir", "GitVcsDriver.createWorktree"],
+          [
+            "GitVcsDriver.resolveGitCommonDir",
+            "GitVcsDriver.readConfigSnapshot",
+            "GitVcsDriver.createWorktree",
+          ],
         );
       }).pipe(Effect.provide(OverrideTestLayer)),
     );
@@ -3154,6 +3190,93 @@ setInterval(() => {}, 1000);
           // Ignored, so the new branch has nothing to commit.
           assert.equal(yield* git(created.worktree.path, ["status", "--porcelain"]), "");
         }),
+    );
+
+    it.effect("settles a new worktree's index once, a second after its checkout", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const { worktree } = yield* driver.createWorktree({
+          cwd,
+          path: nodePath.join(yield* makeTmpDir("git-worktrees-"), "refreshed"),
+          refName: initialBranch,
+          newRefName: "feature/index-refresh",
+        });
+        const index = yield* git(worktree.path, [
+          "rev-parse",
+          "--path-format=absolute",
+          "--git-path",
+          "index",
+        ]);
+        const readme = nodePath.join(worktree.path, "README.md");
+        const seconds = (file: string) =>
+          Effect.promise(() => fsPromises.stat(file)).pipe(
+            Effect.map((info) => Math.floor(info.mtimeMs / 1_000)),
+          );
+        // A same-size edit in the checkout's own second must not be taken for settled.
+        const content = yield* Effect.promise(() => fsPromises.readFile(readme, "utf8"));
+        const { atime, mtime } = yield* Effect.promise(() => fsPromises.stat(readme));
+        yield* Effect.promise(() =>
+          fsPromises.writeFile(
+            readme,
+            content.replace(/^./, (first) => (first === "x" ? "y" : "x")),
+          ),
+        );
+        yield* Effect.promise(() => fsPromises.utimes(readme, atime, mtime));
+
+        const refresh = yield* pendingWorktreeIndexRefresh(worktree.path);
+        assert.isTrue(Option.isSome(refresh));
+        if (Option.isSome(refresh)) yield* refresh.value;
+
+        assert.isAbove(yield* seconds(index), yield* seconds(readme));
+        assert.isTrue(Option.isNone(yield* pendingWorktreeIndexRefresh(worktree.path)));
+        const status = yield* driver.statusDetailsLocal(worktree.path);
+        assert.deepStrictEqual(
+          status.workingTree.files.map((file) => file.path),
+          ["README.md"],
+        );
+      }).pipe(TestClock.withLive),
+    );
+
+    it.effect("keeps the index refresh out of the way of commands that write the index", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const { worktree } = yield* driver.createWorktree({
+          cwd,
+          path: nodePath.join(yield* makeTmpDir("git-worktrees-"), "shared"),
+          refName: initialBranch,
+          newRefName: "feature/index-refresh-writes",
+        });
+        const running = pendingWorktreeIndexRefresh(worktree.path).pipe(Effect.map(Option.isSome));
+        const run = (args: ReadonlyArray<string>, options = {}) =>
+          driver.execute({ operation: "test", cwd: worktree.path, args, ...options });
+        // Seen from the command's own output, while Git runs.
+        const during: boolean[] = [];
+        const observe = {
+          progress: { onStdoutLine: () => running.pipe(Effect.map((it) => void during.push(it))) },
+        };
+
+        yield* run(["reset", "HEAD", "--", "."], observe);
+        yield* run(["rev-parse", "HEAD"], observe);
+        assert.deepStrictEqual(during, [false]);
+        // It starts over once the command is done.
+        assert.isTrue(yield* running);
+
+        // Reads and commands on an index of their own leave it alone.
+        during.length = 0;
+        yield* run(["rev-parse", "HEAD"], { ...observe, readOnly: true });
+        yield* run(["rev-parse", "HEAD"], {
+          ...observe,
+          env: { GIT_INDEX_FILE: nodePath.join(cwd, "scratch-index") },
+        });
+        assert.deepStrictEqual(during, [true, true]);
+
+        yield* driver.removeWorktree({ cwd, path: worktree.path, force: true });
+        assert.isFalse(yield* running);
+      }).pipe(TestClock.withLive),
     );
 
     it.effect("leaves dependencies to the setup script when the caller opts out", () =>

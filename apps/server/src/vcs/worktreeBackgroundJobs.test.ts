@@ -6,10 +6,10 @@ import { Deferred, Effect, Option } from "effect";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
-  cancelWorktreeDependencyReuse,
+  cancelWorktreeBackgroundJobs,
   pendingWorktreeDependencyReuse,
   startWorktreeDependencyReuse,
-} from "./worktreeDependencyReuseRegistry.ts";
+} from "./worktreeBackgroundJobs.ts";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -21,7 +21,7 @@ const checkout = async () => {
   return dir;
 };
 
-describe("worktree dependency reuse registry", () => {
+describe("worktree background jobs", () => {
   it("lets a setup script wait for the reuse of its checkout until it settles", async () => {
     const worktree = await checkout();
     await Effect.runPromise(
@@ -58,7 +58,7 @@ describe("worktree dependency reuse registry", () => {
           Effect.never.pipe(Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined))),
         );
 
-        yield* cancelWorktreeDependencyReuse(worktree);
+        yield* cancelWorktreeBackgroundJobs(worktree);
 
         expect(yield* Deferred.isDone(interrupted)).toBe(true);
         expect(Option.isNone(yield* pendingWorktreeDependencyReuse(worktree))).toBe(true);
