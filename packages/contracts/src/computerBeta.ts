@@ -85,6 +85,8 @@ export interface ComputerBetaState {
   inputMonitorReady: boolean;
   setup: ComputerBetaSetup;
   approvedApps: readonly ComputerApprovedApp[];
+  /** Local Auto chats allowed to use the original Cua driver without asking again. */
+  approvedCuaThreadIds?: readonly string[];
   error: string | null;
 }
 export type ComputerBetaUpdate =
