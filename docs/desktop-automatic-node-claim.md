@@ -15,8 +15,9 @@ control operations, not browser or WebSocket RPC.
 
 The trust anchor is the authenticated process-private relationship from
 `relay-e2ee-local-introduction-protocol.md` §2: a fresh per-child control secret passed through the
-inherited bootstrap pipe, a Desktop-mode backend, and a loopback-only listener and source. The
-secret never reaches preload or renderer code.
+inherited bootstrap pipe, a Desktop-mode backend, and a request from the same computer (a loopback
+peer address; the listener itself may be open to the network). The secret never reaches preload or
+renderer code.
 
 Hub login authorizes the owner to create the Hub directory record. It does not prove which local
 backend holds the node private key. The child therefore generates or resumes its own Ed25519 key,

@@ -13,6 +13,7 @@ import {
 } from "@ryco/contracts/local-introduction";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 
@@ -22,6 +23,7 @@ import { hubConnectorReadyLayer, type HubConnectorServiceShape } from "./HubConn
 import {
   desktopLocalControlIsAuthorized,
   desktopLocalIntroductionRoutesLayer,
+  readPeerAddress,
 } from "./localIntroductionHttp.ts";
 import {
   stubE2eeOperator,
@@ -176,6 +178,26 @@ it.layer(NodeServices.layer)("Desktop Local Trusted Introduction HTTP control", 
     ),
   );
 
+  // Desktop's network access makes the backend listen on every interface. Its
+  // main process still calls over loopback, and a computer in that state could
+  // not be added to an account while this was refused.
+  it.effect("serves Desktop's own loopback calls while the backend is open to the network", () =>
+    withRoutes({ host: "0.0.0.0" }, (origin) =>
+      Effect.gen(function* () {
+        const response = yield* post(origin, LOCAL_INTRODUCTION_DESCRIPTOR_PATH, { token: TOKEN });
+        assert.equal(response.status, 200);
+        for (const options of [
+          {},
+          { token: OTHER_TOKEN },
+          { token: TOKEN, originHeader: origin },
+        ]) {
+          const refused = yield* post(origin, LOCAL_INTRODUCTION_DESCRIPTOR_PATH, options);
+          assert.equal(refused.status, 404);
+        }
+      }),
+    ),
+  );
+
   it.effect("decodes a bounded completion and returns only the public approval", () => {
     let observed: { requestTbs: Uint8Array; requestSignature: Uint8Array } | undefined;
     const requestTbs = Uint8Array.from([1, 2, 3, 4]);
@@ -262,50 +284,70 @@ it.layer(NodeServices.layer)("Desktop Local Trusted Introduction HTTP control", 
   );
 });
 
-it("requires Desktop mode, a loopback listener/source, no browser Origin, and the exact token", () => {
+it("requires Desktop mode, a request from this computer, no browser Origin, and the exact token", () => {
   const baseline = {
     mode: "desktop",
-    bindHost: "127.0.0.1",
     configuredToken: TOKEN,
     presentedToken: TOKEN,
     origin: undefined,
     remoteAddress: "::ffff:127.0.0.1",
   } as const;
   assert.isTrue(desktopLocalControlIsAuthorized(baseline));
+  for (const remoteAddress of ["127.0.0.1", "::1"]) {
+    assert.isTrue(desktopLocalControlIsAuthorized({ ...baseline, remoteAddress }));
+  }
+  // Another machine, or a peer the runtime did not report: the listener may be open to the network.
+  for (const remoteAddress of [
+    "192.0.2.2",
+    "::ffff:192.0.2.2",
+    "fe80::1",
+    "127.0.0.2",
+    " 127.0.0.1",
+    "",
+    undefined,
+  ]) {
+    assert.isFalse(desktopLocalControlIsAuthorized({ ...baseline, remoteAddress }));
+  }
   assert.isFalse(desktopLocalControlIsAuthorized({ ...baseline, mode: "web" }));
-  assert.isFalse(desktopLocalControlIsAuthorized({ ...baseline, bindHost: "0.0.0.0" }));
-  assert.isFalse(
-    desktopLocalControlIsAuthorized({
-      ...baseline,
-      remoteAddress: "192.0.2.2",
+  assert.isFalse(desktopLocalControlIsAuthorized({ ...baseline, origin: "http://127.0.0.1" }));
+  for (const presentedToken of [OTHER_TOKEN, TOKEN.slice(1), `${TOKEN}A`, "", undefined]) {
+    assert.isFalse(desktopLocalControlIsAuthorized({ ...baseline, presentedToken }));
+  }
+  assert.isFalse(desktopLocalControlIsAuthorized({ ...baseline, configuredToken: undefined }));
+});
+
+it("reads the peer address from the connection on Node and from the adapter on Bun", () => {
+  // Node: the adapter hands out the IncomingMessage. Its socket is the connection.
+  assert.equal(
+    readPeerAddress({
+      source: { socket: { remoteAddress: "::ffff:127.0.0.1" } },
+      remoteAddress: Option.none(),
     }),
+    "::ffff:127.0.0.1",
   );
-  assert.isFalse(
-    desktopLocalControlIsAuthorized({
-      ...baseline,
-      origin: "http://127.0.0.1",
+  // What a forwarding middleware put on the request never stands in for the socket.
+  assert.equal(
+    readPeerAddress({
+      source: { socket: { remoteAddress: "192.0.2.2" } },
+      remoteAddress: Option.some("127.0.0.1"),
     }),
+    "192.0.2.2",
   );
-  assert.isFalse(
-    desktopLocalControlIsAuthorized({
-      ...baseline,
-      presentedToken: OTHER_TOKEN,
-    }),
+  for (const socket of [{ remoteAddress: undefined }, {}, null, undefined]) {
+    assert.isUndefined(
+      readPeerAddress({ source: { socket }, remoteAddress: Option.some("127.0.0.1") }),
+    );
+  }
+  // Bun: the source is a web Request without a socket; the adapter asks the server.
+  const webRequest = new Request("http://127.0.0.1/control", { method: "POST" });
+  assert.equal(
+    readPeerAddress({ source: webRequest, remoteAddress: Option.some("127.0.0.1") }),
+    "127.0.0.1",
   );
-  assert.isFalse(desktopLocalControlIsAuthorized({ ...baseline, remoteAddress: undefined }));
-  assert.isTrue(
-    desktopLocalControlIsAuthorized({
-      ...baseline,
-      remoteAddress: undefined,
-      allowMissingRemoteAddress: true,
-    }),
+  assert.equal(
+    readPeerAddress({ source: webRequest, remoteAddress: Option.some("192.0.2.2") }),
+    "192.0.2.2",
   );
-  assert.isFalse(
-    desktopLocalControlIsAuthorized({
-      ...baseline,
-      bindHost: "0.0.0.0",
-      remoteAddress: undefined,
-      allowMissingRemoteAddress: true,
-    }),
-  );
+  assert.isUndefined(readPeerAddress({ source: webRequest, remoteAddress: Option.none() }));
+  assert.isUndefined(readPeerAddress({ source: undefined, remoteAddress: Option.none() }));
 });

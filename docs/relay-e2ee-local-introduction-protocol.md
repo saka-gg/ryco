@@ -44,8 +44,11 @@ The following are required of a conforming local control channel:
 2. It passes that secret to the child through an inherited anonymous pipe or an equivalent
    process-private operating-system primitive. Environment variables, command-line arguments,
    files readable by the renderer, and renderer IPC return values are forbidden.
-3. The child accepts LTI requests only in Desktop runtime mode, only on a loopback-bound listener,
-   and only with the exact secret under a constant-time comparison.
+3. The child accepts LTI requests only in Desktop runtime mode, only from the same computer, and
+   only with the exact secret under a constant-time comparison. A request is from the same computer
+   when the peer address of its connection, as the runtime reports it, is loopback. The listener
+   itself may be open to the network. A request whose peer address the runtime does not report is
+   refused, and no request header stands in for that address.
 4. The secret is distinct from every browser bootstrap, cookie, bearer, DPoP, relay, and Hub
    credential. It is never returned to preload or renderer code.
 5. The child invalidates the secret when the process exits. Desktop invalidates it when that exact
@@ -351,7 +354,8 @@ The public implementation MUST ship deterministic canonical-CBOR and signature f
 - pending promotion, equal approved reconciliation, revoked refusal, authority conflict, and
   approved-cap saturation;
 - renderer access attempts, browser bootstrap-token substitution, missing control credential,
-  stale child credential, redirect, non-loopback binding, and non-Desktop runtime;
+  stale child credential, redirect, non-loopback peer, unreported peer, and non-Desktop
+  runtime;
 - pin/marker atomicity, pin-write failure, and fresh-ticket/fresh-IK release gating; and
 - unsupported or non-hardware-backed custody refusing the verified label.
 
