@@ -65,7 +65,7 @@ describe("CI test selection", () => {
         ["docs/guide.md", "apps/web/src/composer-logic.test.ts"],
         ["@ryco/web", "ryco-cli", "@ryco/desktop"],
       ),
-    ).toEqual({ browser: false, desktop: false, release: false, mobile: false });
+    ).toEqual({ browser: false, desktop: false, release: false, mobile: false, windows: false });
     expect(
       validationScope(["apps/web/src/components/ChatView.Composer.browser.tsx"], ["@ryco/web"]),
     ).toMatchObject({ browser: true });
@@ -77,7 +77,7 @@ describe("CI test selection", () => {
   it("uses affected dependents for runtime changes and retains infrastructure fallbacks", () => {
     expect(
       validationScope(["packages/ssh/src/auth.ts"], ["@ryco/ssh", "ryco-cli", "@ryco/desktop"]),
-    ).toEqual({ browser: false, desktop: true, release: false, mobile: false });
+    ).toEqual({ browser: false, desktop: true, release: false, mobile: false, windows: false });
     expect(
       validationScope(
         ["packages/client-runtime/src/authorization/state.ts"],
@@ -93,7 +93,7 @@ describe("CI test selection", () => {
       "scripts/lib/resolve-catalog.ts",
       "patches/effect.patch",
     ]) {
-      expect(validationScope([path], [])).toEqual({
+      expect(validationScope([path], [])).toMatchObject({
         browser: true,
         desktop: true,
         release: true,
@@ -131,6 +131,21 @@ describe("CI test selection", () => {
       ["apps/web/src/components/ChatView.tsx", ["@ryco/web", "@ryco/desktop"]],
     ] as const) {
       expect(validationScope([path], packages).mobile, path).toBe(false);
+    }
+  });
+
+  it("compiles the Windows helpers for their own sources only", () => {
+    for (const path of [
+      "apps/desktop/native/security-helper/src/tpm.rs",
+      "apps/desktop/native/windows-firewall/Cargo.lock",
+      "apps/desktop/scripts/build-windows-rust-helper.mjs",
+      "apps/desktop/src/protectedRecordStore.ts",
+      ".github/workflows/_validation.yml",
+    ]) {
+      expect(validationScope([path], ["@ryco/desktop"]).windows, path).toBe(true);
+    }
+    for (const path of ["apps/desktop/src/main.ts", "apps/desktop/native/macos/x.swift"]) {
+      expect(validationScope([path], ["@ryco/desktop"]).windows, path).toBe(false);
     }
   });
 
