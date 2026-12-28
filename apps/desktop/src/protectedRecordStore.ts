@@ -1,6 +1,8 @@
 import * as FS from "node:fs";
 import * as Path from "node:path";
 
+import { renameWithRetry } from "@ryco/shared/renameWithRetry";
+
 const RECORD_PREFIX = "ryco-desktop-protected-record-v1\n";
 const MAXIMUM_ENCRYPTED_RECORD_BYTES = 64 * 1024;
 const RECORD_NAME = /^[a-z][a-z0-9-]{0,63}$/;
@@ -33,11 +35,23 @@ function failed(): never {
   throw new DesktopProtectedRecordError();
 }
 
-function assertPrivateDirectory(directory: string): void {
+/**
+ * Windows keeps no file modes: a file there is private because the profile
+ * folder it is in is, and because Windows encrypts the record for this account
+ * (`DesktopSecretProtection`). It has no way to flush a directory either.
+ */
+const hasFileModes = (platform: NodeJS.Platform) => platform !== "win32";
+
+const isPrivateMode = (mode: number, platform: NodeJS.Platform) =>
+  !hasFileModes(platform) || (mode & 0o077) === 0;
+
+function assertPrivateDirectory(directory: string, platform: NodeJS.Platform): void {
   try {
     FS.mkdirSync(directory, { recursive: true, mode: 0o700 });
     const stat = FS.lstatSync(directory);
-    if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode & 0o077) !== 0) failed();
+    if (!stat.isDirectory() || stat.isSymbolicLink() || !isPrivateMode(stat.mode, platform)) {
+      failed();
+    }
     if (typeof process.getuid === "function" && stat.uid !== process.getuid()) failed();
   } catch (cause) {
     if (cause instanceof DesktopProtectedRecordError) throw cause;
@@ -45,14 +59,14 @@ function assertPrivateDirectory(directory: string): void {
   }
 }
 
-function assertPrivateFile(filePath: string): void {
+function assertPrivateFile(filePath: string, platform: NodeJS.Platform): void {
   try {
     const stat = FS.lstatSync(filePath);
     if (
       !stat.isFile() ||
       stat.isSymbolicLink() ||
       stat.nlink !== 1 ||
-      (stat.mode & 0o077) !== 0 ||
+      !isPrivateMode(stat.mode, platform) ||
       stat.size <= RECORD_PREFIX.length ||
       stat.size > MAXIMUM_ENCRYPTED_RECORD_BYTES
     ) {
@@ -65,7 +79,8 @@ function assertPrivateFile(filePath: string): void {
   }
 }
 
-function fsyncDirectory(directory: string): void {
+function fsyncDirectory(directory: string, platform: NodeJS.Platform): void {
+  if (!hasFileModes(platform)) return;
   let descriptor: number | undefined;
   try {
     descriptor = FS.openSync(directory, "r");
@@ -134,11 +149,28 @@ export function desktopProtectedRecordExists(input: {
   }
 }
 
+/** Deletes every record of a namespace nobody reads any more. Never throws. */
+export function deleteDesktopProtectedRecords(input: {
+  readonly directory: string;
+  readonly namespace: string;
+}): void {
+  if (!/^[0-9a-f]{64}$/.test(input.namespace)) failed();
+  try {
+    for (const name of FS.readdirSync(input.directory)) {
+      if (name.startsWith(`${input.namespace}.`)) FS.rmSync(Path.join(input.directory, name));
+    }
+  } catch {
+    // What stays is unreadable without the namespace's keys.
+  }
+}
+
 export function createDesktopProtectedRecordStore(input: {
   readonly directory: string;
   readonly namespace: string;
   readonly protection: DesktopSecretProtection;
+  readonly platform?: NodeJS.Platform;
 }): DesktopProtectedRecordStore {
+  const platform = input.platform ?? process.platform;
   if (!/^[0-9a-f]{64}$/.test(input.namespace)) failed();
 
   const filePath = (name: string) =>
@@ -146,10 +178,10 @@ export function createDesktopProtectedRecordStore(input: {
 
   const read = async (name: string): Promise<string | null> => {
     if (!input.protection.isEncryptionAvailable()) failed();
-    assertPrivateDirectory(input.directory);
+    assertPrivateDirectory(input.directory, platform);
     const path = filePath(name);
     if (!FS.existsSync(path)) return null;
-    assertPrivateFile(path);
+    assertPrivateFile(path, platform);
     try {
       return decodeRecord(input.protection, FS.readFileSync(path, "utf8"));
     } catch (cause) {
@@ -159,7 +191,7 @@ export function createDesktopProtectedRecordStore(input: {
   };
 
   const create = async (name: string, value: string): Promise<boolean> => {
-    assertPrivateDirectory(input.directory);
+    assertPrivateDirectory(input.directory, platform);
     const body = encodeRecord(input.protection, value);
     let descriptor: number | undefined;
     try {
@@ -168,8 +200,8 @@ export function createDesktopProtectedRecordStore(input: {
       FS.fsyncSync(descriptor);
       FS.closeSync(descriptor);
       descriptor = undefined;
-      assertPrivateFile(filePath(name));
-      fsyncDirectory(input.directory);
+      assertPrivateFile(filePath(name), platform);
+      fsyncDirectory(input.directory, platform);
       return true;
     } catch (cause) {
       if (descriptor !== undefined) FS.closeSync(descriptor);
@@ -180,7 +212,7 @@ export function createDesktopProtectedRecordStore(input: {
   };
 
   const write = async (name: string, value: string): Promise<void> => {
-    assertPrivateDirectory(input.directory);
+    assertPrivateDirectory(input.directory, platform);
     const body = encodeRecord(input.protection, value);
     const target = filePath(name);
     const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
@@ -191,10 +223,10 @@ export function createDesktopProtectedRecordStore(input: {
       FS.fsyncSync(descriptor);
       FS.closeSync(descriptor);
       descriptor = undefined;
-      assertPrivateFile(temporary);
-      FS.renameSync(temporary, target);
-      assertPrivateFile(target);
-      fsyncDirectory(input.directory);
+      assertPrivateFile(temporary, platform);
+      await renameWithRetry(temporary, target, { platform });
+      assertPrivateFile(target, platform);
+      fsyncDirectory(input.directory, platform);
     } catch (cause) {
       if (descriptor !== undefined) FS.closeSync(descriptor);
       try {
@@ -208,13 +240,13 @@ export function createDesktopProtectedRecordStore(input: {
   };
 
   const remove = async (name: string): Promise<void> => {
-    assertPrivateDirectory(input.directory);
+    assertPrivateDirectory(input.directory, platform);
     const path = filePath(name);
     if (!FS.existsSync(path)) return;
-    assertPrivateFile(path);
+    assertPrivateFile(path, platform);
     try {
       FS.unlinkSync(path);
-      fsyncDirectory(input.directory);
+      fsyncDirectory(input.directory, platform);
     } catch {
       failed();
     }

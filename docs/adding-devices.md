@@ -79,7 +79,9 @@ macOS (15 and later) asks once whether Ryco may find devices on the local networ
 looks when **Add a device** opens for the first time, on the one to be added with **Let it be found**.
 After a no, the list stays empty until it is allowed under **System Settings → Privacy & Security →
 Local Network**. Windows asks on the computer to be added whether its firewall lets Ryco through;
-private networks are enough. Networks that keep their devices apart (guest Wi-Fi, many offices) pass no
+private networks are enough, and **Windows Firewall** in Ryco's settings allows it later
+([environment-routes.md](environment-routes.md#windows-firewall)). The device answers on UDP 5353 and
+takes the conversation on TCP 3793 to 3797. Networks that keep their devices apart (guest Wi-Fi, many offices) pass no
 such questions on: use a code there.
 
 ## Pieces

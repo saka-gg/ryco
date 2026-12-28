@@ -897,6 +897,10 @@ export const MAC_MICROPHONE_USAGE_DESCRIPTION =
 export const MAC_LOCAL_NETWORK_USAGE_DESCRIPTION =
   "Ryco finds your other computers on this network and connects to them directly.";
 
+/** The hub account's TPM keys, and the firewall rules (apps/desktop/native). */
+const WINDOWS_HELPERS = ["ryco-desktop-security-helper.exe", "ryco-windows-firewall.exe"] as const;
+const WINDOWS_INSTALLER_SCRIPT = "windows-installer.nsh";
+
 export const DESKTOP_BUILD_FILES = [
   "**/*",
   // Ryco Computer Use ships as its own bundle in Contents/Helpers (extraFiles).
@@ -905,6 +909,13 @@ export const DESKTOP_BUILD_FILES = [
   "!apps/desktop/prod-resources/ryco-computer-use-app",
   "!apps/desktop/resources/ryco-desktop-security-helper",
   "!apps/desktop/prod-resources/ryco-desktop-security-helper",
+  ...WINDOWS_HELPERS.flatMap((helper) => [
+    `!apps/desktop/resources/${helper}`,
+    `!apps/desktop/prod-resources/${helper}`,
+  ]),
+  // Read by electron-builder from buildResources when it writes the installer.
+  `!apps/desktop/resources/${WINDOWS_INSTALLER_SCRIPT}`,
+  `!apps/desktop/prod-resources/${WINDOWS_INSTALLER_SCRIPT}`,
   "!apps/desktop/resources/ryco-desktop-speech-helper",
   "!apps/desktop/prod-resources/ryco-desktop-speech-helper",
   // Read by electron-builder from buildResources when it signs the Mac app.
@@ -1261,6 +1272,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
 
   if (platform === "win") {
     buildConfig.npmRebuild = false;
+    buildConfig.extraResources = [
+      ...(buildConfig.extraResources as ReadonlyArray<unknown>),
+      ...WINDOWS_HELPERS.map((helper) => ({
+        from: `apps/desktop/resources/${helper}`,
+        to: helper,
+      })),
+    ];
+    buildConfig.nsis = { include: `apps/desktop/resources/${WINDOWS_INSTALLER_SCRIPT}` };
     const winConfig: Record<string, unknown> = {
       target: [target],
       icon: "icon.ico",

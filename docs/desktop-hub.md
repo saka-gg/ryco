@@ -3,6 +3,8 @@
 One account manages every device, so the desktop app shows what the Hub's website does: its home at
 `/`, and everything to manage in **Settings**, beside what it belongs to. The account's handle is at
 the foot of the sidebar and opens Settings → Account; the button beside it opens Connected apps.
+Signing in takes a computer with a security chip for the account's keys, a Mac or a PC with Windows and
+a TPM 2.0 ([Which computers can sign in](#which-computers-can-sign-in)).
 
 ## For the user
 
@@ -21,9 +23,35 @@ the foot of the sidebar and opens Settings → Account; the button beside it ope
   that differ between them. A device paired without the account is on the same map.
 - **Add a device**, from there, has every way to add one ([adding-devices.md](adding-devices.md)).
 - **This computer → Access** has this computer's own connection to the Hub, its address, and whether
-  the account's other devices may reach it over its local network.
+  the account's other devices may reach it over its local network, on Windows with its firewall.
 
 ![Every device, and how this computer reaches it](images/desktop-hub/connections.webp)
+
+## Which computers can sign in
+
+An account's keys on a device never leave its security chip, so there has to be one that Ryco can use.
+
+| System  | Keys                                                                      | Helper                                |
+| ------- | ------------------------------------------------------------------------- | ------------------------------------- |
+| macOS   | Secure Enclave                                                            | `apps/desktop/native/macos`           |
+| Windows | TPM 2.0, through Windows' Platform Crypto Provider                        | `apps/desktop/native/security-helper` |
+| Linux   | none yet: `/dev/tpmrm0` is closed to ordinary users on most distributions | —                                     |
+
+- There is no software key in place of a missing chip. A PC without a usable TPM (none, an old one, or
+  one turned off in the firmware) says so in the settings. It can still be added to an account with a
+  code; it then serves the account's other devices and does not see them itself.
+- Desktop main asks the helper once per launch (`hardware.check`, which makes no key) and reports the
+  answer as `hostedIdentitySupported` and `hostedIdentityMissing` of the Hub launch configuration.
+- What the app keeps on disk (the wrapped keys, the session token, the trusted devices) is encrypted by
+  the system for the person's account: the keychain on macOS, Windows' data protection on a PC.
+- A TPM forgets its keys when it is cleared, which some firmware updates do, or replaced with the
+  mainboard. The helper tells that apart from a TPM that is busy (`key_lost`). The app then starts over as
+  a new installation: signed out, and signing in once more makes new keys.
+- After sign-in in the browser, Windows starts Ryco with the `ryco://` address; the running app takes it
+  over from that second start. The app registers the address for the person's account at each launch.
+- A computer that was added with a code, or by another device, before its app signed in stays that node.
+  The Hub does not turn it into a claimed one; its own backend says which node it is, and the app then
+  treats it as this computer.
 
 ## How it works
 

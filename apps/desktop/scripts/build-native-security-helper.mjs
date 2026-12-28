@@ -10,6 +10,7 @@ import {
   swiftModuleCacheDirectory,
   swiftToolchainIdentity,
 } from "./native-build-cache.mjs";
+import { buildWindowsRustHelper } from "./build-windows-rust-helper.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const desktop = resolve(dirname(scriptPath), "..");
@@ -18,6 +19,19 @@ export function buildNativeSecurityHelper(
   desktopDirectory = desktop,
   { development = false } = {},
 ) {
+  if (process.platform === "win32") {
+    return buildWindowsRustHelper({
+      desktopDirectory,
+      source: "security-helper",
+      binary: "ryco-desktop-security-helper",
+      development,
+      // It answers a request it does not know; whether this runner has a TPM does not matter.
+      answers: (binary) => {
+        const answer = spawnSync(binary, [], { input: "{}\n", encoding: "utf8" });
+        return answer.status === 0 && JSON.parse(answer.stdout).error === "invalid_request";
+      },
+    });
+  }
   if (process.platform !== "darwin") return;
   const arch = desktopBuildArch({ development });
   const source = join(desktopDirectory, "native/macos/RycoDesktopSecurityHelper.swift");

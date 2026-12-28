@@ -637,6 +637,25 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         signAndEditExecutable: false,
       });
       assert.equal(config.npmRebuild, false);
+      assert.deepStrictEqual(config.extraResources, [
+        {
+          from: "apps/desktop/resources/ryco-computer-use-helper.exe",
+          to: "ryco-computer-use-helper.exe",
+        },
+        { from: "apps/desktop/resources/browser-extension", to: "browser-extension" },
+        { from: "apps/desktop/resources/computer-use-licenses", to: "computer-use-licenses" },
+        {
+          from: "apps/desktop/resources/ryco-desktop-security-helper.exe",
+          to: "ryco-desktop-security-helper.exe",
+        },
+        {
+          from: "apps/desktop/resources/ryco-windows-firewall.exe",
+          to: "ryco-windows-firewall.exe",
+        },
+      ]);
+      assert.deepStrictEqual(config.nsis, {
+        include: "apps/desktop/resources/windows-installer.nsh",
+      });
     }),
   );
   it.effect(
@@ -817,6 +836,12 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "!apps/desktop/prod-resources/ryco-computer-use-app",
       "!apps/desktop/resources/ryco-desktop-security-helper",
       "!apps/desktop/prod-resources/ryco-desktop-security-helper",
+      "!apps/desktop/resources/ryco-desktop-security-helper.exe",
+      "!apps/desktop/prod-resources/ryco-desktop-security-helper.exe",
+      "!apps/desktop/resources/ryco-windows-firewall.exe",
+      "!apps/desktop/prod-resources/ryco-windows-firewall.exe",
+      "!apps/desktop/resources/windows-installer.nsh",
+      "!apps/desktop/prod-resources/windows-installer.nsh",
       "!apps/desktop/resources/ryco-desktop-speech-helper",
       "!apps/desktop/prod-resources/ryco-desktop-speech-helper",
       "!apps/desktop/resources/entitlements.mac.plist",

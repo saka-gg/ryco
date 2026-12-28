@@ -42,6 +42,7 @@ import { DataList, DataListItem } from "../ui/data-list";
 import { Input } from "../ui/input";
 import { HubAdvancedOptions } from "./HubAdvancedOptions";
 import { HubNearbyRows } from "./HubNearbyRows";
+import { AccountKeysMissingRow, WindowsFirewallRow } from "./WindowsSettingsRows";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useRelativeTimeTick } from "../../hooks/useRelativeTimeTick";
 import { SignedInAccountRows } from "./hub/SignedInAccountRows";
@@ -696,6 +697,13 @@ export function HubSection({
         </SettingsRow>
       ) : null}
 
+      {showAccount ? (
+        <AccountKeysMissingRow
+          missing={config?.hostedIdentityMissing}
+          onCheckAgain={() => void reloadConfig()}
+        />
+      ) : null}
+
       {signedIn ? (
         <SignedInAccountRows
           securityUrl={securityUrl}
@@ -939,6 +947,8 @@ export function HubSection({
       ) : null}
 
       {children}
+
+      {part === "account" ? null : <WindowsFirewallRow />}
 
       {part === "account" ? null : (
         <HubAdvancedOptions

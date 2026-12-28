@@ -13,12 +13,16 @@ import { isRecord } from "@ryco/shared/unknownValue";
 
 const HELPER_FILE_NAME = "ryco-desktop-security-helper";
 const HELPER_TIMEOUT_MS = 5_000;
+/** A TPM takes seconds to make a key, and longer while Windows uses it too. */
+const TPM_HELPER_TIMEOUT_MS = 30_000;
 const HELPER_RESPONSE_BYTES = 32 * 1024;
 const P256_PUBLIC_KEY_BYTES = 65;
 const X25519_KEY_BYTES = 32;
 const MAXIMUM_KEY_RECORD_BYTES = 4 * 1024;
 
 type NativeSecurityRequest =
+  /** Windows only: whether there is a TPM for these keys. Makes none. */
+  | { readonly operation: "hardware.check" }
   | { readonly operation: "signing.create" }
   | { readonly operation: "signing.inspect"; readonly keyRecord: string }
   | { readonly operation: "signing.sign"; readonly keyRecord: string; readonly payload: string }
@@ -38,6 +42,8 @@ export interface DesktopNativeSecretStore {
 export type DesktopNativeSecurityErrorCode =
   | "hardware_unavailable"
   | "key_missing"
+  /** The security chip works and no longer knows this key: it was cleared or replaced. */
+  | "key_lost"
   | "operation_failed";
 
 export class DesktopNativeSecurityError extends Error {
@@ -108,6 +114,7 @@ function successfulResponse(value: unknown): Record<string, unknown> {
     return failure("operation_failed");
   }
   if (value.error === "unavailable") return failure("hardware_unavailable");
+  if (value.error === "key_lost") return failure("key_lost");
   return failure("operation_failed");
 }
 
@@ -133,16 +140,23 @@ export function resolveDesktopNativeSecurityHelperPath(input: {
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
   readonly moduleDirectory: string;
+  readonly platform?: NodeJS.Platform;
 }): string {
+  const fileName =
+    (input.platform ?? process.platform) === "win32" ? `${HELPER_FILE_NAME}.exe` : HELPER_FILE_NAME;
   return input.isPackaged
-    ? Path.join(input.resourcesPath, HELPER_FILE_NAME)
-    : Path.resolve(input.moduleDirectory, "../resources", HELPER_FILE_NAME);
+    ? Path.join(input.resourcesPath, fileName)
+    : Path.resolve(input.moduleDirectory, "../resources", fileName);
 }
+
+/** Where this system's helper keeps the keys, as the Hub records it. */
+export const desktopKeyBacking = (platform: NodeJS.Platform): "secure-enclave" | "tpm" =>
+  platform === "win32" ? "tpm" : "secure-enclave";
 
 /**
  * How long an idle helper stays up for the next request. A Hub resume or an
  * E2EE handshake signs several times in a burst; one helper serves the burst
- * instead of a process launch (and Secure Enclave key reload) per signature.
+ * instead of a process launch (and hardware key reload) per signature.
  */
 const HELPER_IDLE_MS = 2_000;
 
@@ -174,7 +188,8 @@ export function createNativeSecurityHelperRunner(
   } = {},
 ): NativeSecurityHelperRunner & { readonly holdForRelay: () => () => void } {
   const idleMs = options.idleMs ?? HELPER_IDLE_MS;
-  const timeoutMs = options.timeoutMs ?? HELPER_TIMEOUT_MS;
+  const timeoutMs =
+    options.timeoutMs ?? (process.platform === "win32" ? TPM_HELPER_TIMEOUT_MS : HELPER_TIMEOUT_MS);
   const spawn = options.spawn ?? ChildProcess.spawn;
   let session: HelperSession | null = null;
   let queue: Promise<unknown> = Promise.resolve();
@@ -329,18 +344,30 @@ export class DesktopNativeSecurityHelper {
   #signingKeyPromise: Promise<DpopSigningKey> | undefined;
   #agreementRecordPromise: Promise<string> | undefined;
   readonly #publicKeyListeners = new Set<() => void>();
+  readonly #backing: "secure-enclave" | "tpm";
 
   constructor(input: {
     readonly run: NativeSecurityHelperRunner;
     readonly store: DesktopNativeSecretStore;
+    readonly platform?: NodeJS.Platform;
   }) {
     this.#run = input.run;
     this.#store = input.store;
+    this.#backing = desktopKeyBacking(input.platform ?? process.platform);
+  }
+
+  /** Whether there was a signing key and the security chip no longer knows it. */
+  async signingKeyLost(): Promise<boolean> {
+    if ((await this.#store.read("signing").catch(() => null)) === null) return false;
+    return this.getSigningKey().then(
+      () => false,
+      (cause: unknown) => cause instanceof DesktopNativeSecurityError && cause.code === "key_lost",
+    );
   }
 
   /**
    * Keeps the helper process up while a relay session may still sign or borrow
-   * a key, so it is not respawned (and its Secure Enclave key reloaded) after
+   * a key, so it is not respawned (and its hardware key reloaded) after
    * the idle exit. Release when the session ends; holds are counted.
    */
   holdForRelay(): () => void {
@@ -400,7 +427,7 @@ export class DesktopNativeSecurityHelper {
           ? ["backing", "ok", "publicKey"]
           : ["backing", "keyRecord", "ok", "publicKey"],
       ) ||
-      response.backing !== "secure-enclave"
+      response.backing !== this.#backing
     ) {
       return failure("hardware_unavailable");
     }
