@@ -186,6 +186,22 @@ describe("environment route upgrader", () => {
     expect(test.reconnect).toHaveBeenCalledTimes(2);
   });
 
+  it("does not hold back a route that an upgrade reached and that was lost before the next check", async () => {
+    const test = harness();
+    test.upgrader.trigger("routes-changed");
+    await settle();
+    expect(test.reconnect).toHaveBeenCalledTimes(1);
+    // An attempt under way on the relay says nothing yet.
+    test.upgrader.landed();
+    test.land(LAN.httpBaseUrl);
+    test.upgrader.landed();
+
+    test.land("relay");
+    test.upgrader.trigger("resume");
+    await settle();
+    expect(test.reconnect).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps a replacement route when an earlier probe answers after recovery", async () => {
     const test = harness();
     test.upgrader.trigger("resume");

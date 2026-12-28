@@ -265,6 +265,7 @@ export function keepDesktopHubRouteUpgraded(input: {
     publish();
     const live = input.readLive();
     if (live !== null && live.connectedAt !== openedAt) {
+      upgrader.landed();
       if (live.routeKey === environmentRouteKey(RELAY_ROUTE)) {
         input.onRelay?.({ fresh: true });
         checkOnceReleased();

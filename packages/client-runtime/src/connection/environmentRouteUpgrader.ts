@@ -32,6 +32,11 @@ import {
 
 export interface EnvironmentRouteUpgrader {
   readonly trigger: (trigger: BetterRouteTrigger) => void;
+  /**
+   * The connection opened. An upgrade that landed where it aimed succeeded, and
+   * a loss of that route before the next check does not make it a failed one.
+   */
+  readonly landed: () => void;
   readonly dispose: () => void;
 }
 
@@ -56,7 +61,7 @@ export function createEnvironmentRouteUpgrader(input: {
   let state: BetterRouteState = INITIAL_BETTER_ROUTE_STATE;
   let disposed = false;
   let checking: AbortController | null = null;
-  /** The route the last upgrade aimed at, until the next trigger sees where it landed. */
+  /** The route the last upgrade aimed at, until it landed there or the next trigger sees where it did. */
   let pendingTarget: EnvironmentRoute | null = null;
 
   const routeByKey = (key: string | null): EnvironmentRoute | null => {
@@ -135,6 +140,14 @@ export function createEnvironmentRouteUpgrader(input: {
 
   return {
     trigger,
+    landed: () => {
+      if (
+        pendingTarget !== null &&
+        input.readActiveRouteKey() === environmentRouteKey(pendingTarget)
+      ) {
+        settlePendingUpgrade();
+      }
+    },
     dispose: () => {
       disposed = true;
       checking?.abort();
