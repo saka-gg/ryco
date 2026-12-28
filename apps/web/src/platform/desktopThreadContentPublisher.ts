@@ -196,6 +196,8 @@ export function createDesktopThreadContentPublisher(input: {
         selectThreadsForContentCache({
           threadIds: environment.threadIds,
           hasMessages: (threadId) => (environment.messageIdsByThreadId[threadId]?.length ?? 0) > 0,
+          isTemporary: (threadId) =>
+            environment.sidebarThreadSummaryById[threadId]?.temporary !== undefined,
           routedThreadId,
           lastVisitedAt: (threadId) =>
             visits[scopedThreadKey({ environmentId: machine.environmentId, threadId })],

@@ -150,6 +150,7 @@ function threadMetadata(
           deliveryUnknown,
           ...(isThreadLineage(thread.lineage) ? { lineage: thread.lineage } : {}),
           ...(thread.workGroup ? { workGroup: thread.workGroup } : {}),
+          ...(thread.temporary ? { temporary: thread.temporary } : {}),
           latestUserMessageAt: thread.latestUserMessageAt,
           shellDetail: "archived-stub" as const,
         },
@@ -184,6 +185,7 @@ function threadMetadata(
             // Cached so delegated folding does not flicker on a cold start.
             ...(isThreadLineage(thread.lineage) ? { lineage: thread.lineage } : {}),
             ...(thread.workGroup ? { workGroup: thread.workGroup } : {}),
+            ...(thread.temporary ? { temporary: thread.temporary } : {}),
             // Cached so rows settle and sort as the live ones do.
             latestUserMessageAt: thread.latestUserMessageAt,
             latestTurn: endedLatestTurn(thread.latestTurn),
@@ -315,6 +317,7 @@ export function workspaceMetadataToCachedShellSnapshot(
           latestUserMessageAt: readCachedTimestamp(thread.latestUserMessageAt),
           lineage: isThreadLineage(thread.lineage) ? thread.lineage : null,
           ...readCachedWorkGroup(thread.workGroup),
+          ...(thread.temporary ? { temporary: thread.temporary } : {}),
         };
         return { shell: stub, summary: stub };
       }
@@ -327,6 +330,7 @@ export function workspaceMetadataToCachedShellSnapshot(
       const lineage = isThreadLineage(thread.lineage) ? thread.lineage : null;
       const tags = readCachedTags(thread.tags);
       const workGroup = readCachedWorkGroup(thread.workGroup);
+      const temporary = thread.temporary ? { temporary: thread.temporary } : {};
       const shell = {
         id: thread.id,
         environmentId: thread.environmentId,
@@ -347,6 +351,7 @@ export function workspaceMetadataToCachedShellSnapshot(
         settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
         ...tags,
         ...workGroup,
+        ...temporary,
         updatedAt: thread.updatedAt ?? undefined,
         branch: thread.branch,
         worktreePath: null,
@@ -374,6 +379,7 @@ export function workspaceMetadataToCachedShellSnapshot(
           settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
           ...tags,
           ...workGroup,
+          ...temporary,
           updatedAt: thread.updatedAt ?? undefined,
           latestTurn: readCachedLatestTurn(thread.latestTurn),
           branch: thread.branch,

@@ -253,6 +253,7 @@ export function startPrimaryShellCacheWriter(input: PrimaryShellCacheWriterInput
         // A thread the bounded metadata left out could not be read back.
         threadIds: environment.threadIds.filter((id) => snapshotThreadIds.has(id)),
         hasMessages: (id) => (environment.messageIdsByThreadId[id]?.length ?? 0) > 0,
+        isTemporary: (id) => environment.sidebarThreadSummaryById[id]?.temporary !== undefined,
         routedThreadId: inputs.routedThreadId,
         lastVisitedAt: (id) => visits[scopedThreadKey({ environmentId, threadId: id })],
       }),

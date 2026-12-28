@@ -2,6 +2,7 @@ import { IconFolder, IconGitBranch, IconGitFork, IconMessage } from "../../compo
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { DeviceIcon } from "../../components/DeviceIcon";
+import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThreadTitle";
 import { memo } from "react";
 import { Pressable, View } from "react-native";
 
@@ -79,6 +80,7 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
     row.isChat ? null : row.isWorktree ? "Worktree" : "Original directory",
     woke ? "Woke from snooze" : row.statusLabel,
     row.roleLabel,
+    row.temporary ? TEMPORARY_THREAD_TITLE : null,
     // The queue's sentence, not its short mark: "2 queued follow-ups: Paused after an error".
     row.followUpQueue?.title,
     row.changeRequest?.accessibilityLabel,
@@ -173,7 +175,12 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
           </Text>
         </View>
       </View>
-      {showStatus || woke || row.roleLabel || row.followUpQueue || row.snoozedUntil ? (
+      {showStatus ||
+      woke ||
+      row.roleLabel ||
+      row.followUpQueue ||
+      row.snoozedUntil ||
+      row.temporary ? (
         <View className="flex-row flex-wrap items-center gap-2">
           {woke ? <Text className="text-xs font-ryco-medium text-warning">Woke</Text> : null}
           {showStatus ? (
@@ -183,6 +190,17 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
           ) : null}
           {row.roleLabel ? (
             <Text className="text-xs text-foreground-tertiary">{row.roleLabel}</Text>
+          ) : null}
+          {row.temporary ? (
+            <View className="flex-row items-center gap-1">
+              <SymbolView
+                name="timer"
+                size={11}
+                tintColor={iconColor as string}
+                type="monochrome"
+              />
+              <Text className="text-xs text-foreground-tertiary">Temporary</Text>
+            </View>
           ) : null}
           {row.followUpQueue ? <FollowUpQueueMark badge={row.followUpQueue} /> : null}
           {row.snoozedUntil ? (

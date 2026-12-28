@@ -29,7 +29,11 @@ import { setTemporaryRule } from "../../temporaryChats";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { toastManager } from "../ui/toastManager";
-import { ruleText, spanText, statusText } from "./temporaryChatWords";
+import {
+  ruleText,
+  spanText,
+  statusText,
+} from "@ryco/client-runtime/state/threads/temporaryThreadWords";
 import { TemporaryRuleFields } from "./TemporaryRulePanel";
 
 /**

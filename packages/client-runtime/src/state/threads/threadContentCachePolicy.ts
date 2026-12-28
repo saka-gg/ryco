@@ -32,6 +32,8 @@ export function utf8ByteLength(value: string): number {
 export interface ThreadContentSelectionInput<Id extends string = string> {
   readonly threadIds: ReadonlyArray<Id>;
   readonly hasMessages: (threadId: Id) => boolean;
+  /** A temporary chat is never saved on a device: its node deletes it, and a copy would outlive it. */
+  readonly isTemporary: (threadId: Id) => boolean;
   /** The open thread, when it belongs to this environment. */
   readonly routedThreadId: Id | null | undefined;
   /** ISO timestamp of the last visit, if any. A thread never visited sorts first. */
@@ -48,7 +50,7 @@ export function selectThreadsForContentCache<Id extends string>(
   input: ThreadContentSelectionInput<Id>,
 ): Id[] {
   return input.threadIds
-    .filter((threadId) => input.hasMessages(threadId))
+    .filter((threadId) => input.hasMessages(threadId) && !input.isTemporary(threadId))
     .map((threadId) => ({
       threadId,
       routed: threadId === input.routedThreadId,

@@ -1,14 +1,14 @@
-import type { temporaryChatMessages } from "@ryco/client-runtime/i18n/messages/temporaryChat";
+import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
+import { isManualTemporaryRule } from "@ryco/shared/temporaryThread";
+
+import type { temporaryChatMessages } from "../../i18n/catalogs/en/temporaryChat.ts";
+import type { Translator } from "../../i18n/runtime.ts";
 import {
   type TemporarySpan,
   temporaryRuleSpan,
   temporarySpan,
   type TemporaryThreadStatus,
-} from "@ryco/client-runtime/state/threads";
-import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
-import { isManualTemporaryRule } from "@ryco/shared/temporaryThread";
-
-import type { Translator } from "../../i18n";
+} from "./temporaryThreads.ts";
 
 export type TemporaryChatTranslator = Translator<typeof temporaryChatMessages.source>;
 

@@ -14,6 +14,7 @@ import {
 import {
   boundWorkspaceMetadataSnapshot,
   isWorkspaceMetadataSnapshot,
+  withoutTemporaryThreads,
   type WorkspaceMetadataSnapshot,
 } from "@ryco/client-runtime/state/workspace";
 import { useSyncExternalStore } from "react";
@@ -545,8 +546,9 @@ export function startDesktopWorkspaceBridge(): () => void {
           undefined
         )
           continue;
-        const snapshot = readWorkspaceMetadataSnapshot(sourceEnvironmentId, 0);
-        if (!snapshot) continue;
+        const live = readWorkspaceMetadataSnapshot(sourceEnvironmentId, 0);
+        if (!live) continue;
+        const snapshot = withoutTemporaryThreads(live);
         const previous = publications.get(machine.environmentId);
         if (previous?.pending || (previous && sameSourceArrays(previous.source, snapshot))) {
           continue;

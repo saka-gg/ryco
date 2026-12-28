@@ -14,7 +14,7 @@ import { useTranslation } from "../../i18n";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
-import { spanText } from "./temporaryChatWords";
+import { spanText } from "@ryco/client-runtime/state/threads/temporaryThreadWords";
 
 const UNIT_MINUTES = { minutes: 1, hours: 60, days: 24 * 60 } as const;
 type Unit = keyof typeof UNIT_MINUTES;

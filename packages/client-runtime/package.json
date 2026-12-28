@@ -446,6 +446,10 @@
       "types": "./src/state/threads/threadContentCachePolicy.ts",
       "import": "./src/state/threads/threadContentCachePolicy.ts"
     },
+    "./state/threads/temporaryThreadWords": {
+      "types": "./src/state/threads/temporaryThreadWords.ts",
+      "import": "./src/state/threads/temporaryThreadWords.ts"
+    },
     "./state/threads/threadPins": {
       "types": "./src/state/threads/threadPins.ts",
       "import": "./src/state/threads/threadPins.ts"

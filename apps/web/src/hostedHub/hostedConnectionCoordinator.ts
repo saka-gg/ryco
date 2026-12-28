@@ -25,6 +25,7 @@ import {
   isWarmRestoreForegroundSettled,
   reconcileWorkspaceMachineCatalog,
   warmRestoreWaitsForForeground,
+  withoutTemporaryThreads,
   workspaceMetadataPayloadBytes,
   type ConnectionDemandConnectResult,
   type ConnectionDemandDisconnectOptions,
@@ -1616,11 +1617,12 @@ export function startHostedWorkspaceCoordinator(input?: {
         liveSnapshotSources.set(environmentId, { slices, snapshot });
         setSnapshot(environmentId, snapshot);
         changed = true;
+        const stored = withoutTemporaryThreads(snapshot);
         void cache
           .replace({
             namespace: { hubOrigin, accountId: activeAccountId, environmentId },
-            snapshot,
-            payloadBytes: workspaceMetadataPayloadBytes(snapshot),
+            snapshot: stored,
+            payloadBytes: workspaceMetadataPayloadBytes(stored),
             updatedAt: now(),
           })
           .catch(() => undefined);

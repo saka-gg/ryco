@@ -1,7 +1,11 @@
 import { promisify } from "node:util";
 import * as Zlib from "node:zlib";
 
-import type { OrchestrationEvent, OrchestrationShellSettlementPolicy } from "@ryco/contracts";
+import type {
+  OrchestrationEvent,
+  OrchestrationShellSettlementPolicy,
+  OrchestrationShellSnapshot,
+} from "@ryco/contracts";
 import { Effect, Option, Schema } from "effect";
 import {
   ThreadReadCacheBeginResponse,
@@ -50,6 +54,16 @@ const deflate = promisify(Zlib.deflate);
  */
 export function isThreadReadCacheStatusChange(event: OrchestrationEvent): boolean {
   return event.type === "thread.turn-diff-completed" || event.type === "thread.session-set";
+}
+
+/**
+ * A temporary chat never leaves its node: the cloud keeps no history of it, and one that becomes
+ * temporary leaves the next index, which removes what was saved.
+ */
+function withoutTemporaryThreads(shell: OrchestrationShellSnapshot): OrchestrationShellSnapshot {
+  return shell.threads.some((thread) => thread.temporary !== undefined)
+    ? { ...shell, threads: shell.threads.filter((thread) => thread.temporary === undefined) }
+    : shell;
 }
 
 /** Opt-in content synchronization, independent of relay channel and heartbeat work. */
@@ -161,9 +175,9 @@ export function startThreadReadCacheSync(deps: {
         .snapshotSequence,
     readShell: async () => {
       // The node's shared thread list: patched from events, not rebuilt per sequence change.
-      const shell = await Effect.runPromise(deps.query.getShellSnapshot(), {
-        signal: abort.signal,
-      });
+      const shell = withoutTemporaryThreads(
+        await Effect.runPromise(deps.query.getShellSnapshot(), { signal: abort.signal }),
+      );
       const settlementPolicy = await deps.readSettlementPolicy?.();
       return settlementPolicy === undefined ? shell : { ...shell, settlementPolicy };
     },

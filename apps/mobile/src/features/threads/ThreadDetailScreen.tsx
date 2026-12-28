@@ -2723,13 +2723,18 @@ export function ThreadDetailScreen(props: {
   const [findOpenFor, setFindOpenFor] = useState<string | null>(null);
   const [artifactsOpenFor, setArtifactsOpenFor] = useState<string | null>(null);
   const findOpen = findOpenFor === outboxThreadKey;
+  const temporaryThread =
+    sidebarThread?.temporary !== undefined && !isArchivedThreadStub(sidebarThread)
+      ? sidebarThread
+      : null;
   const hasBanners = Boolean(
     findOpen ||
     cachedView.banner ||
     deliveryNotice ||
     errorBannerMessage ||
     failedNotice ||
-    restartNotice,
+    restartNotice ||
+    temporaryThread,
   );
   const [bannerHeight, setBannerHeight] = useState(0);
   const feedTopInset = headerHeight + 6 + (hasBanners ? bannerHeight + 4 : 0);
@@ -2985,6 +2990,15 @@ export function ThreadDetailScreen(props: {
       }
     })();
   };
+  const keepTemporaryChat = () =>
+    runAction(async () => {
+      await ensureEnvironmentApi(environmentId).orchestration.dispatchCommand({
+        type: "thread.temporary.set",
+        commandId: newCommandId(),
+        threadId,
+        rule: null,
+      });
+    }, "The chat could not be kept");
   const renameCurrentThread = () => {
     if (!headerModel || headerTitle === null) return;
     const current = headerTitle;
@@ -3030,6 +3044,7 @@ export function ThreadDetailScreen(props: {
           listThreadLifecycleActions({ ...sidebarThread, session: thread.session }).some(
             (action) => action.id === "stop-session",
           ),
+        temporary: temporaryThread !== null,
         busy: mutationBusy,
       })
     : null;
@@ -3151,6 +3166,8 @@ export function ThreadDetailScreen(props: {
         return stopTurn();
       case "compact":
         return compactNow();
+      case "keep-temporary":
+        return void keepTemporaryChat();
       case "settlement":
         return toggleSettlement();
       case "archive":
@@ -3219,6 +3236,7 @@ export function ThreadDetailScreen(props: {
               branch: thread.branch,
               worktreePath: thread.worktreePath,
               settings,
+              temporary: temporaryThread?.temporary?.rule,
               ids: planIds,
             });
             await waitForThreadInStore(environmentId, nextThreadId);
@@ -3428,6 +3446,9 @@ export function ThreadDetailScreen(props: {
                 onContinueFailedTurn={() => void onSend(CONTINUE_AFTER_FAILURE_PROMPT, [])}
                 onDismissFailedTurn={setDismissedFailedTurnId}
                 restartNotice={restartNotice}
+                temporaryThread={temporaryThread}
+                keepDisabled={mutationBusy}
+                onKeep={() => void keepTemporaryChat()}
               />
             ) : null}
             <ComposerShrinkFade progress={composerShrink.binding.progress} />
