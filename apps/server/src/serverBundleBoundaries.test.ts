@@ -586,6 +586,14 @@ describe("server boot import boundaries", () => {
     );
   });
 
+  it("loads the token-saving plugins' catalogue, checks and installers on first use, never at boot", () => {
+    const plugins = ["apps/server/src/opinionatedPlugins.ts"];
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(plugins.filter((file) => boot.includes(file))).toEqual([]);
+    const reachable = staticGraph("src/cliMain.ts", { dynamic: true }).files;
+    expect(plugins.filter((file) => reachable.includes(file))).toEqual(plugins);
+  });
+
   it("loads secret requests (tool, answer, dotenv writer) on first use, never at boot", () => {
     // `ryco_request_secret` loads through `withLazyAgentControlTools`, the owner's answer and the
     // restart's expiry timers through import(); the boot path keeps the activity kinds and the
