@@ -669,6 +669,12 @@ export const AGENT_CONTROL_MCP_MODELS_PER_INSTANCE_MAX = 50;
 export const AgentControlMcpModelSummary = Schema.Struct({
   slug: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
+  /**
+   * The options a `modelSelection` may set for this model, absent when it has none. A boolean
+   * option is its id (`fastMode`); a select option is its id and values
+   * (`reasoningEffort=low|medium*|high`). `*` marks what applies when the option is not sent.
+   */
+  options: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
 });
 export type AgentControlMcpModelSummary = typeof AgentControlMcpModelSummary.Type;
 
