@@ -169,6 +169,8 @@ export function keepDesktopHubRouteUpgraded(input: {
   readonly routesChanged: () => void;
   /** This app is on another network: a direct route that just failed may work again. */
   readonly networkChanged?: () => void;
+  /** Until when no direct route is tried, because one was just lost. */
+  readonly directHeldUntil?: () => number;
   /** Move a working connection to the better route that just answered, a direct one or the relay. */
   readonly upgrade: (routeKey: DesktopWorkspaceActiveRoute) => void;
   /** Leave the connection's route now: it was withdrawn. */
@@ -249,11 +251,24 @@ export function keepDesktopHubRouteUpgraded(input: {
   // Whether the Hub can reach the machine is the directory's to say.
   const unsubscribeWorkspace = subscribeDesktopWorkspaceState(publish);
   let openedAt: number | null = null;
+  // The wait after a lost direct connection rarely ends with the minute: look once when it does.
+  let held: ReturnType<typeof setTimeout> | undefined;
+  const checkOnceReleased = () => {
+    globalThis.clearTimeout(held);
+    const wait = (input.directHeldUntil?.() ?? 0) - Date.now();
+    if (wait <= 0) return;
+    held = globalThis.setTimeout(() => {
+      if (globalThis.document?.visibilityState !== "hidden") trigger("resume");
+    }, wait);
+  };
   const liveChanged = () => {
     publish();
     const live = input.readLive();
     if (live !== null && live.connectedAt !== openedAt) {
-      if (live.routeKey === environmentRouteKey(RELAY_ROUTE)) input.onRelay?.({ fresh: true });
+      if (live.routeKey === environmentRouteKey(RELAY_ROUTE)) {
+        input.onRelay?.({ fresh: true });
+        checkOnceReleased();
+      }
     }
     openedAt = live?.connectedAt ?? null;
     if (live === null || !owed || !input.mayUpgrade()) return;
@@ -281,6 +296,7 @@ export function keepDesktopHubRouteUpgraded(input: {
     liveChanged,
     stop: () => {
       globalThis.clearInterval(interval);
+      globalThis.clearTimeout(held);
       globalThis.removeEventListener?.("online", onOnline);
       globalThis.document?.removeEventListener("visibilitychange", onVisible);
       unsubscribeSettings();

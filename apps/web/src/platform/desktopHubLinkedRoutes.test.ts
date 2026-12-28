@@ -680,6 +680,14 @@ describe("Desktop's routes to a Hub machine", () => {
           await vi.advanceTimersByTimeAsync(1);
           await vi.waitFor(() => expect(route()).toBe("hub"));
           expect(reportDirect).toHaveBeenLastCalledWith({ environmentId: HUB, direct: false });
+          // The network is back: tried again as soon as the wait after the loss is over.
+          machineAt(LAN);
+          await vi.advanceTimersByTimeAsync(29_000);
+          expect(route()).toBe("hub");
+          const later = Date.now() + 30_000;
+          vi.spyOn(Date, "now").mockImplementation(() => later);
+          await vi.advanceTimersByTimeAsync(1_500);
+          await vi.waitFor(() => expect(route()).toBe("lan"));
         } finally {
           walk.stop();
         }

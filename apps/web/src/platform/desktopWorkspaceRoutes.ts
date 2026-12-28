@@ -190,6 +190,7 @@ export function createRouteWalk(input: DesktopWorkspaceRoutesInput) {
           socketFactory.routesChanged();
         },
         networkChanged: () => socketFactory.networkChanged(),
+        directHeldUntil: () => socketFactory.directHeldUntil,
         withdrawDirectAccess: () => socketFactory.withdrawDirectAccess(),
         onRelay: (options) => keepDesktopMachineDirectAccess(machine, options),
         upgrade: (routeKey) => void upgrade(routeKey).catch(() => undefined),

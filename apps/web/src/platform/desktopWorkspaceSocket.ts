@@ -603,6 +603,11 @@ export class DesktopWorkspaceIpcSocketFactory {
     );
   }
 
+  /** Until when a connection over the Hub stays there because a direct one was just lost. */
+  get directHeldUntil(): number {
+    return this.#directUpgradeAfter;
+  }
+
   /** Explicit unlink is not an optional upgrade: discard even an opening direct attempt. */
   withdrawDirectAccess(): boolean {
     if (this.#disposed) return false;
