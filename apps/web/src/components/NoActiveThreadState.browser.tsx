@@ -58,7 +58,7 @@ describe("NoActiveThreadState", () => {
     await expect
       .element(page.getByRole("button", { name: "Connect Ryco account", exact: true }))
       .toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Connection settings" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Account settings" })).toBeVisible();
     expect(getHubLaunchConfig).toHaveBeenCalledOnce();
   });
 
