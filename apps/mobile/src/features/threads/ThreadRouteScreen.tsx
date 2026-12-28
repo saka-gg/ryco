@@ -94,7 +94,7 @@ export function ThreadRouteScreen(props: ThreadRouteScreenProps) {
         <EmptyState
           variant="plain"
           title="Hidden while sharing"
-          detail="This chat has a tag you hide while your screen is shared or recorded."
+          detail="This chat stays hidden while your screen is shared or recorded."
           actionLabel="Show anyway"
           onAction={() => revealThreadWhileSharing(threadKey)}
         />

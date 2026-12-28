@@ -3,6 +3,7 @@
  * layers on SQLite, the real Git driver on temporary repositories, and stubbed providers. No
  * provider runs, so a thread's session is set through engine commands.
  */
+import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -419,6 +420,7 @@ export async function createHubAppsHarness(options?: {
         readonly runtimeMode?: RuntimeMode;
         readonly modelSelection?: ModelSelection;
         readonly message?: string;
+        readonly temporary?: TemporaryThreadRule;
       } = {},
     ) => {
       const threadId = ThreadId.make(id);
@@ -439,6 +441,7 @@ export async function createHubAppsHarness(options?: {
           interactionMode: "default",
           branch: null,
           worktreePath: null,
+          ...(input.temporary ? { temporary: input.temporary } : {}),
           createdAt: at(),
         }),
       );

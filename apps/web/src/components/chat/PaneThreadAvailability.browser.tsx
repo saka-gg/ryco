@@ -121,7 +121,7 @@ it("covers a private thread while sharing until it is shown anyway", async () =>
   setSharingMode(true);
   await mount();
   await expect
-    .element(page.getByText("This thread has a tag you hide while sharing your screen."))
+    .element(page.getByText("This thread stays hidden while you share your screen."))
     .toBeVisible();
   expect(document.querySelector('[data-testid="conversation"]')).toBeNull();
   expect(document.body.textContent).not.toContain("Salary talk");
@@ -134,7 +134,7 @@ it("covers a private thread while sharing until it is shown anyway", async () =>
   expect(useSharingModeStore.getState().revealedThreadKeys.size).toBe(0);
   setSharingMode(true);
   await expect
-    .element(page.getByText("This thread has a tag you hide while sharing your screen."))
+    .element(page.getByText("This thread stays hidden while you share your screen."))
     .toBeVisible();
 
   await page.getByRole("button", { name: "Turn off sharing mode" }).click();

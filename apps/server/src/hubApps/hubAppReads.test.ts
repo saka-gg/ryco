@@ -230,6 +230,26 @@ describe("threads", () => {
     expect(await search({}, { projectIds: ["hub"] })).toEqual(["Second"]);
   });
 
+  it("shows no temporary chat, by its list, its text or its id", async () => {
+    const threadId = await node.addThread("secret-chat", "ryco", {
+      title: "Gift ideas",
+      message: "A quokka for the zebra",
+      temporary: { afterMinutes: 60, onClose: false, onSettle: false },
+    });
+    await node.setSession(threadId, "ready");
+    expect(await titles({})).not.toContain("Gift ideas");
+    const { matches } = await node.ok<HubAppThreadsSearchResult>("threads.search", {
+      query: "quokka",
+    });
+    expect(matches).toEqual([]);
+    for (const operation of ["threads.read", "threads.changes"] as const) {
+      expect(await node.refused(operation, { threadId })).toEqual([
+        "not-found",
+        expect.any(String),
+      ]);
+    }
+  });
+
   it("answers a wait at once when a thread is not working, with what it said last", async () => {
     const { threads, timedOut } = await node.ok<HubAppThreadsWaitResult>("threads.wait", {
       threadIds: [first, second],

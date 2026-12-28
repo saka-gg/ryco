@@ -389,6 +389,30 @@ describe("attention publisher", () => {
     await test.publisher.stop();
   });
 
+  it("says of a temporary chat only that it waits, not what it is about", async () => {
+    const readExcerpt = vi.fn(async () => ({ kind: "command", text: "cat gifts.txt" }) as never);
+    const test = harness({ readExcerpt, sealedMaxLength: PUSH_SEALED_MAX_LENGTH });
+    await vi.advanceTimersByTimeAsync(0);
+    await test.update(
+      summary({
+        title: "Gift ideas",
+        hasPendingApprovals: true,
+        temporary: {
+          rule: { afterMinutes: 60, onClose: false, onSettle: false },
+          since: "2026-10-28T10:00:00.000Z",
+        },
+      }),
+      2,
+    );
+    await test.settle();
+    expect(test.sent).toHaveLength(1);
+    const payload = open(test.sent[0]!);
+    expect(payload).toMatchObject({ k: "approval", t: "Temporary chat" });
+    expect(JSON.stringify(payload)).not.toContain("gifts");
+    expect(readExcerpt).not.toHaveBeenCalled();
+    await test.publisher.stop();
+  });
+
   it("still sends an alert whose excerpt could not be read, without one", async () => {
     const test = harness({
       readExcerpt: async () => {

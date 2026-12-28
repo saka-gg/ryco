@@ -5,6 +5,7 @@ import {
   boundWorkspaceMetadataSnapshot,
   isWorkspaceMetadataSnapshot,
   planWorkspaceMetadataCacheEvictions,
+  withoutTemporaryThreads,
   workspaceMetadataPayloadBytes,
 } from "./metadataSnapshot.js";
 import {
@@ -85,6 +86,32 @@ function record(
     updatedAt,
   };
 }
+
+describe("temporary chats in a snapshot", () => {
+  it("never reach a store, and a snapshot without one stays the same object", () => {
+    const ordinary = snapshot("a");
+    expect(withoutTemporaryThreads(ordinary)).toBe(ordinary);
+    const [thread] = ordinary.threads;
+    const mixed: WorkspaceMetadataSnapshot = {
+      ...ordinary,
+      threads: [
+        thread!,
+        {
+          ...thread!,
+          id: ThreadId.make("temporary"),
+          temporary: {
+            rule: { afterMinutes: 60, onClose: false, onSettle: false },
+            since: "2026-08-23T00:00:00.000Z",
+          },
+        },
+      ],
+    };
+    const stored = withoutTemporaryThreads(mixed);
+    expect(stored.threads).toEqual([thread]);
+    // Writers compare arrays by identity to skip a write.
+    expect(withoutTemporaryThreads({ ...mixed, capturedAt: 2 }).threads).toBe(stored.threads);
+  });
+});
 
 describe("workspace metadata snapshots", () => {
   it("strictly validates version, embedded environment, parents, and scoped ids", () => {

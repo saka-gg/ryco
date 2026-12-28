@@ -118,6 +118,36 @@ it.effect("pages an unscoped thread listing by keyset reads, never a whole shell
   }),
 );
 
+it.effect("leaves temporary chats out of an agent's listing", () =>
+  Effect.gen(function* () {
+    const withTemporary: OrchestrationShellSnapshot = {
+      ...snapshot,
+      threads: [
+        {
+          ...thread(1),
+          temporary: {
+            rule: { afterMinutes: 60, onClose: false, onSettle: false },
+            since: "2026-10-01T00:00:00.000Z",
+          },
+        },
+        thread(2),
+      ],
+    };
+    const page = yield* listThreadsPage(
+      {
+        ...makeProjections().projections,
+        listThreadKeyPage: (input) => Effect.succeed(threadKeyPageOf(withTemporary, input)),
+        getScopedShellSnapshot: (scope) => Effect.succeed(scopeShellSnapshot(withTemporary, scope)),
+      },
+      {},
+    );
+    assert.deepEqual(
+      page.threads.map((entry) => entry.threadId),
+      [ThreadId.make("thread-002")],
+    );
+  }),
+);
+
 it.effect("rejects a malformed cursor on an unscoped listing", () =>
   Effect.gen(function* () {
     const { projections } = makeProjections();

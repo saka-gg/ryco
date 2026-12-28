@@ -1495,7 +1495,7 @@ function OpenCommandPaletteDialog() {
     value: "action:toggle-sharing-mode",
     searchTerms: ["sharing mode", "screen sharing", "presentation", "private", "hide", "record"],
     title: sharingModeActive ? "Turn off sharing mode" : "Turn on sharing mode",
-    description: "Hide threads with a tag you hide while sharing your screen",
+    description: "Hide temporary chats and threads with a private tag while you share your screen",
     icon: sharingModeActive ? (
       <EyeIcon className={ITEM_ICON_CLASS} />
     ) : (

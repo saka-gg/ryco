@@ -8,6 +8,7 @@ import {
   temporaryRuleSpan,
   temporarySpan,
   type TemporaryThreadStatus,
+  temporaryTimeLeftMs,
 } from "./temporaryThreads.ts";
 
 export type TemporaryChatTranslator = Translator<typeof temporaryChatMessages.source>;
@@ -43,7 +44,7 @@ export function statusText(
       return ruleText(t, status.rule);
     case "due": {
       if (status.atMs <= nowMs) return t("status.now");
-      const span = spanText(t, temporarySpan(status.atMs - nowMs));
+      const span = spanText(t, temporarySpan(temporaryTimeLeftMs(status, nowMs)));
       return t(status.closed ? "status.closed" : "status.due", { span });
     }
   }

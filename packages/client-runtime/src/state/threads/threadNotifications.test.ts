@@ -106,6 +106,20 @@ describe("thread notification projection", () => {
     expect(test.projector.isCurrent(event)).toBe(true);
   });
 
+  it("never says what a temporary chat is called", () => {
+    const event = fixture().observe(
+      completed({
+        title: "Gift ideas",
+        temporary: {
+          rule: { afterMinutes: 60, onClose: false, onSettle: false },
+          since: "2026-10-02T10:00:00.000Z",
+        },
+      }),
+      2,
+    )!;
+    expect(event.title).toBe("Temporary chat");
+  });
+
   it("baseline and reconnect never replay historical completion", () => {
     const test = fixture(completed());
     expect(test.observe(completed(), 2)).toBeNull();

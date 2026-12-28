@@ -4,6 +4,7 @@ import {
   isArchivedThreadStub,
   temporaryStatusTickMs,
   temporarySpan,
+  temporaryTimeLeftMs,
 } from "@ryco/client-runtime/state/threads";
 import {
   type EnvironmentId,
@@ -233,7 +234,8 @@ export function TemporaryChatBadge({ threadRef }: { readonly threadRef: ScopedTh
   const driver = useDriver(threadRef.environmentId, chat?.thread.modelSelection?.instanceId);
   if (chat === null) return null;
   const { t, status, nowMs, text } = chat;
-  const soon = status.kind === "due" && status.atMs - nowMs < 2 * 60_000;
+  const leftMs = status.kind === "due" ? temporaryTimeLeftMs(status, nowMs) : null;
+  const soon = leftMs !== null && leftMs < 2 * 60_000;
   return (
     <Popover>
       <PopoverTrigger
@@ -247,7 +249,7 @@ export function TemporaryChatBadge({ threadRef }: { readonly threadRef: ScopedTh
         )}
       >
         <HatGlassesIcon aria-hidden className="size-3.5 shrink-0" />
-        {status.kind === "due" ? spanText(t, temporarySpan(status.atMs - nowMs)) : t("pill.off")}
+        {leftMs === null ? t("pill.off") : spanText(t, temporarySpan(leftMs))}
       </PopoverTrigger>
       <PopoverPopup align="end" sideOffset={8} viewportClassName="p-4">
         <RulePanel
@@ -308,7 +310,7 @@ export function TemporaryRowHint({ threadRef }: { readonly threadRef: ScopedThre
 export function TemporaryRowTime({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const chat = useTemporaryChat(threadRef);
   if (chat === null || chat.status.kind !== "due") return null;
-  const leftMs = chat.status.atMs - chat.nowMs;
+  const leftMs = temporaryTimeLeftMs(chat.status, chat.nowMs);
   if (leftMs > 10 * 60_000) return null;
   return <>{spanText(chat.t, temporarySpan(leftMs))}</>;
 }

@@ -2,7 +2,8 @@
 
 Sharing mode keeps chosen threads off the screen while it is shared or recorded. You mark tags
 as **Hide while sharing**; while sharing mode is on, threads with such a tag leave every list,
-and their titles leave notifications. Nothing changes on the node: tags, threads and their
+and their titles leave notifications. [Temporary chats](temporary-chats.md) are hidden the same
+way, without a tag. Nothing changes on the node: tags, threads and their
 messages stay as they are, and other devices keep showing them.
 
 ## What is hidden

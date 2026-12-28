@@ -1,5 +1,7 @@
 import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
 import {
+  TEMPORARY_THREAD_GONE_GRACE_MS,
+  TEMPORARY_THREAD_SETTLED_GRACE_MS,
   temporaryThreadDue,
   temporaryThreadHold,
   type TemporaryThreadHold,
@@ -14,8 +16,16 @@ import type { SidebarThreadSummary } from "./types.ts";
  */
 export type TemporaryThreadStatus =
   | { readonly kind: "held"; readonly hold: TemporaryThreadHold }
-  /** It goes at `atMs`; `closed`: because nothing shows it. */
-  | { readonly kind: "due"; readonly atMs: number; readonly closed: boolean }
+  /**
+   * It goes at `atMs`; `closed`: because nothing shows it. `mostMs` is the time it had at first,
+   * which an app whose clock ticks slowly never says more than (`temporaryTimeLeftMs`).
+   */
+  | {
+      readonly kind: "due";
+      readonly atMs: number;
+      readonly closed: boolean;
+      readonly mostMs: number;
+    }
   /** Nothing deletes it yet: it waits to be closed, settled or deleted by hand. */
   | { readonly kind: "open"; readonly rule: TemporaryThreadRule };
 
@@ -56,10 +66,23 @@ export function describeTemporaryThread(
     nowMs,
   };
   const due = temporaryThreadDue(state);
-  if (due !== null) return { kind: "due", atMs: due.atMs, closed: due.reason === "closed" };
+  if (due !== null) {
+    const closed = due.reason === "closed";
+    const mostMs = closed
+      ? TEMPORARY_THREAD_GONE_GRACE_MS
+      : due.reason === "settled"
+        ? TEMPORARY_THREAD_SETTLED_GRACE_MS
+        : (temporary.rule.afterMinutes ?? 0) * 60_000;
+    return { kind: "due", atMs: due.atMs, closed, mostMs };
+  }
   const hold = temporaryThreadHold(state);
   return hold === null ? { kind: "open", rule: temporary.rule } : { kind: "held", hold };
 }
+
+export const temporaryTimeLeftMs = (
+  status: Extract<TemporaryThreadStatus, { kind: "due" }>,
+  nowMs: number,
+): number => Math.min(status.mostMs, status.atMs - nowMs);
 
 /** A span as a person says it, in its largest whole unit, never less than there is. */
 export interface TemporarySpan {
