@@ -567,6 +567,18 @@ export interface ProjectionSnapshotQueryShape {
   }) => Effect.Effect<Option.Option<OrchestrationMessage>, ProjectionRepositoryError>;
 
   /**
+   * The text of a thread's newest finished assistant message created at or after `createdFrom`
+   * and before `createdBefore`, without hydrating the thread: what a follow-up computer-use
+   * request answers. Optional so existing test doubles stay valid; callers fall back to
+   * `getThreadDetailById`.
+   */
+  readonly getThreadAssistantTextWithin?: (input: {
+    readonly threadId: ThreadId;
+    readonly createdFrom: string;
+    readonly createdBefore: string;
+  }) => Effect.Effect<Option.Option<string>, ProjectionRepositoryError>;
+
+  /**
    * The newest messages of a thread that may carry artifacts (newest first, up to `limit`):
    * assistant messages with attachments and messages with handed-over attachments
    * (`@ryco/shared/threadArtifacts`). Optional so existing test doubles stay valid.

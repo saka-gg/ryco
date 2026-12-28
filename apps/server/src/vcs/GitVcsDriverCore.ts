@@ -1,6 +1,7 @@
 import { resolveWorktreeCheckoutPath } from "../project/worktreeCheckoutPaths.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import { acquireWorktreeCreationLease, recordCreatedWorktree } from "../storage/lifecycle.ts";
+import os from "node:os";
 import nodePath from "node:path";
 
 import {
@@ -68,13 +69,38 @@ import { WorkspaceAccessPolicy } from "../workspace/Services/WorkspaceAccessPoli
 import { resolveGitExecutable } from "./gitExecutable.ts";
 import { readGitStagedIndex } from "./GitIndexReview.ts";
 import {
-  cancelWorktreeDependencyReuse,
+  cancelWorktreeBackgroundJobs,
+  cancelWorktreeIndexRefresh,
   startWorktreeDependencyReuse,
-} from "./worktreeDependencyReuseRegistry.ts";
+  startWorktreeIndexRefresh,
+} from "./worktreeBackgroundJobs.ts";
 import { PULL_REQUEST_HEAD_REFS_PREFIX } from "../checkpointing/Utils.ts";
 import { decodeJsonResult } from "@ryco/shared/schemaJson";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+/**
+ * Removing a worktree deletes its ignored files too, `node_modules` included: seconds on a fast
+ * disk, much longer on a slow or scanned one. A removal stopped halfway leaves a checkout without
+ * its `.git` file that Git no longer opens and the user has to clean up by hand.
+ */
+const WORKTREE_REMOVE_TIMEOUT_MS = 5 * 60_000;
+/**
+ * Parallel file writers for a new worktree's checkout (Git's default is one), unless the user
+ * configured `checkout.workers`: 435 ms instead of 717 ms for 12,000 files on an SSD.
+ */
+const WORKTREE_CHECKOUT_WORKERS = Math.min(4, os.availableParallelism?.() ?? 1);
+/** Submodules cloned at once for a new worktree, unless the user set `submodule.fetchJobs`. */
+const WORKTREE_SUBMODULE_JOBS = 4;
+/**
+ * What a fetch tells the remote it already has: remote branches and pull request heads. By
+ * default Git offers every local ref, newest first, and Ryco keeps a checkpoint ref per turn that
+ * no remote has ever seen: with 1,000 of them a fetch took 6 round trips to agree instead of 1.
+ * A pattern without matches is only a warning; without any match Git offers all refs, as before.
+ */
+const FETCH_NEGOTIATION_ARGS = [
+  "--negotiation-tip=refs/remotes/*",
+  `--negotiation-tip=${PULL_REQUEST_HEAD_REFS_PREFIX}/*`,
+] as const;
 const DEFAULT_MAX_OUTPUT_BYTES = 1_000_000;
 const OUTPUT_TRUNCATED_MARKER = "\n\n[truncated]";
 const PREPARED_COMMIT_PATCH_MAX_OUTPUT_BYTES = 49_000;
@@ -1076,8 +1102,39 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   // never answer from before a change this driver made.
   let invalidateReadCaches: Effect.Effect<void> = Effect.void;
 
+  /** Starts the one index refresh of the new worktree at `worktreePath` (canonical). */
+  const startIndexRefresh = (worktreePath: string) =>
+    startWorktreeIndexRefresh(
+      worktreePath,
+      // The raw command: through `execute` the refresh would stop itself.
+      Effect.promise(() => import("./worktreeIndexRefresh.ts")).pipe(
+        Effect.flatMap(({ refreshNewWorktreeIndex }) =>
+          refreshNewWorktreeIndex({ worktreePath, execute: executeRaw }),
+        ),
+        inBackgroundProcessLane,
+      ),
+    );
+
+  /**
+   * Runs a command that may write its checkout's index. A new worktree's index refresh holds
+   * `index.lock` for a moment, and a command that met it there would fail (a thread fork restores
+   * a checkpoint right after creating its worktree), so the refresh makes way and starts over.
+   */
+  const besideIndexRefresh = <A, E>(
+    input: GitVcsDriver.ExecuteGitInput,
+    command: Effect.Effect<A, E>,
+  ): Effect.Effect<A, E> =>
+    // With an index of its own the command never touches the checkout's.
+    input.env?.GIT_INDEX_FILE !== undefined
+      ? command
+      : Effect.flatMap(cancelWorktreeIndexRefresh(input.cwd), (stopped) =>
+          Option.isNone(stopped)
+            ? command
+            : command.pipe(Effect.ensuring(startIndexRefresh(stopped.value))),
+        );
+
   const execute: GitVcsDriver.GitVcsDriverShape["execute"] = (input) =>
-    executeRaw(input).pipe(
+    (input.readOnly ? executeRaw(input) : besideIndexRefresh(input, executeRaw(input))).pipe(
       input.readOnly
         ? (effect) => effect
         : Effect.ensuring(Effect.suspend(() => invalidateReadCaches)),
@@ -1292,6 +1349,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             "--quiet",
             "--no-tags",
             "--no-auto-gc",
+            ...FETCH_NEGOTIATION_ARGS,
             remoteName,
           ],
           {
@@ -1688,16 +1746,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       );
     }
 
+    // Only a changed tracked file (`1 `, `2 ` or `u ` record) has lines to count.
+    const statusRecords = statusResult.stdout.split("\0");
+    const hasTrackedChanges = statusRecords.some((record) => /^[12u] /.test(record));
     // The config snapshot (cached briefly per cwd) answers the remote and
     // merge-base lookups that used to be one `git config` / `git remote` each.
     const [trackedNumstatResult, defaultRefResult, configSnapshot] = yield* Effect.all(
       [
-        executeGit(
-          "GitVcsDriver.statusDetails.trackedNumstat",
-          cwd,
-          [...GitVcsDriver.NO_INDEX_REFRESH_DIFF_ARGS, "diff", "HEAD", "--numstat", "-z"],
-          { allowNonZeroExit: true, readOnly: true },
-        ),
+        hasTrackedChanges
+          ? executeGit(
+              "GitVcsDriver.statusDetails.trackedNumstat",
+              cwd,
+              [...GitVcsDriver.NO_INDEX_REFRESH_DIFF_ARGS, "diff", "HEAD", "--numstat", "-z"],
+              { allowNonZeroExit: true, readOnly: true },
+            )
+          : Effect.succeed({ exitCode: 0, stdout: "" }),
         executeGit(
           "GitVcsDriver.statusDetails.defaultRef",
           cwd,
@@ -1735,7 +1798,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       configSnapshot !== null
         ? configSnapshot.remoteNames.includes("origin")
         : yield* originRemoteExists(cwd).pipe(Effect.catch(() => Effect.succeed(false)));
-    const statusStdout = statusResult.stdout;
     const defaultBranch =
       defaultRefResult.exitCode === 0
         ? defaultRefResult.stdout.trim().replace(/^refs\/remotes\/origin\//, "")
@@ -1750,7 +1812,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     let hasWorkingTreeChanges = false;
     const changedFilesWithoutNumstat = new Set<string>();
 
-    const statusRecords = statusStdout.split("\0");
     for (let index = 0; index < statusRecords.length; index += 1) {
       const line = statusRecords[index] ?? "";
       if (line.startsWith("# branch.head ")) {
@@ -2414,6 +2475,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       "fetch",
       "--prune",
       "--no-tags",
+      ...FETCH_NEGOTIATION_ARGS,
       "origin",
       "+refs/heads/*:refs/remotes/origin/*",
     ]);
@@ -2427,6 +2489,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     runGit("GitVcsDriver.fetchOriginBranch", cwd, [
       "fetch",
       "--no-tags",
+      ...FETCH_NEGOTIATION_ARGS,
       "origin",
       `+refs/heads/${branch}:refs/remotes/origin/${branch}`,
     ]);
@@ -3240,6 +3303,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                   ? ["worktree", "add", "--force", worktreePath, baseRef]
                   : args;
               const repositoryPath = yield* worktreeRepositoryIdentity(input.cwd);
+              // Unreadable config: Git's own defaults, rather than overriding what it may say.
+              const gitConfig = yield* readConfigSnapshot(input.cwd).pipe(
+                Effect.catch(() => Effect.succeed(null)),
+              );
+              const parallelCheckout =
+                WORKTREE_CHECKOUT_WORKERS > 1 && gitConfig?.get("checkout.workers") === null;
+              const checkoutArgs = parallelCheckout
+                ? ["-c", `checkout.workers=${WORKTREE_CHECKOUT_WORKERS}`, ...addArgs]
+                : addArgs;
               yield* input.progress?.onCheckoutStarted?.() ?? Effect.void;
               // Persist journal and mutation ownership before Git can register a
               // checkout. A cancelled child leaves an uncertain guard for inspection.
@@ -3248,7 +3320,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                   Effect.andThen(mutation),
                   Effect.andThen(
                     restore(
-                      executeGit("GitVcsDriver.createWorktree", input.cwd, addArgs, {
+                      executeGit("GitVcsDriver.createWorktree", input.cwd, checkoutArgs, {
                         fallbackErrorMessage: "git worktree add failed",
                         ...(onCheckoutProgress
                           ? {
@@ -3325,6 +3397,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                   "update",
                   "--init",
                   ...(submodules.mode === "recursive" ? ["--recursive"] : []),
+                  ...(gitConfig?.get("submodule.fetchjobs") === null
+                    ? ["--jobs", String(WORKTREE_SUBMODULE_JOBS)]
+                    : []),
                 ];
                 yield* executeGit(
                   "GitVcsDriver.createWorktree.initializeSubmodules",
@@ -3372,6 +3447,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 projectId: input.projectId,
                 skip: input.dependencyHydration === "none" || input.copyDeclaredIncludes === false,
               });
+              yield* startIndexRefresh(worktreePath);
 
               return {
                 worktree: {
@@ -3480,6 +3556,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           "fetch",
           "--quiet",
           "--no-tags",
+          ...FETCH_NEGOTIATION_ARGS,
           remoteName,
           `+refs/pull/${input.prNumber}/head:${headRef}`,
         ],
@@ -3508,6 +3585,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       "fetch",
       "--quiet",
       "--no-tags",
+      ...FETCH_NEGOTIATION_ARGS,
       input.remoteName,
       `+refs/heads/${input.remoteBranch}:${trackingRef}`,
     ]);
@@ -3527,6 +3605,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         "fetch",
         "--quiet",
         "--no-tags",
+        ...FETCH_NEGOTIATION_ARGS,
         input.remoteName,
         `+refs/heads/${input.remoteBranch}:refs/remotes/${input.remoteName}/${input.remoteBranch}`,
       ]);
@@ -3543,8 +3622,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const removeWorktree: GitVcsDriver.GitVcsDriverShape["removeWorktree"] = Effect.fn(
     "removeWorktree",
   )(function* (input) {
-    // A dependency reuse still running there would move a tree into a folder being removed.
-    yield* cancelWorktreeDependencyReuse(input.path);
+    // A dependency reuse still running there would move a tree into a folder being removed, and
+    // an index refresh would write into its gitdir.
+    yield* cancelWorktreeBackgroundJobs(input.path);
     if (input.cleanup) {
       if (input.force)
         return yield* createGitCommandError(
@@ -3613,7 +3693,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               if (yield* recoverSetup(input.cwd, markerPath)) return;
               yield* mutation;
               yield* executeGit("GitVcsDriver.removeWorktree", input.cwd, args, {
-                timeoutMs: 15_000,
+                timeoutMs: WORKTREE_REMOVE_TIMEOUT_MS,
                 fallbackErrorMessage: "git worktree remove failed",
               }).pipe(
                 Effect.mapError((error) =>

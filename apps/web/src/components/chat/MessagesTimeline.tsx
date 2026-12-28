@@ -98,6 +98,7 @@ import {
   buildTimelineStreamingState,
   computeStableMessagesTimelineRows,
   deriveTimelineMinimapItems,
+  stableTimelineMinimapItems,
   isErroredWorkEntry,
   isTimelineScrolledToEnd,
   MAX_VISIBLE_CHANGED_FILES,
@@ -593,10 +594,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     holdRef: readingPositionHoldRef,
     restoring: restoringReadingPosition,
   } = readingPosition;
-  const minimapItems = useMemo(
-    () => deriveTimelineMinimapItems(rows, isPhoneTier ? "phone" : "desktop"),
-    [isPhoneTier, rows],
-  );
+  const minimapItems = useStableMinimapItems(rows, isPhoneTier ? "phone" : "desktop");
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
@@ -838,7 +836,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   useEffect(() => {
     const frame = requestAnimationFrame(handleScroll);
     return () => cancelAnimationFrame(frame);
-  }, [handleScroll, readingPositionHold, rows.length]);
+    // `rows`, not their count: a row that changed in place can move what is in view.
+  }, [handleScroll, readingPositionHold, rows]);
 
   // The scroller emits no event when rows grow, shrink, or finish measuring, so
   // re-check the bottom whenever LegendList republishes a content size. Without
@@ -3159,6 +3158,23 @@ function createRowStabilizer(): (rows: MessagesTimelineRow[]) => MessagesTimelin
 function useStableRows(rows: MessagesTimelineRow[]): MessagesTimelineRow[] {
   const [stabilize] = useState(createRowStabilizer);
   return useMemo(() => stabilize(rows), [stabilize, rows]);
+}
+
+function createMinimapItemStabilizer(): (items: TimelineMinimapItem[]) => TimelineMinimapItem[] {
+  let previous: TimelineMinimapItem[] = [];
+  return (items) => {
+    previous = stableTimelineMinimapItems(previous, items);
+    return previous;
+  };
+}
+
+/** The minimap's items, the same array while the rows it shows did not change. */
+function useStableMinimapItems(
+  rows: MessagesTimelineRow[],
+  tier: "phone" | "desktop",
+): TimelineMinimapItem[] {
+  const [stabilize] = useState(createMinimapItemStabilizer);
+  return useMemo(() => stabilize(deriveTimelineMinimapItems(rows, tier)), [stabilize, rows, tier]);
 }
 
 // ---------------------------------------------------------------------------

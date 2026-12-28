@@ -2673,6 +2673,60 @@ describe("hasToolActivityForTurn", () => {
 });
 
 describe("deriveThreadActivityViewModel", () => {
+  it("keeps an unchanged activity's entry across events and derivations", () => {
+    const call = (id: string, sequence: number) =>
+      makeActivity({
+        id,
+        createdAt: `2026-02-23T00:00:0${sequence}.000Z`,
+        kind: "tool.completed",
+        sequence,
+        turnId: "turn-1",
+        payload: {
+          itemType: "command_execution",
+          title: "Ran",
+          data: { toolCallId: `call-${id}` },
+        },
+      });
+    const first = call("first", 2);
+    const second = call("second", 3);
+    const entriesOf = (activities: OrchestrationThreadActivity[]) =>
+      deriveThreadActivityViewModel(activities, TurnId.make("turn-1")).workLogEntries;
+
+    const [before] = entriesOf([first]);
+    const after = entriesOf([first, second]);
+    expect(after).toHaveLength(2);
+    expect(after[0]).toBe(before);
+
+    // A replaced activity is a new object and gets its own entry.
+    expect(entriesOf([{ ...first, summary: "Renamed" }, second])[0]).not.toBe(before);
+
+    // The agent timeline numbers its entries; the shared ones stay as they were.
+    const agentEntries = deriveWorkLogEntries([first, second], undefined, { agentTimeline: true });
+    expect(agentEntries.map((entry) => entry.sequence)).toEqual([2, 3]);
+    expect(entriesOf([first, second])[0]).toBe(before);
+    expect(before?.sequence).toBeUndefined();
+  });
+
+  it("dates an entry again once its call's start is known", () => {
+    const completed = makeActivity({
+      id: "completed",
+      createdAt: "2026-02-23T00:00:09.000Z",
+      kind: "tool.completed",
+      payload: { itemType: "command_execution", data: { toolCallId: "call-1" } },
+    });
+    const started = makeActivity({
+      id: "started",
+      createdAt: "2026-02-23T00:00:01.000Z",
+      kind: "tool.started",
+      payload: { itemType: "command_execution", data: { toolCallId: "call-1" } },
+    });
+    const startOf = (activities: OrchestrationThreadActivity[]) =>
+      deriveThreadActivityViewModel(activities, undefined).workLogEntries[0]?.startedAt;
+    expect(startOf([completed])).toBeUndefined();
+    expect(startOf([started, completed])).toBe(started.createdAt);
+    expect(startOf([completed])).toBeUndefined();
+  });
+
   it("matches the focused activity derivations from a mixed source list", () => {
     const latestTurnId = TurnId.make("turn-1");
     const activities: OrchestrationThreadActivity[] = [

@@ -857,6 +857,9 @@ describe("hasThreadAgentActivity", () => {
     expect(hasThreadAgentActivity(plainWork)).toBe(false);
     expect(derivesAgents(plainWork)).toBe(false);
     expect(hasThreadAgentActivity([])).toBe(false);
+    // Without agents every derivation answers the same array, so its readers keep their props.
+    expect(deriveThreadSubagents(plainWork)).toEqual([]);
+    expect(deriveThreadSubagents(plainWork)).toBe(deriveThreadSubagents([]));
 
     const withTask = [
       ...plainWork,

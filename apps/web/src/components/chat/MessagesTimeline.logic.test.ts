@@ -35,6 +35,7 @@ import {
   resolveTimelineMinimapIndexFromPointer,
   resolveTimelineMinimapInteractiveWidth,
   resolveTimelineMinimapTopPercent,
+  stableTimelineMinimapItems,
   timelineRowItemType,
   type MessagesTimelineRow,
   type TimelineStableState,
@@ -218,6 +219,64 @@ describe("timeline minimap", () => {
         assistantText: null,
       },
     ]);
+  });
+});
+
+describe("minimap previews", () => {
+  const createdAt = "2026-07-24T12:00:00.000Z";
+  const messageRow = (
+    id: string,
+    role: "user" | "assistant",
+    text: string,
+  ): MessagesTimelineRow => ({
+    kind: "message",
+    id,
+    createdAt,
+    message: { id: MessageId.make(id), role, text, createdAt, streaming: false },
+    durationStart: createdAt,
+    showAssistantCopyButton: false,
+  });
+  // What the preview was before it stopped at the part it shows.
+  const wholeTextPreview = (text: string) => {
+    const compact = text.replace(/\s+/g, " ").trim();
+    return compact.length === 0
+      ? null
+      : compact.length <= 240
+        ? compact
+        : `${compact.slice(0, 239)}…`;
+  };
+
+  it.each([
+    ["short text", "  Fix\n\n the   bug "],
+    ["only whitespace", " \n\t".repeat(1_000)],
+    ["exactly the limit", "a".repeat(240)],
+    ["one over the limit", "a".repeat(241)],
+    ["a long reply", "word\n\n".repeat(5_000)],
+    ["text behind a long gap", `${" ".repeat(3_000)}start${" ".repeat(3_000)}end`],
+    ["a gap at the scan's edge", `${"a".repeat(200)}${" ".repeat(400)}${"b".repeat(100)}`],
+  ])("previews %s as reading all of it would", (_, text) => {
+    const [item] = deriveTimelineMinimapItems([
+      messageRow("question", "user", "Question"),
+      messageRow("reply", "assistant", text),
+    ]);
+    expect(item?.assistantText).toBe(wholeTextPreview(text));
+  });
+
+  it("keeps the previous items until one of them changes", () => {
+    const question = messageRow("question", "user", "Question");
+    const reply = messageRow("reply", "assistant", "Answer");
+    const before = deriveTimelineMinimapItems([question, reply]);
+    const work: MessagesTimelineRow = { kind: "working", id: "working", createdAt: null };
+
+    // A row after the last one moves nothing.
+    const same = deriveTimelineMinimapItems([question, reply, work]);
+    expect(stableTimelineMinimapItems(before, same)).toBe(before);
+
+    const moved = deriveTimelineMinimapItems([work, question, reply]);
+    expect(stableTimelineMinimapItems(before, moved)).toBe(moved);
+    const longer = deriveTimelineMinimapItems([question, messageRow("reply", "assistant", "More")]);
+    expect(stableTimelineMinimapItems(before, longer)).toBe(longer);
+    expect(stableTimelineMinimapItems(before, [])).toEqual([]);
   });
 });
 
