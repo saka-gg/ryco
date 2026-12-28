@@ -3,6 +3,7 @@ import {
   NativeAccountGrantRelayTicketRequest,
   NativeE2eeEnrollmentUpsertRequest,
 } from "@ryco/contracts/native-e2ee";
+import { NativeNodeClaimFinishRequest } from "@ryco/contracts/hosted-identity";
 import { DEFAULT_HUB_APP_ACCESS } from "@ryco/contracts/hub-apps";
 import { NodeLinkId } from "@ryco/contracts/node-links";
 import * as Schema from "effect/Schema";
@@ -4326,13 +4327,13 @@ describe("HostedHubApi public hosted identity contracts", () => {
     credentials.writeBearerToken?.("native-token-sensitive-canary");
     const { service } = recordingDpopSigner();
     const api = createBearerApi(service, credentials);
-    const finish = () =>
-      api.finishNativeNodeClaim({
-        claimId: "nclaim_aaaaaaaaaaaaaaaaaaaaaa",
-        challenge: opaque,
-        signature: `${"A".repeat(85)}Q`,
-        idempotencyKey: "C".repeat(43),
-      } as never);
+    const request = Schema.decodeUnknownSync(NativeNodeClaimFinishRequest)({
+      claimId: "nclaim_aaaaaaaaaaaaaaaaaaaaaa",
+      challenge: opaque,
+      signature: `${"A".repeat(85)}Q`,
+      idempotencyKey: "C".repeat(43),
+    });
+    const finish = () => api.finishNativeNodeClaim(request);
     const refuse = (body: Record<string, unknown>) => {
       globalThis.fetch = vi.fn(async () => response(body, 409));
     };

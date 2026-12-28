@@ -114,8 +114,8 @@ export const settingsHubMessages = defineMessages("settingsHub", {
     "This computer was removed from your account. Add it again if you want it back.",
   "join.problem.environment-taken":
     "Another computer uses this computer's identity, for example after Ryco's data was copied. Try again to give this one its own.",
-  "join.problem.other-hub":
-    "This computer still belongs to another Hub. Leave that Hub on this computer's Access page, then try again.",
+  "join.problem.other-setup":
+    "This computer is still being added another way, or belongs to another Hub. Try again. If that does not help, leave the Hub on this computer's Access page first.",
   "join.problem.refused":
     "Your account did not accept this computer. Try again, or sign out and sign in again.",
   "join.problem.not-ready":

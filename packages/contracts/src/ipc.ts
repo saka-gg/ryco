@@ -683,7 +683,7 @@ export interface DesktopLocalNetworkCertificate {
  * - `key-store`: this computer's key store does not open.
  * - `removed`: this computer was removed from the account; signing in adds it again.
  * - `environment-taken`: another computer holds its identity; signing in gives it its own.
- * - `other-hub`: it still belongs to another Hub.
+ * - `other-setup`: it is still being added another way, or belongs to another Hub.
  * - `refused`: the Hub said no and gave no reason.
  * - `not-ready`: this computer's own part failed in a way none of the above names.
  */
@@ -694,7 +694,7 @@ export type DesktopComputerJoinProblem =
   | "key-store"
   | "removed"
   | "environment-taken"
-  | "other-hub"
+  | "other-setup"
   | "refused"
   | "not-ready";
 

@@ -59,7 +59,7 @@ function localFailure(cause: unknown): never {
   // A conflict is an identity that is in the way: a device code that still
   // waits for approval, or a node of another Hub.
   if (cause instanceof DesktopHubControlError && cause.code === "native_node_claim_conflict") {
-    return fail("claim_conflict", { problem: "other-hub", remedy: "pending-enrollment" });
+    return fail("claim_conflict", { problem: "other-setup", remedy: "pending-enrollment" });
   }
   return fail("claim_unavailable", {
     problem: (cause instanceof DesktopHubControlError ? cause.detail : undefined) ?? "not-ready",
@@ -123,7 +123,7 @@ export async function runDesktopAutomaticNodeClaim(input: {
   if (!input.api.hasSessionMaterial) return fail("authentication_required", { problem: "refused" });
   const descriptor = await input.control.nodeClaimDescriptor().catch(localFailure);
   if (descriptor.hubOrigin !== input.expectedHubOrigin) {
-    return fail("claim_conflict", { problem: "other-hub" });
+    return fail("claim_conflict", { problem: "other-setup" });
   }
 
   let claim: NativeNodeClaimStartResponse;

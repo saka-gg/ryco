@@ -63,6 +63,44 @@ can use; its person can then let Windows keep them.
   The Hub does not turn it into a claimed one; its own backend says which node it is, and the app then
   treats it as this computer.
 
+### Signing in is the whole setup
+
+Signing in adds this computer to the account: Desktop main claims its backend's node with the session
+it just got (`automaticNodeClaim.ts`). Nothing else has to be set up, and nothing is left to press when
+it works. When it does not, the app says why and offers the one button that helps, on the account row,
+on this computer's **Access** page and on the start page.
+
+- A sign-in the person makes themselves also clears what stands in the way, once, and claims again:
+  - the Hub answers that this computer **was removed** from the account (`node_removed`), or that
+    **another computer holds its identity** (`environment_taken`, for example after Ryco's data was
+    copied to a second computer): the backend forgets its Hub identity, as leaving the Hub does, and
+    joins as a new computer. Threads and settings stay;
+  - a code that still waits for approval is cancelled: signing in is the newer wish.
+- A background resume at launch never does either. It only says what it found, so a computer someone
+  removed does not come back by itself.
+- A connection the person turned off is turned on by signing in. If the backend was started without it,
+  Ryco restarts once, through the question it asks when agents are working, and the computer joins by
+  itself after that.
+- What main tells the window is one of a closed set of codes
+  (`DesktopHostedIdentityState.computerProblem`), never an id or anything a Hub said:
+
+  | Code                | What it means                                        | The button        |
+  | ------------------- | ---------------------------------------------------- | ----------------- |
+  | `unreachable`       | the Hub did not answer                               | Try again         |
+  | `connection-off`    | this computer's connection to the Hub is turned off  | Add this computer |
+  | `restart-needed`    | the connection is turned on, and Ryco has to restart | Restart Ryco      |
+  | `key-store`         | this computer's key store does not open              | Try again         |
+  | `removed`           | it was removed from the account                      | Add this computer |
+  | `environment-taken` | another computer holds its identity                  | Try again         |
+  | `other-setup`       | it is being added another way, or is on another Hub  | Try again         |
+  | `refused`           | the Hub said no and gave no reason                   | Try again         |
+  | `not-ready`         | its own part failed in a way none of the above names | Try again         |
+
+  The same code is in the desktop log, on the line `native hosted identity status=ready computer=…`
+  (`joined`, `waiting` for a computer that only waits for the sign-in, or the code).
+
+- A computer that is in no account shows that on its **Security** tab in plain words, not as a failure.
+
 ### Without a security chip
 
 Windows encrypts the keys for the person's Windows account, signs with them in a process of its own and

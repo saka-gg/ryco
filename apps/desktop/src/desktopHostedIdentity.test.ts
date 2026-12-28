@@ -15,7 +15,16 @@ import {
   encodeClientE2eePrekeyTranscript,
 } from "@ryco/shared/relayE2eeTranscripts";
 
-import type { DesktopHubControlClient } from "./desktopHubControl.ts";
+import { desktopComputerJoinState } from "./desktopComputerJoin.ts";
+import { DesktopHubControlError, type DesktopHubControlClient } from "./desktopHubControl.ts";
+import {
+  DEFAULT_DESKTOP_SETTINGS,
+  desktopHubAllowsBackgroundNodeClaim,
+  desktopHubLaunchNeedsRestart,
+  resolveDesktopHubConnectorLaunch,
+  setDesktopHubPreference,
+  type DesktopSettings,
+} from "./desktopSettings.ts";
 import {
   DesktopHostedIdentityCoordinator,
   shouldEnableDesktopHubConnectorForAccountSetup,
@@ -652,49 +661,61 @@ describe("Desktop hosted identity coordinator", () => {
         readonly reset?: () => Promise<unknown>;
         readonly pins?: ReadonlyArray<object>;
         readonly enrolled?: boolean;
+        /** What the backend answers when asked for the node to claim. */
+        readonly prepare?: () => Promise<typeof descriptor>;
+        readonly allowsBackgroundNodeClaim?: () => boolean;
+        readonly beforeInteractiveNodeClaim?: () => void;
       } = {},
     ) => {
       let call = 0;
       let committed = options.enrolled === true;
-      const finishNativeNodeClaim = vi.fn(async () => {
+      // Untyped mocks: the fixtures are plain values, not the contracts' branded ones.
+      const finishNativeNodeClaim = vi.fn().mockImplementation(async () => {
         const answer = answers[Math.min(call, answers.length - 1)]!;
         call += 1;
         if (answer instanceof Error) throw answer;
         return answer;
       });
-      const resetNodeClaim = vi.fn(
-        options.reset ?? (async () => ({ protocolVersion: 1, status: "reset" })),
-      );
+      const resetNodeClaim = vi
+        .fn()
+        .mockImplementation(
+          options.reset ?? (async () => ({ protocolVersion: 1, status: "reset" })),
+        );
       const identity = coordinator({
         api: {
           hasSessionMaterial: true,
           restoreSession: vi.fn().mockResolvedValue({ account: { id: "account-1" } }),
-          startNativeNodeClaim: vi.fn(async () => claim) as never,
-          finishNativeNodeClaim: finishNativeNodeClaim as never,
-          listNodes: vi.fn(async () => (committed ? [node] : [])) as never,
+          startNativeNodeClaim: vi.fn().mockResolvedValue(claim),
+          finishNativeNodeClaim,
+          listNodes: vi.fn().mockImplementation(async () => (committed ? [node] : [])),
         },
         control: {
-          nodeClaimDescriptor: vi.fn(async () => descriptor) as never,
-          signNodeClaim: vi.fn(async () => ({
+          nodeClaimDescriptor: vi
+            .fn()
+            .mockImplementation(options.prepare ?? (async () => descriptor)),
+          signNodeClaim: vi.fn().mockResolvedValue({
             protocolVersion: 1,
             signature: "A".repeat(86),
-          })) as never,
-          commitNodeClaim: vi.fn(async () => {
+          }),
+          commitNodeClaim: vi.fn().mockImplementation(async () => {
             committed = true;
             return { protocolVersion: 1, status: "active", result };
-          }) as never,
-          resetNodeClaim: resetNodeClaim as never,
-          localIntroductionDescriptor: vi.fn(async () => {
+          }),
+          resetNodeClaim,
+          localIntroductionDescriptor: vi.fn().mockImplementation(async () => {
             if (!committed) throw new Error("no node");
             return {
               hubOrigin: descriptor.hubOrigin,
               environmentId: descriptor.environmentId,
               nodeId: node.id,
             };
-          }) as never,
+          }),
         },
         trust: { list: vi.fn().mockResolvedValue(options.pins ?? []) },
-        allowsBackgroundNodeClaim: () => true,
+        allowsBackgroundNodeClaim: options.allowsBackgroundNodeClaim ?? (() => true),
+        ...(options.beforeInteractiveNodeClaim === undefined
+          ? {}
+          : { beforeInteractiveNodeClaim: options.beforeInteractiveNodeClaim }),
       });
       return { identity, finishNativeNodeClaim, resetNodeClaim };
     };
@@ -752,6 +773,160 @@ describe("Desktop hosted identity coordinator", () => {
         computerProblem: "removed",
       });
       expect(stuck.finishNativeNodeClaim).toHaveBeenCalledTimes(1);
+    });
+
+    it("turns the connection on again when a person who turned it off signs in, and joins after the restart", async () => {
+      // "Turn off", then a restart: the backend runs without its Hub connection.
+      let settings: DesktopSettings = {
+        ...DEFAULT_DESKTOP_SETTINGS,
+        hubConnectorEnabled: false,
+        hubConnectorDisabledByUser: true,
+      };
+      let running = resolveDesktopHubConnectorLaunch(settings);
+      expect(running.enabled).toBe(false);
+      const backend = () =>
+        running.enabled
+          ? Promise.resolve(descriptor)
+          : Promise.reject(
+              new DesktopHubControlError("local_control_unavailable", "connection-off"),
+            );
+      const app = () =>
+        computer([result], {
+          prepare: backend,
+          allowsBackgroundNodeClaim: () => desktopHubAllowsBackgroundNodeClaim(settings),
+          beforeInteractiveNodeClaim: () => {
+            settings = setDesktopHubPreference(settings, { enabled: true });
+          },
+        });
+      const told = (status: Awaited<ReturnType<DesktopHostedIdentityCoordinator["resume"]>>) =>
+        desktopComputerJoinState({
+          status,
+          connectionTurnedOff: settings.hubConnectorDisabledByUser && !settings.hubConnectorEnabled,
+          restartRequired: desktopHubLaunchNeedsRestart(
+            resolveDesktopHubConnectorLaunch(settings),
+            running,
+            null,
+          ),
+        });
+
+      // Signed in from before: nothing is claimed against the person's choice, and it says so.
+      const first = app();
+      expect(told(await first.identity.resume())).toBe("connection-off");
+      expect(first.finishNativeNodeClaim).not.toHaveBeenCalled();
+
+      // Their own press saves the enable. This backend cannot serve it: a restart is due.
+      const pressed = await first.identity.connect();
+      expect(settings).toMatchObject({
+        hubConnectorEnabled: true,
+        hubConnectorDisabledByUser: false,
+      });
+      expect(pressed).toMatchObject({ nodeId: null, computerProblem: "connection-off" });
+      expect(told(pressed)).toBe("restart-needed");
+
+      // After the relaunch the computer joins with nobody pressing anything.
+      running = resolveDesktopHubConnectorLaunch(settings);
+      expect(running).toMatchObject({ enabled: true, standby: false });
+      const relaunched = app();
+      const joined = await relaunched.identity.resume();
+      expect(joined).toMatchObject({ status: "ready", nodeId: node.id });
+      expect(told(joined)).toBeUndefined();
+      expect(relaunched.finishNativeNodeClaim).toHaveBeenCalledTimes(1);
+    });
+
+    it("joins from the default state with the one sign-in, and stays joined at the next launch", async () => {
+      // A fresh install: no choice recorded, so the backend runs its connection in standby.
+      let settings: DesktopSettings = DEFAULT_DESKTOP_SETTINGS;
+      const running = resolveDesktopHubConnectorLaunch(settings);
+      expect(running).toMatchObject({ enabled: true, standby: true });
+      const order: string[] = [];
+      const app = () =>
+        computer([result], {
+          prepare: async () => {
+            order.push("claim");
+            return descriptor;
+          },
+          allowsBackgroundNodeClaim: () => desktopHubAllowsBackgroundNodeClaim(settings),
+          beforeInteractiveNodeClaim: () => {
+            order.push("save");
+            settings = setDesktopHubPreference(settings, { enabled: true });
+          },
+        });
+
+      // Nothing joins before the person signs in.
+      const first = app();
+      const idle = await first.identity.resume();
+      expect(idle).toMatchObject({ nodeId: null });
+      expect(idle).not.toHaveProperty("computerProblem");
+      expect(order).toEqual([]);
+
+      const joined = await first.identity.connect();
+      expect(joined).toMatchObject({ status: "ready", nodeId: node.id });
+      // Saved first: a standby launch turns a computer that has an identity off.
+      expect(order.slice(0, 2)).toEqual(["save", "claim"]);
+      expect(
+        desktopHubLaunchNeedsRestart(resolveDesktopHubConnectorLaunch(settings), running, true),
+      ).toBe(false);
+
+      // The next launch asks for the connection outright and claims without a press.
+      expect(resolveDesktopHubConnectorLaunch(settings)).toMatchObject({
+        enabled: true,
+        standby: false,
+      });
+      order.length = 0;
+      await expect(app().identity.resume()).resolves.toMatchObject({ nodeId: node.id });
+      expect(order).toContain("claim");
+      expect(order).not.toContain("save");
+    });
+
+    it("joins in place when the connection was turned off in this same launch", async () => {
+      // The backend was started with its connection and only paused it, so the
+      // claim is served where it runs and its commit turns the connection on.
+      const running = resolveDesktopHubConnectorLaunch(DEFAULT_DESKTOP_SETTINGS);
+      expect(running.enabled).toBe(true);
+      let settings = setDesktopHubPreference(DEFAULT_DESKTOP_SETTINGS, { enabled: false });
+      expect(settings.hubConnectorDisabledByUser).toBe(true);
+      const test = computer([result], {
+        allowsBackgroundNodeClaim: () => desktopHubAllowsBackgroundNodeClaim(settings),
+        beforeInteractiveNodeClaim: () => {
+          settings = setDesktopHubPreference(settings, { enabled: true });
+        },
+      });
+
+      const joined = await test.identity.connect();
+      expect(joined).toMatchObject({ status: "ready", nodeId: node.id });
+      expect(joined).not.toHaveProperty("computerProblem");
+      expect(settings.hubConnectorEnabled).toBe(true);
+      // Nothing restarts: the backend that runs is the one the saved settings ask for.
+      expect(
+        desktopHubLaunchNeedsRestart(resolveDesktopHubConnectorLaunch(settings), running, true),
+      ).toBe(false);
+    });
+
+    it("cancels a code that still waits for approval, on the person's own sign-in only", async () => {
+      const waiting = () => {
+        let cancelled = false;
+        const test = computer([result], {
+          prepare: async () => {
+            if (!cancelled) throw new DesktopHubControlError("native_node_claim_conflict");
+            return descriptor;
+          },
+          reset: async () => {
+            cancelled = true;
+          },
+        });
+        return test;
+      };
+
+      const background = waiting();
+      await expect(background.identity.resume()).resolves.toMatchObject({
+        nodeId: null,
+        computerProblem: "other-setup",
+      });
+      expect(background.resetNodeClaim).not.toHaveBeenCalled();
+
+      const pressed = waiting();
+      await expect(pressed.identity.connect()).resolves.toMatchObject({ nodeId: node.id });
+      expect(pressed.resetNodeClaim.mock.calls).toEqual([["pending-enrollment"]]);
     });
 
     it("does not take an identity the Hub named as the problem for this computer", async () => {

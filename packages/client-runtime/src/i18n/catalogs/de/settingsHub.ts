@@ -120,8 +120,8 @@ export default {
     "Dieser Computer wurde aus deinem Konto entfernt. Füge ihn wieder hinzu, wenn du ihn zurückhaben willst.",
   "join.problem.environment-taken":
     "Ein anderer Computer nutzt die Identität dieses Computers, zum Beispiel nach dem Kopieren der Ryco-Daten. Versuche es erneut, dann bekommt dieser eine eigene.",
-  "join.problem.other-hub":
-    "Dieser Computer gehört noch zu einem anderen Hub. Verlasse ihn auf der Seite „Zugriff“ dieses Computers und versuche es dann erneut.",
+  "join.problem.other-setup":
+    "Dieser Computer wird noch auf anderem Weg hinzugefügt oder gehört zu einem anderen Hub. Versuche es erneut. Hilft das nicht, verlasse den Hub zuerst auf der Seite „Zugriff“ dieses Computers.",
   "join.problem.refused":
     "Dein Konto hat diesen Computer nicht angenommen. Versuche es erneut, oder melde dich ab und wieder an.",
   "join.problem.not-ready":

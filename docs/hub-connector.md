@@ -430,6 +430,14 @@ start was saved. An account sign-in keeps the key it prepares in the same place 
 that broke off is no ceremony: the node reports `enrolling`, the next sign-in goes on with that key,
 and a device-code enrollment replaces it.
 
+The desktop app's own sign-in can make room for its claim through the app's private control channel
+(`/api/desktop/hub/native-node-claim/reset`, the same per-launch token as the claim itself): it
+cancels a device code that still waits for approval, or forgets the node's Hub identity exactly as
+`ryco hub leave` does, with a new environment id. The app asks for the second only when the Hub
+answered that the node was removed or that another computer holds its environment id, and only on a
+sign-in the person made ([desktop-hub.md](desktop-hub.md#signing-in-is-the-whole-setup)). A node whose
+first claim reached the Hub and was not saved locally takes the name the account has for it.
+
 The non-secret local identity state records the pending ceremony's exact proposed label and whether
 its protected material belongs to the `os` or
 `permissioned-file` custody class. Once material exists, Ryco reopens that same class on future
@@ -686,7 +694,7 @@ and the normal server listener follow their existing shutdown path.
 - `authentication_failed`: the Hub refused this node's proof. Ryco retries every 15 minutes to an
   hour in case the cause was on the Hub's side; if it persists, verify approval, key rotation, and
   node status with the Hub operator. A node that was removed at the Hub needs `ryco hub leave` and a
-  new enrollment.
+  new enrollment; in the desktop app, signing in does both.
 - `revoked`: retries are intentionally stopped. `ryco hub resume` will not restart a revoked identity.
 - `connection_replaced`: another process is using this node's identity — locally, another Ryco
   backend on the same state directory holds its lock; remotely, a copy of the identity

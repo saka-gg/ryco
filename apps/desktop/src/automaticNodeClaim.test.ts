@@ -230,7 +230,7 @@ describe("automatic Desktop node claim", () => {
     );
     await expect(run(waiting)).rejects.toMatchObject({
       code: "claim_conflict",
-      problem: "other-hub",
+      problem: "other-setup",
       remedy: "pending-enrollment",
     });
 
