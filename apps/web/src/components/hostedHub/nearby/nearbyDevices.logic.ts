@@ -72,6 +72,9 @@ export function sortTailscaleDevices(
 }
 
 const firstLabel = (host: string) => host.split(".", 1)[0]!;
+/** They stand in the configuration for their key, and are nobody's computer. */
+const GIT_HOSTS =
+  /^(?:.+\.)?(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|sr\.ht|dev\.azure\.com|visualstudio\.com)$/iu;
 const IP_ADDRESS = /^[\d.]+$|:/u;
 
 /** Hosts of the SSH configuration that no other group shows and the account does not have. */
@@ -89,6 +92,7 @@ export function newSshHosts(
       // Known hosts hold every Git service a person ever used; what they named themselves is theirs.
       source === "ssh-config" &&
       !/[*?!]/u.test(alias) &&
+      !GIT_HOSTS.test(alias) &&
       !addresses.has(hostname) &&
       !(IP_ADDRESS.test(alias) ? false : names.has(nameKey(firstLabel(alias)))),
   );

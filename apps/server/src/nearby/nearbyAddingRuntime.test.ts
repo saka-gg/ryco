@@ -167,6 +167,19 @@ describe("being found", () => {
     expect(node.listening).toBe(0);
     expect(await runtime.read()).toMatchObject({ availability: "off", findable: false });
     expect(await node.announce!()).toBeNull();
+    node.allowed = true;
+    await node.tick!();
+    expect(node.listening).toBe(1);
+  });
+
+  it("waits for a connector that is not up yet", async () => {
+    const { node, runtime } = makeNode();
+    node.state = "disabled";
+    await runtime.keepFindable();
+    expect((await runtime.read()).availability).toBe("unavailable");
+    node.state = "enrolling";
+    await node.tick!();
+    expect(node.listening).toBe(1);
   });
 
   it("is something an app's window asks for, for a while", async () => {

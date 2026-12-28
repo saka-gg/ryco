@@ -3,12 +3,13 @@ import type {
   DesktopNearbyNetworkDevice,
   DesktopNearbyTailscaleScan,
 } from "@ryco/contracts/desktop-nearby-devices";
+import { inferEnvironmentMachineKind } from "@ryco/shared/environmentIcon";
 import { KeyRoundIcon, RadarIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { openHubPage } from "../../../hostedHub/hubNavigation";
 import { cn } from "../../../lib/utils";
-import { DeviceIcon } from "../../DeviceIcon";
+import { EnvironmentMachineIcon } from "../../EnvironmentMachineIcon";
 import { Button } from "../../ui/button";
 import { DisclosureChevron } from "../../ui/DisclosureChevron";
 import { DisclosureRegion } from "../../ui/DisclosureRegion";
@@ -164,6 +165,7 @@ function NetworkDevices({
           <DeviceRow
             name={device.name}
             detail={networkDeviceDetail(device)}
+            {...(device.kind === "app" ? { platformOs: "darwin" } : {})}
             end={
               device.compatibility === "ready" ? (
                 <Button size="sm" aria-label={`Add ${device.name}`} onClick={() => onAdd(device)}>
@@ -231,10 +233,8 @@ function DeviceRow({
           quiet ? "text-muted-foreground" : "text-foreground",
         )}
       >
-        <DeviceIcon
-          environmentId={null}
-          label={name}
-          {...(platformOs === undefined ? {} : { platformOs })}
+        <EnvironmentMachineIcon
+          kind={inferEnvironmentMachineKind(platformOs, name)}
           className="size-4.5"
         />
       </span>
@@ -268,6 +268,8 @@ function SetUpRow({
   readonly onEnterCode: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Stays once it was opened, so that it can close and keeps what was typed.
+  const [opened, setOpened] = useState(false);
   const regionId = useId();
   return (
     <>
@@ -282,7 +284,10 @@ function SetUpRow({
             aria-expanded={open}
             aria-controls={regionId}
             aria-label={`${runsRyco ? "How to add" : "Set up"} ${name}`}
-            onClick={() => setOpen((value) => !value)}
+            onClick={() => {
+              setOpened(true);
+              setOpen((value) => !value);
+            }}
           >
             {runsRyco ? "How to add" : "Set up"}
           </Button>
@@ -290,11 +295,13 @@ function SetUpRow({
       />
       <div id={regionId}>
         <DisclosureRegion open={open} className={HUB_DISCLOSURE_CLASS_NAME}>
-          <SetUpOptions
-            target={{ name, host, port }}
-            runsRyco={runsRyco}
-            onEnterCode={onEnterCode}
-          />
+          {opened ? (
+            <SetUpOptions
+              target={{ name, host, port }}
+              runsRyco={runsRyco}
+              onEnterCode={onEnterCode}
+            />
+          ) : null}
         </DisclosureRegion>
       </div>
     </>

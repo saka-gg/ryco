@@ -135,7 +135,11 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
 
   const availability = async (): Promise<HubNearbyState["availability"]> => {
     if (waiting() && ports.hubOrigin !== null) return (await ports.allowed()) ? "available" : "off";
-    return ports.connector.status().state === "disabled" ? "unavailable" : "added";
+    const { failure, state } = ports.connector.status();
+    // Off, still starting, or without a place to keep an identity.
+    return state === "disabled" || failure?.startsWith("identity_") === true
+      ? "unavailable"
+      : "added";
   };
 
   const wanted = async () =>
@@ -263,15 +267,20 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
     return result;
   };
 
-  const check = async () => {
+  const watch = () => {
+    stopWatching ??= (ports.every ?? repeat)(NEARBY_CHECK_MS, () => serialized(check));
+  };
+  const check = async (): Promise<void> => {
     settle();
+    if (standing && !closed) watch();
     if (closed || !(await wanted())) {
       await responder.sync([]);
       await closeHost();
       refusedAddresses.clear();
       instanceId = "";
-      // A server that may be found again once the owner allows it keeps looking.
-      if (closed || !standing || !waiting()) {
+      // A server goes on looking until it has an account: the owner may allow it
+      // later, and right after the launch its connector is not up yet.
+      if (closed || !standing || (await availability()) === "added") {
         stopWatching?.();
         stopWatching = null;
       }
@@ -281,7 +290,7 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
     networks = readNetworks();
     if (!busy() && nowMs() - lastQuestionAt >= NEARBY_QUIET_MS) await closeHost();
     await responder.sync(networks);
-    stopWatching ??= (ports.every ?? repeat)(NEARBY_CHECK_MS, () => serialized(check));
+    watch();
   };
 
   const read = async (): Promise<HubNearbyState> => {
