@@ -11,7 +11,7 @@ const SIGNING: u8 = 1;
 const AGREEMENT: u8 = 2;
 /// Version, kind and the key blob's length.
 const HEADER_BYTES: usize = 4;
-/// A TPM's P-256 key blob takes a few hundred bytes.
+/// A TPM's P-256 key blob takes a few hundred bytes, a name in Windows' store 49.
 pub const MAXIMUM_BLOB_BYTES: usize = 2 * 1024;
 /// Nonce, 32 sealed bytes and the tag.
 pub const SEALED_BYTES: usize = 12 + 32 + 16;
@@ -61,6 +61,14 @@ pub fn decode(usage: KeyUsage, record: &[u8]) -> Result<(&[u8], &[u8])> {
     Ok(body.split_at(length))
 }
 
+/// What the record's key is for, and the key blob.
+pub fn key(record: &[u8]) -> Result<(KeyUsage, &[u8])> {
+    [KeyUsage::Signing, KeyUsage::Wrapping]
+        .into_iter()
+        .find_map(|usage| Some((usage, decode(usage, record).ok()?.0)))
+        .ok_or(HelperError::OperationFailed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,6 +94,9 @@ mod tests {
             decode(KeyUsage::Wrapping, &signing),
             Err(HelperError::OperationFailed)
         );
+        assert_eq!(key(&agreement), Ok((KeyUsage::Wrapping, &b"blob"[..])));
+        assert_eq!(key(&signing), Ok((KeyUsage::Signing, &b"blob"[..])));
+        assert_eq!(key(b"nothing"), Err(HelperError::OperationFailed));
     }
 
     #[test]

@@ -5,7 +5,7 @@ pub enum HelperError {
     InvalidRequest,
     /// No TPM, or one that cannot hold a P-256 key.
     Unavailable,
-    /// The TPM works and no longer knows this key: it was cleared, or replaced.
+    /// The TPM, or Windows' key store, works and no longer knows this key.
     KeyLost,
     OperationFailed,
 }

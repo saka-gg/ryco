@@ -1,6 +1,7 @@
-//! The X25519 key of the account's encrypted connections. A TPM has no X25519,
-//! so it is kept sealed under a key that only a P-256 key inside the TPM can
-//! derive, and lent to the desktop for one handshake at a time.
+//! The X25519 key of the account's encrypted connections. Neither a TPM nor
+//! Windows' key store has X25519, so it is kept sealed under a key that only a
+//! P-256 key in there can derive, and lent to the desktop for one handshake at a
+//! time.
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -8,7 +9,7 @@ use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroizing;
 
 use crate::error::{HelperError, Result};
-use crate::provider::{HardwareKey, KeyProvider, KeyUsage};
+use crate::provider::{DeviceKey, KeyProvider, KeyUsage};
 use crate::records;
 
 const SHARED_INFO: &[u8] = b"ryco.desktop.x25519-wrap.v1";
@@ -21,17 +22,28 @@ pub struct CreatedAgreementKey {
 
 pub fn create<P: KeyProvider>(provider: &P) -> Result<CreatedAgreementKey> {
     let (wrapping, blob) = provider.create(KeyUsage::Wrapping)?;
+    seal_new(provider, &wrapping, &blob).inspect_err(|_| {
+        // Nobody would ever ask for it again.
+        let _ = provider.delete(KeyUsage::Wrapping, &blob);
+    })
+}
+
+fn seal_new<P: KeyProvider>(
+    provider: &P,
+    wrapping: &P::Key,
+    blob: &[u8],
+) -> Result<CreatedAgreementKey> {
     let mut secret = Zeroizing::new([0; 32]);
     let mut nonce = [0; NONCE_BYTES];
     getrandom::fill(secret.as_mut()).map_err(|_| HelperError::OperationFailed)?;
     getrandom::fill(&mut nonce).map_err(|_| HelperError::OperationFailed)?;
     let mut sealed = nonce.to_vec();
     sealed.extend(
-        cipher(&wrapping)?
-            .encrypt(&Nonce::from(nonce), payload(secret.as_ref(), &blob))
+        cipher(wrapping)?
+            .encrypt(&Nonce::from(nonce), payload(secret.as_ref(), blob))
             .map_err(|_| HelperError::OperationFailed)?,
     );
-    let record = records::encode(KeyUsage::Wrapping, &blob, &sealed)?;
+    let record = records::encode(KeyUsage::Wrapping, blob, &sealed)?;
     // What cannot be opened again would only fail at the first handshake.
     if open(provider, &record)?.as_ref() != secret.as_ref() {
         return Err(HelperError::OperationFailed);
@@ -65,7 +77,7 @@ pub fn public_key(secret: &[u8; 32]) -> [u8; 32] {
     PublicKey::from(&StaticSecret::from(*secret)).to_bytes()
 }
 
-fn cipher(wrapping: &impl HardwareKey) -> Result<Aes256Gcm> {
+fn cipher(wrapping: &impl DeviceKey) -> Result<Aes256Gcm> {
     let key = wrapping.wrapping_secret(SHARED_INFO)?;
     Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_| HelperError::OperationFailed)
 }

@@ -1,8 +1,14 @@
 #[cfg(windows)]
 fn main() -> std::io::Result<()> {
-    use ryco_desktop_security_helper::{protocol, tpm::Tpm};
+    use ryco_desktop_security_helper::{protocol, tpm::Tpm, windows_store::WindowsStore};
 
-    protocol::serve(&Tpm, std::io::stdin().lock(), std::io::stdout().lock())
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    let (input, output) = (std::io::stdin().lock(), std::io::stdout().lock());
+    match arguments.as_slice() {
+        [] => protocol::serve(&Tpm, input, output),
+        [store] if store == "--windows-store" => protocol::serve(&WindowsStore, input, output),
+        _ => std::process::exit(2),
+    }
 }
 
 #[cfg(not(windows))]
