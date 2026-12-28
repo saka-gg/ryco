@@ -223,8 +223,19 @@ describe("timeline minimap", () => {
 });
 
 describe("minimap previews", () => {
-  const messageRow = (id: string, role: "user" | "assistant", text: string) =>
-    ({ kind: "message", id, message: { id, role, text } }) as unknown as MessagesTimelineRow;
+  const createdAt = "2026-07-24T12:00:00.000Z";
+  const messageRow = (
+    id: string,
+    role: "user" | "assistant",
+    text: string,
+  ): MessagesTimelineRow => ({
+    kind: "message",
+    id,
+    createdAt,
+    message: { id: MessageId.make(id), role, text, createdAt, streaming: false },
+    durationStart: createdAt,
+    showAssistantCopyButton: false,
+  });
   // What the preview was before it stopped at the part it shows.
   const wholeTextPreview = (text: string) => {
     const compact = text.replace(/\s+/g, " ").trim();
@@ -255,7 +266,7 @@ describe("minimap previews", () => {
     const question = messageRow("question", "user", "Question");
     const reply = messageRow("reply", "assistant", "Answer");
     const before = deriveTimelineMinimapItems([question, reply]);
-    const work = { kind: "working", id: "working", createdAt: null } as MessagesTimelineRow;
+    const work: MessagesTimelineRow = { kind: "working", id: "working", createdAt: null };
 
     // A row after the last one moves nothing.
     const same = deriveTimelineMinimapItems([question, reply, work]);

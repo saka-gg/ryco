@@ -544,6 +544,18 @@ describe("server boot import boundaries", () => {
     expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toContain(trimming);
   });
 
+  it("loads the background task evidence with the first thread window, the index refresh with the first new worktree", () => {
+    const lazy = [
+      "apps/server/src/orchestration/backgroundTaskEvidence.ts",
+      "apps/server/src/vcs/worktreeIndexRefresh.ts",
+    ];
+    const boot = staticGraph("src/cliMain.ts").files;
+    expect(lazy.filter((file) => boot.includes(file))).toEqual([]);
+    expect(staticGraph("src/cliMain.ts", { dynamic: true }).files).toEqual(
+      expect.arrayContaining(lazy),
+    );
+  });
+
   it("loads the thread local server monitor with its first subscription or stop", () => {
     // `threads.subscribeLocalServers` and `threads.stopLocalServer` import it with import(); the
     // spawn sites load only the marker helper.

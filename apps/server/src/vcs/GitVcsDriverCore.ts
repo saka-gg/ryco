@@ -74,7 +74,6 @@ import {
   startWorktreeDependencyReuse,
   startWorktreeIndexRefresh,
 } from "./worktreeBackgroundJobs.ts";
-import { refreshNewWorktreeIndex } from "./worktreeIndexRefresh.ts";
 import { PULL_REQUEST_HEAD_REFS_PREFIX } from "../checkpointing/Utils.ts";
 import { decodeJsonResult } from "@ryco/shared/schemaJson";
 
@@ -1108,7 +1107,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     startWorktreeIndexRefresh(
       worktreePath,
       // The raw command: through `execute` the refresh would stop itself.
-      refreshNewWorktreeIndex({ worktreePath, execute: executeRaw }).pipe(inBackgroundProcessLane),
+      Effect.promise(() => import("./worktreeIndexRefresh.ts")).pipe(
+        Effect.flatMap(({ refreshNewWorktreeIndex }) =>
+          refreshNewWorktreeIndex({ worktreePath, execute: executeRaw }),
+        ),
+        inBackgroundProcessLane,
+      ),
     );
 
   /**
