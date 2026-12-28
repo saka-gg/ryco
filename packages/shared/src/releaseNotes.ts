@@ -32,6 +32,36 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.74",
+    date: "December 28, 2026",
+    dateTime: "2026-12-28",
+    summary:
+      "Manage your Hub account and devices in the normal settings, sign in to it on Windows, and start chats that delete themselves.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.74`,
+    highlights: [
+      {
+        title: "Your Hub in the normal settings",
+        summary:
+          "The Hub’s pages in the desktop app are part of Settings now: Account, Connected apps, and Devices & connections. One map shows every device and how this computer reaches it. Choose a device to change the order of the ways, verify it, open its settings, or remove it from your account. Add a device brings every way to add one together, and Home stays your start page.",
+      },
+      {
+        title: "Hub accounts on Windows",
+        summary:
+          "The Windows app can now sign in to your Ryco account, so your other devices show up in it. The PC needs a TPM 2.0 security chip. If Windows Firewall keeps your devices from reaching the PC over the local network, allow Ryco on the Access page of this computer in Settings. Windows asks for an administrator once.",
+      },
+      {
+        title: "Temporary chats",
+        summary:
+          "Turn on Temporary above the message box of a new chat, and it deletes itself: after a time without activity, when you close it, when you settle it, or any of these together. You see how long is left, and Keep makes it an ordinary chat. Files the agent made stay, and so does what your provider stores on its side. The device the chat runs on needs this version.",
+      },
+      {
+        title: "One switch for token saving",
+        summary:
+          "Settings → Plugins & MCP has one switch for the token modes and the plugins behind them, such as RTK and Caveman. It starts turned off, unless you had chosen a default token mode. While it is off, the message box shows no token control and installed plugins stay out of new sessions where they can be turned off. Settings names the command that removes RTK’s own hook.",
+      },
+    ],
+  },
+  {
     version: "0.1.73",
     date: "December 28, 2026",
     dateTime: "2026-12-28",
