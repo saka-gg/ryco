@@ -2570,6 +2570,46 @@ describe("HubConnector", () => {
     await connector.stop();
   });
 
+  it("leaves the identity to a running operation when it is turned off while both still claim it", async () => {
+    const clock = scheduler();
+    const lockCalls: string[] = [];
+    const answers: Array<() => void> = [];
+    const connector = new HubConnector({
+      config: enabledConfig,
+      identity: identity(),
+      transport: { open: () => new FakeSocket() },
+      channels: { open: async () => Promise.reject(new Error("unused")) },
+      enrollmentMetadata,
+      livenessWatch: false,
+      scheduler: clock.value,
+      processLock: {
+        acquire: () => {
+          lockCalls.push("acquire");
+          return new Promise((resolve) => answers.push(() => resolve("acquired")));
+        },
+        release: async () => {
+          lockCalls.push("release");
+        },
+      },
+    });
+    void connector.start();
+    let finish: () => void = () => undefined;
+    const operation = connector.asIdentityOwner(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    await settle();
+    expect(answers).toHaveLength(2);
+    const paused = connector.pause();
+    for (const answer of answers) answer();
+    await paused;
+    await settle();
+    expect(lockCalls).toEqual(["acquire", "acquire"]);
+    finish();
+    await operation;
+    expect(lockCalls).toEqual(["acquire", "acquire", "release"]);
+    await connector.stop();
+  });
+
   it("stays off an identity another local process holds, and takes it over when that one exits", async () => {
     const clock = scheduler();
     const sockets: FakeSocket[] = [];

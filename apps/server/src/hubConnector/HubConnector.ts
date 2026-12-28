@@ -742,8 +742,9 @@ export class HubConnector {
   async #claimIdentity(generation: number): Promise<boolean> {
     const claim = await this.#takeIdentity();
     if (this.#stopping || this.#paused) {
-      // `stop()` or `pause()` handed the identity back while this claim was in flight.
-      await this.#handBackIdentity();
+      // `stop()` or `pause()` handed the identity back while this claim was in flight. An owner
+      // operation that a pause left running still needs it, and hands it back itself.
+      if (this.#stopping || this.#ownerOperations === 0) await this.#handBackIdentity();
       return false;
     }
     if (!this.#state.isCurrent(generation)) return false;
