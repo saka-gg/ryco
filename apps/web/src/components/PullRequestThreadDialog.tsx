@@ -30,6 +30,7 @@ import { errorMessage } from "~/lib/errorMessage";
 
 interface PullRequestThreadDialogProps {
   open: boolean;
+  allowWorktree: boolean;
   environmentId: EnvironmentId;
   projectId?: ProjectId | null;
   threadId: ThreadId;
@@ -41,6 +42,7 @@ interface PullRequestThreadDialogProps {
 
 export function PullRequestThreadDialog({
   open,
+  allowWorktree,
   environmentId,
   projectId,
   threadId,
@@ -209,7 +211,7 @@ export function PullRequestThreadDialog({
           </DialogTitle>
           <DialogDescription>
             Resolve a {sourceControlPresentation.providerName} {terminology.singular}, then create
-            the draft thread in the main repo or in a dedicated worktree.
+            the draft thread in the main repo{allowWorktree ? " or in a dedicated worktree" : ""}.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="space-y-4">
@@ -276,7 +278,7 @@ export function PullRequestThreadDialog({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant={allowWorktree ? "outline" : "default"}
             onClick={() => {
               void handleConfirm("local");
             }}
@@ -289,21 +291,23 @@ export function PullRequestThreadDialog({
           >
             {preparingMode === "local" ? "Preparing local..." : "Local"}
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => {
-              void handleConfirm("worktree");
-            }}
-            disabled={
-              !cwd ||
-              !resolvedPullRequest ||
-              isResolving ||
-              preparePullRequestThreadMutation.isPending
-            }
-          >
-            {preparingMode === "worktree" ? "Preparing worktree..." : "Worktree"}
-          </Button>
+          {allowWorktree ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                void handleConfirm("worktree");
+              }}
+              disabled={
+                !cwd ||
+                !resolvedPullRequest ||
+                isResolving ||
+                preparePullRequestThreadMutation.isPending
+              }
+            >
+              {preparingMode === "worktree" ? "Preparing worktree..." : "Worktree"}
+            </Button>
+          ) : null}
         </DialogFooter>
       </DialogPopup>
     </Dialog>

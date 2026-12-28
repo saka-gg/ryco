@@ -21,8 +21,8 @@ export interface NewThreadContextBarProps {
 }
 
 /**
- * The row of pills directly above the new-thread composer: a one-click "New
- * worktree" switch and the one that makes the chat temporary on the left, and the
+ * The row of pills directly above the new-thread composer: a Temporary button
+ * and a one-click "New worktree" switch on the left, and the
  * device the thread runs on at the right.
  *
  * The switch only flips between the project root and a new worktree; existing
@@ -45,7 +45,11 @@ export function NewThreadContextBar({
   );
   const newWorktree = draftThread?.envMode === "worktree" && !draftThread.worktreePath;
   const canToggle =
-    worktreeAvailable && draftId !== undefined && draftThread !== null && !envLocked;
+    worktreeAvailable &&
+    draftId !== undefined &&
+    draftThread !== null &&
+    !draftThread.temporary &&
+    !envLocked;
   const showDevice = executionTargets.length > 0;
   // A task's chat belongs to the task, which keeps it.
   const temporarySlot =
@@ -78,6 +82,7 @@ export function NewThreadContextBar({
       data-testid="new-thread-context-bar"
     >
       <span className="flex min-w-0 items-center gap-2">
+        {temporarySlot}
         {canToggle ? (
           <button
             type="button"
@@ -112,7 +117,6 @@ export function NewThreadContextBar({
             <span>New worktree</span>
           </button>
         ) : null}
-        {temporarySlot}
       </span>
       {showDevice ? (
         <span className="flex min-w-0 items-center">
