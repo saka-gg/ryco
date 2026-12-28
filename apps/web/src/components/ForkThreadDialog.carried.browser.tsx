@@ -7,6 +7,7 @@
  */
 import { scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
+  DEFAULT_TEMPORARY_THREAD_RULE,
   type EnvironmentApi,
   EnvironmentId,
   MessageId,
@@ -176,7 +177,7 @@ const sourceThread = {
 };
 
 /** The source machine's shell, as this client holds it after syncing that machine. */
-function sourceShellSnapshot(): OrchestrationShellSnapshot {
+function sourceShellSnapshot(temporary = false): OrchestrationShellSnapshot {
   return {
     snapshotSequence: 7,
     projects: [
@@ -195,6 +196,9 @@ function sourceShellSnapshot(): OrchestrationShellSnapshot {
     threads: [
       {
         ...sourceThread,
+        ...(temporary
+          ? { temporary: { rule: DEFAULT_TEMPORARY_THREAD_RULE, since: NOW_ISO } }
+          : {}),
         worktreeId: null,
         latestUserMessageAt: isoAt(10),
         hasPendingApprovals: false,
@@ -296,6 +300,7 @@ const FORK_RESULT: ThreadForkResult = {
 async function mountTwoMachines(input: {
   readonly answer: (body: NormalizedWsRpcRequestBody) => unknown;
   readonly pushes?: unknown[];
+  readonly temporary?: boolean;
 }) {
   const mounted = await mountChatView({
     viewport: DEFAULT_VIEWPORT,
@@ -320,11 +325,11 @@ async function mountTwoMachines(input: {
   const sourceCalls: string[] = [];
   __setEnvironmentApiOverrideForTests(SOURCE, sourceApi(sourceCalls, input.pushes));
   useSavedEnvironmentRuntimeStore.getState().patch(SOURCE, { serverConfig: sourceConfig() });
-  useStore.getState().syncServerShellSnapshot(sourceShellSnapshot(), SOURCE);
+  useStore.getState().syncServerShellSnapshot(sourceShellSnapshot(input.temporary), SOURCE);
   return { mounted, sourceCalls };
 }
 
-async function openAnotherMachine() {
+async function openForkDialog() {
   openForkThreadDialog({
     sourceThreadRef: scopeThreadRef(SOURCE, SOURCE_THREAD),
     sourceMessageId: REPLY_1,
@@ -333,6 +338,10 @@ async function openAnotherMachine() {
     checkpointAvailable: false,
   });
   await expect.element(page.getByTestId("fork-thread-dialog")).toBeVisible();
+}
+
+async function openAnotherMachine() {
+  await openForkDialog();
   await page.getByTestId("fork-thread-machine-other").click();
   await expect.element(page.getByTestId("carried-fork-branch")).toBeVisible();
 }
@@ -404,6 +413,24 @@ describe("Fork from here → Another machine (full app)", () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(carriedRequests()).toHaveLength(1);
       expect(wsRequests.filter((request) => request._tag === WS_METHODS.threadsFork)).toEqual([]);
+    } finally {
+      await mounted.cleanup();
+    }
+  });
+
+  it("offers a temporary project fork only its current checkout across machines", async () => {
+    setGitStatusForTests(null);
+    setGitStatusForCwdForTests(SOURCE_CWD, PUSHED_STATUS);
+    const { mounted } = await mountTwoMachines({ answer: () => FORK_RESULT, temporary: true });
+    try {
+      await openForkDialog();
+      await expect
+        .element(page.getByTestId("fork-thread-destination-current-checkout"))
+        .toBeVisible();
+      await expect
+        .element(page.getByTestId("fork-thread-destination-new-worktree"))
+        .not.toBeInTheDocument();
+      await expect.element(page.getByTestId("fork-thread-machine-other")).not.toBeInTheDocument();
     } finally {
       await mounted.cleanup();
     }

@@ -249,6 +249,7 @@ function LocalForkBody(props: {
     ),
   );
   const isChat = project ? isChatProject(project) : false;
+  const isTemporary = shell?.temporary !== undefined;
   const sourceWorktreePath = shell?.worktreePath ?? null;
   const sourceBranch = shell?.branch ?? null;
   // The project root decides, as on the node: a removed source worktree must not hide one.
@@ -262,12 +263,13 @@ function LocalForkBody(props: {
     () =>
       listThreadForkDestinations({
         isChat,
+        isTemporary,
         isGitRepo,
         chatsAvailable,
         sourceWorktreePath,
         sourceBranch,
       }),
-    [chatsAvailable, isChat, isGitRepo, sourceBranch, sourceWorktreePath],
+    [chatsAvailable, isChat, isGitRepo, isTemporary, sourceBranch, sourceWorktreePath],
   );
 
   // Opens the created fork: a new history entry, so Back returns to the source.

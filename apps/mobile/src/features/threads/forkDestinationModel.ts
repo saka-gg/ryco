@@ -86,6 +86,7 @@ export function forkSheetOnTarget(
 /** What the sheet needs to know about the source thread to list its destinations. */
 export interface ForkSheetSource {
   readonly isChat: boolean;
+  readonly isTemporary: boolean;
   /** A confirmed answer for the project root; null while the status is unknown. */
   readonly isGitRepo: boolean | null;
   readonly chatsAvailable: boolean;
@@ -108,6 +109,7 @@ export function buildForkSheetSource(input: {
   /** This environment's server config, never the active environment's atom. */
   readonly serverConfig: Pick<ServerConfig, "chats"> | null | undefined;
   readonly thread: {
+    readonly isTemporary: boolean;
     readonly worktreePath: string | null;
     readonly branch: string | null;
     readonly turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
@@ -117,6 +119,7 @@ export function buildForkSheetSource(input: {
   const isChat = isChatProject(input.project);
   return {
     isChat,
+    isTemporary: input.thread?.isTemporary ?? false,
     isGitRepo: resolveThreadForkSourceGit({
       isChat,
       status: input.repository ?? { data: null, error: null },
