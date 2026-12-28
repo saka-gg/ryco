@@ -5,6 +5,7 @@
 import type { LocaleMessages } from "../namespaces.ts";
 import automations from "./automations.ts";
 import hubApps from "./hubApps.ts";
+import hubEnrollment from "./hubEnrollment.ts";
 import hubNearby from "./hubNearby.ts";
 import mobileMachine from "./mobileMachine.ts";
 import mobileSettings from "./mobileSettings.ts";
@@ -46,6 +47,7 @@ import tasks from "./tasks.ts";
 const messages: LocaleMessages = {
   automations,
   hubApps,
+  hubEnrollment,
   hubNearby,
   mobileMachine,
   mobileSettings,

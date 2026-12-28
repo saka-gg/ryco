@@ -62,6 +62,8 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/automations/pickers/UntilPicker.tsx",
   "apps/web/src/components/automations/pickers/WhenField.tsx",
   "apps/web/src/components/automations/scheduleWords.ts",
+  "apps/web/src/components/hostedHub/HostedNodeEnrollment.logic.ts",
+  "apps/web/src/components/hostedHub/HostedNodeEnrollment.tsx",
   "apps/web/src/components/hostedHub/HostedNodeRevokeDialog.tsx",
   "apps/web/src/components/hostedHub/HubCommandLine.tsx",
   "apps/web/src/components/hostedHub/apps/CopyField.tsx",
