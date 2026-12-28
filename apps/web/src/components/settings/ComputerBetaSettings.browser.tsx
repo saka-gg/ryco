@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
 import {
   EnvironmentId,
+  ProjectId,
+  ThreadId,
   type ComputerBetaState,
   type ComputerBetaUpdate,
   type DesktopBridge,
@@ -15,6 +17,8 @@ vi.mock("../../computerUse/localComputer", () => ({
 }));
 
 import { __setEnvironmentApiOverrideForTests } from "../../environmentApi";
+import { useSharingModeStore } from "../../sharingMode";
+import { selectEnvironmentState, useStore } from "../../store";
 import { ComputerBetaSettings } from "./ComputerBetaSettings";
 
 const previous = window.desktopBridge;
@@ -34,6 +38,7 @@ function fixture(options: {
   movedToHelper?: boolean;
   appDisplayName?: string;
   approvedApps?: ComputerBetaState["approvedApps"];
+  approvedCuaThreadIds?: readonly string[];
 }) {
   const permissions = {
     accessibility: options.accessibility ?? "granted",
@@ -65,6 +70,7 @@ function fixture(options: {
       ...(options.movedToHelper ? { movedToHelper: true } : {}),
     },
     approvedApps: options.approvedApps ?? [],
+    approvedCuaThreadIds: options.approvedCuaThreadIds ?? [],
     error: null,
   });
   let state = build(options.defaultEnabled ?? false);
@@ -80,6 +86,13 @@ function fixture(options: {
   const setupPermission = vi.fn(async () => state);
   const revokeApp = vi.fn(async (key: string) => {
     state = { ...state, approvedApps: state.approvedApps.filter((app) => app.key !== key) };
+    return state;
+  });
+  const revokeCuaThread = vi.fn(async (threadId: string) => {
+    state = {
+      ...state,
+      approvedCuaThreadIds: state.approvedCuaThreadIds?.filter((id) => id !== threadId) ?? [],
+    };
     return state;
   });
   const prepare = vi.fn(async () => null);
@@ -106,6 +119,7 @@ function fixture(options: {
       turnOn,
       setupPermission,
       revokeApp,
+      revokeCuaThread,
       prepare,
       setPreview: async () => {},
       stopTask: async () => {},
@@ -138,6 +152,7 @@ function fixture(options: {
     setPreferences,
     setupPermission,
     revokeApp,
+    revokeCuaThread,
     prepare,
     getHistory,
     restartApp,
@@ -209,6 +224,63 @@ it("shows Computer Use on with live permission badges and a per-app list to revo
   expect(f.getHistory).not.toHaveBeenCalled();
   await view.getByRole("button", { name: "Load recent actions" }).click();
   expect(f.getHistory).toHaveBeenCalledOnce();
+});
+
+it("removes Auto approvals by local chat, even if a title is unavailable", async () => {
+  const id = ThreadId.make("local-chat");
+  const f = fixture({ approvedCuaThreadIds: [id, "deleted"] });
+  const previous = useStore.getState().environmentStateById;
+  const sharing = useSharingModeStore.getState();
+  const now = new Date().toISOString();
+  useStore.setState({
+    environmentStateById: {
+      [LOCAL]: {
+        ...selectEnvironmentState(useStore.getState(), LOCAL),
+        sidebarThreadSummaryById: {
+          [id]: {
+            id,
+            shellDetail: "archived-stub",
+            environmentId: LOCAL,
+            projectId: ProjectId.make("project"),
+            title: "Check invoices",
+            temporary: {
+              since: now,
+              rule: { afterMinutes: 60, onClose: false, onSettle: false },
+            },
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: now,
+            branch: null,
+            worktreeId: null,
+            worktreePath: null,
+            latestUserMessageAt: null,
+            lineage: null,
+          },
+        },
+      },
+    },
+  });
+  try {
+    const view = await render(<ComputerBetaSettings />);
+    const heading = view.getByText("Saved Cua Driver approvals");
+    await expect.element(heading).toBeVisible();
+    await expect.element(view.getByText(/Auto asks once per task/)).toBeVisible();
+    const local = view.getByRole("button", { name: "Remove Check invoices" });
+    await expect.element(local).toBeVisible();
+    useSharingModeStore.setState({ manual: true });
+    await expect.element(local).not.toBeInTheDocument();
+    await expect.element(view.getByText("Check invoices")).not.toBeInTheDocument();
+    await view.getByRole("button", { name: "Remove Chat local-chat" }).click();
+    expect(f.revokeCuaThread).toHaveBeenCalledWith(id);
+    await expect.element(view.getByText("Chat local-chat")).not.toBeInTheDocument();
+    await view.getByRole("button", { name: "Remove Chat deleted" }).click();
+    expect(f.revokeCuaThread).toHaveBeenLastCalledWith("deleted");
+    await expect.element(heading).not.toBeInTheDocument();
+    expect(f.revokeApp).not.toHaveBeenCalled();
+  } finally {
+    useSharingModeStore.setState(sharing);
+    useStore.setState({ environmentStateById: previous });
+  }
 });
 
 it("checks the permissions when it opens", async () => {
