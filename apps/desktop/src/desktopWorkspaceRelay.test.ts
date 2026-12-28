@@ -115,6 +115,29 @@ describe("Desktop workspace relay manager", () => {
     expect(() => manager.prepare(EnvironmentId.make("environment-new"))).not.toThrow();
   });
 
+  it("lets an attempt that a sleep outlasted try again", async () => {
+    let now = 100;
+    const events: DesktopWorkspaceTransportEvent[] = [];
+    const manager = new DesktopWorkspaceRelayManager({
+      authority: {
+        ...unavailableAuthority(),
+        resolveTarget: () => new Promise<never>(() => undefined),
+      },
+      emit: (event) => events.push(event),
+      now: () => now,
+    });
+    const slept = manager.prepare(EnvironmentId.make("environment-1"));
+    void manager.activate(slept);
+
+    // The machine sleeps mid-attempt; after it wakes, another machine connects first.
+    now += 10 * 60_000;
+    manager.prepare(EnvironmentId.make("environment-2"));
+
+    expect(events).toEqual([
+      expect.objectContaining({ type: "close", transportId: slept, retryable: true }),
+    ]);
+  });
+
   it("fails an unavailable exact target closed without exposing authority material", async () => {
     const events: DesktopWorkspaceTransportEvent[] = [];
     const authority = unavailableAuthority();

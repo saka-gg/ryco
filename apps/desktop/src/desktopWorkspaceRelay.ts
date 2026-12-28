@@ -688,11 +688,15 @@ export class DesktopWorkspaceRelayManager {
     return true;
   }
 
+  /**
+   * An attempt can outlive its handle without anything having refused it: the
+   * machine slept while it was under way. The connection tries again.
+   */
   #prune(): void {
     const now = this.#now();
     for (const [transportId, transport] of this.#transports) {
       if (transport.active === null && transport.expiresAt <= now) {
-        this.#close(transportId, false);
+        this.#close(transportId, true);
       }
     }
   }
