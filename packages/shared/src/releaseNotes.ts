@@ -32,6 +32,41 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.73",
+    date: "December 28, 2026",
+    dateTime: "2026-12-28",
+    summary:
+      "Manage your Hub account in the Mac app, reach your devices over your local network first, and add a new one without typing a code.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.73`,
+    highlights: [
+      {
+        title: "The Hub in the Mac app",
+        summary:
+          "When you are signed in to a Hub, the Mac app has its Home, Apps, and Account pages beside your threads, with your handle at the bottom of the sidebar. See what runs on each device and set up connected apps without opening the website. Passkeys, passwords, and two-factor authentication stay on the website.",
+      },
+      {
+        title: "Your local network first",
+        summary:
+          "The Mac app now reaches your account’s other devices over your local network when it can, encrypted to the device itself. The new Connections page shows the way to each device and how fast it answers. Drag the local network, Tailscale, and the Hub into the order you want, for all devices or for one. Both devices need this version, and your system may ask whether Ryco may use the network.",
+      },
+      {
+        title: "New devices without typing a code",
+        summary:
+          "Add device on the home page of the Mac app now finds computers with Ryco on your network. Compare six digits on both computers, agree on both, and it is on your account. On the other computer, choose Let it be found under Settings → All devices → Hub, or run ryco hub nearby. Your own computers on Tailscale and in your SSH configuration are listed with the steps to set them up.",
+      },
+      {
+        title: "Connections that come back",
+        summary:
+          "The desktop app leaves a network that went silent within seconds and returns to the local network once it works again. Devices reconnect after the Hub or the app’s own server restarts, and direct connections over Tailscale work again instead of always going through the Hub. A request that fails no longer interrupts the others on its connection.",
+      },
+      {
+        title: "Connected apps by name",
+        summary:
+          "Chats now show which connected app sent a message, started the thread, or renamed it, with its logo. Each device’s server log records what every app asked for and how it went, never the content.",
+      },
+    ],
+  },
+  {
     version: "0.1.72",
     date: "December 27, 2026",
     dateTime: "2026-12-27",
