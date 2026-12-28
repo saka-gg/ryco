@@ -21,6 +21,7 @@ import {
   createNearbySide,
   isNearbyValue,
   matchesNearbyCommitment,
+  nearbyCommitment,
   NEARBY_REQUEST_MS,
   type NearbyChannel,
   type NearbySecretSide,
@@ -33,6 +34,7 @@ import {
   nearbyDeviceName,
 } from "@ryco/shared/nearbyDiscovery";
 
+import { makeProofPacer } from "../hubConnector/directRouteIdentityProof.ts";
 import type { HubConnectorServiceShape } from "../hubConnector/HubConnectorService.ts";
 import { type NearbyHandler, type NearbyHost, openNearbyHost } from "./nearbyHost.ts";
 import { createNearbyResponder } from "./nearbyResponder.ts";
@@ -52,6 +54,12 @@ const OPENING_MS = 10_000;
  */
 const SETTLED_MS = 20_000;
 const MAX_OPENING = 4;
+/**
+ * Requests a person can be shown, from everybody together. Each is one guess at
+ * the digits for somebody in between, so there are only a few while one app waits.
+ */
+const SHOWN_BURST = 5;
+const SHOWN_REFILL_MS = 20_000;
 const MAX_REFUSED = 64;
 
 export interface NearbyAddingPorts {
@@ -126,6 +134,11 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
   let instanceId = "";
   let host: Promise<NearbyHost | null> | null = null;
   const openings = new Map<string, Opening>();
+  const paceShown = makeProofPacer({
+    perAddressBurst: SHOWN_BURST,
+    perAddressRefillMs: SHOWN_REFILL_MS,
+    now: nowMs,
+  });
   /** Told "not mine" by the person here: not asked about again while it waits. */
   const refusedAddresses = new Set<string>();
   let asking: Asking | null = null;
@@ -205,7 +218,9 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
       address,
       expiresAt: nowMs() + OPENING_MS,
     });
-    return ok({ id, key: own.key, nonce: own.nonce });
+    // Its random value only once the app's request is shown: nobody learns the
+    // digits of a conversation that no person sees.
+    return ok({ id, key: own.key, commitment: nearbyCommitment("device", own) });
   };
 
   const reveal: NearbyHandler = (_step, body, address) => {
@@ -216,10 +231,11 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
     if (busy()) return refused(409, "busy");
     if (!isNearbyValue(key) || !isNearbyValue(nonce)) return refused(400, "invalid");
     const app = { key, nonce };
-    const channel = matchesNearbyCommitment(opening.commitment, app)
+    const channel = matchesNearbyCommitment(opening.commitment, "app", app)
       ? openNearbyChannel({ own: opening.own, app, device: opening.own })
       : null;
     if (channel === null) return refused(400, "invalid");
+    if (!paceShown("everybody")) return refused(429, "slow-down");
     asking = {
       id,
       name: opening.name,
@@ -234,7 +250,7 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
         ? "a Ryco app on this network asks to add this device: compare its code with `ryco hub nearby`"
         : "a Ryco app on this network asks to add this device",
     );
-    return ok({ state: "asking" });
+    return ok({ state: "asking", nonce: opening.own.nonce });
   };
 
   const handle: NearbyHandler = (step, body, address) => {

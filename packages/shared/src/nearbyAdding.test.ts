@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  askNearbyDevice,
   createNearbySide,
   isNearbyValue,
   matchesNearbyCommitment,
@@ -49,14 +50,34 @@ describe("somebody in between", () => {
     expect(atApp.open(atDevice.seal("WDJB-MJHT"))).toBeNull();
   });
 
-  it("cannot change what the app committed to", () => {
+  it("cannot change what a side committed to, or pass one side's off as the other's", () => {
     const app = createNearbySide();
-    const commitment = nearbyCommitment(app);
+    const commitment = nearbyCommitment("app", app);
     expect(isNearbyValue(commitment)).toBe(true);
-    expect(matchesNearbyCommitment(commitment, publicSide(app))).toBe(true);
+    expect(matchesNearbyCommitment(commitment, "app", publicSide(app))).toBe(true);
+    expect(matchesNearbyCommitment(commitment, "device", publicSide(app))).toBe(false);
     expect(
-      matchesNearbyCommitment(commitment, { key: app.key, nonce: createNearbySide().nonce }),
+      matchesNearbyCommitment(commitment, "app", { key: app.key, nonce: createNearbySide().nonce }),
     ).toBe(false);
+  });
+
+  it("cannot choose the device's random value once it knows the app's", async () => {
+    const promised = createNearbySide();
+    const asked = await askNearbyDevice({
+      name: "MacBook Pro",
+      post: async (step) =>
+        step === "start"
+          ? {
+              status: 200,
+              body: {
+                id: "request",
+                key: promised.key,
+                commitment: nearbyCommitment("device", promised),
+              },
+            }
+          : { status: 200, body: { state: "asking", nonce: createNearbySide().nonce } },
+    });
+    expect(asked).toEqual({ failure: "unreachable" });
   });
 
   it("cannot use a key that gives everybody the same secret", () => {

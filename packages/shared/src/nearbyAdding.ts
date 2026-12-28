@@ -12,10 +12,18 @@
  *   at the app agrees to that device.
  *
  * Both compare the same six digits. They come from both sides' fresh X25519 keys
- * and random values, and the app commits to its own before it sees the device's.
+ * and random values, and each side commits to its own before it sees the other's:
+ *
+ *     app                                     device
+ *     start   commitment, name           →
+ *                                        ←    id, key, commitment
+ *     reveal  key, random value          →    checks, and shows the request
+ *             checks, and shows the digits ←  random value
+ *
  * Somebody in between has to fix their values before the digits exist, so they
- * match with a chance of one in a million, once per request a person looks at,
- * and no amount of computing helps.
+ * match with a chance of one in a million. And they learn the digits of one side
+ * only once that side shows them (the device its request, the app the digits or
+ * that it failed), so nobody can try in secret until they match.
  *
  * @module nearbyAdding
  */
@@ -81,9 +89,11 @@ const digest = (purpose: string, values: ReadonlyArray<string>): Buffer =>
     .update(`${DOMAIN}/${purpose}\n${values.join("\n")}`)
     .digest();
 
-/** What the app sends of itself before it has seen anything of the device. */
-export function nearbyCommitment(app: NearbySide): string {
-  return base64url(digest("commit", [app.key, app.nonce]));
+export type NearbyRole = "app" | "device";
+
+/** What a side sends of itself before it has seen the other's random value. */
+export function nearbyCommitment(role: NearbyRole, side: NearbySide): string {
+  return base64url(digest(`commit-${role}`, [side.key, side.nonce]));
 }
 
 const sameValue = (left: string, right: string): boolean => {
@@ -92,8 +102,12 @@ const sameValue = (left: string, right: string): boolean => {
   return a.length === b.length && timingSafeEqual(a, b);
 };
 
-export function matchesNearbyCommitment(commitment: string, app: NearbySide): boolean {
-  return sameValue(commitment, nearbyCommitment(app));
+export function matchesNearbyCommitment(
+  commitment: string,
+  role: NearbyRole,
+  side: NearbySide,
+): boolean {
+  return sameValue(commitment, nearbyCommitment(role, side));
 }
 
 export interface NearbyChannel {
@@ -228,18 +242,22 @@ export async function askNearbyDevice(input: {
 }): Promise<NearbyConversation | { readonly failure: NearbyAskFailure }> {
   const app = createNearbySide();
   const started = await input.post("start", {
-    commitment: nearbyCommitment(app),
+    commitment: nearbyCommitment("app", app),
     name: input.name,
   });
   if (started.status !== 200) return { failure: failureOf(started) };
-  const { id, key, nonce } = started.body;
-  if (!text(id, 64) || !isNearbyValue(key) || !isNearbyValue(nonce)) {
+  const { id, key, commitment } = started.body;
+  if (!text(id, 64) || !isNearbyValue(key) || !isNearbyValue(commitment)) {
+    return { failure: "unreachable" };
+  }
+  const revealed = await input.post("reveal", { id, key: app.key, nonce: app.nonce });
+  if (revealed.status !== 200) return { failure: failureOf(revealed) };
+  const { nonce } = revealed.body;
+  if (!isNearbyValue(nonce) || !matchesNearbyCommitment(commitment, "device", { key, nonce })) {
     return { failure: "unreachable" };
   }
   const channel = openNearbyChannel({ own: app, app, device: { key, nonce } });
   if (channel === null) return { failure: "unreachable" };
-  const revealed = await input.post("reveal", { id, key: app.key, nonce: app.nonce });
-  if (revealed.status !== 200) return { failure: failureOf(revealed) };
   return {
     code: channel.code,
     read: async () => {

@@ -7,6 +7,7 @@ import type {
 import {
   createNearbySide,
   matchesNearbyCommitment,
+  nearbyCommitment,
   NEARBY_PATHS,
   type NearbyChannel,
   type NearbyReply,
@@ -56,13 +57,16 @@ function makeDevice() {
       device.asked.push({ address, port, path });
       if (path === NEARBY_PATHS.start) {
         device.commitment = String(body["commitment"]);
-        return { status: 200, body: { id: "request", key: own.key, nonce: own.nonce } };
+        return {
+          status: 200,
+          body: { id: "request", key: own.key, commitment: nearbyCommitment("device", own) },
+        };
       }
       if (path === NEARBY_PATHS.reveal) {
         const app = { key: String(body["key"]), nonce: String(body["nonce"]) };
-        expect(matchesNearbyCommitment(device.commitment, app)).toBe(true);
+        expect(matchesNearbyCommitment(device.commitment, "app", app)).toBe(true);
         device.channel = openNearbyChannel({ own, app, device: own });
-        return { status: 200, body: { state: "asking" } };
+        return { status: 200, body: { state: "asking", nonce: own.nonce } };
       }
       if (path === NEARBY_PATHS.cancel) {
         device.cancelled += 1;

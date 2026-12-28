@@ -28,10 +28,11 @@ can add it to an account of their own, and an account's owner runs terminals on 
 computer gives the code away only after a person at it agreed. And whoever answers in a computer's name
 could be added in its place: so a person at the app agrees as well.
 
-The six digits come from fresh X25519 keys and random values of both sides, and the app commits to its
-own before it sees the other's (`packages/shared/src/nearbyAdding.ts`). Somebody in between has to
-choose their values before the digits exist: one chance in a million for each request a person looks
-at. The Hub code then travels encrypted for that app alone, and the app adds only what the Hub knows
+The six digits come from fresh X25519 keys and random values of both sides, and each side commits to
+its own before it sees the other's (`packages/shared/src/nearbyAdding.ts`). Somebody in between has to
+choose their values before the digits exist, and learns the digits of a side only once that side shows
+them: one chance in a million for each request a person looks at, and none in secret. The computer
+shows at most five requests in a row, then one every 20 seconds. The Hub code then travels encrypted for that app alone, and the app adds only what the Hub knows
 under the same key fingerprint.
 
 ## What a computer says on the network

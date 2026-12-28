@@ -1,6 +1,9 @@
 import type { HubConnectorStatus, HubEnrollmentStartResult } from "@ryco/contracts";
 import {
   askNearbyDevice,
+  createNearbySide,
+  isNearbyValue,
+  nearbyCommitment,
   type NearbyConversation,
   type NearbyReply,
   type NearbyStep,
@@ -264,9 +267,36 @@ describe("being added", () => {
     const { runtime, post } = await found(makeNode());
     const other = "A".repeat(43);
     const started = await post(APP)("start", { commitment: other, name: "MacBook Pro" });
-    const { id, key, nonce } = started.body;
-    expect((await post(APP)("reveal", { id, key, nonce })).status).toBe(400);
+    const { id, key } = started.body;
+    expect((await post(APP)("reveal", { id, key, nonce: other })).status).toBe(400);
     expect((await runtime.read()).request).toBeNull();
+  });
+
+  it("tells its half of the digits only once a person can see the request", async () => {
+    const { runtime, post } = await found(makeNode());
+    const own = createNearbySide();
+    const start = () =>
+      post(STRANGER)("start", { commitment: nearbyCommitment("app", own), name: "MacBook Pro" });
+    const { body } = await start();
+    expect(Object.keys(body).toSorted()).toEqual(["commitment", "id", "key"]);
+    expect((await runtime.read()).request).toBeNull();
+    const revealed = await post(STRANGER)("reveal", {
+      id: body["id"],
+      key: own.key,
+      nonce: own.nonce,
+    });
+    expect(isNearbyValue(revealed.body["nonce"])).toBe(true);
+    expect((await runtime.read()).request?.state).toBe("asking");
+  });
+
+  it("shows only a few requests in a row, whoever they are from", async () => {
+    const { node, ask } = await found(makeNode());
+    for (let guess = 0; guess < 5; guess += 1) {
+      await conversation(await ask(`192.168.1.${100 + guess}`)).cancel();
+    }
+    expect(await ask(STRANGER)).toBe("busy");
+    node.now += 20_000;
+    expect(typeof (await ask(APP))).toBe("object");
   });
 
   it("answers a conversation only to its own app", async () => {
