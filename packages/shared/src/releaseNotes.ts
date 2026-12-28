@@ -32,6 +32,41 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.75",
+    date: "December 28, 2026",
+    dateTime: "2026-12-28",
+    summary:
+      "Sign in on a Windows PC without a security chip, turn the Hub connection off at once, and make a chat temporary with one press.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.75`,
+    highlights: [
+      {
+        title: "Windows PCs without a security chip",
+        summary:
+          "The Windows app now signs in to your Ryco account on these PCs too. Before the first sign-in, Ryco asks whether Windows may keep your account’s keys instead of a chip, and says what that means for their safety. Then your other devices show up by themselves. You can remove the PC from your account on any other device.",
+      },
+      {
+        title: "A Hub connection you can turn off",
+        summary:
+          "While Ryco reconnects to the Hub, the Access page of this computer in Settings now says why and offers Retry now and Turn off. Turning it off works at once, without a restart, and stays that way until you turn it on again. A sign-in that broke off no longer leaves Ryco reconnecting for good.",
+      },
+      {
+        title: "Sign-outs that reach the Hub",
+        summary:
+          "When you sign out of the desktop app, the Hub now ends that sign-in right away instead of waiting until it expires. Your chats stay, on this computer and on your other devices.",
+      },
+      {
+        title: "Temporary with one press",
+        summary:
+          "The Temporary switch above the message box of a new chat now just turns it on or off. Right-click it to choose when new temporary chats are deleted, or use Settings → Inbox & threads.",
+      },
+      {
+        title: "One Hub address",
+        summary:
+          "The desktop app always connects to app.ryco.space, so there is no address to enter any more. If you run your own Hub, start Ryco with RYCO_HUB_ORIGIN. An address you entered in an earlier version keeps working.",
+      },
+    ],
+  },
+  {
     version: "0.1.74",
     date: "December 28, 2026",
     dateTime: "2026-12-28",

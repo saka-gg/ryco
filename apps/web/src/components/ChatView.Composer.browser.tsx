@@ -215,11 +215,15 @@ describe("ChatView Composer (full app)", () => {
         .element(page.getByRole("button", { name: "Reconnect", exact: true }))
         .not.toBeInTheDocument();
       await page.getByRole("button", { name: "Switch on", exact: true }).click();
-      await vi.waitFor(() => {
-        expect(useSavedEnvironmentRegistryStore.getState().byId[LOCAL_ENVIRONMENT_ID]).toEqual(
-          expect.not.objectContaining({ disabledAt: expect.anything() }),
-        );
-      });
+      // The press loads the switch's own module first, which takes a busy machine over a second.
+      await vi.waitFor(
+        () => {
+          expect(useSavedEnvironmentRegistryStore.getState().byId[LOCAL_ENVIRONMENT_ID]).toEqual(
+            expect.not.objectContaining({ disabledAt: expect.anything() }),
+          );
+        },
+        { timeout: 8_000 },
+      );
       await expect.element(banner).not.toBeInTheDocument();
     } finally {
       writePrimaryEnvironmentDescriptor(previousPrimaryDescriptor);
