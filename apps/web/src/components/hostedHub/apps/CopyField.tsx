@@ -1,7 +1,9 @@
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
 import { useCopyToClipboard } from "../../../hooks/useCopyToClipboard";
+import { useTranslation } from "../../../i18n";
 import { Button } from "../../ui/button";
 
 /**
@@ -13,17 +15,20 @@ export function CopyField({
   label,
   value,
   size = "md",
-  multiline = false,
+  multilineName,
   className,
 }: {
-  /** What the value is, for the button's name: "Copy address". */
+  /** The button's name, which says what the value is: "Copy address". */
   readonly label: string;
   readonly value: string;
   readonly size?: "md" | "lg";
-  readonly multiline?: boolean;
+  /** For a value of several lines, whose field scrolls: what the field is called. */
+  readonly multilineName?: string;
   readonly className?: string;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const { copyToClipboard, isCopied } = useCopyToClipboard();
+  const multiline = multilineName !== undefined;
   return (
     <div
       className={cn(
@@ -42,14 +47,14 @@ export function CopyField({
           size === "lg" ? "text-sm" : "text-xs leading-relaxed",
         )}
         // A wide block scrolls inside its field, so the field takes the keyboard too.
-        {...(multiline ? { tabIndex: 0, role: "region", "aria-label": label } : {})}
+        {...(multiline ? { tabIndex: 0, role: "region", "aria-label": multilineName } : {})}
       >
         {value}
       </code>
       <Button
         size={size === "lg" ? "sm" : "xs"}
         variant="ghost"
-        aria-label={isCopied ? "Copied" : `Copy ${label.toLowerCase()}`}
+        aria-label={isCopied ? t("copy.copied") : label}
         onClick={() => copyToClipboard(value, undefined)}
       >
         {isCopied ? (
@@ -58,7 +63,7 @@ export function CopyField({
           <CopyIcon aria-hidden />
         )}
         {/* A narrow field keeps its room for the value; the mark says enough. */}
-        <span className="@max-sm:hidden">{isCopied ? "Copied" : "Copy"}</span>
+        <span className="@max-sm:hidden">{t(isCopied ? "copy.copied" : "copy.copy")}</span>
       </Button>
     </div>
   );

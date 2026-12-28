@@ -1,6 +1,8 @@
-import type { HubAppActivityEntry, HubAppConnection } from "@ryco/contracts/hub-apps";
+import type { HubAppConnection } from "@ryco/contracts/hub-apps";
 
-import { formatEpoch, shortAge } from "../HostedNodeDisplay.logic";
+import type { HubAppsTranslator } from "../../../hostedHub/hubApps";
+import type { LocaleFormatters } from "../../../i18n/formatters";
+import { shortAgeOf } from "../HostedNodeDisplay.logic";
 
 const DAY_MS = 86_400_000;
 
@@ -8,30 +10,50 @@ const DAY_MS = 86_400_000;
 export const CURSOR_REDIRECT_HOST = "anysphere.cursor-mcp";
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
-/** The app a sign-in returns to when that is a program on the person's own computer, in words. */
-export function appOnThisComputer(host: string): string | null {
-  if (host === CURSOR_REDIRECT_HOST) return "the Cursor app on this computer";
-  return LOOPBACK_HOSTS.has(host) ? "an app on this computer" : null;
+/** The app a sign-in returns to when that is a program on the person's own computer. */
+export function appOnThisComputer(host: string): "cursor" | "local" | null {
+  if (host === CURSOR_REDIRECT_HOST) return "cursor";
+  return LOOPBACK_HOSTS.has(host) ? "local" : null;
 }
 
 /** Where the app signs in from, or that it uses a token. The part the Hub can vouch for. */
-export function connectionOrigin(connection: Pick<HubAppConnection, "client" | "kind">): string {
-  if (connection.kind === "token") return "Access token";
+export function connectionOrigin(
+  t: HubAppsTranslator,
+  connection: Pick<HubAppConnection, "client" | "kind">,
+): string {
+  if (connection.kind === "token") return t("common.accessToken");
   const { client } = connection;
-  if (client === null) return "Unknown website";
+  if (client === null) return t("origin.unknown");
   if (client.identityHost !== null) return client.identityHost;
   // Seen later, maybe from another computer than the one it was connected on.
-  return appOnThisComputer(client.host) === null ? client.host : "On a computer of yours";
+  return appOnThisComputer(client.host) === null ? client.host : t("origin.ownComputer");
+}
+
+type DateFormatter = Pick<LocaleFormatters, "date">;
+
+/** "5 min ago", "3 h ago", "2 d ago", then the day: short enough for a narrow column. */
+export function ageLabel(
+  t: HubAppsTranslator,
+  formatters: DateFormatter,
+  value: number,
+  nowMs: number,
+): string {
+  const age = shortAgeOf(value, nowMs);
+  if (age.unit === "now") return t("age.now");
+  if (age.unit === "date") return formatters.date(value, age.thisYear ? "monthDay" : "date");
+  return t(`age.${age.unit}`, { count: age.count });
 }
 
 /** "Used 5 min ago", or that it was never used, without a precision the Hub does not keep. */
 export function lastUsedLabel(
+  t: HubAppsTranslator,
+  formatters: DateFormatter,
   connection: Pick<HubAppConnection, "lastUsedAt">,
   nowMs: number,
 ): string {
   return connection.lastUsedAt === null
-    ? "Not used yet"
-    : `Used ${shortAge(connection.lastUsedAt, nowMs)}`;
+    ? t("used.never")
+    : t("used.when", { when: ageLabel(t, formatters, connection.lastUsedAt, nowMs) });
 }
 
 /**
@@ -40,11 +62,12 @@ export function lastUsedLabel(
  * finds its access as it was. A token cannot come back.
  */
 export function expiredLabel(
+  t: HubAppsTranslator,
   connection: Pick<HubAppConnection, "expiresAt" | "kind">,
   nowMs: number,
 ): string | null {
   if (connection.expiresAt === null || connection.expiresAt > nowMs) return null;
-  return connection.kind === "oauth" ? "Needs a new sign-in" : "Expired";
+  return t(connection.kind === "oauth" ? "expiry.signInAgain" : "expiry.expired");
 }
 
 export interface HubAppExpiry {
@@ -59,53 +82,44 @@ export interface HubAppExpiry {
  * worth a line. A token's date is always shown; nothing renews it.
  */
 export function expiryLabel(
+  t: HubAppsTranslator,
   connection: Pick<HubAppConnection, "expiresAt" | "kind">,
   nowMs: number,
 ): HubAppExpiry | null {
   const { expiresAt, kind } = connection;
-  if (expiresAt === null) return kind === "token" ? { text: "Never expires", soon: false } : null;
-  const expired = expiredLabel(connection, nowMs);
+  if (expiresAt === null) return kind === "token" ? { text: t("expiry.never"), soon: false } : null;
+  const expired = expiredLabel(t, connection, nowMs);
   if (expired !== null) return { text: expired, soon: true };
-  const days = Math.ceil((expiresAt - nowMs) / DAY_MS);
-  if (days <= 7) {
-    const text = days === 1 ? "Expires within a day" : `Expires in ${String(days)} days`;
-    return { text: kind === "oauth" ? `${text} unless used` : text, soon: true };
-  }
-  return kind === "oauth" ? null : { text: `Expires in ${String(days)} days`, soon: false };
+  const count = Math.ceil((expiresAt - nowMs) / DAY_MS);
+  const soon = count <= 7;
+  if (kind === "oauth") return soon ? { text: t("expiry.daysUnlessUsed", { count }), soon } : null;
+  return { text: t("expiry.days", { count }), soon };
 }
 
-/** Tool names as what was asked for; the outcome says how it went (`docs/hub-apps.md`, "Tools"). */
-const TOOL_LABELS: Readonly<Record<string, string>> = {
-  list_devices: "List devices",
-  list_projects: "List projects",
-  list_models: "List models",
-  list_threads: "List threads",
-  read_thread: "Read a thread",
-  search_threads: "Search threads",
-  wait_for_threads: "Wait for threads",
-  read_changes: "Read code changes",
-  start_thread: "Start a thread",
-  send_message: "Send a message",
-  stop_thread: "Stop a thread",
-  update_thread: "Change a thread",
-  check_request: "Check a request",
-  add_project: "Add a project",
-  update_project: "Change a project",
-};
+/** The tools an app can call (`docs/hub-apps.md`, "Tools"). */
+const TOOLS = [
+  "list_devices",
+  "list_projects",
+  "list_models",
+  "list_threads",
+  "read_thread",
+  "search_threads",
+  "wait_for_threads",
+  "read_changes",
+  "start_thread",
+  "send_message",
+  "stop_thread",
+  "update_thread",
+  "check_request",
+  "add_project",
+  "update_project",
+] as const;
 
-/** What was asked for; a tool this client predates keeps its own name. */
-export function toolLabel(tool: string): string {
-  return TOOL_LABELS[tool] ?? tool;
-}
-
-export const ACTIVITY_OUTCOME_LABELS: Readonly<Record<HubAppActivityEntry["outcome"], string>> = {
-  ok: "Done",
-  waiting: "Waits for you",
-  refused: "Refused",
-  failed: "Failed",
-};
-
-/** The exact time behind a relative one, for its tooltip. */
-export function exactTime(at: number): string | undefined {
-  return formatEpoch(at) ?? undefined;
+/**
+ * What was asked for; the outcome beside it says how it went. A tool this
+ * client predates keeps its own name.
+ */
+export function toolLabel(t: HubAppsTranslator, tool: string): string {
+  const known = TOOLS.find((name) => name === tool);
+  return known === undefined ? tool : t(`activity.tool.${known}`);
 }

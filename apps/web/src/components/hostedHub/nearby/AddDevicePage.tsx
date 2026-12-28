@@ -1,3 +1,4 @@
+import { hubNearbyMessages } from "@ryco/client-runtime/i18n/messages/hubNearby";
 import type {
   DesktopNearbyDevices,
   DesktopNearbyNetworkDevice,
@@ -7,6 +8,8 @@ import { inferEnvironmentMachineKind } from "@ryco/shared/environmentIcon";
 import { KeyRoundIcon, RadarIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
+import { useTranslation } from "../../../i18n";
+import { useLocaleFormatters } from "../../../i18n/formatters";
 import { cn } from "../../../lib/utils";
 import { EnvironmentMachineIcon } from "../../EnvironmentMachineIcon";
 import { Button } from "../../ui/button";
@@ -96,16 +99,17 @@ function FoundNearby({
   readonly onAdd: (device: DesktopNearbyNetworkDevice) => void;
   readonly onEnterCode: () => void;
 }) {
+  const t = useTranslation(hubNearbyMessages);
   const network = useNearbyNetwork(bridge);
   const tailscale = useTailscaleDevices(bridge);
   const entering = useHubEntrance("add-device");
   return (
     <HubPage
-      title="Add a device"
-      description="A computer with Ryco on your network shows up here by itself."
+      title={t("found.title")}
+      description={t("found.description")}
       actions={
         <Button variant="outline" onClick={onEnterCode}>
-          <KeyRoundIcon aria-hidden /> Enter a code
+          <KeyRoundIcon aria-hidden /> {t("found.enterCode")}
         </Button>
       }
     >
@@ -134,17 +138,18 @@ function OnThisNetwork({
   readonly network: NearbyNetwork;
   readonly onAdd: (device: DesktopNearbyNetworkDevice) => void;
 }) {
+  const t = useTranslation(hubNearbyMessages);
   const { devices } = network;
   return (
     <section>
       <HubSectionHeading
-        title="Found nearby"
+        title={t("found.nearby")}
         detail={
           <span role="status" className="flex items-center gap-1.5">
             <span aria-hidden className="relative flex size-1.5 rounded-full bg-success">
               <span className="hub-presence-pulse absolute inset-0 rounded-full bg-success" />
             </span>
-            Looking on this network
+            {t("found.looking")}
           </span>
         }
       />
@@ -161,11 +166,12 @@ function NetworkDevices({
   readonly devices: ReadonlyArray<DesktopNearbyNetworkDevice>;
   readonly onAdd: (device: DesktopNearbyNetworkDevice) => void;
 }) {
+  const t = useTranslation(hubNearbyMessages);
   const listRef = useHubListMotion<HTMLUListElement>(devices.map((device) => device.id).join());
   return (
     <ul
       ref={listRef}
-      aria-label="Devices found on this network"
+      aria-label={t("found.list")}
       className={cn(
         "relative divide-y divide-border/60 overflow-hidden",
         devices.length > 0 && HUB_SURFACE_CLASS_NAME,
@@ -175,18 +181,24 @@ function NetworkDevices({
         <li key={device.id} className="relative" {...{ [HUB_ITEM_ATTRIBUTE]: device.id }}>
           <DeviceRow
             name={device.name}
-            detail={networkDeviceDetail(device)}
+            detail={networkDeviceDetail(t, device)}
             {...(device.kind === "app" ? { platformOs: "darwin" } : {})}
             end={
               device.compatibility === "ready" ? (
-                <Button size="sm" aria-label={`Add ${device.name}`} onClick={() => onAdd(device)}>
-                  Add
+                <Button
+                  size="sm"
+                  aria-label={t("found.addLabel", { device: device.name })}
+                  onClick={() => onAdd(device)}
+                >
+                  {t("found.add")}
                 </Button>
               ) : (
                 <span className="shrink-0 text-right text-warning-foreground text-xs">
-                  {device.compatibility === "device-too-old"
-                    ? "Update Ryco there first"
-                    : "Update this app first"}
+                  {t(
+                    device.compatibility === "device-too-old"
+                      ? "found.updateThere"
+                      : "found.updateHere",
+                  )}
                 </span>
               )
             }
@@ -198,6 +210,7 @@ function NetworkDevices({
 }
 
 function NothingYet({ state }: { readonly state: NearbyNetwork["state"] }) {
+  const t = useTranslation(hubNearbyMessages);
   return (
     <div className={`${HUB_SURFACE_CLASS_NAME} flex items-start gap-3 px-4 py-4`}>
       <span
@@ -208,18 +221,27 @@ function NothingYet({ state }: { readonly state: NearbyNetwork["state"] }) {
       </span>
       <div className="min-w-0 text-muted-foreground text-xs leading-relaxed">
         <p className="font-medium text-foreground text-sm">
-          {state === null
-            ? "Looking for new devices…"
-            : state === "no-network"
-              ? "This computer is on no local network"
-              : "Nothing new here yet"}
+          {t(
+            state === null
+              ? "found.first"
+              : state === "no-network"
+                ? "found.noNetwork"
+                : "found.none",
+          )}
         </p>
         <p className="mt-1">
-          Let the other computer be found:{" "}
-          <span className="text-foreground">Settings → Account → Add from another device</span> in
-          the Ryco app, or{" "}
-          <code className="whitespace-nowrap font-mono text-foreground">ryco serve --hub</code> in a
-          terminal. It has to be on the same network and without an account.
+          {t.rich("found.howTo", {
+            path: (chunks) => (
+              <span key="path" className="text-foreground">
+                {chunks}
+              </span>
+            ),
+            command: (chunks) => (
+              <code key="command" className="whitespace-nowrap font-mono text-foreground">
+                {chunks}
+              </code>
+            ),
+          })}
         </p>
       </div>
     </div>
@@ -282,6 +304,7 @@ function SetUpRow({
   readonly runsRyco?: boolean;
   readonly onEnterCode: () => void;
 }) {
+  const t = useTranslation(hubNearbyMessages);
   const [open, setOpen] = useState(false);
   // Stays once it was opened, so that it can close and keeps what was typed.
   const [opened, setOpened] = useState(false);
@@ -298,13 +321,13 @@ function SetUpRow({
             variant="outline"
             aria-expanded={open}
             aria-controls={regionId}
-            aria-label={`${runsRyco ? "How to add" : "Set up"} ${name}`}
+            aria-label={t(runsRyco ? "setup.howToLabel" : "setup.openLabel", { device: name })}
             onClick={() => {
               setOpened(true);
               setOpen((value) => !value);
             }}
           >
-            {runsRyco ? "How to add" : "Set up"}
+            {t(runsRyco ? "setup.howTo" : "setup.open")}
           </Button>
         }
       />
@@ -323,8 +346,6 @@ function SetUpRow({
   );
 }
 
-const joined = new Intl.ListFormat("en", { type: "conjunction" });
-
 function OnTailscale({
   scan,
   network,
@@ -334,12 +355,14 @@ function OnTailscale({
   readonly network: NearbyNetwork;
   readonly onEnterCode: () => void;
 }) {
+  const t = useTranslation(hubNearbyMessages);
+  const formatters = useLocaleFormatters();
   const known = useKnownDevices();
   if (scan === null || scan.state === "missing") return null;
   const { added, offered } = sortTailscaleDevices(scan.devices, known, network.devices);
   return (
     <section>
-      <HubSectionHeading title="Your computers on Tailscale" />
+      <HubSectionHeading title={t("tailscale.title")} />
       {offered.length === 0 ? null : (
         <ul className={`${HUB_SURFACE_CLASS_NAME} divide-y divide-border/60 overflow-hidden`}>
           {offered.map((device) => (
@@ -347,7 +370,7 @@ function OnTailscale({
               {device.online ? (
                 <SetUpRow
                   name={device.name}
-                  detail={tailscaleDeviceDetail(device)}
+                  detail={tailscaleDeviceDetail(t, device)}
                   platformOs={device.os}
                   host={device.host}
                   runsRyco={device.ryco !== null}
@@ -357,9 +380,13 @@ function OnTailscale({
                 <DeviceRow
                   quiet
                   name={device.name}
-                  detail={tailscaleDeviceDetail(device)}
+                  detail={tailscaleDeviceDetail(t, device)}
                   platformOs={device.os}
-                  end={<span className="shrink-0 text-muted-foreground text-xs">Offline</span>}
+                  end={
+                    <span className="shrink-0 text-muted-foreground text-xs">
+                      {t("tailscale.offline")}
+                    </span>
+                  }
                 />
               )}
             </li>
@@ -368,11 +395,11 @@ function OnTailscale({
       )}
       <p className="mt-3 text-muted-foreground text-xs leading-relaxed first:mt-0">
         {scan.state === "stopped"
-          ? "Tailscale is switched off or signed out on this computer, so what is on it does not show."
+          ? t("tailscale.stopped")
           : added.length > 0
-            ? `${joined.format(added)} ${added.length === 1 ? "is" : "are"} on your account already.`
+            ? t("tailscale.added", { count: added.length, devices: formatters.list(added) })
             : offered.length === 0
-              ? "No other computer of yours is on Tailscale."
+              ? t("tailscale.none")
               : null}
       </p>
     </section>
@@ -389,6 +416,7 @@ function FromSsh({
   readonly tailscale: DesktopNearbyTailscaleScan | null;
   readonly onEnterCode: () => void;
 }) {
+  const t = useTranslation(hubNearbyMessages);
   const [open, setOpen] = useState(false);
   const regionId = useId();
   const known = useKnownDevices();
@@ -407,8 +435,7 @@ function FromSsh({
         onClick={() => setOpen((value) => !value)}
       >
         <DisclosureChevron open={open} />
-        {hosts.length === 1 ? "1 computer" : `${String(hosts.length)} computers`} from your SSH
-        configuration
+        {t("ssh.title", { count: hosts.length })}
       </button>
       <div id={regionId}>
         <DisclosureRegion open={open} className={HUB_DISCLOSURE_CLASS_NAME}>
@@ -419,7 +446,7 @@ function FromSsh({
               <li key={`${host.alias}:${String(host.port)}`}>
                 <SetUpRow
                   name={host.alias}
-                  detail="From ~/.ssh/config"
+                  detail={t("ssh.source")}
                   host={host.alias}
                   port={host.port}
                   onEnterCode={onEnterCode}

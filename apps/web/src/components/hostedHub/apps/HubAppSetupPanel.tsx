@@ -1,7 +1,9 @@
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import { ArrowUpRightIcon, KeyRoundIcon } from "lucide-react";
 import { useId, useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { useTranslation } from "../../../i18n";
 import { Button } from "../../ui/button";
 import { SlidingTabs, slidingTabId, slidingTabPanelId } from "../../ui/sliding-tabs";
 import { HUB_SURFACE_CLASS_NAME, HubSectionHeading } from "../shell/HubSection";
@@ -20,22 +22,23 @@ export function HubAppSetupPanel({
   readonly mcpUrl: string;
   readonly onCreateToken: () => void;
 }) {
-  const setups = hubAppSetups(mcpUrl);
+  const t = useTranslation(hubAppsMessages);
+  const setups = hubAppSetups(t, mcpUrl);
   const [selectedId, setSelectedId] = useState<HubAppAssistant>("claude");
   const selected = setups.find((setup) => setup.id === selectedId) ?? setups[0]!;
   const idPrefix = useId();
 
   return (
     <section>
-      <HubSectionHeading title="Connect an app" />
+      <HubSectionHeading title={t("setup.title")} />
       <div className={cn(HUB_SURFACE_CLASS_NAME, "p-4")}>
         <p className="max-w-prose text-muted-foreground text-sm leading-relaxed">
-          Add this address to an assistant once. It reaches every device you allow.
+          {t("setup.description")}
         </p>
-        <CopyField label="Address" value={mcpUrl} size="lg" className="mt-3" />
+        <CopyField label={t("copy.address")} value={mcpUrl} size="lg" className="mt-3" />
 
         <SlidingTabs<HubAppAssistant>
-          aria-label="Assistant"
+          aria-label={t("setup.assistants")}
           idPrefix={idPrefix}
           activeId={selected.id}
           onSelect={setSelectedId}
@@ -74,6 +77,7 @@ function SetupSteps({
   readonly setup: HubAppSetup;
   readonly onCreateToken: () => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
   return (
     <>
       <ol className="space-y-4">
@@ -106,7 +110,7 @@ function SetupSteps({
               ) : null}
               {index === 0 && setup.id === "token" ? (
                 <Button className="mt-3" onClick={onCreateToken}>
-                  <KeyRoundIcon aria-hidden /> Create access token
+                  <KeyRoundIcon aria-hidden /> {t("setup.createToken")}
                 </Button>
               ) : null}
             </div>

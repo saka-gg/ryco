@@ -1,3 +1,4 @@
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import { EnvironmentId } from "@ryco/contracts";
 import type { HubAppConnectionId, HubAppNode, HubAppsOverview } from "@ryco/contracts/hub-apps";
 import { BlocksIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
@@ -5,6 +6,7 @@ import { useCallback, useState, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { refreshHubApps, useHubApps } from "../../../hostedHub/hubApps";
+import { useTranslation } from "../../../i18n";
 import { DeviceIcon } from "../../DeviceIcon";
 import { Alert, AlertAction, AlertDescription } from "../../ui/alert";
 import { Button } from "../../ui/button";
@@ -67,6 +69,7 @@ function AppsOverview({
   readonly overview: HubAppsOverview;
   readonly renderDevices: ((nodes: ReadonlyArray<HubAppNode>) => ReactNode) | undefined;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const { connections, nodes, mcpUrl } = overview;
   const entering = useHubEntrance("apps");
   const [openApp, setOpenApp] = useState<OpenApp | null>(null);
@@ -88,7 +91,7 @@ function AppsOverview({
               <HubSectionHeading
                 title={
                   <>
-                    Connected
+                    {t("page.connected")}
                     <HubChangingText
                       text={String(connections.length)}
                       className="font-normal text-muted-foreground"
@@ -145,13 +148,12 @@ function AppsOverview({
 
 /** Where apps can work: every device with its own switch, off until its owner turns it on. */
 function AppDevices({ nodes }: { readonly nodes: ReadonlyArray<HubAppNode> }) {
+  const t = useTranslation(hubAppsMessages);
   return (
     <section>
-      <HubSectionHeading title="Devices" />
+      <HubSectionHeading title={t("page.devices")} />
       {nodes.length === 0 ? (
-        <p className="text-muted-foreground text-sm">
-          No devices yet. Add one, then turn connected apps on for it.
-        </p>
+        <p className="text-muted-foreground text-sm">{t("page.noDevices")}</p>
       ) : (
         <ul role="list" className={cn(HUB_SURFACE_CLASS_NAME, "divide-y divide-border/50")}>
           {nodes.map((node) => (
@@ -180,18 +182,17 @@ function AppDevices({ nodes }: { readonly nodes: ReadonlyArray<HubAppNode> }) {
           ))}
         </ul>
       )}
-      <p className="mt-3 text-muted-foreground text-xs leading-relaxed">
-        Apps reach a device only after its owner turned them on there.
-      </p>
+      <p className="mt-3 text-muted-foreground text-xs leading-relaxed">{t("page.devicesNote")}</p>
     </section>
   );
 }
 
 function LoadingOverview() {
+  const t = useTranslation(hubAppsMessages);
   return (
     <div className={PAGE_GRID_CLASS_NAME}>
       <p role="status" className="sr-only">
-        Loading your apps…
+        {t("page.loading")}
       </p>
       <Skeleton className="h-96 w-full rounded-2xl" />
       <Skeleton className="h-40 w-full rounded-2xl" />
@@ -200,13 +201,14 @@ function LoadingOverview() {
 }
 
 function StaleOverviewNotice() {
+  const t = useTranslation(hubAppsMessages);
   return (
     <Alert variant="warning" role="status" className="mb-6">
       <TriangleAlertIcon aria-hidden />
-      <AlertDescription>This may be out of date. The Hub did not answer just now.</AlertDescription>
+      <AlertDescription>{t("page.stale")}</AlertDescription>
       <AlertAction>
         <Button size="xs" variant="outline" onClick={() => void refreshHubApps()}>
-          Try again
+          {t("common.tryAgain")}
         </Button>
       </AlertAction>
     </Alert>
@@ -214,18 +216,19 @@ function StaleOverviewNotice() {
 }
 
 function LoadFailure() {
+  const t = useTranslation(hubAppsMessages);
   return (
     <Empty className="min-h-64">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <TriangleAlertIcon aria-hidden />
         </EmptyMedia>
-        <EmptyTitle>Your apps could not be loaded</EmptyTitle>
-        <EmptyDescription role="alert">The Hub did not answer. Nothing changed.</EmptyDescription>
+        <EmptyTitle>{t("page.failedTitle")}</EmptyTitle>
+        <EmptyDescription role="alert">{t("page.failed")}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button variant="outline" onClick={() => void refreshHubApps()}>
-          <RefreshCwIcon aria-hidden /> Try again
+          <RefreshCwIcon aria-hidden /> {t("common.tryAgain")}
         </Button>
       </EmptyContent>
     </Empty>
@@ -233,16 +236,15 @@ function LoadFailure() {
 }
 
 function UnsupportedHub() {
+  const t = useTranslation(hubAppsMessages);
   return (
     <Empty className="min-h-64">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <BlocksIcon aria-hidden />
         </EmptyMedia>
-        <EmptyTitle>This Hub doesn't support connected apps</EmptyTitle>
-        <EmptyDescription>
-          Whoever runs it can add them with an update. Your devices and threads work as before.
-        </EmptyDescription>
+        <EmptyTitle>{t("page.unsupportedTitle")}</EmptyTitle>
+        <EmptyDescription>{t("page.unsupported")}</EmptyDescription>
       </EmptyHeader>
     </Empty>
   );

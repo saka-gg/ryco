@@ -1,17 +1,17 @@
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import {
   DEFAULT_HUB_APP_ACCESS,
-  HUB_APP_PERMISSIONS,
   type HubAppAccess,
   type HubAppNode,
 } from "@ryco/contracts/hub-apps";
 import { RelayNodeId } from "@ryco/contracts/relay";
 import { describe, expect, it } from "vite-plus/test";
 
-import { runtimeModeOptions } from "../../chat/sessionPolicyPresentation";
+import { runtimeModeConfig, runtimeModeOptions } from "../../chat/sessionPolicyPresentation";
 
 import {
   anyDeviceTakesApps,
-  HUB_APP_PERMISSION_PRESENTATION,
   hubAppAccessIssue,
   hubAppAccessSentences,
   hubAppAccessSummary,
@@ -41,15 +41,9 @@ function node(letter: string, patch: Partial<HubAppNode> = {}): HubAppNode {
 }
 
 const NOTHING: HubAppAccess = { ...DEFAULT_HUB_APP_ACCESS, permissions: [] };
-const label = (mode: string) => mode;
+const t = sourceTranslator(hubAppsMessages);
 
 describe("app permissions", () => {
-  it("explains every permission the contract has", () => {
-    expect(HUB_APP_PERMISSION_PRESENTATION.map((entry) => entry.permission).toSorted()).toEqual(
-      HUB_APP_PERMISSIONS.toSorted(),
-    );
-  });
-
   it("turns on what a permission is of no use without", () => {
     expect(setHubAppPermission(NOTHING, "threads:write", true).permissions).toEqual([
       "projects:read",
@@ -118,7 +112,7 @@ describe("devices and projects", () => {
     expect(twice.nodeScope).toEqual({ kind: "selected", nodeIds: [nodes[0]!.nodeId] });
     const none = setHubAppNodeSelected(picked, nodes[0]!.nodeId, false);
     expect(none.nodeScope).toEqual({ kind: "selected", nodeIds: [] });
-    expect(hubAppAccessIssue(none)).toBe("Pick at least one device.");
+    expect(hubAppAccessIssue(t, none)).toBe("Pick at least one device.");
   });
 
   it("limits one device's projects and leaves the others alone", () => {
@@ -190,24 +184,24 @@ describe("a device's own ceilings", () => {
 describe("an access in words", () => {
   const nodes = [node("a"), node("b"), node("c")];
   const text = (access: HubAppAccess) =>
-    hubAppAccessSentences(access, nodes).map((sentence) => sentence.text);
+    hubAppAccessSentences(t, access, nodes).map((sentence) => sentence.text);
 
   it("sums an app up in one line", () => {
     const two = setHubAppNodeScopeKind(DEFAULT_HUB_APP_ACCESS, "selected", nodes.slice(0, 2));
-    expect(hubAppAccessSummary({ ...two, maxRuntimeMode: "full-access" }, nodes, label)).toEqual([
+    expect(hubAppAccessSummary(t, { ...two, maxRuntimeMode: "full-access" }, nodes)).toEqual([
       "Runs threads",
       "2 of 3 devices",
-      "full-access",
+      "Full access",
     ]);
     expect(
-      hubAppAccessSummary({ ...DEFAULT_HUB_APP_ACCESS, approvals: "device" }, nodes, label),
+      hubAppAccessSummary(t, { ...DEFAULT_HUB_APP_ACCESS, approvals: "device" }, nodes),
     ).toEqual(["Runs threads", "All devices", "Asks you first"]);
     const reader = setHubAppNodeScopeKind(
       { ...NOTHING, permissions: ["threads:read"] },
       "selected",
       nodes.slice(0, 1),
     );
-    expect(hubAppAccessSummary(reader, nodes, label)).toEqual(["Reads threads", "Device A"]);
+    expect(hubAppAccessSummary(t, reader, nodes)).toEqual(["Reads threads", "Device A"]);
   });
 
   it("says before Connect that nothing asks first", () => {
@@ -228,12 +222,24 @@ describe("an access in words", () => {
   it("marks full access as the one nothing stops, and only it", () => {
     for (const mode of runtimeModeOptions) {
       const sentences = hubAppAccessSentences(
+        t,
         { ...DEFAULT_HUB_APP_ACCESS, maxRuntimeMode: mode },
         nodes,
       );
       const effect = sentences.find((sentence) => sentence.id === "mode")!;
       expect(effect.caution === true, mode).toBe(mode === "full-access");
       expect(effect.text.includes("without asking you"), mode).toBe(mode === "full-access");
+    }
+  });
+
+  // The composer is not translated yet, so the modes' words are kept twice.
+  it("calls the modes what the composer calls them", () => {
+    for (const mode of runtimeModeOptions) {
+      const { label, description } = runtimeModeConfig[mode];
+      expect([t(`mode.${mode}.label`), t(`mode.${mode}.description`)]).toEqual([
+        label,
+        description,
+      ]);
     }
   });
 

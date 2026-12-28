@@ -715,6 +715,14 @@
       "types": "./src/i18n/catalogs/en/automations.ts",
       "import": "./src/i18n/catalogs/en/automations.ts"
     },
+    "./i18n/messages/hubApps": {
+      "types": "./src/i18n/catalogs/en/hubApps.ts",
+      "import": "./src/i18n/catalogs/en/hubApps.ts"
+    },
+    "./i18n/messages/hubNearby": {
+      "types": "./src/i18n/catalogs/en/hubNearby.ts",
+      "import": "./src/i18n/catalogs/en/hubNearby.ts"
+    },
     "./i18n/messages/mobileMachine": {
       "types": "./src/i18n/catalogs/en/mobileMachine.ts",
       "import": "./src/i18n/catalogs/en/mobileMachine.ts"
@@ -722,6 +730,10 @@
     "./i18n/messages/mobileSettings": {
       "types": "./src/i18n/catalogs/en/mobileSettings.ts",
       "import": "./src/i18n/catalogs/en/mobileSettings.ts"
+    },
+    "./i18n/messages/nodeRevoke": {
+      "types": "./src/i18n/catalogs/en/nodeRevoke.ts",
+      "import": "./src/i18n/catalogs/en/nodeRevoke.ts"
     },
     "./i18n/messages/projectSettingsDialog": {
       "types": "./src/i18n/catalogs/en/projectSettingsDialog.ts",

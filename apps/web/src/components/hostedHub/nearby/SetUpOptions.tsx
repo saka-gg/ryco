@@ -1,7 +1,9 @@
+import { hubNearbyMessages } from "@ryco/client-runtime/i18n/messages/hubNearby";
 import { type FormEvent, useId, useState } from "react";
 
 import { connectDesktopSshEnvironment } from "../../../environments/runtime";
 import { useHubOrigin } from "../../../hostedHub/hubAccount";
+import { useTranslation } from "../../../i18n";
 import { errorMessage } from "../../../lib/errorMessage";
 import { useSettingsDialogStore } from "../../../settingsDialogStore";
 import { Button } from "../../ui/button";
@@ -10,6 +12,7 @@ import { Label } from "../../ui/label";
 import { DEFAULT_HUB_ORIGIN } from "../HostedNodeEnrollment";
 import { HubCommandLine } from "../HubCommandLine";
 import { HUB_GROUP_CLASS_NAME } from "../shell/HubSection";
+import type { HubNearbyTranslator } from "./nearbyDevices.logic";
 
 export interface SetUpTarget {
   readonly name: string;
@@ -23,13 +26,11 @@ type SshState =
   | { readonly phase: "failed"; readonly message: string };
 
 /** What the SSH bridge said, without the names of its own errors. */
-const sshFailure = (error: unknown): string => {
-  const message = errorMessage(error, "It could not be reached over SSH.")
+const sshFailure = (t: HubNearbyTranslator, error: unknown): string => {
+  const message = errorMessage(error, t("setup.sshFailed"))
     .replace(/^Error invoking remote method '[^']+':\s*/u, "")
     .replace(/^(?:Error|Ssh[A-Za-z]+Error):\s*/u, "");
-  return message.startsWith("NotFound: ChildProcess.spawn (ssh")
-    ? "This computer has no ssh command. Install OpenSSH, or use the command above."
-    : message;
+  return message.startsWith("NotFound: ChildProcess.spawn (ssh") ? t("setup.sshMissing") : message;
 };
 
 /**
@@ -45,16 +46,15 @@ export function SetUpOptions({
   readonly runsRyco: boolean;
   readonly onEnterCode: () => void;
 }) {
+  const t = useTranslation(hubNearbyMessages);
   const hubOrigin = useHubOrigin();
   const hub = hubOrigin === "" || hubOrigin === DEFAULT_HUB_ORIGIN ? "" : hubOrigin;
   return (
     <div className="space-y-3 pr-4 pb-4 pl-16">
       <div className={`${HUB_GROUP_CLASS_NAME} p-3.5`}>
-        <p className="font-medium text-sm">On your account</p>
+        <p className="font-medium text-sm">{t("setup.account")}</p>
         <p className="mt-1 text-muted-foreground text-xs leading-relaxed">
-          {runsRyco
-            ? `On ${target.name} open Settings → Account in the Ryco app, or run this in a terminal and link it to your account. If it has another account, choose Leave this Hub on its Access page first.`
-            : `Run this on ${target.name}. It asks a few questions, installs Ryco and links the computer to your account, so all your devices reach it.`}
+          {t(runsRyco ? "setup.accountRunning" : "setup.accountNew", { device: target.name })}
         </p>
         <div className="mt-2.5 space-y-2">
           {runsRyco ? (
@@ -64,14 +64,21 @@ export function SetUpOptions({
               <HubCommandLine command="npx ryco-cli setup" />
               {hub === "" ? null : (
                 <p className="text-muted-foreground text-xs">
-                  Your Hub: <span className="select-all font-mono text-foreground">{hub}</span>
+                  {t.rich("setup.hub", {
+                    hub,
+                    address: (chunks) => (
+                      <span key="address" className="select-all font-mono text-foreground">
+                        {chunks}
+                      </span>
+                    ),
+                  })}
                 </p>
               )}
             </>
           )}
         </div>
         <Button className="mt-2.5" size="sm" variant="outline" onClick={onEnterCode}>
-          Enter the code it shows
+          {t("setup.enterCode")}
         </Button>
       </div>
       {runsRyco ? null : <SshSetUp target={target} />}
@@ -81,6 +88,7 @@ export function SetUpOptions({
 
 /** The app's own SSH support: it starts Ryco there and connects to it from this computer. */
 function SshSetUp({ target }: { readonly target: SetUpTarget }) {
+  const t = useTranslation(hubNearbyMessages);
   const userId = useId();
   const [user, setUser] = useState("");
   const [state, setState] = useState<SshState>({ phase: "idle" });
@@ -100,20 +108,19 @@ function SshSetUp({ target }: { readonly target: SetUpTarget }) {
       );
       setState({ phase: "connected" });
     } catch (error) {
-      setState({ phase: "failed", message: sshFailure(error) });
+      setState({ phase: "failed", message: sshFailure(t, error) });
     }
   };
   return (
     <form className={`${HUB_GROUP_CLASS_NAME} p-3.5`} onSubmit={(event) => void connect(event)}>
-      <p className="font-medium text-sm">Over SSH, for this computer</p>
+      <p className="font-medium text-sm">{t("setup.ssh")}</p>
       <p className="mt-1 text-muted-foreground text-xs leading-relaxed">
-        Ryco starts on {target.name} and this app uses it through your SSH access. It does not join
-        your account, so your other devices do not see it.
+        {t("setup.sshDescription", { device: target.name })}
       </p>
       {state.phase === "connected" ? (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <p role="status" className="text-sm text-success-foreground">
-            Connected.
+            {t("setup.sshConnected")}
           </p>
           <Button
             type="button"
@@ -121,14 +128,14 @@ function SshSetUp({ target }: { readonly target: SetUpTarget }) {
             variant="outline"
             onClick={() => useSettingsDialogStore.getState().openSettings("devices")}
           >
-            Show device
+            {t("setup.sshShow")}
           </Button>
         </div>
       ) : (
         <div className="mt-2.5 flex flex-wrap items-end gap-2">
           <div className="min-w-44">
             <Label htmlFor={userId} className="text-xs">
-              User there
+              {t("setup.sshUser")}
             </Label>
             <Input
               id={userId}
@@ -136,14 +143,14 @@ function SshSetUp({ target }: { readonly target: SetUpTarget }) {
               className="mt-1"
               value={user}
               disabled={connecting}
-              placeholder="As in your SSH settings"
+              placeholder={t("setup.sshUserPlaceholder")}
               autoComplete="off"
               spellCheck={false}
               onChange={(event) => setUser(event.currentTarget.value)}
             />
           </div>
           <Button type="submit" size="sm" variant="outline" disabled={connecting}>
-            {connecting ? "Setting up…" : "Set up over SSH"}
+            {t(connecting ? "setup.sshStarting" : "setup.sshStart")}
           </Button>
         </div>
       )}
