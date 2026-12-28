@@ -23,10 +23,14 @@ type SshState =
   | { readonly phase: "failed"; readonly message: string };
 
 /** What the SSH bridge said, without the names of its own errors. */
-const sshFailure = (error: unknown): string =>
-  errorMessage(error, "It could not be reached over SSH.")
+const sshFailure = (error: unknown): string => {
+  const message = errorMessage(error, "It could not be reached over SSH.")
     .replace(/^Error invoking remote method '[^']+':\s*/u, "")
     .replace(/^(?:Error|Ssh[A-Za-z]+Error):\s*/u, "");
+  return message.startsWith("NotFound: ChildProcess.spawn (ssh")
+    ? "This computer has no ssh command. Install OpenSSH, or use the command above."
+    : message;
+};
 
 /**
  * The ways to a computer that this app found but cannot add by itself: with
@@ -49,12 +53,12 @@ export function SetUpOptions({
         <p className="font-medium text-sm">On your account</p>
         <p className="mt-1 text-muted-foreground text-xs leading-relaxed">
           {runsRyco
-            ? `Run this on ${target.name}, and enter the code it shows here. If it belongs to another account, choose Leave this Hub on it first.`
-            : `Run this on ${target.name}. It installs Ryco, keeps it running and puts the computer on your account, so all your devices reach it.`}
+            ? `On ${target.name} open Settings → Hub in the Ryco app, or run this in a terminal and link it to your account. If it has another account, choose Leave this Hub there first.`
+            : `Run this on ${target.name}. It asks a few questions, installs Ryco and links the computer to your account, so all your devices reach it.`}
         </p>
         <div className="mt-2.5 space-y-2">
           {runsRyco ? (
-            <HubCommandLine command="ryco hub enroll" />
+            <HubCommandLine command="ryco setup" />
           ) : (
             <>
               <HubCommandLine command="npx ryco-cli setup" />
@@ -67,7 +71,7 @@ export function SetUpOptions({
           )}
         </div>
         <Button className="mt-2.5" size="sm" variant="outline" onClick={onEnterCode}>
-          Enter a code
+          Enter the code it shows
         </Button>
       </div>
       {runsRyco ? null : <SshSetUp target={target} />}

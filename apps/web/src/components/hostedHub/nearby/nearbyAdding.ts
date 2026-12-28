@@ -37,6 +37,10 @@ export interface NearbyAdding {
   readonly stop: () => void;
 }
 
+/** Added in this window: such a device may answer for a few seconds more, and is not offered again. */
+const addedDevices = new Set<string>();
+export const wasJustAdded = (deviceId: string): boolean => addedDevices.has(deviceId);
+
 /** When the account's devices are read again after an approval, wherever the person is by then. */
 const JOINING_READS_MS = [0, 1_500, 4_000, 7_000, 11_000, 16_000];
 
@@ -99,6 +103,7 @@ export function addNearbyDevice(input: {
       show({ ...state, phase: "approving" });
       try {
         await hubAccountApi.approveNodeEnrollment(deviceCode);
+        addedDevices.add(input.deviceId);
         watchItJoin();
         show({ phase: "added", enrollment });
       } catch (error) {

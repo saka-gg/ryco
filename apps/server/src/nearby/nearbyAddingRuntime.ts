@@ -45,6 +45,12 @@ export const NEARBY_WINDOW_MS = 15 * 60_000;
 export const NEARBY_QUIET_MS = 5 * 60_000;
 /** Between the app's first two messages, which it sends one after the other. */
 const OPENING_MS = 10_000;
+/**
+ * An app that starts again was closed or reloaded before, and takes its own
+ * request's place; one the person agreed to only after the Hub had the time to
+ * tell this node of an approval.
+ */
+const SETTLED_MS = 20_000;
 const MAX_OPENING = 4;
 const MAX_REFUSED = 64;
 
@@ -89,6 +95,8 @@ interface Asking {
   readonly address: string;
   readonly channel: NearbyChannel;
   readonly expiresAt: number;
+  /** When it came to its state. */
+  readonly since: number;
   readonly state: HubNearbyRequest["state"] | "declined" | "expired";
   /** The Hub code for the app, sealed; from `approving` on. */
   readonly sealed?: string;
@@ -168,11 +176,25 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
     await (await open)?.close();
   };
 
+  let takingBack: Promise<unknown> = Promise.resolve();
+  const takeBack = (request: Asking) => {
+    if (request.startedEnrollment !== true || request.state !== "approving") return;
+    takingBack = ports.connector.cancelEnrollment().catch(() => undefined);
+  };
+
   const start: NearbyHandler = (_step, body, address) => {
     const { commitment, name } = body;
     if (!isNearbyValue(commitment) || typeof name !== "string") return refused(400, "invalid");
     if (!waiting()) return refused(410, "added");
     if (refusedAddresses.has(address)) return refused(403, "declined");
+    if (
+      asking?.address === address &&
+      (asking.state === "asking" ||
+        (asking.state === "approving" && nowMs() - asking.since >= SETTLED_MS))
+    ) {
+      takeBack(asking);
+      asking = null;
+    }
     if (busy() || openings.size >= MAX_OPENING) return refused(409, "busy");
     const id = randomBytes(16).toString("base64url");
     const own = createNearbySide();
@@ -204,6 +226,7 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
       address,
       channel,
       expiresAt: nowMs() + NEARBY_REQUEST_MS,
+      since: nowMs(),
       state: "asking",
     };
     ports.log(
@@ -212,11 +235,6 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
         : "a Ryco app on this network asks to add this device",
     );
     return ok({ state: "asking" });
-  };
-
-  const takeBack = (request: Asking) => {
-    if (request.startedEnrollment !== true || request.state !== "approving") return;
-    void ports.connector.cancelEnrollment().catch(() => undefined);
   };
 
   const handle: NearbyHandler = (step, body, address) => {
@@ -320,6 +338,7 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
     readonly detail: HubEnrollmentCeremonyDetail;
     readonly started: boolean;
   }> => {
+    await takingBack;
     if (ports.connector.status().state === "awaiting_approval") {
       const pending = await ports.connector.readEnrollment();
       if (pending !== null) return { detail: pending, started: false };
@@ -340,6 +359,7 @@ export function createNearbyAddingRuntime(ports: NearbyAddingPorts): NearbyAddin
       asking = {
         ...request,
         state: "approving",
+        since: nowMs(),
         expiresAt: Date.parse(detail.expiresAt),
         startedEnrollment: started,
         sealed: request.channel.seal(

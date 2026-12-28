@@ -290,6 +290,21 @@ describe("being added", () => {
     expect((await runtime.read()).request).toBeNull();
   });
 
+  it("lets an app that was closed start again in its own place, but not over an approval", async () => {
+    const { node, runtime, ask } = await found(makeNode());
+    conversation(await ask());
+    const app = conversation(await ask());
+    const { request } = await runtime.read();
+    expect(request?.code).toBe(app.code);
+    await runtime.act({ action: "answer", requestId: request!.id, accept: true });
+    await expect.poll(async () => (await app.read()).state).toBe("agreed");
+    expect(await ask()).toBe("busy");
+    expect(node.cancelled).toBe(0);
+    node.now += 20_000;
+    conversation(await ask());
+    expect(node.cancelled).toBe(1);
+  });
+
   it("starts nothing new once it has its account", async () => {
     const { node, ask } = await found(makeNode());
     node.state = "online";

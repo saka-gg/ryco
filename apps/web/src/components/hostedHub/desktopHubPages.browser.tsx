@@ -197,14 +197,16 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-const NEW_DEVICE = {
-  id: "Zk3v0a1b2c3d4e5f6g7h8i",
+let devicesFound = 0;
+/** Another one for each test: what was added is not offered again. */
+const newDevice = () => ({
+  id: `device-${String(++devicesFound)}`,
   name: "Studio",
-  kind: "server",
+  kind: "server" as const,
   address: "192.168.1.9",
   version: "0.1.73",
-  compatibility: "ready",
-} as const;
+  compatibility: "ready" as const,
+});
 const ENROLLMENT = {
   id: "enr_1",
   label: "Studio · 7K2Q",
@@ -220,6 +222,7 @@ const ENROLLMENT = {
 /** The app's look at the network, with a person at the device whose answer the test gives. */
 function findNearby(changes: Partial<DesktopNearbyDevices> = {}) {
   const person = { agree: (_answer: DesktopNearbyAnswer) => undefined as void };
+  const device = newDevice();
   const cancel = vi.fn(async () => undefined);
   const answer = vi.fn(
     () =>
@@ -228,7 +231,7 @@ function findNearby(changes: Partial<DesktopNearbyDevices> = {}) {
       }),
   );
   const nearby = {
-    scanNetwork: vi.fn(async () => ({ state: "ready" as const, devices: [NEW_DEVICE] })),
+    scanNetwork: vi.fn(async () => ({ state: "ready" as const, devices: [device] })),
     scanTailscale: vi.fn(async () => ({ state: "missing" as const, devices: [] })),
     ask: vi.fn(async () => ({ ok: true as const, code: "482913" })),
     answer,
@@ -246,7 +249,7 @@ function findNearby(changes: Partial<DesktopNearbyDevices> = {}) {
     },
   ];
   route.page = "add-device";
-  return { answer, cancel, nearby, person };
+  return { answer, cancel, device, nearby, person };
 }
 const asked = (method: DesktopHubAccountRequest["method"]) =>
   hubAccount.mock.calls.map(([request]) => request).filter((request) => request.method === method);
@@ -258,13 +261,13 @@ describe("adding a device in the desktop app", () => {
   });
 
   it("adds a found one with a press and a look at the code, and names it", async () => {
-    const { nearby, person } = findNearby();
+    const { device, nearby, person } = findNearby();
     ANSWERS.lookupNodeEnrollment = ENROLLMENT;
     await show(<HubRoute />);
     await page.getByRole("button", { name: "Add Studio" }).click();
     await expect.element(page.getByRole("heading", { name: "Is this Studio?" })).toHaveFocus();
     await expect.element(page.getByLabelText("Code 4 8 2 9 1 3")).toBeVisible();
-    expect(nearby.ask).toHaveBeenCalledWith(NEW_DEVICE.id);
+    expect(nearby.ask).toHaveBeenCalledWith(device.id);
     // Nothing reaches the Hub before the person at the device agreed.
     expect(asked("lookupNodeEnrollment")).toEqual([]);
 
@@ -290,8 +293,11 @@ describe("adding a device in the desktop app", () => {
     expect(asked("renameNode")).toEqual([
       { method: "renameNode", nodeId: nodeId("c"), label: "Studio in the attic" },
     ]);
-    // The device keeps what it was given.
+    // The device keeps what it was given, and is not offered again while it still answers.
     expect(nearby.cancel).not.toHaveBeenCalled();
+    await mounted?.unmount();
+    await show(<HubRoute />);
+    await expect.element(page.getByText("Nothing new here yet")).toBeVisible();
   });
 
   it("adds nothing when the device showed another code, or is another one to the Hub", async () => {
@@ -341,7 +347,7 @@ describe("adding a device in the desktop app", () => {
     findNearby({
       scanNetwork: async () => ({
         state: "ready",
-        devices: [{ ...NEW_DEVICE, compatibility: "device-too-old" }],
+        devices: [{ ...newDevice(), compatibility: "device-too-old" }],
       }),
       scanTailscale: async () => ({
         state: "running",
@@ -365,12 +371,12 @@ describe("adding a device in the desktop app", () => {
     await page.getByRole("button", { name: "Set up build-box" }).click();
     await page.getByRole("button", { name: "How to add atelier" }).click();
     await expect
-      .element(page.getByRole("button", { name: "Copy command: ryco hub enroll" }))
+      .element(page.getByRole("button", { name: "Copy command: ryco setup" }))
       .toBeVisible();
     await page.getByRole("button", { name: "1 computer from your SSH configuration" }).click();
     await expect.element(page.getByRole("button", { name: "Set up gpu-server" })).toBeVisible();
     // The code still has its page, and leads back here.
-    await page.getByRole("button", { name: "Enter a code" }).first().click();
+    await page.getByRole("button", { name: "Enter a code" }).click();
     await expect.element(page.getByLabelText("Device code")).toHaveFocus();
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect.element(page.getByText("Found nearby")).toBeVisible();

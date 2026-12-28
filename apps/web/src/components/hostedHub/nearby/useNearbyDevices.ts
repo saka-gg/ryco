@@ -11,6 +11,7 @@ import { useSavedEnvironmentRegistryStore } from "../../../environments/runtime"
 import { useHubDirectoryState } from "../../../hostedHub/hubDirectory";
 import { createVisibilityAwarePoller } from "../../../lib/visibilityPolling";
 import { webAppLifecycle } from "../../../platform/appLifecycle";
+import { wasJustAdded } from "./nearbyAdding";
 import type { KnownDevices } from "./nearbyDevices.logic";
 
 /** Between two looks at the network; one look takes about a second. */
@@ -57,7 +58,8 @@ export function useNearbyNetwork(bridge: DesktopNearbyDevices): NearbyNetwork {
         const scan = await bridge.scanNetwork().catch(() => null);
         if (!current || scan === null) return;
         setState(scan.state);
-        setSeen((before) => afterLook(before, scan.devices));
+        const devices = scan.devices.filter((device) => !wasJustAdded(device.id));
+        setSeen((before) => afterLook(before, devices));
       },
       resolveDelayMs: () => NETWORK_POLL_MS,
       runImmediately: true,
