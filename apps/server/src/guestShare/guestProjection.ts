@@ -69,6 +69,7 @@ export const GUEST_EVENT_POLICY = {
   // Owner-side organisation and tool switches; a guest sees neither.
   "thread.tags-updated": "deny",
   "thread.work-group-updated": "deny",
+  "thread.temporary-updated": "deny",
   "thread.tool-overrides-set": "deny",
   // Its title only; model, branch and worktree path are dropped.
   "thread.meta-updated": "project",

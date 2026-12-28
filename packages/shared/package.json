@@ -589,6 +589,10 @@
       "types": "./src/messageIntegration.ts",
       "import": "./src/messageIntegration.ts"
     },
+    "./temporaryThread": {
+      "types": "./src/temporaryThread.ts",
+      "import": "./src/temporaryThread.ts"
+    },
     "./threadSettlement": {
       "types": "./src/threadSettlement.ts",
       "import": "./src/threadSettlement.ts"

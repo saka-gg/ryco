@@ -1,8 +1,10 @@
+import type { ThreadTemporary } from "@ryco/contracts/temporary-thread";
 import { threadTagKey } from "@ryco/shared/threadTags";
 
 /**
  * Sharing mode: while the screen is shared or recorded, threads with a tag the person marked
- * "Hide while sharing" leave every list, and their titles leave notifications. Each app decides
+ * "Hide while sharing", and temporary chats, leave every list, and their titles leave
+ * notifications. Each app decides
  * whether it is sharing (a manual toggle everywhere, the OS capture flag where the platform
  * reports one); this module holds the one rule all of them apply. See docs/sharing-mode.md.
  */
@@ -25,6 +27,7 @@ export const PRIVATE_THREAD_TITLE = "Private thread";
 interface TaggedThread {
   readonly title: string;
   readonly tags?: ReadonlyArray<string> | undefined;
+  readonly temporary?: ThreadTemporary | undefined;
 }
 
 /** Whether sharing mode is on: the manual toggle or a capture the platform reported. */
@@ -56,9 +59,12 @@ export function hasPrivateThreadTag(
   return tags.some((tag) => privateTagKeys.has(threadTagKey(tag)));
 }
 
-/** Whether the thread is hidden now: sharing mode is on and it carries a private tag. */
+/** Whether the thread is hidden now: sharing mode is on, and it is temporary or carries a private tag. */
 export function isThreadHiddenWhileSharing(thread: TaggedThread, privacy: SharingPrivacy): boolean {
-  return privacy.active && hasPrivateThreadTag(thread.tags, privacy.privateTagKeys);
+  return (
+    privacy.active &&
+    (thread.temporary !== undefined || hasPrivateThreadTag(thread.tags, privacy.privateTagKeys))
+  );
 }
 
 /** The threads a list shows now; the same array when none is hidden. */
@@ -66,7 +72,7 @@ export function visibleThreadsWhileSharing<T extends TaggedThread>(
   threads: ReadonlyArray<T>,
   privacy: SharingPrivacy,
 ): ReadonlyArray<T> {
-  if (!privacy.active || privacy.privateTagKeys.size === 0) return threads;
+  if (!privacy.active) return threads;
   const visible = threads.filter((thread) => !isThreadHiddenWhileSharing(thread, privacy));
   return visible.length === threads.length ? threads : visible;
 }

@@ -170,6 +170,34 @@ describe("EventNdjsonLogger", () => {
       }),
   );
 
+  it.effect("removes a thread's files, rotated ones too, and what waits to be written", () =>
+    Effect.gen(function* () {
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ryco-provider-log-"));
+      const logs = () => fs.readdirSync(tempDir).toSorted();
+      try {
+        const basePath = path.join(tempDir, "events.log");
+        const logger = yield* makeEventNdjsonLogger(basePath, {
+          stream: "canonical",
+          batchWindowMs: 5,
+        });
+        if (!logger?.removeThread) return assert.fail("no logger");
+        const temporary = ThreadId.make("temporary");
+        yield* logger.write({ id: "one" }, temporary);
+        yield* logger.write({ id: "other" }, ThreadId.make("temporary-2"));
+        yield* waitUntil(() => logs().length === 2);
+        fs.writeFileSync(path.join(tempDir, "temporary.log.1.gz"), "older");
+        fs.writeFileSync(path.join(tempDir, "temporary.native.log"), "another stream");
+        yield* logger.write({ id: "queued" }, temporary);
+        yield* logger.removeThread(temporary);
+        yield* sleep(20);
+        assert.deepEqual(logs(), ["temporary-2.log", "temporary.native.log"]);
+        yield* logger.close();
+      } finally {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }),
+  );
+
   it.effect("serializes concurrent first writes for the same segment", () =>
     Effect.gen(function* () {
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ryco-provider-log-"));

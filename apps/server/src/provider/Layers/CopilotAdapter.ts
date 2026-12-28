@@ -46,6 +46,7 @@ import {
   makeRollbackThread,
   makeSendTurn,
   makeStartSession,
+  makeDeleteConversation,
   makeStopAll,
   makeStopSession,
 } from "./CopilotAdapter.session.ts";
@@ -493,6 +494,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
     readThread: makeReadThread(sessionDeps),
     rollbackThread: makeRollbackThread(),
     stopAll: () => stopAll().pipe(Effect.tap(() => runtimeEventQueueMetrics.reset)),
+    deleteConversation: makeDeleteConversation(sessionDeps),
     get streamEvents() {
       return Stream.fromQueue(runtimeEventQueue).pipe(
         Stream.tap(() => runtimeEventQueueMetrics.recordDequeued()),

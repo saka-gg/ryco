@@ -655,7 +655,7 @@ export const makeExternalMcpTools = (deps: {
   const threadVisibility =
     (integration: AgentControlExternalIntegration): ThreadVisibility =>
     (thread) =>
-      allowedProject(integration, thread.projectId);
+      thread.temporary === undefined && allowedProject(integration, thread.projectId);
 
   /** Rate admission and capability first; project scope is checked per resolved thread. */
   const authorizeRead = (

@@ -42,7 +42,7 @@ import {
 import { failCall, HubAppFailure } from "./hubAppFailure.ts";
 import { listAgents } from "./hubAppModels.ts";
 import {
-  allowsProject,
+  allowsThread,
   boundedWaitMs,
   findThread,
   isOpenProject,
@@ -136,7 +136,7 @@ export const listThreads = (context: HubAppRequestContext, input: HubAppThreadsL
     const paging = { limit: input.limit ?? LIST_LIMIT_DEFAULT, cursor: input.cursor };
     const providers = yield* deps.getProviders;
     const keep = (thread: OrchestrationThreadShell): boolean =>
-      allowsProject(integration, thread.projectId) &&
+      allowsThread(integration, thread) &&
       (filter === "archived") === (thread.archivedAt !== null) &&
       (filter !== "working" || ["working", "waiting"].includes(threadStatus(thread).status));
 
@@ -168,7 +168,10 @@ export const listThreads = (context: HubAppRequestContext, input: HubAppThreadsL
         nextCursor: page.nextCursor,
       } satisfies HubAppThreadsListResult;
     }
-    const page = newestFirstPage(shell.archivedThreadStubs, paging);
+    const page = newestFirstPage(
+      shell.archivedThreadStubs.filter((stub) => allowsThread(integration, stub)),
+      paging,
+    );
     if (page === null) return yield* failCall("invalid", INVALID_CURSOR);
     const threadIds = page.items.map((stub) => stub.id);
     const full =
@@ -288,7 +291,7 @@ export const waitThreads = (context: HubAppRequestContext, input: HubAppThreadsW
       // ends the wait.
       Effect.map(
         deps.integrations.revalidate(integration.integrationId),
-        (current) => (thread: OrchestrationThreadShell) => allowsProject(current, thread.projectId),
+        (current) => (thread: OrchestrationThreadShell) => allowsThread(current, thread),
       ),
       {
         domainEvents: deps.domainEvents,

@@ -3169,6 +3169,29 @@ export function makeOpenCodeAdapter(
       },
     );
 
+    /** A client of OpenCode's server for work in `cwd` that needs no session. */
+    const connectWithoutSession = (cwd: string) =>
+      Effect.gen(function* () {
+        const server = options?.serverOwner
+          ? yield* options.serverOwner.acquire
+          : yield* openCodeRuntime.connectToOpenCodeServer({
+              binaryPath: openCodeSettings.binaryPath,
+              serverUrl: openCodeSettings.serverUrl,
+              ...(openCodeSettings.serverPassword
+                ? { serverPassword: openCodeSettings.serverPassword }
+                : {}),
+              ...(options?.environment ? { environment: options.environment } : {}),
+            });
+        const client = yield* openCodeRuntime.createOpenCodeSdkClient({
+          baseUrl: server.url,
+          directory: cwd,
+          ...(server.serverPassword ? { serverPassword: server.serverPassword } : {}),
+        });
+        // A 2.x server converts the shared OpenCode database in place: never talk to one.
+        yield* verifyOpenCodeServerVersion(client);
+        return client;
+      });
+
     /**
      * OpenCode's commands in `cwd`, read from its server without a session. The first read may
      * start the shared `opencode serve`, as Claude's per-directory probe spawns its CLI; the
@@ -3178,23 +3201,7 @@ export function makeOpenCodeAdapter(
     const readProjectCommands: NonNullable<OpenCodeAdapterShape["readProjectCommands"]> = (cwd) =>
       openCodeSettings.enabled
         ? Effect.gen(function* () {
-            const server = options?.serverOwner
-              ? yield* options.serverOwner.acquire
-              : yield* openCodeRuntime.connectToOpenCodeServer({
-                  binaryPath: openCodeSettings.binaryPath,
-                  serverUrl: openCodeSettings.serverUrl,
-                  ...(openCodeSettings.serverPassword
-                    ? { serverPassword: openCodeSettings.serverPassword }
-                    : {}),
-                  ...(options?.environment ? { environment: options.environment } : {}),
-                });
-            const client = yield* openCodeRuntime.createOpenCodeSdkClient({
-              baseUrl: server.url,
-              directory: cwd,
-              ...(server.serverPassword ? { serverPassword: server.serverPassword } : {}),
-            });
-            // A 2.x server converts the shared OpenCode database in place: never talk to one.
-            yield* verifyOpenCodeServerVersion(client);
+            const client = yield* connectWithoutSession(cwd);
             const listed = yield* runOpenCodeSdk("command.list", (signal) =>
               client.command.list({ directory: cwd }, { signal }),
             );
@@ -3204,6 +3211,21 @@ export function makeOpenCodeAdapter(
             } satisfies ProviderProjectCommands;
           }).pipe(Effect.scoped, Effect.mapError(toRequestError))
         : Effect.succeed(EMPTY_PROJECT_COMMANDS);
+
+    const deleteConversation: NonNullable<OpenCodeAdapterShape["deleteConversation"]> = ({
+      resumeCursor,
+      cwd,
+    }) => {
+      const sessionID = parseOpenCodeResume(resumeCursor)?.sessionId;
+      if (sessionID === undefined || !openCodeSettings.enabled) return Effect.succeed(false);
+      return Effect.gen(function* () {
+        const client = yield* connectWithoutSession(cwd ?? process.cwd());
+        yield* runOpenCodeSdk("session.delete", (signal) =>
+          client.session.delete({ sessionID }, { signal }),
+        );
+        return true;
+      }).pipe(Effect.scoped, Effect.mapError(toRequestError));
+    };
 
     const stopAll: OpenCodeAdapterShape["stopAll"] = () =>
       Effect.gen(function* () {
@@ -3242,6 +3264,7 @@ export function makeOpenCodeAdapter(
       rollbackThread,
       stopAll,
       readProjectCommands,
+      deleteConversation,
       get streamEvents() {
         return Stream.fromQueue(runtimeEvents).pipe(
           Stream.tap(() => runtimeEventQueueMetrics.recordDequeued()),

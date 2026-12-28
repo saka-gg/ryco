@@ -328,6 +328,45 @@ const validationLayer = it.layer(
   ),
 );
 
+it.effect("deletes a conversation through Codex's own app-server, by its thread id", () => {
+  const requests: Array<readonly [string, unknown]> = [];
+  const unused = () => Effect.die(new Error("not used"));
+  return Effect.gen(function* () {
+    const adapter = yield* makeCodexAdapter(Schema.decodeSync(CodexSettings)({}), {
+      makeRuntime: makeRuntimeFactory().factory,
+      storedThreadReader: {
+        withClient: (use) =>
+          use(
+            {
+              request: (method: string, payload: unknown) =>
+                Effect.sync(() => {
+                  requests.push([method, payload]);
+                  return {};
+                }),
+            } as unknown as Parameters<typeof use>[0],
+            { initialize: {} as never, retire: Effect.void },
+          ),
+        retireIfBinaryChanged: Effect.void,
+        starts: () => 0,
+        isRunning: () => false,
+      },
+    });
+    const deleteConversation = adapter.deleteConversation ?? unused;
+    assert.equal(yield* deleteConversation({ resumeCursor: { threadId: "codex-thread" } }), true);
+    assert.equal(yield* deleteConversation({ resumeCursor: { other: "cursor" } }), false);
+    assert.deepEqual(requests, [["thread/delete", { threadId: "codex-thread" }]]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), process.cwd()).pipe(
+        Layer.provideMerge(ServerSettingsService.layerTest()),
+        Layer.provideMerge(providerSessionDirectoryTestLayer),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  );
+});
+
 validationLayer("CodexAdapterLive validation", (it) => {
   it.effect("returns validation error for non-codex provider on startSession", () =>
     Effect.gen(function* () {

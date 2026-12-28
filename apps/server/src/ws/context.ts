@@ -1001,6 +1001,9 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
                 ...(bootstrap.createThread.toolOverrides === undefined
                   ? {}
                   : { toolOverrides: bootstrap.createThread.toolOverrides }),
+                ...(bootstrap.createThread.temporary === undefined
+                  ? {}
+                  : { temporary: bootstrap.createThread.temporary }),
                 branch: checkout?.branch ?? bootstrap.createThread.branch,
                 worktreePath: checkout?.worktreePath ?? bootstrap.createThread.worktreePath,
                 createdAt: bootstrap.createThread.createdAt,

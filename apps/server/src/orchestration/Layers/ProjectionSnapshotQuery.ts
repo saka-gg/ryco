@@ -56,6 +56,8 @@ import {
   TrimmedNonEmptyString,
   StoredThreadTags,
   StoredThreadWorkGroup,
+  StoredThreadTemporary,
+  type ThreadTemporary,
   type ThreadWorkGroup,
   ThreadUsageLimit,
   AgentToolOverrides,
@@ -189,6 +191,9 @@ const ProjectionThreadDbRowSchema = ProjectionThread.mapFields(
     tags: Schema.fromJsonString(StoredThreadTags),
     // `work_group_json`; null while the thread records nothing about its work group.
     workGroup: Schema.NullOr(Schema.fromJsonString(StoredThreadWorkGroup)),
+    // `temporary_json`; null for an ordinary thread. Null first: the lenient form reads anything it
+    // does not know, null too, as temporary.
+    temporary: Schema.Union([Schema.Null, Schema.fromJsonString(StoredThreadTemporary)]),
   }),
 );
 const ProjectionThreadShellDbRowSchema = ProjectionThreadDbRowSchema.mapFields(
@@ -228,6 +233,10 @@ const threadWorkGroupField = (
   workGroup: ThreadWorkGroup | null,
 ): { readonly workGroup?: ThreadWorkGroup } =>
   workGroup === null || Object.keys(workGroup).length === 0 ? {} : { workGroup };
+/** A thread's `temporary` key: left out for an ordinary one. */
+const threadTemporaryField = (
+  temporary: ThreadTemporary | null,
+): { readonly temporary?: ThreadTemporary } => (temporary === null ? {} : { temporary });
 /** A thread shell's `pendingApprovalRequestId` key: left out while no approval waits. */
 const pendingApprovalRequestIdField = (requestId: ApprovalRequestId | null) =>
   requestId === null ? {} : { pendingApprovalRequestId: requestId };
@@ -1208,7 +1217,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
     ${commandWatchCountColumn} AS "commandWatchCount",
     ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId",
     tags_json AS "tags",
-    work_group_json AS "workGroup"
+    work_group_json AS "workGroup",
+    temporary_json AS "temporary"
   `;
 
   // Every row, deleted ones included: the command read model and the full snapshot need them.
@@ -2076,7 +2086,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ${commandWatchCountColumn} AS "commandWatchCount",
           ${pendingApprovalRequestIdColumn} AS "pendingApprovalRequestId",
           tags_json AS "tags",
-          work_group_json AS "workGroup"
+          work_group_json AS "workGroup",
+          temporary_json AS "temporary"
         FROM projection_threads
         WHERE thread_id = ${threadId}
           AND deleted_at IS NULL
@@ -2125,6 +2136,8 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
           ON projects.project_id = threads.project_id
         WHERE threads.deleted_at IS NULL
           AND projects.deleted_at IS NULL
+          -- A temporary chat is only searched from within itself.
+          AND (${threadId} IS NOT NULL OR threads.temporary_json IS NULL)
           AND messages.role IN ('user', 'assistant')
           AND (${projectId} IS NULL OR threads.project_id = ${projectId})
           AND (${threadId} IS NULL OR messages.thread_id = ${threadId})
@@ -3190,6 +3203,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
             : {}),
           ...threadTagsField(input.threadRow.tags),
           ...threadWorkGroupField(input.threadRow.workGroup),
+          ...threadTemporaryField(input.threadRow.temporary),
           usageLimit: input.threadRow.usageLimit ?? null,
           // Only while set, so the shells of other threads do not grow.
           ...(input.threadRow.toolOverrides
@@ -3497,6 +3511,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
                     ...threadTagsField(row.tags),
                     ...threadWorkGroupField(row.workGroup),
+                    ...threadTemporaryField(row.temporary),
                     usageLimit: row.usageLimit ?? null,
                     // Only while set, so the shells of other threads do not grow.
                     ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
@@ -3821,6 +3836,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                       ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
                       ...threadTagsField(row.tags),
                       ...threadWorkGroupField(row.workGroup),
+                      ...threadTemporaryField(row.temporary),
                       usageLimit: row.usageLimit ?? null,
                       // Only while set, so the shells of other threads do not grow.
                       ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
@@ -4029,6 +4045,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     latestUserMessageAt: row.latestUserMessageAt,
                     lineage: projectionThreadLineage(row),
                     ...threadWorkGroupField(row.workGroup),
+                    ...threadTemporaryField(row.temporary),
                   });
                   return false;
                 })
@@ -4073,6 +4090,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
                     ...(row.settleWhenIdleAt ? { settleWhenIdleAt: row.settleWhenIdleAt } : {}),
                     ...threadTagsField(row.tags),
                     ...threadWorkGroupField(row.workGroup),
+                    ...threadTemporaryField(row.temporary),
                     usageLimit: row.usageLimit ?? null,
                     // Only while set, so the shells of other threads do not grow.
                     ...(row.toolOverrides ? { toolOverrides: row.toolOverrides } : {}),
@@ -4518,6 +4536,7 @@ const makeProjectionSnapshotQueryOn = Effect.fn("makeProjectionSnapshotQueryOn")
               : {}),
             ...threadTagsField(threadRow.value.tags),
             ...threadWorkGroupField(threadRow.value.workGroup),
+            ...threadTemporaryField(threadRow.value.temporary),
             usageLimit: threadRow.value.usageLimit ?? null,
             // Only while set, so the shells of other threads do not grow.
             ...(threadRow.value.toolOverrides

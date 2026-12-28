@@ -28,6 +28,7 @@ import type {
   ScopedProjectRef,
   ScopedThreadRef,
   ThreadFollowUpQueue,
+  ThreadTemporary,
   ThreadWorkGroup,
   WorktreeId,
 } from "@ryco/contracts";
@@ -501,6 +502,7 @@ function mapThread(thread: OrchestrationThread, environmentId: EnvironmentId): T
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
     ...threadWorkGroupField(thread.workGroup),
+    ...threadTemporaryField(thread.temporary),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -548,6 +550,7 @@ function mapThreadShell(
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
     ...threadWorkGroupField(thread.workGroup),
+    ...threadTemporaryField(thread.temporary),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -597,6 +600,7 @@ function mapThreadSummary(
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
     ...threadWorkGroupField(thread.workGroup),
+    ...threadTemporaryField(thread.temporary),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     latestTurn: thread.latestTurn,
@@ -661,6 +665,7 @@ function mapArchivedThreadStub(
     latestUserMessageAt: stub.latestUserMessageAt,
     lineage: stub.lineage ?? null,
     ...threadWorkGroupField(stub.workGroup),
+    ...threadTemporaryField(stub.temporary),
   };
 }
 
@@ -682,6 +687,7 @@ function archivedThreadStubsEqual(
     left.worktreeId === right.worktreeId &&
     left.latestUserMessageAt === right.latestUserMessageAt &&
     plainDataEqual(left.workGroup, right.workGroup) &&
+    plainDataEqual(left.temporary, right.temporary) &&
     threadLineagesEqual(left.lineage, right.lineage)
   );
 }
@@ -715,6 +721,7 @@ function fullEntriesMatchStub(
     summary.archivedAt === stub.archivedAt &&
     summary.latestUserMessageAt === stub.latestUserMessageAt &&
     plainDataEqual(shell.workGroup, stub.workGroup) &&
+    plainDataEqual(shell.temporary, stub.temporary) &&
     threadLineagesEqual(shell.lineage, stub.lineage)
   );
 }
@@ -742,6 +749,7 @@ function toThreadShell(thread: Thread): ThreadShell {
     settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     ...threadTagsField(thread.tags),
     ...threadWorkGroupField(thread.workGroup),
+    ...threadTemporaryField(thread.temporary),
     usageLimit: thread.usageLimit ?? null,
     updatedAt: thread.updatedAt,
     branch: thread.branch,
@@ -864,6 +872,7 @@ function sidebarThreadSummariesEqual(
     (left.settleWhenIdleAt ?? null) === (right.settleWhenIdleAt ?? null) &&
     threadTagsEqual(left.tags, right.tags) &&
     plainDataEqual(left.workGroup, right.workGroup) &&
+    plainDataEqual(left.temporary, right.temporary) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     latestTurnsEqual(left.latestTurn, right.latestTurn) &&
@@ -902,6 +911,13 @@ function threadWorkGroupField(workGroup: ThreadWorkGroup | undefined): {
   readonly workGroup?: ThreadWorkGroup;
 } {
   return workGroup && Object.keys(workGroup).length > 0 ? { workGroup } : {};
+}
+
+/** A record's `temporary` key: left out on an ordinary thread. */
+function threadTemporaryField(temporary: ThreadTemporary | undefined): {
+  readonly temporary?: ThreadTemporary;
+} {
+  return temporary ? { temporary } : {};
 }
 
 function threadTagsEqual(
@@ -961,6 +977,7 @@ function threadShellsEqual(left: ThreadShellOrStub | undefined, right: ThreadShe
     (left.settleWhenIdleAt ?? null) === (right.settleWhenIdleAt ?? null) &&
     threadTagsEqual(left.tags, right.tags) &&
     plainDataEqual(left.workGroup, right.workGroup) &&
+    plainDataEqual(left.temporary, right.temporary) &&
     threadUsageLimitsEqual(left.usageLimit, right.usageLimit) &&
     left.updatedAt === right.updatedAt &&
     left.branch === right.branch &&
@@ -1969,14 +1986,15 @@ type ThreadSidebarStatePatch = Partial<
 };
 
 /**
- * Replaces fields of a shell and its summary that are not activity (tags, the work group):
+ * Replaces fields of a shell and its summary that are not activity (tags, the work group, what
+ * makes a chat temporary):
  * `updatedAt` stays, so the thread keeps its place in recency-ordered lists. `patch` returns the
  * record it was given when nothing changed.
  */
 function updateThreadOrganisation(
   state: EnvironmentState,
   threadId: ThreadId,
-  patch: <T extends Pick<ThreadShell, "tags" | "workGroup">>(record: T) => T,
+  patch: <T extends Pick<ThreadShell, "tags" | "workGroup" | "temporary">>(record: T) => T,
 ): EnvironmentState {
   // A stub is replaced by the full upsert that follows.
   const storedShell = state.threadShellById[threadId];
@@ -2026,6 +2044,19 @@ function updateThreadWorkGroup(
     return plainDataEqual(previous, next.workGroup)
       ? record
       : ({ ...rest, ...next } as typeof record);
+  });
+}
+
+function updateThreadTemporary(
+  state: EnvironmentState,
+  threadId: ThreadId,
+  temporary: ThreadTemporary | null,
+): EnvironmentState {
+  return updateThreadOrganisation(state, threadId, (record) => {
+    const { temporary: previous, ...rest } = record;
+    return plainDataEqual(previous, temporary ?? undefined)
+      ? record
+      : ({ ...rest, ...threadTemporaryField(temporary ?? undefined) } as typeof record);
   });
 }
 
@@ -3230,6 +3261,9 @@ function applyEnvironmentOrchestrationEvent(
 
     case "thread.work-group-updated":
       return updateThreadWorkGroup(state, event.payload.threadId, event.payload.workGroup);
+
+    case "thread.temporary-updated":
+      return updateThreadTemporary(state, event.payload.threadId, event.payload.temporary);
 
     case "thread.meta-updated":
       return updateThreadState(state, event.payload.threadId, (thread) => ({

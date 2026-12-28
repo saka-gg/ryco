@@ -214,6 +214,8 @@ export const withThreadHistoryRecovery = <A extends ThreadStreamItemLike, E, R>(
     /** Counts this subscription as a viewer of the thread while it is active. */
     readonly viewers?: {
       readonly retain: (threadId: ThreadId) => Effect.Effect<Effect.Effect<void>>;
+      /** Called right before the release when the client turned the subscription passive. */
+      readonly noteLeft?: (threadId: ThreadId) => Effect.Effect<void>;
     };
   } = {},
 ): Stream.Stream<A, E, R> =>
@@ -247,8 +249,12 @@ export const withThreadHistoryRecovery = <A extends ThreadStreamItemLike, E, R>(
           setMode: (mode) =>
             Effect.suspend(() => {
               const turnedActive = mode === "active" && !active;
+              const left = active && mode === "passive" ? options.viewers?.noteLeft : undefined;
               active = mode === "active";
-              return Effect.andThen(viewing(active), turnedActive ? readOnOpen : Effect.void);
+              return Effect.andThen(
+                left === undefined ? viewing(active) : Effect.andThen(left(threadId), viewing(active)),
+                turnedActive ? readOnOpen : Effect.void,
+              );
             }),
         });
       }
