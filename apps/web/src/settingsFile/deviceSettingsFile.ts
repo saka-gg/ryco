@@ -64,6 +64,7 @@ export const DEVICE_SETTINGS_FILE_SCOPE = {
   worktreeDependencyReuse: true,
   defaultThreadEnvMode: true,
   defaultAgentTokenMode: true,
+  tokenSaving: true,
   addProjectBaseDirectory: false,
   commitMessageInstructions: true,
   pullRequestInstructions: true,

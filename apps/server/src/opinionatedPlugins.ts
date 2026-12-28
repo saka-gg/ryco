@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   ClaudeSettings,
   type ClaudeSettings as ClaudeSettingsConfig,
+  CodexSettings,
   defaultInstanceIdForDriver,
   OpinionatedPluginError,
   type OpinionatedPluginCatalogItem,
@@ -299,6 +300,54 @@ function buildCodexCavemanStatus(provider: ServerProvider): OpinionatedPluginSta
   };
 }
 
+function fileMentions(filePath: string, needles: ReadonlyArray<string>): boolean {
+  try {
+    const content = fs.readFileSync(filePath, "utf8");
+    return needles.some((needle) => content.includes(needle));
+  } catch {
+    return false;
+  }
+}
+
+/** A path as one word of a command the person copies into their shell. */
+const shellWord = (value: string): string =>
+  /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * How to take out RTK's own command hook where `rtk init -g` registered it: it rewrites the shell
+ * commands of every Claude Code and Codex session, Ryco's included, and offers no way to leave it
+ * out of one. Read only; the person runs the commands.
+ */
+export function rtkHookRemovalCommands(settings: ServerSettings): ReadonlyArray<string> {
+  const commands = new Set<string>();
+  for (const entry of Object.values(buildProviderConfigMap(settings))) {
+    try {
+      if (entry.driver === CLAUDE_DRIVER) {
+        const home = resolveClaudeHomePath(decodeClaudeSettings(entry).homePath);
+        const settingsFile = path.join(home, ".claude", "settings.json");
+        if (!fileMentions(settingsFile, ["rtk hook claude", "rtk-rewrite"])) continue;
+        commands.add(
+          `${home === path.resolve(os.homedir()) ? "" : `HOME=${shellWord(home)} `}rtk init -g --uninstall`,
+        );
+      } else if (entry.driver === CODEX_DRIVER) {
+        const configured = Schema.decodeSync(CodexSettings)(entry.config ?? {}).homePath.trim();
+        const home = configured === "" ? undefined : path.resolve(expandHomePath(configured));
+        const hooksFile = path.join(
+          home ?? process.env.CODEX_HOME ?? path.join(os.homedir(), ".codex"),
+          "hooks.json",
+        );
+        if (!fileMentions(hooksFile, ["rtk hook codex"])) continue;
+        commands.add(
+          `${home === undefined ? "" : `CODEX_HOME=${shellWord(home)} `}rtk init -g --codex --uninstall`,
+        );
+      }
+    } catch {
+      // Settings of this instance that do not decode are the provider page's to report.
+    }
+  }
+  return [...commands];
+}
+
 export function listOpinionatedPlugins() {
   return { plugins: [...CATALOG] };
 }
@@ -315,6 +364,7 @@ export async function checkOpinionatedPlugins(input: {
   if (include(RTK_ID)) {
     invalidateRtkAvailabilityCache();
     const availability = await checkRtkAvailability();
+    const removalCommands = rtkHookRemovalCommands(input.settings);
     statuses.push({
       pluginId: RTK_ID,
       targetKind: "global",
@@ -325,6 +375,7 @@ export async function checkOpinionatedPlugins(input: {
       detail: availability.installed
         ? "RTK is available on PATH."
         : (availability.detail ?? "RTK is not available on PATH."),
+      ...(removalCommands.length > 0 ? { removalCommands } : {}),
       manualSteps: [...RTK_MANUAL_STEPS],
     });
   }

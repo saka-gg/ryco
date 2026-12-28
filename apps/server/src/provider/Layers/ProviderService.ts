@@ -95,6 +95,7 @@ import {
 } from "../Errors.ts";
 import { runDetachedWithDeadline, runDetachedWithDeadlineOption } from "../detachedDeadline.ts";
 import { makeKeyedSerialExecutor } from "@ryco/shared/KeyedSerialExecutor";
+import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 import { timeoutWhileResponsiveOption } from "@ryco/shared/responsiveDeadline";
 import {
   providerOperationTimeoutDetail,
@@ -127,6 +128,7 @@ import {
 import { type EventNdjsonLogger } from "./EventNdjsonLogger.ts";
 import { ProviderEventLoggers } from "./ProviderEventLoggers.ts";
 import { makeRingBuffer } from "../../ringBuffer.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import { makeSharedPayloadSecretRedactor } from "../../agentControl/secretRedaction.ts";
 import { AnalyticsService } from "../../telemetry/Services/AnalyticsService.ts";
 
@@ -424,6 +426,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
   const directory = yield* ProviderSessionDirectory;
   // The host-wide provider install lock; harnesses without one start sessions without waiting.
   const installLock = Option.getOrUndefined(yield* Effect.serviceOption(ProviderInstallLock));
+  const serverSettings = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettingsService));
   const runtimeEventPubSub = yield* PubSub.bounded<ProviderRuntimeEvent>(4_096);
   const recentRuntimeEvents = makeRingBuffer<ProviderRuntimeEventSummary>(
     RECENT_RUNTIME_EVENT_LIMIT,
@@ -1165,6 +1168,11 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
         runtimeSessionId,
       };
 
+      // A thread's own start says this itself; a recovery only has the stored binding.
+      const settings =
+        serverSettings === undefined
+          ? undefined
+          : yield* serverSettings.getSettings.pipe(Effect.orElseSucceed(() => undefined));
       // A recovery abandoned at its deadline must not leave the resumed runtime behind.
       const resumed = yield* Effect.gen(function* () {
         const resumedSession = yield* withProviderStartupAdmission({
@@ -1182,6 +1190,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
               ...(persistedModelSelection ? { modelSelection: persistedModelSelection } : {}),
               ...(hasResumeCursor ? { resumeCursor: input.binding.resumeCursor } : {}),
               runtimeMode: input.binding.runtimeMode ?? "full-access",
+              ...(settings === undefined || tokenSavingOn(settings) ? {} : { tokenSaving: false }),
             }),
         });
         if (resumedSession.provider !== adapter.provider) {

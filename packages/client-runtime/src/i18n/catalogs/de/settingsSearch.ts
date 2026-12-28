@@ -389,9 +389,10 @@ export default {
   "usage-limit-warnings.title": "Warnungen zum Nutzungslimit",
   "usage-limit-warnings.description": "Banner zu Nutzungslimits in Chats ein- oder ausblenden.",
   "usage-limit-warnings.keywords": "limit rate warnung banner ausblenden kontingent",
-  "ryco-plugins.title": "Ryco-Plugins",
-  "ryco-plugins.description": "Plugins, die Ryco auf diesem Gerät in jeden Agent installiert.",
-  "ryco-plugins.keywords": "plugin skills claude codex empfohlen installieren",
+  "ryco-plugins.title": "Token sparen",
+  "ryco-plugins.description": "Token-Modi und die Plugins dafür ein- oder ausschalten.",
+  "ryco-plugins.keywords":
+    "plugin skills claude codex empfohlen installieren rtk caveman verbrauch",
   "your-devices.title": "Deine Geräte",
   "your-devices.description": "Jedes Gerät, das diese App erreicht, und auf welchem Weg.",
   "your-devices.keywords":

@@ -75,6 +75,7 @@ import { type CodexResumeCursor, CodexResumeCursorSchema } from "../codexResumeC
 import { classifyCodexStderrLine } from "../codexStderr.ts";
 import { type AgentProcessPriorityShape, spawnAgentProcess } from "../agentProcessPriority.ts";
 import { withThreadAttribution } from "../../localServers/threadAttributionEnv.ts";
+import { withTokenSavingEnvironment } from "../../tokenReduction.ts";
 
 const PROVIDER = ProviderDriverKind.make("codex");
 
@@ -152,6 +153,8 @@ export interface CodexSessionRuntimeOptions {
   readonly cwd: string;
   readonly runtimeMode: RuntimeMode;
   readonly tokenMode: AgentTokenMode;
+  /** False while the node's token saving is off (`withTokenSavingEnvironment`). */
+  readonly tokenSaving?: boolean;
   readonly model?: string;
   readonly serviceTier?: CodexServiceTier | undefined;
   readonly tokenReductionInstructions?: string | undefined;
@@ -1438,7 +1441,10 @@ export const makeCodexSessionRuntime = (
     // Codex and every command it runs carry the thread's id, so the servers it leaves running
     // stay listed under this thread (`localServers/threadAttributionEnv.ts`).
     const env = {
-      ...withThreadAttribution(options.environment, options.threadId),
+      ...withTokenSavingEnvironment(
+        withThreadAttribution(options.environment, options.threadId),
+        options.tokenSaving,
+      ),
       ...(resolvedHomePath ? { CODEX_HOME: resolvedHomePath } : {}),
     };
     const child = yield* spawnAgentProcess(

@@ -191,6 +191,8 @@ export interface ChatComposerProps {
   runtimeMode: RuntimeMode;
   interactionMode: ProviderInteractionMode;
   tokenMode: AgentTokenMode;
+  /** The node's token saving is on, so the composer offers the mode (`@ryco/shared/tokenSaving`). */
+  tokenSaving: boolean;
 
   // Provider / model
   lockedProvider: ProviderDriverKind | null;

@@ -203,6 +203,7 @@ import {
 import { makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
 import { requireRuntimeSessionId, stampRuntimeEvent } from "../runtimeSession.ts";
 import { withThreadAttribution } from "../../localServers/threadAttributionEnv.ts";
+import { CLAUDE_TOKEN_PLUGINS_OFF, withTokenSavingEnvironment } from "../../tokenReduction.ts";
 import { providerThreadSnapshotFromTurnIds } from "../providerThreadSnapshot.ts";
 import {
   AGENT_CONTROL_INTERNAL_SERVER_NAME,
@@ -4705,6 +4706,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ),
           }
         : {}),
+      ...(input.tokenSaving === false ? { enabledPlugins: { ...CLAUDE_TOKEN_PLUGINS_OFF } } : {}),
     };
     const tokenMode = input.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE;
     const tokenReductionInstructions = yield* readTokenReductionInstructions(tokenMode);
@@ -4758,7 +4760,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     };
     // Claude Code and every job it starts carry the thread's id, so the servers it leaves running
     // stay listed under this thread (`localServers/threadAttributionEnv.ts`).
-    const sessionEnvironment = withThreadAttribution(claudeEnvironment, threadId);
+    const sessionEnvironment = withTokenSavingEnvironment(
+      withThreadAttribution(claudeEnvironment, threadId),
+      input.tokenSaving,
+    );
     // Only when agent priority changes the argv; otherwise the SDK spawns Claude Code itself.
     // Read per session: open sessions follow a change once they restart.
     const promptSuggestions =

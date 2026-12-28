@@ -17,6 +17,7 @@ import {
 import { parseComputerInvocation } from "@ryco/shared/computerInvocation";
 import { threadGoalTurnPrompt } from "@ryco/shared/threadGoal";
 import { sameModelSelection } from "@ryco/shared/model";
+import { effectiveTokenMode, tokenSavingOn } from "@ryco/shared/tokenSaving";
 import {
   hasRetiredProjectMemory,
   REMOVED_PROJECT_MEMORY_MESSAGE,
@@ -876,7 +877,6 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     yield* ensureRecordedWorktreeAvailable(thread, project, { pathLeased: true });
 
     const desiredRuntimeMode = thread.runtimeMode;
-    const desiredTokenMode = thread.tokenMode ?? DEFAULT_TOKEN_MODE;
     const requestedModelSelection = options.modelSelection;
 
     const activeSession = yield* findThreadSession(providerService, threadId);
@@ -966,25 +966,33 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       thread,
       projects: project ? [project] : [],
     });
-    const agentTools = yield* serverSettingsService.getSettings.pipe(
-      Effect.flatMap((settings) =>
-        sessionAgentToolsForStart({
-          settings,
-          threadId,
-          projectId: thread.projectId,
-          toolOverrides: thread.toolOverrides,
-          driver: preferredProvider,
-        }),
-      ),
-      Effect.mapError(
-        () =>
-          new ProviderAdapterRequestError({
-            provider: preferredProvider,
-            method: "thread.turn.start",
-            detail: "Could not read the MCP server settings for this thread's session.",
-          }),
-      ),
-    );
+    const { agentTools, desiredTokenMode, tokenSaving } =
+      yield* serverSettingsService.getSettings.pipe(
+        Effect.flatMap((settings) =>
+          sessionAgentToolsForStart({
+            settings,
+            threadId,
+            projectId: thread.projectId,
+            toolOverrides: thread.toolOverrides,
+            driver: preferredProvider,
+          }).pipe(
+            Effect.map((agentTools) => ({
+              agentTools,
+              // A stored mode waits while token saving is off; the next turn follows the switch.
+              desiredTokenMode: effectiveTokenMode(settings, thread.tokenMode),
+              tokenSaving: tokenSavingOn(settings),
+            })),
+          ),
+        ),
+        Effect.mapError(
+          () =>
+            new ProviderAdapterRequestError({
+              provider: preferredProvider,
+              method: "thread.turn.start",
+              detail: "Could not read the settings for this thread's session.",
+            }),
+        ),
+      );
     const desiredStart: ThreadProviderStart = {
       threadId,
       provider: preferredProvider,
@@ -993,6 +1001,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       modelSelection: desiredModelSelection,
       runtimeMode: desiredRuntimeMode,
       tokenMode: desiredTokenMode,
+      tokenSaving,
       customSystemPrompt: projectStartSystemPrompt(project),
       // Staged by the turn start before this call: a Computer turn never adopts a prewarmed
       // session that listed its tools without the Computer catalog.

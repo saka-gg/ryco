@@ -137,6 +137,7 @@ import { summarizeContextWindow } from "./contextWindowSummary";
 import { deriveContextWindowUsage } from "@ryco/client-runtime/state/session/contextWindow";
 import type { ThreadFindMessage } from "./threadFindModel";
 import { threadSnoozeWokeAt } from "@ryco/shared/threadSnooze";
+import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 import type { CommandId, ThreadForkResult } from "@ryco/contracts";
 import { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts/base-schemas";
 import type { EnvironmentApi, ThreadGoal } from "@ryco/contracts";
@@ -3650,7 +3651,7 @@ export function ThreadDetailScreen(props: {
               setThreadInteractionMode(ensureEnvironmentApi(environmentId), threadId, next),
             );
         }}
-        {...(thread
+        {...(thread && serverConfig && tokenSavingOn(serverConfig.settings)
           ? {
               tokenMode: thread.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
               onSelectTokenMode: (mode: AgentTokenMode) => {

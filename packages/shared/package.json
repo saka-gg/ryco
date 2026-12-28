@@ -409,6 +409,10 @@
       "types": "./src/serverSettings.ts",
       "import": "./src/serverSettings.ts"
     },
+    "./tokenSaving": {
+      "types": "./src/tokenSaving.ts",
+      "import": "./src/tokenSaving.ts"
+    },
     "./settingsSharing": {
       "types": "./src/settingsSharing.ts",
       "import": "./src/settingsSharing.ts"

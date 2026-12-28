@@ -296,6 +296,9 @@ export const mobileMachineMessages = defineMessages("mobileMachine", {
   "agents.mcp.reloading": "Reloading…",
   "agents.mcp.reloadDetail": "Restarts {provider}'s MCP servers.",
   "agents.mcp.enable": "Enable {name}",
+  "agents.tokenSaving.title": "Token saving",
+  "agents.tokenSaving.footer":
+    "Shorter answers and plugins that condense output; while off, both stay out of the message box and new sessions.",
   "agents.plugins.title": "Plugins",
   "agents.plugins.footer":
     "Opinionated helpers that trim what agents read or write. An install runs on the machine.",

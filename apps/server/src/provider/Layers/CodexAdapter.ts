@@ -372,6 +372,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             : {}),
           runtimeMode: input.runtimeMode,
           tokenMode,
+          ...(input.tokenSaving === undefined ? {} : { tokenSaving: input.tokenSaving }),
           ...(input.modelSelection?.instanceId === boundInstanceId
             ? { model: input.modelSelection.model }
             : {}),

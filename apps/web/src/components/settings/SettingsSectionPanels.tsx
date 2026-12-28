@@ -578,10 +578,11 @@ function SectionBody({
     case "plugins":
       return (
         <DevicePart>
-          <LazyOpinionatedPluginsSettingsPanel />
           <DeviceBound>
             <LazyMcpServersSettings />
           </DeviceBound>
+          {/* Last: a switch most people leave off. */}
+          <LazyOpinionatedPluginsSettingsPanel />
         </DevicePart>
       );
     case "account":

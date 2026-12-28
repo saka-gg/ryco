@@ -55,6 +55,12 @@ describe("ComposerFooterModeControls", () => {
     useUiStateStore.getState().setWideComposerControlsAutoCollapse(true);
   });
 
+  it("offers no token mode while the node's token saving is off", async () => {
+    mounted = await render(<ComposerFooterModeControls {...baseProps} tokenMode={null} />);
+    await expect.element(page.getByLabelText(/^Runtime mode/i).first()).toBeInTheDocument();
+    expect(document.querySelector('[aria-label^="Token mode"]')).toBeNull();
+  });
+
   it("collapses all wide mode labels by default", async () => {
     useUiStateStore.getState().setWideComposerControlsAutoCollapse(true);
 

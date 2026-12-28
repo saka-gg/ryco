@@ -98,6 +98,7 @@ const SERVER_SETTING_HOMES = {
   worktreeBranchChangeTypes: "projects",
   defaultThreadEnvMode: "projects",
   defaultAgentTokenMode: "plugins",
+  tokenSaving: "plugins",
   addProjectBaseDirectory: "projects",
   textGenerationModelSelection: "source-control",
   commitMessageInstructions: "source-control",
