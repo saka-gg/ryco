@@ -78,7 +78,7 @@ On the node (`apps/server/src/localNetwork/`):
 - It ends TLS 1.3 and hands on the descriptor, the identity proof, redeeming a code, the session,
   the socket token and `/ws`. Every other path is a 404: neither the web app nor any other API is
   served there.
-- The port is 3783 or the next free one, and is kept.
+- The port is 3783 or the next free one up to 3792, and is kept.
 - `localNetworkConnections` in the device's settings turns it off. It is on by default.
 
 On Desktop the window tells main which certificate belongs to which address
@@ -89,6 +89,46 @@ certificate before it sends anything to the address.
 
 The phone and the hosted browser cannot check a certificate this way. They do not ask for these
 addresses and never see them, and neither does an older Desktop.
+
+### Windows Firewall
+
+Windows lets no other device reach a program until a rule allows it. When the node first listens,
+Windows asks once, for the program that listens: `Ryco.exe` in the desktop app (its backend runs in it),
+`node.exe` for a node started on the command line, and nobody is asked at all where no one is signed in
+to the desktop. A dismissed prompt, or one answered by somebody who is not an administrator, leaves two
+rules that _block_ the program (TCP and UDP). They win over every rule that allows it, and Windows does
+not ask again ([Microsoft](https://learn.microsoft.com/windows/security/operating-system-security/network-security/windows-firewall/rules)).
+The routes then fall back to Tailscale or the Hub, so nothing looks broken; it is only slower.
+
+The desktop app therefore shows how things stand (**Windows Firewall** in the settings,
+`DesktopBridge.windowsFirewall`):
+
+| State            | Meaning                                                        | Offered                       |
+| ---------------- | -------------------------------------------------------------- | ----------------------------- |
+| `open`           | a rule lets the network in, or the firewall is off             | —                             |
+| `closed`         | no rule does, or one blocks Ryco                               | **Allow in Windows Firewall** |
+| `public-network` | Windows treats the network as public, where Ryco opens nothing | **Open network settings**     |
+| `managed`        | everything incoming is blocked, or an organization decides     | —                             |
+
+Reading needs no rights. The button makes Windows ask for an administrator once and then removes the
+rules that block this app, and adds two that allow it: TCP 3783-3797 (the listener above, and the one
+of [adding a device](adding-devices.md)) and UDP 5353, for this program only, on private networks only,
+from the local subnet only. Uninstalling Ryco removes them, again after Windows asked. How it is kept
+that narrow is in `apps/desktop/native/windows-firewall/README.md`.
+
+A node on the command line has no such button. In a terminal opened as administrator:
+
+```powershell
+New-NetFirewallRule -DisplayName "Ryco (local network)" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol TCP -LocalPort 3783-3797 -Program (Get-Command node).Source
+New-NetFirewallRule -DisplayName "Ryco (local network)" -Direction Inbound -Action Allow -Profile Private -RemoteAddress LocalSubnet -Protocol UDP -LocalPort 5353 -Program (Get-Command node).Source
+```
+
+If Windows once asked about `node.exe` and was dismissed, delete the two blocked `node.exe` entries under
+**Windows Defender Firewall with Advanced Security → Inbound Rules** as well.
+
+On a Mac the same question is **System Settings → Network → Firewall**: with the firewall on, Ryco has to be
+allowed under **Options**, unless signed software is allowed there automatically, and **Block all
+incoming connections** keeps every device out.
 
 ## Routes
 

@@ -44,6 +44,13 @@ and only the child signs the Hub claim transcript. Desktop never receives that p
    perform Local Trusted Introduction; application RPC remains blocked until the subsequent fresh
    E2EE IK channel proves both introduced keys.
 
+## A node that is already in the account
+
+The Hub never turns a node enrolled with a device code, or added by another device, into a claimed one:
+the claim is refused. Desktop then asks its own child which node it is (`localIntroductionDescriptor`,
+over the same process-private channel). When the account's directory lists that node id and environment
+id with the owner role, Desktop knows the node as this computer. Nothing is introduced or pinned for it.
+
 ## Crash and replay behavior
 
 The provisional private key is owned by the existing pending-identity state slot. A native-claim
