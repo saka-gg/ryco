@@ -30,8 +30,8 @@ function coordinator(input: {
   readonly api: Partial<HostedHubApi>;
   readonly credentials?: Partial<DesktopHostedSessionCredentials>;
   readonly setup?: ConstructorParameters<typeof DesktopHostedIdentityCoordinator>[0]["setup"];
-  readonly trust?: DesktopE2eeTrustStore;
-  readonly control?: DesktopHubControlClient;
+  readonly trust?: Partial<DesktopE2eeTrustStore>;
+  readonly control?: Partial<DesktopHubControlClient>;
   readonly nativeE2eePlatform?: NativeE2eePlatformService;
   readonly allowsBackgroundNodeClaim?: () => boolean;
   readonly beforeInteractiveNodeClaim?: () => void | Promise<void>;
@@ -47,10 +47,10 @@ function coordinator(input: {
       clear: vi.fn().mockResolvedValue(undefined),
       ...input.credentials,
     } as DesktopHostedSessionCredentials,
-    control: input.control ?? ({} as DesktopHubControlClient),
+    control: (input.control ?? {}) as DesktopHubControlClient,
     security: {} as DesktopLocalIntroductionSecurity,
     records: {} as DesktopProtectedRecordStore,
-    ...(input.trust === undefined ? {} : { trust: input.trust }),
+    ...(input.trust === undefined ? {} : { trust: input.trust as DesktopE2eeTrustStore }),
     ...(input.setup === undefined ? {} : { setup: input.setup }),
     ...(input.allowsBackgroundNodeClaim === undefined
       ? {}
@@ -507,12 +507,12 @@ describe("Desktop hosted identity coordinator", () => {
           hasSessionMaterial: true,
           restoreSession: vi.fn().mockResolvedValue({ account: { id: "account-1" } }),
           listNodes: vi.fn().mockResolvedValue(nodes),
-        } as Partial<HostedHubApi>,
+        },
         control: {
           nodeClaimDescriptor: vi.fn().mockRejectedValue(new Error("refused")),
           localIntroductionDescriptor: vi.fn().mockResolvedValue(descriptor),
-        } as unknown as DesktopHubControlClient,
-        trust: { list: vi.fn().mockResolvedValue([]) } as unknown as DesktopE2eeTrustStore,
+        },
+        trust: { list: vi.fn().mockResolvedValue([]) },
       }).connect();
       return status.status === "ready" ? status.nodeId : status.status;
     };

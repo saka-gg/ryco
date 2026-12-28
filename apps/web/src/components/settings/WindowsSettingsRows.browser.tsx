@@ -18,9 +18,10 @@ let mounted: Awaited<ReturnType<typeof render>> | null = null;
 
 const show = async (state: DesktopWindowsFirewallState) => {
   pc.state = state;
-  window.desktopBridge = {
+  const bridge: Partial<DesktopBridge> = {
     windowsFirewall: { state: async () => pc.state, allow, openNetworkSettings },
-  } as unknown as DesktopBridge;
+  };
+  window.desktopBridge = bridge as DesktopBridge;
   mounted = await render(<WindowsFirewallRow />);
 };
 afterEach(async () => {
