@@ -61,12 +61,10 @@ function localFailure(cause: unknown): never {
   if (cause instanceof DesktopHubControlError && cause.code === "native_node_claim_conflict") {
     return fail("claim_conflict", { problem: "other-setup", remedy: "pending-enrollment" });
   }
-  return fail("claim_unavailable", {
-    problem: (cause instanceof DesktopHubControlError ? cause.detail : undefined) ?? "not-ready",
-  });
+  return notReady(cause);
 }
 
-/** A later step on this computer failed: nothing is in the way that a remedy clears. */
+/** This computer's backend cannot do a step: with why, where it says, and nothing a remedy clears. */
 function notReady(cause: unknown): never {
   return fail("claim_unavailable", {
     problem: (cause instanceof DesktopHubControlError ? cause.detail : undefined) ?? "not-ready",
