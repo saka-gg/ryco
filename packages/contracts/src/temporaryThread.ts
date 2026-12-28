@@ -73,17 +73,6 @@ export type StoredThreadTemporary = typeof StoredThreadTemporary.Type;
 /** Null first: the lenient form would read null, which says that the chat is kept, as temporary. */
 export const StoredThreadTemporaryChange = Schema.Union([Schema.Null, StoredThreadTemporary]);
 
-/**
- * Drivers whose own copy of a conversation the node deletes with the chat (each one's adapter has
- * `deleteConversation`). Any other provider keeps the files it wrote.
- */
-export const DRIVERS_DELETING_CONVERSATIONS: ReadonlySet<string> = new Set([
-  "codex",
-  "claudeAgent",
-  "opencode",
-  "copilot",
-]);
-
 /** Why the node deleted a temporary chat. `parent`: the chat it belongs to went. */
 export const TemporaryThreadDeletionReason = Schema.Literals([
   "inactive",

@@ -426,6 +426,7 @@ import {
   LazyContextHandoffInspectionPanel,
   LazyExpandedImageDialog,
   LazyPullRequestThreadDialog,
+  LazyDraftDeviceProjectDialog,
   LazySideChatPanel,
 } from "./chat/chatViewLazySurfaces";
 import { WorkspaceMiniPlayerHost } from "../deviceWorkspace/WorkspaceMiniPlayerHost";
@@ -585,7 +586,6 @@ import {
   hostedComposerExecutionTargets,
   type ChatExecutionCandidate,
 } from "./chat/ExecutionTarget.logic";
-import { DraftDeviceProjectDialog } from "./chat/DraftDeviceProjectDialog";
 import { RightPanelSheet } from "./RightPanelSheet";
 import { Button } from "./ui/button";
 import {
@@ -7437,6 +7437,10 @@ export default function ChatView(props: ChatViewProps) {
       onLoadError: (error, retry) => notifySurfaceLoadFailure("hand-off requests", error, retry),
     },
   );
+  const draftDeviceDialogReady = useLazyComponentReady(
+    LazyDraftDeviceProjectDialog,
+    Boolean(hostedDraftTarget.pending),
+  );
   // Agent Control approvals stay off the frozen phone tier (apps/mobile owns
   // the native surface).
   const agentControlApprovalsReady = useLazyComponentReady(
@@ -8533,8 +8537,8 @@ export default function ChatView(props: ChatViewProps) {
       </div>
       {/* end horizontal flex container */}
 
-      {hostedDraftTarget.pending ? (
-        <DraftDeviceProjectDialog
+      {hostedDraftTarget.pending && draftDeviceDialogReady ? (
+        <LazyDraftDeviceProjectDialog
           key={hostedDraftTarget.pending.environmentId}
           {...hostedDraftTarget.pending}
           onCancel={hostedDraftTarget.cancel}

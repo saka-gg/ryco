@@ -1996,7 +1996,7 @@ function updateThreadOrganisation<K extends "tags" | "workGroup" | "temporary">(
   key: K,
   value: ThreadShell[K],
 ): EnvironmentState {
-  const patch = <T extends Pick<ThreadShell, K>>(record: T): T => {
+  const patch = <T extends Partial<Record<K, unknown>>>(record: T): T => {
     if (plainDataEqual(record[key], value)) return record;
     const next = { ...record, [key]: value };
     if (value === undefined) delete next[key];

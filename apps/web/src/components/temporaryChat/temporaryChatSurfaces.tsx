@@ -13,11 +13,8 @@ import {
   type ScopedThreadRef,
   type ServerConfig,
 } from "@ryco/contracts";
-import {
-  DRIVERS_DELETING_CONVERSATIONS,
-  type TemporaryThreadRule,
-} from "@ryco/contracts/temporary-thread";
-import { sameTemporaryRule } from "@ryco/shared/temporaryThread";
+import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
+import { DRIVERS_DELETING_CONVERSATIONS, sameTemporaryRule } from "@ryco/shared/temporaryThread";
 import { HatGlassesIcon } from "lucide-react";
 import { type ReactNode, useCallback, useState } from "react";
 

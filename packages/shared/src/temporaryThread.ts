@@ -13,6 +13,17 @@ import { queuedTurnIdleBlocker, type QueuedTurnIdleInput } from "./threadSettlem
 /** What a person can start with; the node takes any number of minutes up to 30 days. */
 export const TEMPORARY_THREAD_MINUTE_CHOICES = [5, 30, 60, 8 * 60, 24 * 60, 7 * 24 * 60] as const;
 
+/**
+ * Drivers whose own copy of a conversation the node deletes with the chat (each one's adapter has
+ * `deleteConversation`). Any other provider keeps the files it wrote.
+ */
+export const DRIVERS_DELETING_CONVERSATIONS: ReadonlySet<string> = new Set([
+  "codex",
+  "claudeAgent",
+  "opencode",
+  "copilot",
+]);
+
 /** Leaving a chat deletes it this much later, so coming straight back finds it. */
 export const TEMPORARY_THREAD_LEFT_GRACE_MS = 2 * 60_000;
 /**

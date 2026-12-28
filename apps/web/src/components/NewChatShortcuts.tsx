@@ -8,9 +8,9 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useSettings } from "../hooks/useSettings";
 import { resolveShortcutCommand, shouldIgnoreGlobalNavigationShortcut } from "../keybindings";
 import {
+  type ChatThreadActionContext,
   startNewChatFromContext,
   startNewLocalThreadFromContext,
-  startNewTemporaryChatFromContext,
   startNewThreadFromContext,
 } from "../lib/chatThreadActions";
 import { isComposerFocused } from "../lib/composerFocus";
@@ -18,6 +18,10 @@ import { getPresentationTier } from "../lib/presentationTier";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import { getModelPickerOpen } from "../modelPickerOpenState";
 import { selectThreadTerminalState, useTerminalStateStore } from "../terminalStateStore";
+
+/** Loaded on use, outside the component: the React Compiler cannot compile a dynamic import. */
+const startNewTemporaryChat = (context: ChatThreadActionContext) =>
+  import("../temporaryChats").then((chats) => chats.startNewTemporaryChat(context));
 
 const selectDefaultThreadEnvMode = (settings: UnifiedSettings) => settings.defaultThreadEnvMode;
 
@@ -90,7 +94,7 @@ export function NewChatShortcuts() {
       handleNewChat,
       handleNewThread,
     };
-    if (command === "chat.newTemporary") void startNewTemporaryChatFromContext(context);
+    if (command === "chat.newTemporary") void startNewTemporaryChat(context);
     else if (command === "chat.newWithoutProject") void startNewChatFromContext(context);
     else if (command === "chat.newLocal") void startNewLocalThreadFromContext(context);
     else void startNewThreadFromContext(context);

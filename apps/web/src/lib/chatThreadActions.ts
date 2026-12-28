@@ -115,15 +115,6 @@ export async function startNewThreadFromContext(
   return true;
 }
 
-/** A new thread that deletes itself, by this app's rule for new temporary chats. */
-export async function startNewTemporaryChatFromContext(
-  context: ChatThreadActionContext,
-): Promise<boolean> {
-  const opened = await startNewThreadFromContext(context);
-  if (opened) (await import("../temporaryChats")).markOpenDraftTemporary();
-  return opened;
-}
-
 export async function startNewLocalThreadFromContext(
   context: ChatThreadActionContext,
 ): Promise<boolean> {

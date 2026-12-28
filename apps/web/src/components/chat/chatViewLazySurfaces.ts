@@ -62,6 +62,11 @@ export const LazyUserActionRequestCards = preloadableLazy(() =>
   import("./UserActionRequestCards").then((module) => module.UserActionRequestCards),
 );
 
+/** Asks for a project once a draft moves to a device that has another set of them. */
+export const LazyDraftDeviceProjectDialog = preloadableLazy(() =>
+  import("./DraftDeviceProjectDialog").then((module) => module.DraftDeviceProjectDialog),
+);
+
 /** The composer's stash list: loads on the first open of the stash badge. */
 export const LazyComposerStashPicker = preloadableLazy(() =>
   import("./ComposerStashPicker").then((module) => module.ComposerStashPicker),

@@ -101,8 +101,8 @@ import {
   refreshSourceControlDiscovery,
 } from "../lib/sourceControlDiscoveryState";
 import {
+  type ChatThreadActionContext,
   startNewChatFromContext,
-  startNewTemporaryChatFromContext,
   startNewThreadInProjectFromContext,
   startNewThreadFromContext,
 } from "../lib/chatThreadActions";
@@ -251,6 +251,9 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { carryWorkspaceSearchToThread } from "../workspaceRouteSearch";
 import { resolveThreadPinCommandPresentation, toggleThreadPin } from "../threadPinning";
 import { errorMessage } from "~/lib/errorMessage";
+
+const startNewTemporaryChat = (context: ChatThreadActionContext) =>
+  import("../temporaryChats").then((chats) => chats.startNewTemporaryChat(context));
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const BROWSE_STALE_TIME_MS = 30_000;
@@ -1605,7 +1608,7 @@ function OpenCommandPaletteDialog() {
       ...unavailableDescription(dispatchCapability, routedNodeLabel),
       disabled: !dispatchCapability.allowed,
       run: async () => {
-        await startNewTemporaryChatFromContext(threadActionContext);
+        await startNewTemporaryChat(threadActionContext);
       },
     });
 

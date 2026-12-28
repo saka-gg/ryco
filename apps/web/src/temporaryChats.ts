@@ -6,6 +6,7 @@ import { DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { readEnvironmentApi } from "./environmentApi";
 import { getClientSettings } from "./hooks/useSettings";
 import { readEnvironmentServerConfig } from "./hooks/useChatsAvailability";
+import { type ChatThreadActionContext, startNewThreadFromContext } from "./lib/chatThreadActions";
 import { readAppRouter } from "./lib/routeChunkPreload";
 import { newCommandId } from "./lib/utils";
 
@@ -36,10 +37,14 @@ export function keepTemporaryChat(target: ScopedThreadRef): Promise<void> {
 }
 
 /**
- * Makes the new chat that was just opened temporary, by this app's rule for new ones. A device
- * that cannot delete chats by itself gets an ordinary one, and this says so.
+ * A new thread that deletes itself, by this app's rule for new temporary chats. A device that
+ * cannot delete chats by itself gets an ordinary one, and this says so.
  */
-export function markOpenDraftTemporary(): void {
+export async function startNewTemporaryChat(context: ChatThreadActionContext): Promise<void> {
+  if (await startNewThreadFromContext(context)) markOpenDraftTemporary();
+}
+
+function markOpenDraftTemporary(): void {
   const pathname = readAppRouter()?.latestLocation.pathname ?? "";
   const id = /^\/draft\/([^/]+)$/.exec(pathname)?.[1];
   if (id === undefined) return;
