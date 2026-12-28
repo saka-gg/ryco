@@ -7,6 +7,13 @@ export const TRANSPORT_ERROR_PATTERNS = [
   /\bping timeout\b/i,
 ] as const;
 
+/**
+ * Effect's `Cause.squash` of a cause made only of interruptions: what a request
+ * or subscription ends with when its client is disposed or reconnected under
+ * it, or when the node interrupts it on its way down. The wire test pins it.
+ */
+export const INTERRUPTED_WITHOUT_ERROR = "All fibers interrupted without error";
+
 export function isTransportConnectionErrorMessage(message: string | null | undefined): boolean {
   if (typeof message !== "string") {
     return false;
@@ -17,7 +24,10 @@ export function isTransportConnectionErrorMessage(message: string | null | undef
     return false;
   }
 
-  return TRANSPORT_ERROR_PATTERNS.some((pattern) => pattern.test(normalizedMessage));
+  return (
+    normalizedMessage === INTERRUPTED_WITHOUT_ERROR ||
+    TRANSPORT_ERROR_PATTERNS.some((pattern) => pattern.test(normalizedMessage))
+  );
 }
 
 export function sanitizeThreadErrorMessage(message: string | null | undefined): string | null {
