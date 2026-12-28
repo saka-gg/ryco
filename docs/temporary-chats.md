@@ -4,6 +4,8 @@ A temporary chat deletes itself: after a time without activity, when you close i
 it, or in any combination of these. Its node deletes it for good, with what the ordinary deletion
 of a thread leaves in the database. You can keep the chat at any time before that.
 
+![A temporary chat, with its time and Keep](images/temporary-chats/running.webp)
+
 It is not a private session with the provider. What the agent reads and writes goes to the
 provider as in any other chat, and the provider's own terms decide what it keeps.
 
