@@ -460,10 +460,6 @@ const createDesktopBridgeStub = (overrides?: {
       : {
           cancelHostedGitHubConnection: overrides.cancelHostedGitHubConnection,
         }),
-    validateHubOrigin: async () => ({
-      ok: false as const,
-      reason: "empty" as const,
-    }),
     getAppBranding: vi.fn().mockReturnValue(null),
     getLocalEnvironmentBootstrap: () => ({
       label: "Local environment",
@@ -1087,7 +1083,9 @@ describe("GeneralSettingsPanel observability", () => {
       </AppAtomRegistryProvider>,
     );
 
-    await expect.element(page.getByText("Hosted app blocked")).toBeInTheDocument();
+    // What the address is for, in place of a warning about the website.
+    await expect.element(page.getByText(/a browser opened at this address/)).toBeInTheDocument();
+    await expect.element(page.getByText(/blocked/i)).not.toBeInTheDocument();
   });
 
   it("shows diagnostics inside About with a single logs-folder action", async () => {
@@ -2924,11 +2922,12 @@ describe("ConnectionsSettings Hub section", () => {
     readonly identity: unknown;
     readonly enrollment?: unknown;
   }) => {
-    const json = (body: unknown, status = 200) =>
+    const json = (body: unknown, code = 200) =>
       new Response(JSON.stringify(body), {
-        status,
+        status: code,
         headers: { "content-type": "application/json" },
       });
+    let status = hub.status;
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
       const url = String(input);
       if (url.endsWith("/api/auth/session")) {
@@ -2940,7 +2939,15 @@ describe("ConnectionsSettings Hub section", () => {
           expiresAt: "2036-05-07T00:00:00.000Z",
         });
       }
-      if (url.endsWith("/api/hub/status")) return json(hub.status);
+      if (url.endsWith("/api/hub/status")) return json(status);
+      if (url.endsWith("/api/hub/pause")) {
+        status = { ...baseStatus, state: "disabled", paused: true };
+        return json(status);
+      }
+      if (url.endsWith("/api/hub/resume")) {
+        status = { ...baseStatus, state: "connecting" };
+        return json(status);
+      }
       if (url.endsWith("/api/hub/identity")) return json(hub.identity);
       if (url.endsWith("/api/hub/enrollment")) {
         return hub.enrollment === undefined
@@ -3010,8 +3017,110 @@ describe("ConnectionsSettings Hub section", () => {
       .toBeInTheDocument();
     await expect.element(page.getByText("Not connected")).toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Enable" })).toBeInTheDocument();
-    // Nothing enrolled, so the address is editable.
-    await expect.element(page.getByPlaceholder("https://…")).toBeEnabled();
+    // Nothing enrolled, so its name there is still open.
+    await expect.element(page.getByRole("textbox", { name: "Hub node name" })).toBeEnabled();
+  });
+
+  it("stops a connection that keeps failing at once, and starts it again without a restart", async () => {
+    // It used to reconnect forever with nothing to press and no reason given.
+    activeDesktopTurns.count = 2;
+    const setHubLaunchConfig = vi.fn().mockResolvedValue({ relaunching: false });
+    const fetchMock = stubHubFetch({
+      status: {
+        ...baseStatus,
+        state: "degraded",
+        degradedMode: "backing_off",
+        failure: "network_unavailable",
+        reconnectAttempt: 12,
+        nextRetryAt: new Date(Date.now() + 45_000).toISOString(),
+      },
+      identity: { enrolled: "active" },
+    });
+    const calls = (path: string) =>
+      fetchMock.mock.calls.filter(([input]) => String(input).endsWith(path)).length;
+    await renderHub({ enabled: true, origin: "https://app.ryco.space" }, { setHubLaunchConfig });
+
+    await expect.element(page.getByText("Reconnecting")).toBeVisible();
+    await expect.element(page.getByText(/Can't reach the Hub/)).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Retry now" })).toBeVisible();
+    await page.getByRole("button", { name: "Turn off" }).click();
+    await expect.element(page.getByText("Turned off", { exact: true })).toBeVisible();
+    expect(calls("/api/hub/pause")).toBe(1);
+    expect(setHubLaunchConfig.mock.calls).toEqual([[{ enabled: false }]]);
+
+    await page.getByRole("button", { name: "Enable" }).click();
+    await expect.element(page.getByText("Connecting", { exact: true })).toBeVisible();
+    expect(calls("/api/hub/resume")).toBe(1);
+    expect(setHubLaunchConfig.mock.calls).toEqual([[{ enabled: false }], [{ enabled: true }]]);
+    // Two agents are working, and neither press was about them.
+    await expect
+      .element(page.getByText("Restart while agents are working?"))
+      .not.toBeInTheDocument();
+  });
+
+  it("turns the connection on again with a sign-in, in place", async () => {
+    const connectHostedIdentity = vi.fn().mockResolvedValue({ status: "ready" as const });
+    const fetchMock = stubHubFetch({
+      status: { ...baseStatus, state: "disabled", paused: true },
+      identity: { enrolled: "active" },
+    });
+    const restartApp = vi.fn();
+    await renderHub(
+      { enabled: true, origin: "https://app.ryco.space" },
+      {
+        getHostedIdentityState: vi.fn().mockResolvedValue({ status: "signed-out" }),
+        connectHostedIdentity,
+        restartApp,
+      },
+    );
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await vi.waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) => String(input).endsWith("/api/hub/resume")),
+      ).toBe(true),
+    );
+    expect(restartApp).not.toHaveBeenCalled();
+  });
+
+  it("says that a connection it could not save as off comes back", async () => {
+    stubHubFetch({
+      status: { ...baseStatus, state: "connecting" },
+      identity: { enrolled: "active" },
+    });
+    await renderHub(
+      { enabled: true, origin: "https://app.ryco.space" },
+      { setHubLaunchConfig: vi.fn().mockRejectedValue(new Error("disk full")) },
+    );
+    await page.getByRole("button", { name: "Turn off" }).click();
+    await expect.element(page.getByText(/It connects again at the next start/)).toBeVisible();
+    await expect.element(page.getByText("Turned off", { exact: true })).toBeVisible();
+  });
+
+  it("shows the Hub address and where it comes from, with nothing to type", async () => {
+    stubHubFetch({
+      status: { ...baseStatus, state: "disabled" },
+      identity: { enrolled: "none" },
+    });
+    await renderHub({ origin: "https://hub.example.com", originSource: "environment" });
+    await expect.element(page.getByText("https://hub.example.com")).toBeVisible();
+    await expect.element(page.getByText(/Set by RYCO_HUB_ORIGIN/)).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Use app.ryco.space" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("goes back to app.ryco.space from an address of an earlier version", async () => {
+    const setHubLaunchConfig = vi.fn().mockResolvedValue({ relaunching: true });
+    stubHubFetch({
+      status: { ...baseStatus, state: "disabled" },
+      identity: { enrolled: "none" },
+    });
+    await renderHub(
+      { origin: "https://hub.example.com", originSource: "saved" },
+      { setHubLaunchConfig },
+    );
+    await page.getByRole("button", { name: "Use app.ryco.space" }).click();
+    await vi.waitFor(() => expect(setHubLaunchConfig).toHaveBeenCalledWith({ resetOrigin: true }));
   });
 
   // First-run setup's tour links here, and the "Pairing link" search result jumps by id.
@@ -3535,21 +3644,21 @@ describe("ConnectionsSettings Hub section", () => {
     expect(setHubLaunchConfig).not.toHaveBeenCalled();
   });
 
-  it("locks the address once an identity exists, and offers leaving", async () => {
+  it("keeps the Hub and the name once an identity exists, and offers leaving", async () => {
     stubHubFetch({
       status: { ...baseStatus, state: "disabled" },
       identity: { enrolled: "active" },
     });
-    await renderHub({ enabled: false, origin: "https://hub.example.com" });
+    await renderHub({ enabled: false, origin: "https://hub.example.com", originSource: "saved" });
 
     // Status is identical to the previous test; only the identity summary differs.
     await expect.element(page.getByText("Turned off")).toBeInTheDocument();
-    await expect.element(page.getByPlaceholder("https://…")).toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Use app.ryco.space" }))
+      .not.toBeInTheDocument();
     await expect.element(page.getByRole("textbox", { name: "Hub node name" })).toBeDisabled();
     await expect
-      .element(
-        page.getByText("Locked while this machine is enrolled. Leave this Hub to change it."),
-      )
+      .element(page.getByText(/Leave this Hub to go back to app\.ryco\.space/))
       .toBeInTheDocument();
     await expect
       .element(page.getByText(/Rename it on its page under Overview/))
@@ -3600,7 +3709,7 @@ describe("ConnectionsSettings Hub section", () => {
     await expect.element(page.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
 
-  it("reports a retrying connector without asking the operator to act", async () => {
+  it("tries again at once for a person who does not want to wait", async () => {
     stubHubFetch({
       status: {
         ...baseStatus,
@@ -3615,7 +3724,8 @@ describe("ConnectionsSettings Hub section", () => {
     await renderHub({ enabled: true, origin: "https://hub.example.com" });
 
     await expect.element(page.getByText("Reconnecting")).toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Retry now" })).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Retry now" }).click();
+    await expect.element(page.getByText("Connecting", { exact: true })).toBeVisible();
   });
 
   it("offers a retry for a duplicate process, which schedules none of its own", async () => {

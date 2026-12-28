@@ -38,6 +38,7 @@ export {
   previewNodeE2eePolicy,
   recoverNodeE2eePolicyGeneration,
   resetNodeE2eeFallback,
+  pauseHubConnector,
   resumeHubConnector,
   rotateNodeE2eePrekey,
   setNodeE2eePairingWindow,

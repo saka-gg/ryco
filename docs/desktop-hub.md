@@ -24,7 +24,10 @@ the account and sees the others without anything else to set up.
   that differ between them. A device paired without the account is on the same map.
 - **Add a device**, from there, has every way to add one ([adding-devices.md](adding-devices.md)).
 - **This computer → Access** has this computer's own connection to the Hub, its address, and whether
-  the account's other devices may reach it over its local network, on Windows with its firewall.
+  the account's other devices may reach it over its local network, on Windows with its firewall. That
+  connection belongs to the computer, not to the sign-in: it stays while the app is signed out. While
+  it reconnects, the row says why and offers **Retry now** and **Turn off**, which works at once
+  ([hub-connector.md](hub-connector.md#turning-it-off-while-it-runs)).
 
 ![Every device, and how this computer reaches it](images/desktop-hub/connections.webp)
 

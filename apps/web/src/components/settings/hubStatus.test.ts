@@ -154,7 +154,7 @@ describe("presentHubStatus", () => {
     });
   });
 
-  it("marks backing_off as retrying and never asks the operator to act", () => {
+  it("says why it reconnects, and offers to try now or to stop", () => {
     const result = presentHubStatus(
       t,
       status({
@@ -168,9 +168,38 @@ describe("presentHubStatus", () => {
       NOW,
     );
     expect(result.retrying).toBe(true);
-    expect(result.action).toBe("none");
-    expect(result.detail).toContain("24s");
-    expect(result.detail).toContain("attempt 5");
+    expect(result.headline).toBe("Reconnecting");
+    expect(result.detail).toBe("Can't reach the Hub · Next attempt in 24s · attempt 5");
+    expect(result.action).toBe("retry");
+    expect(result.canTurnOff).toBe(true);
+  });
+
+  it("can be turned off for as long as it is after a connection", () => {
+    const busy: ReadonlyArray<Partial<HubConnectorStatus>> = [
+      { state: "connecting" },
+      { state: "authenticating" },
+      ...HUB_CONNECTOR_FAILURE_CODES.map(
+        (failure) =>
+          ({
+            state: "degraded",
+            degradedMode: "backing_off",
+            failure,
+          }) as Partial<HubConnectorStatus>,
+      ),
+    ];
+    for (const state of busy) {
+      const result = presentHubStatus(t, status(state), identity("active"), NOW);
+      expect(result.canTurnOff, JSON.stringify(state)).toBe(true);
+    }
+    // Connected, the same choice is the row's one action.
+    expect(
+      presentHubStatus(
+        t,
+        status({ state: "online", protocolMajor: 1, protocolMinor: 2 }),
+        identity("active"),
+        NOW,
+      ),
+    ).toMatchObject({ action: "disable" });
   });
 
   it("names a self-healing failure, says it is retrying, and still offers Retry", () => {
@@ -251,7 +280,8 @@ describe("presentHubStatus", () => {
     );
     expect(retrying.retrying).toBe(true);
     expect(stopped.retrying).toBe(false);
-    expect(retrying.action).not.toBe(stopped.action);
+    expect(retrying.canTurnOff).toBe(true);
+    expect(stopped.canTurnOff).toBeUndefined();
   });
 
   it("says plainly that terminal states will not retry", () => {

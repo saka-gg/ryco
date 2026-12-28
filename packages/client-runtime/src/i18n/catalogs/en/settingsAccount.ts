@@ -102,7 +102,7 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
     "Ryco still prefers the system credential store. This only permits the hardened POSIX file fallback when that store is unavailable.",
   "advanced.startup.title": "Who owns startup",
   "advanced.startup.description":
-    "The desktop app owns Hub launch values for its bundled server and restarts that server to apply them. Exported Hub environment variables do not override this panel.",
+    "The desktop app owns Hub launch values for its bundled server and restarts that server to apply them. Of the Hub environment variables, only RYCO_HUB_ORIGIN counts here.",
   "advanced.startup.status":
     "The Hub address stays outside ordinary server settings, diagnostics, and support output.",
   "advanced.cli.title": "CLI equivalents",
@@ -147,6 +147,8 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "error.restartUnavailable": "Desktop restart is unavailable.",
   "error.generic": "That didn't work.",
   "error.saveOrigin": "Unable to save the Hub address.",
+  "error.turnOffNotSaved":
+    "The connection is off now, but Ryco could not save that. It connects again at the next start.",
   "error.nodeNameLength": "Use 100 characters or fewer.",
   "error.saveNodeName": "Unable to save the Hub node name.",
   "error.saveKeyStorage": "Unable to save the key storage setting.",
@@ -155,13 +157,6 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "confirm.allowFileStore":
     "Allow permissioned-file storage when the system credential store is unavailable? Ryco will restart. Existing keys are not moved.",
   "confirm.stopFileStore": "Stop allowing permissioned-file Hub key storage? Ryco will restart.",
-  "origin.empty": "Enter a Hub address.",
-  "origin.too_long": "That address is too long.",
-  "origin.not_a_url": "That doesn't look like an address.",
-  "origin.insecure_scheme": "A Hub address must use https.",
-  "origin.has_credentials": "Remove the username and password from the address.",
-  "origin.has_path": "Use the Hub's address only, without a path.",
-  "origin.invalid": "That address can't be used.",
 
   "hub.title": "Hub",
   "hub.connection": "Connection",
@@ -169,6 +164,8 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "hub.loading": "Loading…",
   "hub.connectionDescription":
     "Reach this computer from anywhere, including behind NAT or CGNAT, without opening a port.",
+  "hub.connectionSeparate":
+    "It belongs to this computer, not to your sign-in: your other devices reach it even while this app is signed out.",
   "hub.stale": "{status} · last checked {seconds}s ago",
   "hub.readyForAccount": "Ready for account setup",
   "hub.restartRequired": "Saved Hub settings apply after Ryco restarts.",
@@ -242,10 +239,12 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
     "GitHub stops working as a Ryco sign-in method. Ryco refuses this change when it is your only primary sign-in method. Repository access is separate.",
   "github.disconnectConfirm": "Disconnect GitHub",
   "address.title": "Hub address",
-  "address.description": "The address of the Hub you or your team operate.",
-  "address.locked": "Locked while this machine is enrolled. Leave this Hub to change it.",
-  "address.useSuggestion": "Use {origin}",
-  "address.saveAndRestart": "Save and restart",
+  "address.default": "The Hub that Ryco runs. To use another one, start Ryco with RYCO_HUB_ORIGIN.",
+  "address.environment": "Set by RYCO_HUB_ORIGIN, where Ryco was started.",
+  "address.saved": "You entered this address in an earlier version of Ryco.",
+  "address.savedEnrolled":
+    "You entered this address in an earlier version of Ryco. Leave this Hub to go back to app.ryco.space.",
+  "address.useDefault": "Use app.ryco.space",
   "name.title": "Device name",
   "name.description":
     "Choose the name proposed on the Hub approval screen. Leave it blank for a stable automatic name.",
@@ -256,6 +255,7 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "name.placeholder": "Automatic: machine name · node code",
   "name.label": "Hub node name",
   "name.saving": "Saving…",
+  "name.saveAndRestart": "Save and restart",
   "access.title": "Who can connect",
   "access.description":
     "Managed on the Hub, not here. Sessions arriving through the Hub carry a role: viewer reads, operator edits files and runs terminals, owner also changes credentials and server policy.",

@@ -1358,6 +1358,7 @@ const makeHubConnectorService = (dependencies: HubConnectorLiveDependencies) =>
     return {
       connectorEnabled: connectorConfig.enabled,
       status: () => connector.status(),
+      pause: () => connector.pause(),
       resume: () => connector.resume(),
       enroll: () => connector.enroll(),
       readEnrollment: () => connector.readEnrollment(),

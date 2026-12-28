@@ -799,6 +799,9 @@ const buildAppUnderTest = (options?: {
               activeChannels: 0,
               queuedBytes: 0,
             }),
+            pause: async () => {
+              throw new Error("unused");
+            },
             resume: async () => undefined,
             enroll: async () => {
               throw new Error("not implemented in test");

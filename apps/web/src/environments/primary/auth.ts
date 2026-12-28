@@ -54,6 +54,7 @@ export const fetchHubIdentity = auth.fetchHubIdentity;
 export const fetchHubEnrollment = auth.fetchHubEnrollment;
 export const startHubEnrollment = auth.startHubEnrollment;
 export const cancelHubEnrollment = auth.cancelHubEnrollment;
+export const pauseHubConnector = auth.pauseHubConnector;
 export const resumeHubConnector = auth.resumeHubConnector;
 export const leaveHub = auth.leaveHub;
 

@@ -77,7 +77,6 @@ import {
   LAUNCH_AT_LOGIN_SET_CHANNEL,
   GET_HUB_LAUNCH_CONFIG_CHANNEL,
   SET_HUB_LAUNCH_CONFIG_CHANNEL,
-  VALIDATE_HUB_ORIGIN_CHANNEL,
   RESTART_APP_CHANNEL,
   GET_HOSTED_IDENTITY_STATUS_CHANNEL,
   CONNECT_HOSTED_IDENTITY_CHANNEL,
@@ -557,7 +556,6 @@ const bridge: DesktopBridge = {
     return () => ipcRenderer.removeListener(DESKTOP_WORKSPACE_IPC.transportEvent, wrappedListener);
   },
   setHubLaunchConfig: (input) => ipcRenderer.invoke(SET_HUB_LAUNCH_CONFIG_CHANNEL, input),
-  validateHubOrigin: (raw: string) => ipcRenderer.invoke(VALIDATE_HUB_ORIGIN_CHANNEL, raw),
   getAdvertisedEndpoints: () => ipcRenderer.invoke(GET_ADVERTISED_ENDPOINTS_CHANNEL),
   getPathForFile: (file) => webUtils.getPathForFile(file),
   pickFolder: (options) => ipcRenderer.invoke(PICK_FOLDER_CHANNEL, options),

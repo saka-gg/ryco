@@ -205,7 +205,6 @@ function makeDesktopBridge(overrides: Partial<DesktopBridge> = {}): DesktopBridg
       hostedIdentitySupported: true,
     }),
     setHubLaunchConfig: async () => ({ relaunching: false }),
-    validateHubOrigin: async () => ({ ok: false as const, reason: "empty" as const }),
     getAppBranding: () => null,
     getLocalEnvironmentBootstrap: () => null,
     getClientSettings: async () => null,

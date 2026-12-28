@@ -9,7 +9,11 @@ import {
   createDesktopRelaunchScheduler,
   type DesktopRelaunchChange,
 } from "../../desktopRelaunchScheduler";
-import { readPrimaryEnvironmentDescriptor } from "../../environments/primary";
+import {
+  fetchHubStatus,
+  readPrimaryEnvironmentDescriptor,
+  resumeHubConnector,
+} from "../../environments/primary";
 import {
   selectBootstrapCompleteForEnvironment,
   selectSidebarThreadsAcrossEnvironments,
@@ -150,8 +154,9 @@ type GuardRelaunch = (
  * Finish account setup when it saved Hub settings the running backend lacks.
  *
  * A standby connector serves account setup in place, so this is normally a
- * no-op. Only a connector the operator had turned off needs a relaunch, and it
- * goes through the same running-turn question as every other relaunch.
+ * no-op. A connector the operator turned off in this run comes back in place;
+ * one that was off when Ryco started needs a relaunch, which goes through the
+ * same running-turn question as every other relaunch.
  */
 export async function relaunchIfHubRestartRequired(input: {
   readonly bridge: Pick<DesktopBridge, "getHubLaunchConfig" | "restartApp">;
@@ -167,8 +172,19 @@ export async function relaunchIfHubRestartRequired(input: {
   // Main already saved the change; only the relaunch is left to time.
   if (config.restartRequired === true && restartApp) {
     await input.guardRelaunch(savedChangeRelaunch(restartApp));
+  } else if (config.enabled) {
+    await resumePausedHubConnector();
   }
   return config;
+}
+
+/** Signing in turns this computer's connection on again. Best effort: its row offers it too. */
+async function resumePausedHubConnector(): Promise<void> {
+  try {
+    if ((await fetchHubStatus()).paused === true) await resumeHubConnector();
+  } catch {
+    // The connection row shows what became of it.
+  }
 }
 
 interface PendingRelaunch {

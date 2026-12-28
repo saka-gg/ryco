@@ -64,6 +64,8 @@ const BoundedQueuedBytes = NonNegativeInt.check(Schema.isLessThanOrEqualTo(RELAY
 
 export const HubConnectorStatus = Schema.Struct({
   state: HubConnectorState,
+  /** Turned off by the owner while this process runs: `POST /api/hub/resume` connects again. */
+  paused: Schema.optional(Schema.Literal(true)),
   transitionedAt: IsoDateTime,
   degradedMode: Schema.optional(HubConnectorDegradedMode),
   failure: Schema.optional(HubConnectorFailureCode),
@@ -75,6 +77,9 @@ export const HubConnectorStatus = Schema.Struct({
   queuedBytes: BoundedQueuedBytes,
 }).check(
   Schema.makeFilter((status) => {
+    if (status.paused === true && status.state !== "disabled") {
+      return "a paused connector is disabled";
+    }
     if (status.state === "degraded" && status.degradedMode === undefined) {
       return "degraded status requires degradedMode";
     }
