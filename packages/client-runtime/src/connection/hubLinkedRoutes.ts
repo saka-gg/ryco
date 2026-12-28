@@ -463,8 +463,15 @@ export function createHubLinkedRoutes<Socket = never>(ports: HubLinkedRoutesPort
         if (record.hubLink?.hubEnvironmentId === hubEnvironmentId) forgetRecord(record);
       }
     },
-    /** This app is on another network: what did not answer before may answer now. */
-    clearUnanswered(): void {
+    /**
+     * What did not answer before may answer now: this app is on another network. Or `routeKey`
+     * alone: it was in use a moment ago, so the next attempt should not leave it out for minutes.
+     */
+    clearUnanswered(routeKey?: string): void {
+      if (routeKey !== undefined) {
+        unanswered.delete(routeKey);
+        return;
+      }
       unanswered.clear();
       socketRefusedAt.clear();
     },

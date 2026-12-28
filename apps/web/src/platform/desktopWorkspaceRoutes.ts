@@ -8,6 +8,7 @@ import {
   desktopHubRouteAnswers,
   foldHubLinkedDirectAccessOnce,
   keepDesktopHubRouteUpgraded,
+  readmitDesktopHubRoute,
 } from "./desktopHubLinkedRoutes";
 import {
   DesktopWorkspaceIpcSocketFactory,
@@ -87,6 +88,8 @@ export function createRouteWalk(input: DesktopWorkspaceRoutesInput) {
   /** New attempts under way: the transport answers a second one with the first. */
   let replacing = 0;
   let upgrading: AbortController | null = null;
+  /** The silence (`silentSince`) in which the address of the live connection did not answer either. */
+  let gone: number | null = null;
   let stopped = false;
   const socketFactory = new DesktopWorkspaceIpcSocketFactory(
     machine.environmentId,
@@ -136,20 +139,26 @@ export function createRouteWalk(input: DesktopWorkspaceRoutesInput) {
    * A direct connection stopped making a sound. While its address answers, the
    * machine only takes its time. Otherwise the way there is gone, though nothing
    * closed: the connection moves once another way is open, so a machine that is
-   * itself frozen keeps the one it has.
+   * itself frozen keeps the one it has. Until then it is asked again and again;
+   * an address that is back while the connection stays silent gets a new one.
    */
   const silent = async () => {
     const from = socketFactory.live;
     if (from === null || replacing > 0) return;
     const deadline = AbortSignal.timeout(OTHER_WAY_TIMEOUT_MS);
-    try {
-      if (await desktopHubRouteAnswers(machine.environmentId, from.routeKey, deadline)) return;
-      if (!socketFactory.isSilent || stopped) return;
-      upgrading?.abort();
-      if ((await socketFactory.openOtherWay(deadline)) && !stopped) reconnect();
-    } finally {
+    const answers = await desktopHubRouteAnswers(machine.environmentId, from.routeKey, deadline);
+    const since = socketFactory.silentSince;
+    if (since === null || stopped) return;
+    if (answers && gone !== since) {
       socketFactory.listenAgain();
+      return;
     }
+    gone = since;
+    upgrading?.abort();
+    const opened = await socketFactory.openOtherWay(deadline);
+    readmitDesktopHubRoute(from.routeKey);
+    if (opened && !stopped) reconnect();
+    else if (socketFactory.silentSince !== null) socketFactory.listenAgain({ now: true });
   };
   const upgrade = async (routeKey: string) => {
     upgrading?.abort();

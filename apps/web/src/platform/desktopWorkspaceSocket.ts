@@ -313,6 +313,7 @@ export class DesktopWorkspaceIpcSocketFactory {
   #directSince: number | null = null;
   /** Runs while something sent on the direct socket waits for any sound from the machine. */
   #silence: ReturnType<typeof setTimeout> | null = null;
+  #silentSince: number | null = null;
   /**
    * The relay ended this machine for good (authorization withdrawn, not
    * verified, update required). Until a relay socket opens again, no attempt
@@ -421,18 +422,20 @@ export class DesktopWorkspaceIpcSocketFactory {
   async openOtherWay(signal: AbortSignal): Promise<boolean> {
     this.#dropUpgrade();
     const live = this.#live;
+    const since = this.#silentSince;
     const opened =
       (await this.#directRoutes?.resolve(signal, { relayFailed: false }).catch(() => null)) ??
       (signal.aborted || this.#relayRefused
         ? null
         : await this.#openRelay(signal).catch(() => null));
     if (opened === null) return false;
-    if (signal.aborted || !this.isSilent || this.#live?.connectedAt !== live?.connectedAt) {
+    // Heard meanwhile, or another connection: a later silence is looked into on its own.
+    if (signal.aborted || since === null || since !== this.#silentSince) {
       opened.socket.close();
       return false;
     }
     this.#upgradeTo = opened;
-    this.#directLost();
+    if (opened.routeKey !== live?.routeKey) this.#directLost();
     return true;
   }
 
@@ -454,6 +457,7 @@ export class DesktopWorkspaceIpcSocketFactory {
   /** Something that wants an answer went out: on a direct route, notice when nothing comes back. */
   #listen(): void {
     if (this.#silence !== null || this.#live === null || this.#live.routeKey === "relay") return;
+    this.#silentSince ??= performance.now();
     this.#silence = globalThis.setTimeout(() => this.#onSilent?.(), DIRECT_SILENCE_MS);
   }
 
@@ -461,16 +465,24 @@ export class DesktopWorkspaceIpcSocketFactory {
     if (this.#silence === null) return;
     globalThis.clearTimeout(this.#silence);
     this.#silence = null;
+    this.#silentSince = null;
   };
 
-  /** Whether something sent on the open direct connection still waits for any sound. */
-  get isSilent(): boolean {
-    return this.#silence !== null;
+  /** Since when something sent on the open direct connection waits for any sound; null when nothing does. */
+  get silentSince(): number | null {
+    return this.#silentSince;
   }
 
-  /** The silence was looked into: the next request or heartbeat that goes unanswered counts again. */
-  listenAgain(): void {
+  /**
+   * The silence was looked into: what goes unanswered from now on counts again.
+   * `now`: what is already waiting does.
+   */
+  listenAgain(options?: { readonly now: boolean }): void {
+    const since = this.#silentSince;
     this.#heard();
+    if (options?.now !== true) return;
+    this.#silentSince = since;
+    this.#listen();
   }
 
   /** Each loss holds direct routes back for longer, unless the connection had lasted. */

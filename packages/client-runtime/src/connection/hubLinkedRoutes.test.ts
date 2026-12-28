@@ -170,6 +170,8 @@ describe("a Hub machine's linked routes", () => {
     answers = true;
     // The Hub carries the machine meanwhile: the address waits for the upgrader's check.
     await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
+    routes.clearUnanswered("https://elsewhere.example");
+    await expect(routes.resolve(HUB, signal())).resolves.toBeNull();
     await expect(
       routes.resolve(HUB, signal(), undefined, { relayFailed: true }),
     ).resolves.not.toBeNull();

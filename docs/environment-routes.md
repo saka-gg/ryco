@@ -139,7 +139,8 @@ the link there.
 - A network that drops packets closes nothing. When a request or a keepalive on a direct connection
   has brought no sound for 3 s, Desktop checks the address. If that does not answer either, it opens
   the next way beside the silent one, and moves once that is open: a machine that is itself
-  frozen opens none, and keeps the connection it has.
+  frozen opens none, and keeps the connection it has. While nothing opens the address is asked again;
+  once it answers and the old connection still does not, a new one replaces it.
 - What the Hub says of a machine's presence does not end a direct connection: the machine may only
   have lost the Hub. The app tells Desktop main which machines it reaches directly, and those count as
   online until the direct connection has been gone for 30 s. A machine whose access the directory

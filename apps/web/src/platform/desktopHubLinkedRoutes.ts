@@ -120,6 +120,11 @@ export async function desktopHubRouteAnswers(
   return result !== undefined && routeCheckAccepted(route, result);
 }
 
+/** A route in use went silent, and the way from it was decided: a later attempt may try it again. */
+export function readmitDesktopHubRoute(routeKey: DesktopWorkspaceActiveRoute): void {
+  linkedRoutes.clearUnanswered(routeKey);
+}
+
 const routeChecksByHubId = new Map<
   string,
   { readonly check: () => void; readonly withdraw: () => void }

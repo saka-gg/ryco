@@ -616,6 +616,16 @@ describe("Desktop's routes to a Hub machine", () => {
       const request = { id: "1", tag: "git.status", stream: false };
       /** The network drops packets: the machine's addresses answer nothing, and nothing closes. */
       const goSilent = () => remote.descriptors.clear();
+      let relayGivesUp: AbortController;
+      beforeEach(() => {
+        vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+          relayGivesUp = new AbortController();
+          return relayGivesUp.signal;
+        });
+      });
+      afterEach(() => {
+        vi.restoreAllMocks();
+      });
 
       it("leaves a local network that went silent for the Hub", async () => {
         const { route, walk, reportDirect } = await connect();
@@ -641,6 +651,7 @@ describe("Desktop's routes to a Hub machine", () => {
           on.onRequestStart?.(request);
           await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS);
           await vi.waitFor(() => expect(remote.descriptorReads).toBe(reads + 1));
+          await vi.waitFor(() => expect(walk.socketFactory.silentSince).toBeNull());
           await vi.advanceTimersByTimeAsync(60_000);
           expect(walk.socketFactory.live).toBe(before);
         } finally {
@@ -663,6 +674,35 @@ describe("Desktop's routes to a Hub machine", () => {
           openRelay();
           await vi.waitFor(() => expect(closed).toHaveLength(1));
           expect(walk.socketFactory.live).toBe(before);
+          // Heard since, so a request that takes its time is only that again.
+          machineAt(LAN);
+          on.onRequestStart?.(request);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS);
+          await vi.waitFor(() => expect(walk.socketFactory.silentSince).toBeNull());
+          expect(walk.socketFactory.live).toBe(before);
+        } finally {
+          walk.stop();
+        }
+      });
+
+      it("opens a new connection once the network is back and the old one stays silent", async () => {
+        const { route, walk, holdRelay } = await connect();
+        const { lifecycleHandlers: on, live: before } = walk.socketFactory;
+        holdRelay();
+        try {
+          // This computer is off the network: no way to the machine opens.
+          goSilent();
+          on.onRequestStart?.(request);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS + 1_000);
+          expect(walk.socketFactory.live).toBe(before);
+          machineAt(LAN);
+          // The attempt over the relay is given up, and the address asked again.
+          relayGivesUp.abort();
+          await vi.advanceTimersByTimeAsync(0);
+          await vi.advanceTimersByTimeAsync(DIRECT_SILENCE_MS);
+          await vi.waitFor(() => expect(walk.socketFactory.live).not.toBe(before));
+          await vi.waitFor(() => expect(route()).toBe("lan"));
+          expect(main.opened.length).toBeGreaterThan(1);
         } finally {
           walk.stop();
         }
