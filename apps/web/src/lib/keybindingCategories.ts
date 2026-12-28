@@ -62,6 +62,7 @@ const CORE_COMMAND_META = {
   "chat.new": { sortWeight: 1 },
   "chat.newLocal": { sortWeight: 2 },
   "chat.newWithoutProject": { sortWeight: 3 },
+  "chat.newTemporary": { sortWeight: 4 },
   "composer.stash": { sortWeight: 1 },
   "editor.openFavorite": { sortWeight: 1 },
   "modelPicker.toggle": { sortWeight: 1 },

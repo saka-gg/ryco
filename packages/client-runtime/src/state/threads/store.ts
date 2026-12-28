@@ -1986,16 +1986,22 @@ type ThreadSidebarStatePatch = Partial<
 };
 
 /**
- * Replaces fields of a shell and its summary that are not activity (tags, the work group, what
- * makes a chat temporary):
- * `updatedAt` stays, so the thread keeps its place in recency-ordered lists. `patch` returns the
- * record it was given when nothing changed.
+ * Replaces one field of a shell and its summary that is not activity (its tags, its work group,
+ * what makes it temporary): `updatedAt` stays, so the thread keeps its place in recency-ordered
+ * lists. The key is left out where `value` is undefined, as on a shell that never had it.
  */
-function updateThreadOrganisation(
+function updateThreadOrganisation<K extends "tags" | "workGroup" | "temporary">(
   state: EnvironmentState,
   threadId: ThreadId,
-  patch: <T extends Pick<ThreadShell, "tags" | "workGroup" | "temporary">>(record: T) => T,
+  key: K,
+  value: ThreadShell[K],
 ): EnvironmentState {
+  const patch = <T extends Pick<ThreadShell, K>>(record: T): T => {
+    if (plainDataEqual(record[key], value)) return record;
+    const next = { ...record, [key]: value };
+    if (value === undefined) delete next[key];
+    return next;
+  };
   // A stub is replaced by the full upsert that follows.
   const storedShell = state.threadShellById[threadId];
   const storedSummary = state.sidebarThreadSummaryById[threadId];
@@ -2019,45 +2025,6 @@ function updateThreadOrganisation(
         }
       : {}),
   };
-}
-
-function updateThreadTags(
-  state: EnvironmentState,
-  threadId: ThreadId,
-  tags: ReadonlyArray<string>,
-): EnvironmentState {
-  return updateThreadOrganisation(state, threadId, (record) => {
-    if (threadTagsEqual(record.tags, tags)) return record;
-    const { tags: _previous, ...rest } = record;
-    return { ...rest, ...threadTagsField(tags) } as typeof record;
-  });
-}
-
-function updateThreadWorkGroup(
-  state: EnvironmentState,
-  threadId: ThreadId,
-  workGroup: ThreadWorkGroup,
-): EnvironmentState {
-  return updateThreadOrganisation(state, threadId, (record) => {
-    const { workGroup: previous, ...rest } = record;
-    const next = threadWorkGroupField(workGroup);
-    return plainDataEqual(previous, next.workGroup)
-      ? record
-      : ({ ...rest, ...next } as typeof record);
-  });
-}
-
-function updateThreadTemporary(
-  state: EnvironmentState,
-  threadId: ThreadId,
-  temporary: ThreadTemporary | null,
-): EnvironmentState {
-  return updateThreadOrganisation(state, threadId, (record) => {
-    const { temporary: previous, ...rest } = record;
-    return plainDataEqual(previous, temporary ?? undefined)
-      ? record
-      : ({ ...rest, ...threadTemporaryField(temporary ?? undefined) } as typeof record);
-  });
 }
 
 /** Patches the Inbox fields of a shell and its summary; an absent field stays as it is. */
@@ -3257,13 +3224,28 @@ function applyEnvironmentOrchestrationEvent(
       });
 
     case "thread.tags-updated":
-      return updateThreadTags(state, event.payload.threadId, event.payload.tags);
+      return updateThreadOrganisation(
+        state,
+        event.payload.threadId,
+        "tags",
+        threadTagsField(event.payload.tags).tags,
+      );
 
     case "thread.work-group-updated":
-      return updateThreadWorkGroup(state, event.payload.threadId, event.payload.workGroup);
+      return updateThreadOrganisation(
+        state,
+        event.payload.threadId,
+        "workGroup",
+        threadWorkGroupField(event.payload.workGroup).workGroup,
+      );
 
     case "thread.temporary-updated":
-      return updateThreadTemporary(state, event.payload.threadId, event.payload.temporary);
+      return updateThreadOrganisation(
+        state,
+        event.payload.threadId,
+        "temporary",
+        event.payload.temporary ?? undefined,
+      );
 
     case "thread.meta-updated":
       return updateThreadState(state, event.payload.threadId, (thread) => ({

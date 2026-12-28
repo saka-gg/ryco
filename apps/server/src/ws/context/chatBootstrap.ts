@@ -6,7 +6,7 @@ import {
   type ThreadTurnStartBootstrap,
 } from "@ryco/contracts";
 import { isChatProject } from "@ryco/shared/projectKind";
-import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThread";
+import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThreadTitle";
 import { Effect, Option, Schema } from "effect";
 
 import { type ChatFoldersShape, chatProjectTitle } from "../../project/chatFolders.ts";

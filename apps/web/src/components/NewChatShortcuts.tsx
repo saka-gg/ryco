@@ -10,6 +10,7 @@ import { resolveShortcutCommand, shouldIgnoreGlobalNavigationShortcut } from "..
 import {
   startNewChatFromContext,
   startNewLocalThreadFromContext,
+  startNewTemporaryChatFromContext,
   startNewThreadFromContext,
 } from "../lib/chatThreadActions";
 import { isComposerFocused } from "../lib/composerFocus";
@@ -21,7 +22,7 @@ import { selectThreadTerminalState, useTerminalStateStore } from "../terminalSta
 const selectDefaultThreadEnvMode = (settings: UnifiedSettings) => settings.defaultThreadEnvMode;
 
 /**
- * `chat.new`, `chat.newLocal` and `chat.newWithoutProject` on every page of the
+ * `chat.new`, `chat.newLocal`, `chat.newWithoutProject` and `chat.newTemporary` on every page of the
  * app shell (threads, tasks, settings, pull requests, statistics), not only on
  * the chat routes. The frozen phone tier keeps them on its chat routes only.
  */
@@ -63,7 +64,8 @@ export function NewChatShortcuts() {
     if (
       command !== "chat.new" &&
       command !== "chat.newLocal" &&
-      command !== "chat.newWithoutProject"
+      command !== "chat.newWithoutProject" &&
+      command !== "chat.newTemporary"
     ) {
       return;
     }
@@ -88,7 +90,8 @@ export function NewChatShortcuts() {
       handleNewChat,
       handleNewThread,
     };
-    if (command === "chat.newWithoutProject") void startNewChatFromContext(context);
+    if (command === "chat.newTemporary") void startNewTemporaryChatFromContext(context);
+    else if (command === "chat.newWithoutProject") void startNewChatFromContext(context);
     else if (command === "chat.newLocal") void startNewLocalThreadFromContext(context);
     else void startNewThreadFromContext(context);
   });

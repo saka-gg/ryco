@@ -659,11 +659,7 @@ export const makeDeleteConversation =
     if (sessionId === undefined) return Effect.succeed(false);
     return Effect.tryPromise({
       try: async () => {
-        const options = await makeCopilotClientOptions(
-          deps.copilotSettings,
-          deps.environment,
-          cwd,
-        );
+        const options = await makeCopilotClientOptions(deps.copilotSettings, deps.environment, cwd);
         const client = deps.options?.clientFactory?.(options) ?? new CopilotClient(options);
         try {
           await client.start();

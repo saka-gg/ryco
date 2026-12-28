@@ -58,6 +58,7 @@ import {
 import { DiffDisplaySettings, PullRequestPreferenceSettings } from "./SourceControlPreferences";
 import { StatisticsOutsideSessionsSetting } from "./StatisticsOutsideSessionsSetting";
 import { StorageSettings } from "./StorageSettings";
+import { TemporaryChatSettings } from "./TemporaryChatSettings";
 import { ThreadNotificationSettings } from "./ThreadNotificationSettings";
 import { VoiceSettings } from "./VoiceSettings";
 import { UsageLimitSettings } from "./UsageLimitSettings";
@@ -461,6 +462,7 @@ function SectionBody({
             <SettingsSection title={t("heading.askBefore")}>
               <ThreadConfirmationSettings />
             </SettingsSection>
+            <TemporaryChatSettings />
             <LazySharingModeSettings />
           </AppPart>
           <DevicePart storage="device-read">

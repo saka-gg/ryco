@@ -846,6 +846,10 @@
     "./i18n/messages/tasks": {
       "types": "./src/i18n/catalogs/en/tasks.ts",
       "import": "./src/i18n/catalogs/en/tasks.ts"
+    },
+    "./i18n/messages/temporaryChat": {
+      "types": "./src/i18n/catalogs/en/temporaryChat.ts",
+      "import": "./src/i18n/catalogs/en/temporaryChat.ts"
     }
   },
   "scripts": {

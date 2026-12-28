@@ -351,6 +351,7 @@ import {
   pinTimelineToEnd,
 } from "./chat/MessagesTimeline.logic";
 import { NewThreadContextBar } from "./chat/NewThreadContextBar";
+import { TemporaryChatSlot } from "./temporaryChat/TemporaryChatSlots";
 import { LazyEmptyChatBackground } from "./chat/lazyEmptyChatBackground";
 import { NewThreadHero } from "./chat/NewThreadHero";
 import { ThreadHistorySkeleton } from "./chat/ThreadHistorySkeleton";
@@ -5537,6 +5538,9 @@ export default function ChatView(props: ChatViewProps) {
           ...(isLocalDraftThread && draftThread?.toolOverrides
             ? { toolOverrides: draftThread.toolOverrides }
             : {}),
+          ...(isLocalDraftThread && draftThread?.temporary
+            ? { temporary: draftThread.temporary }
+            : {}),
           // Every send of an unsent chat draft: the server allocates its folder
           // and creates the chat project with this id. The project can already
           // be here when an earlier first send failed after creating it; only
@@ -6777,6 +6781,8 @@ export default function ChatView(props: ChatViewProps) {
         tokenMode,
         // The plan's implementation keeps the planning thread's tool switches.
         ...(activeThread.toolOverrides ? { toolOverrides: activeThread.toolOverrides } : {}),
+        // It holds the plan of a temporary chat, so it is one too.
+        ...(activeThread.temporary ? { temporary: activeThread.temporary.rule } : {}),
         branch: activeThreadBranch,
         worktreePath: activeThread.worktreePath,
         createdAt,
@@ -8172,6 +8178,9 @@ export default function ChatView(props: ChatViewProps) {
                   <div aria-hidden className="mb-2 h-5" />
                 )
               ) : null}
+              {presentationTier === "phone" ? null : (
+                <TemporaryChatSlot threadRef={activeThreadRef} place="composer" />
+              )}
               <ComposerQueuedMessages
                 // A thread's wait starts its own deadline.
                 key={activeThreadKey ?? undefined}

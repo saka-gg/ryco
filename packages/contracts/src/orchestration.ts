@@ -2452,7 +2452,7 @@ export type ThreadWorkGroupRecordCommand = typeof ThreadWorkGroupRecordCommand.T
 
 /**
  * What deletes a temporary chat, or null to keep it as an ordinary one, with the chats its agent
- * started. A chat that is not temporary cannot become one. Setting a rule starts its time over.
+ * started. An ordinary chat can only become temporary before its first message. Setting a rule starts its time over.
  * Not thread activity: `updatedAt` stays.
  */
 const ThreadTemporarySetCommand = Schema.Struct({

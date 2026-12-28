@@ -219,6 +219,7 @@ export default {
   "restore.setting.addProjectBaseDirectory": "Basisordner für neue Projekte",
   "restore.setting.confirmThreadArchive": "Archivieren bestätigen",
   "restore.setting.confirmThreadDelete": "Löschen bestätigen",
+  "restore.setting.temporaryChatRule": "Temporäre Chats",
   "restore.setting.confirmThreadUnpin": "Lösen bestätigen",
   "restore.setting.notifyOnTurnCompleteWhenUnfocused": "Thread-Hinweise",
   "restore.setting.threadNotificationSound": "Hinweiston",

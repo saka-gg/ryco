@@ -691,6 +691,7 @@ describe("wsApi", () => {
     const clientSettings = {
       confirmThreadArchive: true,
       confirmThreadDelete: false,
+      temporaryChatRule: { afterMinutes: 60, onClose: false, onSettle: false },
       confirmThreadUnpin: false,
       diffIgnoreWhitespace: true,
       diffWordWrap: true,
@@ -775,6 +776,7 @@ describe("wsApi", () => {
     const clientSettings = {
       confirmThreadArchive: true,
       confirmThreadDelete: false,
+      temporaryChatRule: { afterMinutes: 60, onClose: false, onSettle: false },
       confirmThreadUnpin: false,
       diffIgnoreWhitespace: true,
       diffWordWrap: true,

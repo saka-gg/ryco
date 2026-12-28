@@ -60,6 +60,7 @@ import {
   FolderPlusIcon,
   FolderSymlinkIcon,
   InboxIcon,
+  HatGlassesIcon,
   MessageCircleDashedIcon,
   MessageSquareIcon,
   PinIcon,
@@ -101,6 +102,7 @@ import {
 } from "../lib/sourceControlDiscoveryState";
 import {
   startNewChatFromContext,
+  startNewTemporaryChatFromContext,
   startNewThreadInProjectFromContext,
   startNewThreadFromContext,
 } from "../lib/chatThreadActions";
@@ -1591,6 +1593,21 @@ function OpenCommandPaletteDialog() {
         },
       });
     }
+
+    actionItems.push({
+      kind: "action",
+      value: "action:new-temporary-chat",
+      searchTerms: ["temporary chat", "incognito", "private", "delete itself", "new chat"],
+      title: "New temporary chat",
+      description: "Deletes itself, by a rule you choose",
+      icon: <HatGlassesIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "chat.newTemporary",
+      ...unavailableDescription(dispatchCapability, routedNodeLabel),
+      disabled: !dispatchCapability.allowed,
+      run: async () => {
+        await startNewTemporaryChatFromContext(threadActionContext);
+      },
+    });
 
     actionItems.push({
       kind: "submenu",

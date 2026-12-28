@@ -37,6 +37,7 @@ import settingsUsage from "./settingsUsage.ts";
 import sidebar from "./sidebar.ts";
 import statistics from "./statistics.ts";
 import tasks from "./tasks.ts";
+import temporaryChat from "./temporaryChat.ts";
 
 const messages: LocaleMessages = {
   automations,
@@ -73,6 +74,7 @@ const messages: LocaleMessages = {
   sidebar,
   statistics,
   tasks,
+  temporaryChat,
 };
 
 export default messages;

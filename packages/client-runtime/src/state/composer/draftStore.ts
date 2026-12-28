@@ -58,6 +58,7 @@ import {
   forgetThreadBootstrapSend,
 } from "./threadBootstrapSends.ts";
 import type { UnifiedSettings } from "@ryco/contracts/settings";
+import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
 import { resolveAppModelSelection, resolveAppModelSelectionForInstance } from "./modelSelection.ts";
 import {
   COMPOSER_DRAFT_STORAGE_KEY,
@@ -194,6 +195,11 @@ export interface DraftSessionState {
    * switches were not chosen against.
    */
   toolOverrides?: AgentToolOverrides;
+  /**
+   * The chat will be temporary: its node deletes it by this rule. Stays with the draft wherever it
+   * moves, since it is about what the person writes, not about the project.
+   */
+  temporary?: TemporaryThreadRule;
   branch: string | null;
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
@@ -352,6 +358,8 @@ export interface ComposerDraftStoreState<TImage extends ComposerDraftImage = Com
       tokenMode?: AgentTokenMode;
       /** `null` clears the switches: the thread inherits. */
       toolOverrides?: AgentToolOverrides | null;
+      /** `null` makes it an ordinary chat again. */
+      temporary?: TemporaryThreadRule | null;
     },
   ) => void;
   /**
@@ -878,6 +886,7 @@ function createDraftThreadState(
         options?.interactionMode ?? existingThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
       tokenMode: options?.tokenMode ?? existingThread?.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
       ...draftToolOverridesField(projectChanged ? undefined : existingThread?.toolOverrides),
+      ...draftTemporaryField(existingThread?.temporary),
       fetchOrigin: existingThread?.fetchOrigin ?? true,
       ...CHAT_DRAFT_LOCATION,
       promotedTo: null,
@@ -907,6 +916,7 @@ function createDraftThreadState(
       options?.interactionMode ?? existingThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
     tokenMode: options?.tokenMode ?? existingThread?.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
     ...draftToolOverridesField(projectChanged ? undefined : existingThread?.toolOverrides),
+    ...draftTemporaryField(existingThread?.temporary),
     fetchOrigin: options?.fetchOrigin ?? existingThread?.fetchOrigin ?? true,
     worktreeBranchName: projectChanged
       ? null
@@ -947,6 +957,12 @@ function draftToolOverridesField(overrides: AgentToolOverrides | undefined): {
   return normalized === undefined ? {} : { toolOverrides: normalized };
 }
 
+function draftTemporaryField(rule: TemporaryThreadRule | undefined): {
+  temporary?: TemporaryThreadRule;
+} {
+  return rule === undefined ? {} : { temporary: rule };
+}
+
 function scopedThreadRefsEqual(
   left: ScopedThreadRef | null | undefined,
   right: ScopedThreadRef | null | undefined,
@@ -973,6 +989,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.interactionMode === right.interactionMode &&
     left.tokenMode === right.tokenMode &&
     agentToolOverridesEqual(left.toolOverrides, right.toolOverrides) &&
+    Equal.equals(left.temporary, right.temporary) &&
     left.branch === right.branch &&
     left.worktreePath === right.worktreePath &&
     left.envMode === right.envMode &&
@@ -1378,6 +1395,11 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
                       ? undefined
                       : existing.toolOverrides,
                 ),
+                ...draftTemporaryField(
+                  options.temporary === undefined
+                    ? existing.temporary
+                    : (options.temporary ?? undefined),
+                ),
                 fetchOrigin: options.fetchOrigin ?? existing.fetchOrigin ?? true,
                 worktreeBranchName: projectChanged
                   ? null
@@ -1411,6 +1433,7 @@ export function createComposerDraftStore<TImage extends ComposerDraftImage>(
                 nextDraftThread.interactionMode === existing.interactionMode &&
                 nextDraftThread.tokenMode === existing.tokenMode &&
                 agentToolOverridesEqual(nextDraftThread.toolOverrides, existing.toolOverrides) &&
+                Equal.equals(nextDraftThread.temporary, existing.temporary) &&
                 nextDraftThread.fetchOrigin === (existing.fetchOrigin ?? true) &&
                 nextDraftThread.worktreeBranchName === (existing.worktreeBranchName ?? null) &&
                 nextDraftThread.localTaskId === (existing.localTaskId ?? null) &&

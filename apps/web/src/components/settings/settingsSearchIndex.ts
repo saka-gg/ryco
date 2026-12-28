@@ -286,6 +286,12 @@ const SETTINGS_SEARCH_SPECS: ReadonlyArray<SettingsSearchSpec> = [
     storage: "app",
   },
   {
+    id: "temporary-chats",
+    section: "inbox",
+    storage: "app",
+    targetId: "settings-temporary-chats",
+  },
+  {
     id: "unpin-confirmation",
     section: "inbox",
     storage: "app",

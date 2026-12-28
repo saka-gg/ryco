@@ -310,6 +310,8 @@ export interface InboxSidebarRow {
   readonly lineage: ThreadLineage | null;
   /** The thread's tags; empty when it has none. */
   readonly tags: ReadonlyArray<string>;
+  /** Its node deletes it by a rule of its own. */
+  readonly temporary: boolean;
   /** Who started the thread and who it talks to; set where the inbox shows work groups. */
   readonly origin?: InboxRowOrigin | undefined;
   /** Set on a work group's first thread: the row heads the group in `delegatedChildren`. */
@@ -1371,6 +1373,7 @@ export function buildInboxSidebarModel(input: BuildInboxSidebarInput): InboxSide
       effectiveSettlementTimestamp: entry.lifecycle.effectiveSettlementTimestamp,
       lineage: thread.lineage ?? null,
       tags: thread.tags ?? NO_TAGS,
+      temporary: thread.temporary !== undefined,
       delegatedChildren: NO_DELEGATED_CHILDREN,
       delegatedState: false,
     });

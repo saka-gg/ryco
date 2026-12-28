@@ -37,6 +37,7 @@ import { settingsUsageMessages } from "./settingsUsage.ts";
 import { sidebarMessages } from "./sidebar.ts";
 import { statisticsMessages } from "./statistics.ts";
 import { tasksMessages } from "./tasks.ts";
+import { temporaryChatMessages } from "./temporaryChat.ts";
 
 export const SOURCE_NAMESPACES = [
   automationsMessages,
@@ -73,4 +74,5 @@ export const SOURCE_NAMESPACES = [
   sidebarMessages,
   statisticsMessages,
   tasksMessages,
+  temporaryChatMessages,
 ] as const;

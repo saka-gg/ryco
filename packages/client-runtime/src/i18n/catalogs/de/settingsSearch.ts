@@ -151,6 +151,9 @@ export default {
   "delete-confirmation.title": "Löschen bestätigen",
   "delete-confirmation.description": "Vor dem Löschen eines Threads nachfragen.",
   "delete-confirmation.keywords": "bestätigen entfernen bestätigung",
+  "temporary-chats.title": "Temporäre Chats",
+  "temporary-chats.description": "Was einen neuen temporären Chat löscht, und wann.",
+  "temporary-chats.keywords": "inkognito privat automatisch löschen ablaufen schließen vergänglich",
   "unpin-confirmation.title": "Lösen bestätigen",
   "unpin-confirmation.description":
     "Nachfragen, bevor ein Thread von den angehefteten Threads entfernt wird.",

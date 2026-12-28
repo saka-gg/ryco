@@ -303,10 +303,7 @@ const createdTemporary = (
 ) =>
   temporary === undefined
     ? created
-    : [
-        created,
-        temporaryUpdatedEvent(command, command.threadId, temporary, command.createdAt),
-      ];
+    : [created, temporaryUpdatedEvent(command, command.threadId, temporary, command.createdAt)];
 
 /**
  * A settled message published as history (imported or inherited by a fork), never a live
@@ -1974,7 +1971,10 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
     case "thread.temporary.set": {
       const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
       const { temporary } = thread;
-      if (!isThreadLive(thread) || temporary === undefined) {
+      // A thread made ahead of its first message can still become temporary; a used one cannot.
+      const startsTemporary =
+        temporary === undefined && command.rule !== null && isThreadPristine(thread);
+      if (!isThreadLive(thread) || (temporary === undefined && !startsTemporary)) {
         return yield* new OrchestrationCommandInvariantError({
           commandType: command.type,
           detail: isThreadLive(thread)
@@ -1983,6 +1983,16 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         });
       }
       const occurredAt = nowIso();
+      if (temporary === undefined) {
+        return command.rule === null
+          ? []
+          : temporaryUpdatedEvent(
+              command,
+              thread.id,
+              startedTemporary(command.rule, occurredAt),
+              occurredAt,
+            );
+      }
       if (command.rule === null) {
         // What its agent started was only temporary because of this chat.
         return [thread, ...temporaryDescendants(readModel, thread.id)].map(({ id }) =>

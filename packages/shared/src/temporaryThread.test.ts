@@ -86,7 +86,9 @@ describe("temporaryThreadDue", () => {
     const waiting = { hasPendingApprovals: true };
     expect(temporaryThreadDue(state({ afterMinutes: 1 }, waiting))).toBeNull();
     expect(
-      temporaryThreadDue(state({ afterMinutes: 1, onClose: true }, { ...waiting, closesAt: at(9) })),
+      temporaryThreadDue(
+        state({ afterMinutes: 1, onClose: true }, { ...waiting, closesAt: at(9) }),
+      ),
     ).toEqual({ reason: "closed", atMs: ms(9) });
   });
 });

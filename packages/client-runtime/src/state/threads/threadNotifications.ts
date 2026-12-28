@@ -1,5 +1,5 @@
 import type { EnvironmentId, ScopedThreadRef, ThreadId, TurnId } from "@ryco/contracts";
-import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThread";
+import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThreadTitle";
 import { scopeThreadRef, scopedThreadKey } from "../../scoped.ts";
 import { deriveThreadActivityStatus } from "./threadActivityStatus.ts";
 import {

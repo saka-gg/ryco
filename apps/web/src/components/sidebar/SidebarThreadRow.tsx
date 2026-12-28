@@ -19,6 +19,7 @@ import { usePresentationTier } from "../../hooks/usePresentationTier";
 import { type DraftId } from "../../composerDraftStore";
 import type { SidebarThreadSummary } from "../../types";
 import { prStatusIndicator, resolveThreadPr } from "../ThreadStatusIndicators";
+import { TemporaryRowMark } from "../temporaryChat/TemporaryChatSlots";
 import { ThreadTagChips } from "../ThreadTagChips";
 import { ThreadTerminalIndicator, useThreadTerminalStatus } from "../ThreadTerminalStatus";
 import {
@@ -563,6 +564,11 @@ export const SidebarThreadRowContent = memo(function SidebarThreadRowContent(
                       />
                     ) : null}
                     {isMobile ? null : <ThreadTagChips tags={thread.tags} max={1} />}
+                    {thread.temporary && !isMobile ? (
+                      <span className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground/70 tabular-nums">
+                        <TemporaryRowMark threadRef={threadRef} />
+                      </span>
+                    ) : null}
                   </span>
                 }
               />

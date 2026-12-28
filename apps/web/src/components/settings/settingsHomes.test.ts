@@ -24,6 +24,7 @@ const CLIENT_SETTING_HOMES = {
   hubOnlyEnvironmentIds: "devices",
   confirmThreadArchive: "inbox",
   confirmThreadDelete: "inbox",
+  temporaryChatRule: "inbox",
   confirmThreadUnpin: "inbox",
   diffIgnoreWhitespace: "source-control",
   diffWordWrap: "source-control",

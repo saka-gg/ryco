@@ -624,7 +624,8 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
       const current = providerEventLogFileName(segment, stream);
       for (const name of await fs.promises.readdir(directory)) {
         // The live file and its rotated copies (`.1`, `.1.gz`), never another stream's.
-        if (name !== current && !/^\.\d+(\.gz)?(\.tmp)?$/.test(name.slice(current.length))) continue;
+        if (name !== current && !/^\.\d+(\.gz)?(\.tmp)?$/.test(name.slice(current.length)))
+          continue;
         if (name.startsWith(current)) {
           await fs.promises.rm(path.join(directory, name), { force: true });
         }

@@ -52,6 +52,7 @@ import {
   SIDEBAR_AUTO_SETTLE_DAY_OPTIONS,
   SidebarAutoSettleAfterDays,
 } from "./threadAutoSettlement.ts";
+import { DEFAULT_TEMPORARY_THREAD_RULE, TemporaryThreadRule } from "./temporaryThread.ts";
 
 // ── Client Settings (local-only) ───────────────────────────────
 
@@ -165,6 +166,10 @@ export const ClientSettingsSchema = Schema.Struct({
   whatsNewAfterUpdate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadArchive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmThreadDelete: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // What deletes a new temporary chat; each chat can have its own rule.
+  temporaryChatRule: TemporaryThreadRule.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_TEMPORARY_THREAD_RULE)),
+  ),
   confirmThreadUnpin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   diffIgnoreWhitespace: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffWordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -1611,6 +1616,7 @@ export const ClientSettingsPatch = Schema.Struct({
   whatsNewAfterUpdate: Schema.optionalKey(Schema.Boolean),
   confirmThreadArchive: Schema.optionalKey(Schema.Boolean),
   confirmThreadDelete: Schema.optionalKey(Schema.Boolean),
+  temporaryChatRule: Schema.optionalKey(TemporaryThreadRule),
   confirmThreadUnpin: Schema.optionalKey(Schema.Boolean),
   diffIgnoreWhitespace: Schema.optionalKey(Schema.Boolean),
   diffWordWrap: Schema.optionalKey(Schema.Boolean),

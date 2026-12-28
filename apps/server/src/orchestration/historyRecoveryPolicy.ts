@@ -252,7 +252,9 @@ export const withThreadHistoryRecovery = <A extends ThreadStreamItemLike, E, R>(
               const left = active && mode === "passive" ? options.viewers?.noteLeft : undefined;
               active = mode === "active";
               return Effect.andThen(
-                left === undefined ? viewing(active) : Effect.andThen(left(threadId), viewing(active)),
+                left === undefined
+                  ? viewing(active)
+                  : Effect.andThen(left(threadId), viewing(active)),
                 turnedActive ? readOnOpen : Effect.void,
               );
             }),

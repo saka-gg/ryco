@@ -18,6 +18,9 @@ export default {
   "confirm.unpinDescription":
     "Nachfragen, bevor ein Thread aus dem angehefteten Bereich entfernt wird.",
   "confirm.unpinLabel": "Lösen angehefteter Threads bestätigen",
+  "temporary.title": "Temporäre Chats",
+  "temporary.description":
+    "Was einen neuen löscht. Er wird endgültig gelöscht, und jeder Chat kann eine eigene Regel haben.",
   "retention.title": "Aufbewahrung",
   "retention.archive":
     "Archivierte Unterhaltungen bleiben unbegrenzt erhalten. Du kannst sie jederzeit wiederherstellen.",

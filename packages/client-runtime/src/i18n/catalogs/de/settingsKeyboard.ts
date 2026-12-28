@@ -40,6 +40,7 @@ export default {
   "command.chat.new": "Neuer Chat",
   "command.chat.newLocal": "Neuer Chat (lokale Umgebung)",
   "command.chat.newWithoutProject": "Neuer Chat ohne Projekt",
+  "command.chat.newTemporary": "Neuer temporärer Chat",
   "command.composer.stash": "Prompt zurücklegen oder Ablage öffnen",
   "command.editor.openFavorite": "Im bevorzugten Editor öffnen",
   "command.modelPicker.toggle": "Modellauswahl ein- oder ausblenden",

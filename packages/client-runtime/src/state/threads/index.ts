@@ -34,6 +34,7 @@ export * from "./threadNotificationFeed.ts";
 export * from "./usageLimit.ts";
 export * from "./usageLimitNotices.ts";
 export * from "./sharingPrivacy.ts";
+export * from "./temporaryThreads.ts";
 export * from "./privateThreadTags.ts";
 export * from "./pullRequestWatch.ts";
 export * from "./pullRequestWatchPasses.ts";

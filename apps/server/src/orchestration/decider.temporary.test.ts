@@ -1,6 +1,7 @@
 import {
   CommandId,
   EventId,
+  MessageId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -158,9 +159,31 @@ describe("decider temporary chats", () => {
     }),
   );
 
-  it.effect("never makes an ordinary thread temporary", () =>
+  it.effect("makes an ordinary thread temporary only before its first message", () =>
     Effect.gen(function* () {
-      const model = yield* dispatch(yield* withProject, create(CHAT));
+      const unused = yield* dispatch(yield* withProject, create(CHAT));
+      const marked = yield* dispatch(unused, {
+        type: "thread.temporary.set",
+        commandId: id(),
+        threadId: CHAT,
+        rule: RULE,
+      });
+      assert.deepEqual(threadOf(marked, CHAT).temporary?.rule, RULE);
+
+      const model = yield* dispatch(unused, {
+        type: "thread.turn.start",
+        commandId: id(),
+        threadId: CHAT,
+        message: {
+          messageId: MessageId.make("message"),
+          role: "user",
+          text: "Hello",
+          attachments: [],
+        },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdAt: AT,
+      });
       assert.equal(
         yield* refused(model, {
           type: "thread.temporary.set",

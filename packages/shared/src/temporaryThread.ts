@@ -10,18 +10,8 @@ import type {
 
 import { queuedTurnIdleBlocker, type QueuedTurnIdleInput } from "./threadSettlement.ts";
 
-/** What a temporary chat is called wherever its own title would outlive it. */
-export const TEMPORARY_THREAD_TITLE = "Temporary chat";
-
 /** What a person can start with; the node takes any number of minutes up to 30 days. */
 export const TEMPORARY_THREAD_MINUTE_CHOICES = [5, 30, 60, 8 * 60, 24 * 60, 7 * 24 * 60] as const;
-
-/** A temporary chat as Ryco offers it first: gone an hour after the last word. */
-export const DEFAULT_TEMPORARY_THREAD_RULE: TemporaryThreadRule = {
-  afterMinutes: 60,
-  onClose: false,
-  onSettle: false,
-};
 
 /** Leaving a chat deletes it this much later, so coming straight back finds it. */
 export const TEMPORARY_THREAD_LEFT_GRACE_MS = 2 * 60_000;

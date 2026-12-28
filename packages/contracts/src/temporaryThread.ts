@@ -36,6 +36,13 @@ export const MANUAL_TEMPORARY_THREAD_RULE: TemporaryThreadRule = {
   onSettle: false,
 };
 
+/** What a new temporary chat starts with until the person chooses: gone after an hour's silence. */
+export const DEFAULT_TEMPORARY_THREAD_RULE: TemporaryThreadRule = {
+  afterMinutes: 60,
+  onClose: false,
+  onSettle: false,
+};
+
 export const ThreadTemporary = Schema.Struct({
   rule: TemporaryThreadRule,
   /** When the rule was last set: time without activity never counts from before it. */
@@ -65,6 +72,17 @@ export type StoredThreadTemporary = typeof StoredThreadTemporary.Type;
 
 /** Null first: the lenient form would read null, which says that the chat is kept, as temporary. */
 export const StoredThreadTemporaryChange = Schema.Union([Schema.Null, StoredThreadTemporary]);
+
+/**
+ * Drivers whose own copy of a conversation the node deletes with the chat (each one's adapter has
+ * `deleteConversation`). Any other provider keeps the files it wrote.
+ */
+export const DRIVERS_DELETING_CONVERSATIONS: ReadonlySet<string> = new Set([
+  "codex",
+  "claudeAgent",
+  "opencode",
+  "copilot",
+]);
 
 /** Why the node deleted a temporary chat. `parent`: the chat it belongs to went. */
 export const TemporaryThreadDeletionReason = Schema.Literals([

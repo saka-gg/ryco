@@ -55,6 +55,7 @@ export const CLIENT_SETTINGS_FILE_SCOPE = {
   whatsNewAfterUpdate: true,
   confirmThreadArchive: true,
   confirmThreadDelete: true,
+  temporaryChatRule: true,
   confirmThreadUnpin: true,
   diffIgnoreWhitespace: true,
   diffWordWrap: true,

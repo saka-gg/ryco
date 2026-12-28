@@ -23,6 +23,7 @@ import type { LinkedWorktreeItem } from "../worktrees/LinkedWorktreeItemDialog";
 import { usePerfMark } from "../../perf/tabSwitchInstrumentation";
 import { formatLiveAgentCount, LiveAgentCountBadge } from "../LiveAgentCountBadge";
 import { preloadWorkspacePanelForIntent } from "../../workspacePanelPreload";
+import { TemporaryChatSlot } from "../temporaryChat/TemporaryChatSlots";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -125,6 +126,7 @@ export const ChatHeader = memo(function ChatHeader({
           the other header controls; renders nothing outside hosted-hub
           sessions. */}
       <HostedThreadConnectionBadge environmentId={props.activeThreadEnvironmentId} />
+      <TemporaryChatSlot threadRef={props.activeThreadRef} place="header" />
       <Tooltip>
         <TooltipTrigger
           render={

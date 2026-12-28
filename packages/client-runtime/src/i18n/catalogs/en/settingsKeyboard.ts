@@ -24,6 +24,7 @@ const commandTitles = {
   "command.chat.new": "New chat",
   "command.chat.newLocal": "New chat (local environment)",
   "command.chat.newWithoutProject": "New chat without a project",
+  "command.chat.newTemporary": "New temporary chat",
   "command.composer.stash": "Stash prompt or open stash",
   "command.editor.openFavorite": "Open in preferred editor",
   "command.modelPicker.toggle": "Toggle model picker",

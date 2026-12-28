@@ -21,7 +21,7 @@
  * @module temporaryThreadErase
  */
 import type { CheckpointRef, ProviderInstanceId, ThreadId } from "@ryco/contracts";
-import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThread";
+import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThreadTitle";
 import { Data, Effect, type Schema } from "effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -143,11 +143,7 @@ export const makeThreadErasure = (sql: SqlClient.SqlClient, deps: ThreadErasureD
       }),
     );
 
-  const inBatches = (
-    threadId: ThreadId,
-    head: number,
-    remove: Effect.Effect<number, SqlError>,
-  ) =>
+  const inBatches = (threadId: ThreadId, head: number, remove: Effect.Effect<number, SqlError>) =>
     Effect.gen(function* () {
       while (true) {
         const removed = yield* whileDeleted(threadId, head, remove);
@@ -299,10 +295,7 @@ export const makeThreadErasure = (sql: SqlClient.SqlClient, deps: ThreadErasureD
       yield* deps.awaitCleanup(threadId, deletion.head);
       const readers = yield* globalUpperBound(sql, Number.MAX_SAFE_INTEGER);
       if (readers < Math.max(deletion.newest, deletion.head)) return "busy";
-      const attempt = (
-        what: string,
-        effect: Effect.Effect<void, ThreadErasureError | SqlError>,
-      ) =>
+      const attempt = (what: string, effect: Effect.Effect<void, ThreadErasureError | SqlError>) =>
         options.lastTry
           ? effect.pipe(
               Effect.catch((error) =>

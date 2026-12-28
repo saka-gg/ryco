@@ -2716,8 +2716,9 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     deleteConversation: ({ instanceId, resumeCursor, cwd }) =>
       Effect.gen(function* () {
         const adapter = yield* registry.getByInstance(instanceId);
-        yield* adapter.deleteConversation?.({ resumeCursor, ...(cwd ? { cwd } : {}) }) ??
-          Effect.void;
+        yield* (
+          adapter.deleteConversation?.({ resumeCursor, ...(cwd ? { cwd } : {}) }) ?? Effect.void
+        );
       }),
     readThreadHistory: (threadId, input) =>
       Effect.gen(function* () {

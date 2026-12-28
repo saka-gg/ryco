@@ -13,6 +13,9 @@ export const settingsInboxMessages = defineMessages("settingsInbox", {
   "confirm.unpinTitle": "Unpin confirmation",
   "confirm.unpinDescription": "Ask before removing a thread from the pinned section.",
   "confirm.unpinLabel": "Confirm thread unpinning",
+  "temporary.title": "Temporary chats",
+  "temporary.description":
+    "What deletes a new one. It is deleted for good, and each chat can have its own rule.",
   "retention.title": "Retention",
   "retention.archive": "Archived conversations are kept indefinitely. Unarchive them at any time.",
   "retention.permanentDelete":
