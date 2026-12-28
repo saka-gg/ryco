@@ -480,6 +480,10 @@ export class DesktopWorkspaceRelayManager {
         cleanup();
         return;
       }
+      if (resolvedPreparation.kind === "unavailable") {
+        retryAfterMs = resolvedPreparation.retryAfterMs;
+        throw new Error("Desktop workspace target cannot be prepared now.");
+      }
       if (resolvedPreparation.kind !== "native") {
         retryable = false;
         if (resolvedPreparation.kind === "update-required") {
@@ -599,6 +603,7 @@ export class DesktopWorkspaceRelayManager {
         code: failureCode,
         reason: failureReason,
         retryable,
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
       });
       this.#reportLost(prepared);
       throw new Error("Desktop workspace relay activation failed.");

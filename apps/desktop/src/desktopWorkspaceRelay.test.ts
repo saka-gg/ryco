@@ -15,6 +15,7 @@ import {
   type DesktopWorkspaceRelayAuthority,
   type DesktopWorkspaceTransportEvent,
 } from "./desktopWorkspaceRelay.ts";
+import type { DesktopNativeE2eePreparation } from "./desktopNativeE2eeHandshake.ts";
 
 function unavailableAuthority(): DesktopWorkspaceRelayAuthority {
   return {
@@ -532,6 +533,23 @@ describe("desktop relay attempt ownership", () => {
     });
     expect(f.destroy).toHaveBeenCalledOnce();
     expect(f.authority.onAccountAuthorizationRevoked).not.toHaveBeenCalled();
+  });
+
+  it("tries again when an attempt could not be prepared for now, and not when it was refused", async () => {
+    const f = relayFixture();
+    const closeAfter = async (preparation: DesktopNativeE2eePreparation) => {
+      vi.mocked(f.authority.prepareE2ee).mockResolvedValueOnce(preparation);
+      const transportId = f.manager.prepare(f.environmentId);
+      await expect(f.manager.activate(transportId)).rejects.toThrow();
+      return f.emit.mock.calls.at(-1)![0];
+    };
+    // The machine was not back yet when the Hub was, or the Hub was still restarting.
+    expect(await closeAfter({ kind: "unavailable" })).toMatchObject({ retryable: true });
+    expect(await closeAfter({ kind: "unavailable", retryAfterMs: 4_000 })).toMatchObject({
+      retryable: true,
+      retryAfterMs: 4_000,
+    });
+    expect(await closeAfter({ kind: "strict-unavailable" })).toMatchObject({ retryable: false });
   });
 
   it("leaves other nodes connected when only one node revokes access", async () => {
