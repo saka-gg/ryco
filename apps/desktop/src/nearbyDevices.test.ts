@@ -86,8 +86,6 @@ function make(ports: Partial<NearbyDevicesPorts> = {}) {
     nowMs: () => now,
     pause: async (ms) => {
       now += ms;
-      // Lets the test act between two polls.
-      await new Promise((resolve) => setTimeout(resolve, 1));
     },
     ...ports,
   });
