@@ -12,6 +12,7 @@ import type { ComputerTurnIntent } from "@ryco/contracts";
 import {
   stageComputerTurn,
   computerTurnPlan,
+  computerTurnRuntimeMode,
   usesOriginalCua,
 } from "../../computer/computerTurnLifecycle.ts";
 import { parseComputerInvocation } from "@ryco/shared/computerInvocation";
@@ -1473,6 +1474,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
     /** Where the user sent the turn from (`turnOrigin`): another device adds one line. */
     readonly origin?: TurnOrigin;
     readonly computerUse?: ComputerTurnIntent;
+    readonly acceptedRuntimeMode: RuntimeMode;
     readonly attachments?: ReadonlyArray<ChatAttachment>;
     readonly modelSelection?: ModelSelection;
     readonly interactionMode?: ProviderInteractionMode;
@@ -1489,27 +1491,22 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
             createdBefore: input.createdAt,
           })
         : undefined;
-    const originalCua = usesOriginalCua(
-      input.computerUse
-        ? { intent: input.computerUse, runtimeMode: thread.runtimeMode }
-        : undefined,
-    );
+    const computerPlan = input.computerUse
+      ? {
+          intent: input.computerUse,
+          text: input.messageText,
+          runtimeMode: computerTurnRuntimeMode(input.acceptedRuntimeMode, thread.runtimeMode),
+          label: thread.title,
+          temporary: thread.temporary !== undefined,
+          createdAt: input.createdAt,
+          ...(previousAssistantText ? { previousAssistantText } : {}),
+        }
+      : undefined;
+    const originalCua = usesOriginalCua(computerPlan);
     const computerCatalogChanged =
       Boolean(previousComputerPlan) !== Boolean(input.computerUse) ||
       usesOriginalCua(previousComputerPlan) !== originalCua;
-    stageComputerTurn(
-      input.threadId,
-      input.computerUse
-        ? {
-            intent: input.computerUse,
-            text: input.messageText,
-            runtimeMode: thread.runtimeMode,
-            label: thread.title,
-            createdAt: input.createdAt,
-            ...(previousAssistantText ? { previousAssistantText } : {}),
-          }
-        : undefined,
-    );
+    stageComputerTurn(input.threadId, computerPlan);
     yield* ensureSessionForThread(input.threadId, input.createdAt, {
       fenceSequence: input.fenceSequence,
       kind: "turn",
@@ -2105,8 +2102,9 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       stageComputerTurn(threadId, {
         intent: event.payload.computerUse,
         text: input.messageText,
-        runtimeMode: thread.runtimeMode,
+        runtimeMode: computerTurnRuntimeMode(event.payload.runtimeMode, thread.runtimeMode),
         label: thread.title,
+        temporary: thread.temporary !== undefined,
         createdAt: event.payload.createdAt,
       });
     const project = yield* resolveProject(thread.projectId);
@@ -2450,6 +2448,7 @@ const makeProviderCommandReactor = Effect.fnUntraced(function* (
       ...(referenceContext !== undefined ? { referenceContext } : {}),
       ...(event.payload.origin !== undefined ? { origin: event.payload.origin } : {}),
       ...(event.payload.computerUse ? { computerUse: event.payload.computerUse } : {}),
+      acceptedRuntimeMode: event.payload.runtimeMode,
       ...(message.attachments !== undefined ? { attachments: message.attachments } : {}),
       ...(turnModelSelection !== undefined ? { modelSelection: turnModelSelection } : {}),
       interactionMode: event.payload.interactionMode,
