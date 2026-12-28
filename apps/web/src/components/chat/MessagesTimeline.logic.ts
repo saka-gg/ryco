@@ -59,6 +59,8 @@ export const TIMELINE_MINIMAP_HIT_STRIP_LEFT = 12;
 export const TIMELINE_MINIMAP_HIT_STRIP_MAX_WIDTH = 40;
 export const TIMELINE_MINIMAP_EXPANDED_HIT_STRIP_WIDTH = "22rem";
 const TIMELINE_MINIMAP_PREVIEW_MAX_LENGTH = 240;
+/** How much of a message its preview reads first: almost always enough to fill it. */
+const TIMELINE_MINIMAP_PREVIEW_SCAN_LENGTH = 512;
 
 export interface TimelineMinimapItem {
   readonly id: string;
@@ -599,11 +601,13 @@ export function deriveTimelineMinimapItems(
     items.push({
       id: row.id,
       rowIndex: index,
-      userText: compactTimelineMinimapPreview(
-        deriveDisplayedUserMessageForTier(row.message.text, presentationTier).visibleText,
-      ),
-      assistantText: compactTimelineMinimapPreview(
-        resolveFinalAssistantTextForTimelineTurn(rows, index),
+      userText:
+        presentationTier === "desktop"
+          ? cachedMinimapPreview(row.message, desktopUserMinimapPreview)
+          : userMinimapPreview(row.message, presentationTier),
+      assistantText: cachedMinimapPreview(
+        resolveFinalAssistantMessageForTimelineTurn(rows, index),
+        assistantMinimapPreview,
       ),
     });
   }
@@ -611,17 +615,61 @@ export function deriveTimelineMinimapItems(
   return items;
 }
 
-function resolveFinalAssistantTextForTimelineTurn(
+/**
+ * A stored message never changes in place, so neither does its preview (a user message's as the
+ * desktop shows it). Every activity of a running turn derives the items again.
+ */
+const minimapPreviewByMessage = new WeakMap<ChatMessage, string | null>();
+
+function cachedMinimapPreview(
+  message: ChatMessage | null,
+  derive: (message: ChatMessage) => string | null,
+): string | null {
+  if (message === null) return null;
+  let preview = minimapPreviewByMessage.get(message);
+  if (preview === undefined) {
+    preview = derive(message);
+    minimapPreviewByMessage.set(message, preview);
+  }
+  return preview;
+}
+
+const userMinimapPreview = (message: ChatMessage, tier: PresentationTier) =>
+  compactTimelineMinimapPreview(deriveDisplayedUserMessageForTier(message.text, tier).visibleText);
+const desktopUserMinimapPreview = (message: ChatMessage) => userMinimapPreview(message, "desktop");
+const assistantMinimapPreview = (message: ChatMessage) =>
+  compactTimelineMinimapPreview(message.text);
+
+/** Keeps the previous items while none changed, so the minimap and its scroll handler hold. */
+export function stableTimelineMinimapItems(
+  previous: TimelineMinimapItem[],
+  next: TimelineMinimapItem[],
+): TimelineMinimapItem[] {
+  return previous.length === next.length &&
+    previous.every((item, index) => {
+      const other = next[index]!;
+      return (
+        item.id === other.id &&
+        item.rowIndex === other.rowIndex &&
+        item.userText === other.userText &&
+        item.assistantText === other.assistantText
+      );
+    })
+    ? previous
+    : next;
+}
+
+function resolveFinalAssistantMessageForTimelineTurn(
   rows: ReadonlyArray<MessagesTimelineRow>,
   userRowIndex: number,
-): string | null {
-  let finalAssistantText: string | null = null;
+): ChatMessage | null {
+  let finalAssistantMessage: ChatMessage | null = null;
 
   for (let index = userRowIndex + 1; index < rows.length; index += 1) {
     const row = rows[index];
     if (row?.kind === "chapter") {
       if (row.message) {
-        finalAssistantText = row.message.text;
+        finalAssistantMessage = row.message;
       }
       continue;
     }
@@ -632,15 +680,21 @@ function resolveFinalAssistantTextForTimelineTurn(
       break;
     }
     if (row.message.role === "assistant") {
-      finalAssistantText = row.message.text;
+      finalAssistantMessage = row.message;
     }
   }
 
-  return finalAssistantText;
+  return finalAssistantMessage;
 }
 
 function compactTimelineMinimapPreview(text: string | null | undefined): string | null {
-  const compact = text?.replace(/\s+/g, " ").trim() ?? "";
+  if (!text) return null;
+  // The preview shows the text's head: scan only as far as it takes to fill it.
+  let compact = "";
+  for (let end = TIMELINE_MINIMAP_PREVIEW_SCAN_LENGTH; ; end *= 2) {
+    compact = text.slice(0, end).replace(/\s+/g, " ").trim();
+    if (compact.length > TIMELINE_MINIMAP_PREVIEW_MAX_LENGTH || end >= text.length) break;
+  }
   if (compact.length === 0) {
     return null;
   }

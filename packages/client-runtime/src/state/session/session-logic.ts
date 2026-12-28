@@ -764,7 +764,10 @@ export function deriveWorkLogEntries(
         ? { ...activity, kind: "tool.updated" }
         : activity;
     if (shouldIncludeActivityInWorkLog(visibleActivity, latestTurnId, options?.agentTimeline)) {
-      const entry = toDerivedWorkLogEntry(visibleActivity, startedAtByToolCallId);
+      // The agent timeline rewrites its entries (`sequence`), so it gets its own.
+      const entry = options?.agentTimeline
+        ? toDerivedWorkLogEntry(visibleActivity, startedAtByToolCallId)
+        : cachedDerivedWorkLogEntry(activity, startedAtByToolCallId);
       const sequence =
         (entry.toolCallId ? firstSequenceByToolId.get(entry.toolCallId) : undefined) ??
         activity.sequence;
@@ -953,9 +956,15 @@ function shouldIncludeActivityInWorkLog(
 }
 
 function toWorkLogEntries(entries: ReadonlyArray<DerivedWorkLogEntry>): WorkLogEntry[] {
-  return collapseDerivedWorkLogEntries(entries).map(
-    ({ activityKind: _activityKind, collapseKey: _collapseKey, ...entry }) => entry,
-  );
+  return collapseDerivedWorkLogEntries(entries).map((derived) => {
+    let entry = publicEntryByDerived.get(derived);
+    if (entry === undefined) {
+      const { activityKind: _activityKind, collapseKey: _collapseKey, ...rest } = derived;
+      entry = rest;
+      publicEntryByDerived.set(derived, entry);
+    }
+    return entry;
+  });
 }
 
 function isPlanBoundaryToolActivity(activity: OrchestrationThreadActivity): boolean {
@@ -1004,6 +1013,33 @@ function toReasoningWorkLogEntry(
   }
   return entry;
 }
+
+const derivedEntryByActivity = new WeakMap<OrchestrationThreadActivity, DerivedWorkLogEntry>();
+
+/**
+ * An activity's work-log entry, read from its payload once instead of on every event of its
+ * thread. Stored activities are immutable, so an entry only changes with its call's start time.
+ * Entries are shared between derivations: never write to one.
+ */
+function cachedDerivedWorkLogEntry(
+  activity: OrchestrationThreadActivity,
+  startedAtByToolCallId: ReadonlyMap<string, string>,
+): DerivedWorkLogEntry {
+  const cached = derivedEntryByActivity.get(activity);
+  if (
+    cached !== undefined &&
+    (cached.toolCallId === undefined ||
+      cached.startedAt === startedAtByToolCallId.get(cached.toolCallId))
+  ) {
+    return cached;
+  }
+  const entry = toDerivedWorkLogEntry(activity, startedAtByToolCallId);
+  derivedEntryByActivity.set(activity, entry);
+  return entry;
+}
+
+/** The entry without its internal fields: one object per derived entry, so its row keeps it. */
+const publicEntryByDerived = new WeakMap<DerivedWorkLogEntry, WorkLogEntry>();
 
 function toDerivedWorkLogEntry(
   activity: OrchestrationThreadActivity,
@@ -2219,7 +2255,7 @@ export function deriveThreadActivityViewModel(
     }
 
     if (shouldIncludeActivityInWorkLog(activity, effectiveLatestTurnId)) {
-      workLogState.push(toDerivedWorkLogEntry(activity, startedAtByToolCallId));
+      workLogState.push(cachedDerivedWorkLogEntry(activity, startedAtByToolCallId));
     }
   }
 
