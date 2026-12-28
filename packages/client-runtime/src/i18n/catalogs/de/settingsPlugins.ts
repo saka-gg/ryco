@@ -8,7 +8,14 @@ import type { settingsPluginsMessages } from "../en/settingsPlugins.ts";
 export default {
   "error.unknown": "Ein Fehler ist aufgetreten.",
 
-  "tokenMode.title": "Token-Modus",
+  "tokenSaving.title": "Token sparen",
+  "tokenSaving.description":
+    "Kürzere Antworten und Plugins, die Ausgaben verdichten; ausgeschaltet bleiben beide dem Nachrichtenfeld und neuen Sitzungen fern.",
+  "tokenSaving.unsupportedStatus":
+    "Aktualisiere Ryco auf diesem Gerät, um es ein- oder auszuschalten.",
+  "tokenSaving.stillRuns":
+    "RTK verdichtet Befehlsausgaben weiterhin: Es hat einen eigenen Hook in deinen Agents, den Ryco nicht ändert. Zum Entfernen auf diesem Gerät ausführen:",
+
   "tokenMode.description":
     "Gilt für neue Threads und Entwürfe. Bestehende Threads behalten ihren eigenen Modus.",
   "tokenMode.selectLabel": "Standard-Token-Modus",

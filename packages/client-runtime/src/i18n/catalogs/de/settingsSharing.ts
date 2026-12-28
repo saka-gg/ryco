@@ -29,6 +29,7 @@ export default {
   "setting.worktreeDependencyReuse.title": "Worktree-Abhängigkeiten",
   "setting.defaultThreadEnvMode.title": "Neue Threads",
   "setting.defaultAgentTokenMode.title": "Standard-Token-Modus",
+  "setting.tokenSaving.title": "Token sparen",
   "setting.addProjectBaseDirectory.title": "Projekt hinzufügen beginnt in",
   "setting.commitMessageInstructions.title": "Anweisungen für Commit-Nachrichten",
   "setting.pullRequestInstructions.title": "Anweisungen für Pull Requests",

@@ -355,9 +355,10 @@ export const settingsSearchMessages = defineMessages("settingsSearch", {
   "usage-limit-warnings.title": "Usage-limit warnings",
   "usage-limit-warnings.description": "Show or hide usage-limit banners in chats.",
   "usage-limit-warnings.keywords": "limit rate warning banner hide quota",
-  "ryco-plugins.title": "Ryco plugins",
-  "ryco-plugins.description": "Plugins Ryco installs into each agent on this device.",
-  "ryco-plugins.keywords": "plugin skills claude codex opinionated install",
+  "ryco-plugins.title": "Token saving",
+  "ryco-plugins.description": "Turn token modes and the plugins for them on or off.",
+  "ryco-plugins.keywords":
+    "plugin skills claude codex opinionated install rtk caveman reduce usage",
   "remote-environments.title": "Remote environments",
   "remote-environments.description": "Devices this app connects to, and adding another.",
   "remote-environments.keywords": "add device environment remote ssh pair connect hub",

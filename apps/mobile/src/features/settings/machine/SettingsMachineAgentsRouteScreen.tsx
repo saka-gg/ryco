@@ -2,6 +2,8 @@ import { MenuView, type MenuAction, type NativeActionEvent } from "@react-native
 import type { StaticScreenProps } from "@react-navigation/native";
 import { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 import type { EnvironmentId, McpServer } from "@ryco/contracts";
+import { settingSharedAtVersion } from "@ryco/shared/settingsSharing";
+import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 import { useState, type ReactNode } from "react";
 import { Alert, Linking, RefreshControl, ScrollView, Switch, View } from "react-native";
 
@@ -10,6 +12,7 @@ import { useEnvironmentApi } from "../../../connection/useEnvironmentApi";
 import { useTranslation } from "../../../i18n";
 import { SettingsRow } from "../components/SettingsRow";
 import { SettingsSection } from "../components/SettingsSection";
+import { SettingsSwitchRow } from "../components/SettingsSwitchRow";
 import {
   buildAgentControlSectionView,
   buildMcpSectionView,
@@ -41,6 +44,12 @@ export function SettingsMachineAgentsRouteScreen(props: Props) {
   const connectedApi = useEnvironmentApi(environmentId);
   const { state, controller } = useMachineAgents(machine.connected ? connectedApi : undefined);
   const editable = machine.editable;
+  const tokenSaving = machine.config !== null && tokenSavingOn(machine.config.settings);
+  // An older Ryco has no such switch.
+  const tokenSavingKnown = settingSharedAtVersion(
+    machine.config?.environment.capabilities.settingsSharingVersion,
+    "tokenSaving",
+  );
   const mcp = buildMcpSectionView({ state: state.mcp, editable }, t);
   const plugins = buildPluginsSectionView({ state: state.plugins, editable }, t);
   const agentControl = buildAgentControlSectionView(
@@ -236,20 +245,34 @@ export function SettingsMachineAgentsRouteScreen(props: Props) {
           )}
         </SettingsSection>
 
-        <SettingsSection title={t("agents.plugins.title")} footer={t("agents.plugins.footer")}>
-          {plugins.notice !== null ? (
-            <SettingsRow first label={plugins.notice} />
-          ) : (
-            plugins.rows.map((row, index) => (
-              <PluginRow
-                key={row.key}
-                row={row}
-                first={index === 0}
-                onAction={(actionId) => onPluginAction(row, actionId)}
-              />
-            ))
-          )}
-        </SettingsSection>
+        {tokenSavingKnown && machine.config ? (
+          <SettingsSection footer={t("agents.tokenSaving.footer")}>
+            <SettingsSwitchRow
+              first
+              label={t("agents.tokenSaving.title")}
+              value={tokenSaving}
+              disabled={!editable || machine.saving}
+              onValueChange={(value) => void machine.writeShared("tokenSaving", value)}
+            />
+          </SettingsSection>
+        ) : null}
+
+        {tokenSaving ? (
+          <SettingsSection title={t("agents.plugins.title")} footer={t("agents.plugins.footer")}>
+            {plugins.notice !== null ? (
+              <SettingsRow first label={plugins.notice} />
+            ) : (
+              plugins.rows.map((row, index) => (
+                <PluginRow
+                  key={row.key}
+                  row={row}
+                  first={index === 0}
+                  onAction={(actionId) => onPluginAction(row, actionId)}
+                />
+              ))
+            )}
+          </SettingsSection>
+        ) : null}
 
         <SettingsSection
           title={t("agents.control.title")}

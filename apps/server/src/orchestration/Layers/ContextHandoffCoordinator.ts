@@ -25,12 +25,14 @@ import {
 } from "@ryco/contracts";
 import { DEFAULT_CONTEXT_HANDOFF_INPUT_BUDGET } from "@ryco/shared/contextWindow";
 import { getModelDisplayLabel } from "@ryco/shared/model";
+import { effectiveTokenMode, tokenSavingOn } from "@ryco/shared/tokenSaving";
 import { Cause, Effect, Layer, Option, Ref, Schema } from "effect";
 
 import { serverCommandId } from "../commandOrigin.ts";
 import { ModelManifest, BUNDLED_MODEL_MANIFEST } from "../../provider/ModelManifest.ts";
 import { resolveHandoffBudgetFromManifest } from "../../provider/ModelContextWindow.ts";
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import {
   contextHandoffContextBytesTotal,
   contextHandoffContextEntriesTotal,
@@ -296,10 +298,27 @@ export const makeContextHandoffCoordinator = Effect.gen(function* () {
   const providerRegistry = yield* ProviderRegistry;
   const orchestrationEngine = yield* OrchestrationEngineService;
   const projectionSnapshotQuery = yield* ProjectionSnapshotQuery;
+  const serverSettings = yield* Effect.serviceOption(ServerSettingsService);
   const inFlight = yield* Ref.make(new Set<ContextHandoffId>());
 
+  /** The node's settings, or undefined where they cannot be read: stored modes then apply. */
+  const readSettings = Effect.suspend(() =>
+    Option.isSome(serverSettings)
+      ? serverSettings.value.getSettings.pipe(Effect.option, Effect.map(Option.getOrUndefined))
+      : Effect.undefined,
+  );
+
+  /** The thread with the token mode its sessions run with, which token saving may switch off. */
   const resolveThread = (threadId: ThreadId) =>
-    projectionSnapshotQuery.getThreadDetailById(threadId).pipe(Effect.map(Option.getOrUndefined));
+    Effect.gen(function* () {
+      const thread = Option.getOrUndefined(
+        yield* projectionSnapshotQuery.getThreadDetailById(threadId),
+      );
+      const settings = thread === undefined ? undefined : yield* readSettings;
+      return thread === undefined || settings === undefined
+        ? thread
+        : { ...thread, tokenMode: effectiveTokenMode(settings, thread.tokenMode) };
+    });
 
   const setThreadSession = (input: {
     readonly threadId: ThreadId;
@@ -803,6 +822,7 @@ export const makeContextHandoffCoordinator = Effect.gen(function* () {
         thread: input.thread,
         projects: project ? [project] : [],
       });
+      const settings = yield* readSettings;
       const fresh = yield* input.control.guardStart(
         providerService.startFreshSession(record.threadId, {
           threadId: record.threadId,
@@ -813,6 +833,7 @@ export const makeContextHandoffCoordinator = Effect.gen(function* () {
           modelSelection: record.targetSelection,
           runtimeMode: input.thread.runtimeMode,
           tokenMode: input.thread.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+          ...(settings === undefined || tokenSavingOn(settings) ? {} : { tokenSaving: false }),
           ...(project?.customSystemPrompt
             ? { customSystemPrompt: project.customSystemPrompt }
             : {}),

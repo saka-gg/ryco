@@ -628,6 +628,7 @@ const SETTINGS_SEARCH_SPECS: ReadonlyArray<SettingsSearchSpec> = [
     id: "ryco-plugins",
     section: "plugins",
     storage: "device",
+    targetId: "shared-setting-tokenSaving",
   },
   {
     id: "remote-environments",

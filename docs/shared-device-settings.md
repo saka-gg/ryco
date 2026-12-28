@@ -31,8 +31,9 @@ stamp. Devices are the source of truth; there is no Hub copy and no client-side 
 - **Shareable** keys: worktree, branch and thread defaults, setup script, paths (`worktreeRoot`,
   `chatsRoot`, `addProjectBaseDirectory`), git writing style and instructions, pull request
   templates, response streaming, auto-settle, usage-limit recovery, provider update checks,
-  automatic updates, retention, lifecycle suggestions, chat folder cleanup, agent token mode,
-  model prices, Agent Control (on/off and delegation limits).
+  automatic updates, retention, lifecycle suggestions, chat folder cleanup,
+  [token saving](token-saving.md) and the agent token mode, model prices, Agent Control (on/off
+  and delegation limits).
 - **Device-only** keys: everything keyed by node-local ids (project maps, provider instances and
   the model selections that name them), the machine icon, agent CPU priority, provider binaries
   and secrets, CLIProxyAPI hubs, observability and event logs. A test fails when a

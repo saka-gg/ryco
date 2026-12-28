@@ -59,6 +59,11 @@ export const OpinionatedPluginStatus = Schema.Struct({
   checkedAt: IsoDateTime,
   version: Schema.optional(TrimmedNonEmptyString),
   detail: Schema.optional(TrimmedNonEmptyString),
+  /**
+   * Commands that remove what the plugin registered with the agents themselves. It keeps running
+   * there whatever Ryco's token saving is set to. Absent: nothing of the kind was found.
+   */
+  removalCommands: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   manualSteps: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),

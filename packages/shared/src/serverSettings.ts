@@ -66,18 +66,26 @@ function responseStreamingModeFromLegacyTokenStreaming(
 }
 
 /**
- * Upgrades a settings file written before `responseStreamingMode`: a saved token-streaming
- * opt-in keeps token output. Everything else in the object is left to the schema.
+ * Upgrades a settings file written by an older version; everything else in the object is left to
+ * the schema. Before `responseStreamingMode`, a saved token-streaming opt-in keeps token output.
+ * Before `tokenSaving`, a picked default token mode turns it on for good, so choosing "Off" for
+ * the default later does not take the controls away.
  */
 export function migrateLegacyServerSettings(persisted: unknown): unknown {
-  if (
-    !Predicate.isObject(persisted) ||
-    Object.hasOwn(persisted, "responseStreamingMode") ||
-    persisted.enableLegacyTokenStreaming !== true
-  ) {
-    return persisted;
-  }
-  return { ...persisted, responseStreamingMode: "token" satisfies ResponseStreamingMode };
+  if (!Predicate.isObject(persisted)) return persisted;
+  const tokenOutput =
+    !Object.hasOwn(persisted, "responseStreamingMode") &&
+    persisted.enableLegacyTokenStreaming === true;
+  const tokenSaving =
+    !Object.hasOwn(persisted, "tokenSaving") &&
+    (persisted.defaultAgentTokenMode === "balanced" ||
+      persisted.defaultAgentTokenMode === "aggressive");
+  if (!tokenOutput && !tokenSaving) return persisted;
+  return {
+    ...persisted,
+    ...(tokenOutput ? { responseStreamingMode: "token" satisfies ResponseStreamingMode } : {}),
+    ...(tokenSaving ? { tokenSaving } : {}),
+  };
 }
 
 function shouldReplaceTextGenerationModelSelection(
