@@ -1,3 +1,4 @@
+import { fakeEnvironmentApi } from "../../test/fakeEnvironmentApi";
 import {
   DEFAULT_MODEL,
   EnvironmentId,
@@ -1450,10 +1451,10 @@ describe("the first send of a temporary chat", () => {
     sent.input.thread.isLocalDraftThread = true;
     sent.input.thread.isFirstMessage = true;
     sent.input.thread.temporary = temporary;
-    sent.input.dispatch.api = {
+    sent.input.dispatch.api = fakeEnvironmentApi({
       orchestration: { dispatchCommand: sent.dispatchCommand },
       server: { getConfig: async () => ({ environment: { capabilities } }) as ServerConfig },
-    } as never;
+    });
     return sent;
   }
 

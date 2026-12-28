@@ -1,3 +1,4 @@
+import { DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS } from "@ryco/contracts/settings";
 import type {
   OrchestrationLatestTurnState,
   OrchestrationSessionStatus,
@@ -6,7 +7,12 @@ import type {
   ThreadSettlementOverride,
 } from "@ryco/contracts";
 
-export { resolveAutoSettleAfterDays } from "./autoSettleRule.ts";
+/** Missing preferences use the shared default; null is an explicit opt-out. */
+export function resolveAutoSettleAfterDays(
+  value: SidebarAutoSettleAfterDays | undefined,
+): SidebarAutoSettleAfterDays {
+  return value === undefined ? DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS : value;
+}
 
 export const QUEUED_TURN_START_GRACE_MS = 2 * 60 * 1_000;
 export const THREAD_AUTO_SETTLE_DAY_MS = 24 * 60 * 60 * 1_000;

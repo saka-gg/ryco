@@ -6,7 +6,7 @@ import type {
   ServerConfigStreamEvent,
 } from "@ryco/contracts";
 import type { ServerSettingsPatch, SidebarAutoSettleAfterDays } from "@ryco/contracts/settings";
-import { resolveAutoSettleAfterDays } from "@ryco/shared/autoSettleRule";
+import { resolveAutoSettleAfterDays } from "@ryco/shared/threadSettlement";
 
 import {
   clearServerConfigState,

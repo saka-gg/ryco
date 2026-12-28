@@ -27,7 +27,7 @@ export const KNOWN_BAILOUTS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "PairingRouteSurface",
   ],
   "src/components/automations/useAutomationCentre.ts": ["useAutomationCentre"],
-  "src/components/chat/TextAttachmentPreview.tsx": ["TextAttachmentPreview"],
+  "src/components/chat/AttachmentDocumentPreview.tsx": ["TextAttachmentPreview"],
   "src/components/chat/ChatPanes.tsx": ["ChatPanes"],
   "src/components/chat/ContextHandoffInspectionPanel.tsx": ["ContextHandoffInspectionPanel"],
   "src/components/chat/OptionalQuestionCard.tsx": ["OptionalQuestionCard"],

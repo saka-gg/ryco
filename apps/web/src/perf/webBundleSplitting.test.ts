@@ -348,7 +348,7 @@ describe("web bundle splitting boundaries", () => {
     // `React.lazy` commits its fallback on every first mount and React then
     // holds the reveal for up to 300 ms; code-split surfaces use
     // `preloadableLazy` instead. Allowed: the frozen phone tier, render-null or
-    // overlay guards whose fallback never shows content, and the attachment previews.
+    // overlay guards whose fallback never shows content, and the PDF preview.
     const allowed = new Set([
       "main.tsx",
       "routes/__root.tsx",

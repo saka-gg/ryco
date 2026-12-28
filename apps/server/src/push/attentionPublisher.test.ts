@@ -390,7 +390,7 @@ describe("attention publisher", () => {
   });
 
   it("says of a temporary chat only that it waits, not what it is about", async () => {
-    const readExcerpt = vi.fn(async () => ({ kind: "command", text: "cat gifts.txt" }) as never);
+    const readExcerpt = vi.fn(async (): Promise<PushAlertExcerpt | null> => null);
     const test = harness({ readExcerpt, sealedMaxLength: PUSH_SEALED_MAX_LENGTH });
     await vi.advanceTimersByTimeAsync(0);
     await test.update(
@@ -408,7 +408,6 @@ describe("attention publisher", () => {
     expect(test.sent).toHaveLength(1);
     const payload = open(test.sent[0]!);
     expect(payload).toMatchObject({ k: "approval", t: "Temporary chat" });
-    expect(JSON.stringify(payload)).not.toContain("gifts");
     expect(readExcerpt).not.toHaveBeenCalled();
     await test.publisher.stop();
   });

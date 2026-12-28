@@ -231,15 +231,21 @@ describe("environment rows", () => {
       "thread-1": [chatMessage("m1", "kept")],
       "thread-2": [chatMessage("m2", "gone")],
     });
-    const summaries = state.sidebarThreadSummaryById as unknown as Record<string, object>;
-    summaries["thread-2"] = {
-      ...summaries["thread-2"],
-      temporary: {
-        rule: { afterMinutes: 60, onClose: false, onSettle: false },
-        since: "2026-08-02T00:00:00.000Z",
+    const id = ThreadId.make("thread-2");
+    const temporary = {
+      ...state,
+      sidebarThreadSummaryById: {
+        ...state.sidebarThreadSummaryById,
+        [id]: {
+          ...state.sidebarThreadSummaryById[id]!,
+          temporary: {
+            rule: { afterMinutes: 60, onClose: false, onSettle: false },
+            since: "2026-08-02T00:00:00.000Z",
+          },
+        },
       },
     };
-    const rows = createEnvironmentRowSerializer(roomy).serialize(state, ENV, { content: true });
+    const rows = createEnvironmentRowSerializer(roomy).serialize(temporary, ENV, { content: true });
     expect(rows.threads.map((row) => row.threadId)).toEqual(["thread-1"]);
     expect(rows.bodies.map((row) => row.threadId)).toEqual(["thread-1"]);
   });

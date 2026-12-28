@@ -11,7 +11,6 @@ import {
   CommandId,
   MessageId,
   type OrchestrationCommand,
-  type OrchestrationEvent,
   ProjectId,
   ProviderInstanceId,
   type TemporaryThreadRule,
@@ -19,7 +18,7 @@ import {
   TurnId,
 } from "@ryco/contracts";
 import { getEffectiveSettlementTimestamp } from "@ryco/shared/threadSettlement";
-import { Effect, Layer, ManagedRuntime, Option } from "effect";
+import { Effect, Layer, ManagedRuntime, Option, Stream } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -163,21 +162,10 @@ async function startSystem(databasePath: string, outside: Outside) {
   );
   /** Hands the runtime what was committed since, as its subscription would. */
   const observeNew = async () => {
-    const rows = await runtime.runPromise(
-      sql<{ sequence: number; type: string; streamId: string; kind: string; payload: string }>`
-        SELECT sequence, event_type AS type, stream_id AS "streamId", aggregate_kind AS kind,
-          payload_json AS payload
-        FROM orchestration_events WHERE sequence > ${observed} ORDER BY sequence
-      `,
-    );
-    for (const row of rows) {
-      observed = Number(row.sequence);
-      temporaryThreads.observe({
-        type: row.type,
-        aggregateKind: row.kind,
-        aggregateId: row.streamId,
-        payload: JSON.parse(row.payload),
-      } as unknown as OrchestrationEvent);
+    const events = await runtime.runPromise(Stream.runCollect(engine.readEvents(observed)));
+    for (const event of events) {
+      observed = event.sequence;
+      temporaryThreads.observe(event);
     }
   };
   return {

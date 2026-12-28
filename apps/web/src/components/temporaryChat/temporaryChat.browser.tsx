@@ -2,14 +2,13 @@ import "../../index.css";
 
 import {
   DEFAULT_CLIENT_SETTINGS,
-  type EnvironmentApi,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
 } from "@ryco/contracts";
 import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
-import type { EnvironmentState, SidebarThreadSummary } from "@ryco/client-runtime/state/threads";
+import type { SidebarThreadSummary } from "@ryco/client-runtime/state/threads";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -24,7 +23,8 @@ import {
   replaceClientSettingsSnapshot,
   setClientSettingsHydrated,
 } from "../../hooks/clientSettingsStore";
-import { useStore } from "../../store";
+import { selectEnvironmentState, useStore } from "../../store";
+import { fakeEnvironmentApi } from "../../../test/fakeEnvironmentApi";
 import { TemporaryRuleFields } from "./TemporaryRulePanel";
 import { TemporaryChatBadge, TemporaryChatBar } from "./temporaryChatSurfaces";
 
@@ -58,10 +58,10 @@ function seed(temporary = true) {
     activeEnvironmentId: environmentId,
     environmentStateById: {
       [environmentId]: {
+        ...selectEnvironmentState(useStore.getState(), null),
         threadIds: [threadId],
         sidebarThreadSummaryById: { [threadId]: summary },
-        threadShellById: {},
-      } as unknown as EnvironmentState,
+      },
     },
   });
 }
@@ -70,9 +70,10 @@ beforeEach(() => {
   setClientSettingsHydrated(true);
   replaceClientSettingsSnapshot(DEFAULT_CLIENT_SETTINGS);
   dispatch.mockClear();
-  __setEnvironmentApiOverrideForTests(environmentId, {
-    orchestration: { dispatchCommand: dispatch },
-  } as unknown as EnvironmentApi);
+  __setEnvironmentApiOverrideForTests(
+    environmentId,
+    fakeEnvironmentApi({ orchestration: { dispatchCommand: dispatch } }),
+  );
 });
 
 afterEach(async () => {
@@ -120,18 +121,16 @@ it("says so when nothing deletes the chat by itself", async () => {
   await render(<Fields onChange={onChange} />);
   await page.getByRole("combobox", { name: "Without activity for" }).click();
   await page.getByRole("option", { name: "Never for that" }).click();
-  await expect.element(page.getByRole("status")).toHaveTextContent("Nothing deletes it by itself");
+  await expect.element(page.getByText(/^Nothing deletes it by itself/)).toBeVisible();
   await page.getByRole("switch", { name: /When I close it/ }).click();
   expect(onChange).toHaveBeenLastCalledWith({ afterMinutes: null, onClose: true, onSettle: false });
-  await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+  await expect.element(page.getByText(/^Nothing deletes it by itself/)).not.toBeInTheDocument();
 });
 
 it("shows when an open chat goes, and keeps it", async () => {
   seed();
   await render(<TemporaryChatBar threadRef={ref} />);
-  await expect
-    .element(page.getByRole("group", { name: "Temporary chat" }))
-    .toHaveTextContent("Deleted in 60 minutes");
+  await expect.element(page.getByText(/Deleted in 60 minutes/).last()).toBeVisible();
   await page.getByRole("button", { name: "Keep this chat" }).click();
   await vi.waitFor(() =>
     expect(dispatch).toHaveBeenCalledWith(

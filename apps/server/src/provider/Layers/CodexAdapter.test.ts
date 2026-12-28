@@ -337,14 +337,23 @@ it.effect("deletes a conversation through Codex's own app-server, by its thread 
       storedThreadReader: {
         withClient: (use) =>
           use(
-            {
+            // A client with this one method: any other call fails the test.
+            Object.assign(Object.create(null), {
               request: (method: string, payload: unknown) =>
                 Effect.sync(() => {
                   requests.push([method, payload]);
                   return {};
                 }),
-            } as unknown as Parameters<typeof use>[0],
-            { initialize: {} as never, retire: Effect.void },
+            }),
+            {
+              initialize: {
+                codexHome: "/codex",
+                platformFamily: "unix",
+                platformOs: "linux",
+                userAgent: "codex",
+              },
+              retire: Effect.void,
+            },
           ),
         retireIfBinaryChanged: Effect.void,
         starts: () => 0,
