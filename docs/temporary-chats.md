@@ -11,8 +11,9 @@ provider as in any other chat, and the provider's own terms decide what it keeps
 
 ## Starting one
 
-- **Temporary** above the composer of a new chat. One press makes the draft temporary and opens
-  its rule. Press it again to change the rule or to make it an ordinary chat.
+- **Temporary** above the composer of a new chat, a switch: one press makes the draft temporary, the
+  next makes it an ordinary chat again. A right-click on it (or the keyboard's menu key) opens when new
+  temporary chats are deleted.
 - **New temporary chat** in the command palette.
 - The `chat.newTemporary` shortcut, ⌘⌥⇧N on macOS and Ctrl+Alt+Shift+N elsewhere.
 
@@ -21,8 +22,9 @@ switch either, because the task keeps its chat. A node that does not support tem
 (`temporaryThreads` in its capabilities) shows no switch, and a temporary draft is never sent to
 one: you see an error and nothing is sent.
 
-New temporary chats start with the rule under **Settings → Inbox & threads → Temporary chats**,
-which belongs to the app you use. Out of the box that is one hour without activity.
+New temporary chats start with the rule behind that right-click, which is also under **Settings → Inbox &
+threads → Temporary chats** and belongs to the app you use. Out of the box that is one hour without
+activity. An open chat's own rule is behind the time in its header.
 
 ## What deletes it
 

@@ -17,7 +17,7 @@ import {
 import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
 import { DRIVERS_DELETING_CONVERSATIONS, sameTemporaryRule } from "@ryco/shared/temporaryThread";
 import { HatGlassesIcon } from "lucide-react";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 
 import { type DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useEnvironmentServerConfigSelector } from "../../hooks/useChatsAvailability";
@@ -67,7 +67,8 @@ function RulePanel({
   readonly title: string;
   readonly rule: TemporaryThreadRule;
   readonly driver: ProviderDriverKind | null;
-  readonly footer: ReactNode;
+  /** What an open chat can do about it. */
+  readonly footer?: ReactNode;
   readonly onChange: (rule: TemporaryThreadRule) => void;
 }) {
   const t = useTranslation(temporaryChatMessages);
@@ -97,26 +98,28 @@ function RulePanel({
           </p>
         )}
       </div>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-        {footer}
-        {sameTemporaryRule(rule, defaultRule) ? null : (
-          <Button
-            size="xs"
-            variant="ghost"
-            className="-mr-1.5 text-muted-foreground"
-            onClick={() => updateSettings({ temporaryChatRule: rule })}
-          >
-            {t("panel.default")}
-          </Button>
-        )}
-      </div>
+      {footer === undefined ? null : (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+          {footer}
+          {sameTemporaryRule(rule, defaultRule) ? null : (
+            <Button
+              size="xs"
+              variant="ghost"
+              className="-mr-1.5 text-muted-foreground"
+              onClick={() => updateSettings({ temporaryChatRule: rule })}
+            >
+              {t("panel.default")}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
 /**
- * The switch above a new chat's composer. Off, one press makes the chat temporary by the default
- * rule and opens what that means; on, it says the rule and opens it again.
+ * The switch above a new chat's composer: on or off, by the rule for new temporary chats. That rule
+ * is behind a right-click (or the keyboard's menu key), and the same as in the settings.
  */
 export function TemporaryDraftPill({
   draftId,
@@ -130,6 +133,7 @@ export function TemporaryDraftPill({
   readonly onClosed?: (() => void) | undefined;
 }) {
   const t = useTranslation(temporaryChatMessages);
+  const pillRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const rule = useComposerDraftStore((store) => store.getDraftSession(draftId)?.temporary);
   const instanceId = useComposerDraftStore(
@@ -137,52 +141,62 @@ export function TemporaryDraftPill({
   );
   const driver = useDriver(environmentId, instanceId);
   const defaultRule = useSettings((settings) => settings.temporaryChatRule);
+  const { updateSettings } = useUpdateSettings();
   const setRule = (next: TemporaryThreadRule | null) =>
     useComposerDraftStore.getState().setDraftThreadContext(draftId, { temporary: next });
   const on = rule !== undefined;
   return (
-    <Popover
-      open={open && on}
-      onOpenChange={(next) => {
-        if (next && !on) setRule(defaultRule);
-        setOpen(next);
-        if (!next) onClosed?.();
-      }}
-    >
-      <PopoverTrigger
+    <>
+      <button
+        ref={pillRef}
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={t("title")}
+        title={t("pill.hint", { status: on ? ruleText(t, rule) : t("pill.offHint") })}
         disabled={disabled}
-        aria-label={on ? t("pill.label", { status: ruleText(t, rule) }) : t("pill.off")}
-        title={on ? ruleText(t, rule) : t("pill.offHint")}
+        data-disabled={disabled ? "" : undefined}
         data-on={on}
-        className="new-thread-pill temporary-chat-pill"
+        className="new-thread-pill new-thread-worktree-toggle temporary-chat-pill"
+        onClick={() => {
+          setRule(on ? null : defaultRule);
+          onClosed?.();
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setOpen(true);
+        }}
       >
+        <span aria-hidden className="new-thread-worktree-switch" />
         <HatGlassesIcon aria-hidden className="size-3.5 shrink-0" />
-        <span className="truncate">{on ? ruleText(t, rule) : t("pill.off")}</span>
-      </PopoverTrigger>
-      <PopoverPopup side="top" align="start" sideOffset={8} viewportClassName="p-4">
-        {rule === undefined ? null : (
+        <span className="truncate">{t("pill.off")}</span>
+      </button>
+      <Popover
+        open={open && !disabled}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) onClosed?.();
+        }}
+      >
+        <PopoverPopup
+          anchor={pillRef}
+          side="top"
+          align="start"
+          sideOffset={8}
+          viewportClassName="p-4"
+        >
           <RulePanel
-            title={t("panel.draftTitle")}
-            rule={rule}
+            title={t("panel.settingsTitle")}
+            rule={rule ?? defaultRule}
             driver={driver}
-            onChange={setRule}
-            footer={
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => {
-                  setOpen(false);
-                  setRule(null);
-                  onClosed?.();
-                }}
-              >
-                {t("panel.off")}
-              </Button>
-            }
+            onChange={(next) => {
+              updateSettings({ temporaryChatRule: next });
+              if (on) setRule(next);
+            }}
           />
-        )}
-      </PopoverPopup>
-    </Popover>
+        </PopoverPopup>
+      </Popover>
+    </>
   );
 }
 

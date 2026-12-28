@@ -10,6 +10,7 @@ export default {
   title: "Temporärer Chat",
   "pill.off": "Temporär",
   "pill.offHint": "Einen Chat beginnen, der sich selbst löscht",
+  "pill.hint": "{status}. Rechtsklick, um zu wählen, wann.",
   "pill.label": "Temporärer Chat: {status}",
 
   "span.seconds": { one: "{count} Sekunde", other: "{count} Sekunden" },
@@ -31,7 +32,7 @@ export default {
   "status.waiting": "Bleibt, solange er auf deine Antwort wartet",
   "status.children": "Wird mit dem Chat gelöscht, der ihn gestartet hat",
 
-  "panel.draftTitle": "Dieser Chat löscht sich selbst",
+  "panel.settingsTitle": "Neue temporäre Chats",
   "panel.openTitle": "Temporärer Chat",
   "panel.description":
     "Sein Gerät löscht ihn endgültig, mit allem, was Ryco davon gespeichert hat. Was zuerst eintritt:",
@@ -56,7 +57,6 @@ export default {
     "{provider} behält vielleicht, was dorthin gesendet wurde, nach eigenen Bedingungen. Seine Dateien auf dem Gerät werden gelöscht.",
   "panel.staysProviderCopy":
     "{provider} behält auf dem Gerät eine eigene Kopie des Gesprächs. Ryco kann sie nicht löschen.",
-  "panel.off": "Zu einem normalen Chat machen",
   "panel.default": "Neue temporäre Chats so beginnen",
 
   "keep.action": "Diesen Chat behalten",

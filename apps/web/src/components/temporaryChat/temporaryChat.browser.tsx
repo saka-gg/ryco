@@ -20,13 +20,15 @@ import {
 } from "../../environmentApi";
 import {
   __resetClientSettingsPersistenceForTests,
+  getClientSettingsSnapshot,
   replaceClientSettingsSnapshot,
   setClientSettingsHydrated,
 } from "../../hooks/clientSettingsStore";
+import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { selectEnvironmentState, useStore } from "../../store";
 import { fakeEnvironmentApi } from "../../../test/fakeEnvironmentApi";
 import { TemporaryRuleFields } from "./TemporaryRulePanel";
-import { TemporaryChatBadge, TemporaryChatBar } from "./temporaryChatSurfaces";
+import { TemporaryChatBadge, TemporaryChatBar, TemporaryDraftPill } from "./temporaryChatSurfaces";
 
 const environmentId = EnvironmentId.make("environment-temporary");
 const threadId = ThreadId.make("thread-temporary");
@@ -81,6 +83,11 @@ afterEach(async () => {
   __resetClientSettingsPersistenceForTests();
   __resetEnvironmentApiOverridesForTests();
   useStore.setState({ activeEnvironmentId: null, environmentStateById: {} });
+  useComposerDraftStore.setState({
+    draftsByThreadKey: {},
+    draftThreadsByThreadKey: {},
+    logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+  });
 });
 
 function Fields(props: { readonly onChange: (rule: TemporaryThreadRule) => void }) {
@@ -95,6 +102,21 @@ function Fields(props: { readonly onChange: (rule: TemporaryThreadRule) => void 
     />
   );
 }
+
+function draft() {
+  const draftId = DraftId.make("draft-temporary");
+  useComposerDraftStore
+    .getState()
+    .setLogicalProjectDraftThreadId(
+      "project",
+      { environmentId, projectId: ProjectId.make("project") },
+      draftId,
+      { envMode: "local" },
+    );
+  return draftId;
+}
+const ruleOf = (draftId: DraftId) =>
+  useComposerDraftStore.getState().getDraftSession(draftId)?.temporary;
 
 it("writes a custom time once it is typed, never a digit of it", async () => {
   const onChange = vi.fn();
@@ -155,4 +177,52 @@ it("changes the rule of an open chat, and shows nothing on an ordinary one", asy
   );
   seed(false);
   await vi.waitFor(() => expect(screen.container.textContent).toBe(""));
+});
+
+it("turns a new chat temporary and back with one press each", async () => {
+  const draftId = draft();
+  const onClosed = vi.fn();
+  await render(
+    <TemporaryDraftPill
+      draftId={draftId}
+      environmentId={environmentId}
+      disabled={false}
+      onClosed={onClosed}
+    />,
+  );
+  const pill = page.getByRole("switch", { name: "Temporary chat" });
+  await expect.element(pill).not.toBeChecked();
+  await pill.click();
+  await expect.element(pill).toBeChecked();
+  expect(ruleOf(draftId)).toEqual(HOUR);
+  // Nothing opens: the press is the whole of it.
+  expect(page.getByRole("combobox").query()).toBeNull();
+  await pill.click();
+  await expect.element(pill).not.toBeChecked();
+  expect(ruleOf(draftId)).toBeUndefined();
+  expect(onClosed).toHaveBeenCalledTimes(2);
+});
+
+it("opens when new ones are deleted on a right-click, for this chat and the next", async () => {
+  const draftId = draft();
+  await render(
+    <TemporaryDraftPill draftId={draftId} environmentId={environmentId} disabled={false} />,
+  );
+  const pill = page.getByRole("switch", { name: "Temporary chat" });
+  await pill.click({ button: "right" });
+  const onClose = page.getByRole("switch", { name: /When I close it/ });
+  await onClose.click();
+  // Choosing when does not turn it on.
+  await expect.element(pill).not.toBeChecked();
+  expect(getClientSettingsSnapshot().temporaryChatRule).toEqual({ ...HOUR, onClose: true });
+  await userEvent.keyboard("{Escape}");
+  await expect.element(onClose).not.toBeInTheDocument();
+
+  await pill.click();
+  expect(ruleOf(draftId)).toEqual({ ...HOUR, onClose: true });
+  await pill.click({ button: "right" });
+  await page.getByRole("switch", { name: /When I settle it/ }).click();
+  await vi.waitFor(() =>
+    expect(ruleOf(draftId)).toEqual({ ...HOUR, onClose: true, onSettle: true }),
+  );
 });
