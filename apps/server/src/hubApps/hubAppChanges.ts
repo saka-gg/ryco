@@ -21,6 +21,7 @@ import {
   type OrchestrationThreadShell,
   type ProjectId as ProjectIdType,
   type RuntimeMode,
+  type ServerProvider,
   type ThreadId,
 } from "@ryco/contracts";
 import type {
@@ -29,6 +30,7 @@ import type {
   HubAppRequest,
   HubAppRequestsReadInput,
   HubAppRequestState,
+  HubAppSpeed,
   HubAppThreadsSendInput,
   HubAppThreadsStartInput,
   HubAppThreadsStopInput,
@@ -54,6 +56,7 @@ import {
   resolveModelSelection,
   supportedRuntimeMode,
   withEffort,
+  withSpeed,
 } from "./hubAppModels.ts";
 import {
   allowsProject,
@@ -369,6 +372,7 @@ export const startThread = (context: HubAppRequestContext, input: HubAppThreadsS
       model: input.model,
       agent: input.agent,
       effort: input.effort,
+      speed: input.speed,
     });
     const ceiling = ceilingOf(context);
     if (input.runtimeMode !== undefined && isRuntimeModeAbove(input.runtimeMode, ceiling)) {
@@ -505,9 +509,13 @@ export const updateThread = (context: HubAppRequestContext, input: HubAppThreads
       input.title === undefined &&
       input.archived === undefined &&
       input.model === undefined &&
-      input.effort === undefined
+      input.effort === undefined &&
+      input.speed === undefined
     ) {
-      return yield* failCall("invalid", "Say what to change: title, archived, model or effort.");
+      return yield* failCall(
+        "invalid",
+        "Say what to change: title, archived, model, effort or speed.",
+      );
     }
     const thread = yield* requireThread(context, input.threadId);
     if (input.archived === true && isRunningTurn(thread)) {
@@ -517,7 +525,10 @@ export const updateThread = (context: HubAppRequestContext, input: HubAppThreads
       );
     }
     const edits =
-      input.title !== undefined || input.model !== undefined || input.effort !== undefined;
+      input.title !== undefined ||
+      input.model !== undefined ||
+      input.effort !== undefined ||
+      input.speed !== undefined;
     if (edits && input.archived !== false) yield* refuseArchived(thread);
     let modelSelection: ModelSelection | undefined;
     if (input.model !== undefined) {
@@ -532,13 +543,10 @@ export const updateThread = (context: HubAppRequestContext, input: HubAppThreads
         current: thread.modelSelection,
         model: input.model,
         effort: input.effort,
+        speed: input.speed,
       });
-    } else if (input.effort !== undefined) {
-      modelSelection = yield* withEffort(
-        yield* deps.getProviders,
-        thread.modelSelection,
-        input.effort,
-      );
+    } else if (input.effort !== undefined || input.speed !== undefined) {
+      modelSelection = yield* retuned(yield* deps.getProviders, thread.modelSelection, input);
     }
     return yield* submit(
       context,
@@ -551,6 +559,18 @@ export const updateThread = (context: HubAppRequestContext, input: HubAppThreads
         modelSelection,
       }),
     );
+  });
+
+/** The same model at another effort level, speed tier or both. */
+const retuned = (
+  providers: ReadonlyArray<ServerProvider>,
+  selection: ModelSelection,
+  to: { readonly effort?: string | undefined; readonly speed?: HubAppSpeed | undefined },
+) =>
+  Effect.gen(function* () {
+    const levelled =
+      to.effort === undefined ? selection : yield* withEffort(providers, selection, to.effort);
+    return to.speed === undefined ? levelled : yield* withSpeed(providers, levelled, to.speed);
   });
 
 /** The same for every retry, so a request sent twice at once is one plan. */
@@ -621,11 +641,12 @@ export const updateProject = (context: HubAppRequestContext, input: HubAppProjec
     if (
       input.title === undefined &&
       input.defaultModel === undefined &&
-      input.defaultEffort === undefined
+      input.defaultEffort === undefined &&
+      input.defaultSpeed === undefined
     ) {
       return yield* failCall(
         "invalid",
-        "Say what to change: title, defaultModel or defaultEffort.",
+        "Say what to change: title, defaultModel, defaultEffort or defaultSpeed.",
       );
     }
     const project = yield* resolveProject(context, input.project);
@@ -640,12 +661,13 @@ export const updateProject = (context: HubAppRequestContext, input: HubAppProjec
             project,
             model: input.defaultModel,
             effort: input.defaultEffort,
+            speed: input.defaultSpeed,
           })
-        : input.defaultEffort !== undefined
-          ? yield* withEffort(
+        : input.defaultEffort !== undefined || input.defaultSpeed !== undefined
+          ? yield* retuned(
               providers,
               resolveProjectPreferences({ settings, project }).initialModelSelection.value,
-              input.defaultEffort,
+              { effort: input.defaultEffort, speed: input.defaultSpeed },
             )
           : null;
     const titleChanges = input.title !== undefined && input.title !== project.title;

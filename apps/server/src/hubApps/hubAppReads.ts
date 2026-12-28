@@ -29,9 +29,12 @@ import type {
   HubAppThreadsWaitInput,
   HubAppThreadsWaitResult,
 } from "@ryco/contracts/hub-app-calls";
-import { HUB_APP_WAIT_MAX_SECONDS } from "@ryco/contracts/hub-app-calls";
+import {
+  HUB_APP_MESSAGE_TEXT_MAX_CHARS,
+  HUB_APP_WAIT_MAX_SECONDS,
+} from "@ryco/contracts/hub-app-calls";
 import { isAttachmentOnlyMessage } from "@ryco/shared/turnReply";
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 
 import { wakeOnSubscription } from "../agentControl/eventDrivenWait.ts";
 import { readThreadMessages, waitForThreads } from "../agentControl/Mcp/threadReads.ts";
@@ -68,7 +71,7 @@ const LIST_LIMIT_DEFAULT = 20;
 const MESSAGE_LIMIT_DEFAULT = 20;
 /** The text of one page of messages, and the most one message takes of it. */
 const PAGE_TEXT_CHARS = 90_000;
-const MESSAGE_TEXT_CHARS = 40_000;
+const MESSAGE_TEXT_CHARS = HUB_APP_MESSAGE_TEXT_MAX_CHARS;
 /** The last reply of each thread a wait answers with: eight of them fit in one answer. */
 const WAIT_REPLY_CHARS = 10_000;
 const PATCH_CHARS = 90_000;
@@ -77,6 +80,8 @@ const CHANGED_FILES_MAX = 300;
 const PATCH_FILES_MAX = 64;
 /** Enough of a thread's newest messages to find what its agent said last. */
 const LAST_REPLY_WINDOW = 10;
+/** How far a wait's `asOf` lies before its reading: at worst a reply is told twice, never lost. */
+const AS_OF_MARGIN_MS = 5_000;
 
 const INVALID_CURSOR = "This cursor is not one an earlier answer gave out. Start again without it.";
 
@@ -200,10 +205,11 @@ export const readThread = (context: HubAppRequestContext, input: HubAppThreadsRe
       ),
     );
     // The newest keep their text; what is left of the budget goes to the older ones.
+    const perMessage = Math.min(MESSAGE_TEXT_CHARS, input.maxCharsPerMessage ?? MESSAGE_TEXT_CHARS);
     let remaining = PAGE_TEXT_CHARS;
     const newestFirst: Array<HubAppMessage> = [];
     for (const message of messages.toReversed()) {
-      const view = toHubAppMessage(message, Math.min(MESSAGE_TEXT_CHARS, remaining));
+      const view = toHubAppMessage(message, Math.min(perMessage, remaining));
       remaining -= view.text.length;
       newestFirst.push(view);
     }
@@ -256,8 +262,15 @@ export const searchThreads = (context: HubAppRequestContext, input: HubAppThread
     } satisfies HubAppThreadsSearchResult;
   });
 
-/** What the thread's agent said last, when it said anything lately. */
-const readLastReply = (context: HubAppRequestContext, threadId: ThreadId) =>
+/**
+ * What the thread's agent said last, when it said anything lately. With `sinceMs`, only when it
+ * was written or went on being written from then on: the caller has the rest.
+ */
+const readLastReply = (
+  context: HubAppRequestContext,
+  threadId: ThreadId,
+  sinceMs: number | undefined,
+) =>
   readThreadMessages(context.deps.projections, {
     threadId,
     limit: LAST_REPLY_WINDOW,
@@ -267,7 +280,12 @@ const readLastReply = (context: HubAppRequestContext, threadId: ThreadId) =>
       const reply = messages.findLast(
         (message) => message.role === "assistant" && !isAttachmentOnlyMessage(message),
       );
-      return reply === undefined ? null : toHubAppMessage(reply, WAIT_REPLY_CHARS);
+      if (reply === undefined) return null;
+      const changedAt = Math.max(Date.parse(reply.createdAt), Date.parse(reply.updatedAt));
+      // A time that cannot be read never hides a reply.
+      return sinceMs !== undefined && changedAt < sinceMs
+        ? null
+        : toHubAppMessage(reply, WAIT_REPLY_CHARS);
     }),
     Effect.orElseSucceed(() => null),
   );
@@ -303,6 +321,13 @@ export const waitThreads = (context: HubAppRequestContext, input: HubAppThreadsW
         ],
       },
     );
+    // Taken before the replies are read, and a little earlier still: a reply written meanwhile,
+    // or one whose last words are not in the read model yet, is told again next time.
+    const asOf = DateTime.formatIso(
+      DateTime.subtract(yield* DateTime.now, { milliseconds: AS_OF_MARGIN_MS }),
+    );
+    const since = input.since === undefined ? Number.NaN : Date.parse(input.since);
+    const sinceMs = Number.isNaN(since) ? undefined : since;
     const threads = (yield* Effect.forEach(
       ids,
       (threadId) =>
@@ -312,14 +337,14 @@ export const waitThreads = (context: HubAppRequestContext, input: HubAppThreadsW
           return [
             {
               thread: yield* viewThread(context, shell),
-              lastReply: yield* readLastReply(context, threadId),
+              lastReply: yield* readLastReply(context, threadId, sinceMs),
             },
           ];
         }),
       { concurrency: 4 },
     )).flat();
     if (threads.length === 0) return yield* failCall("not-found", THREAD_NOT_FOUND);
-    return { threads, timedOut } satisfies HubAppThreadsWaitResult;
+    return { threads, timedOut, asOf } satisfies HubAppThreadsWaitResult;
   });
 
 /** The patch up to the last whole line within `maxChars`, its cut said by the caller. */
@@ -328,6 +353,13 @@ export const cutAtLine = (patch: string, maxChars: number): string => {
   const end = patch.lastIndexOf("\n", maxChars - 1);
   return end < 0 ? "" : patch.slice(0, end + 1);
 };
+
+/** A file named itself, or under a folder named with a closing `/`. */
+const isAmongPaths = (path: string, paths: ReadonlyArray<string>): boolean =>
+  paths.some((named) => {
+    const wanted = named.replace(/^\.\//u, "");
+    return wanted.endsWith("/") ? path.startsWith(wanted) : path === wanted;
+  });
 
 export const readChanges = (context: HubAppRequestContext, input: HubAppThreadsChangesInput) =>
   Effect.gen(function* () {
@@ -371,9 +403,21 @@ export const readChanges = (context: HubAppRequestContext, input: HubAppThreadsC
     // The file list first, then the patches that fit: a long diff is never sent around whole.
     const index = (yield* readDiff({ kind: "index", offset: 0, limit: CHANGED_FILES_MAX }))
       .fileView;
-    const files = index?.files ?? [];
-    if (files.length === 0) return nothing;
-    const fileCount = index?.fileCount ?? files.length;
+    const indexed = index?.files ?? [];
+    if (indexed.length === 0) return nothing;
+    const { paths } = input;
+    const files =
+      paths === undefined ? indexed : indexed.filter((file) => isAmongPaths(file.path, paths));
+    const listed = files.map((file) => ({
+      path: file.path,
+      additions: file.binary === true ? null : file.additions,
+      deletions: file.binary === true ? null : file.deletions,
+    }));
+    // More files changed than the list holds: it is not all of them.
+    const listCut = (index?.fileCount ?? indexed.length) > indexed.length;
+    if (input.summary === true || files.length === 0) {
+      return { thread: view, files: listed, patch: "", truncated: listCut };
+    }
 
     const shown: Array<number> = [];
     let planned = 0;
@@ -390,12 +434,8 @@ export const readChanges = (context: HubAppRequestContext, input: HubAppThreadsC
     const cut = cutAtLine(whole, PATCH_CHARS);
     return {
       thread: view,
-      files: files.map((file) => ({
-        path: file.path,
-        additions: file.binary === true ? null : file.additions,
-        deletions: file.binary === true ? null : file.deletions,
-      })),
+      files: listed,
       patch: redactText(cut),
-      truncated: cut.length < whole.length || patches.length < fileCount,
+      truncated: cut.length < whole.length || patches.length < files.length || listCut,
     } satisfies HubAppThreadsChangesResult;
   });

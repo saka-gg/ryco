@@ -47,6 +47,10 @@ export const HUB_APP_WAIT_MAX_SECONDS = 45;
 export const HUB_APP_CALL_TIMEOUT_MS = 55_000;
 /** Requests one node works on at once; the Hub refuses more until one is answered. */
 export const HUB_APP_NODE_CONCURRENT_CALLS_MAX = 16;
+/** The most text of one message in a `threads.read` answer. */
+export const HUB_APP_MESSAGE_TEXT_MAX_CHARS = 40_000;
+/** The most files or folders one `threads.changes` may name. */
+export const HUB_APP_CHANGES_PATHS_MAX = 64;
 
 // --- Node → Hub: what this node allows ------------------------------------------------
 
@@ -180,6 +184,16 @@ const RequestId = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u)
  */
 const Spoken = Name;
 
+/**
+ * The speed tier a model runs at. `fast` and `ultrafast` answer sooner and cost more; a model
+ * offers them or not ({@link HubAppModelsListResult}).
+ */
+export const HubAppSpeed = Schema.Literals(["standard", "fast", "ultrafast"]);
+export type HubAppSpeed = typeof HubAppSpeed.Type;
+/** A tier above `standard`. */
+export const HubAppFasterSpeed = Schema.Literals(["fast", "ultrafast"]);
+export type HubAppFasterSpeed = typeof HubAppFasterSpeed.Type;
+
 export const HubAppProject = Schema.Struct({
   projectId: ProjectId,
   title: Schema.String,
@@ -219,6 +233,8 @@ export const HubAppModelsListResult = Schema.Struct({
           name: Schema.String,
           efforts: Schema.Array(Schema.String),
           defaultEffort: Schema.NullOr(Schema.String),
+          /** The faster tiers it offers; absent when it has none, and from an older node. */
+          speeds: Schema.optionalKey(Schema.Array(HubAppFasterSpeed)),
         }),
       ),
     }),
@@ -238,6 +254,8 @@ export const HubAppThread = Schema.Struct({
   /** What it waits for, in a few words, while `waiting`. */
   waitingFor: Schema.NullOr(Schema.String),
   model: Schema.NullOr(Schema.String),
+  /** The faster tier its next turn runs at; absent at standard speed, and from an older node. */
+  speed: Schema.optionalKey(HubAppFasterSpeed),
   branch: Schema.NullOr(Schema.String),
   archived: Schema.Boolean,
   updatedAt: Schema.String,
@@ -273,6 +291,10 @@ export const HubAppThreadsReadInput = Schema.Struct({
   messageLimit: Schema.optionalKey(Limit),
   /** Older messages, from an earlier answer's `nextCursor`. */
   cursor: Schema.optionalKey(Cursor),
+  /** The most text one message takes; a longer one is cut and says so. Absent: the node's own. */
+  maxCharsPerMessage: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 200, maximum: HUB_APP_MESSAGE_TEXT_MAX_CHARS })),
+  ),
 });
 export type HubAppThreadsReadInput = typeof HubAppThreadsReadInput.Type;
 export const HubAppThreadsReadResult = Schema.Struct({
@@ -306,6 +328,11 @@ export const HubAppThreadsWaitInput = Schema.Struct({
   timeoutSeconds: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: HUB_APP_WAIT_MAX_SECONDS })),
   ),
+  /**
+   * An earlier answer's `asOf`: a `lastReply` that did not change since is left out (`null`), so
+   * a caller that waits again does not get the same text twice.
+   */
+  since: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 });
 export type HubAppThreadsWaitInput = typeof HubAppThreadsWaitInput.Type;
 /** Answers as soon as one of them stops working, with where each stands and what it said last. */
@@ -315,10 +342,26 @@ export const HubAppThreadsWaitResult = Schema.Struct({
   ),
   /** Every one of them still works. */
   timedOut: Schema.Boolean,
+  /** This node's time just before it read the replies, for the next wait's `since`. */
+  asOf: Schema.optionalKey(Schema.String),
 });
 export type HubAppThreadsWaitResult = typeof HubAppThreadsWaitResult.Type;
 
-export const HubAppThreadsChangesInput = Schema.Struct({ threadId: ThreadId });
+export const HubAppThreadsChangesInput = Schema.Struct({
+  threadId: ThreadId,
+  /** Only the files and their line counts, without the patch. */
+  summary: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Only these files: a path as `files` lists it, or a folder that ends in `/`. It also reaches
+   * files the whole patch has no room for.
+   */
+  paths: Schema.optionalKey(
+    Schema.Array(Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(4_096))).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(HUB_APP_CHANGES_PATHS_MAX),
+    ),
+  ),
+});
 export type HubAppThreadsChangesInput = typeof HubAppThreadsChangesInput.Type;
 export const HubAppThreadsChangesResult = Schema.Struct({
   thread: HubAppThread,
@@ -363,6 +406,8 @@ export const HubAppThreadsStartInput = Schema.Struct({
   /** Which agent runs it when several offer the model: a provider instance's name or id. */
   agent: Schema.optionalKey(Spoken),
   effort: Schema.optionalKey(Spoken),
+  /** Absent: what the project's default has when its model is the one used, else standard. */
+  speed: Schema.optionalKey(HubAppSpeed),
   /** Absent: a new worktree in a Git repository, the project's own folder otherwise. */
   workspace: Schema.optionalKey(Schema.Literals(["worktree", "local"])),
   /** The branch a new worktree starts from; the project's current one when absent. */
@@ -391,6 +436,8 @@ export const HubAppThreadsUpdateInput = Schema.Struct({
   archived: Schema.optionalKey(Schema.Boolean),
   model: Schema.optionalKey(Spoken),
   effort: Schema.optionalKey(Spoken),
+  /** Absent: kept while the model stays the same. */
+  speed: Schema.optionalKey(HubAppSpeed),
 });
 export type HubAppThreadsUpdateInput = typeof HubAppThreadsUpdateInput.Type;
 
@@ -408,6 +455,7 @@ export const HubAppProjectsUpdateInput = Schema.Struct({
   title: Schema.optionalKey(Title),
   defaultModel: Schema.optionalKey(Spoken),
   defaultEffort: Schema.optionalKey(Spoken),
+  defaultSpeed: Schema.optionalKey(HubAppSpeed),
 });
 export type HubAppProjectsUpdateInput = typeof HubAppProjectsUpdateInput.Type;
 

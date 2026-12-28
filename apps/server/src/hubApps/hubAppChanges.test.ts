@@ -250,6 +250,40 @@ describe("changes that run at once", () => {
     expect(await stopping).toMatchObject({ state: "done", message: 'Stopped "Busy".' });
   });
 
+  it("starts a thread at the speed named, and changes it later", async () => {
+    const started = await node.ok<HubAppRequest>("threads.start", {
+      requestId: requestId(),
+      project: "ryco",
+      prompt: "Go fast",
+      model: "gpt 5.6 codex",
+      speed: "fast",
+    });
+    expect(started.thread).toMatchObject({ model: "GPT-5.6 Codex", speed: "fast" });
+    expect(started.message).toContain("GPT-5.6 Codex (fast)");
+    const threadId = started.thread!.threadId;
+    expect((await node.thread(threadId))?.modelSelection.options).toEqual([
+      { id: "fastMode", value: true },
+    ]);
+
+    const update = (input: object) =>
+      node.ok<HubAppRequest>("threads.update", { requestId: requestId(), threadId, ...input });
+    expect((await update({ speed: "ultrafast", effort: "high" })).thread?.speed).toBe("ultrafast");
+    expect((await node.thread(threadId))?.modelSelection.options).toEqual([
+      { id: "reasoningEffort", value: "high" },
+      { id: "ultrafastMode", value: true },
+    ]);
+    expect((await update({ speed: "standard" })).thread).not.toHaveProperty("speed");
+    expect(
+      await node.refused("threads.start", {
+        requestId: requestId(),
+        project: "ryco",
+        prompt: "Go",
+        model: "fable 5.1",
+        speed: "fast",
+      }),
+    ).toEqual(["invalid", expect.stringContaining("standard speed only")]);
+  });
+
   it("renames, re-models, archives and restores a thread", async () => {
     const thread = await node.addThread("tidy", "ryco", { title: "Old name" });
     await node.setSession(thread, "ready");
@@ -308,6 +342,23 @@ describe("changes that run at once", () => {
       prompt: "Go",
     });
     expect(thread?.model).toBe("GPT-5.6 Codex");
+    expect(thread).not.toHaveProperty("speed");
+
+    // New threads there run fast from now on, unless one is started at another speed.
+    await node.ok<HubAppRequest>("projects.update", {
+      requestId: requestId(),
+      project: "Notes",
+      defaultSpeed: "fast",
+    });
+    const start = (input: object) =>
+      node.ok<HubAppRequest>("threads.start", {
+        requestId: requestId(),
+        project: "Notes",
+        prompt: "Go",
+        ...input,
+      });
+    expect((await start({})).thread?.speed).toBe("fast");
+    expect((await start({ speed: "standard" })).thread).not.toHaveProperty("speed");
     expect(
       await node.ok<HubAppRequest>("projects.update", {
         requestId: requestId(),

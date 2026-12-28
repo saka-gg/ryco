@@ -129,6 +129,41 @@ export function modelSelectionSpeed(
   return undefined;
 }
 
+/** The faster tiers a model's options offer, slowest first. */
+export function offeredFasterSpeeds(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined,
+): ReadonlyArray<"fast" | "ultrafast"> {
+  const offers = (id: string) =>
+    descriptors?.some((descriptor) => descriptor.type === "boolean" && descriptor.id === id) ===
+    true;
+  return [
+    ...(offers(FAST_MODE_OPTION_ID) ? (["fast"] as const) : []),
+    ...(offers(ULTRAFAST_MODE_OPTION_ID) ? (["ultrafast"] as const) : []),
+  ];
+}
+
+/** The selection at exactly `speed`: at most one speed option stays, and only when it is on. */
+export function withModelSelectionSpeed(
+  modelSelection: ModelSelection,
+  speed: "standard" | "fast" | "ultrafast",
+): ModelSelection {
+  const { options: _options, ...rest } = modelSelection;
+  const options = [
+    ...(modelSelection.options ?? []).filter(
+      (option) => option.id !== FAST_MODE_OPTION_ID && option.id !== ULTRAFAST_MODE_OPTION_ID,
+    ),
+    ...(speed === "standard"
+      ? []
+      : [
+          {
+            id: speed === "fast" ? FAST_MODE_OPTION_ID : ULTRAFAST_MODE_OPTION_ID,
+            value: true,
+          },
+        ]),
+  ];
+  return options.length === 0 ? rest : { ...rest, options };
+}
+
 function resolveDescriptorChoiceValue(
   descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>,
   raw: string | null | undefined,
