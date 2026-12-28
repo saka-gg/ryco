@@ -3,7 +3,7 @@ import {
   HTML_RENDER_COLUMN_WIDTH,
   htmlRenderFrameHeight,
   type HtmlRenderMetadata,
-} from "@ryco/shared/htmlRender";
+} from "@ryco/shared/htmlRenderMetadata";
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { preloadableLazy, useLazyComponentReady } from "~/lib/preloadableLazy";
 import { LRUCache } from "~/lib/lruCache";

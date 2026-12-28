@@ -42,8 +42,8 @@ import {
 } from "./MessagesTimeline.logic";
 
 // Spied on to count how often the timeline re-validates a page's metadata.
-vi.mock("@ryco/shared/htmlRender", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@ryco/shared/htmlRender")>();
+vi.mock("@ryco/shared/htmlRenderMetadata", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@ryco/shared/htmlRenderMetadata")>();
   return { ...actual, htmlRenderOfAttachment: vi.fn(actual.htmlRenderOfAttachment) };
 });
 

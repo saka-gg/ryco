@@ -1,20 +1,7 @@
 import { rejectRemoteKeybindingWrite } from "@ryco/client-runtime/state/settings";
 import type { ContextMenuItem, LocalApi } from "@ryco/contracts";
 
-import { resetGitStatusStateForTests } from "./lib/gitStatusState";
-import { resetSourceControlDiscoveryStateForTests } from "./lib/sourceControlDiscoveryState";
-import { resetRequestLatencyStateForTests } from "./rpc/requestLatencyState";
-import { resetServerStateForTests } from "./rpc/serverState";
-import { resetWsConnectionStateForTests } from "./rpc/wsConnectionState";
-import {
-  resetSavedEnvironmentRegistryStoreForTests,
-  resetSavedEnvironmentRuntimeStoreForTests,
-} from "./environments/runtime";
-import {
-  getPrimaryEnvironmentConnection,
-  readEnvironmentConnection,
-  resetEnvironmentServiceForTests,
-} from "./environments/runtime";
+import { getPrimaryEnvironmentConnection, readEnvironmentConnection } from "./environments/runtime";
 import { getPrimaryKnownEnvironment } from "./environments/primary";
 import { type WsRpcClient } from "@ryco/client-runtime/rpc";
 import { isHostedHubMode } from "./env";
@@ -30,7 +17,6 @@ import {
   writeBrowserSavedEnvironmentRegistry,
   writeBrowserSavedEnvironmentSecret,
 } from "./clientPersistenceStorage";
-import { __resetClientSettingsPersistenceForTests } from "./hooks/clientSettingsStore";
 
 let cachedApi: LocalApi | undefined;
 
@@ -312,15 +298,7 @@ export function ensureLocalApi(): LocalApi {
   return api;
 }
 
-export async function __resetLocalApiForTests() {
+/** The rest a test resets with it is in `localApi.testSupport.ts`: the app need not load that. */
+export function resetCachedLocalApiForTests(): void {
   cachedApi = undefined;
-  __resetClientSettingsPersistenceForTests();
-  await resetEnvironmentServiceForTests();
-  resetGitStatusStateForTests();
-  resetSourceControlDiscoveryStateForTests();
-  resetRequestLatencyStateForTests();
-  resetSavedEnvironmentRegistryStoreForTests();
-  resetSavedEnvironmentRuntimeStoreForTests();
-  resetServerStateForTests();
-  resetWsConnectionStateForTests();
 }

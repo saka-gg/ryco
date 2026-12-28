@@ -82,6 +82,10 @@
       "types": "./src/htmlRender.ts",
       "import": "./src/htmlRender.ts"
     },
+    "./htmlRenderMetadata": {
+      "types": "./src/htmlRenderMetadata.ts",
+      "import": "./src/htmlRenderMetadata.ts"
+    },
     "./htmlRenderFrame": {
       "types": "./src/htmlRenderFrame.ts",
       "import": "./src/htmlRenderFrame.ts"

@@ -14,7 +14,7 @@
 // estimates; retune there when a row's markup changes.
 
 import { isTerminalSnippetLanguage } from "@ryco/client-runtime/state/terminal";
-import { htmlRenderFrameHeight } from "@ryco/shared/htmlRender";
+import { htmlRenderFrameHeight } from "@ryco/shared/htmlRenderMetadata";
 import { LRUCache } from "@ryco/shared/lruCache";
 
 import type { PresentationTier } from "../../lib/presentationTier";

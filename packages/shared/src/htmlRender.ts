@@ -1,3 +1,10 @@
+import { isHiddenAt, MARK, MAX_MARKS_PER_CHARACTER } from "./hiddenCharacters.ts";
+import {
+  HTML_PREVIEW_TOOL_NAME,
+  HTML_RENDER_COLUMN_WIDTH,
+  HTML_RENDER_TOOL_NAME,
+  type HtmlRenderMessageRequest,
+} from "./htmlRenderMetadata.ts";
 import {
   RYCO_DARK_THEME_COLORS,
   RYCO_DEFAULT_RADIUS,
@@ -5,6 +12,8 @@ import {
   type ThemeAppearance,
   type ThemeColors,
 } from "./themePalettes.ts";
+
+export * from "./htmlRenderMetadata.ts";
 
 /**
  * Agent-authored HTML pages ("HTML renders") are self-contained documents an
@@ -15,267 +24,6 @@ import {
  * `srcdoc` frame (web, desktop, and inside a WebView on mobile) with an opaque
  * origin, and hand it the active theme as CSS custom properties.
  */
-
-export const HTML_RENDER_TOOL_NAME = "ryco_html_render";
-export const HTML_PREVIEW_TOOL_NAME = "ryco_html_preview";
-export const HTML_RENDER_MIN_HEIGHT = 80;
-export const HTML_RENDER_MAX_HEIGHT = 2000;
-export const HTML_RENDER_MAX_TITLE_LENGTH = 200;
-/** Upper bound on the `html` an agent passes to the tools, in UTF-16 code units. */
-export const HTML_RENDER_MAX_HTML_CHARS = 512_000;
-/** A stored page, local images inlined, may be at most this many bytes. */
-export const HTML_RENDER_MAX_PAGE_BYTES = 25 * 1024 * 1024;
-/** Each inlined local image may be at most this many bytes. */
-export const HTML_RENDER_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-
-/** What a client needs to size and label a render; carried on its attachment. */
-export interface HtmlRenderMetadata {
-  readonly title: string;
-  /** The agent's frame height in CSS pixels, and the cap on any measured height. */
-  readonly height: number;
-  /**
-   * `[width, contentHeight]` pairs the server measured at publish, ascending by
-   * width. Absent when the preview browser was not installed yet.
-   */
-  readonly heights?: ReadonlyArray<readonly [width: number, height: number]>;
-  /**
-   * Small screenshots of the page's top, as `data:image/...;base64` URLs, in
-   * Ryco's default dark and light themes. Absent when the preview browser was
-   * not installed at publish.
-   */
-  readonly thumbnails?: HtmlRenderThumbnails;
-}
-
-export interface HtmlRenderThumbnails {
-  readonly dark?: string;
-  readonly light?: string;
-}
-
-/** Thumbnail width in CSS pixels; the server stores them at twice this. */
-export const HTML_RENDER_THUMBNAIL_WIDTH = 240;
-/** Thumbnail height cap in CSS pixels: the top of the page. */
-export const HTML_RENDER_THUMBNAIL_MAX_HEIGHT = 150;
-/** Each thumbnail data URL may be at most this many characters. */
-export const HTML_RENDER_MAX_THUMBNAIL_CHARS = 48_000;
-const THUMBNAIL_DATA_URL = /^data:image\/(?:webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
-
-function readThumbnails(value: unknown): HtmlRenderThumbnails | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const thumbnails: { dark?: string; light?: string } = {};
-  for (const appearance of ["dark", "light"] as const) {
-    const url = (value as Record<string, unknown>)[appearance];
-    if (
-      typeof url === "string" &&
-      url.length <= HTML_RENDER_MAX_THUMBNAIL_CHARS &&
-      THUMBNAIL_DATA_URL.test(url)
-    ) {
-      thumbnails[appearance] = url;
-    }
-  }
-  return thumbnails.dark === undefined && thumbnails.light === undefined ? undefined : thumbnails;
-}
-
-/** The thumbnail that fits an appearance, else the other one. */
-export function htmlRenderThumbnail(
-  render: HtmlRenderMetadata,
-  appearance: ThemeAppearance,
-): string | undefined {
-  const thumbnails = render.thumbnails;
-  if (thumbnails === undefined) return undefined;
-  return appearance === "light"
-    ? (thumbnails.light ?? thumbnails.dark)
-    : (thumbnails.dark ?? thumbnails.light);
-}
-
-/**
- * The reply column's width in the web timeline (`max-w-3xl` less the message
- * row's `px-1`). Agents preview at it, and it picks the measured height when a
- * client cannot know its width.
- */
-export const HTML_RENDER_COLUMN_WIDTH = 760;
-
-/** Frame widths the server measures a page at, from phones to the reply column. */
-export const HTML_RENDER_MEASURE_WIDTHS = [
-  320,
-  375,
-  430,
-  520,
-  640,
-  HTML_RENDER_COLUMN_WIDTH,
-] as const;
-
-const MAX_MEASURED_HEIGHTS = 24;
-
-export function clampHtmlRenderHeight(height: number): number {
-  return Math.min(HTML_RENDER_MAX_HEIGHT, Math.max(HTML_RENDER_MIN_HEIGHT, Math.round(height)));
-}
-
-// Title characters that read as a gap: white space (line breaks included) and
-// blank-looking letters, the Braille blank and the Hangul fillers.
-const TITLE_GAP_CHARACTER = /[\s\u2800\u115f\u1160\u3164\uffa0]/u;
-const TITLE_GAPS = /[\s\u2800\u115f\u1160\u3164\uffa0]+/gu;
-
-/** `text` cut to at most `max` UTF-16 code units, never inside a surrogate pair. */
-function truncateUtf16(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max);
-  return /[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut;
-}
-
-/**
- * A display title: one line, as a reader sees it. Gaps (white space, line
- * breaks, blank-looking characters) collapse to single spaces; characters a
- * reader cannot see (controls, zero-width and other default-ignorable
- * characters, emoji joiners and selectors aside) and accents stacked past a
- * few per letter are dropped; it is bounded and never empty. The server
- * applies it when a page is published and clients again when they read its
- * metadata, so a title can never pass for lines of the text around it, such
- * as the message a page asks to send.
- */
-export function normalizeHtmlRenderTitle(title: string): string {
-  // Bounded before the per-character pass; a title is at most 200 code units when stored.
-  const characters = Array.from(title.slice(0, HTML_RENDER_MAX_TITLE_LENGTH * 4));
-  let marks = 0;
-  const shown = characters
-    .filter((character, index) => {
-      if (TITLE_GAP_CHARACTER.test(character)) {
-        marks = 0;
-        return true;
-      }
-      if (isHiddenAt(characters, index)) return false;
-      marks = MARK.test(character) ? marks + 1 : 0;
-      return marks <= MAX_MARKS_PER_CHARACTER;
-    })
-    .join("")
-    .replace(TITLE_GAPS, " ")
-    .trim();
-  return truncateUtf16(shown, HTML_RENDER_MAX_TITLE_LENGTH).trim() || "HTML";
-}
-
-function readMeasuredHeights(value: unknown) {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_MEASURED_HEIGHTS) {
-    return undefined;
-  }
-  const heights = value.flatMap((entry) =>
-    Array.isArray(entry) &&
-    entry.length === 2 &&
-    Number.isInteger(entry[0]) &&
-    entry[0] >= 1 &&
-    entry[0] <= 10_000 &&
-    typeof entry[1] === "number" &&
-    Number.isFinite(entry[1])
-      ? [[entry[0] as number, clampHtmlRenderHeight(entry[1])] as const]
-      : [],
-  );
-  return heights.length === value.length
-    ? heights.toSorted((left, right) => left[0] - right[0])
-    : undefined;
-}
-
-// Reading validates thumbnails (data URLs of tens of KB) against a pattern,
-// and clients read every page on each streamed update. Metadata objects are
-// replaced, never changed in place, so each one is read once.
-const metadataByValue = new WeakMap<object, HtmlRenderMetadata | null>();
-
-/** Validated, clamped render metadata, or undefined when `value` is not render metadata. */
-export function readHtmlRenderMetadata(value: unknown): HtmlRenderMetadata | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const cached = metadataByValue.get(value);
-  if (cached !== undefined) return cached ?? undefined;
-  const metadata = parseHtmlRenderMetadata(value);
-  metadataByValue.set(value, metadata ?? null);
-  return metadata;
-}
-
-function parseHtmlRenderMetadata(value: object): HtmlRenderMetadata | undefined {
-  const { title, height, heights, thumbnails } = value as Record<string, unknown>;
-  if (typeof title !== "string" || typeof height !== "number" || !Number.isFinite(height)) {
-    return undefined;
-  }
-  const measured = readMeasuredHeights(heights);
-  const pictures = readThumbnails(thumbnails);
-  return {
-    title: normalizeHtmlRenderTitle(title),
-    height: clampHtmlRenderHeight(height),
-    ...(measured === undefined ? {} : { heights: measured }),
-    ...(pictures === undefined ? {} : { thumbnails: pictures }),
-  };
-}
-
-/** Whether two renders show at the same sizes under the same title and thumbnails. */
-export function htmlRenderMetadataEqual(left: HtmlRenderMetadata, right: HtmlRenderMetadata) {
-  return (
-    left.title === right.title &&
-    left.height === right.height &&
-    left.thumbnails?.dark === right.thumbnails?.dark &&
-    left.thumbnails?.light === right.thumbnails?.light &&
-    (left.heights ?? []).length === (right.heights ?? []).length &&
-    (left.heights ?? []).every(
-      ([width, height], index) =>
-        right.heights?.[index]?.[0] === width && right.heights[index][1] === height,
-    )
-  );
-}
-
-/** The render metadata of an attachment, when it is an HTML render. */
-export function htmlRenderOfAttachment(attachment: {
-  readonly type: string;
-  readonly mimeType?: string | undefined;
-  readonly htmlRender?: unknown;
-}): HtmlRenderMetadata | undefined {
-  if (attachment.type !== "file" || attachment.htmlRender === undefined) return undefined;
-  if (attachment.mimeType !== undefined && !/^text\/html\b/i.test(attachment.mimeType)) {
-    return undefined;
-  }
-  return readHtmlRenderMetadata(attachment.htmlRender);
-}
-
-// The taller of the heights measured at the nearest widths on each side. A
-// breakpoint between two measured widths can make the page as tall as either.
-function measuredHeight(heights: NonNullable<HtmlRenderMetadata["heights"]>, width: number) {
-  const above = heights.findIndex(([measuredWidth]) => measuredWidth >= width);
-  const high = above === -1 ? heights.length - 1 : above;
-  const low = heights[high]![0] === width ? high : Math.max(0, high - 1);
-  return Math.max(heights[low]![1], heights[high]![1]);
-}
-
-/**
- * The frame height for a page at a frame width. It is the page's own reported
- * `contentHeight` when the client has one, else the server's measurement for
- * that width. A page even a few pixels taller than its frame scrolls inside it
- * and takes the reader's scroll, so the frame fits the page. The agent's height
- * caps it only when it is below the page's height at the column width (the
- * agent asked for a scrolling frame) or when the page was never measured.
- */
-export function htmlRenderFrameHeight(
-  render: HtmlRenderMetadata,
-  width: number,
-  contentHeight?: number,
-) {
-  const heights = render.heights;
-  if (heights === undefined || heights.length === 0) {
-    return clampHtmlRenderHeight(Math.min(render.height, contentHeight ?? render.height));
-  }
-  const cap =
-    measuredHeight(heights, HTML_RENDER_COLUMN_WIDTH) > render.height
-      ? render.height
-      : HTML_RENDER_MAX_HEIGHT;
-  return clampHtmlRenderHeight(Math.min(cap, contentHeight ?? measuredHeight(heights, width)));
-}
-
-/** How much of a render's source a client shows; the download has all of it. */
-export const HTML_RENDER_SOURCE_PREVIEW_MAX_CHARS = 512 * 1024;
-
-/** A readable file name for a render: the title without characters file systems reject. */
-export function htmlRenderFileName(title: string) {
-  const name = title
-    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120)
-    .trim();
-  return `${name || "Page"}.html`;
-}
 
 export interface HtmlRenderFonts {
   readonly sans: string;
@@ -670,73 +418,15 @@ export function readHtmlRenderLinkRequest(
   return { id, url };
 }
 
-/** The empty result a client sends back for a render's request. */
-export function htmlRenderResult(id: string | number) {
-  return { jsonrpc: "2.0", id, result: {} } as const;
-}
-
-/** The error a client sends back for a render's request; the page shows `message`. */
-export function htmlRenderError(id: string | number, message: string) {
-  return { jsonrpc: "2.0", id, error: { code: -32000, message } } as const;
-}
-
-/** A page's `ui/message` request: the text to send, or why it cannot go out. */
-export type HtmlRenderMessageRequest =
-  | { readonly id: string | number; readonly text: string }
-  | { readonly id: string | number; readonly refusal: string };
-
 const MAX_REQUEST_ID_CHARS = 128;
 const MAX_MESSAGE_BLOCKS = 16;
 const MESSAGE_TOO_LONG = `A page's message can be at most ${HTML_RENDER_MESSAGE_MAX_CHARS.toLocaleString("en-US")} characters.`;
-// Accents a letter can carry before they pile up over the lines around it.
-const MAX_MARKS_PER_CHARACTER = 4;
 // Blank lines in a row a message may have, and more than 16 spaces or tabs in a row.
 const MAX_BLANK_LINES_IN_A_ROW = 2;
 const BLANK_RUN = /[^\S\n]{17}/;
 
-// What a reader cannot see in the confirmation but an agent reads: controls
-// (tab and line feed aside), line and paragraph separators, the composer's
-// terminal placeholder, the Braille blank, and every default-ignorable code
-// point (zero-width characters, bidi overrides, tag characters, variation
-// selectors, the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0). The emoji
-// joiner and the emoji presentation selectors are the exceptions, checked in
-// place below.
-const HIDDEN_CHARACTER =
-  // oxlint-disable-next-line no-control-regex -- control characters are what it finds
-  /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u2800\ufffc]|\p{Default_Ignorable_Code_Point}|\p{Cs}/u;
-const EMOJI_BEFORE_JOINER = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f]/u;
-const EXTENDED_PICTOGRAPHIC = /\p{Extended_Pictographic}/u;
-const KEYCAP_BASE = /^[0-9#*]$/;
-const MARK = /\p{M}/u;
 // A line a reader sees as empty: only white space, or marks with no letter to sit on.
 const BLANK_LINE = /^[\s\p{M}]*$/u;
-
-/**
- * Whether `characters[index]` (code points) is one a reader would not see. An
- * emoji joiner counts as seen only between two emoji, and a presentation
- * selector only right after a pictograph or as part of a keycap (`1️⃣`), so
- * neither can carry bits between ordinary letters.
- */
-function isHiddenAt(characters: ReadonlyArray<string>, index: number): boolean {
-  const character = characters[index]!;
-  if (!HIDDEN_CHARACTER.test(character)) return false;
-  const before = characters[index - 1];
-  const after = characters[index + 1];
-  if (character === "\u200d") {
-    return !(
-      before !== undefined &&
-      after !== undefined &&
-      EMOJI_BEFORE_JOINER.test(before) &&
-      EXTENDED_PICTOGRAPHIC.test(after)
-    );
-  }
-  if (character === "\ufe0e" || character === "\ufe0f") {
-    if (before === undefined) return true;
-    if (EXTENDED_PICTOGRAPHIC.test(before)) return false;
-    return !(character === "\ufe0f" && KEYCAP_BASE.test(before) && after === "\u20e3");
-  }
-  return true;
-}
 
 function hasHiddenCharacter(characters: ReadonlyArray<string>): boolean {
   return characters.some((_, index) => isHiddenAt(characters, index));

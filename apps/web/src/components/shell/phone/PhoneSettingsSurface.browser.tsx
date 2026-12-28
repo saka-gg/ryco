@@ -102,7 +102,7 @@ vi.mock("../../../environments/runtime", () => {
 });
 
 import { setCoarsePointerEmulation } from "../../../../test/browserPointer";
-import { __resetLocalApiForTests } from "../../../localApi";
+import { __resetLocalApiForTests } from "../../../localApi.testSupport";
 import { syncDocumentPresentationTier } from "../../../lib/presentationTier";
 import { AppAtomRegistryProvider } from "../../../rpc/atomRegistry";
 import { resetServerStateForTests, setServerConfigSnapshot } from "../../../rpc/serverState";
