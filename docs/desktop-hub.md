@@ -72,8 +72,9 @@ person; Windows' key store does not reliably. So:
   stays refused. Its connections are account-trusted, or verified by comparing the safety number.
 - The keys belong to an installation of their own, apart from the chip's: neither opens or replaces the
   other's.
-- **Settings → Account → Without a security chip → Delete keys** takes the app out of the account at the
-  Hub, which ends all its sign-ins, deletes the keys and restarts Ryco. When the PC has a chip after all,
+- Signing out takes the app out of the account's devices at the Hub as well, which ends every sign-in of
+  its key; the next sign-in puts it back. **Settings → Account → Without a security chip → Delete keys**
+  signs out, deletes the keys and restarts Ryco. When the PC has a chip after all,
   the same row offers **Use the chip**.
 - A device can be removed from the account on any other device at any time.
 - The Hub has to know such devices. An older one refuses the enrollment: the app is signed in then, and

@@ -547,7 +547,8 @@ export function HubSection({
   const nodeNameChanged = nodeNameDraft.trim() !== (config?.nodeName ?? "");
   const automaticNativeSetupWaiting = setup.automaticNativeSetupWaiting;
   // Without an account to sign in to here, joining the Hub is this computer's connection to it.
-  const showConnection = part !== "account" || !setup.showAccountRow;
+  const canSignIn = setup.showAccountRow || config?.hostedIdentityMissing === "no-tpm";
+  const showConnection = part !== "account" || !canSignIn;
   const showAccount = part !== "computer";
   const signedIn =
     part === "account" && hostedIdentity?.status === "ready" && !automaticNativeSetupWaiting;

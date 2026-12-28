@@ -465,9 +465,11 @@ export class DesktopHostedIdentityCoordinator {
    * Signs this installation out, at the Hub and here. Without an answer in time
    * it is signed out here all the same: the Hub's session then ends by itself,
    * and nothing is left that could use it (it is bound to this device's key).
+   * A key that no chip holds leaves the account as well, until the next sign-in.
    */
   async disconnect(): Promise<void> {
     await this.#idle();
+    if (this.#security.custody === "windows") await this.#revokeOwnEnrollment();
     if (this.#api.hasSessionMaterial) {
       await this.#api
         .signOut(AbortSignal.timeout(DESKTOP_SIGN_OUT_TIMEOUT_MS))
@@ -485,11 +487,10 @@ export class DesktopHostedIdentityCoordinator {
 
   /**
    * Takes this device out of the account at the Hub, which ends every sign-in of
-   * its key in the same step. For an installation about to delete that key: its
-   * entry would otherwise stay in the account's devices for good.
+   * its key in the same step. The key may be deleted next, and nobody could
+   * remove its entry from the account's devices from here any more.
    */
-  async revokeOwnEnrollment(): Promise<void> {
-    await this.#idle();
+  async #revokeOwnEnrollment(): Promise<void> {
     const enrollment = this.#nativeE2eeEnrollment?.getState().ready?.enrollment;
     if (enrollment === undefined) return;
     await this.#api
@@ -497,7 +498,7 @@ export class DesktopHostedIdentityCoordinator {
         enrollment.enrollmentId,
         {
           expectedEnrollmentRevision: enrollment.enrollmentRevision,
-          reasonCode: "device_keys_deleted",
+          reasonCode: "device_signed_out",
         },
         AbortSignal.timeout(DESKTOP_SIGN_OUT_TIMEOUT_MS),
       )

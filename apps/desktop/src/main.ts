@@ -1157,7 +1157,6 @@ const desktopHostedIdentityMissing = async (): Promise<DesktopHostedIdentityMiss
 /** Signs out and ends an installation whose keys are in Windows' own key store. */
 async function forgetDesktopAccountKeysWithoutChip(): Promise<void> {
   if (!desktopSettings.hubAccountKeysWithoutChip) return;
-  await desktopHostedIdentityCoordinator?.revokeOwnEnrollment();
   await disconnectDesktopHostedIdentity();
   // Signed out, these keys open nothing any more: one that cannot be deleted
   // must not keep the person from ending this.

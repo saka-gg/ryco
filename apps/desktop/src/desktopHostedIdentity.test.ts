@@ -33,6 +33,7 @@ function coordinator(input: {
   readonly trust?: Partial<DesktopE2eeTrustStore>;
   readonly control?: Partial<DesktopHubControlClient>;
   readonly nativeE2eePlatform?: NativeE2eePlatformService;
+  readonly custody?: DesktopLocalIntroductionSecurity["custody"];
   readonly allowsBackgroundNodeClaim?: () => boolean;
   readonly beforeInteractiveNodeClaim?: () => void | Promise<void>;
   readonly nativeE2eeRecovery?: NativeE2eeEnrollmentRecovery;
@@ -52,7 +53,7 @@ function coordinator(input: {
       ...input.credentials,
     } as DesktopHostedSessionCredentials,
     control: (input.control ?? {}) as DesktopHubControlClient,
-    security: {} as DesktopLocalIntroductionSecurity,
+    security: { custody: input.custody ?? "secure-enclave" } as DesktopLocalIntroductionSecurity,
     records: {} as DesktopProtectedRecordStore,
     ...(input.trust === undefined ? {} : { trust: input.trust as DesktopE2eeTrustStore }),
     ...(input.setup === undefined ? {} : { setup: input.setup }),
@@ -366,34 +367,38 @@ describe("Desktop hosted identity coordinator", () => {
     expect(signOut).not.toHaveBeenCalled();
   });
 
-  it("takes its own enrollment out of the account before its key is deleted", async () => {
+  it("leaves the account too when it signs out a key that no chip holds", async () => {
     const accountId = `acct_${"a".repeat(22)}`;
-    const revokeE2eeDevice = vi.fn(async () => {
-      throw new Error("offline");
-    });
-    const upsertE2eeDeviceEnrollment = vi.fn(async (request) => activeEnrollmentSummary(request));
-    const identity = coordinator({
-      api: {
-        hasSessionMaterial: true,
-        restoreSession: vi.fn().mockResolvedValue({ account: { id: accountId } }),
-        upsertE2eeDeviceEnrollment,
-        revokeE2eeDevice,
-        listNodes: vi.fn().mockResolvedValue([]),
-      },
-      setup: vi.fn().mockResolvedValue({ nodeId: "node-local", localNodeHandle: null }),
-      nativeE2eePlatform: enrollmentPlatform(vi.fn()),
-    });
-    // Not in the account: nothing to take out.
-    await identity.revokeOwnEnrollment();
-    expect(revokeE2eeDevice).not.toHaveBeenCalled();
-
-    await identity.resume();
-    await expect(identity.revokeOwnEnrollment()).resolves.toBeUndefined();
-    expect(revokeE2eeDevice).toHaveBeenCalledExactlyOnceWith(
-      upsertE2eeDeviceEnrollment.mock.calls[0]![0].enrollmentId,
-      { expectedEnrollmentRevision: 1, reasonCode: "device_keys_deleted" },
-      expect.any(AbortSignal),
-    );
+    const signedOut = async (custody: "windows" | "tpm") => {
+      const calls: unknown[] = [];
+      const upsertE2eeDeviceEnrollment = vi.fn(async (request) => activeEnrollmentSummary(request));
+      const identity = coordinator({
+        api: {
+          hasSessionMaterial: true,
+          restoreSession: vi.fn().mockResolvedValue({ account: { id: accountId } }),
+          upsertE2eeDeviceEnrollment,
+          revokeE2eeDevice: vi.fn(async (enrollmentId, request) => {
+            calls.push([enrollmentId, request]);
+            throw new Error("offline");
+          }),
+          signOut: vi.fn(async () => void calls.push("signOut")),
+          clearSessionMaterial: vi.fn(),
+          listNodes: vi.fn().mockResolvedValue([]),
+        },
+        custody,
+        setup: vi.fn().mockResolvedValue({ nodeId: "node-local", localNodeHandle: null }),
+        nativeE2eePlatform: enrollmentPlatform(vi.fn(async () => undefined)),
+      });
+      await identity.resume();
+      await identity.disconnect();
+      return { calls, enrollmentId: upsertE2eeDeviceEnrollment.mock.calls[0]![0].enrollmentId };
+    };
+    const without = await signedOut("windows");
+    expect(without.calls).toEqual([
+      [without.enrollmentId, { expectedEnrollmentRevision: 1, reasonCode: "device_signed_out" }],
+      "signOut",
+    ]);
+    expect((await signedOut("tpm")).calls).toEqual(["signOut"]);
   });
 
   it("keeps local account trust ready when account-grant enrollment is unavailable", async () => {
