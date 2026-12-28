@@ -11,6 +11,10 @@
     "./endpoints": {
       "types": "./src/endpoints.ts",
       "import": "./src/endpoints.ts"
+    },
+    "./devices": {
+      "types": "./src/devices.ts",
+      "import": "./src/devices.ts"
     }
   },
   "scripts": {

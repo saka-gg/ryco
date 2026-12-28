@@ -99,6 +99,8 @@ export const SERVER_SETTING_SHARING = {
   hubApps: "device-only",
   // Opens this machine's own network addresses.
   localNetworkConnections: "device-only",
+  // Whether this machine can be found on the network it is on.
+  nearbyDiscovery: "device-only",
   // Commands this machine runs, addresses it calls and their secrets; the project map is keyed
   // by node-local ids.
   mcpServers: "device-only",

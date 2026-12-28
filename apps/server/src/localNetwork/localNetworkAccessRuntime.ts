@@ -13,7 +13,7 @@ import { ServerSecretStore } from "../auth/Services/ServerSecretStore.ts";
 import { SessionCredentialService } from "../auth/Services/SessionCredentialService.ts";
 import { LINKED_DIRECT_ACCESS_SUBJECT } from "../auth/linkedDirectAccess.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { localNetworkAddresses } from "./localNetworkAddresses.ts";
+import { localNetworkAddresses } from "@ryco/shared/localNetworkAddresses";
 import {
   certificateSha256,
   createLocalNetworkCertificate,

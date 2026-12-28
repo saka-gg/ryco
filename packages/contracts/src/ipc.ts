@@ -105,6 +105,7 @@ import type {
 import type { ExternalIdentitySummary } from "./hostedIdentity.ts";
 import type { RelayEffectiveRole } from "./relay.ts";
 import type { DesktopHubAccountRequest, DesktopHubAccountResult } from "./desktopHubAccount.ts";
+import type { DesktopNearbyDevices } from "./desktopNearbyDevices.ts";
 import type { DesktopHubNodeLinkResult, HubNodeLinkCreateInput } from "./nodeLinkRelay.ts";
 import type {
   ThreadForkCarriedArriveResult,
@@ -1344,6 +1345,8 @@ export interface DesktopBridge {
   ) => Promise<boolean>;
   /** The Hub account's devices, apps and settings by Desktop's own Hub session. */
   hubAccount?: (request: DesktopHubAccountRequest) => Promise<DesktopHubAccountResult>;
+  /** Finds computers to add to the account, and asks one. Absent from older desktop builds. */
+  nearbyDevices?: DesktopNearbyDevices;
   /**
    * Secret-free native workspace client projection and scoped operations. Only
    * the state read carries snapshot bodies; the replies to commands are
