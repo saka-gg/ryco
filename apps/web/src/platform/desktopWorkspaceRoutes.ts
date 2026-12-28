@@ -9,6 +9,7 @@ import {
   foldHubLinkedDirectAccessOnce,
   keepDesktopHubRouteUpgraded,
   readmitDesktopHubRoute,
+  subscribeDesktopHubPresence,
 } from "./desktopHubLinkedRoutes";
 import {
   DesktopWorkspaceIpcSocketFactory,
@@ -97,11 +98,14 @@ export function createRouteWalk(input: DesktopWorkspaceRoutesInput) {
     createDesktopHubLinkedRoutes(machine.environmentId, {
       onRefused: () => keepDesktopMachineDirectAccess(machine, { force: true }),
     }),
-    () => {
-      reportDirect(socketFactory.live);
-      kept?.liveChanged();
+    {
+      onLiveChange: () => {
+        reportDirect(socketFactory.live);
+        kept?.liveChanged();
+      },
+      onSilent: () => void silent().catch(() => undefined),
+      subscribePresence: (listener) => subscribeDesktopHubPresence(machine.environmentId, listener),
     },
-    () => void silent().catch(() => undefined),
   );
   /**
    * Main ends the connections of machines the Hub reports offline. One that

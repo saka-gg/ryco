@@ -406,7 +406,7 @@ describe("desktop transport frame buffers", () => {
         EnvironmentId.make("env_hub"),
         relayBridge(),
         { resolve },
-        changes,
+        { onLiveChange: changes },
       );
       const { lifecycleHandlers: on } = factory;
       try {
@@ -441,6 +441,55 @@ describe("desktop transport frame buffers", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("retries soon once the Hub sees the machine again, and not before the Hub's own wait", async () => {
+      let back: () => void = () => undefined;
+      const unsubscribe = vi.fn();
+      let listener: ((event: DesktopWorkspaceTransportEvent) => void) | undefined;
+      const factory = new DesktopWorkspaceIpcSocketFactory(
+        EnvironmentId.make("env_hub"),
+        {
+          ...relayBridge(),
+          onDesktopWorkspaceTransportEvent: (next) => {
+            listener = next;
+            return () => undefined;
+          },
+        },
+        undefined,
+        {
+          subscribePresence: (next) => {
+            back = next;
+            return unsubscribe;
+          },
+        },
+      );
+      const { lifecycleHandlers: on } = factory;
+      const lose = async (retryAfterMs?: number) => {
+        factory.createSocket(await factory.nextUrl());
+        listener?.({
+          type: "close",
+          transportId: "R".repeat(32),
+          code: 4401,
+          reason: "Relay unavailable",
+          retryable: true,
+          ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+        });
+        on.getReconnectDelayMs?.(0);
+      };
+      const wake = vi.fn();
+      await lose(30_000);
+      const stop = on.subscribeReconnectWake?.(wake);
+      back();
+      expect(wake).not.toHaveBeenCalled();
+      stop?.();
+      expect(unsubscribe).toHaveBeenCalledOnce();
+
+      await lose();
+      on.subscribeReconnectWake?.(wake);
+      back();
+      expect(wake).toHaveBeenCalledOnce();
+      expect(wake.mock.calls[0]![0]).toBeLessThan(1_500);
     });
 
     it("goes back to a direct route soon after one loss, later after each further one", async () => {

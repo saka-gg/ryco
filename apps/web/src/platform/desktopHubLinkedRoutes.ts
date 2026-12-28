@@ -106,6 +106,26 @@ export function createDesktopHubLinkedRoutes(
   };
 }
 
+/** Whether the Hub reaches the machine, whatever other way this app has to it. */
+const isOnHub = (hubEnvironmentId: EnvironmentId): boolean =>
+  readDesktopWorkspaceState().machines.some(
+    (machine) =>
+      machine.environmentId === hubEnvironmentId && machine.online && machine.offHub !== true,
+  );
+
+/** Calls `listener` each time the Hub sees the machine come back. */
+export function subscribeDesktopHubPresence(
+  hubEnvironmentId: EnvironmentId,
+  listener: () => void,
+): () => void {
+  let online = isOnHub(hubEnvironmentId);
+  return subscribeDesktopWorkspaceState(() => {
+    const was = online;
+    online = isOnHub(hubEnvironmentId);
+    if (online && !was) listener();
+  });
+}
+
 /** Whether the machine still answers at a direct route it is connected over, as itself. */
 export async function desktopHubRouteAnswers(
   hubEnvironmentId: EnvironmentId,
@@ -280,10 +300,7 @@ function desktopNodeConnection(
   live: DesktopWorkspaceLiveRoute | null,
 ) {
   const order = desktopNodeRouteOrder(hubEnvironmentId);
-  const online = readDesktopWorkspaceState().machines.some(
-    (machine) =>
-      machine.environmentId === hubEnvironmentId && machine.online && machine.offHub !== true,
-  );
+  const online = isOnHub(hubEnvironmentId);
   const overHub = live?.routeKey === environmentRouteKey(RELAY_ROUTE);
   const hub: NodeRouteStatus = {
     kind: "hub",

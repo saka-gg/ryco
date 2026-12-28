@@ -28,6 +28,17 @@ vi.mock("../environments/remote/api", () => ({
   resolveRemoteWebSocketConnectionUrl: remote.wsUrl,
   isRemoteEnvironmentAuthHttpError: (error: unknown) => error instanceof remote.authError,
 }));
+const workspace = vi.hoisted(() => ({
+  machines: [] as Array<{ environmentId: string; online: boolean; offHub?: true }>,
+  listeners: new Set<() => void>(),
+}));
+vi.mock("./desktopWorkspace", () => ({
+  readDesktopWorkspaceState: () => ({ machines: workspace.machines }),
+  subscribeDesktopWorkspaceState: (listener: () => void) => {
+    workspace.listeners.add(listener);
+    return () => workspace.listeners.delete(listener);
+  },
+}));
 vi.mock("./directRouteIdentityRequest", () => ({
   requestWebDirectRouteIdentityProof: async ({
     httpBaseUrl,
@@ -114,6 +125,7 @@ import { createRouteWalk } from "./desktopWorkspaceRoutes";
 import { DIRECT_SILENCE_MS, type DesktopWorkspaceLiveRoute } from "./desktopWorkspaceSocket";
 
 import {
+  subscribeDesktopHubPresence,
   createDesktopHubLinkedRoutes,
   keepDesktopHubRouteUpgraded,
   requestDesktopHubRouteCheck,
@@ -188,6 +200,28 @@ afterEach(() => {
 });
 
 describe("Desktop's routes to a Hub machine", () => {
+  it("hears when the Hub sees the machine come back, also one that only lost the Hub", () => {
+    const say = (machine: { online: boolean; offHub?: true }) => {
+      workspace.machines = [{ environmentId: HUB, ...machine }];
+      for (const listener of workspace.listeners) listener();
+    };
+    const back = vi.fn();
+    say({ online: true });
+    const stop = subscribeDesktopHubPresence(HUB, back);
+    say({ online: true });
+    say({ online: false });
+    expect(back).not.toHaveBeenCalled();
+    say({ online: true, offHub: true });
+    expect(back).not.toHaveBeenCalled();
+    say({ online: true });
+    expect(back).toHaveBeenCalledOnce();
+    stop();
+    say({ online: false });
+    say({ online: true });
+    expect(back).toHaveBeenCalledOnce();
+    workspace.machines = [];
+  });
+
   it("takes the best linked address that answers as the machine, with the linked bearer", async () => {
     catalog.linked = [linked("http://100.64.1.20:3773"), linked("https://studio.tail1.ts.net")];
     machineAt("http://100.64.1.20:3773");

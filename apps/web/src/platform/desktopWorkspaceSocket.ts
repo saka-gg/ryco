@@ -279,6 +279,14 @@ export interface DesktopWorkspaceLiveRoute {
   readonly roundTripMs: number | null;
 }
 
+export interface DesktopWorkspaceSocketPorts {
+  readonly onLiveChange?: () => void;
+  /** A direct connection made no sound for {@link DIRECT_SILENCE_MS} after it was asked something. */
+  readonly onSilent?: () => void;
+  /** Calls `listener` when the Hub sees the machine again; held only while a retry waits its turn. */
+  readonly subscribePresence?: (listener: () => void) => () => void;
+}
+
 /** How long an upgrade waits for the requests under way, which it would fail. */
 const QUIET_WAIT_MS = 10_000;
 const QUIET_CHECK_MS = 100;
@@ -329,8 +337,7 @@ export class DesktopWorkspaceIpcSocketFactory {
   #pingedAt: number | null = null;
   /** Requests waiting for their one answer; streams resume on the next socket by themselves. */
   readonly #requests = new Set<string>();
-  readonly #onLiveChange: (() => void) | undefined;
-  readonly #onSilent: (() => void) | undefined;
+  readonly #ports: DesktopWorkspaceSocketPorts;
   readonly #policy = new HostedReconnectPolicy();
 
   readonly lifecycleHandlers: WsProtocolLifecycleHandlers = {
@@ -342,6 +349,13 @@ export class DesktopWorkspaceIpcSocketFactory {
       this.#retryAfterMs = undefined;
       return delay;
     },
+    // The machine is back: retry soon instead of waiting out the backoff, unless the Hub's own
+    // wait still holds.
+    subscribeReconnectWake: (listener) =>
+      this.#ports.subscribePresence?.(() => {
+        const delay = this.#policy.wake();
+        if (delay !== null) listener(delay);
+      }) ?? (() => undefined),
     onOpen: () => {
       this.#retryAfterMs = undefined;
       this.#policy.opened();
@@ -458,7 +472,7 @@ export class DesktopWorkspaceIpcSocketFactory {
   #listen(): void {
     if (this.#silence !== null || this.#live === null || this.#live.routeKey === "relay") return;
     this.#silentSince ??= performance.now();
-    this.#silence = globalThis.setTimeout(() => this.#onSilent?.(), DIRECT_SILENCE_MS);
+    this.#silence = globalThis.setTimeout(() => this.#ports.onSilent?.(), DIRECT_SILENCE_MS);
   }
 
   readonly #heard = (): void => {
@@ -519,7 +533,7 @@ export class DesktopWorkspaceIpcSocketFactory {
     else this.#directSince = next.routeKey === "relay" ? null : next.connectedAt;
     if (next === this.#live) return;
     this.#live = next;
-    this.#onLiveChange?.();
+    this.#ports.onLiveChange?.();
   }
 
   #invalidatePending(): void {
@@ -539,15 +553,12 @@ export class DesktopWorkspaceIpcSocketFactory {
     environmentId: EnvironmentId,
     bridge: DesktopWorkspaceTransportBridge,
     directRoutes?: DesktopWorkspaceDirectRoutes,
-    onLiveChange?: () => void,
-    /** A direct connection did not make a sound for {@link DIRECT_SILENCE_MS} after it was asked something. */
-    onSilent?: () => void,
+    ports: DesktopWorkspaceSocketPorts = {},
   ) {
     this.#environmentId = environmentId;
     this.#bridge = bridge;
     this.#directRoutes = directRoutes ?? null;
-    this.#onLiveChange = onLiveChange;
-    this.#onSilent = onSilent;
+    this.#ports = ports;
   }
 
   /** The open connection's route, or null while there is none. */
