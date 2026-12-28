@@ -5,6 +5,7 @@
 
 import {
   AtSignIcon,
+  LaptopIcon,
   LogOutIcon,
   MonitorIcon,
   MonitorSmartphoneIcon,
@@ -28,6 +29,8 @@ import {
   USERNAME_MAX_LENGTH,
   usernameIssue,
 } from "../../hostedHub/accountProfile";
+import { isElectron } from "../../env";
+import { useHubAccountDisplayName, useHubAccountId } from "../../hostedHub/hubAccount";
 import { useHostedHubStore } from "../../hostedHub/state";
 import { type Translator, useTranslation } from "../../i18n";
 import { type LocaleFormatters, useLocaleFormatters } from "../../i18n/formatters";
@@ -65,13 +68,14 @@ export function ProfileSection() {
   const account = useHostedHubStore((state) => state.account);
   const profile = useAccountProfileStore((state) => state.profile);
   const status = useAccountProfileStore((state) => state.profileStatus);
-  const identity = accountIdentity(profile, account?.displayName ?? null);
+  const identity = accountIdentity(profile, useHubAccountDisplayName());
   const [editing, setEditing] = useState(false);
   const nowMs = useRelativeTimeTick(60_000);
 
+  const accountId = useHubAccountId();
   useEffect(() => {
-    void refreshAccountProfile();
-  }, []);
+    if (accountId !== null) void refreshAccountProfile();
+  }, [accountId]);
 
   const lockedUntil =
     profile?.usernameChangeAvailableAt != null && profile.usernameChangeAvailableAt > nowMs
@@ -304,9 +308,10 @@ export function SessionsSection() {
   const [error, setError] = useState<string | null>(null);
   const nowMs = useRelativeTimeTick(60_000);
 
+  const accountId = useHubAccountId();
   useEffect(() => {
-    void refreshAccountSessions();
-  }, []);
+    if (accountId !== null) void refreshAccountSessions();
+  }, [accountId]);
 
   if (status === "unsupported") return null;
 
@@ -368,7 +373,12 @@ export function SessionsSection() {
         />
       ) : (
         sessions.map((session) => {
-          const Icon = session.kind === "native" ? SmartphoneIcon : MonitorIcon;
+          const Icon =
+            session.kind !== "native"
+              ? MonitorIcon
+              : session.current && isElectron
+                ? LaptopIcon
+                : SmartphoneIcon;
           return (
             <SettingsRow
               key={session.id}

@@ -34,7 +34,7 @@ import {
   SheetPopup,
   SheetTitle,
 } from "../ui/sheet";
-import { NodePresence } from "./HostedConnectionControls";
+import { NodePresence } from "./HostedNodePresence";
 import { HostedNodeRenameDialog } from "./HostedNodeRenameDialog";
 import { HostedNodeRevokeDialog } from "./HostedNodeRevokeDialog";
 import { HOSTED_NODE_REVOKE_ACTION_LABEL } from "@ryco/client-runtime/machineAccess/hostedNodeRevoke";

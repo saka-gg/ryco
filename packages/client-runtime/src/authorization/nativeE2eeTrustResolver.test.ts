@@ -644,6 +644,31 @@ describe("native E2EE trust resolver", () => {
     });
   });
 
+  it("tells the Hub's no from a Hub or a node that is only away", async () => {
+    const { api, resolve, request } = harness();
+    const answer = async (cause: Error) => {
+      vi.mocked(api.issueAccountGrantRelayTicket).mockRejectedValue(cause);
+      return await resolve(request);
+    };
+    const recovery = {
+      kind: "recovery-required",
+      reason: "account-authorization-unavailable",
+    };
+    for (const [code, status] of [
+      ["unauthorized", 401],
+      ["forbidden", 403],
+      ["not_found", 404],
+    ] as const) {
+      expect(await answer(new HostedHubApiError(code, status))).toEqual({
+        ...recovery,
+        refused: true,
+      });
+    }
+    expect(await answer(new HostedHubApiError("node_offline", 409))).toEqual(recovery);
+    expect(await answer(new HostedHubApiError("server_draining", 503))).toEqual(recovery);
+    expect(await answer(new TypeError("fetch failed"))).toEqual(recovery);
+  });
+
   it("reports an old node as update-required instead of retrying or falling back", async () => {
     const { api, resolve, request } = harness();
     vi.mocked(api.issueAccountGrantRelayTicket).mockRejectedValue(

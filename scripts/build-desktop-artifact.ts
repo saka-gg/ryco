@@ -893,6 +893,10 @@ export const MAC_ENTITLEMENTS_FILE_NAME = "entitlements.mac.plist";
 export const MAC_MICROPHONE_USAGE_DESCRIPTION =
   "Ryco uses the microphone when you dictate into a message.";
 
+/** Shown once, when macOS asks whether the app may use the local network. */
+export const MAC_LOCAL_NETWORK_USAGE_DESCRIPTION =
+  "Ryco finds your other computers on this network and connects to them directly.";
+
 export const DESKTOP_BUILD_FILES = [
   "**/*",
   // Ryco Computer Use ships as its own bundle in Contents/Helpers (extraFiles).
@@ -1162,6 +1166,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         // The asset catalog's icon wins over icon.icns wherever macOS reads catalogs.
         ...(macAssetCatalog ? { CFBundleIconName: MAC_APP_ICON_NAME } : {}),
         NSMicrophoneUsageDescription: MAC_MICROPHONE_USAGE_DESCRIPTION,
+        NSLocalNetworkUsageDescription: MAC_LOCAL_NETWORK_USAGE_DESCRIPTION,
+        NSBonjourServices: ["_ryco._tcp"],
       },
       category: "public.app-category.developer-tools",
       // A renamed Electron bundle's linker signature does not bind Ryco's Info.plist.

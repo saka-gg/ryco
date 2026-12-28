@@ -80,11 +80,7 @@ async function openSession(
       const response = await next();
       received.push(response);
       if (response.message._tag === "Chunk") await send({ _tag: "Ack", requestId }, false);
-      // A handler defect is reported to the whole connection as `Defect`.
-      if (
-        response.message._tag === "Defect" ||
-        (response.message._tag === "Exit" && response.message.requestId === requestId)
-      ) {
+      if (response.message._tag === "Exit" && response.message.requestId === requestId) {
         return received;
       }
     }
@@ -227,7 +223,7 @@ describe("relay compression over real RPC traffic", () => {
     expect(failed.some((response) => response.compressed)).toBe(false);
     await session.send(request("2", ORCHESTRATION_WS_METHODS.subscribeShell));
     const died = await session.drain("2");
-    expect(died.at(-1)!.message._tag).toBe("Defect");
+    expect(died.at(-1)!.message.exit?.cause?.[0]?._tag).toBe("Die");
     expect(died.at(-1)!.bytes.byteLength).toBeGreaterThan(40_000);
     expect(died.some((response) => response.compressed)).toBe(false);
     await session.close();
@@ -279,7 +275,7 @@ describe("relay compression over real RPC traffic", () => {
       request("2", ORCHESTRATION_WS_METHODS.getThreadWindow, { threadId: "die", limits }),
     );
     const [defect] = await session.drain("2");
-    expect(defect!.message._tag).toBe("Defect");
+    expect(defect!.message.exit?.cause?.[0]?._tag).toBe("Die");
     expect(defect!.bytes.byteLength).toBeGreaterThan(40_000);
     expect(defect!.compressed).toBe(false);
     await session.close();

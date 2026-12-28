@@ -400,6 +400,7 @@ const externalPrincipal = (
     ? {}
     : {
         hubConnectionId: integration.hubConnectionId,
+        ...(integration.hubAppBrand === undefined ? {} : { hubAppBrand: integration.hubAppBrand }),
         ...(integration.capabilities.includes(AGENT_CONTROL_CAPABILITIES.externalRoutine) &&
         isRoutineConnectedAppPlan(plan)
           ? { routine: true as const }

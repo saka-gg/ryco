@@ -12,9 +12,11 @@ import {
   DESKTOP_WORKSPACE_MAX_RPC_FRAME_BYTES,
   DesktopWorkspaceRelayManager,
   RELAY_COMPRESSION_RETRY_AFTER_MS,
+  RELAY_SILENCE_MS,
   type DesktopWorkspaceRelayAuthority,
   type DesktopWorkspaceTransportEvent,
 } from "./desktopWorkspaceRelay.ts";
+import type { DesktopNativeE2eePreparation } from "./desktopNativeE2eeHandshake.ts";
 
 function unavailableAuthority(): DesktopWorkspaceRelayAuthority {
   return {
@@ -113,6 +115,29 @@ describe("Desktop workspace relay manager", () => {
 
     now += 30_001;
     expect(() => manager.prepare(EnvironmentId.make("environment-new"))).not.toThrow();
+  });
+
+  it("lets an attempt that a sleep outlasted try again", async () => {
+    let now = 100;
+    const events: DesktopWorkspaceTransportEvent[] = [];
+    const manager = new DesktopWorkspaceRelayManager({
+      authority: {
+        ...unavailableAuthority(),
+        resolveTarget: () => new Promise<never>(() => undefined),
+      },
+      emit: (event) => events.push(event),
+      now: () => now,
+    });
+    const slept = manager.prepare(EnvironmentId.make("environment-1"));
+    void manager.activate(slept);
+
+    // The machine sleeps mid-attempt; after it wakes, another machine connects first.
+    now += 10 * 60_000;
+    manager.prepare(EnvironmentId.make("environment-2"));
+
+    expect(events).toEqual([
+      expect.objectContaining({ type: "close", transportId: slept, retryable: true }),
+    ]);
   });
 
   it("fails an unavailable exact target closed without exposing authority material", async () => {
@@ -297,6 +322,7 @@ function relayFixture(
       typeof DesktopWorkspaceRelayManager
     >[0]["sessionStream"];
     readonly onTransportLost?: (environmentId: EnvironmentId) => void;
+    readonly onSuspect?: () => void;
   } = {},
 ) {
   const environmentId = EnvironmentId.make("environment-1");
@@ -338,6 +364,7 @@ function relayFixture(
     emit,
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.sessionStream === undefined ? {} : { sessionStream: options.sessionStream }),
+    ...(options.onSuspect === undefined ? {} : { onSuspect: options.onSuspect }),
     ...(options.onTransportLost === undefined ? {} : { onTransportLost: options.onTransportLost }),
   });
   return {
@@ -509,6 +536,50 @@ describe("desktop relay attempt ownership", () => {
     });
     expect(f.destroy).toHaveBeenCalledOnce();
     expect(f.authority.onAccountAuthorizationRevoked).not.toHaveBeenCalled();
+  });
+
+  it("has the session socket checked when a machine leaves what it was sent without a sound", async () => {
+    vi.useFakeTimers();
+    try {
+      const onSuspect = vi.fn();
+      const f = relayFixture({ onSuspect });
+      const activating = f.manager.prepare(f.environmentId);
+      await f.manager.activate(activating);
+      const { events } = f.socketFactory.mock.calls[0]![0];
+      f.manager.send(activating, Uint8Array.of(1));
+      vi.advanceTimersByTime(RELAY_SILENCE_MS - 1);
+      events.message(Uint8Array.of(2));
+      vi.advanceTimersByTime(60_000);
+      expect(onSuspect).not.toHaveBeenCalled();
+
+      f.manager.send(activating, Uint8Array.of(1));
+      vi.advanceTimersByTime(RELAY_SILENCE_MS);
+      expect(onSuspect).toHaveBeenCalledOnce();
+      // Still silent at the next thing sent: asked again. Nothing is left running afterwards.
+      f.manager.send(activating, Uint8Array.of(1));
+      f.manager.close(activating);
+      vi.advanceTimersByTime(60_000);
+      expect(onSuspect).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tries again when an attempt could not be prepared for now, and not when it was refused", async () => {
+    const f = relayFixture();
+    const closeAfter = async (preparation: DesktopNativeE2eePreparation) => {
+      vi.mocked(f.authority.prepareE2ee).mockResolvedValueOnce(preparation);
+      const transportId = f.manager.prepare(f.environmentId);
+      await expect(f.manager.activate(transportId)).rejects.toThrow();
+      return f.emit.mock.calls.at(-1)![0];
+    };
+    // The machine was not back yet when the Hub was, or the Hub was still restarting.
+    expect(await closeAfter({ kind: "unavailable" })).toMatchObject({ retryable: true });
+    expect(await closeAfter({ kind: "unavailable", retryAfterMs: 4_000 })).toMatchObject({
+      retryable: true,
+      retryAfterMs: 4_000,
+    });
+    expect(await closeAfter({ kind: "strict-unavailable" })).toMatchObject({ retryable: false });
   });
 
   it("leaves other nodes connected when only one node revokes access", async () => {

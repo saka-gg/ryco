@@ -196,6 +196,27 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
     "The device code only routes the request. It does not prove which machine you are approving.",
   "enrollment.fingerprintDiffers":
     "If the fingerprint on the Hub differs by even one character, deny it there and cancel here.",
+  "nearby.title": "Add from another device",
+  "nearby.description":
+    "Ryco on another computer of yours on this network finds this one and adds it to its account. You agree here first.",
+  "nearby.open": "Let it be found",
+  "nearby.stop": "Stop",
+  "nearby.findable": "Can be found on this network",
+  "nearby.findableFor":
+    "Can be found for {minutes} min. On the other computer choose Add device on its home page.",
+  "nearby.failed": "Ryco did not answer. Try again.",
+  "nearby.compare":
+    "Agree only if that computer shows this code. Its account can then use the files, terminals and agents of this one.",
+  "nearby.agree": "Same code, add it",
+  "nearby.refuse": "Not mine",
+  "nearby.request.asking": "{name} ({address}) wants to add this computer to its account.",
+  "nearby.request.adding": "Getting a code from the Hub…",
+  "nearby.request.approving": "You agreed. Now choose Add device on {name}.",
+  "nearby.request.added": "This computer is on the account of {name} now.",
+  "nearby.request.failed": "This computer was not added. Try again from {name}.",
+  "nearby.allowTitle": "Can be found on the local network",
+  "nearby.allowDescription":
+    "Only while this computer has no account, and only to a Ryco app that looks for devices. It then says its name and its version of Ryco.",
   "account.title": "Ryco account",
   "account.checking": "Checking this Mac's native account setup…",
   "account.finishDescription":

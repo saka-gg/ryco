@@ -361,6 +361,7 @@ directory:
 ```bash
 ryco hub status
 ryco hub login
+ryco hub nearby
 ryco hub enroll
 ryco hub pending
 ryco hub cancel
@@ -376,6 +377,9 @@ from arguments — under a DPoP key that exists only for the command. It then st
 node's device-code enrollment, looks the enrollment up at the Hub, approves it only when the Hub's
 public-key fingerprint equals the one the local node reported over its authenticated loopback API,
 signs out, and waits for the connector to come online. No account credential remains on the node.
+`ryco hub nearby` agrees to the desktop app of the account that found this node on its local network
+([adding-devices.md](adding-devices.md)).
+
 Accounts without a password — passkey- or GitHub-only — use `ryco hub enroll` and approve the code
 in the Hub web app. The CLI obtains a
 short-lived owner credential from the local auth control plane, uses it only in an Authorization

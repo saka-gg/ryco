@@ -1,10 +1,11 @@
 import { ServerIcon, ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
 
+import { cn } from "~/lib/utils";
 import { Alert, AlertDescription } from "../../ui/alert";
 import { Button } from "../../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../../ui/empty";
 import { HostedNodeDetail } from "../HostedNodeDetail";
-import { HubPanel } from "../shell/HubPage";
+import { HUB_SURFACE_CLASS_NAME } from "../shell/HubSection";
 import type { HostedDirectory } from "./useHostedDirectory";
 
 /** What the device list has to say for itself: stale data, a revocation, one error. */
@@ -127,10 +128,10 @@ export function HostedDirectoryEmptyState({
     );
   }
   return (
-    <HubPanel className="mt-2">
-      <div className="flex flex-col gap-8 py-3 sm:flex-row sm:items-center sm:gap-12">
+    <section className={cn(HUB_SURFACE_CLASS_NAME, "mt-2 px-4 py-6 sm:px-6")}>
+      <div className="flex flex-col gap-8 sm:flex-row sm:items-center sm:gap-12">
         <div className="min-w-0 flex-1">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-muted text-foreground">
             <ServerIcon aria-hidden className="size-5" />
           </span>
           <h2 className="mt-4 font-semibold text-lg tracking-tight">Add your first device</h2>
@@ -147,7 +148,7 @@ export function HostedDirectoryEmptyState({
             <li key={step.title} className="flex gap-3">
               <span
                 aria-hidden
-                className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border font-medium text-muted-foreground text-xs"
+                className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-medium text-[11px] text-muted-foreground tabular-nums"
               >
                 {index + 1}
               </span>
@@ -161,7 +162,7 @@ export function HostedDirectoryEmptyState({
           ))}
         </ol>
       </div>
-    </HubPanel>
+    </section>
   );
 }
 

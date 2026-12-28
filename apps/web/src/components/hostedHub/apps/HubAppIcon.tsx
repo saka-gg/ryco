@@ -7,7 +7,7 @@ import { ClaudeAI, CursorIcon, OpenAI } from "../../Icons";
 
 type HubAppBrand = "claude" | "chatgpt" | "cursor" | "vscode";
 
-/** VS Code's silhouette in one colour, like the other marks here. */
+/** VS Code's silhouette: its full mark is made of filters, too much for this size. */
 function VisualStudioCodeMark({ className }: { readonly className?: string }) {
   return (
     <svg aria-hidden viewBox="0 0 100 100" className={className}>
@@ -20,11 +20,30 @@ function VisualStudioCodeMark({ className }: { readonly className?: string }) {
   );
 }
 
-const BRAND_MARKS: Readonly<Record<HubAppBrand, ComponentType<{ className?: string }>>> = {
-  claude: ClaudeAI,
-  chatgpt: OpenAI,
-  cursor: CursorIcon,
-  vscode: VisualStudioCodeMark,
+/** Each brand's mark in its own colour, and the tint of it a tile is filled with. */
+const BRANDS: Readonly<
+  Record<
+    HubAppBrand,
+    {
+      readonly Mark: ComponentType<{ className?: string }>;
+      readonly color: string;
+      readonly tile: string;
+    }
+  >
+> = {
+  claude: { Mark: ClaudeAI, color: "fill-[#d97757]", tile: "bg-[#d97757]/14" },
+  chatgpt: {
+    Mark: OpenAI,
+    color: "fill-[#10a37f] dark:fill-[#19c39c]",
+    tile: "bg-[#10a37f]/14",
+  },
+  // Cursor's own colours are near black and near white.
+  cursor: { Mark: CursorIcon, color: "fill-[#26251e] dark:fill-[#edecec]", tile: "bg-muted" },
+  vscode: {
+    Mark: VisualStudioCodeMark,
+    color: "fill-[#007acc] dark:fill-[#1f9cf0]",
+    tile: "bg-[#1f9cf0]/14",
+  },
 };
 
 const SIZES = {
@@ -36,9 +55,9 @@ const SIZES = {
 type HubAppMarkKind = "app" | "token" | "terminal";
 
 /**
- * An app's mark: the brand's own shape in the text colour, so it follows every
- * theme. An app the Hub does not recognize gets a neutral glyph, never a brand
- * its self-chosen name suggests.
+ * An app's mark: the brand's own shape and colour. An app the Hub does not
+ * recognize gets a neutral glyph in the text colour, never a brand its
+ * self-chosen name suggests.
  */
 export function HubAppMark({
   brand,
@@ -49,14 +68,13 @@ export function HubAppMark({
   readonly kind?: HubAppMarkKind;
   readonly className?: string;
 }) {
-  const Mark = brand
-    ? BRAND_MARKS[brand]
-    : kind === "token"
-      ? KeyRoundIcon
-      : kind === "terminal"
-        ? TerminalIcon
-        : AppWindowIcon;
-  return <Mark aria-hidden className={cn(className, brand && "fill-current dark:fill-current")} />;
+  if (brand) {
+    const { Mark, color } = BRANDS[brand];
+    return <Mark aria-hidden className={cn(className, color)} />;
+  }
+  const Glyph =
+    kind === "token" ? KeyRoundIcon : kind === "terminal" ? TerminalIcon : AppWindowIcon;
+  return <Glyph aria-hidden className={className} />;
 }
 
 /** The mark on a small tile. */
@@ -75,7 +93,8 @@ export function HubAppIcon({
     <span
       aria-hidden
       className={cn(
-        "flex shrink-0 items-center justify-center border border-border/70 bg-muted/60 text-foreground",
+        "flex shrink-0 items-center justify-center text-foreground",
+        brand ? BRANDS[brand].tile : "bg-muted",
         SIZES[size].tile,
         className,
       )}

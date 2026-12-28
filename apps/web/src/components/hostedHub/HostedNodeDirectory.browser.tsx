@@ -25,6 +25,7 @@ import {
   ThreadId,
   type AgentControlProposalView,
 } from "@ryco/contracts";
+import { DEFAULT_HUB_APP_ACCESS } from "@ryco/contracts/hub-apps";
 import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
 import { workspaceMetadataPayloadBytes } from "@ryco/client-runtime/state/workspace";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -191,7 +192,12 @@ function resetDirectoryRouteForTests(): void {
  * How the root reaches it is `HostedHubRoot.browser.tsx`'s subject.
  */
 function renderHome(): ReturnType<typeof render> {
-  return render(<HubHome frame="workspace" />);
+  // With the side padding both of its pages give it.
+  return render(
+    <div className="px-4">
+      <HubHome frame="workspace" />
+    </div>,
+  );
 }
 
 beforeEach(async () => {
@@ -802,6 +808,50 @@ describe("hosted node directory", () => {
     const pulses = document.querySelectorAll<HTMLElement>(".hub-presence-pulse");
     expect(pulses, "only a device that is there pulses").toHaveLength(1);
     expect(pulses[0]!.closest("[aria-hidden]")).not.toBeNull();
+  });
+});
+
+describe("connected apps on the home page", () => {
+  it("names whose account an app is only when asked, and nothing where the Hub does not say", async () => {
+    const email = "sam.rivera@example.com";
+    const app = {
+      kind: "oauth" as const,
+      client: { name: "Claude", identityHost: "claude.ai", host: "claude.ai", brand: null },
+      access: DEFAULT_HUB_APP_ACCESS,
+      createdAt: NOW - 86_400_000,
+      updatedAt: NOW - 86_400_000,
+      lastUsedAt: NOW - 60_000,
+      expiresAt: null,
+    };
+    vi.mocked(hostedHubApi.getHubApps).mockResolvedValue({
+      protocolVersion: 1,
+      mcpUrl: "https://hub.example.com/mcp",
+      connections: [
+        {
+          ...app,
+          connectionId: `hac_${"a".repeat(22)}`,
+          name: "Claude",
+          account: { label: email, reference: null },
+        },
+        {
+          ...app,
+          connectionId: `hac_${"b".repeat(22)}`,
+          name: "ChatGPT",
+          account: { label: null, reference: "3F9A-01BC" },
+        },
+        { ...app, connectionId: `hac_${"c".repeat(22)}`, name: "Script" },
+      ],
+      nodes: [],
+    });
+    seedDirectory([node()]);
+    mounted = await renderHome();
+    const show = page.getByRole("button", { name: "Show the account of Claude" });
+    await expect.element(show).toBeVisible();
+    expect(document.body.innerHTML).not.toContain(email);
+    await expect.element(page.getByText("Account ID 3F9A-01BC")).toBeVisible();
+    expect(page.getByRole("button", { name: /account of/ }).elements()).toHaveLength(1);
+    await show.click();
+    await expect.element(page.getByText(email)).toBeVisible();
   });
 });
 

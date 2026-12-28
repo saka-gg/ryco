@@ -13,6 +13,7 @@ import {
   DEFAULT_HUB_APP_ACCESS,
   HUB_APP_PERMISSIONS,
   HubAppAccess,
+  HubAppAccount,
   HubAppUpdateInput,
 } from "./hubApps.ts";
 import { DEFAULT_SERVER_SETTINGS, ServerSettingsPatch } from "./settings.ts";
@@ -109,5 +110,22 @@ describe("connected app calls", () => {
     ).toMatchObject({ model: "fable 5.2", effort: "high" });
     expect(() => decode({ requestId: "req 1", project: "Ryco", prompt: "x" })).toThrow();
     expect(() => decode({ requestId: "req-1", project: "Ryco", prompt: "" })).toThrow();
+  });
+
+  it("takes an account label a person gives, and a short code for the assistant's own id", () => {
+    const account = Schema.decodeUnknownSync(HubAppAccount);
+    expect(account({ label: "sam@example.com", reference: "3F9A-01BC" })).toEqual({
+      label: "sam@example.com",
+      reference: "3F9A-01BC",
+    });
+    expect(account({ label: null, reference: null })).toEqual({ label: null, reference: null });
+    // Never the assistant's id itself, which would link the account beyond this Hub.
+    expect(() => account({ label: null, reference: "user-3f9a01bc77" })).toThrow();
+
+    const update = Schema.decodeUnknownSync(HubAppUpdateInput);
+    expect(update({ accountLabel: " work " })).toEqual({ accountLabel: "work" });
+    expect(update({ accountLabel: null })).toEqual({ accountLabel: null });
+    expect(() => update({ accountLabel: "  " })).toThrow();
+    expect(() => update({ accountLabel: "x".repeat(121) })).toThrow();
   });
 });

@@ -45,11 +45,26 @@ vi.mock("../environments/runtime", () => ({
   // The catalog keeps linked records apart from the environments.
   listSavedEnvironmentRecords: () => records.filter((record) => record.hubLink === undefined),
 }));
+const upsert = vi.fn((record: Record<string, unknown>) => {
+  records = [...records.filter((entry) => entry.environmentId !== record.environmentId), record];
+});
 vi.mock("../environments/runtime/catalog", () => ({
   listLinkedDirectRecords: () => records.filter((record) => record.hubLink !== undefined),
+  readSavedEnvironmentBearerToken: async () => null,
+  removeSavedEnvironmentBearerToken: async () => undefined,
+  useSavedEnvironmentRegistryStore: {
+    getState: () => ({
+      upsert,
+      remove: (environmentId: string) => {
+        records = records.filter((record) => record.environmentId !== environmentId);
+      },
+    }),
+  },
 }));
 vi.mock("../environments/remote/api", () => ({
   fetchRemoteEnvironmentDescriptor: (input: unknown) => fetchRemoteEnvironmentDescriptor(input),
+  isRemoteEnvironmentAuthHttpError: () => false,
+  resolveRemoteWebSocketConnectionUrl: async () => "",
 }));
 vi.mock("./directRouteIdentityRequest", () => ({
   requestWebDirectRouteIdentityProof: (input: {
@@ -59,8 +74,24 @@ vi.mock("./directRouteIdentityRequest", () => ({
   }) => requestDirectRouteIdentityProof(input),
 }));
 
-const { haltDesktopLinking, linkDesktopMachineDirectAccess, renewDesktopMachineDirectAccess } =
-  await import("./desktopHubLinkedDirectAccess");
+const settings = vi.hoisted(() => ({ hubOnlyEnvironmentIds: [] as string[], hydrated: true }));
+vi.mock("../hooks/clientSettingsStore", () => ({
+  addClientSettingsListener: () => () => undefined,
+  getClientSettingsHydratedSnapshot: () => settings.hydrated,
+  getClientSettingsSnapshot: () => ({ hubOnlyEnvironmentIds: settings.hubOnlyEnvironmentIds }),
+}));
+vi.mock("../hooks/useSettings", () => ({
+  persistClientSettingsUpdate: async (patch: { hubOnlyEnvironmentIds: string[] }) => {
+    settings.hubOnlyEnvironmentIds = patch.hubOnlyEnvironmentIds;
+  },
+}));
+
+const {
+  haltDesktopLinking,
+  keepDesktopMachineDirectAccess,
+  linkDesktopMachineDirectAccess,
+  unlinkDesktopMachineDirectAccess,
+} = await import("./desktopHubLinkedDirectAccess");
 
 const machine = { environmentId: HUB, label: "MacBook Pro M4" };
 let nodeKey: CryptoKeyPair;
@@ -84,6 +115,9 @@ beforeAll(async () => {
 describe("Desktop Hub-linked direct access", () => {
   beforeEach(() => {
     records = [];
+    settings.hubOnlyEnvironmentIds = [];
+    settings.hydrated = true;
+    upsert.mockClear();
     issueLinkedDirectAccess.mockReset();
     addSavedEnvironment.mockClear();
     requestDirectRouteIdentityProof.mockClear();
@@ -139,35 +173,95 @@ describe("Desktop Hub-linked direct access", () => {
     expect(addSavedEnvironment).not.toHaveBeenCalled();
   });
 
-  it("renews only a link the owner made, and only once it has aged", async () => {
-    issueLinkedDirectAccess.mockResolvedValue(issued);
-    renewDesktopMachineDirectAccess(machine);
-    expect(issueLinkedDirectAccess).not.toHaveBeenCalled();
+  const linkedAt = (daysAgo: number, hubLink: object = {}) => ({
+    environmentId: DIRECT,
+    label: "MacBook Pro M4",
+    httpBaseUrl: "http://100.64.0.20:3773",
+    wsBaseUrl: "ws://100.64.0.20:3773",
+    hubLink: {
+      hubEnvironmentId: HUB,
+      linkedAt: new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000).toISOString(),
+      nodeIdentityPublicKey: issued.nodeIdentityPublicKey,
+      ...hubLink,
+    },
+  });
 
-    records = [
-      {
-        environmentId: DIRECT,
-        hubLink: {
-          hubEnvironmentId: HUB,
-          linkedAt: new Date().toISOString(),
-          nodeIdentityPublicKey: issued.nodeIdentityPublicKey,
-        },
-      },
-    ];
-    renewDesktopMachineDirectAccess(machine);
-    expect(issueLinkedDirectAccess).not.toHaveBeenCalled();
+  it("links a machine by itself, and renews it only once the link has aged", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      issueLinkedDirectAccess.mockResolvedValue(issued);
+      keepDesktopMachineDirectAccess(machine);
+      await vi.waitFor(() => expect(addSavedEnvironment).toHaveBeenCalledTimes(1));
 
-    records = [
-      {
-        environmentId: DIRECT,
-        hubLink: {
-          hubEnvironmentId: HUB,
-          linkedAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000).toISOString(),
-        },
+      records = [linkedAt(1)];
+      vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+      keepDesktopMachineDirectAccess(machine);
+      expect(issueLinkedDirectAccess).toHaveBeenCalledTimes(1);
+
+      records = [linkedAt(4)];
+      keepDesktopMachineDirectAccess(machine);
+      await vi.waitFor(() => expect(addSavedEnvironment).toHaveBeenCalledTimes(2));
+      // It did not come about: the next minute does not ask again, a new connection does.
+      keepDesktopMachineDirectAccess(machine);
+      vi.setSystemTime(Date.now() + 60 * 1000);
+      keepDesktopMachineDirectAccess(machine);
+      expect(issueLinkedDirectAccess).toHaveBeenCalledTimes(2);
+      keepDesktopMachineDirectAccess(machine, { fresh: true });
+      await vi.waitFor(() => expect(issueLinkedDirectAccess).toHaveBeenCalledTimes(3));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a machine alone that the person reaches only through the Hub, until they say otherwise", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+      issueLinkedDirectAccess.mockResolvedValue(issued);
+      records = [linkedAt(1)];
+      await unlinkDesktopMachineDirectAccess(HUB);
+      expect(records).toEqual([]);
+      expect(settings.hubOnlyEnvironmentIds).toEqual([HUB]);
+      keepDesktopMachineDirectAccess(machine, { fresh: true });
+      keepDesktopMachineDirectAccess(machine, { force: true });
+      expect(issueLinkedDirectAccess).not.toHaveBeenCalled();
+
+      await linkDesktopMachineDirectAccess(machine);
+      expect(settings.hubOnlyEnvironmentIds).toEqual([]);
+      expect(addSavedEnvironment).toHaveBeenCalledTimes(1);
+
+      // Not known yet whether the person said so: nothing is asked.
+      settings.hydrated = false;
+      keepDesktopMachineDirectAccess(machine, { fresh: true });
+      expect(issueLinkedDirectAccess).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads a linked machine's addresses again over a new relay connection, making no code", async () => {
+    issueLinkedDirectAccess.mockResolvedValue({
+      kind: "addresses",
+      environmentId: DIRECT,
+      endpoints: [{ httpBaseUrl: "http://100.64.0.21:3773", wsBaseUrl: "ws://100.64.0.21:3773" }],
+      nodeIdentityPublicKey: issued.nodeIdentityPublicKey,
+    });
+    records = [linkedAt(1)];
+    keepDesktopMachineDirectAccess(machine);
+    expect(issueLinkedDirectAccess).not.toHaveBeenCalled();
+    keepDesktopMachineDirectAccess(machine, { fresh: true });
+    await vi.waitFor(() => expect(upsert).toHaveBeenCalledTimes(1));
+    expect(issueLinkedDirectAccess).toHaveBeenCalledWith({
+      deviceLabel: "Ryco Desktop",
+      addressesOnly: true,
+    });
+    expect(records[0]).toMatchObject({
+      hubLink: {
+        linkedAt: expect.any(String),
+        addresses: [{ httpBaseUrl: "http://100.64.0.21:3773", wsBaseUrl: "ws://100.64.0.21:3773" }],
       },
-    ];
-    renewDesktopMachineDirectAccess(machine);
-    await vi.waitFor(() => expect(addSavedEnvironment).toHaveBeenCalledTimes(1));
+    });
+    expect(addSavedEnvironment).not.toHaveBeenCalled();
   });
 
   it("saves nothing for a link still being made when the links are forgotten", async () => {

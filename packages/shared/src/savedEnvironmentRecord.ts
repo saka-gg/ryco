@@ -17,9 +17,18 @@ export function isSavedEnvironmentHubLink(value: unknown): value is SavedEnviron
     typeof value.linkedAt === "string" &&
     Number.isFinite(Date.parse(value.linkedAt)) &&
     (value.nodeIdentityPublicKey === undefined ||
-      (typeof value.nodeIdentityPublicKey === "string" && value.nodeIdentityPublicKey.length > 0))
+      (typeof value.nodeIdentityPublicKey === "string" &&
+        value.nodeIdentityPublicKey.length > 0)) &&
+    (value.addresses === undefined ||
+      (Array.isArray(value.addresses) && value.addresses.every(isLinkedAddress)))
   );
 }
+
+const isLinkedAddress = (value: unknown): boolean =>
+  isObject(value) &&
+  typeof value.httpBaseUrl === "string" &&
+  typeof value.wsBaseUrl === "string" &&
+  (value.certificateSha256 === undefined || typeof value.certificateSha256 === "string");
 
 /**
  * Exactly the persisted fields of a saved environment, with every optional one

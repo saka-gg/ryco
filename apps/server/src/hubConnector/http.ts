@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { E2EE_SUITE_REGISTRY_MAX_ENTRIES } from "@ryco/shared/relayE2eeConstants";
@@ -6,9 +6,10 @@ import { NodeE2eeAdmissionPolicy } from "@ryco/contracts/native-e2ee";
 
 import { AuthError, ServerAuth } from "../auth/Services/ServerAuth.ts";
 import { rejectCrossOriginMutation, respondToAuthError } from "../auth/http.ts";
+import { NearbyAdding } from "../nearby/NearbyAdding.ts";
 import { awaitHubConnector } from "./HubConnectorService.ts";
 
-const authenticateOwner = Effect.gen(function* () {
+export const authenticateOwner = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const serverAuth = yield* ServerAuth;
   const session = yield* serverAuth.authenticateHttpRequest(request);
@@ -180,6 +181,9 @@ export const hubConnectorLeaveRouteLayer = HttpRouter.add(
       try: () => connector.leave(),
       catch: leaveFailure,
     });
+    // Without an account it may be found on its local network again.
+    const nearby = yield* Effect.serviceOption(NearbyAdding);
+    if (Option.isSome(nearby)) yield* Effect.forkDetach(nearby.value.start);
     return HttpServerResponse.jsonUnsafe(status, { status: 200 });
   }).pipe(Effect.catchTag("AuthError", respondToAuthError)),
 );

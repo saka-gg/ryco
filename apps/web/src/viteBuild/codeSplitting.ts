@@ -46,6 +46,13 @@ import path from "node:path";
  * per-language grammars, themes and WASM, which are on-demand entries.
  */
 export const CODE_SPLITTING_MERGE_THRESHOLD_BYTES = 12 * 1024;
+/**
+ * Icons are some 300 bytes each and compress together, so a file of its own per set of entries
+ * costs more than the few icons an entry then loads without using: at 24 KiB instead of the
+ * shared threshold the thread route is 2 KiB gzip and five files smaller, and so is every other
+ * route.
+ */
+export const ICON_MERGE_THRESHOLD_BYTES = 24 * 1024;
 
 const SEP = String.raw`[\\/]`;
 const NODE_MODULES = String.raw`[\\/]node_modules[\\/](?:\.bun[\\/][^\\/]+[\\/]node_modules[\\/])?`;
@@ -525,7 +532,13 @@ export function createWebCodeSplittingOptions(input: {
         ...shared,
         entriesAware: false,
       }
-    : { name: "icons", test: isMergeableIconModule, priority: 5, ...shared };
+    : {
+        name: "icons",
+        test: isMergeableIconModule,
+        priority: 5,
+        ...shared,
+        entriesAwareMergeThreshold: ICON_MERGE_THRESHOLD_BYTES,
+      };
   return {
     groups: [
       {

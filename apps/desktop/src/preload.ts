@@ -86,6 +86,9 @@ import {
   DISCONNECT_HOSTED_GITHUB_CHANNEL,
   CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL,
   CREATE_HUB_NODE_LINK_CHANNEL,
+  HUB_ACCOUNT_CHANNEL,
+  NEARBY_DEVICES_CHANNEL,
+  LOCAL_NETWORK_CERTIFICATES_CHANNEL,
   DESKTOP_BROWSER_IPC,
   DESKTOP_COMPUTER_USE_IPC,
   DESKTOP_PREVIEW_FORWARD_IPC,
@@ -454,6 +457,16 @@ const bridge: DesktopBridge = {
   disconnectHostedGitHub: (input) => ipcRenderer.invoke(DISCONNECT_HOSTED_GITHUB_CHANNEL, input),
   cancelHostedGitHubConnection: () => ipcRenderer.invoke(CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL),
   createHubNodeLink: (input) => ipcRenderer.invoke(CREATE_HUB_NODE_LINK_CHANNEL, input),
+  hubAccount: (request) => ipcRenderer.invoke(HUB_ACCOUNT_CHANNEL, request),
+  nearbyDevices: {
+    scanNetwork: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "scanNetwork" }),
+    scanTailscale: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "scanTailscale" }),
+    ask: (id) => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "ask", id }),
+    answer: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "answer" }),
+    cancel: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "cancel" }),
+  },
+  setLocalNetworkCertificates: (certificates) =>
+    ipcRenderer.invoke(LOCAL_NETWORK_CERTIFICATES_CHANNEL, certificates),
   getDesktopWorkspaceState: () => ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.getState),
   renameDesktopWorkspaceDevice: (input) =>
     ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.renameDevice, input),
@@ -522,6 +535,8 @@ const bridge: DesktopBridge = {
     ipcRenderer.send(DESKTOP_WORKSPACE_IPC.closeTransport, transportId),
   reportDesktopWorkspaceConnection: (input) =>
     ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.reportConnection, input),
+  reportDesktopWorkspaceDirectRoute: (input) =>
+    ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.reportDirectRoute, input),
   onDesktopWorkspaceTransportEvent: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, transportEvent: unknown) => {
       if (typeof transportEvent !== "object" || transportEvent === null) return;
@@ -621,6 +636,7 @@ if (process.argv.includes("--ryco-thread-window")) {
   delete bridge.getDesktopThreadContentCacheEnabled;
   delete bridge.setDesktopThreadContentCacheEnabled;
   delete bridge.reportDesktopWorkspaceConnection;
+  delete bridge.reportDesktopWorkspaceDirectRoute;
   delete bridge.onDesktopWorkspaceConnectionCommand;
   delete bridge.beginDesktopWorkspaceVerification;
   delete bridge.cancelDesktopWorkspaceVerification;

@@ -137,7 +137,52 @@ describe("resolveHubLinkedDirectTarget", () => {
       wsBaseUrl: "ws://100.64.0.2:3773",
       credential: "ABCDEFGHJKLM",
       nodeIdentityPublicKey: NODE_KEY,
+      // Every usable address is kept, also those silent from here.
+      addresses: [
+        { httpBaseUrl: "https://gone.tailnet.ts.net", wsBaseUrl: "wss://gone.tailnet.ts.net" },
+        { httpBaseUrl: "http://100.64.0.50:3773", wsBaseUrl: "ws://100.64.0.50:3773" },
+        { httpBaseUrl: "http://100.64.0.2:3773", wsBaseUrl: "ws://100.64.0.2:3773" },
+      ],
     });
+  });
+
+  it("links on the local network first, once its certificate is pinned, and only where it can be", async () => {
+    const localNetwork = {
+      certificateSha256: "c".repeat(43),
+      addresses: [
+        { httpBaseUrl: "https://192.168.1.20:3783", wsBaseUrl: "wss://192.168.1.20:3783" },
+      ],
+    };
+    const grant = { ...access([endpoint("http://100.64.0.2:3773")]), localNetwork };
+    const events: string[] = [];
+    const resolve = (pins: boolean) =>
+      resolveHubLinkedDirectTarget({
+        access: grant,
+        fetchDescriptor: async (httpBaseUrl) => {
+          events.push(httpBaseUrl);
+          return descriptor("env-direct");
+        },
+        proveIdentity: proven,
+        ...(pins
+          ? {
+              pinCertificates: async (addresses) => {
+                events.push(`pin ${addresses.map((entry) => entry.httpBaseUrl).join()}`);
+              },
+            }
+          : {}),
+      });
+    expect(await resolve(true)).toMatchObject({ httpBaseUrl: "https://192.168.1.20:3783" });
+    expect(events).toEqual([
+      "pin https://192.168.1.20:3783",
+      "https://192.168.1.20:3783",
+      "http://100.64.0.2:3773",
+    ]);
+    events.length = 0;
+    expect(await resolve(false)).toMatchObject({
+      httpBaseUrl: "http://100.64.0.2:3773",
+      addresses: [{ httpBaseUrl: "http://100.64.0.2:3773" }],
+    });
+    expect(events).toEqual(["http://100.64.0.2:3773"]);
   });
 
   it("never sends the code to an endpoint that answers with the descriptor but not the key", async () => {

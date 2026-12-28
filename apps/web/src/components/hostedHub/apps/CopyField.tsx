@@ -27,9 +27,9 @@ export function CopyField({
   return (
     <div
       className={cn(
-        "flex min-w-0 gap-2 rounded-xl border border-border/70 bg-background/60 pr-1.5",
+        "@container flex min-w-0 gap-2 rounded-xl bg-muted/70 pr-1.5",
         multiline ? "items-start py-1.5" : "items-center",
-        size === "lg" ? "min-h-12 pl-4" : "min-h-10 pl-3",
+        size === "lg" ? "min-h-11 pl-3.5" : "min-h-9 pl-3",
         className,
       )}
     >
@@ -48,7 +48,7 @@ export function CopyField({
       </code>
       <Button
         size={size === "lg" ? "sm" : "xs"}
-        variant={size === "lg" ? "outline" : "ghost"}
+        variant="ghost"
         aria-label={isCopied ? "Copied" : `Copy ${label.toLowerCase()}`}
         onClick={() => copyToClipboard(value, undefined)}
       >
@@ -57,7 +57,8 @@ export function CopyField({
         ) : (
           <CopyIcon aria-hidden />
         )}
-        {isCopied ? "Copied" : "Copy"}
+        {/* A narrow field keeps its room for the value; the mark says enough. */}
+        <span className="@max-sm:hidden">{isCopied ? "Copied" : "Copy"}</span>
       </Button>
     </div>
   );

@@ -18,8 +18,8 @@ const AGENT_SENT_MESSAGE_SENDER_MARKER = "-from:";
 /**
  * The id of an agent's message to another chat:
  * `message-agent-control-<operation>-from:<sender>-send-message`, or without `-from:<sender>`
- * when no chat sent it (an external integration). The id keeps its suffix, so clients that
- * predate the sender still fold it as another agent's message.
+ * when no chat sent it (an integration's names it instead: `messageIntegration.ts`). The id keeps
+ * its suffix, so clients that predate the sender still fold it as another agent's message.
  */
 export function agentSentMessageId(input: {
   readonly operationSlug: string;

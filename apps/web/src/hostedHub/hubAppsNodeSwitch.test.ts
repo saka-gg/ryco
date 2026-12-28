@@ -33,7 +33,9 @@ vi.mock("./hubApps", () => ({ noteHubAppsTurnedOn: harness.note }));
 vi.mock("./switchTarget", () => ({
   hostedCapabilityCopy: (capability: { reason: string | null }) => capability.reason,
 }));
-vi.mock("./hubRoutes", () => ({ navigateHubPathname: vi.fn() }));
+vi.mock("./hubNavigation", () => ({ openAppAddress: vi.fn() }));
+vi.mock("./nodeRouteOrchestrator", () => ({}));
+vi.mock("./state", () => ({}));
 vi.mock("../settingsRoute", () => ({ SETTINGS_ROUTE_PATH: "/settings" }));
 
 import { hostedWebConnectionScopes } from "./hostedConnectionScopes";

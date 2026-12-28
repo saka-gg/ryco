@@ -49,6 +49,7 @@ import {
   WsHostedRpcGroup,
   EditorId,
   type GitActionProgressEvent,
+  type ServerLifecycleStreamEvent,
 } from "@ryco/contracts";
 import { isUnknownUnionMember, type UnknownUnionMember } from "@ryco/contracts/base-schemas";
 import { assert, it } from "@effect/vitest";
@@ -68,6 +69,7 @@ import {
   Option,
   Path,
   PubSub,
+  Queue,
   Redacted,
   Ref,
   Stream,
@@ -92,6 +94,7 @@ import {
   makeChatAttachmentUploads,
 } from "./attachmentUpload.ts";
 import { Diagnostics, type DiagnosticsShape } from "./diagnostics/Services/Diagnostics.ts";
+import { NearbyAdding } from "./nearby/NearbyAdding.ts";
 import { makeRoutesLayer } from "./server.ts";
 import * as WsTestClient from "./test/WsTestClient.ts";
 import { resolveStaticCacheControl } from "./http.ts";
@@ -219,6 +222,12 @@ import {
   stubNativeNodeClaimService,
 } from "./hubConnector/testUtils/e2eeOperatorStub.ts";
 
+const NOT_NEARBY = {
+  availability: "unavailable",
+  findable: false,
+  until: null,
+  request: null,
+} as const;
 const defaultProjectId = ProjectId.make("project-default");
 const defaultThreadId = ThreadId.make("thread-default");
 const defaultDesktopBootstrapToken = "test-desktop-bootstrap-token";
@@ -777,6 +786,11 @@ const buildAppUnderTest = (options?: {
     }).pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(NearbyAdding, {
+            start: Effect.void,
+            read: Effect.succeed(NOT_NEARBY),
+            act: () => Effect.succeed(NOT_NEARBY),
+          }),
           hubConnectorReadyLayer({
             connectorEnabled: false,
             status: () => ({
@@ -2851,6 +2865,33 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
 
+  it.effect("accepts a bearer session's websocket from the app's page on another computer", () =>
+    Effect.gen(function* () {
+      yield* buildAppUnderTest();
+
+      const bearerToken = yield* getAuthenticatedBearerSessionToken();
+      const wsTokenUrl = yield* getHttpServerUrl("/api/auth/ws-token");
+      const { token } = yield* Effect.promise(
+        async () =>
+          (await (
+            await fetch(wsTokenUrl, {
+              method: "POST",
+              headers: { authorization: `Bearer ${bearerToken}` },
+            })
+          ).json()) as { readonly token: string },
+      );
+      const wsUrl = new URL(yield* getWsServerUrl("/ws", { authenticated: false }));
+      wsUrl.searchParams.set("wsToken", token);
+      const response = yield* Effect.scoped(
+        withWsRpcClient(appendOriginToWsUrl(wsUrl.toString(), "http://127.0.0.1:51234"), (client) =>
+          client[WS_METHODS.serverGetConfig]({}),
+        ),
+      );
+
+      assert.equal(response.environment.environmentId, testEnvironmentDescriptor.environmentId);
+    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
   it.effect("rejects websocket rpc handshake from same host origins on a different port", () =>
     Effect.gen(function* () {
       yield* buildAppUnderTest();
@@ -4646,6 +4687,75 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
         assert.equal(welcome.sequence, 1);
         assert.equal(ready.type, "ready");
         assert.equal(ready.sequence, 2);
+      }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect.each(["crash", "throw"])(
+    "fails only the websocket rpc request whose handler does: %s",
+    (how) =>
+      Effect.gen(function* () {
+        const live = yield* Queue.unbounded<ServerLifecycleStreamEvent>();
+        const answer = yield* Deferred.make<void>();
+        const waiting = yield* Deferred.make<void>();
+        const lifecycleEvent = (sequence: number) => ({
+          version: 1 as const,
+          sequence,
+          type: "ready" as const,
+          payload: { at: "2026-12-27T00:00:00.000Z", environment: testEnvironmentDescriptor },
+        });
+        yield* buildAppUnderTest({
+          layers: {
+            serverLifecycleEvents: {
+              snapshot: Effect.succeed({ sequence: 1, events: [lifecycleEvent(1)] }),
+              stream: Stream.fromQueue(live),
+            },
+            terminalManager: {
+              clear: ({ terminalId }) => {
+                const crash = new Error("the clear handler crashed");
+                // Before it returns its effect, which the RpcServer runs outside the request.
+                if (terminalId === "throw") throw crash;
+                if (terminalId === "crash") return Effect.die(crash);
+                return Deferred.succeed(waiting, undefined).pipe(
+                  Effect.andThen(Deferred.await(answer)),
+                );
+              },
+            },
+          },
+        });
+        const clear = (client: WsRpcClient, terminalId: string) =>
+          client[WS_METHODS.terminalClear]({ threadId: "thread-1", terminalId });
+
+        const wsUrl = yield* getWsServerUrl("/ws");
+        const { crashed, inFlight, sequences } = yield* Effect.scoped(
+          withWsRpcClient(wsUrl, (client) =>
+            Effect.gen(function* () {
+              const subscribed = yield* Deferred.make<void>();
+              const stream = yield* client[WS_METHODS.subscribeServerLifecycle]({}).pipe(
+                Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+                Stream.take(2),
+                Stream.runCollect,
+                Effect.forkScoped,
+              );
+              yield* Deferred.await(subscribed);
+              const request = yield* clear(client, "slow").pipe(Effect.exit, Effect.forkScoped);
+              yield* Deferred.await(waiting);
+
+              const crashed = yield* Effect.exit(clear(client, how));
+              yield* Queue.offer(live, lifecycleEvent(2));
+              yield* Deferred.succeed(answer, undefined);
+              return {
+                crashed,
+                inFlight: yield* Fiber.join(request),
+                sequences: Array.from(yield* Fiber.join(stream), (event) => event.sequence),
+              };
+            }),
+          ),
+        );
+
+        assertTrue(Exit.isFailure(crashed));
+        assert.include(Cause.pretty(crashed.cause), "the clear handler crashed");
+        assertTrue(Exit.isSuccess(inFlight));
+        assert.deepEqual(sequences, [1, 2]);
       }).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
 

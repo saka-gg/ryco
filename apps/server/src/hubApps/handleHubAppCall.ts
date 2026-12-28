@@ -1,7 +1,8 @@
 /**
  * Does what a connected app asked for (`docs/hub-apps.md`): takes one decoded `HubAppCall`, admits
  * the app as its integration, checks the operation against its access, and answers with the
- * operation's result or with why not. It never fails, and never logs what was in a call.
+ * operation's result or with why not. It never fails. Every call leaves one line in the server log:
+ * who asked for what, on which project or thread, and how it went, never what was in it.
  *
  * Loaded with the first call a node gets.
  *
@@ -21,7 +22,7 @@ import {
   type HubAppCallOutcome,
   type HubAppOperation,
 } from "@ryco/contracts/hub-app-calls";
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 
 import {
   createProject,
@@ -32,6 +33,7 @@ import {
   updateProject,
   updateThread,
 } from "./hubAppChanges.ts";
+import { integrationRequestLog, loggedTargets } from "../agentControl/integrationLog.ts";
 import { failCall, failureOutcome, HubAppFailure, toHubAppFailure } from "./hubAppFailure.ts";
 import {
   listModels,
@@ -130,59 +132,87 @@ const runOperation = <O extends HubAppOperation>(
     )(result);
   });
 
+const runCall = (deps: HubAppDeps, call: HubAppCall): Effect.Effect<HubAppCallOutcome> =>
+  Effect.gen(function* () {
+    const { integrationId } = yield* deps.integrations.admitConnectedApp({
+      connectionId: call.connection.connectionId,
+      name: call.connection.name,
+      access: call.access,
+    });
+    const { operation } = call;
+    if (!isOperation(operation)) {
+      return yield* failCall(
+        "unsupported",
+        "This device's Ryco does not know this yet. Update Ryco on the device, then try again.",
+      );
+    }
+    // Counts the request against the app's rate limit, and into the integration's audit.
+    const authorized = yield* deps.integrations.authorizeTool({
+      integrationId,
+      tool: operation,
+    });
+    const { brand } = call.connection;
+    const integration = brand === undefined ? authorized : { ...authorized, hubAppBrand: brand };
+    if (!allows(integration, operation)) {
+      return yield* failCall(
+        "refused",
+        `This app's access does not include this on this device (${HUB_APP_OPERATIONS[operation].join(" or ")}${
+          call.access.role === "viewer" ? ", and the account may only view this device" : ""
+        }). Change what the app may do on the Hub, under Apps.`,
+      );
+    }
+    const value = yield* runOperation(
+      operation,
+      { deps, integration, answerBy: call.expiresAt - ANSWER_MARGIN_MS },
+      call.input,
+    );
+    const outcome: HubAppCallOutcome = { kind: "ok", value };
+    return Buffer.byteLength(JSON.stringify(outcome), "utf8") + ENVELOPE_BYTES >
+      HUB_APP_RESULT_MAX_BYTES
+      ? yield* failCall(
+          "failed",
+          "The answer is too long to send. Ask for less at once, with a lower limit.",
+        )
+      : outcome;
+  }).pipe(
+    Effect.mapError(toHubAppFailure),
+    Effect.catchDefect((defect) => Effect.fail(toHubAppFailure(defect))),
+    Effect.catch((failure) =>
+      (failure.unexpected === undefined
+        ? Effect.void
+        : // The kind of error only: its message could repeat what the app sent.
+          Effect.logWarning("A connected app's request failed", {
+            operation: isOperation(call.operation) ? call.operation : "unknown",
+            error: failure.unexpected,
+          })
+      ).pipe(Effect.as(failureOutcome(failure))),
+    ),
+  );
+
 export const handleHubAppCall =
   (deps: HubAppDeps) =>
   (call: HubAppCall): Effect.Effect<HubAppCallOutcome> =>
     Effect.gen(function* () {
-      const { integrationId } = yield* deps.integrations.admitConnectedApp({
-        connectionId: call.connection.connectionId,
-        name: call.connection.name,
-        access: call.access,
-      });
-      const { operation } = call;
-      if (!isOperation(operation)) {
-        return yield* failCall(
-          "unsupported",
-          "This device's Ryco does not know this yet. Update Ryco on the device, then try again.",
-        );
-      }
-      // Counts the request against the app's rate limit, and into the integration's audit.
-      const integration = yield* deps.integrations.authorizeTool({
-        integrationId,
-        tool: operation,
-      });
-      if (!allows(integration, operation)) {
-        return yield* failCall(
-          "refused",
-          `This app's access does not include this on this device (${HUB_APP_OPERATIONS[operation].join(" or ")}${
-            call.access.role === "viewer" ? ", and the account may only view this device" : ""
-          }). Change what the app may do on the Hub, under Apps.`,
-        );
-      }
-      const value = yield* runOperation(
-        operation,
-        { deps, integration, answerBy: call.expiresAt - ANSWER_MARGIN_MS },
-        call.input,
+      const startedAt = yield* Clock.currentTimeMillis;
+      const line = (outcome: string, code?: string) =>
+        Effect.gen(function* () {
+          const durationMs = (yield* Clock.currentTimeMillis) - startedAt;
+          yield* integrationRequestLog({
+            via: "app",
+            name: call.connection.name,
+            connectionId: call.connection.connectionId,
+            requestId: call.callId,
+            operation: isOperation(call.operation) ? call.operation : "unknown",
+            outcome,
+            ...(code === undefined ? {} : { code }),
+            durationMs,
+            ...(yield* loggedTargets(deps.projections, call.input)),
+          });
+        });
+      const outcome = yield* runCall(deps, call).pipe(
+        // The Hub gave up on it, or this node is leaving the Hub.
+        Effect.onInterrupt(() => line("stopped")),
       );
-      const outcome: HubAppCallOutcome = { kind: "ok", value };
-      return Buffer.byteLength(JSON.stringify(outcome), "utf8") + ENVELOPE_BYTES >
-        HUB_APP_RESULT_MAX_BYTES
-        ? yield* failCall(
-            "failed",
-            "The answer is too long to send. Ask for less at once, with a lower limit.",
-          )
-        : outcome;
-    }).pipe(
-      Effect.mapError(toHubAppFailure),
-      Effect.catchDefect((defect) => Effect.fail(toHubAppFailure(defect))),
-      Effect.catch((failure) =>
-        (failure.unexpected === undefined
-          ? Effect.void
-          : // The kind of error only: its message could repeat what the app sent.
-            Effect.logWarning("A connected app's request failed", {
-              operation: isOperation(call.operation) ? call.operation : "unknown",
-              error: failure.unexpected,
-            })
-        ).pipe(Effect.as(failureOutcome(failure))),
-      ),
-    );
+      yield* outcome.kind === "ok" ? line("ok") : line("error", outcome.code);
+      return outcome;
+    });

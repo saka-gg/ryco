@@ -104,6 +104,8 @@ import type {
 } from "./rpc.ts";
 import type { ExternalIdentitySummary } from "./hostedIdentity.ts";
 import type { RelayEffectiveRole } from "./relay.ts";
+import type { DesktopHubAccountRequest, DesktopHubAccountResult } from "./desktopHubAccount.ts";
+import type { DesktopNearbyDevices } from "./desktopNearbyDevices.ts";
 import type { DesktopHubNodeLinkResult, HubNodeLinkCreateInput } from "./nodeLinkRelay.ts";
 import type {
   ThreadForkCarriedArriveResult,
@@ -622,6 +624,12 @@ export interface DesktopLaunchAtLoginState {
   readonly requiresApproval: boolean;
 }
 
+/** A device's own certificate (SHA-256, base64url) at one of its private IPv4 addresses. */
+export interface DesktopLocalNetworkCertificate {
+  readonly address: string;
+  readonly certificateSha256: string;
+}
+
 /** Secret-free projection of Desktop main's native Hub identity workflow. */
 export interface DesktopHostedIdentityState {
   readonly status: "signed-out" | "ready" | "unavailable";
@@ -657,6 +665,8 @@ export interface DesktopWorkspaceMachineProjection {
   /** As the Hub directory states it; absent when it does not. */
   readonly platformOs?: ExecutionEnvironmentPlatformOs;
   readonly online: boolean;
+  /** Online because this app is connected to it directly: the Hub does not reach it. */
+  readonly offHub?: true;
   readonly nativeTrust: DesktopWorkspaceNativeTrustState;
   readonly connectionState: "disconnected" | "connecting" | "connected" | "error";
   /** Hub metadata can be renamed while the device is offline; this grants no runtime access. */
@@ -684,6 +694,11 @@ export interface DesktopWorkspaceMetadataProjection {
 
 export interface DesktopWorkspaceStateProjection {
   readonly status: "signed-out" | "ready" | "unavailable";
+  /**
+   * Main has asked the Hub about its stored session, or has none. Until then `signed-out` only
+   * means not yet restored. Absent from older desktop builds.
+   */
+  readonly sessionKnown?: true;
   readonly accountId: string | null;
   readonly localEnvironmentId: EnvironmentId | null;
   readonly machines: ReadonlyArray<DesktopWorkspaceMachineProjection>;
@@ -1323,6 +1338,18 @@ export interface DesktopBridge {
    */
   createHubNodeLink?: (input: HubNodeLinkCreateInput) => Promise<DesktopHubNodeLinkResult>;
   /**
+   * The certificates of the account's devices on the local network, each accepted at its address
+   * and nowhere else (`docs/environment-routes.md`). Replaces the ones named before. `false` when
+   * main refused the list; absent from older desktop builds, which then use no such address.
+   */
+  setLocalNetworkCertificates?: (
+    certificates: ReadonlyArray<DesktopLocalNetworkCertificate>,
+  ) => Promise<boolean>;
+  /** The Hub account's devices, apps and settings by Desktop's own Hub session. */
+  hubAccount?: (request: DesktopHubAccountRequest) => Promise<DesktopHubAccountResult>;
+  /** Finds computers to add to the account, and asks one. Absent from older desktop builds. */
+  nearbyDevices?: DesktopNearbyDevices;
+  /**
    * Secret-free native workspace client projection and scoped operations. Only
    * the state read carries snapshot bodies; the replies to commands are
    * summaries, and changed snapshots arrive through `onDesktopWorkspaceState`.
@@ -1428,6 +1455,11 @@ export interface DesktopBridge {
   reportDesktopWorkspaceConnection?: (input: {
     readonly environmentId: EnvironmentId;
     readonly connected: boolean;
+  }) => Promise<void>;
+  /** The connection to a machine took a direct route, which the Hub's presence says nothing about, or left it. */
+  reportDesktopWorkspaceDirectRoute?: (input: {
+    readonly environmentId: EnvironmentId;
+    readonly direct: boolean;
   }) => Promise<void>;
   onDesktopWorkspaceTransportEvent?: (
     listener: (event: DesktopWorkspaceTransportEvent) => void,

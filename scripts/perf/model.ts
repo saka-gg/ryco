@@ -275,7 +275,7 @@ const HOSTED_RUNTIME_SOURCES: readonly ForbiddenBundleSource[] = [
   },
   {
     pattern:
-      /^packages\/client-runtime\/src\/authorization\/(?!(?:nodeMutationLease|capabilities|deliveryNotice|hostedStores|types)\.ts$)/u,
+      /^packages\/client-runtime\/src\/authorization\/(?!(?:nodeMutationLease|capabilities|deliveryNotice|hostedStores|hubApiError|types)\.ts$)/u,
     reason: "hosted authorization runtime (import a light subpath instead of the barrel)",
   },
   {

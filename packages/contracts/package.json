@@ -61,6 +61,21 @@
       "import": "./src/hubApps.ts",
       "require": "./src/hubApps.ts"
     },
+    "./node-routes": {
+      "types": "./src/nodeRoutes.ts",
+      "import": "./src/nodeRoutes.ts",
+      "require": "./src/nodeRoutes.ts"
+    },
+    "./desktop-nearby-devices": {
+      "types": "./src/desktopNearbyDevices.ts",
+      "import": "./src/desktopNearbyDevices.ts",
+      "require": "./src/desktopNearbyDevices.ts"
+    },
+    "./desktop-hub-account": {
+      "types": "./src/desktopHubAccount.ts",
+      "import": "./src/desktopHubAccount.ts",
+      "require": "./src/desktopHubAccount.ts"
+    },
     "./hub-app-calls": {
       "types": "./src/hubAppCalls.ts",
       "import": "./src/hubAppCalls.ts",

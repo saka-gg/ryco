@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import { resetHubEntrancesForTests } from "../shell/HubMotion";
+
 /**
  * What the home remembers between visits, in memory only: the device whose
  * projects and threads it shows, so Back from a thread returns to the same view.
@@ -14,16 +16,7 @@ export const useHubHomeStore = create<HubHomeStore>((set) => ({
   setOpenNodeId: (openNodeId) => set({ openNodeId }),
 }));
 
-let entrancePlayed = false;
-
-/** Whether this visit plays the entrance: only the first one after a page load. */
-export function takeHomeEntrance(): boolean {
-  if (entrancePlayed) return false;
-  entrancePlayed = true;
-  return true;
-}
-
 export function resetHubHomeForTests(): void {
-  entrancePlayed = false;
+  resetHubEntrancesForTests();
   useHubHomeStore.setState({ openNodeId: null });
 }

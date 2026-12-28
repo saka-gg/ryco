@@ -33,6 +33,10 @@
     "./terminalReports": "./src/terminalReports.ts",
     "./cliProxyHubUrl": "./src/cliProxyHubUrl.ts",
     "./loopbackHost": "./src/loopbackHost.ts",
+    "./privateAddress": "./src/privateAddress.ts",
+    "./localNetworkAddresses": "./src/localNetworkAddresses.ts",
+    "./nearbyDiscovery": "./src/nearbyDiscovery.ts",
+    "./nearbyAdding": "./src/nearbyAdding.ts",
     "./sourceControlDetailContent": "./src/sourceControlDetailContent.ts",
     "./utf8Truncate": "./src/utf8Truncate.ts",
     "./cliProxyHubCredentials": "./src/cliProxyHubCredentials.ts",
@@ -580,6 +584,10 @@
     "./interThreadMessage": {
       "types": "./src/interThreadMessage.ts",
       "import": "./src/interThreadMessage.ts"
+    },
+    "./messageIntegration": {
+      "types": "./src/messageIntegration.ts",
+      "import": "./src/messageIntegration.ts"
     },
     "./threadSettlement": {
       "types": "./src/threadSettlement.ts",

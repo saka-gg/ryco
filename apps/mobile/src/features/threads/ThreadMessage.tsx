@@ -26,6 +26,10 @@ import {
   type ChatMessage,
   type ChatUnknownAttachment,
 } from "@ryco/client-runtime/state/threads";
+import {
+  INTER_THREAD_COPY,
+  startingIntegrationOf,
+} from "@ryco/client-runtime/state/threads/interThreadMessage";
 import type { EnvironmentId, MessageId, ThreadId } from "@ryco/contracts";
 import { formatAttachmentBytes } from "@ryco/shared/attachmentPreview";
 import { quoteCitationsToPlainText } from "@ryco/shared/quoteCitations";
@@ -434,6 +438,7 @@ export function ThreadMessage(props: {
   const isUser = props.message.role === "user";
   // A delegated result or another agent's message reads as one line until opened.
   const agentFold = agentMessageFoldOf(props.message);
+  const startedBy = startingIntegrationOf(props.message);
   const [agentFoldOpen, setAgentFoldOpen] = useState(false);
   const sentAt = isUser ? Date.parse(props.message.createdAt) : Number.NaN;
   const sentLabel = Number.isFinite(sentAt) ? sentTimeFormatter.format(sentAt) : null;
@@ -545,6 +550,14 @@ export function ThreadMessage(props: {
             type="monochrome"
           />
         </Pressable>
+      ) : null}
+      {startedBy ? (
+        <Text
+          className="mb-1 max-w-[88%] pr-1 text-2xs font-ryco-medium text-foreground-muted"
+          numberOfLines={1}
+        >
+          {INTER_THREAD_COPY.startedBy} {startedBy.name}
+        </Text>
       ) : null}
       <View
         className={

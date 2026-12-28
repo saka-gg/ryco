@@ -480,6 +480,14 @@ export type MessagesTimelineRow =
       marker: ForkOriginTimelineEntry;
     }
   | {
+      /** What a connected app or MCP client did to the thread without a message. */
+      kind: "integration-action";
+      id: string;
+      createdAt: string;
+      label: string;
+      integration: NonNullable<WorkLogEntry["integration"]>;
+    }
+  | {
       /** A model or effort change within one provider instance, above its user message. */
       kind: "model-switch";
       id: string;
@@ -1292,6 +1300,19 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
+    // Someone outside acted on the chat: its own line, never one of the agent's tool calls.
+    if (timelineEntry.kind === "work" && timelineEntry.entry.integration !== undefined) {
+      chapters.close();
+      nextRows.push({
+        kind: "integration-action",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        label: timelineEntry.entry.label,
+        integration: timelineEntry.entry.integration,
+      });
+      continue;
+    }
+
     const chapterFold = chapterFoldByEntryId.get(timelineEntry.id);
     if (chapterFold) {
       if (timelineEntry.kind === "work") {
@@ -1317,6 +1338,7 @@ export function deriveMessagesTimelineRows(input: {
         if (
           !nextEntry ||
           nextEntry.kind !== "work" ||
+          nextEntry.entry.integration !== undefined ||
           collapsedEntryIds.has(nextEntry.id) ||
           foldsByAnchorEntryId.has(nextEntry.id)
         ) {
@@ -1717,6 +1739,10 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "fork-origin":
       // The shared decoder caches one marker per activity record.
       return a.marker === (b as typeof a).marker;
+
+    case "integration-action":
+      // One activity is one action: neither its words nor its integration change.
+      return a.label === (b as typeof a).label;
 
     case "model-switch":
       return a.description.label === (b as typeof a).description.label;

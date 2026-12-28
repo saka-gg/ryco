@@ -24,7 +24,10 @@ import {
   type WsProtocolLifecycleHandlers,
   type WsRpcProtocolSocketUrlProvider,
 } from "./protocol.ts";
-import { isTransportConnectionErrorMessage } from "../errors/transportError.ts";
+import {
+  INTERRUPTED_WITHOUT_ERROR,
+  isTransportConnectionErrorMessage,
+} from "../errors/transportError.ts";
 
 /**
  * Why a subscription stopped for good. Failure messages can carry user data, so
@@ -181,13 +184,6 @@ export function resyncSubscriptionRetryDelayMs(
 }
 
 export { isUnsupportedRpcError } from "../errors/transportError.ts";
-
-/**
- * Effect's `Cause.squash` of a cause made only of interruptions: what a request
- * rejects with when its client is disposed or reconnected mid-request, or when
- * the node interrupts it on its way down. The wire test pins it.
- */
-const INTERRUPTED_WITHOUT_ERROR = "All fibers interrupted without error";
 
 /**
  * Whether the transport gave up on the request rather than the node answering

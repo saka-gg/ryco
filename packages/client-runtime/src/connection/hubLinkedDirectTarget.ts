@@ -3,9 +3,16 @@ import type {
   EnvironmentId,
   ExecutionEnvironmentDescriptor,
 } from "@ryco/contracts";
+import type { NodeRouteKind } from "@ryco/contracts/node-routes";
+import type { SavedEnvironmentLinkedAddress } from "@ryco/contracts/saved-environment";
 
 import type { DirectRouteIdentityOutcome } from "./directRouteIdentity.ts";
-import { directAddressAuthenticatesMachine } from "./environmentRoutes.ts";
+import {
+  directAddressAuthenticatesMachine,
+  orderEnvironmentRoutes,
+  routeReachForBaseUrl,
+  type EnvironmentRoute,
+} from "./environmentRoutes.ts";
 
 /**
  * Where a Hub-linked grant's code may be redeemed (`hubLinkedDirectAccess.ts`).
@@ -22,7 +29,7 @@ export type HubLinkOutcome =
   | "no-direct-endpoint"
   /** The machine is older than the direct identity proof: it names no key to prove. */
   | "node-update-required"
-  /** None of its HTTPS or Tailscale addresses answered as the machine from this network. */
+  /** None of its addresses answered as the machine from this network. */
   | "unreachable";
 
 /** What "Add direct access" reports. `null` once linked: the row then says so itself. */
@@ -36,11 +43,11 @@ export function describeHubLinkOutcome(
     case "already-paired":
       return `${label} is already paired directly on this device.`;
     case "no-direct-endpoint":
-      return `${label} only listens on its own loopback address, so no other device can reach it directly.`;
+      return `${label} is on no network another device could reach it on directly.`;
     case "node-update-required":
       return `Update Ryco on ${label} first: this version can't prove which machine answers at its direct address.`;
     case "unreachable":
-      return `None of ${label}'s Tailscale or HTTPS addresses answered as ${label} from this network.`;
+      return `None of ${label}'s addresses answered as ${label} from this network.`;
     case "failed":
       return `Direct access to ${label} could not be set up. Try again in a moment.`;
   }
@@ -57,6 +64,53 @@ export interface HubLinkedDirectTarget {
   readonly credential: string;
   /** The key the address proved; every later use of the link proves it again. */
   readonly nodeIdentityPublicKey: string;
+  /** Every address of the machine this client may use, for the routes of its link. */
+  readonly addresses: ReadonlyArray<SavedEnvironmentLinkedAddress>;
+}
+
+/**
+ * The addresses of a grant whose transport names the machine: HTTPS and
+ * Tailscale ones, and for a client that checks certificates by their
+ * fingerprint the machine's local network ones. In the person's order.
+ */
+export function linkedAccessAddresses(
+  access: Exclude<AuthLinkedDirectAccess, { readonly kind: "unavailable" }>,
+  options?: {
+    readonly pinsCertificates?: boolean;
+    readonly order?: ReadonlyArray<NodeRouteKind>;
+  },
+): ReadonlyArray<SavedEnvironmentLinkedAddress> {
+  const local = options?.pinsCertificates === true ? access.localNetwork : undefined;
+  const addresses: ReadonlyArray<SavedEnvironmentLinkedAddress> = [
+    ...(local?.addresses ?? []).map((address) => ({
+      ...address,
+      certificateSha256: local!.certificateSha256,
+    })),
+    ...access.endpoints.map(({ httpBaseUrl, wsBaseUrl }) => ({ httpBaseUrl, wsBaseUrl })),
+  ];
+  const byKey = new Map<string, SavedEnvironmentLinkedAddress>();
+  const routes: EnvironmentRoute[] = [];
+  for (const address of addresses) {
+    const reach = routeReachForBaseUrl(address.httpBaseUrl);
+    if (
+      reach === null ||
+      byKey.has(address.httpBaseUrl) ||
+      !directAddressAuthenticatesMachine(address.httpBaseUrl)
+    ) {
+      continue;
+    }
+    byKey.set(address.httpBaseUrl, address);
+    routes.push({
+      kind: "direct",
+      httpBaseUrl: address.httpBaseUrl,
+      wsBaseUrl: address.wsBaseUrl,
+      reach,
+      expectedDescriptorId: access.environmentId,
+    });
+  }
+  return orderEnvironmentRoutes(routes, options?.order).flatMap((route) =>
+    route.kind === "direct" ? [byKey.get(route.httpBaseUrl)!] : [],
+  );
 }
 
 /** Settles `null` after `timeoutMs`, aborting `controller`. */
@@ -78,8 +132,8 @@ function withTimeout<A>(
 }
 
 /**
- * The first endpoint, in the node's preference order, whose transport names
- * the machine (HTTPS or a Tailscale address), that answers with the node's own
+ * The first address in the person's order whose transport names the machine
+ * ({@link linkedAccessAddresses}), that answers with the node's own
  * direct environment id, and then proves it holds the node identity key the
  * grant named: the same node, not merely something listening there or a copy
  * of its public descriptor. `null` when none does, and always for a grant from
@@ -95,18 +149,33 @@ export async function resolveHubLinkedDirectTarget(input: {
     readonly nodeIdentityPublicKey: string;
     readonly signal: AbortSignal;
   }) => Promise<DirectRouteIdentityOutcome>;
+  /**
+   * Makes the platform accept these addresses' certificates by their
+   * fingerprints. Absent, the machine's local network addresses are left out.
+   */
+  readonly pinCertificates?: (
+    addresses: ReadonlyArray<SavedEnvironmentLinkedAddress>,
+  ) => Promise<void>;
+  readonly order?: ReadonlyArray<NodeRouteKind>;
   readonly timeoutMs?: number;
 }): Promise<HubLinkedDirectTarget | null> {
   const nodeIdentityPublicKey = input.access.nodeIdentityPublicKey;
   if (nodeIdentityPublicKey === undefined) return null;
   const timeoutMs = input.timeoutMs ?? HUB_LINKED_DIRECT_ACCESS_PROBE_TIMEOUT_MS;
-  for (const endpoint of input.access.endpoints) {
-    if (!directAddressAuthenticatesMachine(endpoint.httpBaseUrl)) continue;
+  const addresses = linkedAccessAddresses(input.access, {
+    pinsCertificates: input.pinCertificates !== undefined,
+    ...(input.order === undefined ? {} : { order: input.order }),
+  });
+  await input.pinCertificates?.(
+    addresses.filter((address) => address.certificateSha256 !== undefined),
+  );
+  // Asked at once, taken in order: the silent ones cost one timeout, not one each.
+  const answers = addresses.map((address) =>
+    withTimeout(() => input.fetchDescriptor(address.httpBaseUrl), timeoutMs).catch(() => null),
+  );
+  for (const [index, endpoint] of addresses.entries()) {
     try {
-      const descriptor = await withTimeout(
-        () => input.fetchDescriptor(endpoint.httpBaseUrl),
-        timeoutMs,
-      );
+      const descriptor = await answers[index];
       if (descriptor?.environmentId !== input.access.environmentId) continue;
       const proof = await withTimeout(
         (signal) =>
@@ -126,6 +195,7 @@ export async function resolveHubLinkedDirectTarget(input: {
         wsBaseUrl: endpoint.wsBaseUrl,
         credential: input.access.credential,
         nodeIdentityPublicKey,
+        addresses,
       };
     } catch {
       // Unreachable from here: try the next one.

@@ -936,6 +936,7 @@ export function estimateTimelineRowHeight(
     case "context-handoff":
       height = CONTEXT_HANDOFF_REM * remPx;
       break;
+    case "integration-action":
     case "model-switch":
       height = MODEL_SWITCH_REM * remPx;
       break;
@@ -1075,6 +1076,7 @@ function computeSignature(row: MessagesTimelineRow): string {
     case "context-compaction":
     case "context-handoff":
     case "fork-origin":
+    case "integration-action":
     case "model-switch":
       return `k|${row.kind}`;
     case "working":

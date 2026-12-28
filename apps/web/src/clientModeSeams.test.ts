@@ -35,13 +35,37 @@ const SEAM_LOADERS: Record<
     () => import("./hostedHub/hostedConnectionCoordinator"),
     () => import("./hostedHub/hostedConnectionCoordinator.standard"),
   ],
+  "hostedHub/hubAccount.ts": [
+    () => import("./hostedHub/hubAccount"),
+    () => import("./hostedHub/hubAccount.standard"),
+  ],
+  "hostedHub/hubAccountApi.ts": [
+    () => import("./hostedHub/hubAccountApi"),
+    () => import("./hostedHub/hubAccountApi.standard"),
+  ],
+  "hostedHub/hubDirectory.ts": [
+    () => import("./hostedHub/hubDirectory"),
+    () => import("./hostedHub/hubDirectory.standard"),
+  ],
+  "hostedHub/hubNavigation.ts": [
+    () => import("./hostedHub/hubNavigation"),
+    () => import("./hostedHub/hubNavigation.standard"),
+  ],
   "components/hostedHub/HostedConnectionControls.tsx": [
     () => import("./components/hostedHub/HostedConnectionControls"),
     () => import("./components/hostedHub/HostedConnectionControls.standard"),
   ],
+  "components/hostedHub/home/HubHomeFooter.tsx": [
+    () => import("./components/hostedHub/home/HubHomeFooter"),
+    () => import("./components/hostedHub/home/HubHomeFooter.standard"),
+  ],
   "components/hostedHub/home/WorkspaceHome.tsx": [
     () => import("./components/hostedHub/home/WorkspaceHome"),
     () => import("./components/hostedHub/home/WorkspaceHome.standard"),
+  ],
+  "components/hostedHub/shell/HubPageFrame.tsx": [
+    () => import("./components/hostedHub/shell/HubPageFrame"),
+    () => import("./components/hostedHub/shell/HubPageFrame.standard"),
   ],
   "components/NoActiveThreadHostedStatus.tsx": [
     () => import("./components/NoActiveThreadHostedStatus"),

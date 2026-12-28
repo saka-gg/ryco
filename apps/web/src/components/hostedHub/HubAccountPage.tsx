@@ -17,7 +17,8 @@ import {
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { HubPage, HubPanel } from "./shell/HubPage";
-import { HubNavLinks, HubUserMenu } from "./shell/HubNav";
+import { HubNavLinks } from "./shell/HubNav";
+import { HubUserMenu } from "./shell/HubUserMenu";
 import { HubShell } from "./shell/HubShell";
 import { setHostedReadCacheEnabled, useHostedReadCache } from "../../hostedHub/readCache";
 import { Checkbox } from "../ui/checkbox";

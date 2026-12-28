@@ -150,6 +150,10 @@
       "types": "./src/authorization/hostedStores.ts",
       "import": "./src/authorization/hostedStores.ts"
     },
+    "./authorization/hubApiError": {
+      "types": "./src/authorization/hubApiError.ts",
+      "import": "./src/authorization/hubApiError.ts"
+    },
     "./authorization/hostedMutationLeases": {
       "types": "./src/authorization/hostedMutationLeases.ts",
       "import": "./src/authorization/hostedMutationLeases.ts"
@@ -309,6 +313,10 @@
     "./state/nodes": {
       "types": "./src/state/nodes/index.ts",
       "import": "./src/state/nodes/index.ts"
+    },
+    "./state/nodeRoutes": {
+      "types": "./src/state/nodeRoutes/index.ts",
+      "import": "./src/state/nodeRoutes/index.ts"
     },
     "./nodeLinks": {
       "types": "./src/nodeLinks/linkNodes.ts",

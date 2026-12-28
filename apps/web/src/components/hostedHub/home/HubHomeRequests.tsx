@@ -8,7 +8,7 @@ import type { AgentControlProposalView } from "@ryco/contracts";
 import { useEffect, useMemo, type ComponentProps } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { hostedWebConnectionScopes } from "../../../hostedHub/hostedConnectionScopes";
+import { retainHubNode } from "../../../hostedHub/hubDirectory";
 import type { HostedHubNode } from "../../../hostedHub/types";
 import { preloadableLazy, useLazyComponentReady } from "../../../lib/preloadableLazy";
 import { useAgentControlSyncEnvironmentIds } from "../../agent-control/agentControlSyncGate";
@@ -17,7 +17,7 @@ import {
   proposalSyncKey,
   useAutomationProposalSync,
 } from "../../automations/data/useAutomationProposalSync";
-import { HomeSectionHeading } from "./homeParts";
+import { HubSectionHeading } from "../shell/HubSection";
 import type * as HubHomeRequestCardsModule from "./HubHomeRequestCards";
 import { environmentsAskedLately } from "./hubHome.logic";
 
@@ -53,7 +53,7 @@ export function useDeviceRequests(
   const askedKey = proposalSyncKey(environmentsAskedLately(overview, environmentIds, nowMs));
   useEffect(() => {
     const releases = environmentIdsOfKey(askedKey).map((environmentId) =>
-      hostedWebConnectionScopes.retain(environmentId, { type: "interactive" }),
+      retainHubNode(environmentId),
     );
     return () => {
       for (const release of releases) release();
@@ -87,7 +87,7 @@ export function HubHomeRequests({
   if (requests.length === 0 || !ready) return null;
   return (
     <section className="settings-subsections-enter mt-10">
-      <HomeSectionHeading title="Waiting for your approval" />
+      <HubSectionHeading title="Waiting for your approval" />
       <div className="space-y-4">
         {requests.map(({ node, pending }) => (
           <LazyRequestCards

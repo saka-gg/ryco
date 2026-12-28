@@ -36,6 +36,13 @@ const PREPARED_LIFETIME_MS = 30_000;
  */
 export const RELAY_COMPRESSION_RETRY_AFTER_MS = 10 * 60_000;
 /**
+ * How long a machine may leave what was sent to it without a sound before the
+ * account session socket is asked whether it still lives. Its own heartbeat
+ * takes up to 45 s to notice a path that died without a close, and until then
+ * every new attempt would ride the dead socket.
+ */
+export const RELAY_SILENCE_MS = 5_000;
+/**
  * Relay payload compression: the main process inflates with the same
  * `DecompressionStream("deflate-raw")` path the browser uses (Node ships it).
  */
@@ -93,6 +100,8 @@ interface PreparedTransport {
   readonly expiresAt: number;
   active: DesktopWorkspaceRelayConnection | null;
   activating: boolean;
+  /** Runs while something sent waits for any sound from the machine. */
+  silence: ReturnType<typeof setTimeout> | undefined;
   cleanup: () => void;
 }
 
@@ -310,6 +319,7 @@ export class DesktopWorkspaceRelayManager {
   readonly #authority: DesktopWorkspaceRelayAuthority;
   readonly #emit: (event: DesktopWorkspaceTransportEvent) => void;
   readonly #onTransportLost: (environmentId: EnvironmentId) => void;
+  readonly #onSuspect: () => void;
   readonly #now: () => number;
   readonly #socketFactory: DesktopWorkspaceRelaySocketFactory;
   readonly #createUpgradeSocket: typeof openRelayWebSocket;
@@ -331,6 +341,8 @@ export class DesktopWorkspaceRelayManager {
      * reported.
      */
     readonly onTransportLost?: (environmentId: EnvironmentId) => void;
+    /** A machine went quiet: the socket that carries it may be dead (`HostedHubSession.probe`). */
+    readonly onSuspect?: () => void;
     readonly now?: () => number;
     readonly socketFactory?: DesktopWorkspaceRelaySocketFactory;
     /** Opens every relay upgrade socket: the one started beside the ticket request and its replacement. */
@@ -345,6 +357,7 @@ export class DesktopWorkspaceRelayManager {
     this.#authority = input.authority;
     this.#emit = input.emit;
     this.#onTransportLost = input.onTransportLost ?? (() => undefined);
+    this.#onSuspect = input.onSuspect ?? (() => undefined);
     this.#now = input.now ?? Date.now;
     this.#socketFactory =
       input.socketFactory ?? ((socketInput) => new DesktopWorkspaceRelaySocket(socketInput));
@@ -386,6 +399,7 @@ export class DesktopWorkspaceRelayManager {
       expiresAt: this.#now() + PREPARED_LIFETIME_MS,
       active: null,
       activating: false,
+      silence: undefined,
       cleanup: () => undefined,
     });
     return transportId;
@@ -411,6 +425,7 @@ export class DesktopWorkspaceRelayManager {
     let releaseSecurityHelper: (() => void) | undefined;
     let destroyed = false;
     const cleanup = () => {
+      this.#heard(prepared);
       // Safe to repeat. Has no effect on an early socket the relay socket adopted.
       earlySocket?.discard();
       releaseSecurityHelper?.();
@@ -479,6 +494,10 @@ export class DesktopWorkspaceRelayManager {
       if (!isCurrent()) {
         cleanup();
         return;
+      }
+      if (resolvedPreparation.kind === "unavailable") {
+        retryAfterMs = resolvedPreparation.retryAfterMs;
+        throw new Error("Desktop workspace target cannot be prepared now.");
       }
       if (resolvedPreparation.kind !== "native") {
         retryable = false;
@@ -562,6 +581,7 @@ export class DesktopWorkspaceRelayManager {
             if (isCurrent()) prepared.emit({ type: "open", transportId });
           },
           message: (data) => {
+            this.#heard(prepared);
             if (isCurrent()) prepared.emit({ type: "message", transportId, data });
           },
           // Publish the classified close as the terminal event. An earlier
@@ -599,6 +619,7 @@ export class DesktopWorkspaceRelayManager {
         code: failureCode,
         reason: failureReason,
         retryable,
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
       });
       this.#reportLost(prepared);
       throw new Error("Desktop workspace relay activation failed.");
@@ -619,6 +640,18 @@ export class DesktopWorkspaceRelayManager {
     const transport = prepared?.owner === owner ? prepared?.active : null;
     if (!transport) throw new Error("Desktop workspace transport is unavailable.");
     transport.send(bytes);
+    if (prepared !== undefined) {
+      prepared.silence ??= setTimeout(() => {
+        prepared.silence = undefined;
+        this.#onSuspect();
+      }, RELAY_SILENCE_MS);
+    }
+  }
+
+  #heard(prepared: PreparedTransport): void {
+    if (prepared.silence === undefined) return;
+    clearTimeout(prepared.silence);
+    prepared.silence = undefined;
   }
 
   close(transportId: string, owner?: ThreadRelayOwner): void {
@@ -688,11 +721,15 @@ export class DesktopWorkspaceRelayManager {
     return true;
   }
 
+  /**
+   * An attempt can outlive its handle without anything having refused it: the
+   * machine slept while it was under way. The connection tries again.
+   */
   #prune(): void {
     const now = this.#now();
     for (const [transportId, transport] of this.#transports) {
       if (transport.active === null && transport.expiresAt <= now) {
-        this.#close(transportId, false);
+        this.#close(transportId, true);
       }
     }
   }

@@ -24,7 +24,7 @@ describe("expiryLabel", () => {
     expect(expiryLabel({ kind: "oauth", expiresAt: null }, NOW)).toBeNull();
     expect(expiryLabel({ kind: "oauth", expiresAt: NOW + 30 * DAY }, NOW)).toBeNull();
     expect(expiryLabel({ kind: "oauth", expiresAt: NOW + 5 * DAY }, NOW)?.text).toBe(
-      "Expires in 5 days unless it is used",
+      "Expires in 5 days unless used",
     );
   });
 

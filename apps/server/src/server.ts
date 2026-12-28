@@ -83,6 +83,8 @@ import { hubConnectorRoutesLayer } from "./hubConnector/http.ts";
 import { desktopLocalIntroductionRoutesLayer } from "./hubConnector/localIntroductionHttp.ts";
 import { desktopHubReachabilityRouteLayer } from "./hubConnector/desktopHubReachabilityHttp.ts";
 import { directRouteIdentityRouteLayer } from "./hubConnector/directRouteIdentityHttp.ts";
+import { NearbyAdding, NearbyAddingLive } from "./nearby/NearbyAdding.ts";
+import { nearbyAddingRoutesLayer } from "./nearby/nearbyHttp.ts";
 import { automationHookRouteLayer } from "./automationHooks/automationHookHttp.ts";
 import { guestRoutesLayer } from "./guestShare/guestRoutes.ts";
 import { GuestShareServiceLive } from "./guestShare/GuestShareService.ts";
@@ -156,7 +158,8 @@ import { ServerEnvironmentLive } from "./environment/Layers/ServerEnvironment.ts
 import { UsageServiceDeferredLive } from "./usage/UsageServiceDeferred.ts";
 import { CliProxyServiceDeferredLive } from "./cliProxy/CliProxyServiceDeferred.ts";
 import { HostResourcesLive } from "./diagnostics/HostResourcesService.ts";
-import { AdvertisedEndpointRegistryLive } from "./remote/AdvertisedEndpointRegistry.ts";
+import { LocalNetworkAccessLive, NodeHttpListener } from "./localNetwork/LocalNetworkAccess.ts";
+import { AdvertisedEndpointRegistryDeferredLive } from "./remote/AdvertisedEndpointRegistryDeferred.ts";
 import { SleepInhibitorLive } from "./service/sleepInhibitor.ts";
 import { EventLoopMonitorLive } from "./observability/EventLoopMonitor.ts";
 import { HeapSnapshotLive } from "./observability/HeapSnapshotSignal.ts";
@@ -299,7 +302,7 @@ const HttpServerLive = Layer.unwrap(
         port: config.port,
         ...(config.host ? { hostname: config.host } : {}),
         gracefulShutdownTimeout: HTTP_GRACEFUL_SHUTDOWN_TIMEOUT,
-      });
+      }).pipe(Layer.merge(Layer.succeed(NodeHttpListener, { server: null })));
     } else {
       const [NodeHttpServer, NodeHttp] = yield* Effect.all([
         Effect.promise(() => import("@effect/platform-node/NodeHttpServer")),
@@ -308,9 +311,10 @@ const HttpServerLive = Layer.unwrap(
       // The platform binds the port here, long before `HttpRouter.serve`
       // attaches the request handlers; the gate holds what arrives meanwhile.
       let startupGate: ReturnType<typeof installHttpStartupGate> | undefined;
+      const nodeServer = NodeHttp.createServer();
       const serverLayer = NodeHttpServer.layer(
         () => {
-          const server = NodeHttp.createServer();
+          const server = nodeServer;
           // The desktop renderer talks over loopback, where compression is pure CPU;
           // device frames are H.264 and never negotiate it.
           installWebSocketCompressionPolicy(server, {
@@ -357,7 +361,10 @@ const HttpServerLive = Layer.unwrap(
           recordDesktopStartupPhase("http-bound");
         }),
       );
-      return earlyStaticServingLayer.pipe(Layer.provideMerge(serverLayer));
+      return earlyStaticServingLayer.pipe(
+        Layer.provideMerge(serverLayer),
+        Layer.merge(Layer.succeed(NodeHttpListener, { server: nodeServer })),
+      );
     }
   }),
 );
@@ -661,7 +668,7 @@ const RuntimeCoreDependenciesLive = RuntimeCoreBaseWithSettingsLive.pipe(
   Layer.provideMerge(NodeLinksDeferredLive),
   Layer.provideMerge(RepositoryIdentityResolverLive),
   Layer.provideMerge(ServerEnvironmentLive),
-  Layer.provideMerge(AdvertisedEndpointRegistryLive),
+  Layer.provideMerge(AdvertisedEndpointRegistryDeferredLive),
   Layer.provideMerge(AuthLayerLive),
   Layer.provideMerge(AtlassianLayerLive),
 );
@@ -706,6 +713,7 @@ const CommandWatchLayerLive = CommandWatchServiceLive.pipe(
 // the public HTTP server, router, or any client-visible state.
 const RuntimeServicesLive = Layer.mergeAll(
   DailyRecapQueryLive,
+  LocalNetworkAccessLive.pipe(Layer.provide(ServerSecretStoreLive)),
   // Background database upkeep (event-log compaction, free-page reclaim). Server only: CLI
   // layers never build it.
   DatabaseMaintenanceLive.pipe(Layer.provide(EventLogCompactionUsageReaderLive)),
@@ -902,6 +910,7 @@ export const makeRoutesLayer = Layer.mergeAll(
   nodeBrowserFrameRouteLayer,
   previewTunnelRouteLayer,
   hubConnectorRoutesLayer,
+  nearbyAddingRoutesLayer,
   desktopLocalIntroductionRoutesLayer,
   desktopNativeNodeClaimRoutesLayer,
   desktopHubReachabilityRouteLayer,
@@ -933,6 +942,7 @@ export const makeServerLayer = Layer.unwrap(
         // Process lock and key custody: built now that handlers are attached;
         // Hub routes wait for it rather than the whole server.
         yield* startHubConnectorAfterServe(config.hubConnector);
+        yield* Effect.forkScoped((yield* NearbyAdding).start);
         // An update this process was restarted into succeeded once the node is ready.
         const hubConnector = yield* HubConnectorReady;
         yield* Effect.forkScoped(
@@ -1023,7 +1033,9 @@ export const makeServerLayer = Layer.unwrap(
         Layer.provide(
           HttpRouter.serve(makeRoutesLayer, {
             disableLogger: !config.logWebSocketEvents,
-          }).pipe(Layer.provideMerge(HubConnectorDeferredLive)),
+          }).pipe(
+            Layer.provideMerge(NearbyAddingLive.pipe(Layer.provideMerge(HubConnectorDeferredLive))),
+          ),
         ),
       ),
       runtimeStateLayer,

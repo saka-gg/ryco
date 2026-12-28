@@ -3794,28 +3794,24 @@ label:has(> select#reasoning-effort) select {
 }
 
 /* ── Hub website motion ──────────────────────────────────────────────────
-   Opacity and transform only. The entrance plays once per page load, on the
-   first visit to home (`takeHomeEntrance`), and shares the settings panels'
-   rise; the class is taken off afterwards so a list that reorders never
-   replays it. The durations are the motion tokens, zero under reduced motion. */
+   Opacity and transform only. The entrance plays once per page and page load
+   (`useHubEntrance`) and shares the settings panels' rise; the class is taken
+   off afterwards so a list that reorders never replays it. The durations are
+   the motion tokens, zero under reduced motion. What moves on a change of data
+   is in `hostedHub/shell/HubMotion.tsx`. */
 .hub-enter {
   animation: settings-panel-enter var(--app-motion-duration-stack, 260ms) var(--app-motion-ease)
     both;
   animation-delay: calc(var(--i, 0) * var(--app-motion-duration-stack, 260ms) * 40 / 260);
 }
 
-/* A device that can be opened lifts a hair under the pointer. */
+/* A device that can be opened answers the pointer with its edge. */
 .hub-device-card {
-  transition:
-    border-color var(--app-motion-duration-pop, 200ms) ease-out,
-    box-shadow var(--app-motion-duration-pop, 200ms) ease-out,
-    transform var(--app-motion-duration-pop, 200ms) ease-out;
+  transition: border-color var(--app-motion-duration-pop, 200ms) ease-out;
 }
 @media (hover: hover) {
   .hub-device-card-live:hover {
     border-color: color-mix(in srgb, var(--foreground) 24%, transparent);
-    box-shadow: 0 8px 24px -16px rgb(0 0 0 / 0.35);
-    transform: translateY(-1px);
   }
 }
 
@@ -3823,6 +3819,37 @@ label:has(> select#reasoning-effort) select {
    that something is working. */
 .hub-presence-pulse {
   animation: status-ping 3.2s cubic-bezier(0.2, 0.75, 0.25, 1) infinite;
+  animation-play-state: var(--app-motion-activity-play-state, running);
+}
+
+/* The connections map: one light along a line that came up or took another way,
+   and dots that move towards a device still being reached. */
+@keyframes hub-line-pulse {
+  from {
+    stroke-dashoffset: 0.16;
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: -1;
+    opacity: 0;
+  }
+}
+@keyframes hub-line-connecting {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+.hub-line-pulse {
+  stroke-dasharray: 0.16 2;
+  opacity: 0;
+  animation: hub-line-pulse calc(var(--app-motion-duration-pane, 360ms) * 2.5)
+    cubic-bezier(0.45, 0, 0.3, 1) backwards;
+}
+.hub-line-connecting {
+  animation: hub-line-connecting 900ms linear infinite;
   animation-play-state: var(--app-motion-activity-play-state, running);
 }
 
@@ -3841,23 +3868,53 @@ label:has(> select#reasoning-effort) select {
 .hub-pop {
   animation: hub-pop var(--app-motion-duration-pop, 200ms) var(--app-motion-ease) both;
 }
+/* The connect page after its answer: its words take over in place, from the
+   first frame, so the place is never seen empty. */
+@keyframes hub-answer {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+}
+.hub-answer {
+  animation: hub-answer var(--app-motion-duration-stack, 260ms) var(--app-motion-ease) both;
+}
+/* The tick where Turn on was: it arrives, is read, and leaves the place empty.
+   On the tokens alone, so it ends at once (and is taken away) without motion. */
+@keyframes hub-done {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  14%,
+  78% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.hub-done {
+  animation: hub-done calc(var(--app-motion-duration-stack, 260ms) * 6) var(--app-motion-ease) both;
+}
 .hub-check-draw {
   stroke-dasharray: 1;
-  animation: hub-check-draw var(--app-motion-duration-pane, 360ms) var(--app-motion-ease) 120ms both;
+  animation: hub-check-draw var(--app-motion-duration-pane, 360ms) var(--app-motion-ease) 60ms both;
 }
-:root[data-ryco-motion-paused] .hub-presence-pulse {
+:root[data-ryco-motion-paused] :is(.hub-presence-pulse, .hub-line-pulse, .hub-line-connecting) {
   animation-play-state: paused;
 }
 @media (prefers-reduced-motion: reduce) {
   .hub-enter,
   .hub-presence-pulse,
+  .hub-line-pulse,
+  .hub-line-connecting,
   .hub-pop,
+  .hub-answer,
   .hub-check-draw {
     animation: none;
-  }
-  .hub-device-card,
-  .hub-device-card-live:hover {
-    transform: none;
   }
 }
 

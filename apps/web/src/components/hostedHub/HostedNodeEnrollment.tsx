@@ -1,19 +1,26 @@
-import { AlertTriangleIcon, CheckCircle2Icon, CheckIcon, CopyIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckCircle2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-
-import { hostedHubApi, HostedHubApiError } from "../../hostedHub/api";
-import { hostedHubController } from "../../hostedHub/state";
+import { expireHubAccountSession, useHubOrigin } from "../../hostedHub/hubAccount";
+import { hubAccountApi, HostedHubApiError } from "../../hostedHub/hubAccountApi";
+import { refreshHubDirectory } from "../../hostedHub/hubDirectory";
 import type { HostedNodeEnrollment } from "../../hostedHub/types";
 import { Button } from "../ui/button";
 import { DataList, DataListItem } from "../ui/data-list";
 import { Input, TOUCH_INPUT_CLASS_NAME } from "../ui/input";
 import { Label } from "../ui/label";
 import { SlidingTabs, type SlidingTab } from "../ui/sliding-tabs";
+import { HubCommandLine } from "./HubCommandLine";
 import { HubStepIndicator } from "./shell/HubStepIndicator";
 
-export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => void }) {
+export function HostedNodeEnrollmentFlow({
+  onClose,
+  onCancel = onClose,
+}: {
+  readonly onClose: () => void;
+  /** Leaves it before a device was added or denied; like `onClose` without one. */
+  readonly onCancel?: () => void;
+}) {
   const [input, setInput] = useState("");
   const [enrollment, setEnrollment] = useState<HostedNodeEnrollment | null>(null);
   const [status, setStatus] = useState<
@@ -22,7 +29,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [source, setSource] = useState<EnrollmentSource>("desktop");
-  const hubOrigin = typeof window === "undefined" ? "" : window.location.origin;
+  const hubOrigin = useHubOrigin();
   const codeRef = useRef("");
   const operationRef = useRef<AbortController | null>(null);
 
@@ -56,7 +63,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
       codeRef.current = "";
       setInput("");
       setEnrollment(null);
-      await hostedHubController.expireSession();
+      await expireHubAccountSession();
       return;
     }
     setMessage(
@@ -72,7 +79,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
     codeRef.current = "";
     const operation = startOperation();
     try {
-      const result = await hostedHubApi.lookupNodeEnrollment(deviceCode, operation.signal);
+      const result = await hubAccountApi.lookupNodeEnrollment(deviceCode, operation.signal);
       if (operation.signal.aborted) return;
       codeRef.current = deviceCode;
       setEnrollment(result);
@@ -89,12 +96,12 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
     if (!deviceCode || !enrollment) return;
     const operation = startOperation();
     try {
-      await hostedHubApi.approveNodeEnrollment(deviceCode, operation.signal);
+      await hubAccountApi.approveNodeEnrollment(deviceCode, operation.signal);
       if (operation.signal.aborted) return;
       codeRef.current = "";
       setEnrollment(null);
       setStatus("approved");
-      await hostedHubController.refreshDirectory();
+      await refreshHubDirectory();
     } catch (error) {
       codeRef.current = "";
       setEnrollment(null);
@@ -113,7 +120,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
     if (!deviceCode || !enrollment) return;
     const operation = startOperation();
     try {
-      await hostedHubApi.denyNodeEnrollment(deviceCode, operation.signal);
+      await hubAccountApi.denyNodeEnrollment(deviceCode, operation.signal);
       if (operation.signal.aborted) return;
       codeRef.current = "";
       setEnrollment(null);
@@ -125,12 +132,12 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
     }
   };
 
-  const close = () => {
+  const close = (leave: () => void) => {
     operationRef.current?.abort();
     codeRef.current = "";
     setInput("");
     setEnrollment(null);
-    onClose();
+    leave();
   };
 
   if (status === "approved" || status === "denied") {
@@ -145,7 +152,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
             ? "It finishes linking on its own and shows up on your home page within a few seconds."
             : "This code cannot be used again. Start linking on the device once more if needed."}
         </p>
-        <Button className="mt-5" onClick={close}>
+        <Button className="mt-5" onClick={() => close(onClose)}>
           Back to your devices
         </Button>
       </div>
@@ -215,7 +222,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
             >
               Deny
             </Button>
-            <Button variant="ghost" disabled={pending} onClick={close}>
+            <Button variant="ghost" disabled={pending} onClick={() => close(onCancel)}>
               Cancel
             </Button>
           </div>
@@ -259,14 +266,14 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
             </div>
           ) : (
             <div className="mt-3 space-y-2">
-              <CommandLine
+              <HubCommandLine
                 command={
                   hubOrigin === DEFAULT_HUB_ORIGIN
                     ? "ryco serve --hub"
                     : `ryco serve --hub --hub-origin ${hubOrigin}`
                 }
               />
-              <CommandLine command="ryco hub enroll" />
+              <HubCommandLine command="ryco hub enroll" />
               <p className="text-muted-foreground text-xs">
                 No Ryco there yet? Install it first with{" "}
                 <code className="font-mono text-foreground">npm install -g ryco-cli</code>.
@@ -298,7 +305,7 @@ export function HostedNodeEnrollmentFlow({ onClose }: { readonly onClose: () => 
                 <Button type="submit" disabled={pending}>
                   {pending ? "Looking up…" : "Review device"}
                 </Button>
-                <Button type="button" variant="outline" onClick={close}>
+                <Button type="button" variant="outline" onClick={() => close(onCancel)}>
                   Cancel
                 </Button>
               </div>
@@ -328,7 +335,7 @@ const ENROLLMENT_SOURCES: readonly SlidingTab<EnrollmentSource>[] = [
 ];
 
 /** The Hub a bare `--hub` already points at, so the command needs no origin. */
-const DEFAULT_HUB_ORIGIN = "https://app.ryco.space";
+export const DEFAULT_HUB_ORIGIN = "https://app.ryco.space";
 
 function EnrollmentStep({
   index,
@@ -352,29 +359,5 @@ function EnrollmentStep({
       </h2>
       <div className="mt-3 sm:pl-8.5">{children}</div>
     </li>
-  );
-}
-
-/** One shell command with a copy button; the text is selectable either way. */
-function CommandLine({ command }: { readonly command: string }) {
-  const { copyToClipboard, isCopied } = useCopyToClipboard();
-  return (
-    <div className="flex items-center gap-2 rounded-lg border border-border bg-background py-1.5 pr-1.5 pl-3">
-      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs">
-        <span aria-hidden className="select-none text-muted-foreground">
-          ${" "}
-        </span>
-        {command}
-      </code>
-      <Button
-        type="button"
-        size="icon-xs"
-        variant="ghost"
-        aria-label={`Copy command: ${command}`}
-        onClick={() => copyToClipboard(command, undefined)}
-      >
-        {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-      </Button>
-    </div>
   );
 }

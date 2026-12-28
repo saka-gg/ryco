@@ -155,6 +155,13 @@ function everyKind(): Record<MessagesTimelineRow["kind"], MessagesTimelineRow> {
       createdAt: AT,
       marker: {} as Row<"fork-origin">["marker"],
     },
+    "integration-action": {
+      kind: "integration-action",
+      id: "integration-action",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      label: "ChatGPT stopped this turn",
+      integration: { via: "app", name: "ChatGPT", brand: "chatgpt" },
+    },
     "model-switch": {
       kind: "model-switch",
       id: "model-switch",

@@ -1,5 +1,8 @@
 import { parseScopedThreadKey } from "@ryco/client-runtime/scoped";
-import { interThreadMessageOf } from "@ryco/client-runtime/state/threads/interThreadMessage";
+import {
+  interThreadMessageOf,
+  startingIntegrationOf,
+} from "@ryco/client-runtime/state/threads/interThreadMessage";
 import type { RememberedThreadReadingAnchor } from "@ryco/client-runtime/state/threads";
 import {
   type EnvironmentId,
@@ -85,6 +88,7 @@ import { HtmlRenderOpenerProvider } from "./HtmlRenderDialog";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
+import { IntegrationActionRow, StartedByIntegration } from "./IntegrationMark";
 import { VscodeEntryIcon } from "./VscodeEntryIcon";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { ReadAloudButton } from "./ReadAloudButton";
@@ -1654,6 +1658,14 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
 
       {row.kind === "model-switch" && <ModelSwitchMarkerRow description={row.description} />}
 
+      {row.kind === "integration-action" && (
+        <IntegrationActionRow
+          integration={row.integration}
+          label={row.label}
+          createdAt={row.createdAt}
+        />
+      )}
+
       {row.kind === "fork-origin" && !isPhoneTier && (
         <ForkOriginMarkerRow marker={row.marker} environmentId={ctx.activeThreadEnvironmentId} />
       )}
@@ -1729,9 +1741,11 @@ function TimelineRowContent({ row }: { row: TimelineRow }) {
             terminalContexts.length > 0 ||
             displayedUserMessage.quotes.length > 0;
           const canRevertAgentWork = typeof row.revertTurnCount === "number";
+          const startedBy = startingIntegrationOf(row.message);
           return (
             <div className="flex justify-end">
               <div className="group flex min-w-0 max-w-[80%] flex-col items-end">
+                {startedBy ? <StartedByIntegration integration={startedBy} /> : null}
                 <div
                   className="relative rounded-2xl rounded-br-sm bg-foreground/8 px-3 py-2 shadow-md/5 transition-[background-color,box-shadow] duration-200 group-hover:bg-foreground/10 group-hover:shadow-lg/8"
                   {...messageLongPress}

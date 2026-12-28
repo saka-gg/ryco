@@ -1,4 +1,4 @@
-import { EnvironmentId, type AdvertisedEndpoint } from "@ryco/contracts";
+import { EnvironmentId } from "@ryco/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { SavedEnvironmentRecord } from "./catalog.ts";
@@ -10,10 +10,8 @@ import {
   RELAY_ROUTE,
   checkEnvironmentRoutes,
   directRouteAuthenticatesMachine,
-  directRoutesFromEndpoints,
   environmentRouteKey,
   linkedDirectRoutes,
-  mergeLearnedRoutes,
   orderEnvironmentRoutes,
   planBetterRouteCheck,
   recordCheckWithoutUpgrade,
@@ -26,29 +24,9 @@ import {
 
 const directId = EnvironmentId.make("direct-env");
 
-function endpoint(
-  httpBaseUrl: string,
-  reachability: AdvertisedEndpoint["reachability"],
-  status: AdvertisedEndpoint["status"] = "available",
-): AdvertisedEndpoint {
-  return {
-    id: httpBaseUrl,
-    label: httpBaseUrl,
-    provider: { id: "core", label: "Core", kind: "core", isAddon: false },
-    httpBaseUrl,
-    wsBaseUrl: httpBaseUrl.replace(/^http/u, "ws"),
-    reachability,
-    hostedHttpsCompatibility: "incompatible",
-    status,
-    isDefault: false,
-    source: "server",
-  } as unknown as AdvertisedEndpoint;
-}
-
 function direct(
   httpBaseUrl: string,
   reach: Extract<EnvironmentRoute, { kind: "direct" }>["reach"],
-  source: Extract<EnvironmentRoute, { kind: "direct" }>["source"] = "linked",
 ): EnvironmentRoute {
   return {
     kind: "direct",
@@ -56,7 +34,6 @@ function direct(
     wsBaseUrl: httpBaseUrl.replace(/^http/u, "ws"),
     reach,
     expectedDescriptorId: directId,
-    source,
   };
 }
 
@@ -65,46 +42,36 @@ const tailnet = direct("http://100.64.0.7:3773", "tailnet");
 const magic = direct("https://box.tail1234.ts.net", "tailnet-https");
 
 describe("environment routes", () => {
-  it("orders tailnet HTTPS, tailnet, LAN, public, then the relay", () => {
+  it("orders the local network, tailnet HTTPS, tailnet, public, then the relay", () => {
     const pub = direct("https://box.example.com", "public");
     expect(orderEnvironmentRoutes([RELAY_ROUTE, pub, lan, tailnet, magic])).toEqual([
+      lan,
       magic,
       tailnet,
-      lan,
       pub,
       RELAY_ROUTE,
     ]);
   });
 
-  it("turns advertised endpoints into routes, never loopback or unavailable ones", () => {
-    const routes = directRoutesFromEndpoints({
-      endpoints: [
-        endpoint("http://127.0.0.1:3773", "loopback"),
-        endpoint("http://192.168.1.20:3773", "lan"),
-        endpoint("http://100.64.0.7:3773", "private-network"),
-        endpoint("https://box.tail1234.ts.net", "private-network"),
-        endpoint("http://10.0.0.9:3773", "lan", "unavailable"),
-      ],
-      expectedDescriptorId: directId,
-      source: "learned",
-    });
-    expect(routes.map((route) => (route.kind === "direct" ? route.reach : route.kind))).toEqual([
-      "tailnet-https",
-      "tailnet",
-      "lan",
+  it("follows the person's order, the Hub included", () => {
+    const pub = direct("https://box.example.com", "public");
+    const routes = [lan, magic, tailnet, pub, RELAY_ROUTE];
+    expect(orderEnvironmentRoutes(routes, ["tailscale", "hub", "lan", "public"])).toEqual([
+      magic,
+      tailnet,
+      RELAY_ROUTE,
+      lan,
+      pub,
     ]);
-  });
-
-  it("replaces learned routes the machine stopped reporting and never touches linked or user ones", () => {
-    const user = direct("http://my-box.local:3773", "lan", "user");
-    const oldLearned = direct("http://192.168.1.99:3773", "lan", "learned");
-    const newLearned = direct("http://100.64.0.8:3773", "tailnet", "learned");
-    expect(
-      mergeLearnedRoutes(
-        [RELAY_ROUTE, oldLearned, user, magic],
-        [newLearned, direct("https://box.tail1234.ts.net", "tailnet-https", "learned")],
-      ),
-    ).toEqual([magic, newLearned, user, RELAY_ROUTE]);
+    const answered = new Map<string, RouteCheckResult>([
+      [environmentRouteKey(lan), { kind: "answered", descriptorId: directId }],
+    ]);
+    expect(selectEnvironmentRoute(routes, answered, ["lan", "tailscale", "public", "hub"])).toBe(
+      lan,
+    );
+    expect(selectEnvironmentRoute(routes, answered, ["hub", "lan", "tailscale", "public"])).toBe(
+      RELAY_ROUTE,
+    );
   });
 
   it("connects over the best route that answered as this machine, else the relay", () => {
@@ -129,13 +96,13 @@ describe("environment routes", () => {
     const plan = (trigger: "interval" | "network-changed", nowMs: number, state = checked) =>
       planBetterRouteCheck({ routes, active: RELAY_ROUTE, state, trigger, nowMs });
     expect(plan("interval", 1_000 + BETTER_ROUTE_CHECK_INTERVAL_MS - 1)).toEqual([]);
-    expect(plan("interval", 1_000 + BETTER_ROUTE_CHECK_INTERVAL_MS)).toEqual([tailnet, lan]);
-    expect(plan("network-changed", 1_001)).toEqual([tailnet, lan]);
+    expect(plan("interval", 1_000 + BETTER_ROUTE_CHECK_INTERVAL_MS)).toEqual([lan, tailnet]);
+    expect(plan("network-changed", 1_001)).toEqual([lan, tailnet]);
     expect(plan("network-changed", 1_001, { ...checked, checking: true })).toEqual([]);
     expect(
       planBetterRouteCheck({
         routes,
-        active: tailnet,
+        active: lan,
         state: checked,
         trigger: "resume",
         nowMs: 2_000,
@@ -243,9 +210,41 @@ describe("linked direct routes", () => {
     ]);
     expect(routes[0]).toMatchObject({
       expectedDescriptorId: "env-direct",
-      source: "linked",
       nodeIdentityPublicKey: "bm9kZQ",
     });
+  });
+
+  it("uses every address a machine reported, its certified ones only where they can be checked", () => {
+    const certificateSha256 = "c".repeat(43);
+    const machine = record({
+      hubLink: {
+        hubEnvironmentId: "env_hub",
+        linkedAt: "2026-10-29T12:00:00.000Z",
+        nodeIdentityPublicKey: "bm9kZQ",
+        addresses: [
+          { httpBaseUrl: "http://192.168.1.20:3773", wsBaseUrl: "ws://192.168.1.20:3773" },
+          { httpBaseUrl: "http://100.64.0.9:3773", wsBaseUrl: "ws://100.64.0.9:3773" },
+          {
+            httpBaseUrl: "https://192.168.1.20:3783",
+            wsBaseUrl: "wss://192.168.1.20:3783",
+            certificateSha256,
+          },
+        ],
+      },
+    });
+    const at = (pinsCertificates: boolean) =>
+      linkedDirectRoutes({
+        records: [machine],
+        hubEnvironmentId: "env_hub" as EnvironmentId,
+        nowMs: NOW,
+        pinsCertificates,
+      });
+    // Plain HTTP on the local network stays out either way.
+    expect(at(true)).toMatchObject([
+      { httpBaseUrl: "https://192.168.1.20:3783", reach: "lan", certificateSha256 },
+      { httpBaseUrl: "http://100.64.0.9:3773", reach: "tailnet" },
+    ]);
+    expect(at(false)).toMatchObject([{ httpBaseUrl: "http://100.64.0.9:3773" }]);
   });
 
   // The relay is end-to-end encrypted with a pinned identity; a direct address
@@ -274,7 +273,6 @@ describe("linked direct routes", () => {
         wsBaseUrl: "ws://192.168.1.20:3773",
         reach: "lan",
         expectedDescriptorId: "env-direct" as EnvironmentId,
-        source: "linked",
       }),
     ).toBe(false);
   });

@@ -69,7 +69,7 @@ export function expiryLabel(
   const days = Math.ceil((expiresAt - nowMs) / DAY_MS);
   if (days <= 7) {
     const text = days === 1 ? "Expires within a day" : `Expires in ${String(days)} days`;
-    return { text: kind === "oauth" ? `${text} unless it is used` : text, soon: true };
+    return { text: kind === "oauth" ? `${text} unless used` : text, soon: true };
   }
   return kind === "oauth" ? null : { text: `Expires in ${String(days)} days`, soon: false };
 }

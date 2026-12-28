@@ -5,6 +5,7 @@ import {
 import * as Schema from "effect/Schema";
 import type { ComputerToolIdentity } from "@ryco/shared/computerToolPresentation";
 import type { DeviceToolIdentity } from "@ryco/shared/deviceToolPresentation";
+import { activityIntegrationOf, type MessageIntegration } from "@ryco/shared/messageIntegration";
 import { extractToolContentText, extractToolResultText } from "@ryco/shared/toolOutput";
 import {
   CHANGED_FILE_NESTED_KEYS,
@@ -149,6 +150,8 @@ export interface WorkLogEntry {
   changedFileStats?: ReadonlyArray<TurnDiffFileChange>;
   completed?: boolean;
   tone: "thinking" | "tool" | "info" | "error";
+  /** The connected app or MCP client that did this to the thread (`integration.action`). */
+  integration?: MessageIntegration;
   toolTitle?: string;
   /** Tool lifecycle kind, or "reasoning" for a projected thinking block. */
   itemType?: ToolLifecycleItemType | "reasoning";
@@ -1012,6 +1015,18 @@ function toDerivedWorkLogEntry(
       : null;
   if (activity.kind === REASONING_ACTIVITY_KIND) {
     return toReasoningWorkLogEntry(activity, payload);
+  }
+  const integration = activityIntegrationOf(activity);
+  if (integration !== null) {
+    return {
+      id: activity.id,
+      createdAt: activity.createdAt,
+      label: activity.summary,
+      tone: "info",
+      completed: true,
+      activityKind: activity.kind,
+      integration,
+    };
   }
   const commandPreview = extractToolCommand(payload);
   const changedFiles = extractChangedFiles(payload);

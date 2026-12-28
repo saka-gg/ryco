@@ -2020,6 +2020,33 @@ describe("fork from here", () => {
     expect(second).toBe(first);
   });
 
+  it("gives what an integration did its own row, between the agent's tool calls", () => {
+    const work = (id: string, second: number, integration?: WorkLogEntry["integration"]) => ({
+      id,
+      kind: "work" as const,
+      createdAt: `2026-01-01T00:00:${second}Z`,
+      entry: {
+        id,
+        createdAt: `2026-01-01T00:00:${second}Z`,
+        label: integration ? "ChatGPT renamed this thread to “Cart”" : id,
+        tone: "info" as const,
+        ...(integration ? { integration } : {}),
+      },
+    });
+    const chatgpt = { via: "app", name: "ChatGPT", brand: "chatgpt" } as const;
+    const rows = derive({
+      timelineEntries: [work("a", 50), work("renamed", 52, chatgpt), work("b", 53)],
+    });
+    expect(rows.map((row) => row.kind)).toEqual(["work", "integration-action", "work"]);
+    expect(rows[1]).toEqual({
+      kind: "integration-action",
+      id: "renamed",
+      createdAt: "2026-01-01T00:00:52Z",
+      label: "ChatGPT renamed this thread to “Cart”",
+      integration: chatgpt,
+    });
+  });
+
   it("renders a model switch only where it is described and visible", () => {
     const claude = ProviderInstanceId.make("claude");
     const marker = {

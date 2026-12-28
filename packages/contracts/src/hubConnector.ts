@@ -161,6 +161,43 @@ export const HubEnrollmentCeremonyDetail = Schema.Struct({
 });
 export type HubEnrollmentCeremonyDetail = typeof HubEnrollmentCeremonyDetail.Type;
 
+/**
+ * An app on the local network that asks to add this node to its account
+ * (`docs/adding-devices.md`). `name` is what the app says of itself; only `code`,
+ * equal on both screens, tells that it is the person's own.
+ */
+export const HubNearbyRequest = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{22}$/)),
+  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+  address: Schema.String.check(Schema.isMaxLength(45)),
+  code: Schema.String.check(Schema.isPattern(/^[0-9]{6}$/)),
+  /** `approving`: agreed to here, and waiting for the approval in the other app. */
+  state: Schema.Literals(["asking", "adding", "approving", "added", "failed"]),
+  expiresAt: IsoDateTime,
+});
+export type HubNearbyRequest = typeof HubNearbyRequest.Type;
+
+export const HubNearbyState = Schema.Struct({
+  /** `off`: the owner's setting; `added`: it has an account; `unavailable`: it has no Hub to join. */
+  availability: Schema.Literals(["available", "off", "added", "unavailable"]),
+  /** Whether it answers now when an app on the network looks for devices. */
+  findable: Schema.Boolean,
+  /** When it stops by itself; `null` when it stays findable until it is added. */
+  until: Schema.NullOr(IsoDateTime),
+  request: Schema.NullOr(HubNearbyRequest),
+});
+export type HubNearbyState = typeof HubNearbyState.Type;
+
+export const HubNearbyAction = Schema.Union([
+  Schema.Struct({ action: Schema.Literals(["open", "close"]) }),
+  Schema.Struct({
+    action: Schema.Literal("answer"),
+    requestId: Schema.String.check(Schema.isMaxLength(64)),
+    accept: Schema.Boolean,
+  }),
+]);
+export type HubNearbyAction = typeof HubNearbyAction.Type;
+
 export const HubEnrollmentStartResult = Schema.Struct({
   status: HubConnectorStatus,
   ...HubEnrollmentCeremonyDetail.fields,

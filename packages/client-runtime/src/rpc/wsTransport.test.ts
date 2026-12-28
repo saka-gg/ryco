@@ -361,6 +361,31 @@ describe("WsTransport clean stream ends", () => {
     stop();
   });
 
+  it("reopens a subscription the node interrupted on its way down", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const transport = connect(() => "allowed");
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+    const socket = sockets[0]!;
+    socket.open();
+    const onError = vi.fn();
+    const stop = transport.subscribe(
+      (client) => client[WS_METHODS.subscribeTerminalEvents]({}),
+      () => undefined,
+      { onError, retryDelay: 5, tag: WS_METHODS.subscribeTerminalEvents },
+    );
+    const requests = () =>
+      socket.requests().filter((request) => request.tag === WS_METHODS.subscribeTerminalEvents);
+    await vi.waitFor(() => expect(requests()).toHaveLength(1));
+    socket.reply({
+      _tag: "Exit",
+      requestId: requests()[0]!.id,
+      exit: { _tag: "Failure", cause: [{ _tag: "Interrupt", fiberId: 1 }] },
+    });
+    await vi.waitFor(() => expect(requests()).toHaveLength(2));
+    expect(onError).not.toHaveBeenCalled();
+    stop();
+  });
+
   it("backs off resubscribing a stream the server keeps ending", async () => {
     const transport = connect(() => "allowed");
     await vi.waitFor(() => expect(sockets).toHaveLength(1));

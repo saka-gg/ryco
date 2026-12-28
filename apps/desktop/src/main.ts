@@ -197,6 +197,7 @@ import {
   resolveLinuxAutostartPath,
   wasLaunchedAtLogin,
 } from "./launchAtLogin.ts";
+import { createLocalNetworkCertificates } from "./localNetworkCertificates.ts";
 
 import { isBackendReadinessAborted, waitForHttpReady } from "./backendReadiness.ts";
 import { createBackendRestartBackoff } from "./backendRestartBackoff.ts";
@@ -305,6 +306,7 @@ import type {
   DesktopHostedIdentityCoordinator,
   DesktopHostedIdentityStatus,
 } from "./desktopHostedIdentity.ts";
+import type { DesktopHubAccountResult } from "@ryco/contracts/desktop-hub-account";
 import type * as DesktopHubStack from "./desktopHubStack.ts";
 import type { DesktopNativeE2eeHandshakeService } from "./desktopNativeE2eeHandshake.ts";
 import type { DesktopThreadContentCache } from "./desktopThreadContentCache.ts";
@@ -343,6 +345,9 @@ import {
   DISCONNECT_HOSTED_GITHUB_CHANNEL,
   CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL,
   CREATE_HUB_NODE_LINK_CHANNEL,
+  HUB_ACCOUNT_CHANNEL,
+  NEARBY_DEVICES_CHANNEL,
+  LOCAL_NETWORK_CERTIFICATES_CHANNEL,
   DESKTOP_COMPUTER_USE_IPC,
 } from "./desktopIpcChannels.ts";
 
@@ -568,7 +573,10 @@ function ensureDesktopHostedIdentityResumeRetry(
   desktopHostedIdentityResumeRetry ??= stack.createDesktopHostedIdentityResumeRetry({
     resume: async () => {
       try {
-        return (await (await ensureDesktopWorkspaceClient()).resume()).status;
+        // The workspace keeps the machines of a session the Hub could not be asked
+        // about; whether to ask again is for the Hub's own answer to say.
+        await (await ensureDesktopWorkspaceClient()).resume();
+        return desktopHostedIdentityStatus.status;
       } catch {
         return (await runDesktopHostedIdentity(false)).status;
       }
@@ -1316,6 +1324,7 @@ const ensureDesktopWorkspaceRelayManager = lazyAsyncResource(
     });
     const manager = new DesktopWorkspaceRelayManager({
       sessionStream: () => desktopHubSession?.manager.streamFactory(),
+      onSuspect: () => desktopHubSession?.manager.probe(),
       authority: {
         resolveTarget: async (environmentId, pairingOnly) => {
           const client = await ensureDesktopWorkspaceClient();
@@ -1648,7 +1657,8 @@ function resumeDesktopHostedIdentityForBackend(): void {
     return;
   }
   desktopNativeE2eeHandshakeService?.dispose();
-  desktopWorkspaceRelayManager?.dispose();
+  // The backend restarted, the account did not change: the machines connect again.
+  desktopWorkspaceRelayManager?.closeAll();
   desktopHostedIdentityControlGeneration = backendControlToken;
   markDesktopStartupPhase("desktop.hub.resume.start");
   // The first attempt of a fresh retry series: one that ends `unavailable`
@@ -4846,6 +4856,35 @@ function registerIpcHandlers(): void {
         .catch((): DesktopHubNodeLinkResult => ({ outcome: "refused", reason: "unavailable" }));
     },
   );
+  const localNetworkCertificates = createLocalNetworkCertificates(session.defaultSession);
+  handleAppInvoke(
+    LOCAL_NETWORK_CERTIFICATES_CHANNEL,
+    (_event, rawCertificates: unknown) => localNetworkCertificates.replace(rawCertificates),
+    { requireMainFrame: true },
+  );
+  const loadNearbyDevices = lazyAsyncResource(async () => {
+    const nearby = await import("./nearbyDevices.ts");
+    return nearby.createNearbyDevices({
+      hubOrigin: () => desktopSettings.hubOrigin,
+      name: desktopHostedDeviceLabel,
+    });
+  });
+  handleAppInvoke(
+    NEARBY_DEVICES_CHANNEL,
+    async (_event, rawCall: unknown) => (await loadNearbyDevices())(rawCall),
+    { requireMainFrame: true },
+  );
+  ipcMain.removeHandler(HUB_ACCOUNT_CHANNEL);
+  ipcMain.handle(
+    HUB_ACCOUNT_CHANNEL,
+    async (_event, rawCall: unknown): Promise<DesktopHubAccountResult> =>
+      // No coordinator yet means no Hub session was ever restored on this launch.
+      desktopHostedIdentityCoordinator?.callHubAccount(rawCall) ?? {
+        ok: false,
+        code: "session_invalid",
+        status: 401,
+      },
+  );
 
   const withDesktopWorkspace = async <A>(
     operation: (
@@ -4991,6 +5030,7 @@ function registerIpcHandlers(): void {
     DESKTOP_WORKSPACE_IPC.prepareTransport,
     DESKTOP_WORKSPACE_IPC.activateTransport,
     DESKTOP_WORKSPACE_IPC.reportConnection,
+    DESKTOP_WORKSPACE_IPC.reportDirectRoute,
   ]) {
     ipcMain.removeHandler(channel);
   }
@@ -5102,6 +5142,19 @@ function registerIpcHandlers(): void {
     (await ensureDesktopWorkspaceClient()).reportConnection(
       workspaceEnvironmentId(report.environmentId),
       report.connected,
+    );
+  });
+  ipcMain.handle(DESKTOP_WORKSPACE_IPC.reportDirectRoute, async (_event, raw: unknown) => {
+    const report = (typeof raw === "object" ? raw : null) as {
+      readonly environmentId?: unknown;
+      readonly direct?: unknown;
+    } | null;
+    if (typeof report?.direct !== "boolean") {
+      throw new Error("Desktop workspace route report is invalid.");
+    }
+    (await ensureDesktopWorkspaceClient()).reportDirectRoute(
+      workspaceEnvironmentId(report.environmentId),
+      report.direct,
     );
   });
 

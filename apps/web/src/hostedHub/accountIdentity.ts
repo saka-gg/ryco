@@ -2,10 +2,10 @@ import type {
   HostedAccountProfile,
   HostedAccountSession,
 } from "@ryco/client-runtime/authorization";
+import { useEffect } from "react";
 import { create } from "zustand";
 
-import { isHostedHubMode } from "../env";
-import { useHostedHubStore } from "./state";
+import { useHubAccountDisplayName, useHubAccountId } from "./hubAccount";
 
 /**
  * The signed-in account's profile and its live sign-ins.
@@ -40,16 +40,22 @@ export const useAccountProfileStore = create<AccountProfileState>(
   () => EMPTY_ACCOUNT_PROFILE_STATE,
 );
 
-/**
- * Read the profile from shared chrome.
- *
- * The read itself lives in `./accountProfile` beside the Hub API client, which
- * a standard build must not bundle. Hosted builds already hold that module, so
- * the import resolves from memory; a standard build never reaches it.
- */
-export function loadAccountProfile(): void {
-  if (!isHostedHubMode()) return;
+function loadAccountProfile(): void {
   void import("./accountProfile").then((module) => module.refreshAccountProfile());
+}
+
+/**
+ * Reads the profile for shared chrome, once there is an account to read.
+ *
+ * The read itself lives in `./accountProfile`, which the chrome does not load
+ * for an account it does not have. Hosted builds already hold that module, so
+ * the import resolves from memory.
+ */
+export function useAccountProfileRead(): void {
+  const accountId = useHubAccountId();
+  useEffect(() => {
+    if (accountId !== null) loadAccountProfile();
+  }, [accountId]);
 }
 
 /** Machine-assigned names from before usernames existed. */
@@ -73,7 +79,10 @@ export function accountIdentity(
     !profile.usernameNeedsChange &&
     !LEGACY_USERNAME_PATTERN.test(profile.username);
   const handle = named ? `@${profile.username}` : (fallbackDisplayName ?? "Account");
-  const letter = (named ? profile.username : (fallbackDisplayName ?? "")).trim().charAt(0);
+  const letter = (named ? profile.username : (fallbackDisplayName ?? ""))
+    .replace(/^@/u, "")
+    .trim()
+    .charAt(0);
   return {
     handle,
     initial: letter === "" ? "?" : letter.toUpperCase(),
@@ -83,7 +92,7 @@ export function accountIdentity(
 
 export function useAccountIdentity(): AccountIdentity {
   const profile = useAccountProfileStore((state) => state.profile);
-  const displayName = useHostedHubStore((state) => state.account?.displayName ?? null);
+  const displayName = useHubAccountDisplayName();
   return accountIdentity(profile, displayName);
 }
 

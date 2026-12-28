@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import { ProjectId, ThreadId } from "./baseSchemas.ts";
 import {
   HubAppApprovals,
+  HubAppBrand,
   HubAppConnectionId,
   HubAppPermission,
   HubAppProjectId,
@@ -88,6 +89,8 @@ export const HubAppCall = Schema.Struct({
     connectionId: HubAppConnectionId,
     /** The name the account gave the app, shown beside what it does in Ryco. */
     name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(HUB_APP_NAME_MAX_CHARS)),
+    /** For the app's logo there; absent for any other app, and from an older Hub. */
+    brand: Schema.optionalKey(HubAppBrand),
   }),
   access: HubAppCallAccess,
   /** One of {@link HUB_APP_OPERATIONS}; a node answers `unsupported` to one it does not know. */

@@ -2,16 +2,16 @@ import { scopeProjectRef } from "@ryco/client-runtime/scoped";
 import type { Project, SidebarThreadOrStub } from "@ryco/client-runtime/state/threads";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
 import { FolderIcon, FolderPlusIcon, Loader2Icon, SettingsIcon, XIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 import { useCommandPaletteStore } from "../../../commandPaletteStore";
+import { retainHubNode } from "../../../hostedHub/hubDirectory";
 import type { HostedHubNode } from "../../../hostedHub/types";
-import { useHostedNodePageDemand } from "../../../hostedHub/useHostedNodePageDemand";
 import { useNewThreadHandler } from "../../../hooks/useHandleNewThread";
 import { useSettingsDialogStore } from "../../../settingsDialogStore";
 import { selectEnvironmentState, useStore } from "../../../store";
 import { Button } from "../../ui/button";
-import { HomeSectionHeading } from "./homeParts";
+import { HubSectionHeading } from "../shell/HubSection";
 import { HubHomeThreadList } from "./HubHomeThreadList";
 import { homeThreadRows } from "./hubHome.logic";
 
@@ -40,7 +40,7 @@ export function HubHomeOpenDevice({
 }) {
   const { environmentId } = node;
   const online = node.presence.online;
-  useHostedNodePageDemand(environmentId);
+  useEffect(() => retainHubNode(environmentId), [environmentId]);
   const openSettings = useSettingsDialogStore((state) => state.openSettings);
   const openAddProject = useCommandPaletteStore((store) => store.openAddProject);
   const { handleNewThread } = useNewThreadHandler();
@@ -63,7 +63,7 @@ export function HubHomeOpenDevice({
 
   return (
     <section className="settings-subsections-enter mt-10" aria-label={`On ${node.label}`}>
-      <HomeSectionHeading
+      <HubSectionHeading
         title={<span className="truncate">On {node.label}</span>}
         actions={
           <>
@@ -100,7 +100,7 @@ export function HubHomeOpenDevice({
               <Button
                 key={project.id}
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 className="max-w-56"
                 disabled={!online}
                 aria-label={`New thread in ${project.name}`}

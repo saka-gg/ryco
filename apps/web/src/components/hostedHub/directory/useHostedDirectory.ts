@@ -2,20 +2,18 @@ import {
   HOSTED_NODE_REVOKE_REASON_CODE,
   hostedNodeRevokedNotice,
 } from "@ryco/client-runtime/machineAccess/hostedNodeRevoke";
-import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
-import { useShallow } from "zustand/react/shallow";
+import { useEffect, useState } from "react";
 
-import { hostedHubApi } from "../../../hostedHub/api";
+import { hubAccountApi } from "../../../hostedHub/hubAccountApi";
+import {
+  refreshHubDirectory,
+  useHubDirectoryState,
+  useSelectHubNode,
+} from "../../../hostedHub/hubDirectory";
 import {
   clearHubNodeDetailRequest,
   peekHubNodeDetailRequest,
 } from "../../../hostedHub/hubNodeDetailRequest";
-import {
-  selectHostedNodeRoute,
-  useHostedNodeRouteNotice,
-} from "../../../hostedHub/nodeRouteOrchestrator";
-import { hostedHubController, useHostedHubStore } from "../../../hostedHub/state";
 import type { HostedHubNode } from "../../../hostedHub/types";
 
 /**
@@ -25,18 +23,9 @@ import type { HostedHubNode } from "../../../hostedHub/types";
  * the same way; only the presentation differs.
  */
 export function useHostedDirectory() {
-  const { nodes, status, browserStatus, error, account, selection } = useHostedHubStore(
-    useShallow((state) => ({
-      nodes: state.nodes,
-      status: state.directoryStatus,
-      browserStatus: state.browserStatus,
-      error: state.errorMessage,
-      account: state.account,
-      selection: state.selectionStatus,
-    })),
-  );
-  const routeNotice = useHostedNodeRouteNotice();
-  const navigate = useNavigate();
+  const state = useHubDirectoryState();
+  const { nodes, status } = state;
+  const select = useSelectHubNode();
   // The *id*, never the node object. `listNodes` polls every 20 seconds and
   // replaces every row, so a captured `HostedHubNode` is a snapshot of the
   // moment the sheet was opened and stops tracking the machine it describes: a
@@ -58,20 +47,9 @@ export function useHostedDirectory() {
   // having cancelled.
   const [revokedNotice, setRevokedNotice] = useState<string | null>(null);
 
-  const select = useCallback(
-    async (node: HostedHubNode) => {
-      // With the hosted node history installed, selection opens home with the
-      // cursor on the node; home names no node, so the address carries none.
-      if (selectHostedNodeRoute(node.id)) return;
-      await navigate({ to: "/", replace: true });
-      await hostedHubController.selectNode(node.id);
-    },
-    [navigate],
-  );
-
   const rename = async (node: HostedHubNode, label: string) => {
-    await hostedHubApi.renameNode(node.id, label);
-    await hostedHubController.refreshDirectory();
+    await hubAccountApi.renameNode(node.id, label);
+    await refreshHubDirectory();
   };
 
   const revoke = async (node: HostedHubNode) => {
@@ -94,9 +72,9 @@ export function useHostedDirectory() {
     // therefore taken from `revokeNode` resolving — the one fact the
     // client actually has — and is set before the re-read is even
     // attempted.
-    await hostedHubApi.revokeNode(node.id, HOSTED_NODE_REVOKE_REASON_CODE);
+    await hubAccountApi.revokeNode(node.id, HOSTED_NODE_REVOKE_REASON_CODE);
     setRevokedNotice(hostedNodeRevokedNotice(node.label));
-    await hostedHubController.refreshDirectory();
+    await refreshHubDirectory();
     // Load-bearing exactly when the refresh above failed or came back
     // stale: `detailNode` is re-resolved from `nodes` every render, so on
     // the happy path the sheet closes itself. On the unhappy one this is
@@ -106,15 +84,8 @@ export function useHostedDirectory() {
   };
 
   return {
-    nodes,
-    status,
-    browserStatus,
-    error,
-    account,
-    selection,
-    routeNotice,
+    ...state,
     revokedNotice,
-    isOwner: account?.role === "owner",
     /** Known to have no devices, rather than not read yet. */
     empty: status === "ready" && nodes.length === 0,
     // Re-resolved on every render, so the sheet reads the same store the rows

@@ -11,14 +11,14 @@ import { useEffect, useRef } from "react";
 import { useAccountIdentity } from "../../../hostedHub/accountProfile";
 import { hostedNodeRequiresNativeClient } from "../../../hostedHub/hostedConnectionCoordinator";
 import { navigateHub } from "../../../hostedHub/hubRoutes";
-import { hostedHubController } from "../../../hostedHub/state";
+import { hostedHubController, useHostedHubStore } from "../../../hostedHub/state";
 import type { HostedHubNode } from "../../../hostedHub/types";
 import { useRelativeTimeTick } from "../../../hooks/useRelativeTimeTick";
 import { DeviceIcon } from "../../DeviceIcon";
 import { PHONE_ANCHORED_ACTIONS_CLASS_NAME } from "../../mobile/phoneAnchoredActions";
 import { Button } from "../../ui/button";
 import { Skeleton } from "../../ui/skeleton";
-import { NodePresence } from "../HostedConnectionControls";
+import { NodePresence } from "../HostedNodePresence";
 import {
   directoryCountLine,
   lastSeenLabel,
@@ -139,7 +139,8 @@ function NodeRow({
  */
 export function HostedNodeDirectory() {
   const directory = useHostedDirectory();
-  const { nodes, status, browserStatus, account, isOwner, empty } = directory;
+  const { nodes, status, browserStatus, isOwner, empty } = directory;
+  const account = useHostedHubStore((state) => state.account);
   const identity = useAccountIdentity();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const nowMs = useRelativeTimeTick(60_000);

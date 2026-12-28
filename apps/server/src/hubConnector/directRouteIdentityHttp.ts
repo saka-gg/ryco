@@ -2,11 +2,12 @@ import {
   DIRECT_ROUTE_IDENTITY_MAX_BODY_BYTES,
   DIRECT_ROUTE_IDENTITY_PATH,
 } from "@ryco/contracts/direct-route-identity";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { deriveAuthClientMetadata } from "../auth/utils.ts";
 import { ServerEnvironment } from "../environment/Services/ServerEnvironment.ts";
+import { LocalNetworkAccess } from "../localNetwork/LocalNetworkAccess.ts";
 import { AdvertisedEndpointRegistry } from "../remote/Services/AdvertisedEndpointRegistry.ts";
 import { awaitHubConnector } from "./HubConnectorService.ts";
 import {
@@ -34,7 +35,9 @@ export const makeDirectRouteIdentityRouteLayer = (pace?: (remoteAddress: string)
         Effect.mapError(() => new DesktopLocalControlRefused({ reason: "body" })),
       );
       const environment = yield* (yield* ServerEnvironment).getDescriptor;
-      // The node signs only for an origin it advertises right now.
+      // The node signs only for an origin it advertises, or answers its local network at, right now.
+      const localNetwork = yield* Effect.serviceOption(LocalNetworkAccess);
+      const localOrigins = Option.isSome(localNetwork) ? yield* localNetwork.value.origins : [];
       const advertisedOrigins = (yield* (yield* AdvertisedEndpointRegistry).list).flatMap(
         (endpoint) => {
           try {
@@ -50,7 +53,7 @@ export const makeDirectRouteIdentityRouteLayer = (pace?: (remoteAddress: string)
         proof.answerDirectRouteIdentityProof({
           body,
           environmentId: environment.environmentId,
-          advertisedOrigins,
+          advertisedOrigins: [...advertisedOrigins, ...localOrigins],
           remoteAddress: deriveAuthClientMetadata({ request }).ipAddress ?? "unknown",
           prove: connector.proveDirectRouteIdentity,
           ...(pace === undefined ? {} : { pace }),

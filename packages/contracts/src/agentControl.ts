@@ -71,7 +71,7 @@ import {
   MAX_FOLLOW_UP_QUEUE_ENTRIES,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "./orchestration.ts";
-import { HubAppConnectionId } from "./hubAppPrimitives.ts";
+import { HubAppBrand, HubAppConnectionId } from "./hubAppPrimitives.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { McpServerName, McpWorkspaceId } from "./mcp.ts";
 import { ThreadEnvMode } from "./settings.ts";
@@ -194,6 +194,8 @@ export const AgentControlExternalIntegrationPrincipal = Schema.Struct({
   targetSnapshots: Schema.optional(Schema.Array(AgentControlTargetThreadSnapshot)),
   /** A connected app (`docs/hub-apps.md`): the Hub's id for it. */
   hubConnectionId: Schema.optionalKey(HubAppConnectionId),
+  /** The connected app's brand, for its logo beside what it did. */
+  hubAppBrand: Schema.optionalKey(HubAppBrand),
   /**
    * The app and the node both let this routine change run without asking when it was requested.
    * Checked again at execution, so lowering either one stops it.
@@ -2283,6 +2285,8 @@ export const AgentControlExternalIntegration = Schema.Struct({
    * app's first request; it has no credential here, and its access follows the Hub's.
    */
   hubConnectionId: Schema.optionalKey(HubAppConnectionId),
+  /** The connected app's brand, only while the node works on one of its requests. */
+  hubAppBrand: Schema.optionalKey(HubAppBrand),
 });
 export type AgentControlExternalIntegration = typeof AgentControlExternalIntegration.Type;
 

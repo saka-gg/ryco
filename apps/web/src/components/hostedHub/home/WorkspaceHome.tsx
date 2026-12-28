@@ -1,30 +1,15 @@
-import { cn } from "~/lib/utils";
-import { useAppSidebarCollapsed } from "../../../hooks/useAppSidebarCollapsed";
-import { SidebarInset } from "../../ui/sidebar";
 import { HubHomeOnDemand, preloadHubHome } from "./lazyHubHome";
+import { WorkspaceHomePage } from "./WorkspaceHomePage";
 
 /**
- * The hosted workspace's page at `/`: the Hub's home beside the thread sidebar.
- * Its own module so standard builds, which have no Hub, resolve it to the inert
- * `WorkspaceHome.standard` sibling (see `src/clientModeSeams.ts`).
+ * The page at `/` where there is a Hub: the website's always here, the desktop
+ * app's in `./WorkspaceHome.standard` (wired by `src/clientModeSeams.ts`).
  */
 export function WorkspaceHome() {
-  // With the sidebar collapsed the shell floats its controls over the top-left
-  // corner; the page starts below them.
-  const sidebarCollapsed = useAppSidebarCollapsed();
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground">
-      <div className="app-content-surface min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-background">
-        <div
-          className={cn(
-            "mx-auto w-full max-w-5xl px-6 pb-16 transition-[padding-top] duration-200 ease-linear motion-reduce:transition-none lg:px-8",
-            sidebarCollapsed ? "pt-18" : "pt-10",
-          )}
-        >
-          <HubHomeOnDemand frame="workspace" />
-        </div>
-      </div>
-    </SidebarInset>
+    <WorkspaceHomePage>
+      <HubHomeOnDemand frame="workspace" />
+    </WorkspaceHomePage>
   );
 }
 
