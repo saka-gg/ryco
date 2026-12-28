@@ -201,12 +201,13 @@ function SidebarHubAccountEntry() {
     openHubPage(page);
   };
   return (
-    <SidebarMenu>
+    <SidebarMenu className="flex-1">
       <SidebarMenuItem className="flex items-center gap-1">
         <SidebarMenuButton
           size="sm"
           aria-label={t("account.label", { handle: identity.handle })}
-          className="min-w-0 flex-1 text-muted-foreground"
+          title={identity.handle}
+          className="h-8 min-w-0 flex-1 text-muted-foreground"
           onClick={() => open("account")}
         >
           <span
@@ -290,7 +291,7 @@ function SidebarUtilities() {
     openSettings();
   }, [isMobile, openSettings, setOpenMobile]);
   return (
-    <div className="sidebar-utilities flex items-center gap-1">
+    <div className="sidebar-utilities flex shrink-0 items-center gap-1">
       {statisticsCapability.allowed ? (
         <Tooltip>
           <TooltipTrigger
@@ -354,17 +355,15 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
   const phone = usePresentationTier() === "phone";
   const showsHubAccount = useShowsHubAccount();
   return (
-    <SidebarFooter className="p-2">
+    <SidebarFooter className="gap-1">
       {hostPressureEnvironmentId !== null && !phone ? (
         <DeferredSidebarHostPressureWarning environmentId={hostPressureEnvironmentId} />
       ) : null}
-      <div className="sidebar-footer-actions flex items-center gap-1">
-        <div className="min-w-0 flex-1">
-          <DeferredSidebarUpdateEverythingPill />
-        </div>
+      <DeferredSidebarUpdateEverythingPill />
+      <div className="sidebar-footer-actions flex items-center justify-end gap-1">
+        {showsHubAccount ? <SidebarHubAccountEntry /> : null}
         <SidebarUtilities />
       </div>
-      {showsHubAccount ? <SidebarHubAccountEntry /> : null}
     </SidebarFooter>
   );
 });
