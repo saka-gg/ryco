@@ -463,7 +463,7 @@ export function HubSection({
     void runAction("enroll");
   }, [connectorState, enrollAfterEnable, pendingAction, restartRequired, runAction]);
 
-  const useDefaultHub = useCallback(async () => {
+  const resetHubAddress = useCallback(async () => {
     if (!desktopBridge) return;
     setPendingAction("restart");
     try {
@@ -595,7 +595,9 @@ export function HubSection({
                 {presentation.detail === null || addingNearby
                   ? t("hub.connectionDescription")
                   : presentation.detail}
-                {part === "computer" && snapshot?.identity.enrolled !== "none" ? (
+                {part === "computer" &&
+                snapshot?.identity.enrolled !== "none" &&
+                snapshot?.status.state !== "disabled" ? (
                   <span className="block">{t("hub.connectionSeparate")}</span>
                 ) : null}
               </>
@@ -915,7 +917,7 @@ export function HubSection({
                   size="xs"
                   variant="outline"
                   disabled={pendingAction !== null}
-                  onClick={() => void useDefaultHub()}
+                  onClick={() => void resetHubAddress()}
                 >
                   {t("address.useDefault")}
                 </Button>

@@ -45,7 +45,8 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
 
   "status.notConnected": "Not connected",
   "status.off": "Turned off",
-  "status.offDetail": "This machine stays enrolled.",
+  "status.offDetail":
+    "Your other devices cannot reach this computer through the Hub. It stays in your account.",
   "status.readyToEnrol": "Ready to enrol",
   "status.readyToEnrolDetail": "Start enrollment, then approve this machine on your Hub.",
   "status.awaitingApproval": "Waiting for approval on the Hub",
@@ -124,7 +125,7 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "advanced.diagnostics.attempt": "Attempt {attempt}",
   "advanced.diagnostics.notScheduled": "Not scheduled",
 
-  "action.enable": "Enable",
+  "action.enable": "Turn on",
   "action.disable": "Turn off",
   "action.enroll": "Start enrollment",
   "action.cancel-enrollment": "Cancel",

@@ -51,7 +51,8 @@ export default {
 
   "status.notConnected": "Nicht verbunden",
   "status.off": "Ausgeschaltet",
-  "status.offDetail": "Dieser Rechner bleibt registriert.",
+  "status.offDetail":
+    "Deine anderen Geräte erreichen diesen Computer nicht über den Hub. Er bleibt in deinem Konto.",
   "status.readyToEnrol": "Bereit zur Registrierung",
   "status.readyToEnrolDetail":
     "Starte die Registrierung und gib diesen Rechner dann auf deinem Hub frei.",
@@ -132,7 +133,7 @@ export default {
   "advanced.diagnostics.attempt": "Versuch {attempt}",
   "advanced.diagnostics.notScheduled": "Nicht geplant",
 
-  "action.enable": "Aktivieren",
+  "action.enable": "Einschalten",
   "action.disable": "Ausschalten",
   "action.enroll": "Registrierung starten",
   "action.cancel-enrollment": "Abbrechen",

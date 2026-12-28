@@ -3016,7 +3016,7 @@ describe("ConnectionsSettings Hub section", () => {
       .element(page.getByRole("heading", { name: "Connection", exact: true }))
       .toBeInTheDocument();
     await expect.element(page.getByText("Not connected")).toBeInTheDocument();
-    await expect.element(page.getByRole("button", { name: "Enable" })).toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Turn on" })).toBeInTheDocument();
     // Nothing enrolled, so its name there is still open.
     await expect.element(page.getByRole("textbox", { name: "Hub node name" })).toBeEnabled();
   });
@@ -3048,7 +3048,7 @@ describe("ConnectionsSettings Hub section", () => {
     expect(calls("/api/hub/pause")).toBe(1);
     expect(setHubLaunchConfig.mock.calls).toEqual([[{ enabled: false }]]);
 
-    await page.getByRole("button", { name: "Enable" }).click();
+    await page.getByRole("button", { name: "Turn on" }).click();
     await expect.element(page.getByText("Connecting", { exact: true })).toBeVisible();
     expect(calls("/api/hub/resume")).toBe(1);
     expect(setHubLaunchConfig.mock.calls).toEqual([[{ enabled: false }], [{ enabled: true }]]);
@@ -3169,7 +3169,7 @@ describe("ConnectionsSettings Hub section", () => {
     });
     await renderHub({ origin: "https://hub.example.com" }, { setHubLaunchConfig });
 
-    await page.getByRole("button", { name: "Enable" }).click();
+    await page.getByRole("button", { name: "Turn on" }).click();
     await vi.waitFor(() => expect(setHubLaunchConfig).toHaveBeenCalledWith({ enabled: true }));
     await expect
       .element(page.getByText("Restart while agents are working?"))
@@ -3187,7 +3187,7 @@ describe("ConnectionsSettings Hub section", () => {
     });
     await renderHub({ origin: "https://hub.example.com" }, { setHubLaunchConfig });
 
-    await page.getByRole("button", { name: "Enable" }).click();
+    await page.getByRole("button", { name: "Turn on" }).click();
     await expect.element(page.getByText("Restart while agents are working?")).toBeVisible();
     await expect.element(page.getByText(/2 agent turns are still running/)).toBeVisible();
     expect(setHubLaunchConfig).not.toHaveBeenCalled();
@@ -3198,7 +3198,7 @@ describe("ConnectionsSettings Hub section", () => {
       .not.toBeInTheDocument();
     expect(setHubLaunchConfig).not.toHaveBeenCalled();
 
-    await page.getByRole("button", { name: "Enable" }).click();
+    await page.getByRole("button", { name: "Turn on" }).click();
     await page.getByRole("button", { name: "Restart now" }).click();
     await vi.waitFor(() => expect(setHubLaunchConfig).toHaveBeenCalledWith({ enabled: true }));
   });
@@ -3213,7 +3213,7 @@ describe("ConnectionsSettings Hub section", () => {
     });
     await renderHub({ origin: "https://hub.example.com" }, { setHubLaunchConfig });
 
-    await page.getByRole("button", { name: "Enable" }).click();
+    await page.getByRole("button", { name: "Turn on" }).click();
     await expect.element(page.getByText("Restart while agents are working?")).toBeVisible();
     await expect.element(page.getByText(/Agent turns may still be running/)).toBeVisible();
     expect(setHubLaunchConfig).not.toHaveBeenCalled();
@@ -3231,7 +3231,7 @@ describe("ConnectionsSettings Hub section", () => {
     });
     await renderHub({ origin: "https://hub.example.com" }, { setHubLaunchConfig, restartApp });
 
-    await page.getByRole("button", { name: "Enable" }).click();
+    await page.getByRole("button", { name: "Turn on" }).click();
     await page.getByRole("button", { name: "Restart after they finish" }).click();
     await vi.waitFor(() =>
       expect(setHubLaunchConfig).toHaveBeenCalledWith({ enabled: true, deferRelaunch: true }),
@@ -3427,7 +3427,7 @@ describe("ConnectionsSettings Hub section", () => {
 
     await expect.element(page.getByText("Signed in · Node setup needed")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Finish setup" })).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Enable" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
 
     await page.getByRole("button", { name: "Finish setup" }).click();
