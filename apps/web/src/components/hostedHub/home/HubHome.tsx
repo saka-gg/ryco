@@ -5,6 +5,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { cn } from "~/lib/utils";
 import { useCommandPaletteStore } from "../../../commandPaletteStore";
+import { isElectron } from "../../../env";
 import { useAccountIdentity, useAccountProfileRead } from "../../../hostedHub/accountIdentity";
 import { useHubApps } from "../../../hostedHub/hubApps";
 import { refreshHubDirectory, useHubThreadDiscovery } from "../../../hostedHub/hubDirectory";
@@ -19,6 +20,7 @@ import {
   selectSidebarThreadsAcrossEnvironments,
   useStore,
 } from "../../../store";
+import { DeferredDesktopAccountConnect } from "../../DeferredDesktopAccountConnect";
 import { Button } from "../../ui/button";
 import { Skeleton } from "../../ui/skeleton";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
@@ -124,6 +126,7 @@ export function HubHome({ frame }: { readonly frame: "workspace" | "hub" }) {
         hasDevices={nodes.length > 0}
       />
       <HostedDirectoryNotices directory={directory} />
+      {isElectron ? <DeferredDesktopAccountConnect banner /> : null}
       {empty ? (
         <div className="mt-8">
           <HostedDirectoryEmptyState isOwner={isOwner} onEnroll={enroll} />

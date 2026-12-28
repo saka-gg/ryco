@@ -640,6 +640,19 @@ describe("the Hub account in the desktop app", () => {
     await expect.element(page.getByText("Found nearby")).not.toBeInTheDocument();
   });
 
+  it("says where the devices are that this computer is missing from its account, and leads to the fix", async () => {
+    Object.assign(window.desktopBridge!, {
+      getHostedIdentityState: async () => ({ status: "ready", computerProblem: "removed" }),
+    });
+    await show(<Devices />);
+    await expect.element(page.getByText("This computer is not in your account yet")).toBeVisible();
+    await expect
+      .element(page.getByText(/This computer was removed from your account/))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Open Account" }).click();
+    expect(useSettingsDialogStore.getState().section).toBe("account");
+  });
+
   it("signs out only after a confirmation, and then offers to sign in again", async () => {
     await show(<DesktopAccountSettings />);
     await expect.element(page.getByText("@sam").first()).toBeVisible();
@@ -651,5 +664,27 @@ describe("the Hub account in the desktop app", () => {
     say({ ...SIGNED_OUT, sessionKnown: true });
     await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
     await expect.element(page.getByText("@sam")).not.toBeInTheDocument();
+  });
+
+  it("says in one line that this computer is in the account, and how it is protected", async () => {
+    Object.assign(window.desktopBridge!, {
+      getHostedIdentityState: async () => ({ status: "ready", computerJoined: true }),
+    });
+    await show(<DesktopAccountSettings />);
+    await expect.element(page.getByText("In your account")).toBeVisible();
+    await expect
+      .element(page.getByText(/Its key stays on this computer.*encrypted end to end/))
+      .toBeVisible();
+  });
+
+  it("offers to add this computer, and to sign out, while it is signed in and out of the account", async () => {
+    Object.assign(window.desktopBridge!, {
+      getHostedIdentityState: async () => ({ status: "ready", computerProblem: "unreachable" }),
+    });
+    await show(<DesktopAccountSettings />);
+    await expect.element(page.getByText(/could not reach your account/)).toBeVisible();
+    await page.getByRole("button", { name: "Try again" }).click();
+    expect(window.desktopBridge!.connectHostedIdentity).toHaveBeenCalledOnce();
+    await expect.element(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
   });
 });

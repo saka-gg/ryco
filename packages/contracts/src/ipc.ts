@@ -674,9 +674,37 @@ export interface DesktopLocalNetworkCertificate {
   readonly certificateSha256: string;
 }
 
+/**
+ * Why this computer is not in the account the app is signed in to. A closed set
+ * that main decides; never anything a Hub or the network said.
+ * - `unreachable`: the Hub did not answer.
+ * - `connection-off`: this computer's connection to the Hub is turned off.
+ * - `restart-needed`: the connection was turned on, and Ryco has to restart for it.
+ * - `key-store`: this computer's key store does not open.
+ * - `removed`: this computer was removed from the account; signing in adds it again.
+ * - `environment-taken`: another computer holds its identity; signing in gives it its own.
+ * - `other-setup`: it is still being added another way, or belongs to another Hub.
+ * - `refused`: the Hub said no and gave no reason.
+ * - `not-ready`: this computer's own part failed in a way none of the above names.
+ */
+export type DesktopComputerJoinProblem =
+  | "unreachable"
+  | "connection-off"
+  | "restart-needed"
+  | "key-store"
+  | "removed"
+  | "environment-taken"
+  | "other-setup"
+  | "refused"
+  | "not-ready";
+
 /** Secret-free projection of Desktop main's native Hub identity workflow. */
 export interface DesktopHostedIdentityState {
   readonly status: "signed-out" | "ready" | "unavailable";
+  /** Signed in, and this computer is in the account. Absent from older desktop builds. */
+  readonly computerJoined?: true;
+  /** Signed in, and this computer is not in the account, for this. */
+  readonly computerProblem?: DesktopComputerJoinProblem;
   /** Present only after a current Hub has returned strict external-identity policy and metadata. */
   readonly github?: {
     readonly linkAvailable: boolean;

@@ -1,4 +1,5 @@
 import { settingsAccountMessages } from "@ryco/client-runtime/i18n/messages/settingsAccount";
+import { settingsHubMessages } from "@ryco/client-runtime/i18n/messages/settingsHub";
 import { TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type {
@@ -58,6 +59,7 @@ import {
   clearHubEnrollmentIntent,
   consumeHubEnrollmentIntent,
   offeredHubAction,
+  presentComputerJoin,
   presentHubSetup,
   recordHubEnrollmentIntent,
 } from "./hubSetup.logic";
@@ -109,6 +111,7 @@ export function HubSection({
   readonly children?: ReactNode;
 }) {
   const t = useTranslation(settingsAccountMessages);
+  const th = useTranslation(settingsHubMessages);
   const formatters = useLocaleFormatters();
   const nowMs = useRelativeTimeTick(1_000);
   const [snapshot, setSnapshot] = useState<HubSnapshot | null>(null);
@@ -190,6 +193,7 @@ export function HubSection({
   const refreshCurrent = useCallback(() => pollerRef.current?.refresh() ?? refresh(), [refresh]);
 
   // A change saved for a deferred relaunch is what the panel shows until then.
+  const enrolled = snapshot?.identity.enrolled ?? null;
   const reloadConfig = useCallback(async () => {
     if (!desktopBridge) return;
     try {
@@ -230,7 +234,9 @@ export function HubSection({
         setHostedIdentity({ status: "unavailable" });
         setHostedIdentityError(t("error.readIdentity"));
       });
-  }, [desktopBridge, t]);
+    // Read again when the backend gains or loses its Hub identity: a computer
+    // that joined after a restart did so without this panel asking.
+  }, [desktopBridge, t, enrolled]);
 
   const runHostedIdentityAction = useCallback(
     async (action: "connect" | "disconnect") => {
@@ -245,6 +251,8 @@ export function HubSection({
         const next = await invoke();
         if (!mountedRef.current) return;
         setHostedIdentity(next);
+        // The connection row follows at once, not at its next poll.
+        void refreshCurrent();
         if (action === "connect" && desktopBridge) {
           const latest = await relaunchIfHubRestartRequired({
             bridge: desktopBridge,
@@ -262,7 +270,7 @@ export function HubSection({
         if (mountedRef.current) setHostedIdentityPending(false);
       }
     },
-    [desktopBridge, guardRelaunch, t],
+    [desktopBridge, guardRelaunch, refreshCurrent, t],
   );
 
   const signInWithoutChip = useCallback(async () => {
@@ -556,8 +564,29 @@ export function HubSection({
   const canSignIn = setup.showAccountRow || config?.hostedIdentityMissing === "no-tpm";
   const showConnection = part !== "account" || !canSignIn;
   const showAccount = part !== "computer";
-  const signedIn =
-    part === "account" && hostedIdentity?.status === "ready" && !automaticNativeSetupWaiting;
+  const join = presentComputerJoin({ identity: hostedIdentity, automaticNativeSetupWaiting });
+  const joinText = join.problem === null ? th("join.waiting") : th(`join.problem.${join.problem}`);
+  const signedIn = part === "account" && hostedIdentity?.status === "ready" && !join.waiting;
+  // Signing in, or adding a computer that stayed out: the one step there is.
+  const joinButton = (variant: "default" | "outline") =>
+    hostedIdentity === null || (!join.waiting && hostedIdentity.status === "ready") ? null : (
+      <Button
+        size="xs"
+        variant={variant}
+        disabled={hostedIdentityPending || !desktopBridge.connectHostedIdentity}
+        onClick={() => void runHostedIdentityAction("connect")}
+      >
+        {!join.waiting
+          ? hostedIdentityPending
+            ? t("account.openingBrowser")
+            : t("account.connect")
+          : hostedIdentityPending
+            ? th("join.adding")
+            : th(`join.action.${join.action}`)}
+      </Button>
+    );
+  // This computer's own page has no account row to send the person to.
+  const joinsHere = part === "computer" && setup.showAccountRow;
   // Before there is an account the ways to one belong together, the Hub's address with them.
   const joining = snapshot !== null && editable;
   const showAddress = part !== "account" || joining;
@@ -587,7 +616,11 @@ export function HubSection({
           title={t("hub.connection")}
           description={
             automaticNativeSetupWaiting ? (
-              t("hub.connectAccountBelow")
+              join.waiting ? (
+                joinText
+              ) : (
+                t("hub.connectAccountBelow")
+              )
             ) : presentation === null ? (
               t("hub.loading")
             ) : (
@@ -627,10 +660,22 @@ export function HubSection({
                         seconds: Math.round((nowMs - snapshot.readAt) / 1000),
                       })
                     : automaticNativeSetupWaiting
-                      ? t("hub.readyForAccount")
+                      ? join.waiting
+                        ? th("join.status.waiting")
+                        : t("hub.readyForAccount")
                       : presentation.headline}
                 </span>
               )}
+              {/* A computer that has an identity and still stayed out says so here too. */}
+              {joinsHere && join.waiting && !automaticNativeSetupWaiting ? (
+                <span className="block text-warning">{joinText}</span>
+              ) : null}
+              {joinsHere && join.joined && snapshot?.identity.enrolled === "active" ? (
+                <span className="block">{th("join.joined")}</span>
+              ) : null}
+              {joinsHere && hostedIdentityError ? (
+                <span className="block text-destructive">{hostedIdentityError}</span>
+              ) : null}
               {error ? <span className="block text-destructive">{error}</span> : null}
               {restartRequired ? (
                 <span className="block text-warning">{t("hub.restartRequired")}</span>
@@ -640,6 +685,9 @@ export function HubSection({
           control={
             presentation === null ? null : (
               <>
+                {joinsHere && (join.waiting || automaticNativeSetupWaiting)
+                  ? joinButton("default")
+                  : null}
                 {restartRequired && presentation.action !== "restart"
                   ? renderAction("restart", "outline")
                   : null}
@@ -747,6 +795,7 @@ export function HubSection({
 
       {signedIn ? (
         <SignedInAccountRows
+          joined={join.joined}
           securityUrl={securityUrl}
           pending={hostedIdentityPending}
           failed={hostedIdentityError !== null}
@@ -766,10 +815,12 @@ export function HubSection({
           description={
             hostedIdentity === null
               ? t("account.checking")
-              : automaticNativeSetupWaiting && hostedIdentity.status === "ready"
-                ? t("account.finishDescription")
+              : join.waiting
+                ? joinText
                 : hostedIdentity.status === "ready"
-                  ? t("account.readyDescription")
+                  ? join.joined
+                    ? th("join.joined")
+                    : t("account.readyDescription")
                   : hostedIdentity.status === "signed-out"
                     ? t("account.signedOutDescription")
                     : t("account.failedDescription")
@@ -780,7 +831,7 @@ export function HubSection({
                 <span className="flex items-center gap-1.5">
                   <span
                     className={`inline-block size-2 shrink-0 rounded-full ${
-                      automaticNativeSetupWaiting && hostedIdentity.status === "ready"
+                      join.waiting
                         ? "bg-warning"
                         : hostedIdentity.status === "ready"
                           ? "bg-success"
@@ -791,9 +842,11 @@ export function HubSection({
                     aria-hidden
                   />
                   {hostedIdentity.status === "ready"
-                    ? automaticNativeSetupWaiting
-                      ? t("account.status.nodeSetupNeeded")
-                      : t("account.status.complete")
+                    ? join.waiting
+                      ? th("join.status.waiting")
+                      : join.joined
+                        ? th("join.status.joined")
+                        : t("account.status.complete")
                     : hostedIdentity.status === "unavailable"
                       ? t("account.status.attention")
                       : t("account.status.signedOut")}
@@ -805,15 +858,19 @@ export function HubSection({
             </>
           }
           control={
-            hostedIdentity === null ? null : automaticNativeSetupWaiting &&
-              hostedIdentity.status === "ready" ? (
-              <Button
-                size="xs"
-                disabled={hostedIdentityPending || !desktopBridge.connectHostedIdentity}
-                onClick={() => void runHostedIdentityAction("connect")}
-              >
-                {hostedIdentityPending ? t("account.finishing") : t("account.finish")}
-              </Button>
+            hostedIdentity === null ? null : join.waiting ? (
+              <div className="flex flex-wrap gap-2">
+                {joinButton("default")}
+                {/* Signing out and in again is one of the ways out, so it stays in reach. */}
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={hostedIdentityPending || !desktopBridge.disconnectHostedIdentity}
+                  onClick={() => void runHostedIdentityAction("disconnect")}
+                >
+                  {t("account.signOut")}
+                </Button>
+              </div>
             ) : hostedIdentity.status === "ready" ? (
               <div className="flex flex-wrap gap-2">
                 {accountPagesUrl === null ? null : (

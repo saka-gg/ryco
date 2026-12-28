@@ -43,6 +43,8 @@ export const settingsSecurityMessages = defineMessages("settingsSecurity", {
   "panel.errorTitle": "That didn't work",
   "panel.errorFallback": "That didn't work.",
   "panel.doneTitle": "Done",
+  "panel.notJoinedTitle": "This computer is not in a Ryco account yet",
+  "panel.notJoinedBody": "Once it is, what protects its connections shows here.",
   "panel.previewFailed": "Unable to preview that change.",
   "panel.qrFailed": "Unable to create the phone QR code.",
   "panel.readFailed": "Unable to read the node's security state.",

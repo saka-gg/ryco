@@ -98,4 +98,99 @@ describe("desktop account onboarding", () => {
     expect(document.querySelector("button")).toBeNull();
     expect(connect).not.toHaveBeenCalled();
   });
+
+  it("says why a signed-in computer stayed out of the account, and adds it with one press", async () => {
+    state.status = "ready";
+    const connect = vi.fn(async () => ({ status: "ready", computerJoined: true }));
+    Object.defineProperty(window, "desktopBridge", {
+      configurable: true,
+      value: {
+        connectHostedIdentity: connect,
+        getHubLaunchConfig: launchConfig(true),
+        getHostedIdentityState: vi.fn(async () => ({
+          status: "ready",
+          computerProblem: "removed",
+        })),
+      },
+    });
+    mounted = await render(<DesktopAccountConnect />);
+    await expect
+      .element(page.getByRole("status"))
+      .toMatchTextContent("This computer was removed from your account");
+    await page.getByRole("button", { name: "Add this computer" }).click();
+    expect(connect).toHaveBeenCalledOnce();
+    // In the account now: nothing is left to say.
+    await vi.waitFor(() => expect(document.querySelector("button")).toBeNull());
+  });
+
+  it("stays out of the way above the devices, until this computer is missing from the account", async () => {
+    const connect = vi.fn(async () => ({ status: "ready", computerJoined: true }));
+    let problem: string | undefined;
+    Object.defineProperty(window, "desktopBridge", {
+      configurable: true,
+      value: {
+        connectHostedIdentity: connect,
+        getHubLaunchConfig: launchConfig(true),
+        getHostedIdentityState: vi.fn(async () => ({
+          status: "ready",
+          ...(problem === undefined ? {} : { computerProblem: problem }),
+        })),
+      },
+    });
+    // Signed out: the devices page is not where sign-in is offered.
+    mounted = await render(<DesktopAccountConnect banner />);
+    await vi.waitFor(() => expect(window.desktopBridge?.getHubLaunchConfig).toHaveBeenCalled());
+    expect(document.querySelector("button")).toBeNull();
+    await mounted.unmount();
+
+    state.status = "ready";
+    problem = "removed";
+    mounted = await render(<DesktopAccountConnect banner />);
+    await expect
+      .element(page.getByRole("status"))
+      .toMatchTextContent(
+        "This computer is not in your account yetThis computer was removed from your account",
+      );
+    await page.getByRole("button", { name: "Add this computer" }).click();
+    expect(connect).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(document.querySelector("button")).toBeNull());
+  });
+
+  it("restarts by itself when signing in turned on a connection the backend was started without", async () => {
+    // "Turn off", a restart, then sign-in: main saved the enable, and only a
+    // relaunch runs it. The computer joins by itself after it.
+    const restartApp = vi.fn(async () => undefined);
+    let restartRequired = false;
+    const connect = vi.fn(async () => {
+      restartRequired = true;
+      state.status = "ready";
+      return { status: "ready", computerProblem: "restart-needed" };
+    });
+    Object.defineProperty(window, "desktopBridge", {
+      configurable: true,
+      value: {
+        connectHostedIdentity: connect,
+        getHostedIdentityState: vi.fn(async () => ({
+          status: "ready",
+          computerProblem: "restart-needed",
+        })),
+        getHubLaunchConfig: vi.fn(async () => ({
+          enabled: restartRequired,
+          origin: "https://app.ryco.space",
+          nodeName: null,
+          allowFileSecretStore: false,
+          fileSecretStoreFallbackSupported: true,
+          hostedIdentitySupported: true,
+          restartRequired,
+        })),
+        restartApp,
+      },
+    });
+    mounted = await render(<DesktopAccountConnect />);
+    await page.getByRole("button", { name: "Connect Ryco account", exact: true }).click();
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce());
+    // Whether agents are working is not known here, so the guard asks first.
+    await page.getByRole("button", { name: "Restart now" }).click();
+    await vi.waitFor(() => expect(restartApp).toHaveBeenCalledOnce());
+  });
 });

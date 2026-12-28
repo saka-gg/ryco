@@ -1,4 +1,9 @@
-import type { DesktopHubLaunchConfig, HubIdentitySummary } from "@ryco/contracts";
+import type {
+  DesktopComputerJoinProblem,
+  DesktopHostedIdentityState,
+  DesktopHubLaunchConfig,
+  HubIdentitySummary,
+} from "@ryco/contracts";
 
 import type { HubAction } from "./hubStatus";
 
@@ -47,6 +52,45 @@ export function presentHubSetup(input: {
     automaticNativeSetup,
     automaticNativeSetupWaiting:
       automaticNativeSetup && (input.action === "enable" || input.action === "enroll"),
+  };
+}
+
+/** What the button that adds this computer does, and so what it says. */
+export type ComputerJoinAction = "add" | "retry" | "restart";
+
+export interface ComputerJoinPresentation {
+  /** Signed in, and this computer is not in the account. */
+  readonly waiting: boolean;
+  /** Signed in, and main says this computer is in the account. */
+  readonly joined: boolean;
+  /** Why it is not, when main knows. */
+  readonly problem: DesktopComputerJoinProblem | null;
+  readonly action: ComputerJoinAction;
+}
+
+/**
+ * Where this computer stands with the account the app is signed in to.
+ *
+ * Main says why a computer could not join; the backend says that it has no Hub
+ * identity at all. Either one is "not in the account yet", so no state leaves
+ * the person signed in with a computer that silently stayed out.
+ */
+export function presentComputerJoin(input: {
+  readonly identity: DesktopHostedIdentityState | null;
+  readonly automaticNativeSetupWaiting: boolean;
+}): ComputerJoinPresentation {
+  const signedIn = input.identity?.status === "ready";
+  const problem = (signedIn ? input.identity?.computerProblem : undefined) ?? null;
+  return {
+    waiting: signedIn && (problem !== null || input.automaticNativeSetupWaiting),
+    joined: signedIn && problem === null && input.identity?.computerJoined === true,
+    problem,
+    action:
+      problem === "restart-needed"
+        ? "restart"
+        : problem === null || problem === "connection-off" || problem === "removed"
+          ? "add"
+          : "retry",
   };
 }
 

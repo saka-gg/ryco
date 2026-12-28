@@ -92,6 +92,37 @@ export const settingsHubMessages = defineMessages("settingsHub", {
   "network.description":
     "Encrypted, and only for devices of your account. Off, they reach this computer over Tailscale or the Hub.",
 
+  "join.waiting": "You are signed in. This computer is not in your account yet.",
+  "join.joined":
+    "This computer is in your account. Its key stays on this computer, and your other devices reach it encrypted end to end.",
+  "join.status.waiting": "Signed in · This computer is not added yet",
+  "join.status.joined": "Signed in · This computer is in your account",
+  "join.status.inAccount": "In your account",
+  "join.action.add": "Add this computer",
+  "join.action.retry": "Try again",
+  "join.action.restart": "Restart Ryco",
+  "join.adding": "Adding this computer…",
+  "join.notInAccount": "This computer is not in your account yet",
+  "join.openAccount": "Open Account",
+  "join.problem.unreachable":
+    "Ryco could not reach your account, so this computer is not in it yet. Check the internet connection and try again.",
+  "join.problem.connection-off":
+    "This computer's connection is turned off, so it is not in your account. Adding it turns the connection on.",
+  "join.problem.restart-needed":
+    "The connection is turned on. Ryco has to restart once, then this computer joins by itself.",
+  "join.problem.key-store":
+    "Ryco cannot open this computer's key store, so it cannot join. Unlock it or restart Ryco, then try again.",
+  "join.problem.removed":
+    "This computer was removed from your account. Add it again if you want it back.",
+  "join.problem.environment-taken":
+    "Another computer uses this computer's identity, for example after Ryco's data was copied. Try again to give this one its own.",
+  "join.problem.other-setup":
+    "This computer is still being added another way, or belongs to another Hub. Try again. If that does not help, leave the Hub on this computer's Access page first.",
+  "join.problem.refused":
+    "Your account did not accept this computer. Try again, or sign out and sign in again.",
+  "join.problem.not-ready":
+    "This computer could not be added just now. Try again, and restart Ryco if it keeps failing.",
+
   "account.security": "Sign-in and security",
   "account.securityDescription":
     "Passkeys, password, two-factor, email and recovery codes are managed on the website.",

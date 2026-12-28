@@ -1,6 +1,7 @@
 import {
   DESKTOP_NATIVE_NODE_CLAIM_COMMIT_PATH,
   DESKTOP_NATIVE_NODE_CLAIM_DESCRIPTOR_PATH,
+  DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH,
   DESKTOP_NATIVE_NODE_CLAIM_SIGN_PATH,
 } from "@ryco/contracts/desktop-native-node-claim";
 import { Effect, Layer } from "effect";
@@ -27,8 +28,15 @@ export const desktopNativeNodeClaimCommitRouteLayer = HttpRouter.add(
   Effect.flatMap(loadNativeClaim(), (request) => request.handleNativeNodeClaimCommit),
 );
 
+export const desktopNativeNodeClaimResetRouteLayer = HttpRouter.add(
+  "POST",
+  DESKTOP_NATIVE_NODE_CLAIM_RESET_PATH,
+  Effect.flatMap(loadNativeClaim(), (request) => request.handleNativeNodeClaimReset),
+);
+
 export const desktopNativeNodeClaimRoutesLayer = Layer.mergeAll(
   desktopNativeNodeClaimDescriptorRouteLayer,
   desktopNativeNodeClaimSignRouteLayer,
   desktopNativeNodeClaimCommitRouteLayer,
+  desktopNativeNodeClaimResetRouteLayer,
 );

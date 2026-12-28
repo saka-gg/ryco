@@ -70,8 +70,10 @@ vi.mock("~/environments/primary", async (importOriginal) => ({
     calls.push("enrollment");
     return { fingerprint: "SHA256:ZZZZenrollmentZZZZ" };
   }),
+  fetchHubIdentity: vi.fn(async () => ({ enrolled: hubEnrolled })),
   fetchNodeE2eeClients: vi.fn(async () => {
     calls.push("clients");
+    if (hubEnrolled === "none") throw new Error("Hub E2EE operation failed.");
     return clients;
   }),
   fetchNodeE2eeSessions: vi.fn(async () => {
@@ -294,6 +296,9 @@ const CONTINUITY: NodeE2eeContinuity = {
   chainLength: 2,
 };
 
+/** Whether the node is in an account in the current test. */
+let hubEnrolled: "active" | "none" = "active";
+
 /** What the continuity route does in the current test. */
 let readContinuity: () => Promise<NodeE2eeContinuity> = async () => CONTINUITY;
 
@@ -311,6 +316,7 @@ beforeEach(() => {
   localSessionRole = "owner";
   clients = CLIENTS;
   readContinuity = async () => CONTINUITY;
+  hubEnrolled = "active";
   // Call history only — the factory's implementations stay in place. Without it
   // an assertion in one test would be satisfied by a click in an earlier one.
   vi.clearAllMocks();
@@ -463,6 +469,21 @@ describe("local mode: the node's operator state, and no alarm about a relay that
     expect(document.body.textContent).not.toContain("advertisable");
     // It is an answer, not a failure: the panel raises no error over it.
     expect(document.body.textContent).not.toContain("That didn't work");
+  });
+
+  it("says plainly that a computer in no account has nothing to show, and raises no error", async () => {
+    hubEnrolled = "none";
+    mounted = await render(<NodeSecuritySettings />);
+
+    await expect
+      .element(page.getByText("This computer is not in a Ryco account yet"))
+      .toBeVisible();
+    expect(document.body.textContent).not.toContain("That didn't work");
+    expect(document.body.textContent).not.toContain("Hub E2EE operation failed");
+    expect(document.body.textContent).not.toContain("{");
+    // Nothing to press that could only fail.
+    expect(document.querySelector('[data-testid="node-enrollment-fingerprint"]')).toBeNull();
+    await expect.element(page.getByRole("button", { name: /Rotate/ })).not.toBeInTheDocument();
   });
 
   it("draws the reads that answered when one of them fails", async () => {

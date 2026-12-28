@@ -5,6 +5,7 @@ import {
   consumeHubEnrollmentIntent,
   ENROLL_AFTER_ENABLE_TTL_MS,
   offeredHubAction,
+  presentComputerJoin,
   presentHubSetup,
   recordHubEnrollmentIntent,
 } from "./hubSetup.logic";
@@ -182,5 +183,62 @@ describe("hub enrollment intent", () => {
     expect(() => recordHubEnrollmentIntent(throwing, 1)).not.toThrow();
     expect(consumeHubEnrollmentIntent(throwing, 1)).toBe(false);
     expect(consumeHubEnrollmentIntent(null, 1)).toBe(false);
+  });
+});
+
+describe("where this computer stands with the account", () => {
+  it("is in it when main says so, and waits for nothing", () => {
+    expect(
+      presentComputerJoin({
+        identity: { status: "ready", computerJoined: true },
+        automaticNativeSetupWaiting: false,
+      }),
+    ).toMatchObject({ waiting: false, joined: true, problem: null });
+  });
+
+  it("is not in it yet when the backend has no Hub identity, with nothing wrong", () => {
+    expect(
+      presentComputerJoin({ identity: { status: "ready" }, automaticNativeSetupWaiting: true }),
+    ).toEqual({ waiting: true, joined: false, problem: null, action: "add" });
+  });
+
+  it("says why it stayed out, also for a computer that has an identity", () => {
+    // Removed from the account: the backend still holds the identity, so only main can tell.
+    expect(
+      presentComputerJoin({
+        identity: { status: "ready", computerProblem: "removed" },
+        automaticNativeSetupWaiting: false,
+      }),
+    ).toEqual({ waiting: true, joined: false, problem: "removed", action: "add" });
+    expect(
+      presentComputerJoin({
+        identity: { status: "ready", computerProblem: "restart-needed" },
+        automaticNativeSetupWaiting: true,
+      }).action,
+    ).toBe("restart");
+    expect(
+      presentComputerJoin({
+        identity: { status: "ready", computerProblem: "connection-off" },
+        automaticNativeSetupWaiting: true,
+      }).action,
+    ).toBe("add");
+    for (const problem of ["unreachable", "key-store", "environment-taken", "refused"] as const) {
+      expect(
+        presentComputerJoin({
+          identity: { status: "ready", computerProblem: problem },
+          automaticNativeSetupWaiting: false,
+        }),
+      ).toMatchObject({ waiting: true, problem, action: "retry" });
+    }
+  });
+
+  it("has nothing to say while nobody is signed in", () => {
+    for (const identity of [null, { status: "signed-out" }, { status: "unavailable" }] as const) {
+      expect(presentComputerJoin({ identity, automaticNativeSetupWaiting: true })).toMatchObject({
+        waiting: false,
+        joined: false,
+        problem: null,
+      });
+    }
   });
 });

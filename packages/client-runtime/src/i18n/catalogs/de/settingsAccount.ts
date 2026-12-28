@@ -148,7 +148,7 @@ export default {
   "error.readConfig": "Die Hub-Startkonfiguration konnte nicht gelesen werden.",
   "error.readIdentity": "Der Einrichtungsstatus des nativen Kontos konnte nicht gelesen werden.",
   "error.secureSetup":
-    "Die automatische sichere Einrichtung wurde nicht abgeschlossen. Versuche es erneut, wenn der Hub erreichbar ist.",
+    "Die Anmeldung wurde nicht abgeschlossen. Prüfe die Internetverbindung und versuche es erneut.",
   "error.clearSession": "Die Sitzung des nativen Kontos konnte nicht gelöscht werden.",
   "error.githubLastMethod":
     "Füge eine weitere primäre Anmeldemethode hinzu, bevor du GitHub trennst.",
@@ -181,7 +181,7 @@ export default {
   "hub.connectionSeparate":
     "Sie gehört zu diesem Computer, nicht zu deiner Anmeldung: Deine anderen Geräte erreichen ihn auch, während diese App abgemeldet ist.",
   "hub.stale": "{status} · zuletzt vor {seconds} s geprüft",
-  "hub.readyForAccount": "Bereit für die Kontoeinrichtung",
+  "hub.readyForAccount": "Anmelden, um diesen Computer hinzuzufügen",
   "hub.restartRequired": "Gespeicherte Hub-Einstellungen gelten nach dem Neustart von Ryco.",
   "enrollment.compare":
     "Vergleiche vor der Freigabe jedes Feld mit dem Freigabebildschirm des Hubs.",
@@ -225,23 +225,18 @@ export default {
     "Nur solange dieser Computer kein Konto hat, und nur für eine Ryco-App, die nach Geräten sucht. Er nennt dann seinen Namen und seine Ryco-Version.",
   "account.title": "Ryco-Konto",
   "account.checking": "Dein Konto auf diesem Computer wird geprüft …",
-  "account.finishDescription":
-    "Du bist angemeldet. Schließe die Einrichtung ab, um diesen Computer in dein Konto aufzunehmen.",
   "account.readyDescription": "Du bist auf diesem Computer angemeldet.",
   "account.signedOutDescription":
     "Melde dich im Browser an. Dieser Computer kommt dann in dein Konto, und deine anderen Geräte erscheinen in dieser App.",
   "account.failedDescription":
-    "Die automatische sichere Einrichtung wurde nicht abgeschlossen. Gerät und Vertrauensstatus bleiben erhalten, während du es erneut versuchst.",
-  "account.status.nodeSetupNeeded": "Angemeldet · Geräteeinrichtung nötig",
-  "account.status.complete": "Sichere Einrichtung abgeschlossen",
-  "account.status.attention": "Einrichtung braucht Aufmerksamkeit",
+    "Die Anmeldung wurde nicht abgeschlossen. Es wurde nichts geändert. Versuche es erneut.",
+  "account.status.complete": "Angemeldet",
+  "account.status.attention": "Anmeldung nicht abgeschlossen",
   "account.status.signedOut": "Nicht angemeldet",
-  "account.finishing": "Einrichtung wird abgeschlossen …",
-  "account.finish": "Einrichtung abschließen",
   "account.manage": "Konto verwalten",
   "account.signOut": "Abmelden",
   "account.openingBrowser": "Browser wird geöffnet …",
-  "account.retrySetup": "Sichere Einrichtung erneut versuchen",
+  "account.retrySetup": "Erneut versuchen",
   "account.connect": "Anmelden",
   "machines.refresh": "Aktualisieren",
   "github.linkedDescription":

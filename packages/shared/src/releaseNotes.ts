@@ -32,6 +32,36 @@ export const CHANGELOG_PAGE_URL = "https://ryco.space/changelog";
 
 export const CHANGELOG_RELEASES: ReadonlyArray<ChangelogRelease> = [
   {
+    version: "0.1.76",
+    date: "December 28, 2026",
+    dateTime: "2026-12-28",
+    summary:
+      "Signing in to your Ryco account is the whole setup again, and a computer that cannot join says why.",
+    releaseUrl: `${RELEASE_BASE}/v0.1.76`,
+    highlights: [
+      {
+        title: "A computer that joins again",
+        summary:
+          "A computer that was removed from your account, or whose connection to the Hub was reset, could be signed in without ever showing up among your devices. Signing in now adds it again by itself. This needs the current Hub.",
+      },
+      {
+        title: "No more button that does nothing",
+        summary:
+          "Finish setup is gone. If your computer is missing from your account, the start page, Account, and Devices & connections now say why in plain words and offer one button: Add this computer, Try again, or Restart Ryco.",
+      },
+      {
+        title: "Signing in turns the connection back on",
+        summary:
+          "If you turned the Hub connection off and sign in later, Ryco turns it on again and adds the computer, with a restart only when one is needed.",
+      },
+      {
+        title: "Plain words on the Security tab",
+        summary:
+          "A computer that is in no account showed a raw error on its Security tab. It now says that you need to sign in first.",
+      },
+    ],
+  },
+  {
     version: "0.1.75",
     date: "December 28, 2026",
     dateTime: "2026-12-28",

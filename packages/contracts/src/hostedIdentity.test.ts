@@ -1114,9 +1114,21 @@ describe("native automatic-node claim contracts", () => {
         retryAfterMs: 1_000,
       }),
     ).toBeTruthy();
+    // The two reasons a computer can do something about, and no other words.
+    for (const reason of ["node_removed", "environment_taken"]) {
+      expect(
+        strictDecode(NativeNodeClaimError, {
+          error: "node_claim_rejected",
+          retryable: false,
+          reason,
+        }),
+      ).toBeTruthy();
+    }
     for (const invalid of [
       { error: "wrong_account", retryable: false },
       { error: "node_claim_rejected", retryable: true },
+      { error: "node_claim_rejected", retryable: false, reason: "other_account" },
+      { error: "node_claim_unavailable", retryable: true, reason: "node_removed" },
       { error: "node_claim_unavailable", retryable: true, databaseCode: "SQLITE_BUSY" },
     ]) {
       expect(() => strictDecode(NativeNodeClaimError, invalid)).toThrow();
