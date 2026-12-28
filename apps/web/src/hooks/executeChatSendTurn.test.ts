@@ -1442,6 +1442,45 @@ describe("queued send draft ownership", () => {
   });
 });
 
+describe("the first send of a temporary chat", () => {
+  const temporary = { afterMinutes: 60, onClose: true, onSettle: false };
+  function temporarySend(capabilities: Record<string, unknown>) {
+    const sent = makeSendInput();
+    sent.input.thread.isServerThread = false;
+    sent.input.thread.isLocalDraftThread = true;
+    sent.input.thread.isFirstMessage = true;
+    sent.input.thread.temporary = temporary;
+    sent.input.dispatch.api = {
+      orchestration: { dispatchCommand: sent.dispatchCommand },
+      server: { getConfig: async () => ({ environment: { capabilities } }) as ServerConfig },
+    } as never;
+    return sent;
+  }
+
+  it("creates the thread with its rule, without a worktree too", async () => {
+    const { input, dispatchCommand } = temporarySend({ temporaryThreads: true });
+    expect(await executeChatSendTurn(input)).toBe(true);
+    expect(dispatchCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "thread.turn.start",
+        bootstrap: expect.objectContaining({
+          createThread: expect.objectContaining({ temporary }),
+        }),
+      }),
+    );
+  });
+
+  it("sends nothing to a device that would keep the chat", async () => {
+    const { input, dispatchCommand } = temporarySend({});
+    expect(await executeChatSendTurn(input)).toBe(false);
+    expect(dispatchCommand).not.toHaveBeenCalled();
+    expect(input.dispatch.setThreadError).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.stringContaining("Nothing was sent"),
+    );
+  });
+});
+
 describe("worktree branch defaults", () => {
   it.each(["team/tasks", ""])("uses the target node's current prefix (%s)", async (prefix) => {
     const { input, dispatchCommand } = makeSendInput();

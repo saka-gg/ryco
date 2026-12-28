@@ -138,6 +138,9 @@ async function startSystem(databasePath: string, outside: Outside) {
     isViewed: viewers.isViewed,
     dispatch: (command) => engine.dispatch(command).pipe(Effect.mapError(failed("dispatch"))),
     noteConversation: () => Effect.void,
+    overwriteFreedSpace: (on) =>
+      erasure.overwriteFreedSpace(on).pipe(Effect.mapError(failed("erase"))),
+    emptyLog: erasure.emptyLog.pipe(Effect.mapError(failed("erase"))),
     erase: (threadId, options) =>
       erasure.erase(threadId, options).pipe(Effect.mapError(failed("erase"))),
     alive: {
@@ -344,6 +347,25 @@ describe("a chat that goes after a while without activity", () => {
       ),
     );
     expect(await secretsLeft()).toEqual([]);
+  });
+
+  it("leaves no text in the database's files, its write-ahead log included", async () => {
+    await createThread(CHAT, { ...NEVER, afterMinutes: 1 });
+    // Its creation wakes the runtime, which has the database overwrite what goes from then on.
+    await system.pass(0);
+    await talk(CHAT, minutes(1), minutes(2));
+    const holdsSecret = async () => {
+      const files = ["state.sqlite", "state.sqlite-wal"];
+      const contents = await Promise.all(
+        files.map((file) => fs.readFile(path.join(directory, file))),
+      );
+      return contents.some((content) => content.includes(SECRET));
+    };
+    expect(await holdsSecret()).toBe(true);
+    await system.pass(minutes(4));
+    // The log is emptied a moment after the erasure.
+    await system.pass(minutes(5));
+    expect(await holdsSecret()).toBe(false);
   });
 
   it("keeps its usage totals and the deletion, which clients that were away read", async () => {

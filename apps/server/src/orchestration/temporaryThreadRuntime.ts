@@ -41,6 +41,9 @@ import { Cause, Clock, Data, Effect, Option, Stream } from "effect";
 import type { ThreadErasure } from "./temporaryThreadErase.ts";
 import type { ThreadViewChange } from "./ThreadViewers.ts";
 
+/** How long after an erasure the database's log is emptied: its worker has copied it by then. */
+const TEMPORARY_THREAD_EMPTY_LOG_MS = 2_000;
+
 /** How often every temporary chat is looked at, whatever happens. */
 export const TEMPORARY_THREAD_SWEEP_MS = 30_000;
 /** A view that ends and starts again within this (a reload, another route) was never closed. */
@@ -79,6 +82,10 @@ export interface TemporaryThreadDeps {
     threadId: ThreadId,
     options: { readonly lastTry: boolean },
   ) => Effect.Effect<ThreadErasure, TemporaryThreadError>;
+  /** Whether the database overwrites the space it frees (`secure_delete`). */
+  readonly overwriteFreedSpace: (on: boolean) => Effect.Effect<void, TemporaryThreadError>;
+  /** Empties the database's write-ahead log of what was erased; false: not now. */
+  readonly emptyLog: Effect.Effect<boolean, TemporaryThreadError>;
   readonly alive: {
     readonly read: Effect.Effect<number | null, TemporaryThreadError>;
     readonly write: (atMs: number) => Effect.Effect<void, TemporaryThreadError>;
@@ -103,6 +110,9 @@ export const makeTemporaryThreads = (deps: TemporaryThreadDeps) => {
   /** Deleted chats to erase, with the erasures tried. */
   const erasing = new Map<ThreadId, number>();
   const erased = new Set<ThreadId>();
+  let overwriting = false;
+  /** When to empty the database's log of what was erased; null while it holds nothing of it. */
+  let emptyLogAtMs: number | null = null;
   let serial = 0;
   let nextSweepAtMs = 0;
   let aliveNotedAtMs = Number.NEGATIVE_INFINITY;
@@ -250,18 +260,31 @@ export const makeTemporaryThreads = (deps: TemporaryThreadDeps) => {
         ),
       );
 
-  const eraseDeleted = Effect.gen(function* () {
+  const eraseDeleted = Effect.fnUntraced(function* (nowMs: number) {
     for (const [threadId, tries] of [...erasing]) {
       const outcome = yield* deps
         .erase(threadId, { lastTry: tries + 1 >= TEMPORARY_THREAD_ERASE_TRIES })
         .pipe(contained("erasing a temporary chat failed; retrying", threadId));
       if (outcome === "erased" || outcome === "not-deleted") {
         erasing.delete(threadId);
-        if (outcome === "erased") erased.add(threadId);
+        if (outcome === "erased") {
+          erased.add(threadId);
+          emptyLogAtMs = nowMs + TEMPORARY_THREAD_EMPTY_LOG_MS;
+        }
       } else if (outcome === null) {
         erasing.set(threadId, tries + 1);
       }
     }
+  });
+
+  /** The database overwrites what it frees as long as the node has a temporary chat's text. */
+  const overwriteWhileNeeded = Effect.suspend(() => {
+    const needed = tracked.size > 0 || erasing.size > 0;
+    if (needed === overwriting) return Effect.void;
+    return deps.overwriteFreedSpace(needed).pipe(
+      Effect.tap(() => Effect.sync(() => void (overwriting = needed))),
+      Effect.ignore({ log: true }),
+    );
   });
 
   /** One pass; returns how long until the next one is due, or null while there is nothing. */
@@ -286,6 +309,7 @@ export const makeTemporaryThreads = (deps: TemporaryThreadDeps) => {
         }
         for (const threadId of closed.keys()) if (!tracked.has(threadId)) closed.delete(threadId);
       }
+      yield* overwriteWhileNeeded;
       let nextAtMs = Number.POSITIVE_INFINITY;
       for (const threadId of [...dirty]) {
         dirty.delete(threadId);
@@ -306,7 +330,15 @@ export const makeTemporaryThreads = (deps: TemporaryThreadDeps) => {
           nextAtMs = Math.min(nextAtMs, again);
         }
       }
-      yield* eraseDeleted;
+      yield* eraseDeleted(nowMs);
+      yield* overwriteWhileNeeded;
+      if (emptyLogAtMs !== null) {
+        if (nowMs >= emptyLogAtMs) {
+          const emptied = yield* deps.emptyLog.pipe(Effect.orElseSucceed(() => false));
+          emptyLogAtMs = emptied ? null : nowMs + TEMPORARY_THREAD_SWEEP_MS;
+        }
+        nextAtMs = Math.min(nextAtMs, emptyLogAtMs ?? Number.POSITIVE_INFINITY);
+      }
       const closable = [...tracked].some(
         (threadId) => threads.get(threadId)?.temporary?.rule.onClose === true,
       );

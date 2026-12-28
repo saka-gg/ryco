@@ -807,12 +807,13 @@ export async function executeChatSendTurn(input: ExecuteChatSendTurnInput): Prom
       !hasRememberedProjectPreferences(draft.environmentId, project.projectId)
         ? readSettingsFallback()
         : undefined;
-    const config = worktree.baseBranchForWorktree
-      ? await readNodeConfig(
-          resolveNodeConfigSource(draft.environmentId, { currentOnly: isHostedHubMode() }),
-          api,
-        )
-      : null;
+    const config =
+      worktree.baseBranchForWorktree || thread.temporary !== undefined
+        ? await readNodeConfig(
+            resolveNodeConfigSource(draft.environmentId, { currentOnly: isHostedHubMode() }),
+            api,
+          )
+        : null;
     const remembered = needsBranchPrefix
       ? readRememberedProjectPreferences(draft.environmentId, project.projectId, config ?? null)
       : null;

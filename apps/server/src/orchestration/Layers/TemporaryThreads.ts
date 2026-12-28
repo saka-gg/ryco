@@ -229,6 +229,9 @@ export const TemporaryThreadsLive = Layer.effectDiscard(
               JSON.stringify([...noted, current]),
             ).pipe(withSql);
           }).pipe(Effect.mapError(failed("note"))),
+        overwriteFreedSpace: (on) =>
+          erasure.overwriteFreedSpace(on).pipe(Effect.mapError(failed("erase"))),
+        emptyLog: erasure.emptyLog.pipe(Effect.mapError(failed("erase"))),
         erase: (threadId, options) =>
           erasure.erase(threadId, options).pipe(
             Effect.tap((outcome) =>

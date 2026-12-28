@@ -12,7 +12,11 @@
  *
  * What stays: the deletion itself (clients that were away learn of it from there), the ids of
  * accepted commands, and the thread's usage totals, taken as event-log retention takes them for
- * any deleted thread. SQLite overwrites the freed pages (`secure_delete`).
+ * any deleted thread.
+ *
+ * SQLite only marks the space of what it deletes as free. While the node has a temporary chat it
+ * overwrites that space (`overwriteFreedSpace`), its search index really loses the entries, and the
+ * write-ahead log, which still has the old pages, is emptied right after (`emptyLog`).
  *
  * The row keeps `temporary_json` until everything is gone, so an erasure that was cut off runs
  * again; every step may run twice. Nothing is erased while the thread is live, in Trash, or
@@ -153,6 +157,18 @@ export const makeThreadErasure = (sql: SqlClient.SqlClient, deps: ThreadErasureD
       }
     });
 
+  const setSearchErasure = (value: 0 | 1) =>
+    sql`
+      INSERT INTO projection_message_search(projection_message_search, rank)
+      VALUES ('secure-delete', ${value})
+    `.pipe(
+      // Before SQLite 3.42 the index marks them as deleted and drops them as it is written.
+      Effect.ignore,
+    );
+  /** Entries deleted by `remove` leave the search index at once, instead of being marked. */
+  const removingSearchEntries = <A, E>(remove: Effect.Effect<A, E>) =>
+    setSearchErasure(1).pipe(Effect.andThen(remove), Effect.tap(setSearchErasure(0)));
+
   const eraseRecords = (threadId: ThreadId, head: number) =>
     Effect.gen(function* () {
       const nowIso = new Date().toISOString();
@@ -201,7 +217,9 @@ export const makeThreadErasure = (sql: SqlClient.SqlClient, deps: ThreadErasureD
         if (ids.length === 0) return 0;
         yield* sql`DELETE FROM projection_message_chunks WHERE message_id IN ${sql.in(ids)}`;
         // The delete trigger takes the search entries along.
-        yield* sql`DELETE FROM projection_thread_messages WHERE message_id IN ${sql.in(ids)}`;
+        yield* removingSearchEntries(
+          sql`DELETE FROM projection_thread_messages WHERE message_id IN ${sql.in(ids)}`,
+        );
         return ids.length;
       });
       const activities = sql`
@@ -245,14 +263,6 @@ export const makeThreadErasure = (sql: SqlClient.SqlClient, deps: ThreadErasureD
       );
       return finished !== null;
     });
-
-  /** The pages it frees are overwritten, not only released. */
-  const overwritingFreedPages = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.acquireUseRelease(
-      sql`PRAGMA secure_delete = ON`,
-      () => effect,
-      () => sql`PRAGMA secure_delete = OFF`.pipe(Effect.ignore),
-    );
 
   const eraseCheckpoints = (threadId: ThreadId) =>
     Effect.gen(function* () {
@@ -312,12 +322,26 @@ export const makeThreadErasure = (sql: SqlClient.SqlClient, deps: ThreadErasureD
       yield* deps.removeProviderLogs(threadId);
       const [chat] = yield* chatFolderOf(threadId);
       if (chat !== undefined) yield* deps.removeEmptyChatFolder(chat);
-      return (yield* overwritingFreedPages(eraseRecords(threadId, deletion.head)))
-        ? "erased"
-        : "not-deleted";
+      return (yield* eraseRecords(threadId, deletion.head)) ? "erased" : "not-deleted";
     });
 
-  return { erase };
+  /**
+   * Empties the write-ahead log; false while something reads the database, to try again later. The
+   * main connection waits 25 ms for a lock at most (`sqliteBusy.ts`), and the checkpoint worker
+   * has copied most of the log by the time this runs.
+   */
+  const emptyLog: Effect.Effect<boolean, SqlError> = sql<{ readonly busy: number }>`
+    PRAGMA wal_checkpoint(TRUNCATE)
+  `.pipe(Effect.map((rows) => Number(rows[0]?.busy ?? 0) === 0));
+
+  /**
+   * Whether SQLite overwrites what it deletes. On from the start of a temporary chat: the text
+   * passes through rows that go long before the chat does (a streamed answer's pieces).
+   */
+  const overwriteFreedSpace = (on: boolean): Effect.Effect<void, SqlError> =>
+    sql.unsafe(`PRAGMA secure_delete = ${on ? "ON" : "OFF"}`).pipe(Effect.asVoid);
+
+  return { erase, emptyLog, overwriteFreedSpace };
 };
 
 export type ThreadErasureRunner = ReturnType<typeof makeThreadErasure>;

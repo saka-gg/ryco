@@ -129,7 +129,10 @@ function Field({
   );
 }
 
-/** Any number of minutes, hours or days up to what the node takes; written once it is one. */
+/**
+ * Any number of minutes, hours or days up to what the node takes. Written once it is typed: "15"
+ * must not be one minute on the way.
+ */
 function CustomTime({
   minutes,
   onChange,
@@ -142,9 +145,20 @@ function CustomTime({
   const [amount, setAmount] = useState(String(initial.count));
   const [unit, setUnit] = useState<Unit>(initial.unit as Unit);
   const commit = (nextAmount: string, nextUnit: Unit) => {
-    const count = Number(nextAmount);
-    if (!Number.isInteger(count) || count < 1) return;
-    onChange(Math.min(TEMPORARY_THREAD_MINUTES_MAX, count * UNIT_MINUTES[nextUnit]));
+    const count = Math.min(
+      TEMPORARY_THREAD_MINUTES_MAX / UNIT_MINUTES[nextUnit],
+      Math.round(Number(nextAmount)),
+    );
+    // Not a time: back to the one that holds.
+    if (!(count >= 1)) {
+      const held = temporaryRuleSpan(minutes);
+      setAmount(String(held.count));
+      setUnit(held.unit as Unit);
+      return;
+    }
+    setAmount(String(count));
+    const next = count * UNIT_MINUTES[nextUnit];
+    if (next !== minutes) onChange(next);
   };
   return (
     <div className="flex items-center justify-end gap-2 py-2.5">
@@ -157,11 +171,11 @@ function CustomTime({
         value={amount}
         aria-label={t("panel.customAmount")}
         className="w-20"
-        onChange={(event) => {
-          setAmount(event.currentTarget.value);
-          commit(event.currentTarget.value, unit);
+        onChange={(event) => setAmount(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
         }}
-        onBlur={() => setAmount(String(Math.round(minutes / UNIT_MINUTES[unit]) || 1))}
+        onBlur={() => commit(amount, unit)}
       />
       <Select
         value={unit}
