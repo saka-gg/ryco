@@ -435,9 +435,13 @@ export class HubConnector {
    * brings forward a slow retry whose spacing is the point of it (a copy the
    * Hub displaced, a refused proof). Waiting out another local copy's lock is
    * not one of those: checking is a file read, so it is brought forward too.
+   *
+   * In every state the ordinary backoff starts over: whatever fails next failed
+   * because the machine slept or moved, not because of what was tried before.
    */
   nudge(): void {
     if (!this.#started || this.#stopping) return;
+    this.#attempt = 0;
     const status = this.#state.snapshot();
     if (status.state === "online") {
       this.#probeLiveness(this.#state.generation);
@@ -452,7 +456,6 @@ export class HubConnector {
       retry !== undefined
     ) {
       this.#clearTimer("retry");
-      this.#attempt = 0;
       retry();
     }
   }

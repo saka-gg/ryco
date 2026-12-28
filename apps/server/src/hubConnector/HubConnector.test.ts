@@ -2045,6 +2045,45 @@ describe("HubConnector", () => {
       await connector.stop();
     });
 
+    it("starts the backoff over when the socket turns out dead after a wake", async () => {
+      const { clock, sockets, connector } = await onlineConnector();
+      const authenticate = () => {
+        sockets.at(-1)!.emit("open", {} as Event);
+        sockets.at(-1)!.emit("message", {
+          data: encoded({
+            type: "ready",
+            protocolMajor: 1,
+            protocolMinor: 2,
+            limits: RELAY_INITIAL_LIMITS,
+          }),
+        } as MessageEvent);
+      };
+      // Trouble shortly before the sleep, then online for less than the stable interval.
+      sockets[0]!.emit("close", {} as CloseEvent);
+      await settle();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await clock.advance(60_000);
+        await settle();
+        if (attempt < 4) sockets.at(-1)!.emit("close", {} as CloseEvent);
+        await settle();
+      }
+      authenticate();
+      await settle();
+      expect(connector.status().state).toBe("online");
+
+      clock.sleep(10 * 60_000);
+      await clock.advance(5_000);
+      await settle();
+      // The Hub had given the sleeping machine up; its close arrives right after the wake.
+      const attemptsBefore = sockets.length;
+      sockets.at(-1)!.emit("close", {} as CloseEvent);
+      await settle();
+      await clock.advance(1_000);
+      await settle();
+      expect(sockets).toHaveLength(attemptsBefore + 1);
+      await connector.stop();
+    });
+
     it("retries immediately when the network changes while backing off", async () => {
       let network = "192.168.1.2";
       const { clock, sockets, connector } = await onlineConnector({ network: () => network });
