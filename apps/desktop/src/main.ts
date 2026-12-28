@@ -572,7 +572,10 @@ function ensureDesktopHostedIdentityResumeRetry(
   desktopHostedIdentityResumeRetry ??= stack.createDesktopHostedIdentityResumeRetry({
     resume: async () => {
       try {
-        return (await (await ensureDesktopWorkspaceClient()).resume()).status;
+        // The workspace keeps the machines of a session the Hub could not be asked
+        // about; whether to ask again is for the Hub's own answer to say.
+        await (await ensureDesktopWorkspaceClient()).resume();
+        return desktopHostedIdentityStatus.status;
       } catch {
         return (await runDesktopHostedIdentity(false)).status;
       }
@@ -1652,7 +1655,8 @@ function resumeDesktopHostedIdentityForBackend(): void {
     return;
   }
   desktopNativeE2eeHandshakeService?.dispose();
-  desktopWorkspaceRelayManager?.dispose();
+  // The backend restarted, the account did not change: the machines connect again.
+  desktopWorkspaceRelayManager?.closeAll();
   desktopHostedIdentityControlGeneration = backendControlToken;
   markDesktopStartupPhase("desktop.hub.resume.start");
   // The first attempt of a fresh retry series: one that ends `unavailable`

@@ -634,6 +634,11 @@ export class DesktopWorkspaceClient {
   async #adoptIdentity(
     status: DesktopWorkspaceIdentityStatus,
   ): Promise<DesktopWorkspaceClientSnapshot> {
+    // The Hub could not be asked: nothing says this account's session ended. Its
+    // machines stay, and with them the connections that do not need the Hub.
+    if (status.status === "unavailable" && this.#identityStatus.status === "ready") {
+      return this.snapshot();
+    }
     this.#identityStatus = status;
     this.#sessionKnown = true;
     if (status.status !== "ready") {
