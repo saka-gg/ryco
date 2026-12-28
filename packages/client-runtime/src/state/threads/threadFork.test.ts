@@ -272,6 +272,7 @@ describe("isMaterializableCheckpointSummary", () => {
 describe("listThreadForkDestinations", () => {
   const base = {
     isChat: false,
+    isTemporary: false,
     isGitRepo: true as boolean | null,
     chatsAvailable: true,
     sourceWorktreePath: null as string | null,
@@ -294,6 +295,20 @@ describe("listThreadForkDestinations", () => {
   it("offers a non-Git project its folder only", () => {
     expect(listThreadForkDestinations({ ...base, isGitRepo: false })).toEqual([
       expect.objectContaining({ kind: "current-checkout", label: "This folder", enabled: true }),
+    ]);
+  });
+
+  it("keeps a temporary fork in its checkout, including while Git is loading", () => {
+    const temporary = { ...base, isTemporary: true };
+    for (const sourceWorktreePath of [null, "/worktrees/a"]) {
+      for (const isGitRepo of [null, true]) {
+        expect(listThreadForkDestinations({ ...temporary, sourceWorktreePath, isGitRepo })).toEqual(
+          [expect.objectContaining({ kind: "current-checkout", enabled: true })],
+        );
+      }
+    }
+    expect(listThreadForkDestinations({ ...temporary, isChat: true })).toEqual([
+      expect.objectContaining({ kind: "new-chat", enabled: true }),
     ]);
   });
 
@@ -639,6 +654,7 @@ describe("dialog helpers", () => {
   it("keeps the chosen option while it is enabled, else falls back to the first enabled", () => {
     const options = listThreadForkDestinations({
       isChat: false,
+      isTemporary: false,
       isGitRepo: null,
       chatsAvailable: true,
       sourceWorktreePath: null,

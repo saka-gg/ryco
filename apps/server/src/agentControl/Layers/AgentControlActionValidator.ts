@@ -23,6 +23,7 @@ import {
   isChatsAutomationScope,
 } from "@ryco/shared/projectKind";
 import { isRuntimeModeAbove } from "@ryco/shared/runtimeMode";
+import { TEMPORARY_THREAD_WORKTREE_BLOCKED } from "@ryco/shared/temporaryThreadTitle";
 import { Effect, Layer, Option } from "effect";
 
 import { ServerEnvironment } from "../../environment/Services/ServerEnvironment.ts";
@@ -565,6 +566,10 @@ const validatePlanAgainstSnapshot = (input: {
       });
 
     if (input.plan.kind === "createThreads") {
+      // Delegated chats inherit their parent's temporary rule.
+      const temporary =
+        input.originThreadId !== undefined &&
+        input.snapshot.threads.find((thread) => thread.id === input.originThreadId)?.temporary;
       for (const entry of input.plan.entries) {
         if (entry.projectId !== input.originProjectId) {
           return yield* fail("project-scope", "The requested project is outside caller scope.");
@@ -582,6 +587,9 @@ const validatePlanAgainstSnapshot = (input: {
             "invalid-plan",
             "A chat without a project runs in its own folder and cannot use a worktree.",
           );
+        }
+        if (temporary && entry.envMode === "worktree") {
+          return yield* fail("invalid-plan", TEMPORARY_THREAD_WORKTREE_BLOCKED);
         }
         if (
           runtimeModePrivilegeRank[entry.runtimeMode] >
