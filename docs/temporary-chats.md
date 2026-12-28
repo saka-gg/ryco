@@ -123,7 +123,7 @@ sessions and deletes their files with the chat.
 - Contracts: `@ryco/contracts/temporary-thread`. `thread.temporary.set` is the only command that a
   client can send. `thread.temporary.close` and `thread.temporary.delete` belong to the node.
 - The node's side: `apps/server/src/orchestration/temporaryThreadRuntime.ts` (when),
-  `temporaryThreadErase.ts` (what goes) and `Layers/TemporaryThreads.ts` (wiring).
+  `temporaryThreadErase.ts` (what goes) and `temporaryThreadServices.ts` (wiring).
 - An older app does not know the field: it shows an ordinary chat, which is then deleted. An older
   node refuses the command.
 - A provider adapter deletes its copy with `deleteConversation`. Add its driver to

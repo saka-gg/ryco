@@ -2,7 +2,7 @@
  * threadTemporary - how a thread's temporary state changes (`@ryco/contracts/temporary-thread`).
  *
  * Pure rules of the `thread.create`, `thread.temporary.*` and fork deciders; when a temporary chat
- * is deleted is `@ryco/shared/temporaryThread` and `Layers/TemporaryThreads.ts`.
+ * is deleted is `@ryco/shared/temporaryThread` and `temporaryThreadServices.ts`.
  *
  * @module threadTemporary
  */
