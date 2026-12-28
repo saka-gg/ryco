@@ -1276,6 +1276,10 @@ export const ServerSettings = Schema.Struct({
   defaultAgentTokenMode: AgentTokenMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_AGENT_TOKEN_MODE)),
   ),
+  // Token saving as a whole: token modes, their controls and the plugins Ryco offers for it. Off
+  // keeps every stored mode and applies none. Unset: nobody chose, so it is on only where a
+  // default mode was picked (`tokenSavingOn` in `@ryco/shared/tokenSaving`).
+  tokenSaving: Schema.optionalKey(Schema.Boolean),
   addProjectBaseDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   textGenerationModelSelection: ModelSelection.pipe(
     Schema.withDecodingDefault(
@@ -1520,6 +1524,7 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreeDependencyReuse: Schema.optionalKey(Schema.Boolean),
   defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
   defaultAgentTokenMode: Schema.optionalKey(AgentTokenMode),
+  tokenSaving: Schema.optionalKey(Schema.Boolean),
   addProjectBaseDirectory: Schema.optionalKey(Schema.String),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
   commitMessageInstructions: Schema.optionalKey(GitWritingInstructions),

@@ -676,7 +676,7 @@ describe("desktopSettings", () => {
     // Linux and Windows desktops are released too; they enrol through the
     // device-code ceremony and must never wait on native account setup.
     expect(isDesktopHostedIdentitySupported("linux")).toBe(false);
-    expect(isDesktopHostedIdentitySupported("win32")).toBe(false);
+    expect(isDesktopHostedIdentitySupported("win32")).toBe(true);
   });
 
   it("defaults legacy Hub settings to OS-protected key storage only", () => {

@@ -102,7 +102,7 @@ describe("handleHubAppCall", () => {
     for (const operation of ["projects.list", "threads.fly"]) {
       expect(await node.refused(operation, {})).toEqual([
         "off",
-        expect.stringContaining("Settings → Agent Control → Connected apps"),
+        expect.stringContaining("Settings → Connected apps"),
       ]);
     }
     // Agent Control being on does not let an app in.

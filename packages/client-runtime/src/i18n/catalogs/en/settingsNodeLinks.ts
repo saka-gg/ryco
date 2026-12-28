@@ -1,6 +1,6 @@
 /**
- * Settings → All devices → Linked nodes: each node's links in both directions and the "Link
- * nodes" dialog. Its own namespace because the section is its own lazily loaded chunk.
+ * Settings → Devices & connections → Linked devices: each device's links in both directions
+ * and the "Link devices" dialog. Its own namespace because the section is its own lazily loaded chunk.
  *
  * Roles, unavailable reasons and transports are keyed by the contract's ids (`role.operator`,
  * `unavailable.update`, `transport.hub`).
@@ -8,18 +8,17 @@
 import { defineMessages } from "../../messages.ts";
 
 export const settingsNodeLinksMessages = defineMessages("settingsNodeLinks", {
-  "section.title": "Linked nodes",
+  "section.title": "Linked devices",
   "section.description":
-    "An agent on a linked node can list, read and start threads on the other node, with the role that node grants it.",
-  "section.link": "Link nodes…",
-  "section.empty": "No links yet. Link two nodes so an agent on one can work on the other.",
-  "section.noNodes": "Linking needs two nodes you own that run a current version of Ryco.",
+    "An agent on a linked device can list, read and start threads on the other one, with the role that device grants it.",
+  "section.link": "Link devices…",
+  "section.empty": "No links yet. Link two devices so an agent on one can work on the other.",
+  "section.noNodes": "Linking needs two devices you own that run a current version of Ryco.",
   "node.loading": "Loading links…",
   "node.connect": "Load links",
   "node.timeout": "{node} did not connect in time. Try again.",
   "node.loadFailed": "Couldn't load links: {message}",
   "node.retry": "Retry",
-  "node.none": "No links.",
   "unavailable.offline": "{node} is offline",
   "unavailable.owner": "You need owner access to {node}",
   "unavailable.update": "Update Ryco on {node} to link it",
@@ -60,12 +59,12 @@ export const settingsNodeLinksMessages = defineMessages("settingsNodeLinks", {
   "remove.cancel": "Cancel",
   "remove.failed": "Couldn't remove the link: {message}",
   "update.failed": "Couldn't change the setting: {message}",
-  "dialog.title": "Link nodes",
+  "dialog.title": "Link devices",
   "dialog.description":
-    "An agent on one node can then work on the other: list, read and start threads there.",
-  "dialog.first": "First node",
-  "dialog.second": "Second node",
-  "dialog.pickedFirst": "Picked as the first node",
+    "An agent on one device can then work on the other: list, read and start threads there.",
+  "dialog.first": "First device",
+  "dialog.second": "Second device",
+  "dialog.pickedFirst": "Picked as the first device",
   "dialog.direction": "{node} can act on {peer}",
   "dialog.role": "Role on {peer}",
   "dialog.ask": "Agents ask before acting",
@@ -73,7 +72,7 @@ export const settingsNodeLinksMessages = defineMessages("settingsNodeLinks", {
     "Off: agents on {node} start and steer threads on {peer} without asking.",
   "dialog.bothDirections": "Both directions",
   "dialog.bothDirectionsDescription":
-    "Also let {second} act on {first}. Either node can remove its direction later.",
+    "Also let {second} act on {first}. Either device can remove its direction later.",
   "dialog.cancel": "Cancel",
   "dialog.close": "Close",
   "dialog.submit": "Link",
@@ -94,7 +93,7 @@ export const settingsNodeLinksMessages = defineMessages("settingsNodeLinks", {
   "hub.skippedOnly":
     "Not registered with the Hub, the only way {node} reaches {peer}. Link again from the Hub.",
   "hub.failed": "Not registered with the Hub: {message}",
-  "outcome.linked": "The nodes are linked.",
+  "outcome.linked": "The devices are linked.",
   "outcome.partial": "One direction is linked. The other failed; fix what it says and link again.",
-  "outcome.failed": "The nodes could not be linked.",
+  "outcome.failed": "The devices could not be linked.",
 });

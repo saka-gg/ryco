@@ -38,7 +38,8 @@ import {
 export interface PhoneSessionPolicyProps {
   readonly interactionMode: ProviderInteractionMode;
   readonly runtimeMode: RuntimeMode;
-  readonly tokenMode: AgentTokenMode;
+  /** Null while the node's token saving is off: no control for it. */
+  readonly tokenMode: AgentTokenMode | null;
   readonly showInteractionModeToggle: boolean;
   readonly askModeSupported: boolean;
   /** Renders the disabled presentation and blocks every change. */
@@ -116,18 +117,20 @@ export const PhoneSessionPolicySheet = memo(function PhoneSessionPolicySheet(
             onChange={(mode) => props.onRuntimeModeChange(mode as RuntimeMode)}
           />
 
-          <MobileSegmentedControl
-            label="Tokens"
-            value={props.tokenMode}
-            disabled={disabled}
-            {...(reason ? { disabledReason: reason } : {})}
-            options={tokenModeOptions.map((mode) => ({
-              id: mode,
-              label: tokenModePresentation[mode].label,
-              description: tokenModePresentation[mode].description,
-            }))}
-            onChange={(mode) => props.onTokenModeChange(mode as AgentTokenMode)}
-          />
+          {props.tokenMode === null ? null : (
+            <MobileSegmentedControl
+              label="Tokens"
+              value={props.tokenMode}
+              disabled={disabled}
+              {...(reason ? { disabledReason: reason } : {})}
+              options={tokenModeOptions.map((mode) => ({
+                id: mode,
+                label: tokenModePresentation[mode].label,
+                description: tokenModePresentation[mode].description,
+              }))}
+              onChange={(mode) => props.onTokenModeChange(mode as AgentTokenMode)}
+            />
+          )}
         </div>
       </MobileSheetPanel>
     </MobileSheet>

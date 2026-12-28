@@ -6,7 +6,7 @@ import { DesktopInstallationId } from "@ryco/contracts/hosted-identity";
 
 import type { DesktopProtectedRecordStore } from "./protectedRecordStore.ts";
 
-const INSTALLATION_RECORD = "installation-id";
+export const DESKTOP_INSTALLATION_RECORD = "installation-id";
 const SESSION_RECORD = "hub-session-token";
 const SESSION_TOKEN_MAX_CHARS = 8 * 1024;
 
@@ -19,11 +19,11 @@ function decodeInstallationId(value: unknown): typeof DesktopInstallationId.Type
 export async function getOrCreateDesktopInstallationId(
   store: DesktopProtectedRecordStore,
 ): Promise<typeof DesktopInstallationId.Type> {
-  const existing = await store.read(INSTALLATION_RECORD);
+  const existing = await store.read(DESKTOP_INSTALLATION_RECORD);
   if (existing !== null) return decodeInstallationId(existing);
   const generated = decodeInstallationId(`install_${Crypto.randomBytes(16).toString("base64url")}`);
-  if (await store.create(INSTALLATION_RECORD, generated)) return generated;
-  const winner = await store.read(INSTALLATION_RECORD);
+  if (await store.create(DESKTOP_INSTALLATION_RECORD, generated)) return generated;
+  const winner = await store.read(DESKTOP_INSTALLATION_RECORD);
   if (winner === null) throw new Error("Desktop installation identity is unavailable.");
   return decodeInstallationId(winner);
 }

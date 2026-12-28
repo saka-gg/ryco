@@ -1,5 +1,5 @@
 import type { ChatAttachmentHandoff, MessageId, TurnId } from "@ryco/contracts";
-import type { HtmlRenderMetadata } from "@ryco/shared/htmlRender";
+import type { HtmlRenderMetadata } from "@ryco/shared/htmlRenderMetadata";
 import { formatThreadArtifactId, isThreadArtifactAttachment } from "@ryco/shared/threadArtifacts";
 
 import {

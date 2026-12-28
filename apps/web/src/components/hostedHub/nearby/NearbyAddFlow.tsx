@@ -1,3 +1,4 @@
+import { hubNearbyMessages } from "@ryco/client-runtime/i18n/messages/hubNearby";
 import type {
   DesktopNearbyDevices,
   DesktopNearbyNetworkDevice,
@@ -8,6 +9,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "rea
 import { refreshHubDirectory, useHubDirectoryState } from "../../../hostedHub/hubDirectory";
 import { hubAccountApi } from "../../../hostedHub/hubAccountApi";
 import type { HostedHubNode, HostedNodeEnrollment } from "../../../hostedHub/types";
+import { useTranslation } from "../../../i18n";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Label } from "../../ui/label";
@@ -17,7 +19,7 @@ import { HubChangingText } from "../shell/HubMotion";
 import { HubPage } from "../shell/HubPage";
 import { HUB_SURFACE_CLASS_NAME } from "../shell/HubSection";
 import { addNearbyDevice, type NearbyAdding, type NearbyAddingState } from "./nearbyAdding";
-import { nearbyFailureText, spacedCode } from "./nearbyDevices.logic";
+import { spacedCode } from "./nearbyDevices.logic";
 
 const NAME_MAX_LENGTH = 100;
 /** The device asks the Hub every few seconds whether it was added. */
@@ -62,6 +64,7 @@ function Attempt({
   readonly onBack: () => void;
   readonly onDone: () => void;
 }) {
+  const t = useTranslation(hubNearbyMessages);
   const [state, setState] = useState<NearbyAddingState>({ phase: "asking" });
   const addingRef = useRef<NearbyAdding | null>(null);
   useEffect(() => {
@@ -91,16 +94,16 @@ function Attempt({
     case "refused":
       return (
         <Ended
-          title="Nothing was added"
-          text={`Another code means that something else on this network answered in ${device.name}’s name. Look for it again, or enter the code it shows after “ryco hub enroll”.`}
+          title={t("add.refusedTitle")}
+          text={t("add.refused", { device: device.name })}
           onBack={onBack}
         />
       );
     case "failed":
       return (
         <Ended
-          title={`${device.name} was not added`}
-          text={nearbyFailureText(state.failure, device.name)}
+          title={t("add.failedTitle", { device: device.name })}
+          text={t(`add.failed.${state.failure}`, { device: device.name })}
           onAgain={state.failure === "declined" || state.failure === "added" ? null : onAgain}
           onBack={onBack}
         />
@@ -131,6 +134,7 @@ function Compare({
   readonly onRefuse: () => void;
   readonly onBack: () => void;
 }) {
+  const t = useTranslation(hubNearbyMessages);
   const titleRef = useFocusedHeading();
   const confirmRef = useRef<HTMLButtonElement>(null);
   const agreed = state.phase === "confirm" || state.phase === "approving";
@@ -141,13 +145,15 @@ function Compare({
   return (
     <HubPage
       titleRef={titleRef}
-      title={`Is this ${device.name}?`}
-      description="Both show the same code, so you know that this computer talks to that one and to nobody in between."
+      title={t("add.title", { device: device.name })}
+      description={t("add.description")}
     >
       <section className={`${HUB_SURFACE_CLASS_NAME} settings-subsections-enter`}>
         <div className="flex flex-col items-center px-4 pt-9 pb-8 text-center">
           <p
-            aria-label={code === null ? "Asking for a code" : `Code ${code.split("").join(" ")}`}
+            aria-label={
+              code === null ? t("add.noCode") : t("add.code", { code: code.split("").join(" ") })
+            }
             className="font-mono font-medium text-4xl tabular-nums tracking-[0.12em]"
           >
             {code === null ? (
@@ -157,30 +163,35 @@ function Compare({
             )}
           </p>
           <p className="mt-4 max-w-md text-muted-foreground text-sm leading-relaxed">
-            {agreed ? (
-              <>
-                {device.name} agreed. Add it if it showed this code. Your account can then use its
-                files, terminals and agents.
-              </>
-            ) : device.kind === "server" ? (
-              <>
-                In a terminal on {device.name} run{" "}
-                <code className="whitespace-nowrap font-mono text-foreground">ryco hub nearby</code>
-                , compare the code and agree there.
-              </>
-            ) : (
-              <>Ryco on {device.name} shows a code now. Compare it and agree there.</>
-            )}
+            {agreed
+              ? t("add.agreed", { device: device.name })
+              : device.kind === "server"
+                ? t.rich("add.compareServer", {
+                    device: device.name,
+                    command: (chunks) => (
+                      <code key="command" className="whitespace-nowrap font-mono text-foreground">
+                        {chunks}
+                      </code>
+                    ),
+                  })
+                : t("add.compareApp", { device: device.name })}
           </p>
         </div>
         <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-border/60 border-t px-4 py-3">
           <p role="status" className="flex items-center gap-2 text-muted-foreground text-xs">
             {agreed ? (
-              `${platformLabel(state.enrollment.platformOs)} · ${state.enrollment.platformArch} · Ryco ${state.enrollment.clientVersion} · ${device.address}`
+              [
+                state.enrollment.platformOs === "unknown"
+                  ? t("add.unknownPlatform")
+                  : platformLabel(state.enrollment.platformOs),
+                state.enrollment.platformArch,
+                `Ryco ${state.enrollment.clientVersion}`,
+                device.address,
+              ].join(" · ")
             ) : (
               <>
                 <Spinner aria-hidden className="size-3.5" />
-                {code === null ? `Asking ${device.name}…` : `Waiting for ${device.name}…`}
+                {t(code === null ? "add.asking" : "add.waiting", { device: device.name })}
               </>
             )}
           </p>
@@ -188,15 +199,15 @@ function Compare({
             {agreed ? (
               <>
                 <Button variant="ghost" disabled={state.phase === "approving"} onClick={onRefuse}>
-                  It showed another code
+                  {t("add.otherCode")}
                 </Button>
                 <Button ref={confirmRef} disabled={state.phase === "approving"} onClick={onApprove}>
-                  {state.phase === "approving" ? "Adding…" : "Add device"}
+                  {t(state.phase === "approving" ? "add.adding" : "add.confirm")}
                 </Button>
               </>
             ) : (
               <Button variant="ghost" onClick={onBack}>
-                Cancel
+                {t("add.cancel")}
               </Button>
             )}
           </div>
@@ -217,13 +228,14 @@ function Ended({
   readonly onAgain?: (() => void) | null;
   readonly onBack: () => void;
 }) {
+  const t = useTranslation(hubNearbyMessages);
   const titleRef = useFocusedHeading();
   return (
     <HubPage titleRef={titleRef} title={title} description={<p role="alert">{text}</p>}>
       <div className="flex flex-wrap gap-2">
-        {onAgain === null ? null : <Button onClick={onAgain}>Try again</Button>}
+        {onAgain === null ? null : <Button onClick={onAgain}>{t("add.tryAgain")}</Button>}
         <Button variant={onAgain === null ? "default" : "ghost"} onClick={onBack}>
-          Back to found devices
+          {t("add.back")}
         </Button>
       </div>
     </HubPage>
@@ -263,6 +275,7 @@ function Added({
   readonly onAnother: () => void;
   readonly onDone: () => void;
 }) {
+  const t = useTranslation(hubNearbyMessages);
   const titleRef = useFocusedHeading();
   const { node, gaveUp } = useArrivedNode(enrollment);
   const [name, setName] = useState(device.name);
@@ -297,14 +310,14 @@ function Added({
           >
             <CheckIcon className="size-3.5" />
           </span>
-          {device.name} is on your account
+          {t("added.title", { device: device.name })}
         </span>
       }
-      description="Its projects and agents are on your home page, here and wherever you sign in."
+      description={t("added.description")}
     >
       <form onSubmit={submit} className={`${HUB_SURFACE_CLASS_NAME} settings-subsections-enter`}>
         <div className="px-4 py-4">
-          <Label htmlFor="nearby-device-name">Name</Label>
+          <Label htmlFor="nearby-device-name">{t("added.name")}</Label>
           <Input
             id="nearby-device-name"
             className="mt-1.5 flex max-w-sm"
@@ -315,17 +328,13 @@ function Added({
           />
           <p role="status" className="mt-2 text-muted-foreground text-xs">
             {failed ? (
-              <span className="text-destructive-foreground">
-                The name was not saved. Try again, or rename it on your home page.
-              </span>
-            ) : node === null ? (
-              gaveUp ? (
-                "It has not joined yet. You can name it on your home page once it has."
-              ) : (
-                `${device.name} is joining…`
-              )
+              <span className="text-destructive-foreground">{t("added.nameFailed")}</span>
+            ) : node !== null ? (
+              t("added.nameHint")
+            ) : gaveUp ? (
+              t("added.notJoined")
             ) : (
-              "How everybody who uses this device sees it."
+              t("added.joining", { device: device.name })
             )}
           </p>
         </div>
@@ -336,10 +345,10 @@ function Added({
             disabled={saving || (node === null && !gaveUp)}
             onClick={() => void finish(onAnother)}
           >
-            Add another device
+            {t("added.another")}
           </Button>
           <Button type="submit" disabled={saving || (node === null && !gaveUp)}>
-            {saving ? "Saving…" : "Done"}
+            {t(saving ? "added.saving" : "added.done")}
           </Button>
         </div>
       </form>

@@ -48,11 +48,13 @@ check until the maintainer path has been exercised on an expendable PR.
 ## Parallelism and path scoping
 
 `_validation.yml` runs each check as its own job so they execute in parallel
-rather than as one serial chain. Every validation job uses GitHub-hosted
+rather than as one serial chain. Every validation job but one uses GitHub-hosted
 `ubuntu-24.04` (4 vCPU, free for a public repository): the browser shards set
 the wall time, so faster paid runners for the short jobs would not end a run
-sooner. One full run starts 19 jobs, just under the 20 concurrent jobs of
-GitHub's free plan, so overlapping runs queue. Release builds use
+sooner. **Windows helpers** runs on `windows-2025`, for a change to the desktop
+app's two Rust helpers for Windows (`apps/desktop/native/security-helper` and
+`windows-firewall`) or to what builds them. One full run starts 20 jobs, the
+20 concurrent jobs of GitHub's free plan, so overlapping runs queue. Release builds use
 GitHub-hosted macOS arm64, Ubuntu x64/arm64, and Windows x64/arm64 runners.
 
 `scripts/ci/test-matrix.ts` resolves Turbo's dry test plan once. Selected server

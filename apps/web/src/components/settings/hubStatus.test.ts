@@ -300,82 +300,28 @@ describe("desktopWorkspaceMachineTrustPresentation", () => {
     expect(present({ nativeTrust: "account-trusted", connected: true })).toEqual({
       label: "Encrypted · Account trusted · Connected",
       verifyAction: "verify-independently",
-      connectionActions: true,
-      directAccessAction: true,
-      removeDirectAccessAction: false,
     });
     expect(present({ nativeTrust: "account-trusted", online: false })).toEqual({
       label: "Encrypted · Account trusted · Offline",
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
     expect(present({ nativeTrust: "verified" })).toEqual({
       label: "Encrypted · Verified locally · Online",
       verifyAction: null,
-      connectionActions: true,
-      directAccessAction: true,
-      removeDirectAccessAction: false,
     });
     expect(present({ nativeTrust: "identity-conflict" })).toMatchObject({
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
-  });
-
-  it("offers removing a link the machine has, even while it is offline", () => {
-    expect(present({ nativeTrust: "verified", directLinked: true, online: false })).toMatchObject({
-      directAccessAction: false,
-      removeDirectAccessAction: true,
-    });
-  });
-
-  it("offers this Desktop's own machine neither a relay connection nor a verification", () => {
-    expect(present({ nativeTrust: "verified", isThisDevice: true })).toEqual({
-      label: "Encrypted · Verified locally · This device",
-      verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
-    });
-    expect(
-      present({ nativeTrust: "unknown", isThisDevice: true, accountE2ee: "securing" }),
-    ).toEqual({
-      label: "This device",
-      verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
-    });
-  });
-
-  it("offers direct access once per trusted machine and says when it is linked", () => {
-    expect(present({ nativeTrust: "account-trusted", directLinked: true })).toMatchObject({
-      label: "Encrypted · Account trusted · Online · Direct access ready",
-      directAccessAction: false,
-      removeDirectAccessAction: true,
-    });
-    // Never for a machine Desktop cannot yet reach through the Hub.
-    expect(present({ nativeTrust: "unverified" }).directAccessAction).toBe(false);
   });
 
   it("does not offer the manual ceremony while this device is still being secured", () => {
     expect(present({ accountE2ee: "securing" })).toEqual({
       label: "Securing this device…",
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
     expect(present({ nativeTrust: "unknown", accountE2ee: "securing", online: false })).toEqual({
       label: "Securing this device… · Offline",
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
   });
 
@@ -383,9 +329,6 @@ describe("desktopWorkspaceMachineTrustPresentation", () => {
     expect(present({ accountE2ee: "revoked" })).toEqual({
       label: "This device was revoked on the Hub · Sign in again",
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
   });
 
@@ -394,17 +337,11 @@ describe("desktopWorkspaceMachineTrustPresentation", () => {
       expect(present({ accountE2ee })).toEqual({
         label: "Needs verification",
         verifyAction: "verify",
-        connectionActions: false,
-        directAccessAction: false,
-        removeDirectAccessAction: false,
       });
     }
     expect(present({ accountE2ee: "unavailable", online: false })).toEqual({
       label: "Needs verification · Offline",
       verifyAction: null,
-      connectionActions: false,
-      directAccessAction: false,
-      removeDirectAccessAction: false,
     });
   });
 });

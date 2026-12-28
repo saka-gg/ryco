@@ -10,8 +10,8 @@ lets the nodes do it without you.
 
 ## Linking two nodes
 
-Open **Settings → Connections → Linked nodes** in a Ryco app that is connected to both nodes as
-their owner, and choose **Link nodes…**:
+Open **Settings → Devices & connections → Linked devices** in a Ryco app that is connected to both
+nodes as their owner, and choose **Link devices…**:
 
 - **The two nodes.** Both need this Ryco release or a newer one. A node you can't change (you are
   not its owner) or that is too old shows why.
@@ -110,7 +110,7 @@ Threads an agent starts or messages on the other node are listed with its own th
 
 ## Repairing a link
 
-In **Linked nodes**, choose **Load links** beside an idle Hub device to connect to it. When
+In **Linked devices**, choose **Load links** beside an idle Hub device to connect to it. When
 both devices are connected, Ryco matches each outgoing link with the corresponding incoming
 permission and shows that direction once. The same server can have a local id and a Hub id.
 Ryco uses the server's reported identity to match them. Device names alone are ambiguous.

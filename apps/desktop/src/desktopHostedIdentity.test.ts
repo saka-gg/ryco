@@ -30,8 +30,8 @@ function coordinator(input: {
   readonly api: Partial<HostedHubApi>;
   readonly credentials?: Partial<DesktopHostedSessionCredentials>;
   readonly setup?: ConstructorParameters<typeof DesktopHostedIdentityCoordinator>[0]["setup"];
-  readonly trust?: DesktopE2eeTrustStore;
-  readonly control?: DesktopHubControlClient;
+  readonly trust?: Partial<DesktopE2eeTrustStore>;
+  readonly control?: Partial<DesktopHubControlClient>;
   readonly nativeE2eePlatform?: NativeE2eePlatformService;
   readonly allowsBackgroundNodeClaim?: () => boolean;
   readonly beforeInteractiveNodeClaim?: () => void | Promise<void>;
@@ -47,10 +47,10 @@ function coordinator(input: {
       clear: vi.fn().mockResolvedValue(undefined),
       ...input.credentials,
     } as DesktopHostedSessionCredentials,
-    control: input.control ?? ({} as DesktopHubControlClient),
+    control: (input.control ?? {}) as DesktopHubControlClient,
     security: {} as DesktopLocalIntroductionSecurity,
     records: {} as DesktopProtectedRecordStore,
-    ...(input.trust === undefined ? {} : { trust: input.trust }),
+    ...(input.trust === undefined ? {} : { trust: input.trust as DesktopE2eeTrustStore }),
     ...(input.setup === undefined ? {} : { setup: input.setup }),
     ...(input.allowsBackgroundNodeClaim === undefined
       ? {}
@@ -487,6 +487,44 @@ describe("Desktop hosted identity coordinator", () => {
     explicitlyEnabled = true;
     await identity.resume();
     expect(nodeClaimDescriptor).toHaveBeenCalledTimes(2);
+  });
+
+  it("knows this computer when it was added with a code, which the Hub does not turn into a claim", async () => {
+    const local = {
+      hubOrigin: "https://hub.example.test",
+      environmentId: "env_pc",
+      nodeId: "node_pc",
+    };
+    const node = {
+      id: "node_pc",
+      environmentId: "env_pc",
+      effectiveRole: "owner",
+      revokedAt: null,
+    };
+    const signIn = async (nodes: readonly unknown[], descriptor: object = local) => {
+      const status = await coordinator({
+        api: {
+          hasSessionMaterial: true,
+          restoreSession: vi.fn().mockResolvedValue({ account: { id: "account-1" } }),
+          listNodes: vi.fn().mockResolvedValue(nodes),
+        },
+        control: {
+          nodeClaimDescriptor: vi.fn().mockRejectedValue(new Error("refused")),
+          localIntroductionDescriptor: vi.fn().mockResolvedValue(descriptor),
+        },
+        trust: { list: vi.fn().mockResolvedValue([]) },
+      }).connect();
+      return status.status === "ready" ? status.nodeId : status.status;
+    };
+
+    await expect(signIn([{ ...node, id: "node_mac" }, node])).resolves.toBe("node_pc");
+    // Nobody else's node, and nothing the backend of another Hub says.
+    await expect(signIn([{ ...node, effectiveRole: "viewer" }])).resolves.toBeNull();
+    await expect(signIn([{ ...node, environmentId: "env_mac" }])).resolves.toBeNull();
+    await expect(signIn([{ ...node, revokedAt: 1 }])).resolves.toBeNull();
+    await expect(
+      signIn([node], { ...local, hubOrigin: "https://other.example.test" }),
+    ).resolves.toBeNull();
   });
 
   it("records the connector enable before an interactive claim, and skips the claim without it", async () => {

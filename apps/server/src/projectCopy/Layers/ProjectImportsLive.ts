@@ -66,7 +66,7 @@ import { ProjectAvatarStore } from "../../project/Services/ProjectAvatarStore.ts
 import { TerminalOutputTail } from "../../project/worktreeSetupOutputTail.ts";
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import { renameWithRetry } from "../../renameWithRetry.ts";
+import { renameWithRetry } from "@ryco/shared/renameWithRetry";
 import { RestartSensitiveWork } from "../../updates/restartSensitiveWork.ts";
 import { WorkspaceAccessPolicy } from "../../workspace/Services/WorkspaceAccessPolicy.ts";
 import {

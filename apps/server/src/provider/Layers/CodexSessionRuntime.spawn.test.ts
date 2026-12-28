@@ -36,7 +36,10 @@ function refusingSpawner() {
   return { spawner, spawned };
 }
 
-const startRuntime = (processPriority: AgentProcessPriorityShape | undefined) => {
+const startRuntime = (
+  processPriority: AgentProcessPriorityShape | undefined,
+  tokenSaving?: boolean,
+) => {
   const { spawner, spawned } = refusingSpawner();
   return makeCodexSessionRuntime({
     threadId: ThreadId.make("thread-codex-priority"),
@@ -47,6 +50,7 @@ const startRuntime = (processPriority: AgentProcessPriorityShape | undefined) =>
     runtimeMode: "full-access",
     tokenMode: "balanced",
     ...(processPriority ? { processPriority } : {}),
+    ...(tokenSaving === undefined ? {} : { tokenSaving }),
   }).pipe(
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     Effect.scoped,
@@ -73,6 +77,15 @@ describe("makeCodexSessionRuntime agent priority", () => {
     Effect.gen(function* () {
       const { spawned } = yield* startRuntime(undefined);
       expect(spawned[0]!.options.env?.RYCO_THREAD_ID).toBe("thread-codex-priority");
+    }),
+  );
+
+  it.effect("keeps installed token-saving plugins out while token saving is off", () =>
+    Effect.gen(function* () {
+      const off = (yield* startRuntime(undefined, false)).spawned[0]!.options.env;
+      expect(off).toMatchObject({ CAVEMAN_DEFAULT_MODE: "off", LEAN_CTX_DISABLED: "1" });
+      const on = (yield* startRuntime(undefined)).spawned[0]!.options.env;
+      expect(on).not.toHaveProperty("CAVEMAN_DEFAULT_MODE");
     }),
   );
 

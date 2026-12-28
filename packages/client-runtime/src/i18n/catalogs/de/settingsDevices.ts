@@ -161,7 +161,7 @@ export default {
     "Dieses Backend ist nur auf diesem Computer erreichbar. Starte es mit einem Host außerhalb von Loopback neu, um Fernkopplung zu ermöglichen.",
   "network.controlledElsewhere":
     "Änderungen an der Netzwerkfreigabe starten das Backend neu und werden dort gesteuert, wo der Serverprozess gestartet wird.",
-  "local.title": "Lokales Backend verwalten",
+  "local.title": "Direkter Zugriff",
   "local.versionDrift": "Versionsabweichung",
   "local.versionDriftDescription":
     "Client {client}, Server {server}. Gleiche sie an, wenn RPC-Aufrufe oder Neuverbindungen fehlschlagen.",
@@ -263,7 +263,7 @@ export default {
   "addDevice.phoneHint":
     "Scanne ihn mit der Ryco-App oder mit der Kamera, um Ryco im Browser des Smartphones zu öffnen.",
   "addDevice.computerHint":
-    "Öffne auf dem anderen Computer Einstellungen → Verbindungen → Umgebung hinzufügen und gib diese Adresse und diesen Code ein.",
+    "Öffne auf dem anderen Computer Einstellungen → Geräte & Verbindungen → Gerät hinzufügen → Verbinden und gib diese Adresse und diesen Code ein.",
   "addDevice.moreOptions": "Weitere Optionen",
   "addDevice.nameLabel": "Gerätename (optional)",
   "addDevice.namePlaceholder": "z. B. iPad im Wohnzimmer",
@@ -289,7 +289,6 @@ export default {
   "addDevice.dead.expiredHint": "Erstelle einen neuen Code, um es erneut zu versuchen.",
   "addDevice.loadFailed": "„Gerät hinzufügen“ konnte nicht geöffnet werden",
   "addDevice.loadFailedRetry": "Versuch es erneut.",
-  "addDevice.cardDescription": "Smartphone, Browser oder Computer koppeln",
   "hosts.testFailed": "Verbindungstest fehlgeschlagen.",
   "hosts.title": "Geräte-Hosts über SSH",
   "hosts.description":

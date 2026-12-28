@@ -10,7 +10,6 @@ import { useLocaleFormatters } from "../../i18n/formatters";
 import { cn } from "../../lib/utils";
 import { useUpdateEverythingPlan } from "../../updates/useUpdateEverything";
 import { DeviceIcon } from "../DeviceIcon";
-import { AddDeviceCard } from "./AddDeviceEntry";
 import {
   readSettingsDeviceVersion,
   type SettingsDeviceVersion,
@@ -178,7 +177,7 @@ function DeviceCard({
   );
 }
 
-/** All devices: one card per device the nav lists, opening its page, and "Add a device". */
+/** On the website: one card per device the nav lists, opening its page. */
 export function SettingsDeviceCards({
   devices,
   primaryEnvironmentId,
@@ -191,28 +190,15 @@ export function SettingsDeviceCards({
   readonly onOpen: (environmentId: EnvironmentId) => void;
 }) {
   const t = useTranslation(settingsMessages);
-  const addCard = (
-    <AddDeviceCard
-      className={cn(
-        DEVICE_CARD_CLASS,
-        "items-center justify-center gap-1 border-dashed bg-transparent text-muted-foreground shadow-none hover:border-ring/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-      )}
-    />
-  );
   if (devices.length === 0) {
     return (
-      <div className="flex flex-col gap-2.5">
-        <SettingsCard>
-          <SettingsEmpty
-            icon={<MonitorIcon />}
-            title={t("device.emptyTitle")}
-            description={t("device.emptyDescription")}
-          />
-        </SettingsCard>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2.5">
-          {addCard}
-        </div>
-      </div>
+      <SettingsCard>
+        <SettingsEmpty
+          icon={<MonitorIcon />}
+          title={t("device.emptyTitle")}
+          description={t("device.emptyDescription")}
+        />
+      </SettingsCard>
     );
   }
   return (
@@ -231,7 +217,6 @@ export function SettingsDeviceCards({
           />
         </div>
       ))}
-      {addCard}
     </div>
   );
 }

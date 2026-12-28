@@ -1,6 +1,6 @@
 import { settingsDevicesMessages } from "@ryco/client-runtime/i18n/messages/settingsDevices";
 import { PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { isHostedHubMode } from "../../env";
 import { type Translator, useTranslation } from "../../i18n";
@@ -16,7 +16,7 @@ import { errorMessage } from "~/lib/errorMessage";
 const LazyAddDeviceDialog = preloadableLazy(() =>
   import("./AddDeviceDialog").then((module) => module.AddDeviceDialog),
 );
-// All devices' flow: this computer's access state with the dialog, on the first click.
+// Settings → Add a device: this computer's access state with the dialog, on the first click.
 const LazyAddDeviceFlow = preloadableLazy(() =>
   import("./ConnectionsSettings").then((module) => module.AddDeviceFlow),
 );
@@ -64,12 +64,18 @@ export function AddDeviceDialogHost(props: AddDeviceDialogProps) {
 }
 
 /**
- * All devices' "Add a device" card: pairs another device with this computer
- * through the same dialog as Access. Only this computer's owner sees it, never
- * in hosted mode (a hosted browser runs no backend of its own) or on the phone
- * tier. Nothing about this computer's access loads until the first click.
+ * Pairing a device with this computer through the same dialog as Access, for
+ * Settings → Add a device: whether this person may, and the dialog to open.
+ * Only this computer's owner may, never in hosted mode (a hosted browser runs
+ * no backend of its own) or on the phone tier. Nothing about this computer's
+ * access loads until the first click.
  */
-export function AddDeviceCard({ className }: { readonly className?: string }) {
+export function useAddDeviceFlow(): {
+  readonly available: boolean;
+  readonly open: () => void;
+  readonly preload: () => void;
+  readonly dialog: ReactNode;
+} {
   const t = useTranslation(settingsDevicesMessages);
   const tier = usePresentationTier();
   const { role } = useLocalSessionAccess();
@@ -81,26 +87,13 @@ export function AddDeviceCard({ className }: { readonly className?: string }) {
       reportLoadError(error, t);
     },
   });
-  if (isHostedHubMode() || tier === "phone" || role !== "owner") return null;
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => {
-          setWanted(true);
-          setOpening((current) => current + 1);
-        }}
-        onPointerEnter={() => void LazyAddDeviceFlow.preload()}
-        onFocus={() => void LazyAddDeviceFlow.preload()}
-        className={className}
-      >
-        <PlusIcon aria-hidden className="size-4" />
-        <span className="text-[13px] font-medium text-foreground">
-          {t("addDevice.title.default")}
-        </span>
-        <span className="text-xs text-muted-foreground">{t("addDevice.cardDescription")}</span>
-      </button>
-      {ready && opening > 0 ? <LazyAddDeviceFlow opening={opening} /> : null}
-    </>
-  );
+  return {
+    available: !isHostedHubMode() && tier !== "phone" && role === "owner",
+    open: () => {
+      setWanted(true);
+      setOpening((current) => current + 1);
+    },
+    preload: () => void LazyAddDeviceFlow.preload(),
+    dialog: ready && opening > 0 ? <LazyAddDeviceFlow opening={opening} /> : null,
+  };
 }

@@ -26,14 +26,14 @@ describe("acquireNode", () => {
         },
       } satisfies Pick<LocalApi, "persistence">,
     });
-    const { __resetLocalApiForTests } = await import("../localApi");
+    const { __resetLocalApiForTests } = await import("../localApi.testSupport");
     await __resetLocalApiForTests();
   });
 
   afterEach(async () => {
     resetSavedEnvironmentRegistryStoreForTests();
     resetSavedEnvironmentRuntimeStoreForTests();
-    const { __resetLocalApiForTests } = await import("../localApi");
+    const { __resetLocalApiForTests } = await import("../localApi.testSupport");
     await __resetLocalApiForTests();
     vi.unstubAllGlobals();
   });

@@ -63,10 +63,6 @@ const SEAM_LOADERS: Record<
     () => import("./components/hostedHub/home/WorkspaceHome"),
     () => import("./components/hostedHub/home/WorkspaceHome.standard"),
   ],
-  "components/hostedHub/shell/HubPageFrame.tsx": [
-    () => import("./components/hostedHub/shell/HubPageFrame"),
-    () => import("./components/hostedHub/shell/HubPageFrame.standard"),
-  ],
   "components/NoActiveThreadHostedStatus.tsx": [
     () => import("./components/NoActiveThreadHostedStatus"),
     () => import("./components/NoActiveThreadHostedStatus.standard"),

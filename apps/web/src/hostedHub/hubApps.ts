@@ -7,10 +7,12 @@ import type {
   HubAppTokenCreateResult,
   HubAppUpdateInput,
 } from "@ryco/contracts/hub-apps";
+import type { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import { EnvironmentId } from "@ryco/contracts";
 import { useEffect } from "react";
 import { create } from "zustand";
 
+import type { Translator } from "../i18n";
 import { createVisibilityAwarePoller } from "../lib/visibilityPolling";
 import { webAppLifecycle } from "../platform/appLifecycle";
 import type { AccountReadStatus } from "./accountIdentity";
@@ -22,6 +24,9 @@ import {
 } from "./hubAccount";
 import { hubAccountApi, HostedHubApiError } from "./hubAccountApi";
 import { appEnvironmentId } from "./hubDirectory";
+
+/** The words of `hubApps`, which every surface of connected apps speaks. */
+export type HubAppsTranslator = Translator<typeof hubAppsMessages.source>;
 
 /**
  * The account's connected apps (`docs/hub-apps.md`), as the Hub last answered.
@@ -204,29 +209,29 @@ export function useHubApps(intervalMs: number): HubAppsState {
   return useHubAppsStore();
 }
 
+/** Why a change was not made: a `change.<failure>` message. */
+export type HubAppsFailure = "sessionEnded" | "failed" | "gone" | "tooManyTokens";
+
 export type HubAppsMutationResult<T = undefined> =
   | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly message: string };
+  | { readonly ok: false; readonly failure: HubAppsFailure };
 
 async function mutate<T>(
   change: () => Promise<T>,
-  messages: Readonly<Record<string, string>> = {},
+  failures: Readonly<Record<string, HubAppsFailure>> = {},
 ): Promise<HubAppsMutationResult<T>> {
   try {
     return { ok: true, value: await change() };
   } catch (error) {
     if (await expireHubSessionIfUnauthorized(error)) {
-      return { ok: false, message: "Your session ended. Sign in again." };
+      return { ok: false, failure: "sessionEnded" };
     }
     const code = error instanceof HostedHubApiError ? error.code : "unavailable";
-    return {
-      ok: false,
-      message: messages[code] ?? "The Hub could not save that. Try again in a moment.",
-    };
+    return { ok: false, failure: failures[code] ?? "failed" };
   }
 }
 
-const GONE = { not_found: "This app is no longer connected." } as const;
+const GONE = { not_found: "gone" } as const;
 
 function replaceConnection(connection: HubAppConnection): void {
   const { overview } = useHubAppsStore.getState();
@@ -282,7 +287,7 @@ export async function createHubAppToken(
   input: HubAppTokenCreateInput,
 ): Promise<HubAppsMutationResult<HubAppTokenCreateResult>> {
   const result = await mutate(() => hubAccountApi.createHubAppToken(input), {
-    rate_limited: "Too many access tokens were made just now. Try again later.",
+    rate_limited: "tooManyTokens",
   });
   if (result.ok) replaceConnection(result.value.connection);
   return result;

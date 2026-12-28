@@ -152,6 +152,7 @@ import {
   type ProjectionSnapshotQueryShape,
 } from "../Services/ProjectionSnapshotQuery.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import type { ServerSettingsPatch } from "@ryco/contracts/settings";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { VcsStatusBroadcaster } from "../../vcs/VcsStatusBroadcaster.ts";
 import { GitWorkflowService, type GitWorkflowServiceShape } from "../../git/GitWorkflowService.ts";
@@ -206,6 +207,7 @@ describe("ProviderCommandReactor", () => {
     | ProjectionThreadUserInputRequestRepository
     | ProjectionPendingApprovalRepository
     | ContextHandoffCoordinator
+    | ServerSettingsService
     | SqlClient.SqlClient,
     unknown
   > | null = null;
@@ -878,6 +880,10 @@ describe("ProviderCommandReactor", () => {
     if (input?.startReactor !== false) await startReactor();
 
     return {
+      updateServerSettings: async (patch: ServerSettingsPatch) =>
+        await runtime!.runPromise(
+          Effect.flatMap(ServerSettingsService, (settings) => settings.updateSettings(patch)),
+        ),
       engine,
       sql: await runtime.runPromise(Effect.service(SqlClient.SqlClient)),
       run: <A, E>(effect: Effect.Effect<A, E>) => runtime!.runPromise(effect),
@@ -4043,6 +4049,57 @@ describe("ProviderCommandReactor", () => {
         ],
       ),
     });
+  });
+
+  it("applies a stored token mode only while token saving is on", async () => {
+    const harness = await createHarness();
+    const threadId = ThreadId.make("thread-1");
+    const createdAt = new Date().toISOString();
+    let turn = 0;
+    const send = async () => {
+      turn += 1;
+      await Effect.runPromise(
+        harness.engine.dispatch({
+          type: "thread.turn.start",
+          commandId: CommandId.make(`cmd-token-saving-${turn}`),
+          threadId,
+          message: {
+            messageId: asMessageId(`user-message-token-saving-${turn}`),
+            role: "user",
+            text: "go on",
+            attachments: [],
+          },
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          runtimeMode: "approval-required",
+          createdAt,
+        }),
+      );
+      await waitFor(() => harness.sendTurn.mock.calls.length === turn);
+    };
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "thread.token-mode.set",
+        commandId: CommandId.make("cmd-token-saving-mode"),
+        threadId,
+        tokenMode: "aggressive",
+        createdAt,
+      }),
+    );
+
+    // Off, as on every node where nobody chose: the mode waits, and never restarts a session.
+    await send();
+    await send();
+    expect(harness.startSession.mock.calls).toHaveLength(1);
+    expect(harness.startSession.mock.calls[0]?.[1]).toMatchObject({
+      tokenMode: "off",
+      tokenSaving: false,
+    });
+
+    await harness.updateServerSettings({ tokenSaving: true });
+    await send();
+    expect(harness.startSession.mock.calls).toHaveLength(2);
+    expect(harness.startSession.mock.calls[1]?.[1]).toMatchObject({ tokenMode: "aggressive" });
+    expect(harness.startSession.mock.calls[1]?.[1]).not.toHaveProperty("tokenSaving");
   });
 
   it("restarts the provider session when runtime mode is updated on the thread", async () => {

@@ -14,7 +14,6 @@ import { hostedWebConnectionScopes } from "./hostedConnectionScopes";
 import { selectHostedNodeRoute, useHostedNodeRouteNotice } from "./nodeRouteOrchestrator";
 import { hostedHubController, useHostedHubStore, type HostedHubState } from "./state";
 import { hostedCapabilityCopy } from "./switchTarget";
-import { hubNodeUnreachable } from "./hubNodeCopy";
 import type { HostedHubNode } from "./types";
 
 /**
@@ -88,22 +87,28 @@ export function appEnvironmentId(hubEnvironmentId: EnvironmentId): EnvironmentId
   return hubEnvironmentId;
 }
 
+/** Why a device's settings cannot be changed now. */
+export type HubNodeSettingsRefusal =
+  | { readonly reason: "unreachable" }
+  /** `message`: what the website's connection says about it, where it says something. */
+  | { readonly reason: "not-allowed"; readonly message: string | null };
+
 /**
  * Waits until the device's settings can be changed over the connection a
- * caller retains for it. What to say when they cannot, else `null`.
+ * caller retains for it. Why they cannot, else `null`.
  */
 export async function awaitHubNodeSettings(input: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
-}): Promise<string | null> {
+}): Promise<HubNodeSettingsRefusal | null> {
   const { environmentId, label } = input;
   const lease =
     readHostedNodeMutationLease(environmentId) ??
     (await waitForHostedNodeMutationLease(environmentId));
-  if (lease === null) return hubNodeUnreachable(label);
+  if (lease === null) return { reason: "unreachable" };
   const capability = readHostedRpcCapability(WS_METHODS.serverUpdateSettings, environmentId);
   if (capability.allowed) return null;
-  return hostedCapabilityCopy(capability, label) ?? `You cannot change settings on ${label}.`;
+  return { reason: "not-allowed", message: hostedCapabilityCopy(capability, label) };
 }
 
 export interface HubThreadDiscovery {

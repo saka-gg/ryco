@@ -1,3 +1,4 @@
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import {
   HUB_APP_NAME_MAX_CHARS,
   type HubAppAccess,
@@ -31,6 +32,7 @@ import {
 } from "../../../hostedHub/hubRoutes";
 import { openHostedHome } from "../../../hostedHub/nodeRouteOrchestrator";
 import { hostedHubController } from "../../../hostedHub/state";
+import { useTranslation } from "../../../i18n";
 import { runtimeModeConfig } from "../../chat/sessionPolicyPresentation";
 import { RycoLetterMark } from "../../RycoLetterMark";
 import { Alert, AlertDescription, AlertTitle } from "../../ui/alert";
@@ -59,6 +61,7 @@ import {
   hubAppAccessSentences,
   hubAppMayUseNode,
   initialHubAppAccess,
+  listInSentence,
   requestedButOff,
   type HubAppAccessSentence,
 } from "./hubAppAccess.logic";
@@ -90,6 +93,7 @@ export function HubConnectPage({
   /** Leaves for the app, at an address the page checked. */
   readonly navigate?: (redirectUrl: string) => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const requestId = useHubConnectRequestId();
   const [read, setRead] = useState<AuthorizationRead>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -116,13 +120,13 @@ export function HubConnectPage({
     return (
       <ConnectFrame>
         <h1 className="text-center font-semibold text-xl tracking-tight">
-          This sign-in could not be loaded
+          {t("connect.failedTitle")}
         </h1>
         <p role="alert" className="mt-2 text-center text-muted-foreground text-sm">
-          The Hub did not answer. Nothing was connected.
+          {t("connect.failed")}
         </p>
         <Button className="mt-6 w-full" size="lg" onClick={() => setAttempt((value) => value + 1)}>
-          Try again
+          {t("common.tryAgain")}
         </Button>
       </ConnectFrame>
     );
@@ -131,7 +135,7 @@ export function HubConnectPage({
     return (
       <ConnectFrame>
         <p role="status" className="sr-only">
-          Loading the app's request…
+          {t("connect.loading")}
         </p>
         <Skeleton className="mx-auto h-14 w-36 rounded-2xl" />
         <Skeleton className="mx-auto mt-6 h-6 w-64 rounded-md" />
@@ -183,16 +187,17 @@ function ConnectFrame({
 }
 
 function RequestGone() {
+  const t = useTranslation(hubAppsMessages);
   return (
     <ConnectFrame>
       <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
         <LinkIcon aria-hidden className="size-5" />
       </span>
       <h1 className="mt-5 text-center font-semibold text-xl tracking-tight">
-        This sign-in request has ended
+        {t("connect.endedTitle")}
       </h1>
       <p className="mx-auto mt-2 max-w-sm text-center text-muted-foreground text-sm leading-relaxed">
-        It expired or was already answered. Go back to the app and connect again.
+        {t("connect.ended")}
       </p>
       <Button
         variant="outline"
@@ -200,7 +205,7 @@ function RequestGone() {
         className="mt-6 w-full"
         onClick={() => navigateHub({ kind: "apps" })}
       >
-        See your apps
+        {t("connect.seeApps")}
       </Button>
     </ConnectFrame>
   );
@@ -219,8 +224,9 @@ function ConsentForm({
   readonly authorization: HubAppAuthorization;
   readonly navigate: (redirectUrl: string) => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const { client, existing, requestedPermissions, authorizationId } = authorization;
-  const identity = hubConnectIdentity(client);
+  const identity = hubConnectIdentity(t, client);
   // The devices as the request listed them, then as the apps overview knows
   // them: that notices a device turned on here, or in another tab meanwhile.
   const { overview } = useHubApps(CONNECT_PAGE_POLL_MS);
@@ -246,7 +252,7 @@ function ConsentForm({
   const accountId = useId();
   const detailsId = useId();
   const busy = answer.status !== "idle";
-  const issue = name.trim() === "" ? "Give this app a name." : hubAppAccessIssue(access);
+  const issue = name.trim() === "" ? t("common.nameMissing") : hubAppAccessIssue(t, access);
 
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true });
@@ -280,9 +286,11 @@ function ConsentForm({
       setAnswer({ status: "idle" });
       if (await expireHubSessionIfUnauthorized(cause)) return;
       setError(
-        cause instanceof HostedHubApiError && cause.status === 404
-          ? "This request expired or was already answered. Go back to the app and connect again."
-          : "The Hub could not answer the app. Try again in a moment.",
+        t(
+          cause instanceof HostedHubApiError && cause.status === 404
+            ? "connect.errorEnded"
+            : "connect.error",
+        ),
       );
     }
   };
@@ -321,9 +329,7 @@ function ConsentForm({
               tabIndex={-1}
               className="mt-5 text-balance text-center font-semibold text-xl tracking-tight outline-none"
             >
-              {existing
-                ? `Connect ${identity.name} again?`
-                : `Connect ${identity.name} to your Ryco?`}
+              {t(existing ? "connect.titleAgain" : "connect.title", { app: identity.name })}
             </h1>
             <IdentityLine identity={identity} />
 
@@ -346,7 +352,7 @@ function ConsentForm({
               onClick={() => setShowDetails((shown) => !shown)}
               className="mt-1 flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg text-muted-foreground text-sm outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring phone:min-h-11"
             >
-              {showDetails ? "Hide the details" : "Change what it may do"}
+              {t(showDetails ? "connect.hideDetails" : "connect.showDetails")}
               <ChevronDownIcon
                 aria-hidden
                 className={cn(
@@ -363,7 +369,7 @@ function ConsentForm({
               <div id={detailsId} className="space-y-7 pt-3 pb-4">
                 <div>
                   <Label htmlFor={nameId} className="flex">
-                    Name in your list
+                    {t("connect.listName")}
                   </Label>
                   <Input
                     id={nameId}
@@ -393,11 +399,11 @@ function ConsentForm({
               <div className="mt-4">
                 <HubAppAccountField
                   id={accountId}
-                  title={`${identity.name} account`}
+                  title={t("connect.accountTitle", { app: identity.name })}
                   appName={identity.name}
                   saved={savedAccount}
                   value={account}
-                  hint={`${identity.name} doesn't tell Ryco whose account it is. Only you see this.`}
+                  hint={t("connect.accountHint", { app: identity.name })}
                   disabled={busy}
                   onChange={setAccount}
                 />
@@ -407,7 +413,7 @@ function ConsentForm({
             {error ? (
               <Alert variant="error" className="mt-5">
                 <TriangleAlertIcon aria-hidden />
-                <AlertTitle>Not connected</AlertTitle>
+                <AlertTitle>{t("connect.errorTitle")}</AlertTitle>
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             ) : null}
@@ -422,20 +428,22 @@ function ConsentForm({
                 disabled={busy}
                 onClick={() => void respond("cancel")}
               >
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button
                 size="lg"
                 className="phone:min-h-11"
                 disabled={busy || issue !== null}
-                aria-label={answer.status === "connecting" ? "Connecting" : undefined}
+                aria-label={answer.status === "connecting" ? t("connect.connecting") : undefined}
                 onClick={() => void respond("connect")}
               >
-                <PendingLabel pending={answer.status === "connecting"}>Connect</PendingLabel>
+                <PendingLabel pending={answer.status === "connecting"}>
+                  {t("connect.connect")}
+                </PendingLabel>
               </Button>
             </div>
             <p role="status" className="mt-3 text-center text-muted-foreground text-xs">
-              {issue ?? CHANGE_LATER}
+              {issue ?? t("connect.changeLater")}
             </p>
           </HubEntrance>
         </>
@@ -444,7 +452,6 @@ function ConsentForm({
   );
 }
 
-const CHANGE_LATER = "You can change this or disconnect it any time under Apps.";
 /** The two answers, and after them the two ways on, in the same place. */
 const ANSWERS_CLASS_NAME = "mt-4 grid grid-cols-2 gap-2.5";
 
@@ -497,24 +504,28 @@ function AppPair({
 
 /** Who vouches for the app, and where the answer goes: hosts, never the app's own claims. */
 function IdentityLine({ identity }: { readonly identity: ReturnType<typeof hubConnectIdentity> }) {
+  const t = useTranslation(hubAppsMessages);
   const { verifiedHost, returnsTo } = identity;
   const sameHost = verifiedHost !== null && verifiedHost === returnsTo;
+  const strong = (chunks: string) => (
+    <span key="strong" className="text-foreground">
+      {chunks}
+    </span>
+  );
   return (
     <p className="mt-2 flex flex-wrap items-center justify-center gap-x-1.5 text-center text-muted-foreground text-sm">
       {verifiedHost !== null ? (
         <>
           <BadgeCheckIcon aria-hidden className="size-4 text-success" />
           <span>
-            Verified as <span className="text-foreground">{verifiedHost}</span>
-            {sameHost ? null : "."}
+            {t.rich(sameHost ? "connect.verified" : "connect.verifiedStop", {
+              host: verifiedHost,
+              strong,
+            })}
           </span>
         </>
       ) : null}
-      {sameHost ? null : (
-        <span>
-          Returns to <span className="text-foreground">{returnsTo}</span>
-        </span>
-      )}
+      {sameHost ? null : <span>{t.rich("connect.returnsTo", { app: returnsTo, strong })}</span>}
     </p>
   );
 }
@@ -535,10 +546,11 @@ function AccessSummary({
   readonly nodes: HubAppAuthorization["nodes"];
   readonly appName: string;
 }) {
-  const sentences = hubAppAccessSentences(access, nodes);
+  const t = useTranslation(hubAppsMessages);
+  const sentences = hubAppAccessSentences(t, access, nodes);
   return (
     <div className={cn(HUB_GROUP_CLASS_NAME, "mt-6 px-4 py-4")}>
-      <h2 className="text-muted-foreground text-xs">{appName} may</h2>
+      <h2 className="text-muted-foreground text-xs">{t("connect.may", { app: appName })}</h2>
       <ul role="list" className="mt-3 space-y-3">
         {sentences.map((sentence) => {
           const Icon =
@@ -564,15 +576,10 @@ function AccessSummary({
       </ul>
       {/* Before Connect, not after: what passes is readable at both ends of it. */}
       <p className="mt-4 border-border/60 border-t pt-3 text-muted-foreground text-xs leading-relaxed">
-        This Hub and {appName} can read what {appName} asks for and gets back.
+        {t("connect.readable", { app: appName })}
       </p>
     </div>
   );
-}
-
-function listOf(names: ReadonlyArray<string>): string {
-  if (names.length <= 2) return names.join(" and ");
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;
 }
 
 /**
@@ -587,6 +594,7 @@ function DevicesNow({
   readonly access: HubAppAccess;
   readonly nodes: HubAppAuthorization["nodes"];
 }) {
+  const t = useTranslation(hubAppsMessages);
   const chosen = nodes.filter((node) => hubAppMayUseNode(access, node.nodeId));
   const labels = (status: HubAppNode["status"]) =>
     chosen.filter((node) => node.status === status).map((node) => node.label);
@@ -596,11 +604,11 @@ function DevicesNow({
   const off = chosen.filter((node) => node.status === "off");
   if (ready.length === 0) return null;
   const lines = [
-    `Ready now: ${listOf(ready)}.`,
+    t("connect.readyNow", { devices: listInSentence(t, ready) }),
     offline.length > 0
-      ? `${listOf(offline)} ${offline.length === 1 ? "is" : "are"} offline.`
+      ? t("connect.offlineNow", { count: offline.length, devices: listInSentence(t, offline) })
       : null,
-    outdated.length > 0 ? `Update Ryco on ${listOf(outdated)} to use it there.` : null,
+    outdated.length > 0 ? t("connect.outdated", { devices: listInSentence(t, outdated) }) : null,
   ].filter((line) => line !== null);
   return (
     <div className="mt-1 text-muted-foreground text-xs leading-relaxed">
@@ -628,6 +636,7 @@ function DevicesNotice({
   readonly access: HubAppAccess;
   readonly nodes: HubAppAuthorization["nodes"];
 }) {
+  const t = useTranslation(hubAppsMessages);
   // Once one is on, the summary above names it.
   if (anyDeviceTakesApps(access, nodes)) return null;
   const reachable = nodes.filter((node) => hubAppMayUseNode(access, node.nodeId));
@@ -635,12 +644,10 @@ function DevicesNotice({
     <div className={cn(HUB_GROUP_CLASS_NAME, "mt-3 px-4 py-3.5")}>
       <p className="flex items-center gap-2.5 font-medium text-sm">
         <TriangleAlertIcon aria-hidden className="size-4 shrink-0 text-warning" />
-        No device takes apps yet
+        {t("connect.noDeviceTitle")}
       </p>
       <p className="mt-1 text-muted-foreground text-xs leading-relaxed">
-        {nodes.length === 0
-          ? "Add a device to this account first. The app can use it once connected apps are on there."
-          : "You can connect now, but there is nothing to work with until one of them does."}
+        {t(nodes.length === 0 ? "connect.noDeviceAtAll" : "connect.noDevice")}
       </p>
       {reachable.length > 0 ? (
         <ul role="list" className="mt-3 space-y-2">
@@ -666,6 +673,7 @@ function ConnectAs({
   /** Left out once the answer is given: it was given as this account. */
   readonly onSwitch?: () => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const account = useAccountIdentity();
   useEffect(() => {
     void refreshAccountProfile();
@@ -674,8 +682,19 @@ function ConnectAs({
     <div className="mt-5 flex min-h-12 items-center gap-2.5 border-border/60 border-t pt-4 text-sm phone:min-h-15">
       <HubAvatar initial={account.initial} />
       <p className="min-w-0 flex-1 truncate">
-        <span className="text-muted-foreground">Signed in as </span>
-        <span className="font-medium">{account.handle}</span>
+        {t.rich("connect.signedInAs", {
+          account: account.handle,
+          label: (chunks) => (
+            <span key="label" className="text-muted-foreground">
+              {chunks}
+            </span>
+          ),
+          strong: (chunks) => (
+            <span key="strong" className="font-medium">
+              {chunks}
+            </span>
+          ),
+        })}
       </p>
       {onSwitch ? (
         <Button
@@ -685,7 +704,7 @@ function ConnectAs({
           disabled={busy}
           onClick={onSwitch}
         >
-          Not you?
+          {t("connect.notYou")}
         </Button>
       ) : null}
     </div>
@@ -711,22 +730,21 @@ function AnsweredState({
   readonly redirectUrl: string | null;
   readonly navigate: (redirectUrl: string) => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
   return (
     <>
       <div role="status" className="hub-answer text-center">
         <h1 className="mt-5 text-balance font-semibold text-xl tracking-tight">
-          {connected ? `${appName} is connected` : "Not connected"}
+          {connected ? t("connect.done", { app: appName }) : t("connect.cancelled")}
         </h1>
         <p className="mx-auto mt-2 max-w-sm text-muted-foreground text-sm">
           {redirectUrl === null
-            ? "Ryco did not open the address the app asked to return to. You can close this page."
-            : connected
-              ? `Taking you back to ${appName}…`
-              : `Going back to ${appName}…`}
+            ? t("connect.redirectRefused")
+            : t(connected ? "connect.takingBack" : "connect.goingBack", { app: appName })}
         </p>
         {needsDevice ? (
           <p className="mx-auto mt-3 max-w-sm text-muted-foreground text-xs leading-relaxed">
-            Turn connected apps on for a device on your Hub's home before you use it.
+            {t("connect.turnOnFirst")}
           </p>
         ) : null}
       </div>
@@ -736,7 +754,7 @@ function AnsweredState({
         {/* The buttons stay as they were; only what they say changes. */}
         <div className={cn(ANSWERS_CLASS_NAME, redirectUrl === null && "grid-cols-1")}>
           <Button size="lg" variant="outline" className="phone:min-h-11" onClick={openHostedHome}>
-            <span className="hub-answer">Open Ryco</span>
+            <span className="hub-answer">{t("connect.openRyco")}</span>
           </Button>
           {redirectUrl !== null ? (
             <Button
@@ -744,12 +762,12 @@ function AnsweredState({
               className="min-w-0 phone:min-h-11"
               onClick={() => navigate(redirectUrl)}
             >
-              <span className="hub-answer truncate">Back to {appName}</span>
+              <span className="hub-answer truncate">{t("connect.backTo", { app: appName })}</span>
             </Button>
           ) : null}
         </div>
         <p className="mt-3 text-center text-muted-foreground text-xs">
-          {connected ? CHANGE_LATER : "Nothing was connected."}
+          {t(connected ? "connect.changeLater" : "connect.nothingConnected")}
         </p>
       </div>
     </>

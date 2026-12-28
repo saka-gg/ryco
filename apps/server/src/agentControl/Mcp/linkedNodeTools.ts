@@ -458,7 +458,7 @@ export const makeLinkedNodeToolCall = (deps: LinkedNodeToolDeps): LinkedNodeTool
           ? failTool("The delegated task's link has been replaced.")
           : link.role === "viewer"
             ? failTool(
-                `The link to ${link.peerLabel} only lets this node read. The owner can make it an operator link in Settings → Connections → Linked nodes.`,
+                `The link to ${link.peerLabel} only lets this node read. The owner can make it an operator link in Settings → Devices & connections → Linked devices.`,
               )
             : deps.submit({ session, authority: authority.value, requestId, plan });
       switch (name) {

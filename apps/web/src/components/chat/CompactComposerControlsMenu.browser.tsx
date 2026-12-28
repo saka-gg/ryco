@@ -323,6 +323,29 @@ describe("CompactComposerControlsMenu", () => {
     host.remove();
   });
 
+  it("has a token section only while the node's token saving is on", async () => {
+    const menu = (tokenMode: "balanced" | null) => (
+      <CompactComposerControlsMenu
+        interactionMode="default"
+        runtimeMode="approval-required"
+        tokenMode={tokenMode}
+        showInteractionModeToggle
+        askModeSupported
+        onInteractionModeChange={vi.fn()}
+        onRuntimeModeChange={vi.fn()}
+        onTokenModeChange={vi.fn()}
+      />
+    );
+    const screen = await render(menu("balanced"));
+    await page.getByLabelText("More composer controls").click();
+    await expect.element(page.getByText("Tokens", { exact: true })).toBeInTheDocument();
+
+    await screen.rerender(menu(null));
+    await expect.element(page.getByText("Access", { exact: true })).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("Tokens");
+    await screen.unmount();
+  });
+
   it("disables the ask mode item with an explanation when unsupported", async () => {
     const host = document.createElement("div");
     document.body.append(host);

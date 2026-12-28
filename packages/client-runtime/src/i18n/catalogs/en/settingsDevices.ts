@@ -158,7 +158,7 @@ export const settingsDevicesMessages = defineMessages("settingsDevices", {
     "This backend is only reachable on this machine. Restart it with a non-loopback host to enable remote pairing.",
   "network.controlledElsewhere":
     "Network exposure changes restart the backend and must be controlled where the server process is launched.",
-  "local.title": "Manage local backend",
+  "local.title": "Direct access",
   "local.versionDrift": "Version drift",
   "local.versionDriftDescription":
     "Client {client}, server {server}. Sync them if RPC calls or reconnects fail.",
@@ -257,7 +257,7 @@ export const settingsDevicesMessages = defineMessages("settingsDevices", {
   "addDevice.phoneHint":
     "Scan it with the Ryco app, or with the camera to open Ryco in the phone's browser.",
   "addDevice.computerHint":
-    "On the other computer, open Settings → Connections → Add environment and enter this address and code.",
+    "On the other computer, open Settings → Devices & connections → Add a device → Connect and enter this address and code.",
   "addDevice.moreOptions": "More options",
   "addDevice.nameLabel": "Device name (optional)",
   "addDevice.namePlaceholder": "e.g. Living room iPad",
@@ -282,7 +282,6 @@ export const settingsDevicesMessages = defineMessages("settingsDevices", {
   "addDevice.dead.expiredHint": "Create a new code to try again.",
   "addDevice.loadFailed": "Could not open Add a device",
   "addDevice.loadFailedRetry": "Try again.",
-  "addDevice.cardDescription": "Pair a phone, browser or computer",
   "hosts.testFailed": "Test connection failed.",
   "hosts.title": "Device hosts over SSH",
   "hosts.description":

@@ -13,7 +13,8 @@ import {
   presentContextMenuSheet,
 } from "../../../contextMenuSheetState";
 import { getPresentationTier, syncDocumentPresentationTier } from "../../../lib/presentationTier";
-import { __resetLocalApiForTests, readLocalApi } from "../../../localApi";
+import { readLocalApi } from "../../../localApi";
+import { __resetLocalApiForTests } from "../../../localApi.testSupport";
 import { ContextMenuActionSheetHost } from "./ContextMenuActionSheetHost";
 
 /**

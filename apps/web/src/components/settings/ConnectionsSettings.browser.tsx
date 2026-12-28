@@ -13,7 +13,7 @@ import {
   useSavedEnvironmentRegistryStore,
   type SavedEnvironmentRecord,
 } from "../../environments/runtime";
-import { __resetLocalApiForTests } from "../../localApi";
+import { __resetLocalApiForTests } from "../../localApi.testSupport";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 

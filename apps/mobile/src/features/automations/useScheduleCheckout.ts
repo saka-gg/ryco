@@ -13,7 +13,7 @@ import type {
   ProjectId,
   ServerProvider,
 } from "@ryco/contracts";
-import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts/orchestration";
+import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 import { useEffect, useMemo, useState } from "react";
 
 import { useWallClock } from "../../lib/useWallClock";
@@ -45,8 +45,11 @@ export interface ScheduleCheckout {
   readonly rows: ReadonlyArray<DialogRow>;
   readonly group: DialogCheckoutRows | null;
   readonly providers: ReadonlyArray<ServerProvider>;
-  /** The token mode a run without its own starts with (the machine's default). */
-  readonly defaultTokenMode: AgentTokenMode;
+  /**
+   * The token mode a run without its own starts with (the machine's default); null while the
+   * machine's token saving is off, when no mode applies.
+   */
+  readonly defaultTokenMode: AgentTokenMode | null;
   readonly queueProposals: ReadonlyArray<AgentControlProposalView>;
   /** Expired or failed proposals dismissed this session. */
   readonly dismissed: ReadonlySet<AgentControlProposalId>;
@@ -133,7 +136,8 @@ export function useScheduleCheckout(
     rows: group?.rows ?? [],
     group,
     providers: config?.providers ?? NO_PROVIDERS,
-    defaultTokenMode: config?.settings.defaultAgentTokenMode ?? DEFAULT_AGENT_TOKEN_MODE,
+    defaultTokenMode:
+      config && tokenSavingOn(config.settings) ? config.settings.defaultAgentTokenMode : null,
     queueProposals,
     dismissed,
     connected,

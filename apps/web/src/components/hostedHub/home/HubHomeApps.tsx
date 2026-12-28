@@ -1,8 +1,11 @@
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import type { HubAppsOverview } from "@ryco/contracts/hub-apps";
 import { ArrowRightIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
 import { openHubPage } from "../../../hostedHub/hubNavigation";
+import { useTranslation } from "../../../i18n";
+import { useLocaleFormatters } from "../../../i18n/formatters";
 import { Button } from "../../ui/button";
 import { HubAppAccountIdentity } from "../apps/HubAppAccount";
 import { HubAppConnectionIcon, HubAppIcon } from "../apps/HubAppIcon";
@@ -74,6 +77,8 @@ function AppRows({
   readonly overview: HubAppsOverview;
   readonly nowMs: number;
 }) {
+  const t = useTranslation(hubAppsMessages);
+  const formatters = useLocaleFormatters();
   const shown = overview.connections
     .toSorted((left, right) => (right.lastUsedAt ?? 0) - (left.lastUsedAt ?? 0))
     .slice(0, APP_ROWS);
@@ -87,7 +92,7 @@ function AppRows({
       className={cn(HUB_SURFACE_CLASS_NAME, "relative divide-y divide-border/50 overflow-hidden")}
     >
       {shown.map((connection) => {
-        const expired = expiredLabel(connection, nowMs);
+        const expired = expiredLabel(t, connection, nowMs);
         return (
           <li
             key={connection.connectionId}
@@ -113,7 +118,7 @@ function AppRows({
                 expired === null ? "text-muted-foreground" : "text-warning-foreground",
               )}
             >
-              {expired ?? lastUsedLabel(connection, nowMs)}
+              {expired ?? lastUsedLabel(t, formatters, connection, nowMs)}
             </span>
           </li>
         );

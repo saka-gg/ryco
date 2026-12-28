@@ -78,6 +78,8 @@ export interface SettingsReach {
   readonly hosted: boolean;
   /** The desktop app on this computer offers computer use. */
   readonly desktopComputerUse: boolean;
+  /** The desktop app, which holds a Hub account of its own (`docs/desktop-hub.md`). */
+  readonly desktopHub: boolean;
   /**
    * The device the page shows, or null while none is known. `gated` is true when
    * its role decides (hosted, or a device other than this app's own); `role` is
@@ -97,6 +99,8 @@ export function settingsStorageReachable(storage: SettingsStorage, reach: Settin
       return true;
     case "hub":
       return reach.hosted;
+    case "hub-app":
+      return !reach.hosted && reach.desktopHub;
     case "desktop":
       return !reach.hosted && reach.desktopComputerUse;
     case "this-computer":
@@ -120,6 +124,8 @@ export function settingsSectionListed(
   section: SettingsPageSectionId,
   reach: SettingsReach,
 ): boolean {
+  // A page inside another section is opened from there, never from the nav.
+  if (settingsSection(section).within !== undefined) return false;
   return settingsSection(section).parts.some(
     (storage) =>
       settingsStorageReachable(storage, reach) ||
@@ -127,6 +133,27 @@ export function settingsSectionListed(
         reach.device !== null &&
         (storage === "device" || storage === "device-read")),
   );
+}
+
+/** Whether the page can show a section: one the nav lists, or a page inside one. */
+export function settingsSectionShown(
+  section: SettingsPageSectionId,
+  reach: SettingsReach,
+): boolean {
+  const { within, parts } = settingsSection(section);
+  if (within === undefined) return settingsSectionListed(section, reach);
+  return (
+    settingsSectionListed(within, reach) &&
+    parts.some((storage) => settingsStorageReachable(storage, reach))
+  );
+}
+
+/** Whether choosing a section opens the Hub's own page instead of a panel here. */
+export function settingsSectionOpensHub(
+  section: SettingsPageSectionId,
+  reach: Pick<SettingsReach, "hosted">,
+): boolean {
+  return settingsSection(section).link === true && reach.hosted;
 }
 
 /** Whether a section shows the device bar: it has a reachable part stored on a device. */
@@ -182,6 +209,7 @@ export function settingsSectionReachable(
   return settingsStorageReachable(PHONE_SECTION_STORAGE[section], {
     hosted,
     desktopComputerUse: false,
+    desktopHub: false,
     device: { gated: hosted, role },
   });
 }
@@ -201,6 +229,7 @@ export function deviceSecurityReachable({
   return settingsStorageReachable("device", {
     hosted,
     desktopComputerUse: false,
+    desktopHub: false,
     device: { gated: hosted, role },
   });
 }

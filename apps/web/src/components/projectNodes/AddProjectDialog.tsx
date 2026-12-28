@@ -1040,10 +1040,10 @@ function AddProjectFlow(props: {
             className="cursor-pointer underline-offset-2 hover:text-foreground hover:underline"
             onClick={() => {
               closeAddProject();
-              openSettings("connections");
+              openSettings("add-device");
             }}
           >
-            Settings → Connections
+            Settings → Devices & connections
           </button>
           .
         </FooterSummary>

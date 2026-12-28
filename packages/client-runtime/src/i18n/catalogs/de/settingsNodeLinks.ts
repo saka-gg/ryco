@@ -1,5 +1,5 @@
 /**
- * German for Einstellungen → Alle Geräte → Verknüpfte Geräte. Machine-translated; needs review by
+ * German for Einstellungen → Geräte & Verbindungen → Verknüpfte Geräte. Machine-translated; needs review by
  * a fluent reader (`review: "machine"` in SUPPORTED_LOCALES until then).
  */
 import type { TranslationCatalog } from "../../messages.ts";
@@ -8,18 +8,17 @@ import type { settingsNodeLinksMessages } from "../en/settingsNodeLinks.ts";
 export default {
   "section.title": "Verknüpfte Geräte",
   "section.description":
-    "Ein Agent auf einem verknüpften Gerät kann auf dem anderen Gerät Threads auflisten, lesen und starten, mit der Rolle, die ihm dieses Gerät gibt.",
+    "Ein Agent auf einem verknüpften Gerät kann auf dem anderen Threads auflisten, lesen und starten, mit der Rolle, die es ihm gibt.",
   "section.link": "Geräte verknüpfen …",
   "section.empty":
-    "Noch keine Verknüpfungen. Verknüpfe zwei Geräte, damit ein Agent auf einem am anderen arbeiten kann.",
+    "Noch keine Verknüpfungen. Verknüpfe zwei Geräte, damit ein Agent auf dem einen auf dem anderen arbeiten kann.",
   "section.noNodes":
-    "Zum Verknüpfen brauchst du zwei Geräte, die dir gehören und eine aktuelle Ryco-Version ausführen.",
+    "Zum Verknüpfen brauchst du zwei eigene Geräte mit einer aktuellen Version von Ryco.",
   "node.loading": "Verknüpfungen werden geladen …",
   "node.connect": "Verknüpfungen laden",
   "node.timeout": "{node} hat sich nicht rechtzeitig verbunden. Versuche es erneut.",
   "node.loadFailed": "Verknüpfungen konnten nicht geladen werden: {message}",
   "node.retry": "Erneut versuchen",
-  "node.none": "Keine Verknüpfungen.",
   "unavailable.offline": "{node} ist offline",
   "unavailable.owner": "Du brauchst Besitzer-Zugriff auf {node}",
   "unavailable.update": "Aktualisiere Ryco auf {node}, um es zu verknüpfen",
@@ -62,7 +61,7 @@ export default {
   "update.failed": "Die Einstellung konnte nicht geändert werden: {message}",
   "dialog.title": "Geräte verknüpfen",
   "dialog.description":
-    "Ein Agent auf einem Gerät kann dann am anderen arbeiten: dort Threads auflisten, lesen und starten.",
+    "Ein Agent auf dem einen Gerät kann dann auf dem anderen arbeiten: dort Threads auflisten, lesen und starten.",
   "dialog.first": "Erstes Gerät",
   "dialog.second": "Zweites Gerät",
   "dialog.pickedFirst": "Als erstes Gerät gewählt",
@@ -73,7 +72,7 @@ export default {
     "Aus: Agents auf {node} starten und lenken Threads auf {peer}, ohne zu fragen.",
   "dialog.bothDirections": "Beide Richtungen",
   "dialog.bothDirectionsDescription":
-    "Auch {second} auf {first} handeln lassen. Jedes Gerät kann seine Richtung später entfernen.",
+    "Auch {second} auf {first} arbeiten lassen. Jedes Gerät kann seine Richtung später entfernen.",
   "dialog.cancel": "Abbrechen",
   "dialog.close": "Schließen",
   "dialog.submit": "Verknüpfen",
@@ -97,5 +96,5 @@ export default {
   "outcome.linked": "Die Geräte sind verknüpft.",
   "outcome.partial":
     "Eine Richtung ist verknüpft. Die andere ist fehlgeschlagen; behebe, was dort steht, und verknüpfe erneut.",
-  "outcome.failed": "Die Geräte konnten nicht verknüpft werden.",
+  "outcome.failed": "Die Geräte ließen sich nicht verknüpfen.",
 } as const satisfies TranslationCatalog<typeof settingsNodeLinksMessages.source>;

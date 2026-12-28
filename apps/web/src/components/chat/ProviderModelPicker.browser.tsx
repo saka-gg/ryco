@@ -36,7 +36,7 @@ import {
   DEFAULT_UNIFIED_SETTINGS,
   type UnifiedSettings,
 } from "@ryco/contracts/settings";
-import { __resetLocalApiForTests } from "../../localApi";
+import { __resetLocalApiForTests } from "../../localApi.testSupport";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 
 // Mock the environments/runtime module to provide a mock primary environment connection

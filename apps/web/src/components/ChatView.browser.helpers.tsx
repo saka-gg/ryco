@@ -66,7 +66,7 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { isMacPlatform } from "../lib/utils";
 import { syncDocumentPresentationTier } from "../lib/presentationTier";
 
-import { __resetLocalApiForTests } from "../localApi";
+import { __resetLocalApiForTests } from "../localApi.testSupport";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { resetGitAtomsForTests } from "../rpc/gitAtoms";
 import { resetProjectAtomsForTests } from "../rpc/projectAtoms";

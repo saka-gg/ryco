@@ -48,7 +48,7 @@ import {
   isGitCloneProgressLine,
   withGitCloneSlot,
 } from "./gitCloneCommon.ts";
-import { renameWithRetry } from "../renameWithRetry.ts";
+import { renameWithRetry } from "@ryco/shared/renameWithRetry";
 
 /** A clone no request has waited for during this long is stopped. */
 export const CLONE_ORPHAN_GRACE_MS = 10 * 60_000;

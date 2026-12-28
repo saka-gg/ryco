@@ -5,10 +5,11 @@ import type { HubAction } from "./hubStatus";
 /**
  * How this desktop puts its node on the Hub.
  *
- * `native-account` is the macOS flow: browser sign-in in Desktop main claims the
- * colocated node and verifies local trust without a device code. Every other
- * shipped desktop has no native account setup, so it enrols through the Hub's
- * device-code ceremony and an owner approves the exact fingerprint shown here.
+ * `native-account` is the flow of a computer with a security chip for the
+ * account's keys (a Mac, or a PC with a TPM): browser sign-in in Desktop main
+ * claims the colocated node and verifies local trust without a device code.
+ * Any other desktop enrols through the Hub's device-code ceremony, and an owner
+ * approves the exact fingerprint shown here.
  */
 export type HubSetupPath = "native-account" | "device-code";
 

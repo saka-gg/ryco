@@ -28,7 +28,8 @@ export type SettingsGroupId = (typeof SETTINGS_GROUPS)[number]["id"];
  * - `device-read`: the shown device's data that any role may read (archived threads).
  * - `this-computer`: the local backend this app runs (reach, pairing, clients). Never hosted.
  * - `desktop`: needs the desktop app on this computer (computer use).
- * - `hub`: the Hub account. Hosted only; it opens the Hub.
+ * - `hub`: the Hub account on the website. It opens the Hub's own page.
+ * - `hub-app`: the Hub account the desktop app holds, shown in its settings.
  */
 export type SettingsStorage =
   | "app"
@@ -36,7 +37,8 @@ export type SettingsStorage =
   | "device-read"
   | "this-computer"
   | "desktop"
-  | "hub";
+  | "hub"
+  | "hub-app";
 
 /**
  * The device page's tabs, in tab order, with where each keeps its values.
@@ -80,8 +82,10 @@ export interface SettingsSectionDefinition {
    * shows the device bar.
    */
   readonly parts: ReadonlyArray<SettingsStorage>;
-  /** Opens another page instead of rendering a panel. */
+  /** Opens another page instead of rendering a panel, where its Hub part is what shows. */
   readonly link?: true;
+  /** A page inside another section, which the nav marks while it shows. */
+  readonly within?: string;
 }
 
 /**
@@ -114,8 +118,8 @@ export const SETTINGS_SECTIONS = [
     id: "account",
     group: "you",
     title: "Account",
-    description: "Your Hub identity, sign-in and recovery, on the Hub.",
-    parts: ["hub"],
+    description: "Who you are on your Hub, and where you are signed in.",
+    parts: ["hub", "hub-app"],
     link: true,
   },
   {
@@ -168,6 +172,14 @@ export const SETTINGS_SECTIONS = [
     parts: ["device"],
   },
   {
+    id: "apps",
+    group: "agents",
+    title: "Connected apps",
+    description:
+      "Use Ryco from Claude, ChatGPT and other assistants. You decide what each may do, and where.",
+    parts: ["hub-app", "device"],
+  },
+  {
     id: "agent-control",
     group: "agents",
     title: "Agent Control",
@@ -177,9 +189,17 @@ export const SETTINGS_SECTIONS = [
   {
     id: "devices",
     group: "devices",
-    title: "All devices",
-    description: "Every device this app reaches. Open one for its own settings.",
+    title: "Devices & connections",
+    description: "Every device this app reaches, and how. Open one for its own settings.",
     parts: ["app", "this-computer"],
+  },
+  {
+    id: "add-device",
+    group: "devices",
+    title: "Add a device",
+    description: "A computer with Ryco on your network shows up here by itself.",
+    parts: ["this-computer"],
+    within: "devices",
   },
   {
     id: "device",
@@ -220,7 +240,10 @@ export const SETTINGS_SECTIONS = [
 
 export type SettingsPageSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
-export type SettingsSection = SettingsSectionDefinition & { readonly id: SettingsPageSectionId };
+export type SettingsSection = Omit<SettingsSectionDefinition, "within"> & {
+  readonly id: SettingsPageSectionId;
+  readonly within?: SettingsPageSectionId;
+};
 
 /**
  * Section ids from before the regroup. They still open settings, from stale

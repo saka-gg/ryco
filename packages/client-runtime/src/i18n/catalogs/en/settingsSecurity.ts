@@ -48,7 +48,7 @@ export const settingsSecurityMessages = defineMessages("settingsSecurity", {
   "panel.readFailed": "Unable to read the node's security state.",
   "remote.title": "Open Security on {node}",
   "remote.body":
-    "Security administration requires that node's direct local operator channel. Ryco has disabled these controls here so an action can never be applied to this Mac by mistake.",
+    "Security administration requires that node's direct local operator channel. Ryco has disabled these controls here so an action can never be applied to this computer by mistake.",
   "connection.local.headline": "Direct to a node on this machine",
   "connection.local.body":
     "This window talks to a Ryco node running here, on this machine. No Ryco Hub sits between them and nothing you send leaves this machine on its way to the node.",

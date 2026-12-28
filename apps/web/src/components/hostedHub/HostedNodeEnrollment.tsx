@@ -1,3 +1,4 @@
+import { hubEnrollmentMessages } from "@ryco/client-runtime/i18n/messages/hubEnrollment";
 import { AlertTriangleIcon, CheckCircle2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
@@ -5,11 +6,14 @@ import { expireHubAccountSession, useHubOrigin } from "../../hostedHub/hubAccoun
 import { hubAccountApi, HostedHubApiError } from "../../hostedHub/hubAccountApi";
 import { refreshHubDirectory } from "../../hostedHub/hubDirectory";
 import type { HostedNodeEnrollment } from "../../hostedHub/types";
+import { useTranslation } from "../../i18n";
+import { useLocaleFormatters } from "../../i18n/formatters";
 import { Button } from "../ui/button";
 import { DataList, DataListItem } from "../ui/data-list";
 import { Input, TOUCH_INPUT_CLASS_NAME } from "../ui/input";
 import { Label } from "../ui/label";
-import { SlidingTabs, type SlidingTab } from "../ui/sliding-tabs";
+import { SlidingTabs } from "../ui/sliding-tabs";
+import { enrollmentFailureText } from "./HostedNodeEnrollment.logic";
 import { HubCommandLine } from "./HubCommandLine";
 import { HubStepIndicator } from "./shell/HubStepIndicator";
 
@@ -21,6 +25,8 @@ export function HostedNodeEnrollmentFlow({
   /** Leaves it before a device was added or denied; like `onClose` without one. */
   readonly onCancel?: () => void;
 }) {
+  const t = useTranslation(hubEnrollmentMessages);
+  const formatters = useLocaleFormatters();
   const [input, setInput] = useState("");
   const [enrollment, setEnrollment] = useState<HostedNodeEnrollment | null>(null);
   const [status, setStatus] = useState<
@@ -66,10 +72,7 @@ export function HostedNodeEnrollmentFlow({
       await expireHubAccountSession();
       return;
     }
-    setMessage(
-      fallback ??
-        (error instanceof HostedHubApiError ? error.message : "Hub is temporarily unavailable."),
-    );
+    setMessage(fallback ?? enrollmentFailureText(t, error));
   };
 
   const lookup = async (event: FormEvent) => {
@@ -106,10 +109,7 @@ export function HostedNodeEnrollmentFlow({
       codeRef.current = "";
       setEnrollment(null);
       setStatus("input");
-      await handleFailure(
-        error,
-        "The approval result is unknown. Enter the device code again to verify its current state.",
-      );
+      await handleFailure(error, t("failure.approvalUnknown"));
     } finally {
       finishOperation(operation);
     }
@@ -145,15 +145,13 @@ export function HostedNodeEnrollmentFlow({
       <div>
         <CheckCircle2Icon aria-hidden className="size-8 text-primary" />
         <h1 className="mt-4 text-2xl font-semibold">
-          {status === "approved" ? "Device added" : "Request denied"}
+          {t(status === "approved" ? "done.approvedTitle" : "done.deniedTitle")}
         </h1>
         <p role="status" className="mt-2 text-sm text-muted-foreground">
-          {status === "approved"
-            ? "It finishes linking on its own and shows up on your home page within a few seconds."
-            : "This code cannot be used again. Start linking on the device once more if needed."}
+          {t(status === "approved" ? "done.approved" : "done.denied")}
         </p>
         <Button className="mt-5" onClick={() => close(onClose)}>
-          Back to your devices
+          {t("done.back")}
         </Button>
       </div>
     );
@@ -162,32 +160,34 @@ export function HostedNodeEnrollmentFlow({
   if (enrollment) {
     return (
       <div>
-        <HubStepIndicator step={2} total={2} label="Review and approve" />
-        <h1 className="text-2xl font-semibold tracking-tight">Is this your device?</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Compare these details with what the device shows, the fingerprint above all. Approve only
-          if every field matches.
-        </p>
+        <HubStepIndicator
+          step={2}
+          total={2}
+          label={t("review.step")}
+          position={t("step", { step: 2, total: 2 })}
+        />
+        <h1 className="text-2xl font-semibold tracking-tight">{t("review.title")}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">{t("review.description")}</p>
         {/* The same primitive the node detail sheet uses. The fingerprint is
             the security-critical comparison, and one shared identifier
             treatment is what keeps it from wrapping differently on the two
             screens a reviewer holds side by side. */}
         <DataList className="mt-5 rounded-xl border border-border bg-background p-4">
-          <DataListItem term="Label">
+          <DataListItem term={t("review.label")}>
             <span className="font-medium break-words">{enrollment.label}</span>
           </DataListItem>
-          <DataListItem term="Platform">
+          <DataListItem term={t("review.platform")}>
             {`${enrollment.platformOs} · ${enrollment.platformArch}`}
           </DataListItem>
-          <DataListItem term="Version" mono>
+          <DataListItem term={t("review.version")} mono>
             {enrollment.clientVersion}
           </DataListItem>
-          <DataListItem term="Algorithm">{enrollment.algorithm}</DataListItem>
-          <DataListItem term="Fingerprint" mono>
+          <DataListItem term={t("review.algorithm")}>{enrollment.algorithm}</DataListItem>
+          <DataListItem term={t("review.fingerprint")} mono>
             {enrollment.fingerprint}
           </DataListItem>
-          <DataListItem term="Expires">
-            {new Date(enrollment.expiresAt).toLocaleString()}
+          <DataListItem term={t("review.expires")}>
+            {formatters.date(enrollment.expiresAt)}
           </DataListItem>
         </DataList>
         {message ? (
@@ -198,32 +198,32 @@ export function HostedNodeEnrollmentFlow({
         {status === "confirm-denial" ? (
           <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
             <p className="flex gap-2 text-sm">
-              <AlertTriangleIcon aria-hidden className="mt-0.5 size-4 shrink-0" /> Denial is
-              permanent for this device code.
+              <AlertTriangleIcon aria-hidden className="mt-0.5 size-4 shrink-0" />{" "}
+              {t("review.denyWarning")}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button variant="destructive" disabled={pending} onClick={() => void deny()}>
-                Confirm denial
+                {t("review.denyConfirm")}
               </Button>
               <Button variant="outline" disabled={pending} onClick={() => setStatus("review")}>
-                Keep reviewing
+                {t("review.denyCancel")}
               </Button>
             </div>
           </div>
         ) : (
           <div className="mt-5 flex flex-wrap gap-2">
             <Button disabled={pending} onClick={() => void approve()}>
-              {pending ? "Approving…" : "Approve device"}
+              {t(pending ? "review.approving" : "review.approve")}
             </Button>
             <Button
               variant="outline"
               disabled={pending}
               onClick={() => setStatus("confirm-denial")}
             >
-              Deny
+              {t("review.deny")}
             </Button>
             <Button variant="ghost" disabled={pending} onClick={() => close(onCancel)}>
-              Cancel
+              {t("cancel")}
             </Button>
           </div>
         )}
@@ -233,35 +233,52 @@ export function HostedNodeEnrollmentFlow({
 
   return (
     <div>
-      <HubStepIndicator step={1} total={2} label="Enter the device code" />
-      <h1 className="text-2xl font-semibold tracking-tight">Add a device</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Link a computer that runs Ryco to your account and you can reach its projects and agents
-        from any browser.
-      </p>
+      <HubStepIndicator
+        step={1}
+        total={2}
+        label={t("enter.step")}
+        position={t("step", { step: 1, total: 2 })}
+      />
+      <h1 className="text-2xl font-semibold tracking-tight">{t("enter.title")}</h1>
+      <p className="mt-2 text-sm text-muted-foreground">{t("enter.description")}</p>
 
       <ol className="mt-6 space-y-3">
-        <EnrollmentStep index={1} title="Start linking on that computer">
+        <EnrollmentStep index={1} title={t("start.title")}>
           <SlidingTabs
-            tabs={ENROLLMENT_SOURCES}
+            tabs={ENROLLMENT_SOURCES.map((id) => ({ id, label: t(`start.source.${id}`) }))}
             activeId={source}
             onSelect={setSource}
             density="compact"
-            aria-label="Where Ryco runs"
+            aria-label={t("start.source")}
           />
           {source === "desktop" ? (
             <div className="mt-3 space-y-2 text-sm text-muted-foreground">
               <p>
-                In Ryco Desktop open <span className="text-foreground">Settings → Hub</span> and
-                choose <span className="text-foreground">Connect account</span>. Signing in there
-                links the computer on its own, with no code.
+                {t.rich("start.desktop", {
+                  path: (chunks) => (
+                    <span key="path" className="text-foreground">
+                      {chunks}
+                    </span>
+                  ),
+                  action: (chunks) => (
+                    <span key="action" className="text-foreground">
+                      {chunks}
+                    </span>
+                  ),
+                })}
               </p>
               <p>
-                Using a Hub other than the default? Set its address to{" "}
-                <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground text-xs">
-                  {hubOrigin}
-                </code>{" "}
-                first. If Desktop shows a device code, enter it below.
+                {t.rich("start.otherHub", {
+                  hub: hubOrigin,
+                  address: (chunks) => (
+                    <code
+                      key="address"
+                      className="rounded bg-muted px-1 py-0.5 font-mono text-foreground text-xs"
+                    >
+                      {chunks}
+                    </code>
+                  ),
+                })}
               </p>
             </div>
           ) : (
@@ -275,21 +292,20 @@ export function HostedNodeEnrollmentFlow({
               />
               <HubCommandLine command="ryco hub enroll" />
               <p className="text-muted-foreground text-xs">
-                No Ryco there yet? Install it first with{" "}
-                <code className="font-mono text-foreground">npm install -g ryco-cli</code>.
+                {t.rich("start.install", { command: inlineCommand })}
               </p>
             </div>
           )}
         </EnrollmentStep>
 
-        <EnrollmentStep index={2} title="Enter the code it shows">
+        <EnrollmentStep index={2} title={t("code.title")}>
           {message ? (
             <p role="alert" className="mb-3 text-sm text-destructive">
               {message}
             </p>
           ) : null}
           <form autoComplete="off" onSubmit={(event) => void lookup(event)}>
-            <Label htmlFor="hub-node-device-code">Device code</Label>
+            <Label htmlFor="hub-node-device-code">{t("code.label")}</Label>
             <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
               <Input
                 id="hub-node-device-code"
@@ -297,42 +313,40 @@ export function HostedNodeEnrollmentFlow({
                 autoFocus
                 maxLength={16}
                 value={input}
+                // oxlint-disable-next-line ryco/no-untranslated-text -- the shape of a code
                 placeholder="XXXX-XXXX"
                 className={`font-mono text-base tracking-[0.2em] uppercase sm:max-w-64 ${TOUCH_INPUT_CLASS_NAME}`}
                 onChange={(event) => setInput(event.currentTarget.value)}
               />
               <div className="flex shrink-0 gap-2">
                 <Button type="submit" disabled={pending}>
-                  {pending ? "Looking up…" : "Review device"}
+                  {t(pending ? "code.submitting" : "code.submit")}
                 </Button>
                 <Button type="button" variant="outline" onClick={() => close(onCancel)}>
-                  Cancel
+                  {t("cancel")}
                 </Button>
               </div>
             </div>
-            <p className="mt-2 text-muted-foreground text-xs">
-              Codes expire after ten minutes. You compare the device's details before anything is
-              approved.
-            </p>
+            <p className="mt-2 text-muted-foreground text-xs">{t("code.hint")}</p>
           </form>
         </EnrollmentStep>
       </ol>
 
       <p className="mt-5 text-muted-foreground text-xs">
-        Signing in with a password and two-factor authentication? Run{" "}
-        <code className="font-mono text-foreground">ryco hub login</code> on the device instead and
-        skip the code.
+        {t.rich("code.login", { command: inlineCommand })}
       </p>
     </div>
   );
 }
 
-type EnrollmentSource = "desktop" | "terminal";
+const ENROLLMENT_SOURCES = ["desktop", "terminal"] as const;
+type EnrollmentSource = (typeof ENROLLMENT_SOURCES)[number];
 
-const ENROLLMENT_SOURCES: readonly SlidingTab<EnrollmentSource>[] = [
-  { id: "desktop", label: "Desktop app" },
-  { id: "terminal", label: "Terminal" },
-];
+const inlineCommand = (command: string) => (
+  <code key="command" className="font-mono text-foreground">
+    {command}
+  </code>
+);
 
 /** The Hub a bare `--hub` already points at, so the command needs no origin. */
 export const DEFAULT_HUB_ORIGIN = "https://app.ryco.space";

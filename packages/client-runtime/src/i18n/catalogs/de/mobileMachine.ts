@@ -315,6 +315,9 @@ export default {
   "agents.mcp.reloading": "Wird neu geladen …",
   "agents.mcp.reloadDetail": "Startet die MCP-Server von {provider} neu.",
   "agents.mcp.enable": "{name} aktivieren",
+  "agents.tokenSaving.title": "Token sparen",
+  "agents.tokenSaving.footer":
+    "Kürzere Antworten und Plugins, die Ausgaben verdichten; ausgeschaltet bleiben beide dem Nachrichtenfeld und neuen Sitzungen fern.",
   "agents.plugins.title": "Plugins",
   "agents.plugins.footer":
     "Ausgewählte Helfer, die kürzen, was Agents lesen oder schreiben. Eine Installation läuft auf dem Rechner.",

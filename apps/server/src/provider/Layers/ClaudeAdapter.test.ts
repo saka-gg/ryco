@@ -1278,6 +1278,40 @@ describe("ClaudeAdapterLive", () => {
     );
   });
 
+  it.effect("leaves installed token-saving plugins out while token saving is off", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const start = (tokenSaving?: false) =>
+        adapter.startSession({
+          runtimeSessionId: RuntimeSessionId.make(`test-claudeadapter-token-saving-${tokenSaving}`),
+          threadId: THREAD_ID,
+          provider: ProviderDriverKind.make("claudeAgent"),
+          runtimeMode: "full-access",
+          tokenMode: "off",
+          ...(tokenSaving === undefined ? {} : { tokenSaving }),
+        });
+      yield* start(false);
+      const off = harness.getLastCreateQueryInput()?.options;
+      assert.equal(off?.env?.CAVEMAN_DEFAULT_MODE, "off");
+      assert.deepInclude(off?.settings, {
+        enabledPlugins: {
+          "caveman@caveman": false,
+          "token-optimizer@alexgreensh-token-optimizer": false,
+        },
+      });
+
+      yield* adapter.stopSession(THREAD_ID);
+      yield* start();
+      const on = harness.getLastCreateQueryInput()?.options;
+      assert.notProperty(on?.env, "CAVEMAN_DEFAULT_MODE");
+      assert.notProperty(on?.settings ?? {}, "enabledPlugins");
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
   it.effect("marks the Claude Code process with its thread", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {

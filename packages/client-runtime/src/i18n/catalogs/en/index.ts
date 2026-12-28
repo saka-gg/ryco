@@ -4,8 +4,12 @@
  * chunk carries only its own English.
  */
 import { automationsMessages } from "./automations.ts";
+import { hubAppsMessages } from "./hubApps.ts";
+import { hubEnrollmentMessages } from "./hubEnrollment.ts";
+import { hubNearbyMessages } from "./hubNearby.ts";
 import { mobileMachineMessages } from "./mobileMachine.ts";
 import { mobileSettingsMessages } from "./mobileSettings.ts";
+import { nodeRevokeMessages } from "./nodeRevoke.ts";
 import { projectSettingsDialogMessages } from "./projectSettingsDialog.ts";
 import { pullRequestsMessages } from "./pullRequests.ts";
 import { pullRequestsChangesMessages } from "./pullRequestsChanges.ts";
@@ -20,6 +24,7 @@ import { settingsComputerUseMessages } from "./settingsComputerUse.ts";
 import { settingsDataMessages } from "./settingsData.ts";
 import { settingsDevicesMessages } from "./settingsDevices.ts";
 import { settingsDiagnosticsMessages } from "./settingsDiagnostics.ts";
+import { settingsHubMessages } from "./settingsHub.ts";
 import { settingsInboxMessages } from "./settingsInbox.ts";
 import { settingsKeyboardMessages } from "./settingsKeyboard.ts";
 import { settingsNodeMessages } from "./settingsNode.ts";
@@ -34,6 +39,7 @@ import { settingsSharingMessages } from "./settingsSharing.ts";
 import { settingsSourceControlMessages } from "./settingsSourceControl.ts";
 import { settingsUpdatesMessages } from "./settingsUpdates.ts";
 import { settingsUsageMessages } from "./settingsUsage.ts";
+import { settingsWindowsMessages } from "./settingsWindows.ts";
 import { sidebarMessages } from "./sidebar.ts";
 import { statisticsMessages } from "./statistics.ts";
 import { tasksMessages } from "./tasks.ts";
@@ -41,8 +47,12 @@ import { temporaryChatMessages } from "./temporaryChat.ts";
 
 export const SOURCE_NAMESPACES = [
   automationsMessages,
+  hubAppsMessages,
+  hubEnrollmentMessages,
+  hubNearbyMessages,
   mobileMachineMessages,
   mobileSettingsMessages,
+  nodeRevokeMessages,
   projectSettingsDialogMessages,
   pullRequestsMessages,
   pullRequestsChangesMessages,
@@ -57,6 +67,7 @@ export const SOURCE_NAMESPACES = [
   settingsDataMessages,
   settingsDevicesMessages,
   settingsDiagnosticsMessages,
+  settingsHubMessages,
   settingsInboxMessages,
   settingsKeyboardMessages,
   settingsNodeMessages,
@@ -71,6 +82,7 @@ export const SOURCE_NAMESPACES = [
   settingsSourceControlMessages,
   settingsUpdatesMessages,
   settingsUsageMessages,
+  settingsWindowsMessages,
   sidebarMessages,
   statisticsMessages,
   tasksMessages,

@@ -99,6 +99,7 @@ const SERVER_SETTING_HOMES = {
   worktreeBranchChangeTypes: "projects",
   defaultThreadEnvMode: "projects",
   defaultAgentTokenMode: "plugins",
+  tokenSaving: "plugins",
   addProjectBaseDirectory: "projects",
   textGenerationModelSelection: "source-control",
   commitMessageInstructions: "source-control",
@@ -116,7 +117,7 @@ const SERVER_SETTING_HOMES = {
   statisticsOutsideSessions: "usage",
   observability: "diagnostics",
   agentControl: "agent-control",
-  hubApps: "agent-control",
+  hubApps: "apps",
   localNetworkConnections: "device",
   nearbyDiscovery: "device",
   // Ryco's own MCP servers and hidden skills (Settings → MCP servers); project switches also

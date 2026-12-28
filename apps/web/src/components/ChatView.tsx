@@ -286,6 +286,7 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { newCommandId, newDraftId, newMessageId, newProjectId, newThreadId } from "~/lib/utils";
 import { isChatProject } from "@ryco/shared/projectKind";
 import { threadSnoozeWokeAt } from "@ryco/shared/threadSnooze";
+import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 import { getProviderSupportsAskMode, resolveSelectableProvider } from "../providerModels";
 import { useProjectGroupingSettings } from "../hooks/useProjectGroupingSettings";
 import { useSettings } from "../hooks/useSettings";
@@ -2284,7 +2285,7 @@ export default function ChatView(props: ChatViewProps) {
               {switchingOn ? "Switching on..." : "Switch on"}
             </Button>
             <Button size="xs" variant="outline" onClick={() => openSettings("devices")}>
-              Connections
+              Devices & connections
             </Button>
           </>
         ),
@@ -2325,7 +2326,7 @@ export default function ChatView(props: ChatViewProps) {
                 : "Reconnect"}
             </Button>
             <Button size="xs" variant="outline" onClick={() => openSettings("devices")}>
-              Connections
+              Devices & connections
             </Button>
           </>
         ),
@@ -8311,6 +8312,7 @@ export default function ChatView(props: ChatViewProps) {
                     runtimeMode={runtimeMode}
                     interactionMode={interactionMode}
                     tokenMode={tokenMode}
+                    tokenSaving={serverConfig ? tokenSavingOn(serverConfig.settings) : false}
                     lockedProvider={lockedProvider}
                     providerStatuses={composerProviderStatuses}
                     activeThreadModelSelection={activeThread?.modelSelection}

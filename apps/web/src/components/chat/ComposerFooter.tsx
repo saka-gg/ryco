@@ -54,6 +54,114 @@ const SELECT_OPEN_SUPPRESSION_MS = 300;
 /** The secondary line under each mode option's label: a step below the label. */
 const MODE_OPTION_DESCRIPTION_CLASS_NAME = "text-[11px] leading-3.5 text-muted-foreground";
 
+/** The token mode, shown while the node's token saving is on (`@ryco/shared/tokenSaving`). */
+function ComposerTokenModeSelect(props: {
+  readonly value: AgentTokenMode;
+  readonly onChange: (mode: AgentTokenMode) => void;
+}) {
+  const tokenModeOption = tokenModePresentation[props.value];
+  const TokenModeIcon = tokenModeOption.icon;
+  const wideComposerControlsAutoCollapse = useUiStateStore(
+    (state) => state.wideComposerControlsAutoCollapse,
+  );
+  const [open, setOpen] = useState(false);
+  const [openSuppressed, setOpenSuppressed] = useState(false);
+  const suppressOpenUntilRef = useRef(0);
+  const suppressOpenTimeoutRef = useRef<number | null>(null);
+  const suppressOpen = useCallback(() => {
+    suppressOpenUntilRef.current = performance.now() + SELECT_OPEN_SUPPRESSION_MS;
+    setOpenSuppressed(true);
+    if (suppressOpenTimeoutRef.current !== null) {
+      window.clearTimeout(suppressOpenTimeoutRef.current);
+    }
+    suppressOpenTimeoutRef.current = window.setTimeout(() => {
+      suppressOpenTimeoutRef.current = null;
+      setOpenSuppressed(false);
+    }, SELECT_OPEN_SUPPRESSION_MS);
+  }, []);
+  const closeAfterItemPress = useCallback(() => {
+    suppressOpen();
+    window.setTimeout(() => setOpen(false), 0);
+  }, [suppressOpen]);
+  useEffect(
+    () => () => {
+      if (suppressOpenTimeoutRef.current !== null) {
+        window.clearTimeout(suppressOpenTimeoutRef.current);
+      }
+    },
+    [],
+  );
+  return (
+    <Select
+      value={props.value}
+      open={open}
+      onOpenChange={(next) => {
+        if (next && performance.now() < suppressOpenUntilRef.current) {
+          return;
+        }
+        setOpen(next);
+      }}
+      onValueChange={(value) => {
+        if (!value) return;
+        props.onChange(value as AgentTokenMode);
+        suppressOpen();
+        setOpen(false);
+      }}
+    >
+      <SelectTrigger
+        variant="ghost"
+        size="xs"
+        className={cn(
+          "group/composer-label-control gap-1 px-1.5 font-medium text-muted-foreground/80 hover:text-foreground/80 sm:px-1.5",
+          wideComposerControlsAutoCollapse && "min-w-7 justify-center px-1 sm:px-1",
+          wideComposerControlsAutoCollapse && "[&_[data-slot=select-icon]]:hidden",
+        )}
+        aria-label={`Token mode: ${tokenModeOption.triggerLabel}`}
+        title={tokenModeOption.description}
+      >
+        {wideComposerControlsAutoCollapse ? (
+          <ComposerExpandableLabelControl
+            collapsed
+            expanded={open || openSuppressed}
+            icon={<TokenModeIcon className="size-4" />}
+            label={<SelectValue>{tokenModeOption.triggerLabel}</SelectValue>}
+          />
+        ) : (
+          <>
+            <TokenModeIcon className="size-4" />
+            <SelectValue>{tokenModeOption.triggerLabel}</SelectValue>
+          </>
+        )}
+      </SelectTrigger>
+      <SelectPopup
+        alignItemWithTrigger={false}
+        className="w-60 [&_[data-slot=select-item]]:min-h-7"
+      >
+        {tokenModeOptions.map((mode) => {
+          const option = tokenModePresentation[mode];
+          const OptionIcon = option.icon;
+          return (
+            <SelectItem
+              key={mode}
+              value={mode}
+              className="min-w-0 py-1.5"
+              onClick={closeAfterItemPress}
+            >
+              <div className="grid min-w-0 gap-0.5">
+                <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                  <OptionIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  {option.label}
+                </span>
+                <span className={MODE_OPTION_DESCRIPTION_CLASS_NAME}>{option.description}</span>
+              </div>
+            </SelectItem>
+          );
+        })}
+      </SelectPopup>
+    </Select>
+  );
+}
+
 export const ComposerFooterModeControls = memo(function ComposerFooterModeControls(props: {
   showInteractionModeToggle: boolean;
   askModeSupported: boolean;
@@ -61,15 +169,14 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   autoModeUnavailableReason?: string | null | undefined;
   interactionMode: ProviderInteractionMode;
   runtimeMode: RuntimeMode;
-  tokenMode: AgentTokenMode;
+  /** Null while the node's token saving is off: no control for it. */
+  tokenMode: AgentTokenMode | null;
   onInteractionModeChange: (mode: ProviderInteractionMode) => void;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
   onTokenModeChange: (mode: AgentTokenMode) => void;
 }) {
   const runtimeModeOption = runtimeModeConfig[props.runtimeMode];
   const RuntimeModeIcon = runtimeModeOption.icon;
-  const tokenModeOption = tokenModePresentation[props.tokenMode];
-  const TokenModeIcon = tokenModeOption.icon;
   const interactionModeOption = interactionModeConfig[props.interactionMode];
   const InteractionModeIcon = interactionModeOption.icon;
   const wideComposerControlsAutoCollapse = useUiStateStore(
@@ -77,17 +184,13 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   );
   const [interactionModeSelectOpen, setInteractionModeSelectOpen] = useState(false);
   const [runtimeModeSelectOpen, setRuntimeModeSelectOpen] = useState(false);
-  const [tokenModeSelectOpen, setTokenModeSelectOpen] = useState(false);
   const [interactionModeSelectOpenSuppressed, setInteractionModeSelectOpenSuppressed] =
     useState(false);
   const [runtimeModeSelectOpenSuppressed, setRuntimeModeSelectOpenSuppressed] = useState(false);
-  const [tokenModeSelectOpenSuppressed, setTokenModeSelectOpenSuppressed] = useState(false);
   const interactionModeSuppressOpenUntilRef = useRef(0);
   const runtimeModeSuppressOpenUntilRef = useRef(0);
-  const tokenModeSuppressOpenUntilRef = useRef(0);
   const interactionModeSuppressOpenTimeoutRef = useRef<number | null>(null);
   const runtimeModeSuppressOpenTimeoutRef = useRef<number | null>(null);
-  const tokenModeSuppressOpenTimeoutRef = useRef<number | null>(null);
   const isSelectOpenSuppressed = useCallback((suppressUntilRef: { current: number }) => {
     return performance.now() < suppressUntilRef.current;
   }, []);
@@ -113,17 +216,6 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
       setRuntimeModeSelectOpenSuppressed(false);
     }, SELECT_OPEN_SUPPRESSION_MS);
   }, []);
-  const startTokenModeOpenSuppression = useCallback(() => {
-    tokenModeSuppressOpenUntilRef.current = performance.now() + SELECT_OPEN_SUPPRESSION_MS;
-    setTokenModeSelectOpenSuppressed(true);
-    if (tokenModeSuppressOpenTimeoutRef.current !== null) {
-      window.clearTimeout(tokenModeSuppressOpenTimeoutRef.current);
-    }
-    tokenModeSuppressOpenTimeoutRef.current = window.setTimeout(() => {
-      tokenModeSuppressOpenTimeoutRef.current = null;
-      setTokenModeSelectOpenSuppressed(false);
-    }, SELECT_OPEN_SUPPRESSION_MS);
-  }, []);
   const closeInteractionModeSelectAfterItemPress = useCallback(() => {
     startInteractionModeOpenSuppression();
     window.setTimeout(() => setInteractionModeSelectOpen(false), 0);
@@ -132,10 +224,6 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
     startRuntimeModeOpenSuppression();
     window.setTimeout(() => setRuntimeModeSelectOpen(false), 0);
   }, [startRuntimeModeOpenSuppression]);
-  const closeTokenModeSelectAfterItemPress = useCallback(() => {
-    startTokenModeOpenSuppression();
-    window.setTimeout(() => setTokenModeSelectOpen(false), 0);
-  }, [startTokenModeOpenSuppression]);
 
   useEffect(() => {
     return () => {
@@ -144,9 +232,6 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
       }
       if (runtimeModeSuppressOpenTimeoutRef.current !== null) {
         window.clearTimeout(runtimeModeSuppressOpenTimeoutRef.current);
-      }
-      if (tokenModeSuppressOpenTimeoutRef.current !== null) {
-        window.clearTimeout(tokenModeSuppressOpenTimeoutRef.current);
       }
     };
   }, []);
@@ -309,73 +394,9 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
         </SelectPopup>
       </Select>
 
-      <Select
-        value={props.tokenMode}
-        open={tokenModeSelectOpen}
-        onOpenChange={(open) => {
-          if (open && isSelectOpenSuppressed(tokenModeSuppressOpenUntilRef)) {
-            return;
-          }
-          setTokenModeSelectOpen(open);
-        }}
-        onValueChange={(value) => {
-          if (!value) return;
-          props.onTokenModeChange(value as AgentTokenMode);
-          startTokenModeOpenSuppression();
-          setTokenModeSelectOpen(false);
-        }}
-      >
-        <SelectTrigger
-          variant="ghost"
-          size="xs"
-          className={cn(
-            "group/composer-label-control gap-1 px-1.5 font-medium text-muted-foreground/80 hover:text-foreground/80 sm:px-1.5",
-            wideComposerControlsAutoCollapse && "min-w-7 justify-center px-1 sm:px-1",
-            wideComposerControlsAutoCollapse && "[&_[data-slot=select-icon]]:hidden",
-          )}
-          aria-label={`Token mode: ${tokenModeOption.triggerLabel}`}
-          title={tokenModeOption.description}
-        >
-          {wideComposerControlsAutoCollapse ? (
-            <ComposerExpandableLabelControl
-              collapsed
-              expanded={tokenModeSelectOpen || tokenModeSelectOpenSuppressed}
-              icon={<TokenModeIcon className="size-4" />}
-              label={<SelectValue>{tokenModeOption.triggerLabel}</SelectValue>}
-            />
-          ) : (
-            <>
-              <TokenModeIcon className="size-4" />
-              <SelectValue>{tokenModeOption.triggerLabel}</SelectValue>
-            </>
-          )}
-        </SelectTrigger>
-        <SelectPopup
-          alignItemWithTrigger={false}
-          className="w-60 [&_[data-slot=select-item]]:min-h-7"
-        >
-          {tokenModeOptions.map((mode) => {
-            const option = tokenModePresentation[mode];
-            const OptionIcon = option.icon;
-            return (
-              <SelectItem
-                key={mode}
-                value={mode}
-                className="min-w-0 py-1.5"
-                onClick={closeTokenModeSelectAfterItemPress}
-              >
-                <div className="grid min-w-0 gap-0.5">
-                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                    <OptionIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                    {option.label}
-                  </span>
-                  <span className={MODE_OPTION_DESCRIPTION_CLASS_NAME}>{option.description}</span>
-                </div>
-              </SelectItem>
-            );
-          })}
-        </SelectPopup>
-      </Select>
+      {props.tokenMode === null ? null : (
+        <ComposerTokenModeSelect value={props.tokenMode} onChange={props.onTokenModeChange} />
+      )}
     </>
   );
 });
@@ -503,7 +524,8 @@ export interface ComposerFooterProps {
   autoModeUnavailableReason?: string | null | undefined;
   interactionMode: ProviderInteractionMode;
   runtimeMode: RuntimeMode;
-  tokenMode: AgentTokenMode;
+  /** Null while the node's token saving is off: no control for it. */
+  tokenMode: AgentTokenMode | null;
   /** Every provider option, as menu rows: the phone tier's traits overflow. */
   providerTraitsMenuContent: ReactNode;
   /** Only the options the tuning dial does not own: the desktop compact overflow. */

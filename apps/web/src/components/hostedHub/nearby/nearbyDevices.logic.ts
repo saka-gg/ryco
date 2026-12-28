@@ -1,9 +1,14 @@
+import type { hubNearbyMessages } from "@ryco/client-runtime/i18n/messages/hubNearby";
 import type { DesktopDiscoveredSshHost } from "@ryco/contracts";
 import type {
-  DesktopNearbyFailure,
   DesktopNearbyNetworkDevice,
   DesktopNearbyTailscaleDevice,
 } from "@ryco/contracts/desktop-nearby-devices";
+
+import type { Translator } from "../../../i18n";
+
+/** The words of `hubNearby`. */
+export type HubNearbyTranslator = Translator<typeof hubNearbyMessages.source>;
 
 /** What the Hub adds to a name nobody chose: " · 7K2Q" (`HubEnrollmentLabel.ts`). */
 const AUTOMATIC_TAG = / · [0-9A-HJKMNP-TV-Z]{4}$/u;
@@ -98,45 +103,24 @@ export function newSshHosts(
   );
 }
 
-export function networkDeviceDetail(device: DesktopNearbyNetworkDevice): string {
-  const kind = device.kind === "app" ? "Ryco app" : "Ryco server";
-  return `${kind} ${device.version} · ${device.address}`;
+export function networkDeviceDetail(
+  t: HubNearbyTranslator,
+  { kind, version, address }: DesktopNearbyNetworkDevice,
+): string {
+  return t(`found.${kind}`, { version, address });
 }
 
 const SYSTEMS = { darwin: "macOS", linux: "Linux", windows: "Windows" } as const;
 
-export function tailscaleDeviceDetail(device: DesktopNearbyTailscaleDevice): string {
-  if (!device.online) return `${SYSTEMS[device.os]} · offline, so nobody can tell if it runs Ryco`;
-  return device.ryco === null
-    ? `${SYSTEMS[device.os]} · no Ryco answered`
-    : `${SYSTEMS[device.os]} · runs Ryco ${device.ryco.version}, but not on this account`;
-}
-
-/** Why a device was not added, and what helps. */
-export function nearbyFailureText(
-  failure: DesktopNearbyFailure | "mismatch" | "unknown",
-  name: string,
+export function tailscaleDeviceDetail(
+  t: HubNearbyTranslator,
+  { os, online, ryco }: DesktopNearbyTailscaleDevice,
 ): string {
-  switch (failure) {
-    case "busy":
-      return `${name} is talking to somebody else right now. Try again in a moment.`;
-    case "declined":
-      return `Somebody at ${name} said no.`;
-    case "added":
-      return `${name} has an account by now. If it is yours, it shows on your home page; if not, choose Leave this Hub on it first.`;
-    case "expired":
-      return `Nobody answered at ${name} in time.`;
-    case "unreachable":
-      return `${name} does not answer any more. Check that Ryco is still open there and on the same network.`;
-    case "other-hub":
-      return `${name} joins another Hub than this app. Set the same Hub address on both.`;
-    case "mismatch":
-      return `The Hub has other details about ${name} than the device itself. Nothing was added.`;
-    case "unknown":
-      return `The Hub did not say whether ${name} was added. Look on your home page before you try again.`;
-    case "failed":
-      return `${name} could not get a code from the Hub. Check its connection to the internet.`;
-  }
+  const system = SYSTEMS[os];
+  if (!online) return t("tailscale.offlineDetail", { system });
+  return ryco === null
+    ? t("tailscale.noRyco", { system })
+    : t("tailscale.otherAccount", { system, version: ryco.version });
 }
 
 /** Read as two groups, like the device shows them. */

@@ -59,6 +59,15 @@ describe("openNearbyHost", () => {
     expect(statuses).toEqual([200, 200, 200, 200, 429]);
   });
 
+  it("takes the next port when its own is in use", async () => {
+    await open();
+    const first = host;
+    await open();
+    expect(host?.port).toBeGreaterThan(0);
+    expect(host?.port).not.toBe(first?.port);
+    await first?.close();
+  });
+
   it("talks to nobody outside its network", async () => {
     const origin = await open(false);
     await expect(post(origin, NEARBY_PATHS.start, "{}")).rejects.toThrow();
