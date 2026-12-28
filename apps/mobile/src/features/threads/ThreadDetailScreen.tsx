@@ -1304,6 +1304,7 @@ export function ThreadDetailScreen(props: {
     forkSheetVisible && project && !isChatProject(project) ? project.cwd : null,
   );
   const forkTurnId = forkSheet?.request.turnId ?? null;
+  const isTemporary = sidebarThread?.temporary !== undefined;
   const threadWorktreePath = thread?.worktreePath ?? null;
   const threadBranch = thread?.branch ?? null;
   const threadTurnDiffSummaries = thread?.turnDiffSummaries;
@@ -1315,6 +1316,7 @@ export function ThreadDetailScreen(props: {
         serverConfig: environmentServerConfig,
         thread: threadTurnDiffSummaries
           ? {
+              isTemporary,
               worktreePath: threadWorktreePath,
               branch: threadBranch,
               turnDiffSummaries: threadTurnDiffSummaries,
@@ -1326,6 +1328,7 @@ export function ThreadDetailScreen(props: {
       environmentServerConfig,
       forkRepository,
       forkTurnId,
+      isTemporary,
       project,
       threadBranch,
       threadTurnDiffSummaries,

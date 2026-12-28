@@ -123,11 +123,14 @@ export function useCarriedForkTargets(
   const candidates = useCarriedForkCandidates();
   return useMemo(() => {
     if (!shell || !project || isArchivedThreadStub(shell)) return [];
+    // A project fork on another machine always creates a worktree there.
+    const isChat = isChatProject(project);
+    if (shell.temporary !== undefined && !isChat) return [];
     const driver =
       carriedForkModel(shell.modelSelection, carriedForkProvidersOf(sourceConfig))?.driver ?? null;
     return listCarriedForkTargets({
       sourceEnvironmentId: environmentId,
-      source: isChatProject(project)
+      source: isChat
         ? { isChat: true }
         : {
             isChat: false,
