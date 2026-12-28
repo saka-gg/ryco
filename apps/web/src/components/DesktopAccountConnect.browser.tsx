@@ -123,6 +123,39 @@ describe("desktop account onboarding", () => {
     await vi.waitFor(() => expect(document.querySelector("button")).toBeNull());
   });
 
+  it("stays out of the way above the devices, until this computer is missing from the account", async () => {
+    const connect = vi.fn(async () => ({ status: "ready", computerJoined: true }));
+    let problem: string | undefined;
+    Object.defineProperty(window, "desktopBridge", {
+      configurable: true,
+      value: {
+        connectHostedIdentity: connect,
+        getHubLaunchConfig: launchConfig(true),
+        getHostedIdentityState: vi.fn(async () => ({
+          status: "ready",
+          ...(problem === undefined ? {} : { computerProblem: problem }),
+        })),
+      },
+    });
+    // Signed out: the devices page is not where sign-in is offered.
+    mounted = await render(<DesktopAccountConnect banner />);
+    await vi.waitFor(() => expect(window.desktopBridge?.getHubLaunchConfig).toHaveBeenCalled());
+    expect(document.querySelector("button")).toBeNull();
+    await mounted.unmount();
+
+    state.status = "ready";
+    problem = "removed";
+    mounted = await render(<DesktopAccountConnect banner />);
+    await expect
+      .element(page.getByRole("status"))
+      .toMatchTextContent(
+        "This computer is not in your account yetThis computer was removed from your account",
+      );
+    await page.getByRole("button", { name: "Add this computer" }).click();
+    expect(connect).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(document.querySelector("button")).toBeNull());
+  });
+
   it("restarts by itself when signing in turned on a connection the backend was started without", async () => {
     // "Turn off", a restart, then sign-in: main saved the enable, and only a
     // relaunch runs it. The computer joins by itself after it.

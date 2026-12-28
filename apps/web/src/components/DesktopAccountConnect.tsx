@@ -19,8 +19,12 @@ function signInOffer(config: DesktopHubLaunchConfig): "sign-in" | "ask-first" | 
   return config.hostedIdentityMissing === "no-tpm" ? "ask-first" : null;
 }
 
-/** Native main owns sign-in, protected storage, and automatic node setup. */
-export function DesktopAccountConnect() {
+/**
+ * Native main owns sign-in, protected storage, and automatic node setup.
+ * `banner` is the line above a signed-in person's devices: it shows only while
+ * this computer is missing from the account, with the one button that adds it.
+ */
+export function DesktopAccountConnect(props: { readonly banner?: boolean }) {
   const workspace = useDesktopWorkspaceState();
   const t = useTranslation(settingsHubMessages);
   const [pending, setPending] = useState(false);
@@ -57,6 +61,7 @@ export function DesktopAccountConnect() {
   }, [bridge]);
   if (!connect || offer === null) return null;
   if (signedIn && stayedOut === null) return null;
+  if (props.banner === true && !signedIn) return null;
   const signIn = async (withoutChip: boolean) => {
     setPending(true);
     setFailed(false);
@@ -84,8 +89,17 @@ export function DesktopAccountConnect() {
       automaticNativeSetupWaiting: false,
     });
     return (
-      <div className="mt-6 space-y-3">
-        <p role="status" className="text-sm text-muted-foreground">
+      <div
+        className={
+          props.banner === true
+            ? "mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/35 bg-warning/5 px-5 py-4"
+            : "mt-6 space-y-3"
+        }
+      >
+        <p role="status" className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
+          {props.banner === true ? (
+            <span className="block font-medium text-foreground">{t("join.notInAccount")}</span>
+          ) : null}
           {t(`join.problem.${stayedOut}`)}
         </p>
         <div className="flex flex-wrap justify-center gap-2">
