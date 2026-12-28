@@ -22,7 +22,12 @@ const IDLE_POLL_MS = 10_000;
  * no account, an app on the same network finds it, and the person here agrees
  * after a look at the code both show. Nothing to see once it has an account.
  */
-export function HubNearbyRows() {
+export function HubNearbyRows({
+  onAdding,
+}: {
+  /** While a device here is being added this way, its Hub code is nobody's to compare. */
+  readonly onAdding: (adding: boolean) => void;
+}) {
   const t = useTranslation(settingsAccountMessages);
   const [state, setState] = useState<HubNearbyState | null>(null);
   const [failed, setFailed] = useState(false);
@@ -55,6 +60,9 @@ export function HubNearbyRows() {
     // Read again at once when the setting changed.
   }, [allowed]);
 
+  const adding = state?.request !== null && state?.request !== undefined;
+  useEffect(() => onAdding(adding), [adding, onAdding]);
+
   const act = async (action: HubNearbyAction) => {
     setFailed(false);
     try {
@@ -67,7 +75,7 @@ export function HubNearbyRows() {
   const added = state?.request?.state === "added";
   if (state === null || (!added && !["available", "off"].includes(state.availability))) return null;
   const minutes =
-    state.until === null ? 0 : Math.max(1, Math.ceil((Date.parse(state.until) - nowMs) / 60_000));
+    state.until === null ? 0 : Math.max(1, Math.round((Date.parse(state.until) - nowMs) / 60_000));
   return (
     <>
       {state.availability === "available" || added ? (

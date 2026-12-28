@@ -21,8 +21,7 @@ import { nearbyFailureText, spacedCode } from "./nearbyDevices.logic";
 
 const NAME_MAX_LENGTH = 100;
 /** The device asks the Hub every few seconds whether it was added. */
-const ARRIVAL_POLL_MS = 2_000;
-const ARRIVAL_POLLS = 25;
+const ARRIVAL_MS = 20_000;
 
 /** Adding one device that was found on the network, from the press to its name. */
 export function NearbyAddFlow({
@@ -237,7 +236,7 @@ function useArrivedNode(enrollment: HostedNodeEnrollment): {
   readonly gaveUp: boolean;
 } {
   const { nodes } = useHubDirectoryState();
-  const [polls, setPolls] = useState(0);
+  const [gaveUp, setGaveUp] = useState(false);
   const node =
     nodes.find(
       (candidate) =>
@@ -245,15 +244,11 @@ function useArrivedNode(enrollment: HostedNodeEnrollment): {
         candidate.revokedAt === null &&
         candidate.createdAt >= enrollment.createdAt,
     ) ?? null;
-  const waiting = node === null && polls < ARRIVAL_POLLS;
   useEffect(() => {
-    if (!waiting) return;
-    const timer = globalThis.setTimeout(() => {
-      void refreshHubDirectory().finally(() => setPolls((count) => count + 1));
-    }, ARRIVAL_POLL_MS);
+    const timer = globalThis.setTimeout(() => setGaveUp(true), ARRIVAL_MS);
     return () => globalThis.clearTimeout(timer);
-  }, [polls, waiting]);
-  return { node, gaveUp: node === null && !waiting };
+  }, []);
+  return { node, gaveUp: node === null && gaveUp };
 }
 
 /** Its name, while it is on the person's mind: the Hub's own is the machine's and a tag. */
@@ -312,7 +307,7 @@ function Added({
           <Label htmlFor="nearby-device-name">Name</Label>
           <Input
             id="nearby-device-name"
-            className="mt-1.5 max-w-sm"
+            className="mt-1.5 flex max-w-sm"
             maxLength={NAME_MAX_LENGTH}
             value={name}
             disabled={saving}

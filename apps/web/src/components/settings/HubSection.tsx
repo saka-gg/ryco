@@ -166,6 +166,7 @@ export function HubSection({
   const [pendingAction, setPendingAction] = useState<HubAction | null>(null);
   const [savingFileFallback, setSavingFileFallback] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [addingNearby, setAddingNearby] = useState(false);
   const [hostedIdentity, setHostedIdentity] = useState<DesktopHostedIdentityState | null>(null);
   const [hostedIdentityPending, setHostedIdentityPending] = useState(false);
   const [hostedIdentityError, setHostedIdentityError] = useState<string | null>(null);
@@ -685,7 +686,7 @@ export function HubSection({
             ? t("hub.connectAccountBelow")
             : presentation === null
               ? t("hub.loading")
-              : presentation.detail === null
+              : presentation.detail === null || addingNearby
                 ? t("hub.connectionDescription")
                 : presentation.detail
         }
@@ -750,7 +751,7 @@ export function HubSection({
         }
       >
         <AnimatedHeight>
-          {snapshot?.enrollment ? (
+          {snapshot?.enrollment && !addingNearby ? (
             <div className="pb-3.5">
               <p className="pb-2 text-xs text-muted-foreground/80">{t("enrollment.compare")}</p>
               {/* The same primitive, fields and order the approval screen uses.
@@ -816,7 +817,7 @@ export function HubSection({
         </AnimatedHeight>
       </SettingsRow>
 
-      <HubNearbyRows />
+      <HubNearbyRows onAdding={setAddingNearby} />
 
       {setup.showAccountRow ? (
         <SettingsRow

@@ -197,7 +197,11 @@ function NothingYet({ state }: { readonly state: NearbyNetwork["state"] }) {
       </span>
       <div className="min-w-0 text-muted-foreground text-xs leading-relaxed">
         <p className="font-medium text-foreground text-sm">
-          {state === "no-network" ? "This computer is on no local network" : "Nothing new here yet"}
+          {state === null
+            ? "Looking for new devices…"
+            : state === "no-network"
+              ? "This computer is on no local network"
+              : "Nothing new here yet"}
         </p>
         <p className="mt-1">
           Let the other computer be found:{" "}

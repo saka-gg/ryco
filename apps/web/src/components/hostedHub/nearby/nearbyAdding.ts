@@ -5,6 +5,7 @@ import type {
 
 import { expireHubAccountSession } from "../../../hostedHub/hubAccount";
 import { hubAccountApi, HostedHubApiError } from "../../../hostedHub/hubAccountApi";
+import { refreshHubDirectory } from "../../../hostedHub/hubDirectory";
 import type { HostedNodeEnrollment } from "../../../hostedHub/types";
 
 /**
@@ -34,6 +35,14 @@ export interface NearbyAdding {
   readonly refuse: () => Promise<void>;
   /** Lets go of the device; after an approval it keeps what it was given. */
   readonly stop: () => void;
+}
+
+/** When the account's devices are read again after an approval, wherever the person is by then. */
+const JOINING_READS_MS = [0, 1_500, 4_000, 7_000, 11_000, 16_000];
+
+/** The device joins within seconds, and comes online a moment later. */
+function watchItJoin(): void {
+  for (const ms of JOINING_READS_MS) globalThis.setTimeout(() => void refreshHubDirectory(), ms);
 }
 
 async function hubFailed(error: unknown): Promise<void> {
@@ -90,6 +99,7 @@ export function addNearbyDevice(input: {
       show({ ...state, phase: "approving" });
       try {
         await hubAccountApi.approveNodeEnrollment(deviceCode);
+        watchItJoin();
         show({ phase: "added", enrollment });
       } catch (error) {
         // It may have been added all the same, so the device keeps its code.
