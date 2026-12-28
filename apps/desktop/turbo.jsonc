@@ -25,7 +25,8 @@
       ],
       "outputs": [
         "dist-electron/**",
-        "resources/ryco-desktop-security-helper",
+        "resources/ryco-desktop-security-helper*",
+        "resources/ryco-windows-firewall.exe",
         "resources/ryco-desktop-speech-helper",
         "resources/ryco-window-material.node",
         "resources/ryco-computer-ui-helper*",

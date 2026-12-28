@@ -1,5 +1,5 @@
 import type { MessageId, TurnId } from "@ryco/contracts";
-import { htmlRenderOfAttachment, type HtmlRenderMetadata } from "@ryco/shared/htmlRender";
+import { htmlRenderOfAttachment, type HtmlRenderMetadata } from "@ryco/shared/htmlRenderMetadata";
 
 import {
   isChatFileAttachment,

@@ -1,3 +1,4 @@
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import { EnvironmentId } from "@ryco/contracts";
 import type { HubAppNode } from "@ryco/contracts/hub-apps";
 import { CheckIcon, Loader2Icon } from "lucide-react";
@@ -8,6 +9,7 @@ import {
   openHubAppsDeviceSettings,
   useHubAppsNodeSwitch,
 } from "../../../hostedHub/hubAppsNodeSwitch";
+import { useTranslation } from "../../../i18n";
 import { Button } from "../../ui/button";
 import {
   Popover,
@@ -29,15 +31,16 @@ function HubAppDeviceStatus({
   readonly pending: boolean;
   readonly offlineLabel: string;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const { status } = node;
   const words = pending
-    ? "Turning on…"
+    ? t("device.turningOn")
     : status === "unsupported"
-      ? `Update Ryco on ${node.label}`
+      ? t("device.update", { device: node.label })
       : status === "on"
-        ? "Apps on"
+        ? t("device.on")
         : status === "off"
-          ? "Apps off"
+          ? t("device.off")
           : offlineLabel;
   return (
     <span className="flex min-w-0 items-center gap-2.5 whitespace-nowrap text-muted-foreground text-xs">
@@ -70,7 +73,7 @@ function HubAppDeviceStatus({
 export function HubAppDeviceSwitch({
   node,
   title,
-  offlineLabel = "Offline",
+  offlineLabel,
   className,
 }: {
   readonly node: HubAppNode;
@@ -80,9 +83,11 @@ export function HubAppDeviceSwitch({
   readonly offlineLabel?: string;
   readonly className?: string;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const { pending, error, turnOn } = useHubAppsNodeSwitch({
     environmentId: EnvironmentId.make(node.environmentId),
     label: node.label,
+    t,
   });
   // It was seen off here and is on now: whoever pressed it sees that it took.
   const [seenStatus, setSeenStatus] = useState(node.status);
@@ -96,7 +101,11 @@ export function HubAppDeviceSwitch({
     <span className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1", className)}>
       <span className={cn("min-w-0", title && "flex-1")}>
         {title}
-        <HubAppDeviceStatus node={node} pending={pending} offlineLabel={offlineLabel} />
+        <HubAppDeviceStatus
+          node={node}
+          pending={pending}
+          offlineLabel={offlineLabel ?? t("device.offline")}
+        />
       </span>
       {offered ? (
         <TurnOnButton label={node.label} pending={pending} onTurnOn={turnOn} />
@@ -110,7 +119,7 @@ export function HubAppDeviceSwitch({
         </span>
       ) : null}
       {node.status === "off" && node.role !== "owner" ? (
-        <span className="text-muted-foreground text-xs">Its owner can turn them on.</span>
+        <span className="text-muted-foreground text-xs">{t("device.ownerOnly")}</span>
       ) : null}
       {/* Mounted always, so a failure is announced when it arrives. */}
       <span
@@ -125,7 +134,7 @@ export function HubAppDeviceSwitch({
               className="rounded-sm text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => openHubAppsDeviceSettings(EnvironmentId.make(node.environmentId))}
             >
-              Open its settings
+              {t("device.openSettings")}
             </button>
           </>
         ) : null}
@@ -143,6 +152,7 @@ function TurnOnButton({
   readonly pending: boolean;
   readonly onTurnOn: () => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const [asking, setAsking] = useState(false);
   return (
     <Popover open={asking} onOpenChange={setAsking}>
@@ -152,22 +162,24 @@ function TurnOnButton({
             size="xs"
             variant="outline"
             disabled={pending}
-            // The visible words lead, so voice control finds them.
-            aria-label={`${pending ? "Turning on" : "Turn on"} connected apps on ${label}`}
+            aria-label={t(pending ? "device.turningOnLabel" : "device.turnOnLabel", {
+              device: label,
+            })}
           />
         }
       >
-        <PendingLabel pending={pending}>Turn on</PendingLabel>
+        <PendingLabel pending={pending}>{t("device.turnOn")}</PendingLabel>
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-80 max-w-[calc(100vw-2rem)]">
-        <PopoverTitle className="font-medium text-sm">Let connected apps use {label}?</PopoverTitle>
+        <PopoverTitle className="font-medium text-sm">
+          {t("device.askTitle", { device: label })}
+        </PopoverTitle>
         <PopoverDescription className="mt-1.5 text-muted-foreground text-xs leading-relaxed">
-          They can then start agents there, within the access you gave each of them. This Hub and
-          the app's provider can read what passes.
+          {t("device.ask")}
         </PopoverDescription>
         <div className="mt-3.5 flex justify-end gap-2">
           <Button size="xs" variant="ghost" onClick={() => setAsking(false)}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button
             size="xs"
@@ -176,7 +188,7 @@ function TurnOnButton({
               onTurnOn();
             }}
           >
-            Turn on
+            {t("device.turnOn")}
           </Button>
         </div>
       </PopoverPopup>

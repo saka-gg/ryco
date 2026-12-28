@@ -14,7 +14,7 @@ import { cn } from "../../../lib/utils";
 import { Badge } from "../../ui/badge";
 import { Switch } from "../../ui/switch";
 import { settingsSection, type SettingsPageSectionId } from "../settingsRegistry";
-import { SettingsCard, SettingsSection } from "../settingsLayout";
+import { SettingsBlock, SettingsCard, SettingsSection } from "../settingsLayout";
 import { openSharedSetting } from "./openSharedSetting";
 import { readSharedRowModel } from "./sharedSettingRow.logic";
 import {
@@ -127,48 +127,45 @@ export function DeviceSettingsCompare({
       }
       bare
     >
-      <SettingsCard className="overflow-x-auto">
-        <table className="w-full border-collapse text-xs" data-testid="settings-compare-table">
-          <thead>
-            <tr>
-              <th
-                scope="col"
-                className="px-4 py-2 text-left font-medium whitespace-nowrap text-muted-foreground"
-              >
-                {t("compare.setting")}
-              </th>
-              {snapshot.devices.map((device) => (
-                <th
-                  key={device.environmentId}
-                  scope="col"
-                  className="px-3 py-2 text-left font-medium whitespace-nowrap text-muted-foreground"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "size-1.5 rounded-full",
-                        device.connected ? "bg-success" : "bg-muted-foreground/50",
-                      )}
-                    />
-                    {device.label}
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.length === 0 ? (
+      {shown.length === 0 ? (
+        <SettingsCard>
+          <SettingsBlock className="text-muted-foreground text-xs">
+            {t("compare.allMatch")}
+          </SettingsBlock>
+        </SettingsCard>
+      ) : (
+        <SettingsCard className="overflow-x-auto">
+          <table className="w-full border-collapse text-xs" data-testid="settings-compare-table">
+            <thead>
               <tr>
-                <td
-                  colSpan={snapshot.devices.length + 1}
-                  className="border-t border-border/60 px-4 py-3 text-muted-foreground"
+                <th
+                  scope="col"
+                  className="px-4 py-2 text-left font-medium whitespace-nowrap text-muted-foreground"
                 >
-                  {t("compare.allMatch")}
-                </td>
+                  {t("compare.setting")}
+                </th>
+                {snapshot.devices.map((device) => (
+                  <th
+                    key={device.environmentId}
+                    scope="col"
+                    className="px-3 py-2 text-left font-medium whitespace-nowrap text-muted-foreground"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          device.connected ? "bg-success" : "bg-muted-foreground/50",
+                        )}
+                      />
+                      {device.label}
+                    </span>
+                  </th>
+                ))}
               </tr>
-            ) : (
-              shown.map(({ view, differs, reference }) => (
+            </thead>
+            <tbody>
+              {shown.map(({ view, differs, reference }) => (
                 <CompareRow
                   key={view.key}
                   settingKey={view.key}
@@ -177,11 +174,11 @@ export function DeviceSettingsCompare({
                   differs={differs}
                   reference={reference}
                 />
-              ))
-            )}
-          </tbody>
-        </table>
-      </SettingsCard>
+              ))}
+            </tbody>
+          </table>
+        </SettingsCard>
+      )}
     </SettingsSection>
   );
 }

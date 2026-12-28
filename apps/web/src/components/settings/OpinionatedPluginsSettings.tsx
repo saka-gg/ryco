@@ -14,6 +14,9 @@ import type {
   OpinionatedPluginStatus,
 } from "@ryco/contracts";
 import { DEFAULT_AGENT_TOKEN_MODE } from "@ryco/contracts";
+import type { NodeSettingsConfig } from "@ryco/client-runtime/state/settings/nodeSettingsTargets";
+import { settingSharedAtVersion } from "@ryco/shared/settingsSharing";
+import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 import { settingsPluginsMessages } from "@ryco/client-runtime/i18n/messages/settingsPlugins";
 import {
   canInstallOpinionatedPlugin,
@@ -27,7 +30,9 @@ import {
 } from "@ryco/client-runtime/state/settings/opinionatedPlugins";
 
 import { readEnvironmentApi } from "../../environmentApi";
+import { useSettings } from "../../hooks/useSettings";
 import { type Translator, useTranslation } from "../../i18n";
+import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import {
   SharedSettingRow,
@@ -40,8 +45,10 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
+  SETTINGS_INSET_CLASS,
   SettingsPageContainer,
   SettingsRow,
   SettingsSection,
@@ -183,7 +190,8 @@ function TokenModeSelect({
   );
 }
 
-export function OpinionatedPluginsSettingsPanel() {
+/** The plugins Ryco offers for it, listed while token saving is on. */
+function PluginCatalogue() {
   const t = useTranslation(settingsPluginsMessages);
   const settingsTarget = useSettingsTarget();
   const [plugins, setPlugins] = useState<ReadonlyArray<OpinionatedPluginCatalogItem>>([]);
@@ -308,102 +316,174 @@ export function OpinionatedPluginsSettingsPanel() {
   };
 
   return (
-    <SettingsPageContainer>
-      <SettingsSection title={t("tokenMode.title")}>
-        <SharedSettingRow
-          settingKey="defaultAgentTokenMode"
-          description={t("tokenMode.description")}
-          render={(control) => <TokenModeSelect control={control} />}
-        />
-      </SettingsSection>
-
-      <SettingsSection
-        title={t("plugins.title")}
-        headerAction={
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
-                  disabled={isLoading}
-                  onClick={() => loadPlugins()}
-                  aria-label={t("plugins.refresh")}
-                >
-                  {isLoading ? (
-                    <LoaderIcon className="size-3 animate-spin" />
-                  ) : (
-                    <RefreshCwIcon className="size-3" />
-                  )}
-                </Button>
-              }
-            />
-            <TooltipPopup side="top">{t("plugins.refresh")}</TooltipPopup>
-          </Tooltip>
-        }
-      >
-        {plugins.length === 0 && isLoading ? (
-          <SettingsBlock className="flex items-center gap-2 text-xs text-muted-foreground">
-            <LoaderIcon className="size-3.5 animate-spin" />
-            {t("plugins.loading")}
-          </SettingsBlock>
-        ) : null}
-
-        {plugins.map((plugin) => {
-          const pluginStatuses = statusesByPlugin.get(plugin.id) ?? [];
-          const installedCount = pluginStatuses.filter(
-            (status) => status.state === "installed",
-          ).length;
-          return (
-            <SettingsRow
-              key={plugin.id}
-              title={
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate">{plugin.name}</span>
-                  <Badge variant={installedCount > 0 ? "success" : "outline"} size="sm">
-                    {installedCount > 0
-                      ? t("plugins.installedCount", { count: installedCount })
-                      : t("plugins.available")}
-                  </Badge>
-                </span>
-              }
-              description={plugin.summary}
-              status={
-                <span className="flex flex-wrap gap-1.5">
-                  <Badge variant="info" size="sm">
-                    {t(`pluginImpact.${plugin.impact}`)}
-                  </Badge>
-                  <Badge variant="outline" size="sm">
-                    {t(`pluginScope.${plugin.scope}`)}
-                  </Badge>
-                </span>
-              }
-              control={
-                <Button size="xs" variant="ghost" onClick={() => openDocs(plugin)}>
-                  <ExternalLinkIcon className="size-3.5" />
-                  {t("plugins.docs")}
-                </Button>
-              }
-            >
-              <div className="rounded-[min(var(--radius-lg),0.625rem)] bg-muted/40 px-3">
-                {pluginStatuses.length === 0 ? (
-                  <p className="py-3 text-xs text-muted-foreground">{t("plugins.noTargets")}</p>
+    <SettingsSection
+      title={t("plugins.title")}
+      headerAction={
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
+                disabled={isLoading}
+                onClick={() => loadPlugins()}
+                aria-label={t("plugins.refresh")}
+              >
+                {isLoading ? (
+                  <LoaderIcon className="size-3 animate-spin" />
                 ) : (
-                  pluginStatuses.map((status) => (
-                    <PluginTargetRow
-                      key={opinionatedPluginStatusKey(status)}
-                      status={status}
-                      isInstalling={installingKey === opinionatedPluginStatusKey(status)}
-                      onInstall={install}
-                    />
-                  ))
+                  <RefreshCwIcon className="size-3" />
                 )}
-              </div>
-            </SettingsRow>
-          );
-        })}
+              </Button>
+            }
+          />
+          <TooltipPopup side="top">{t("plugins.refresh")}</TooltipPopup>
+        </Tooltip>
+      }
+    >
+      {plugins.length === 0 && isLoading ? (
+        <SettingsBlock className="flex items-center gap-2 text-xs text-muted-foreground">
+          <LoaderIcon className="size-3.5 animate-spin" />
+          {t("plugins.loading")}
+        </SettingsBlock>
+      ) : null}
+
+      {plugins.map((plugin) => {
+        const pluginStatuses = statusesByPlugin.get(plugin.id) ?? [];
+        const installedCount = pluginStatuses.filter(
+          (status) => status.state === "installed",
+        ).length;
+        return (
+          <SettingsRow
+            key={plugin.id}
+            title={
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="truncate">{plugin.name}</span>
+                <Badge variant={installedCount > 0 ? "success" : "outline"} size="sm">
+                  {installedCount > 0
+                    ? t("plugins.installedCount", { count: installedCount })
+                    : t("plugins.available")}
+                </Badge>
+              </span>
+            }
+            description={plugin.summary}
+            status={
+              <span className="flex flex-wrap gap-1.5">
+                <Badge variant="info" size="sm">
+                  {t(`pluginImpact.${plugin.impact}`)}
+                </Badge>
+                <Badge variant="outline" size="sm">
+                  {t(`pluginScope.${plugin.scope}`)}
+                </Badge>
+              </span>
+            }
+            control={
+              <Button size="xs" variant="ghost" onClick={() => openDocs(plugin)}>
+                <ExternalLinkIcon className="size-3.5" />
+                {t("plugins.docs")}
+              </Button>
+            }
+          >
+            <div className="rounded-[min(var(--radius-lg),0.625rem)] bg-muted/40 px-3">
+              {pluginStatuses.length === 0 ? (
+                <p className="py-3 text-xs text-muted-foreground">{t("plugins.noTargets")}</p>
+              ) : (
+                pluginStatuses.map((status) => (
+                  <PluginTargetRow
+                    key={opinionatedPluginStatusKey(status)}
+                    status={status}
+                    isInstalling={installingKey === opinionatedPluginStatusKey(status)}
+                    onInstall={install}
+                  />
+                ))
+              )}
+            </div>
+          </SettingsRow>
+        );
+      })}
+    </SettingsSection>
+  );
+}
+
+/**
+ * A plugin that runs from a hook of its own in the agents, which the switch does not reach (RTK).
+ * Read once per device while token saving is off; says nothing when there is none.
+ */
+function StillRunningNote() {
+  const t = useTranslation(settingsPluginsMessages);
+  const settingsTarget = useSettingsTarget();
+  const environmentId = settingsTarget?.environmentId;
+  const [commands, setCommands] = useState<ReadonlyArray<string>>([]);
+  useEffect(() => {
+    let current = true;
+    setCommands([]);
+    const server =
+      environmentId === undefined
+        ? ensureLocalApi().server
+        : readEnvironmentApi(environmentId)?.server;
+    void server
+      ?.checkOpinionatedPlugins({ pluginId: "rtk" })
+      .then(({ statuses }) => {
+        if (current) setCommands(statuses.flatMap((status) => status.removalCommands ?? []));
+      })
+      // Only a hint: the row says what matters without it.
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [environmentId]);
+  if (commands.length === 0) return null;
+  return (
+    <div
+      className={cn(SETTINGS_INSET_CLASS, "pb-3.5 text-muted-foreground text-xs leading-relaxed")}
+      role="note"
+    >
+      <p>{t("tokenSaving.stillRuns")}</p>
+      {commands.map((command) => (
+        <code key={command} className="mt-1 block select-all break-words font-mono text-[11px]">
+          {command}
+        </code>
+      ))}
+    </div>
+  );
+}
+
+/** Sharing version 5 brought the switch; an older device keeps its token mode without one. */
+const nodeHasTokenSaving = (config: NodeSettingsConfig): boolean =>
+  settingSharedAtVersion(config.environment.capabilities.settingsSharingVersion, "tokenSaving");
+
+export function OpinionatedPluginsSettingsPanel() {
+  const t = useTranslation(settingsPluginsMessages);
+  const on = useSettings(tokenSavingOn);
+  return (
+    <SettingsPageContainer>
+      <SettingsSection title={t("tokenSaving.title")}>
+        <SharedSettingRow
+          settingKey="tokenSaving"
+          description={t("tokenSaving.description")}
+          knowsSetting={nodeHasTokenSaving}
+          unknownSettingStatus={t("tokenSaving.unsupportedStatus")}
+          render={(control) => (
+            <Switch
+              checked={control.value}
+              disabled={control.disabled}
+              onCheckedChange={(checked) => control.onChange(Boolean(checked))}
+              aria-label={sharedControlLabel(t("tokenSaving.title"), control)}
+            />
+          )}
+        />
+        {on ? (
+          <SharedSettingRow
+            settingKey="defaultAgentTokenMode"
+            description={t("tokenMode.description")}
+            render={(control) => <TokenModeSelect control={control} />}
+          />
+        ) : (
+          <StillRunningNote />
+        )}
       </SettingsSection>
+      {on ? <PluginCatalogue /> : null}
     </SettingsPageContainer>
   );
 }

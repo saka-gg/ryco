@@ -2,6 +2,7 @@ import {
   type OrchestrationEvent,
   OrchestrationShellSnapshot,
   type OrchestrationShellSettlementPolicy,
+  ThreadId,
 } from "@ryco/contracts";
 import { Effect, Option, Schema } from "effect";
 import { inflateSync } from "node:zlib";
@@ -202,6 +203,35 @@ describe("cloud thread history sync adapter", () => {
       snapshotSequence: 1,
       settlementPolicy: { autoSettleAfterDays: null },
     });
+  });
+
+  it("never uploads a temporary chat, or a sign of it", async () => {
+    const h = harness();
+    const ordinary = h.shell.threads[0]!;
+    h.getShell.mockReturnValue(
+      Effect.succeed({
+        ...h.shell,
+        threads: [
+          ordinary,
+          {
+            ...ordinary,
+            id: ThreadId.make("thread-2"),
+            title: "Gift ideas",
+            temporary: {
+              rule: { afterMinutes: 60, onClose: false, onSettle: false },
+              since: time,
+            },
+          },
+        ],
+      }),
+    );
+    h.notifyChanged();
+    await vi.advanceTimersByTimeAsync(250);
+    const bodies = h.http.mock.calls.map(([, init]) => String(init?.body)).join("\n");
+    expect(bodies).toContain("thread-1");
+    expect(bodies).not.toContain("thread-2");
+    expect(bodies).not.toContain("Gift ideas");
+    expect(h.getWindow).toHaveBeenCalledTimes(1);
   });
 
   it("remembers changes during an upload without overlapping it", async () => {

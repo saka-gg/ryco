@@ -643,6 +643,43 @@ export const makeInterruptTurn =
     });
 
 /**
+ * Delete a stored session, over a client of its own: no session of the thread runs any more. The
+ * CLI refuses an id it does not know, which reads as nothing being left.
+ */
+export const makeDeleteConversation =
+  (deps: Pick<SessionOpsDeps, "copilotSettings" | "environment" | "options">) =>
+  ({
+    resumeCursor,
+    cwd,
+  }: {
+    readonly resumeCursor: unknown;
+    readonly cwd?: string;
+  }): Effect.Effect<boolean, ProviderAdapterRequestError> => {
+    const sessionId = parseResumeCursor(resumeCursor);
+    if (sessionId === undefined) return Effect.succeed(false);
+    return Effect.tryPromise({
+      try: async () => {
+        const options = await makeCopilotClientOptions(deps.copilotSettings, deps.environment, cwd);
+        const client = deps.options?.clientFactory?.(options) ?? new CopilotClient(options);
+        try {
+          await client.start();
+          await client.deleteSession(sessionId);
+          return true;
+        } finally {
+          await stopCopilotClient({ client, timeoutMs: COPILOT_CLIENT_STOP_TIMEOUT_MS });
+        }
+      },
+      catch: (cause) =>
+        new ProviderAdapterRequestError({
+          provider: COPILOT_DRIVER_KIND,
+          method: "session.delete",
+          detail: toMessage(cause, "GitHub Copilot could not delete its copy of this chat."),
+          cause,
+        }),
+    });
+  };
+
+/**
  * Settle everything waiting on the session, then detach it and stop its client within
  * `stopTimeoutMs` (force-stopping the CLI past that budget).
  */

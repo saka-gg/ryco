@@ -293,6 +293,9 @@ const checks: Record<CompatibilityRepairKey, (c: SchemaCatalog) => RepairApplied
   // The column only; no backfill.
   "projection-thread-work-group": (c) =>
     columnsUnlessAbsent(c, "projection_threads", ["work_group_json"]),
+  // The column only; no backfill.
+  "projection-thread-temporary": (c) =>
+    columnsUnlessAbsent(c, "projection_threads", ["temporary_json"]),
   "agent-control-hub-connection": (c) =>
     !c.has("table", "agent_control_external_integrations") ||
     (c.hasColumns("agent_control_external_integrations", ["hub_connection_id"]) &&

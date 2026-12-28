@@ -1,4 +1,5 @@
 import type {
+  DesktopHostedIdentityMissing,
   DesktopHubLaunchConfigResult,
   DesktopKeepAwakeState,
   DesktopServerExposureMode,
@@ -34,6 +35,8 @@ import {
 
 /** What the server exposure, keep-awake and Hub launch channels need from main. */
 export interface ServerAccessIpcDeps {
+  /** What keeps this computer from holding an account's keys, or `null`. */
+  readonly desktopHostedIdentityMissing: () => Promise<DesktopHostedIdentityMissing | null>;
   readonly desktopSettings: () => DesktopSettings;
   /** Writes the settings file, then publishes `next` as main's current settings. */
   readonly commitDesktopSettings: (next: DesktopSettings) => void;
@@ -141,13 +144,16 @@ export function registerServerAccessIpc(deps: ServerAccessIpcDeps): void {
       if (deps.backendHubLaunch()?.standby === true && deps.backendHubConnectorEnabled() === null) {
         await deps.refreshDesktopHubReachability();
       }
+      const missing = await deps.desktopHostedIdentityMissing();
       return {
         enabled: deps.desktopSettings().hubConnectorEnabled,
         origin: deps.desktopSettings().hubOrigin,
         nodeName: deps.desktopSettings().hubNodeName,
         allowFileSecretStore: deps.desktopSettings().hubAllowFileSecretStore,
         fileSecretStoreFallbackSupported: isDesktopHubFileSecretStoreSupported(process.platform),
-        hostedIdentitySupported: isDesktopHostedIdentitySupported(process.platform),
+        hostedIdentitySupported:
+          isDesktopHostedIdentitySupported(process.platform) && missing === null,
+        ...(missing === null ? {} : { hostedIdentityMissing: missing }),
         restartRequired: deps.desktopHubRestartRequired(),
       };
     },

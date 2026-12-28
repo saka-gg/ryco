@@ -117,7 +117,7 @@ interface Upper {
 }
 
 /** The highest sequence any removal may reach, from the readers that span threads. */
-const globalUpperBound = (sql: SqlClient.SqlClient, compactedThroughSequence: number) =>
+export const globalUpperBound = (sql: SqlClient.SqlClient, compactedThroughSequence: number) =>
   Effect.gen(function* () {
     const [row] = yield* sql<{
       readonly intentFloor: number | null;
@@ -169,7 +169,7 @@ const threadIsHeld = (sql: SqlClient.SqlClient, threadId: string) =>
   });
 
 /** Raise a floor to `sequence` (never lower it). */
-const raiseFloor = (
+export const raiseFloor = (
   sql: SqlClient.SqlClient,
   aggregateKind: string,
   streamId: string,

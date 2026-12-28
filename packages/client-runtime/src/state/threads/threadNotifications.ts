@@ -1,4 +1,5 @@
 import type { EnvironmentId, ScopedThreadRef, ThreadId, TurnId } from "@ryco/contracts";
+import { TEMPORARY_THREAD_TITLE } from "@ryco/shared/temporaryThreadTitle";
 import { scopeThreadRef, scopedThreadKey } from "../../scoped.ts";
 import { deriveThreadActivityStatus } from "./threadActivityStatus.ts";
 import {
@@ -213,7 +214,10 @@ export function createThreadNotificationProjector(input: ThreadNotificationProje
         groupKey: scopedThreadKey(ref),
         ref,
         kind: next.kind,
-        title: input.presentTitle?.(thread) ?? thread.title,
+        // A notice outlives the chat it is about: it never says what a temporary one is called.
+        title: thread.temporary
+          ? TEMPORARY_THREAD_TITLE
+          : (input.presentTitle?.(thread) ?? thread.title),
         turnId: thread.latestTurn?.turnId ?? null,
         approvalRequestId: next.approvalRequestId,
         sequence,

@@ -25,6 +25,7 @@ export const SUPERSEDED_NODE_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
 // Commands outside the feature groups below.
 const CORE_CLIENT_DEFAULT_KEYBINDINGS: readonly KeybindingRule[] = [
   { key: "mod+alt+n", command: "chat.newWithoutProject", when: "!terminalFocus" },
+  { key: "mod+alt+shift+n", command: "chat.newTemporary", when: "!terminalFocus" },
 ];
 
 // Quick open and find in files.

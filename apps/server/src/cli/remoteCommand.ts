@@ -138,7 +138,7 @@ const remoteRemoveCommand = Command.make("remove", {
   name: remoteNameArgument,
 }).pipe(
   Command.withDescription(
-    "Forget a remote. Revoke its session on the remote from Settings → Connections.",
+    "Forget a remote. Revoke its session on the remote from Settings → this computer → Access.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {

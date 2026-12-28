@@ -21,6 +21,7 @@ import {
   ThreadId,
   ThreadGoal,
   ThreadUsageLimit,
+  ThreadTemporary,
   ThreadWorkGroup,
   TurnId,
   WorktreeId,
@@ -152,6 +153,12 @@ export const SetProjectionThreadWorkGroupInput = Schema.Struct({
 });
 export type SetProjectionThreadWorkGroupInput = typeof SetProjectionThreadWorkGroupInput.Type;
 
+export const SetProjectionThreadTemporaryInput = Schema.Struct({
+  threadId: ThreadId,
+  temporary: Schema.NullOr(ThreadTemporary),
+});
+export type SetProjectionThreadTemporaryInput = typeof SetProjectionThreadTemporaryInput.Type;
+
 export const TouchProjectionThreadInput = Schema.Struct({
   threadId: ThreadId,
   updatedAt: IsoDateTime,
@@ -238,6 +245,14 @@ export interface ProjectionThreadRepositoryShape {
    */
   readonly setWorkGroup: (
     input: SetProjectionThreadWorkGroupInput,
+  ) => Effect.Effect<void, ProjectionRepositoryError>;
+
+  /**
+   * Replaces what makes one thread temporary (`temporary_json`), touching no other column. Null
+   * for an ordinary thread. Besides the erasure of a deleted one, the only writer of the column.
+   */
+  readonly setTemporary: (
+    input: SetProjectionThreadTemporaryInput,
   ) => Effect.Effect<void, ProjectionRepositoryError>;
 
   /**

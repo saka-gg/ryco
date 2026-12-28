@@ -42,9 +42,16 @@ describe("one nav of five groups", () => {
     expect(byGroup).toEqual({
       You: ["Appearance", "Keyboard", "Notifications", "Account"],
       Work: ["Chat & composer", "Inbox & threads", "Projects & worktrees", "Git & pull requests"],
-      Agents: ["Providers & models", "Usage & cost", "Plugins & MCP", "Agent Control"],
-      // "Device" is the page the nav lists once per known device.
-      Devices: ["All devices", "Device"],
+      Agents: [
+        "Providers & models",
+        "Usage & cost",
+        "Plugins & MCP",
+        "Connected apps",
+        "Agent Control",
+      ],
+      // "Device" is the page the nav lists once per known device; "Add a device" opens from
+      // the section before it.
+      Devices: ["Devices & connections", "Add a device", "Device"],
       System: ["Updates", "Data & backup", "Diagnostics", "About & help"],
     });
   });

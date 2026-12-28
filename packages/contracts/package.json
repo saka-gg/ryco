@@ -416,6 +416,11 @@
       "import": "./src/threadTags.ts",
       "require": "./src/threadTags.ts"
     },
+    "./temporary-thread": {
+      "types": "./src/temporaryThread.ts",
+      "import": "./src/temporaryThread.ts",
+      "require": "./src/temporaryThread.ts"
+    },
     "./thread-work-group": {
       "types": "./src/threadWorkGroup.ts",
       "import": "./src/threadWorkGroup.ts",

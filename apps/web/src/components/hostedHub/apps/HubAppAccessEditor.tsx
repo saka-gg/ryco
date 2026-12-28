@@ -1,5 +1,7 @@
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import { EnvironmentId, type RuntimeMode } from "@ryco/contracts";
 import {
+  HUB_APP_PERMISSIONS,
   HUB_APP_PROJECTS_PER_NODE_MAX,
   type HubAppAccess,
   type HubAppNode,
@@ -12,6 +14,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { cn } from "~/lib/utils";
 import { retainHubNode } from "../../../hostedHub/hubDirectory";
+import { useTranslation } from "../../../i18n";
 import { selectEnvironmentState, selectProjectsForEnvironment, useStore } from "../../../store";
 import {
   CAUTION_RUNTIME_MODE,
@@ -27,7 +30,6 @@ import { Switch } from "../../ui/switch";
 import { HUB_DISCLOSURE_CLASS_NAME, HUB_GROUP_CLASS_NAME } from "../shell/HubSection";
 import { HubAppDeviceSwitch } from "./HubAppDeviceStatus";
 import {
-  HUB_APP_PERMISSION_PRESENTATION,
   hubAppMayUseNode,
   hubAppNodeCeilingNote,
   hubAppProjectLimit,
@@ -60,23 +62,25 @@ export function HubAppAccessEditor({
   readonly requested?: ReadonlySet<HubAppPermission>;
   readonly disabled?: boolean;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const runsThreads = access.permissions.includes("threads:write");
   const changesAnything = runsThreads || access.permissions.includes("projects:write");
 
   return (
     <div>
-      <EditorSection title="What it may do">
+      <EditorSection title={t("access.permissions")}>
         <ul role="list" className="divide-y divide-border/50">
-          {HUB_APP_PERMISSION_PRESENTATION.map((entry) => (
+          {/* The contract lists them in the order they build on each other. */}
+          {HUB_APP_PERMISSIONS.map((permission) => (
             <PermissionRow
-              key={entry.permission}
-              label={entry.label}
-              description={entry.description}
-              checked={access.permissions.includes(entry.permission)}
-              askedFor={requested.has(entry.permission)}
+              key={permission}
+              label={t(`permission.${permission}.label`)}
+              description={t(`permission.${permission}.description`)}
+              checked={access.permissions.includes(permission)}
+              askedFor={requested.has(permission)}
               disabled={disabled}
               onCheckedChange={(allowed) =>
-                onChange(setHubAppPermission(access, entry.permission, allowed))
+                onChange(setHubAppPermission(access, permission, allowed))
               }
             />
           ))}
@@ -90,21 +94,18 @@ export function HubAppAccessEditor({
         className={HUB_DISCLOSURE_CLASS_NAME}
         contentClassName={cn(HUB_DISCLOSURE_CLASS_NAME, "pt-7")}
       >
-        <EditorSection
-          title="Threads run with"
-          hint="The most a thread may do without asking you. The app can ask for less."
-        >
+        <EditorSection title={t("access.mode")} hint={t("access.modeHint")}>
           <ChoiceList<RuntimeMode>
-            label="Threads run with"
+            label={t("access.mode")}
             value={access.maxRuntimeMode}
             disabled={disabled}
             onChange={(maxRuntimeMode) => onChange({ ...access, maxRuntimeMode })}
             options={runtimeModeOptions.map((mode) => {
-              const { icon: Icon, label, description } = runtimeModeConfig[mode];
+              const { icon: Icon } = runtimeModeConfig[mode];
               return {
                 value: mode,
-                label,
-                description,
+                label: t(`mode.${mode}.label`),
+                description: t(`mode.${mode}.description`),
                 icon: <Icon aria-hidden />,
                 caution: mode === CAUTION_RUNTIME_MODE,
               };
@@ -118,24 +119,23 @@ export function HubAppAccessEditor({
         className={HUB_DISCLOSURE_CLASS_NAME}
         contentClassName={cn(HUB_DISCLOSURE_CLASS_NAME, "pt-7")}
       >
-        <EditorSection title="Approval">
+        <EditorSection title={t("access.approval")}>
           <ChoiceList<HubAppAccess["approvals"]>
-            label="Approval"
+            label={t("access.approval")}
             value={access.approvals}
             disabled={disabled}
             onChange={(approvals) => onChange({ ...access, approvals })}
             options={[
               {
                 value: "none",
-                label: "Run at once",
-                description: "What the app asks for starts right away.",
+                label: t("access.approval.none"),
+                description: t("access.approval.noneDescription"),
                 icon: <ZapIcon aria-hidden />,
               },
               {
                 value: "device",
-                label: "Ask me first",
-                description:
-                  "Every change waits until you approve it on the device or on this Hub's home.",
+                label: t("access.approval.device"),
+                description: t("access.approval.deviceDescription"),
                 icon: <HandIcon aria-hidden />,
               },
             ]}
@@ -183,6 +183,7 @@ function PermissionRow({
   readonly disabled: boolean;
   readonly onCheckedChange: (checked: boolean) => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const id = useId();
   return (
     <li>
@@ -195,7 +196,7 @@ function PermissionRow({
             <span id={`${id}-name`}>{label}</span>
             {askedFor ? (
               <span className="rounded-full bg-info/8 px-1.5 py-px font-normal text-[11px] text-info-foreground dark:bg-info/16">
-                The app asks for this
+                {t("access.askedFor")}
               </span>
             ) : null}
           </span>
@@ -304,12 +305,13 @@ function DevicesSection({
   readonly disabled: boolean;
   readonly onChange: (next: HubAppAccess) => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
   return (
     <section>
-      <h3 className="font-medium text-sm">Devices</h3>
+      <h3 className="font-medium text-sm">{t("access.devices")}</h3>
       <div className={cn(HUB_GROUP_CLASS_NAME, "mt-2.5")}>
         <RadioGroup
-          aria-label="Devices"
+          aria-label={t("access.devices")}
           value={access.nodeScope.kind}
           disabled={disabled}
           onValueChange={(kind) =>
@@ -320,15 +322,15 @@ function DevicesSection({
           className="flex-row flex-wrap gap-x-6 gap-y-2 px-4 py-3"
         >
           <label className="flex cursor-pointer items-center gap-2 text-sm">
-            <Radio value="all" /> All devices, including ones added later
+            <Radio value="all" /> {t("access.devices.all")}
           </label>
           <label className="flex cursor-pointer items-center gap-2 text-sm">
-            <Radio value="selected" /> Only the ones I pick
+            <Radio value="selected" /> {t("access.devices.picked")}
           </label>
         </RadioGroup>
         {nodes.length === 0 ? (
           <p className="border-border/60 border-t px-4 py-3 text-muted-foreground text-xs">
-            No devices on this account yet. Apps can use the first one you add.
+            {t("access.devices.none")}
           </p>
         ) : (
           <ul role="list" className="divide-y divide-border/50 border-border/60 border-t">
@@ -359,9 +361,12 @@ function DeviceAccessRow({
   readonly disabled: boolean;
   readonly onChange: (next: HubAppAccess) => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const picking = access.nodeScope.kind === "selected";
   const included = hubAppMayUseNode(access, node.nodeId);
   const limit = hubAppProjectLimit(access, node.nodeId);
+  const limitLabel =
+    limit === null ? t("access.projects.all") : t("access.projects.count", { count: limit.length });
   const note = hubAppNodeCeilingNote(access, node);
   const [choosingProjects, setChoosingProjects] = useState(false);
   const projectsId = useId();
@@ -405,10 +410,13 @@ function DeviceAccessRow({
             disabled={disabled}
             aria-expanded={choosingProjects}
             aria-controls={projectsId}
-            aria-label={`Projects on ${node.label}: ${projectLimitLabel(limit)}`}
+            aria-label={t("access.projectsLabel", {
+              device: node.label,
+              projects: limitLabel,
+            })}
             onClick={() => setChoosingProjects((open) => !open)}
           >
-            {projectLimitLabel(limit)}
+            {limitLabel}
             <ChevronDownIcon
               aria-hidden
               className={cn(
@@ -422,14 +430,14 @@ function DeviceAccessRow({
       {included && (note.runtimeMode !== null || note.asksFirst) ? (
         <p className="mt-1.5 pl-7 text-muted-foreground text-xs leading-relaxed">
           {note.runtimeMode !== null
-            ? `This device allows ${runtimeModeConfig[note.runtimeMode].label} at most, so threads there run with that. `
-            : null}
-          {note.asksFirst ? "This device asks you before every change." : null}
+            ? t("access.deviceMode", { mode: t(`mode.${note.runtimeMode}.label`) })
+            : null}{" "}
+          {note.asksFirst ? t("access.deviceAsksFirst") : null}
         </p>
       ) : null}
       {included && limit?.length === 0 && !choosingProjects ? (
         <p className="mt-1.5 pl-7 text-warning-foreground text-xs">
-          No projects picked, so the app cannot use this device.
+          {t("access.noProjectsPicked")}
         </p>
       ) : null}
       <DisclosureRegion
@@ -455,12 +463,6 @@ function DeviceAccessRow({
   );
 }
 
-function projectLimitLabel(limit: ReadonlyArray<string> | null): string {
-  if (limit === null) return "All projects";
-  if (limit.length === 0) return "No projects";
-  return limit.length === 1 ? "1 project" : `${String(limit.length)} projects`;
-}
-
 /**
  * Which of a device's projects the app may use. The Hub knows projects only by
  * id, so their names come from the device itself: what this browser already has,
@@ -477,6 +479,7 @@ function ProjectPicker({
   readonly disabled: boolean;
   readonly onChange: (projectIds: ReadonlyArray<string> | null) => void;
 }) {
+  const t = useTranslation(hubAppsMessages);
   const environmentId = EnvironmentId.make(node.environmentId);
   const loaded = useStore((state) => {
     const environment = selectEnvironmentState(state, environmentId);
@@ -506,7 +509,7 @@ function ProjectPicker({
     // On the device's own text column: part of its row, not a box in it.
     <div className="pb-1 pl-7">
       <RadioGroup
-        aria-label={`Projects on ${node.label}`}
+        aria-label={t("access.projects", { device: node.label })}
         value={limit === null ? "all" : "picked"}
         disabled={disabled}
         onValueChange={(next) =>
@@ -519,12 +522,13 @@ function ProjectPicker({
         className="flex-row flex-wrap gap-x-6 gap-y-2"
       >
         <label className="flex cursor-pointer items-center gap-2 text-sm">
-          <Radio value="all" /> All projects
+          <Radio value="all" /> {t("access.projects.all")}
         </label>
         <label
           className={cn("flex cursor-pointer items-center gap-2 text-sm", !loaded && "opacity-64")}
         >
-          <Radio value="picked" disabled={!loaded && limit === null} /> Only the ones I pick
+          <Radio value="picked" disabled={!loaded && limit === null} />{" "}
+          {t("access.projects.picked")}
         </label>
       </RadioGroup>
       {!loaded ? (
@@ -535,12 +539,10 @@ function ProjectPicker({
                 aria-hidden
                 className="size-3.5 animate-spin motion-reduce:animate-none"
               />
-              Loading the projects on {node.label}…
+              {t("access.projects.loading", { device: node.label })}
             </>
           ) : (
-            <>
-              {node.label} is offline, so its projects can't be listed now. You can pick them later.
-            </>
+            t("access.projects.offline", { device: node.label })
           )}
         </p>
       ) : limit !== null ? (
@@ -568,22 +570,20 @@ function ProjectPicker({
             </li>
           ))}
           {projects.length === 0 ? (
-            <li className="text-muted-foreground text-xs">No projects on this device yet.</li>
+            <li className="text-muted-foreground text-xs">{t("access.projects.none")}</li>
           ) : null}
         </ul>
       ) : null}
       {loaded && unknown.length > 0 ? (
         <p className="mt-3 flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
-          {unknown.length === 1
-            ? "1 picked project is no longer on this device."
-            : `${String(unknown.length)} picked projects are no longer on this device.`}
+          {t("access.projects.gone", { count: unknown.length })}
           <Button
             size="xs"
             variant="ghost"
             disabled={disabled}
             onClick={() => onChange((limit ?? []).filter((id) => known.has(id)))}
           >
-            Remove
+            {t("access.projects.removeGone")}
           </Button>
         </p>
       ) : null}

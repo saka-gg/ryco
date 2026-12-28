@@ -6,6 +6,7 @@ import { settingsSearchMessages } from "@ryco/client-runtime/i18n/messages/setti
 import {
   ActivityIcon,
   AppWindowIcon,
+  ArrowLeftIcon,
   ArrowUpCircleIcon,
   ArrowUpRightIcon,
   BlocksIcon,
@@ -19,11 +20,12 @@ import {
   InfoIcon,
   KeyboardIcon,
   LayersIcon,
-  LayoutGridIcon,
   MessageSquareIcon,
   MonitorIcon,
+  MonitorSmartphoneIcon,
   PaletteIcon,
   PlugIcon,
+  PlusIcon,
   SearchIcon,
   ShieldIcon,
   UserRoundIcon,
@@ -57,6 +59,7 @@ import {
 import { useAppSidebarCollapsed } from "../../hooks/useAppSidebarCollapsed";
 import { useEnvironmentSettingsTarget } from "../../hooks/useEnvironmentSettingsTarget";
 import { useSettingsPageTarget } from "../../hooks/useSettingsPageTarget";
+import { useShowsHubAccount } from "../../hostedHub/hubAccount";
 import { navigateHub } from "../../hostedHub/hubRoutes";
 import { useTranslation } from "../../i18n";
 import { useHostedNodePageDemand } from "../../hostedHub/useHostedNodePageDemand";
@@ -116,6 +119,8 @@ import {
 import {
   settingsSectionAppOnly,
   settingsSectionListed,
+  settingsSectionOpensHub,
+  settingsSectionShown,
   settingsStorageReachable,
   type SettingsReach,
 } from "./settingsSections.logic";
@@ -148,8 +153,10 @@ const SETTINGS_SECTION_ICONS: Readonly<Record<SettingsPageSectionId, LucideIcon>
   providers: BlocksIcon,
   usage: GaugeIcon,
   plugins: PlugIcon,
+  apps: AppWindowIcon,
   "agent-control": BotIcon,
-  devices: LayoutGridIcon,
+  devices: MonitorSmartphoneIcon,
+  "add-device": PlusIcon,
   device: MonitorIcon,
   updates: ArrowUpCircleIcon,
   data: DatabaseIcon,
@@ -379,7 +386,7 @@ function SettingsNav({
               {groupSections.map((id) => {
                 const Icon = SETTINGS_SECTION_ICONS[id];
                 const active = activeKey === id;
-                const link = settingsSection(id).link === true;
+                const link = settingsSectionOpensHub(id, { hosted: isHostedHubMode() });
                 return (
                   <NavButton
                     key={id}
@@ -902,11 +909,24 @@ export function SettingsPage({
   );
   const requestedSection = resolveSettingsPageSection(storeSection);
   const sectionShown = (id: SettingsPageSectionId) =>
-    id === "device" ? target !== null : listedSections.includes(id) && !settingsSection(id).link;
+    id === "device"
+      ? target !== null
+      : settingsSectionShown(id, reach) && !settingsSectionOpensHub(id, reach);
+  // A page inside a section that is not offered here (the website adds devices elsewhere) shows it.
+  const requestedParent = settingsSection(requestedSection).within;
   const effectiveSection: SettingsPageSectionId = sectionShown(requestedSection)
     ? requestedSection
-    : (listedSections.find((id) => !settingsSection(id).link) ?? "appearance");
-  const usesDevice = effectiveSection === "device" || sectionUsesDevice(effectiveSection);
+    : requestedParent !== undefined && sectionShown(requestedParent)
+      ? requestedParent
+      : (listedSections.find((id) => !settingsSectionOpensHub(id, reach)) ?? "appearance");
+  // The account's connected apps list every device themselves.
+  const signedIn = useShowsHubAccount();
+  const desktopApps = reach.desktopHub && effectiveSection === "apps";
+  const accountApps = desktopApps && signedIn;
+  const signInForApps = desktopApps && !signedIn;
+  const usesDevice =
+    effectiveSection === "device" || (sectionUsesDevice(effectiveSection) && !accountApps);
+  const parentSection = settingsSection(effectiveSection).within ?? null;
   // A section kept on a device the page cannot read yet (not connected, or its
   // role unknown) stays asked for while another shows, so the page returns to it
   // once the device connects.
@@ -1115,7 +1135,7 @@ export function SettingsPage({
   const activeKey: NavKey =
     effectiveSection === "device" && targetEnvironmentId
       ? deviceNavKey(targetEnvironmentId)
-      : effectiveSection;
+      : (parentSection ?? effectiveSection);
   const panelKey = `${effectiveSection}:${usesDevice ? (targetEnvironmentId ?? "") : ""}`;
   // A device page's tab is a place of its own: its sections, its scroll, its reveal.
   const placeKey = normalizedTab ? `${panelKey}:${normalizedTab}` : panelKey;
@@ -1138,8 +1158,8 @@ export function SettingsPage({
   }, [placeKey, searchTarget]);
 
   const selectSection = (section: SettingsPageSectionId) => {
-    if (section === "account") {
-      // The Hub account is a Hub page, never a section of this one.
+    if (settingsSectionOpensHub(section, reach)) {
+      // On the website the Hub account is a page of its own, never a section of this one.
       closeSettings();
       navigateHub({ kind: "account", section: "overview" });
       return;
@@ -1193,7 +1213,9 @@ export function SettingsPage({
   const targetStatus = targetChoice?.status ?? null;
   const devicePage = effectiveSection === "device" && target !== null;
   const sectionTitle = t(`section.${effectiveSection}.title`);
-  const activeLabel = devicePage ? (targetLabel ?? sectionTitle) : sectionTitle;
+  const activeLabel = devicePage
+    ? (targetLabel ?? sectionTitle)
+    : t(`section.${parentSection ?? effectiveSection}.title`);
 
   return (
     <SidebarInset
@@ -1334,8 +1356,19 @@ export function SettingsPage({
                     />
                   ) : (
                     <div key={`${panelKey}:${restoreSignal}`} className="settings-panel-enter">
-                      <header className="mb-8 min-w-0">
-                        {devicePage ? (
+                      <header className={cn("min-w-0", parentSection ? "mb-4" : "mb-8")}>
+                        {parentSection ? (
+                          // The page inside has a heading of its own, which changes with its steps.
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            className="-ml-2 text-muted-foreground"
+                            onClick={() => selectSection(parentSection)}
+                          >
+                            <ArrowLeftIcon aria-hidden />
+                            {t(`section.${parentSection}.title`)}
+                          </Button>
+                        ) : devicePage ? (
                           <DevicePageHeader
                             device={targetChoice}
                             environmentId={targetEnvironmentId}
@@ -1360,7 +1393,9 @@ export function SettingsPage({
                           </>
                         )}
                       </header>
-                      {usesDevice && !devicePage ? (
+                      {usesDevice &&
+                      !devicePage &&
+                      !(signInForApps && devices.choices.length < 2) ? (
                         <DeviceBar
                           model={devices}
                           allDevices={
@@ -1402,7 +1437,7 @@ export function SettingsPage({
                               setDeviceTab(tab);
                             }}
                           />
-                        ) : effectiveSection === "account" ? null : (
+                        ) : (
                           <SettingsSectionPanel
                             section={effectiveSection}
                             devices={{

@@ -103,6 +103,7 @@ export const CANCEL_HOSTED_GITHUB_CONNECTION_CHANNEL = "desktop:cancel-hosted-gi
 export const CREATE_HUB_NODE_LINK_CHANNEL = "desktop:create-hub-node-link";
 export const HUB_ACCOUNT_CHANNEL = "desktop:hub-account";
 export const NEARBY_DEVICES_CHANNEL = "desktop:nearby-devices";
+export const WINDOWS_FIREWALL_CHANNEL = "desktop:windows-firewall";
 export const LOCAL_NETWORK_CERTIFICATES_CHANNEL = "desktop:local-network-certificates";
 
 /** The project browser (`browser/ipc.ts`). */

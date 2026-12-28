@@ -4,7 +4,7 @@ import {
   HTML_RENDER_THUMBNAIL_MAX_HEIGHT,
   HTML_RENDER_THUMBNAIL_WIDTH,
   htmlRenderThumbnail,
-} from "@ryco/shared/htmlRender";
+} from "@ryco/shared/htmlRenderMetadata";
 import type { ThemeAppearance } from "@ryco/shared/themePalettes";
 import { AppWindowIcon, ArrowUpRightIcon } from "lucide-react";
 import { memo, useRef } from "react";

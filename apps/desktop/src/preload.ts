@@ -88,6 +88,7 @@ import {
   CREATE_HUB_NODE_LINK_CHANNEL,
   HUB_ACCOUNT_CHANNEL,
   NEARBY_DEVICES_CHANNEL,
+  WINDOWS_FIREWALL_CHANNEL,
   LOCAL_NETWORK_CERTIFICATES_CHANNEL,
   DESKTOP_BROWSER_IPC,
   DESKTOP_COMPUTER_USE_IPC,
@@ -465,6 +466,16 @@ const bridge: DesktopBridge = {
     answer: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "answer" }),
     cancel: () => ipcRenderer.invoke(NEARBY_DEVICES_CHANNEL, { method: "cancel" }),
   },
+  ...(process.platform === "win32"
+    ? {
+        windowsFirewall: {
+          state: () => ipcRenderer.invoke(WINDOWS_FIREWALL_CHANNEL, "state"),
+          allow: () => ipcRenderer.invoke(WINDOWS_FIREWALL_CHANNEL, "allow"),
+          openNetworkSettings: () =>
+            ipcRenderer.invoke(WINDOWS_FIREWALL_CHANNEL, "openNetworkSettings"),
+        },
+      }
+    : {}),
   setLocalNetworkCertificates: (certificates) =>
     ipcRenderer.invoke(LOCAL_NETWORK_CERTIFICATES_CHANNEL, certificates),
   getDesktopWorkspaceState: () => ipcRenderer.invoke(DESKTOP_WORKSPACE_IPC.getState),

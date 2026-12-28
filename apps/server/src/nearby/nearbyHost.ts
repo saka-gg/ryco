@@ -9,7 +9,12 @@
  */
 import * as Http from "node:http";
 
-import { isOnLocalNetwork, type LocalNetworkAddress } from "@ryco/shared/localNetworkAddresses";
+import {
+  isOnLocalNetwork,
+  type LocalNetworkAddress,
+  NEARBY_PORTS,
+  portsToTry,
+} from "@ryco/shared/localNetworkAddresses";
 import { NEARBY_BODY_MAX_BYTES, NEARBY_PATHS, type NearbyStep } from "@ryco/shared/nearbyAdding";
 
 import { makeProofPacer } from "../hubConnector/directRouteIdentityProof.ts";
@@ -115,9 +120,16 @@ export function openNearbyHost(
   server.on("connection", (socket) => {
     if (!accepts(socket.localAddress ?? "", socket.remoteAddress ?? "")) socket.destroy();
   });
+  const ports = [...portsToTry(NEARBY_PORTS)];
   return new Promise((resolve) => {
-    server.once("error", () => resolve(null));
-    server.listen({ host: "0.0.0.0", port: 0, exclusive: true }, () => {
+    const listen = () => {
+      const port = ports.shift();
+      if (port === undefined) resolve(null);
+      else server.listen({ host: "0.0.0.0", port, exclusive: true });
+    };
+    server.on("error", listen);
+    server.once("listening", () => {
+      server.off("error", listen);
       const bound = server.address();
       if (bound === null || typeof bound === "string") {
         server.close();
@@ -135,5 +147,6 @@ export function openNearbyHost(
           }),
       });
     });
+    listen();
   });
 }

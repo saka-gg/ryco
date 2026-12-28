@@ -1,6 +1,10 @@
-import type { ReactNode, Ref } from "react";
+import { createContext, useContext, type ReactNode, type Ref } from "react";
 
 import { cn } from "~/lib/utils";
+
+const HubPageInSettings = createContext(false);
+/** Around a Hub page shown as a page of settings, which it then reads like. */
+export const HubPageInSettingsProvider = HubPageInSettings.Provider;
 
 /**
  * A page inside {@link HubShell}: a real page header — title, supporting line,
@@ -30,26 +34,38 @@ export function HubPage({
    */
   readonly titleRef?: Ref<HTMLHeadingElement>;
 }) {
+  const inSettings = useContext(HubPageInSettings);
+  const Title = inSettings ? "h2" : "h1";
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1">
-          <h1
+          <Title
             ref={titleRef}
             tabIndex={-1}
-            className="font-semibold text-2xl tracking-tight outline-none"
+            className={cn(
+              "font-semibold outline-none",
+              inSettings ? "text-xl tracking-[-0.015em]" : "text-2xl tracking-tight",
+            )}
           >
             {title}
-          </h1>
+          </Title>
           {description === undefined ? null : (
-            <div className="mt-1.5 text-muted-foreground text-sm">{description}</div>
+            <div
+              className={cn(
+                "text-muted-foreground",
+                inSettings ? "mt-1 text-[13px]" : "mt-1.5 text-sm",
+              )}
+            >
+              {description}
+            </div>
           )}
         </div>
         {actions === undefined ? null : (
           <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
         )}
       </div>
-      <div className="mt-8">{children}</div>
+      <div className={inSettings ? "mt-7" : "mt-8"}>{children}</div>
     </>
   );
 }

@@ -33,9 +33,19 @@ describe("localNetworkAddresses", () => {
         tailscale0: [ipv4("100.64.0.7")],
         "vEthernet (WSL (Hyper-V firewall))": [ipv4("172.28.0.1")],
         "vEthernet (External)": [ipv4("192.168.2.4")],
+        // A Windows PC that came from an older version, and its own hotspot.
+        "Local Area Connection 2": [ipv4("192.168.3.4")],
+        "Local Area Connection* 10": [ipv4("192.168.137.1")],
         "VMware Network Adapter VMnet8": [ipv4("192.168.99.1")],
       }),
-    ).toEqual(["192.168.1.20", "10.0.0.5", "192.168.1.30", "172.20.1.9", "192.168.2.4"]);
+    ).toEqual([
+      "192.168.1.20",
+      "10.0.0.5",
+      "192.168.1.30",
+      "172.20.1.9",
+      "192.168.2.4",
+      "192.168.3.4",
+    ]);
   });
 });
 

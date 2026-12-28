@@ -1,3 +1,5 @@
+import { sourceTranslator } from "@ryco/client-runtime/i18n";
+import { hubAppsMessages } from "@ryco/client-runtime/i18n/messages/hubApps";
 import { EnvironmentId, WS_METHODS } from "@ryco/contracts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -42,7 +44,8 @@ import { hostedWebConnectionScopes } from "./hostedConnectionScopes";
 import { turnOnHubApps } from "./hubAppsNodeSwitch";
 
 const environmentId = EnvironmentId.make("env_laptop");
-const turnOn = () => turnOnHubApps({ environmentId, label: "Laptop" });
+const turnOn = () =>
+  turnOnHubApps({ environmentId, label: "Laptop", t: sourceTranslator(hubAppsMessages) });
 
 beforeEach(() => {
   hostedWebConnectionScopes.reset();

@@ -32,7 +32,8 @@ receiving whole items; an older node ignores the announcement. Both sides apply 
 no client loads.
 Initial synchronization starts with the most recently updated threads and retains at most
 512 thread bodies, each containing at most 150 messages and one MiB of UTF-8 JSON. Attachments,
-tool output, credentials, terminal data, pending actions, and relay frames are excluded. An
+tool output, credentials, terminal data, pending actions, relay frames and
+[temporary chats](temporary-chats.md) are excluded. An
 unchanged node makes no upload requests; snapshots are refreshed daily. Full older history and
 execution still require the node. The browser labels this data as saved cloud history, and waits
 for a fresh authorized node session before enabling mutations.

@@ -286,6 +286,7 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { newCommandId, newDraftId, newMessageId, newProjectId, newThreadId } from "~/lib/utils";
 import { isChatProject } from "@ryco/shared/projectKind";
 import { threadSnoozeWokeAt } from "@ryco/shared/threadSnooze";
+import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 import { getProviderSupportsAskMode, resolveSelectableProvider } from "../providerModels";
 import { useProjectGroupingSettings } from "../hooks/useProjectGroupingSettings";
 import { useSettings } from "../hooks/useSettings";
@@ -351,6 +352,7 @@ import {
   pinTimelineToEnd,
 } from "./chat/MessagesTimeline.logic";
 import { NewThreadContextBar } from "./chat/NewThreadContextBar";
+import { TemporaryChatSlot } from "./temporaryChat/TemporaryChatSlots";
 import { LazyEmptyChatBackground } from "./chat/lazyEmptyChatBackground";
 import { NewThreadHero } from "./chat/NewThreadHero";
 import { ThreadHistorySkeleton } from "./chat/ThreadHistorySkeleton";
@@ -2283,7 +2285,7 @@ export default function ChatView(props: ChatViewProps) {
               {switchingOn ? "Switching on..." : "Switch on"}
             </Button>
             <Button size="xs" variant="outline" onClick={() => openSettings("devices")}>
-              Connections
+              Devices & connections
             </Button>
           </>
         ),
@@ -2324,7 +2326,7 @@ export default function ChatView(props: ChatViewProps) {
                 : "Reconnect"}
             </Button>
             <Button size="xs" variant="outline" onClick={() => openSettings("devices")}>
-              Connections
+              Devices & connections
             </Button>
           </>
         ),
@@ -5537,6 +5539,9 @@ export default function ChatView(props: ChatViewProps) {
           ...(isLocalDraftThread && draftThread?.toolOverrides
             ? { toolOverrides: draftThread.toolOverrides }
             : {}),
+          ...(isLocalDraftThread && draftThread?.temporary
+            ? { temporary: draftThread.temporary }
+            : {}),
           // Every send of an unsent chat draft: the server allocates its folder
           // and creates the chat project with this id. The project can already
           // be here when an earlier first send failed after creating it; only
@@ -6777,6 +6782,8 @@ export default function ChatView(props: ChatViewProps) {
         tokenMode,
         // The plan's implementation keeps the planning thread's tool switches.
         ...(activeThread.toolOverrides ? { toolOverrides: activeThread.toolOverrides } : {}),
+        // It holds the plan of a temporary chat, so it is one too.
+        ...(activeThread.temporary ? { temporary: activeThread.temporary.rule } : {}),
         branch: activeThreadBranch,
         worktreePath: activeThread.worktreePath,
         createdAt,
@@ -8172,6 +8179,9 @@ export default function ChatView(props: ChatViewProps) {
                   <div aria-hidden className="mb-2 h-5" />
                 )
               ) : null}
+              {presentationTier === "phone" ? null : (
+                <TemporaryChatSlot threadRef={activeThreadRef} place="composer" />
+              )}
               <ComposerQueuedMessages
                 // A thread's wait starts its own deadline.
                 key={activeThreadKey ?? undefined}
@@ -8298,6 +8308,7 @@ export default function ChatView(props: ChatViewProps) {
                     runtimeMode={runtimeMode}
                     interactionMode={interactionMode}
                     tokenMode={tokenMode}
+                    tokenSaving={serverConfig ? tokenSavingOn(serverConfig.settings) : false}
                     lockedProvider={lockedProvider}
                     providerStatuses={composerProviderStatuses}
                     activeThreadModelSelection={activeThread?.modelSelection}

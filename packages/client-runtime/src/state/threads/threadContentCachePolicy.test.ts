@@ -41,11 +41,13 @@ describe("selecting threads for the content cache", () => {
       readonly routed?: string | null;
       readonly visits?: Readonly<Record<string, string>>;
       readonly empty?: ReadonlyArray<string>;
+      readonly temporary?: ReadonlyArray<string>;
     } = {},
   ) =>
     selectThreadsForContentCache({
       threadIds,
       hasMessages: (id) => !options.empty?.includes(id),
+      isTemporary: (id) => options.temporary?.includes(id) ?? false,
       routedThreadId: options.routed ?? null,
       lastVisitedAt: (id) => options.visits?.[id],
     });
@@ -69,6 +71,10 @@ describe("selecting threads for the content cache", () => {
         },
       }),
     ).toEqual(["b", "c", "a"]);
+  });
+
+  it("never saves a temporary chat, the open one included", () => {
+    expect(select(["a", "b", "c"], { temporary: ["b", "c"], routed: "c" })).toEqual(["a"]);
   });
 
   it("ignores a routed thread that is not one of the candidates", () => {

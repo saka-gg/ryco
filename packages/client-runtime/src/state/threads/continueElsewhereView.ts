@@ -15,6 +15,7 @@ import type {
 import { isChatProject, type ProjectKindCarrier } from "@ryco/shared/projectKind";
 import { threadProjectMoveBlockerMessage } from "@ryco/shared/threadMove";
 import { readWorktreePullRequestLinks } from "@ryco/shared/worktreePullRequests";
+import { TEMPORARY_THREAD_MOVE_BLOCKED } from "@ryco/shared/temporaryThreadTitle";
 
 import { formatCopyMegabytes } from "../../projectCopy/plan.ts";
 import type { CarriedForkTargetCandidate } from "./carriedFork.ts";
@@ -84,7 +85,9 @@ export function continueElsewhereBlockedReason(input: {
   if (!input.summary || isArchivedThreadStub(input.summary)) {
     return threadProjectMoveBlockerMessage("thread-archived");
   }
-  const blocker = threadSummaryMoveBlocker(input.summary as SidebarThreadSummary);
+  const summary = input.summary as SidebarThreadSummary;
+  if (summary.temporary !== undefined) return TEMPORARY_THREAD_MOVE_BLOCKED;
+  const blocker = threadSummaryMoveBlocker(summary);
   return blocker === null ? null : threadProjectMoveBlockerMessage(blocker);
 }
 

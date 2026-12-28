@@ -26,7 +26,7 @@ import {
   type TurnId,
 } from "@ryco/contracts";
 import { type TimestampFormat } from "@ryco/contracts/settings";
-import { htmlRenderMetadataEqual, type HtmlRenderMetadata } from "@ryco/shared/htmlRender";
+import { htmlRenderMetadataEqual, type HtmlRenderMetadata } from "@ryco/shared/htmlRenderMetadata";
 import { type ExpandedImagePreview } from "./ExpandedImagePreview";
 import {
   collectTurnHtmlRenders,

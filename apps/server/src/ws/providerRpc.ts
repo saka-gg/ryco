@@ -20,11 +20,6 @@ import {
 import { publishJiraIssue } from "./issueChanges.ts";
 import { signalDiagnosticProcess } from "../diagnostics/ProcessDiagnostics.ts";
 import { observeRpcEffect, observeRpcStreamEffect } from "../observability/RpcInstrumentation.ts";
-import {
-  checkOpinionatedPlugins,
-  installOpinionatedPlugin,
-  listOpinionatedPlugins,
-} from "../opinionatedPlugins.ts";
 import { redactServerSettingsForClient } from "../serverSettings.ts";
 import { configSectionDigest, omitKnownConfigSections } from "./configSections.ts";
 import { omitKnownProviderCatalogs } from "./providerCatalogs.ts";
@@ -40,6 +35,9 @@ import {
   toOpinionatedPluginRpcError,
   type WsRpcContext,
 } from "./context.ts";
+
+/** Only the settings that list token-saving plugins ask for them. */
+const loadOpinionatedPlugins = () => import("../opinionatedPlugins.ts");
 
 // Codex reset credits and ACP registry auth pull in the Codex/ACP protocol
 // schemas; load them when one of these owner actions first runs instead of
@@ -453,7 +451,10 @@ export const makeProviderHandlers = (ctx: WsRpcContext) => {
         WS_METHODS.serverListOpinionatedPlugins,
         ownerEffect(
           WS_METHODS.serverListOpinionatedPlugins,
-          Effect.sync(() => listOpinionatedPlugins()),
+          Effect.tryPromise({
+            try: async () => (await loadOpinionatedPlugins()).listOpinionatedPlugins(),
+            catch: toOpinionatedPluginRpcError,
+          }),
         ),
         {
           "rpc.aggregate": "server",
@@ -470,8 +471,8 @@ export const makeProviderHandlers = (ctx: WsRpcContext) => {
             );
             const providers = yield* providerRegistry.getProviders;
             return yield* Effect.tryPromise({
-              try: () =>
-                checkOpinionatedPlugins({
+              try: async () =>
+                (await loadOpinionatedPlugins()).checkOpinionatedPlugins({
                   settings,
                   providers,
                   ...(input.pluginId ? { pluginId: input.pluginId } : {}),
@@ -495,8 +496,8 @@ export const makeProviderHandlers = (ctx: WsRpcContext) => {
             );
             const providers = yield* providerRegistry.getProviders;
             const result = yield* Effect.tryPromise({
-              try: () =>
-                installOpinionatedPlugin({
+              try: async () =>
+                (await loadOpinionatedPlugins()).installOpinionatedPlugin({
                   request: input,
                   settings,
                   providers,

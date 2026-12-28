@@ -7,17 +7,21 @@ code field; everything below is the desktop app's.
 
 ## What a person sees
 
-**Home → Add device** in the app that is signed in shows three groups.
+**Home → Add device**, or **Settings → Devices & connections → Add a device**, in the app that is
+signed in shows these groups.
 
 - **Found nearby**: Ryco on the same network that has no account yet. **Add** shows six digits here
-  and there. A person at the other computer agrees to them (its **Settings → Hub → Add from another
-  device**, or `ryco hub nearby` in a terminal), then a person here chooses **Add device**, which is
+  and there. A person at the other computer agrees to them (its **Settings → Account → Add from
+  another device**, or `ryco hub nearby` in a terminal), then a person here chooses **Add device**, which is
   the Hub's approval, and may give it a name.
 - **Your computers on Tailscale**: the person's own computers in `tailscale status`, with what runs on
   them. One without Ryco opens the ways there are: `npx ryco-cli setup`, which can put it on the
   account, or the app's own SSH support, which connects this app alone. Computers of the account are
   named in one line and not offered.
 - **From your SSH configuration**, closed at first: the names in `~/.ssh/config`, with the same ways.
+
+- **Without an account**: a code for a phone, a tablet or a browser to use this computer, and another
+  Ryco by its address, with a pairing link or over SSH. It is all there is before signing in.
 
 **Enter a code** is the page with the device code, as on the website.
 
@@ -75,7 +79,9 @@ macOS (15 and later) asks once whether Ryco may find devices on the local networ
 looks when **Add a device** opens for the first time, on the one to be added with **Let it be found**.
 After a no, the list stays empty until it is allowed under **System Settings → Privacy & Security →
 Local Network**. Windows asks on the computer to be added whether its firewall lets Ryco through;
-private networks are enough. Networks that keep their devices apart (guest Wi-Fi, many offices) pass no
+private networks are enough, and **Windows Firewall** in Ryco's settings allows it later
+([environment-routes.md](environment-routes.md#windows-firewall)). The device answers on UDP 5353 and
+takes the conversation on TCP 3793 to 3797. Networks that keep their devices apart (guest Wi-Fi, many offices) pass no
 such questions on: use a code there.
 
 ## Pieces

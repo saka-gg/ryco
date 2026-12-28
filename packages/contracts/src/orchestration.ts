@@ -40,6 +40,12 @@ import {
   WorkGroupStartedBy,
   WorkGroupTitle,
 } from "./threadWorkGroup.ts";
+import {
+  StoredThreadTemporary,
+  StoredThreadTemporaryChange,
+  TemporaryThreadDeletionReason,
+  TemporaryThreadRule,
+} from "./temporaryThread.ts";
 import { SidebarAutoSettleAfterDays } from "./threadAutoSettlement.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./runtimeMode.ts";
 import {
@@ -1483,6 +1489,11 @@ export const OrchestrationThread = Schema.Struct({
    * records something. Absent from older servers; older clients strip it.
    */
   workGroup: Schema.optionalKey(StoredThreadWorkGroup),
+  /**
+   * Present while the chat is temporary: its node deletes it by this rule (`temporaryThread.ts`).
+   * Absent from older servers; older clients strip it.
+   */
+  temporary: Schema.optionalKey(StoredThreadTemporary),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   /**
@@ -1607,6 +1618,11 @@ export const OrchestrationThreadShell = Schema.Struct({
    * records something. Absent from older servers; older clients strip it.
    */
   workGroup: Schema.optionalKey(StoredThreadWorkGroup),
+  /**
+   * Present while the chat is temporary: its node deletes it by this rule (`temporaryThread.ts`).
+   * Absent from older servers; older clients strip it.
+   */
+  temporary: Schema.optionalKey(StoredThreadTemporary),
   /** Optional so mixed-version snapshots decode; older clients strip it. */
   usageLimit: Schema.optional(Schema.NullOr(ThreadUsageLimit)),
   session: Schema.NullOr(OrchestrationSession),
@@ -1672,6 +1688,7 @@ export const OrchestrationArchivedThreadStub = Schema.Struct({
   lineage: Schema.optional(Schema.NullOr(ThreadLineage)),
   /** As on the full shell, so a group holds together through an archived thread. */
   workGroup: Schema.optionalKey(StoredThreadWorkGroup),
+  temporary: Schema.optionalKey(StoredThreadTemporary),
 });
 export type OrchestrationArchivedThreadStub = typeof OrchestrationArchivedThreadStub.Type;
 
@@ -2309,6 +2326,8 @@ const ThreadCreateCommand = Schema.Struct({
   toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  /** Creates a temporary chat, which the node deletes by this rule. */
+  temporary: Schema.optionalKey(TemporaryThreadRule),
   createdAt: IsoDateTime,
 });
 
@@ -2431,6 +2450,41 @@ const ThreadWorkGroupRecordCommand = Schema.Struct({
 });
 export type ThreadWorkGroupRecordCommand = typeof ThreadWorkGroupRecordCommand.Type;
 
+/**
+ * What deletes a temporary chat, or null to keep it as an ordinary one, with the chats its agent
+ * started. An ordinary chat can only become temporary before its first message. Setting a rule starts its time over.
+ * Not thread activity: `updatedAt` stays.
+ */
+const ThreadTemporarySetCommand = Schema.Struct({
+  type: Schema.Literal("thread.temporary.set"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  rule: Schema.NullOr(TemporaryThreadRule),
+});
+
+/**
+ * Server-only (the temporary chat runtime): when the node deletes the chat because no app shows
+ * it, or null once one does again.
+ */
+const ThreadTemporaryCloseCommand = Schema.Struct({
+  type: Schema.Literal("thread.temporary.close"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  closesAt: Schema.NullOr(IsoDateTime),
+});
+
+/**
+ * Server-only (the temporary chat runtime): deletes a temporary chat permanently, without Trash.
+ * The decider checks again that it is still temporary and that no turn runs in it.
+ */
+const ThreadTemporaryDeleteCommand = Schema.Struct({
+  type: Schema.Literal("thread.temporary.delete"),
+  commandId: CommandId,
+  threadId: ThreadId,
+  reason: TemporaryThreadDeletionReason,
+  createdAt: IsoDateTime,
+});
+
 /** Per-thread auto-resume override for the thread's current usage limit. */
 const ThreadUsageLimitConfigureCommand = Schema.Struct({
   type: Schema.Literal("thread.usage-limit.configure"),
@@ -2534,6 +2588,8 @@ const ThreadTurnStartBootstrapCreateThread = Schema.Struct({
   toolOverrides: Schema.optionalKey(AgentToolOverrides),
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  /** Creates a temporary chat, which the node deletes by this rule. */
+  temporary: Schema.optionalKey(TemporaryThreadRule),
   createdAt: IsoDateTime,
 });
 
@@ -3330,6 +3386,7 @@ const DispatchableClientOrchestrationCommand = /* @__PURE__ */ Schema.Union([
   ThreadUnhideCommand,
   ThreadTagSetCommand,
   ThreadWorkGroupRenameCommand,
+  ThreadTemporarySetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3392,6 +3449,7 @@ export const ClientOrchestrationCommand = Schema.Union([
   ThreadUnhideCommand,
   ThreadTagSetCommand,
   ThreadWorkGroupRenameCommand,
+  ThreadTemporarySetCommand,
   ThreadUsageLimitConfigureCommand,
   ThreadSettleCommand,
   ThreadUnsettleCommand,
@@ -3810,6 +3868,8 @@ const InternalOrchestrationCommand = Schema.Union([
   ThreadCommandWatchUpdateCommand,
   ThreadQueueHoldRecordCommand,
   ThreadWorkGroupRecordCommand,
+  ThreadTemporaryCloseCommand,
+  ThreadTemporaryDeleteCommand,
 ]);
 export type InternalOrchestrationCommand = typeof InternalOrchestrationCommand.Type;
 
@@ -3839,6 +3899,7 @@ export const OrchestrationEventType = /* @__PURE__ */ Schema.Literals([
   "thread.unhidden",
   "thread.tags-updated",
   "thread.work-group-updated",
+  "thread.temporary-updated",
   "thread.usage-limit-set",
   "thread.usage-limit-cleared",
   "thread.meta-updated",
@@ -4050,6 +4111,12 @@ export const ThreadTagsUpdatedPayload = Schema.Struct({
 export const ThreadWorkGroupUpdatedPayload = Schema.Struct({
   threadId: ThreadId,
   workGroup: StoredThreadWorkGroup,
+});
+
+/** The thread's temporary state, whole; null once it is kept as an ordinary chat. */
+export const ThreadTemporaryUpdatedPayload = Schema.Struct({
+  threadId: ThreadId,
+  temporary: StoredThreadTemporaryChange,
 });
 
 export const ThreadUsageLimitSetPayload = Schema.Struct({
@@ -4618,6 +4685,11 @@ export const OrchestrationEvent = Schema.Union([
     ...EventBaseFields,
     type: Schema.Literal("thread.work-group-updated"),
     payload: ThreadWorkGroupUpdatedPayload,
+  }),
+  Schema.Struct({
+    ...EventBaseFields,
+    type: Schema.Literal("thread.temporary-updated"),
+    payload: ThreadTemporaryUpdatedPayload,
   }),
   Schema.Struct({
     ...EventBaseFields,

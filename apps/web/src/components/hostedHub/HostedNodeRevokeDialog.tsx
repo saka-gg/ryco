@@ -8,10 +8,12 @@
 // the busy states, and where the error goes when the mutation is refused. The
 // mutation itself, and the reason code it carries, belong to the directory.
 
+import { nodeRevokeMessages } from "@ryco/client-runtime/i18n/messages/nodeRevoke";
 import { TriangleAlertIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { HostedHubNode } from "../../hostedHub/types";
+import { useTranslation } from "../../i18n";
 import { Button } from "../ui/button";
 import { DataList, DataListItem } from "../ui/data-list";
 import {
@@ -50,9 +52,10 @@ export function HostedNodeRevokeDialog({
    */
   readonly onRevoke: () => Promise<void>;
 }) {
+  const t = useTranslation(nodeRevokeMessages);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<HostedNodeRevokeFailure | null>(null);
-  const confirmation = hostedNodeRevokeConfirmation(node);
+  const confirmation = hostedNodeRevokeConfirmation(node, t);
   const retryable = hostedNodeRevokeRetryable(failure);
 
   // Guarded on `!pending` as well as on `open`. Without it a reopen while a
@@ -80,7 +83,7 @@ export function HostedNodeRevokeDialog({
       // The dialog stays up and keeps naming the node. Closing it on failure
       // would leave the owner looking at a list that still has the row, with the
       // only account of what happened already dismissed.
-      setFailure(hostedNodeRevokeFailure(cause));
+      setFailure(hostedNodeRevokeFailure(cause, "browser", t));
       setPending(false);
     }
   };
@@ -122,12 +125,12 @@ export function HostedNodeRevokeDialog({
               value that tells two identically-named machines apart is something
               the node suite can assert on. */}
           <DataList>
-            <DataListItem term="Node">{node.label}</DataListItem>
-            <DataListItem term="Node ID" mono>
+            <DataListItem term={t("subject.node")}>{node.label}</DataListItem>
+            <DataListItem term={t("subject.id")} mono>
               {confirmation.subjectId}
             </DataListItem>
-            <DataListItem term="Platform">
-              {`${platformLabel(node.platformOs)} · ${node.platformArch}`}
+            <DataListItem term={t("subject.platform")}>
+              {`${node.platformOs === "unknown" ? t("subject.unknownPlatform") : platformLabel(node.platformOs)} · ${node.platformArch}`}
             </DataListItem>
           </DataList>
           <ul className="space-y-2 text-xs leading-relaxed text-muted-foreground">

@@ -57,6 +57,7 @@ const THREAD_WAIT_ROUTES = {
   "thread.unhidden": "ignore",
   "thread.tags-updated": "ignore",
   "thread.work-group-updated": "ignore",
+  "thread.temporary-updated": "ignore",
   // Watch state, which no wait reads; a turn a watch starts arrives as a session-set.
   "thread.pull-request-watch-updated": "ignore",
   "thread.command-watch-updated": "ignore",

@@ -86,6 +86,8 @@ export const ProviderSessionStartInput = Schema.Struct({
   sandboxMode: Schema.optional(ProviderSandboxMode),
   runtimeMode: RuntimeMode,
   tokenMode: Schema.optionalKey(AgentTokenMode),
+  /** False while the node's token saving is off: installed plugins for it stay out of the session. */
+  tokenSaving: Schema.optionalKey(Schema.Boolean),
   customSystemPrompt: Schema.optional(ProjectCustomSystemPrompt),
   /**
    * Ryco's own MCP servers and hidden skills for this session, resolved from settings, the

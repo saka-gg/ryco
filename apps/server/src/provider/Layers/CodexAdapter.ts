@@ -372,6 +372,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             : {}),
           runtimeMode: input.runtimeMode,
           tokenMode,
+          ...(input.tokenSaving === undefined ? {} : { tokenSaving: input.tokenSaving }),
           ...(input.modelSelection?.instanceId === boundInstanceId
             ? { model: input.modelSelection.model }
             : {}),
@@ -984,6 +985,30 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         ),
       );
 
+  // The app-server deletes its own rollout file and index entry; a CLI too old to know the method
+  // answers with an error, and the caller says that Codex keeps its copy.
+  const deleteConversation: NonNullable<CodexAdapterShape["deleteConversation"]> = ({
+    resumeCursor,
+  }) =>
+    Schema.is(CodexResumeCursorSchema)(resumeCursor)
+      ? storedThreadReader
+          .withClient((client) =>
+            client.request("thread/delete", { threadId: resumeCursor.threadId }),
+          )
+          .pipe(
+            Effect.as(true),
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterRequestError({
+                  provider: PROVIDER,
+                  method: "thread/delete",
+                  detail: formatCodexRuntimeErrorDetail(cause),
+                  cause,
+                }),
+            ),
+          )
+      : Effect.succeed(false);
+
   const readThreadHistory: NonNullable<CodexAdapterShape["readThreadHistory"]> = (input) =>
     Effect.gen(function* () {
       if (!Schema.is(CodexResumeCursorSchema)(input.resumeCursor)) {
@@ -1250,6 +1275,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
     interruptTurn,
     readThread,
     readThreadHistory,
+    deleteConversation,
     readProjectCommands,
     rollbackThread,
     setThreadGoal,

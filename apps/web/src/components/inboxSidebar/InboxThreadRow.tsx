@@ -34,6 +34,7 @@ import { formatElapsedClockLabel } from "../../timestampFormat";
 import { useUiStateStore } from "../../uiStateStore";
 import { DeviceIcon } from "../DeviceIcon";
 import { isCompletionUnseen } from "../Sidebar.logic";
+import { TemporaryRowHint, TemporaryRowMark } from "../temporaryChat/TemporaryChatSlots";
 import { ThreadTagChips } from "../ThreadTagChips";
 import { ThreadTerminalIndicator, useThreadTerminalStatus } from "../ThreadTerminalStatus";
 import { FollowUpQueueMark } from "../sidebar/FollowUpQueueMark";
@@ -424,6 +425,14 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
     row.followUpQueue && !isPhone ? (
       <FollowUpQueueMark badge={row.followUpQueue} className="shrink-0" />
     ) : null;
+  const temporaryMark = row.temporary ? (
+    <InboxHint
+      className="flex shrink-0 items-center gap-1 tabular-nums"
+      label={<TemporaryRowHint threadRef={threadRef} />}
+    >
+      <TemporaryRowMark threadRef={threadRef} />
+    </InboxHint>
+  ) : null;
   const navigationButton = (
     <button
       ref={setVisibilityNode}
@@ -533,6 +542,7 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
           {row.showProject && !inGroup ? (
             <span className="max-w-20 truncate text-muted-foreground/60">{row.projectLabel}</span>
           ) : null}
+          {temporaryMark}
           {queueMark}
           {terminalIndicator}
           <InboxHint className="flex items-center gap-1" label={inboxTimeHint(row, timestamp)}>
@@ -605,6 +615,7 @@ export const InboxThreadRow = memo(function InboxThreadRow(props: {
               shortName={changeRequestShortName}
               variant="inline"
             />
+            {temporaryMark}
             {queueMark}
             {terminalIndicator}
             <InboxHint

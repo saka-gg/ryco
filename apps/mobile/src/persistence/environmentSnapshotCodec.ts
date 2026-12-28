@@ -398,7 +398,8 @@ export function createEnvironmentRowSerializer(
     for (const threadId of environmentState.threadIds) {
       const shell = environmentState.threadShellById[threadId];
       const summary = environmentState.sidebarThreadSummaryById[threadId];
-      if (!shell || !summary) continue;
+      // A temporary chat is never saved on a device: its node deletes it, and a copy would outlive it.
+      if (!shell || !summary || summary.temporary !== undefined) continue;
       candidates.push({ shell, summary });
     }
     // The count cap needs only archive state and recency, so it runs before
@@ -430,6 +431,8 @@ export function createEnvironmentRowSerializer(
         threadIds: environmentState.threadIds.filter((threadId) => keptIds.has(threadId)),
         hasMessages: (threadId) =>
           (environmentState.messageIdsByThreadId[threadId]?.length ?? 0) > 0,
+        isTemporary: (threadId) =>
+          environmentState.sidebarThreadSummaryById[threadId]?.temporary !== undefined,
         routedThreadId: null,
         lastVisitedAt: (threadId) => {
           const summary = environmentState.sidebarThreadSummaryById[threadId];

@@ -16,8 +16,8 @@ export function toggleSharingModeWithNotice(): void {
     title: on ? "Sharing mode on" : "Sharing mode off",
     description: on
       ? privateTagCount > 0
-        ? "Threads with a tag you hide while sharing are hidden."
-        : "No tag is hidden while sharing yet. Choose tags in Settings → Inbox."
+        ? "Temporary chats and threads with a tag you hide while sharing are hidden."
+        : "Temporary chats are hidden. Choose tags to hide too in Settings → Inbox."
       : "Every thread shows again.",
   });
 }

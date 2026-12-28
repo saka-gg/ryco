@@ -77,23 +77,36 @@ const DAY_AND_YEAR_FORMAT = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
 });
 
-/**
- * How long ago, short enough for a narrow column: "5 min ago", "3 h ago", "2 d
- * ago", then the day, with its year once that is another one.
- */
+export type ShortAge =
+  | { readonly unit: "now" }
+  | { readonly unit: "minutes" | "hours" | "days"; readonly count: number }
+  /** A week or more: the day says it, with its year once that is another one. */
+  | { readonly unit: "date"; readonly thisYear: boolean };
+
+/** How long ago, for a narrow column. For words of one's own; `shortAge` has the English ones. */
+export function shortAgeOf(value: number, nowMs: number): ShortAge {
+  const minutes = Math.floor((nowMs - value) / 60_000);
+  if (minutes < 2) return { unit: "now" };
+  if (minutes < 60) return { unit: "minutes", count: minutes };
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return { unit: "hours", count: hours };
+  const days = Math.floor(hours / 24);
+  if (days < 7) return { unit: "days", count: days };
+  return {
+    unit: "date",
+    thisYear: new Date(value).getFullYear() === new Date(nowMs).getFullYear(),
+  };
+}
+
+const SHORT_AGE_UNITS = { minutes: "min", hours: "h", days: "d" } as const;
+
+/** "5 min ago", "3 h ago", "2 d ago", then the day. */
 export function shortAge(value: number, nowMs: number): string {
   if (!Number.isFinite(value)) return "";
-  const minutes = Math.floor((nowMs - value) / 60_000);
-  if (minutes < 2) return "just now";
-  if (minutes < 60) return `${String(minutes)} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${String(hours)} h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${String(days)} d ago`;
-  const date = new Date(value);
-  return date.getFullYear() === new Date(nowMs).getFullYear()
-    ? DAY_FORMAT.format(date)
-    : DAY_AND_YEAR_FORMAT.format(date);
+  const age = shortAgeOf(value, nowMs);
+  if (age.unit === "now") return "just now";
+  if (age.unit !== "date") return `${String(age.count)} ${SHORT_AGE_UNITS[age.unit]} ago`;
+  return (age.thisYear ? DAY_FORMAT : DAY_AND_YEAR_FORMAT).format(new Date(value));
 }
 
 /**

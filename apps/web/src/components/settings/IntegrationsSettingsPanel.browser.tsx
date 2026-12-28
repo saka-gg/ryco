@@ -101,7 +101,7 @@ import {
   DeviceComputerUseSettings,
   loadDeviceComputerUseSettings,
 } from "./IntegrationsSettingsPanel";
-import { HubAppsSettings } from "./HubAppsSettings";
+import { HubAppsSettingsPanel } from "./HubAppsSettings";
 import { SharedSettingsSourceProvider } from "./sharedSettings/sharedSettingsSource";
 import {
   createTestSharedSettings,
@@ -109,7 +109,9 @@ import {
 } from "./sharedSettings/sharedSettingsTestSource";
 
 /** Agent Control on one simulated device, shared-settings rows and all. */
-function renderAgentControl() {
+const renderAgentControl = () => renderOnDevice(<AgentControlSettingsPanel />);
+
+function renderOnDevice(panel: ReactNode) {
   const network = createTestSharedSettings([
     {
       id: "local",
@@ -120,7 +122,7 @@ function renderAgentControl() {
   render(
     <SharedSettingsSourceProvider value={network.source}>
       <TestDeviceTarget network={network} id="local">
-        <AgentControlSettingsPanel />
+        {panel}
       </TestDeviceTarget>
     </SharedSettingsSourceProvider>,
   );
@@ -276,23 +278,26 @@ function hubApp(
   };
 }
 
-describe("AgentControlSettingsPanel", () => {
-  beforeEach(() => {
-    harness.enabled = false;
-    harness.hubApps = DEFAULT_HUB_APPS;
-    harness.delegation = { maxDepth: null, maxTasksPerTree: null };
-    harness.hosted = false;
-    harness.settingsAllowed = true;
-    harness.settingsReason = null;
-    vi.clearAllMocks();
-    harness.hubIdentity.mockResolvedValue({ enrolled: "active" });
-    harness.agentControlApi.listIntegrations.mockResolvedValue({ integrations: [] });
-    harness.agentControlApi.revokeIntegration.mockResolvedValue(undefined);
-    harness.agentControlApi.deleteIntegration.mockResolvedValue({ deleted: true });
-  });
+/** Every test starts from a device with nothing on, which its owner may change. */
+function resetHarness() {
+  harness.enabled = false;
+  harness.hubApps = DEFAULT_HUB_APPS;
+  harness.delegation = { maxDepth: null, maxTasksPerTree: null };
+  harness.hosted = false;
+  harness.settingsAllowed = true;
+  harness.settingsReason = null;
+  vi.clearAllMocks();
+  harness.hubIdentity.mockResolvedValue({ enrolled: "active" });
+  harness.agentControlApi.listIntegrations.mockResolvedValue({ integrations: [] });
+  harness.agentControlApi.revokeIntegration.mockResolvedValue(undefined);
+  harness.agentControlApi.deleteIntegration.mockResolvedValue({ deleted: true });
+}
+
+describe("HubAppsSettingsPanel", () => {
+  beforeEach(resetHarness);
 
   it("lets connected apps in on this device alone, without Agent Control", async () => {
-    const network = renderAgentControl();
+    const network = renderOnDevice(<HubAppsSettingsPanel />);
     const toggle = page.getByRole("switch", { name: "Let connected apps use Studio Mac" });
     await expect.element(toggle).not.toBeChecked();
     await expect.element(page.getByText("Threads run with")).not.toBeInTheDocument();
@@ -306,7 +311,7 @@ describe("AgentControlSettingsPanel", () => {
 
   it("limits what apps may do here, whatever the Hub allows", async () => {
     harness.hubApps = { ...DEFAULT_HUB_APPS, enabled: true };
-    renderAgentControl();
+    renderOnDevice(<HubAppsSettingsPanel />);
     await page.getByRole("switch", { name: "Ask me first" }).click();
     expect(harness.updateSettings).toHaveBeenLastCalledWith({
       hubApps: { enabled: true, maxRuntimeMode: "full-access", approvals: "device" },
@@ -324,7 +329,7 @@ describe("AgentControlSettingsPanel", () => {
         standalone,
       ],
     });
-    renderAgentControl();
+    renderOnDevice(<HubAppsSettingsPanel />);
 
     await expect.element(page.getByText("Claude", { exact: true })).toBeVisible();
     // When it was last here, not that it still is: the Hub may have ended it since.
@@ -349,12 +354,26 @@ describe("AgentControlSettingsPanel", () => {
     harness.hubIdentity.mockResolvedValue({ enrolled: "none" });
     await render(
       <OnDevice target={LOCAL_TARGET}>
-        <HubAppsSettings disabled={false} disabledReason={null} />
+        <HubAppsSettingsPanel />
       </OnDevice>,
     );
     await expect.element(page.getByText(/Link Studio Mac to your Ryco account/)).toBeVisible();
     await expect.element(page.getByRole("switch")).not.toBeInTheDocument();
   });
+
+  it("keeps the switch disabled when Settings writes are unavailable", async () => {
+    harness.settingsAllowed = false;
+    harness.settingsReason = "Only an owner can change this setting.";
+    renderOnDevice(<HubAppsSettingsPanel />);
+    await expect
+      .element(page.getByRole("switch", { name: "Let connected apps use Studio Mac" }))
+      .toBeDisabled();
+    await expect.element(page.getByText("Only an owner can change this setting.")).toBeVisible();
+  });
+});
+
+describe("AgentControlSettingsPanel", () => {
+  beforeEach(resetHarness);
 
   it("persists the Agent Control feature gate from Settings", async () => {
     const network = renderAgentControl();
@@ -376,12 +395,7 @@ describe("AgentControlSettingsPanel", () => {
     renderAgentControl();
 
     await expect.element(page.getByLabelText("Enable Agent Control")).toBeDisabled();
-    // Connected apps have a switch of their own below, off for the same reason.
-    const reasons = page.getByText("Only an owner can change this setting.");
-    await expect.element(reasons.first()).toBeVisible();
-    await expect
-      .element(page.getByRole("switch", { name: "Let connected apps use Studio Mac" }))
-      .toBeDisabled();
+    await expect.element(page.getByText("Only an owner can change this setting.")).toBeVisible();
   });
 
   it("separates automatic and external setup when Agent Control is enabled", async () => {

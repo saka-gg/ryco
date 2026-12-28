@@ -24,7 +24,7 @@ import {
   type ThreadForkResult,
   type ThreadForkWorktreeStart,
 } from "@ryco/contracts/thread-fork";
-import { htmlRenderOfAttachment } from "@ryco/shared/htmlRender";
+import { htmlRenderOfAttachment } from "@ryco/shared/htmlRenderMetadata";
 import { selectFinalTurnReplies } from "@ryco/shared/turnReply";
 import * as Schema from "effect/Schema";
 

@@ -1,5 +1,6 @@
 import type { HubAppClient } from "@ryco/contracts/hub-apps";
 
+import type { HubAppsTranslator } from "../../../hostedHub/hubApps";
 import { appOnThisComputer, CURSOR_REDIRECT_HOST } from "./hubAppDisplay.logic";
 
 /**
@@ -29,26 +30,20 @@ export interface HubConnectIdentity {
 }
 
 /** Who is asking, saying only what the Hub can vouch for (`HubAppClient`). */
-export function hubConnectIdentity(client: HubAppClient): HubConnectIdentity {
+export function hubConnectIdentity(t: HubAppsTranslator, client: HubAppClient): HubConnectIdentity {
   const local = appOnThisComputer(client.host);
-  const name =
-    client.name.trim() ||
-    (local === null ? client.host : `${local.charAt(0).toUpperCase()}${local.slice(1)}`);
   return {
-    name,
-    returnsTo: local ?? client.host,
+    name: client.name.trim() || (local === null ? client.host : t(`connect.unnamed.${local}`)),
+    returnsTo: local === null ? client.host : t(`connect.returnsTo.${local}`),
     verifiedHost: client.identityHost,
     // An app on this computer proves nothing about itself, whichever website published its name.
     warning:
       local !== null
-        ? {
-            kind: "local",
-            text: "This app runs on your computer. Continue only if you just started this yourself.",
-          }
+        ? { kind: "local", text: t("connect.warning.local") }
         : client.identityHost === null
           ? {
               kind: "unverified",
-              text: `Ryco can't verify this app's name. Continue only if you trust ${client.host} and just started this yourself.`,
+              text: t("connect.warning.unverified", { host: client.host }),
             }
           : null,
   };

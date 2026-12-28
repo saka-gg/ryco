@@ -125,6 +125,8 @@ export const STATIC_KEYBINDING_COMMANDS = [
   // Start a chat in its own Ryco-managed folder instead of a project. Its default key is
   // client-only, because nodes send their defaults to clients that cannot decode a newer command.
   "chat.newWithoutProject",
+  // Start a temporary chat, which deletes itself (docs/temporary-chats.md). Client-only too.
+  "chat.newTemporary",
   "composer.stash",
   "editor.openFavorite",
   "pane.split",

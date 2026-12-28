@@ -226,6 +226,30 @@ function legacyRecord(
 }
 
 describe("environment rows", () => {
+  it("never writes a temporary chat, its row or its text", () => {
+    const state = withMessages(environmentState(["thread-1", "thread-2"]), {
+      "thread-1": [chatMessage("m1", "kept")],
+      "thread-2": [chatMessage("m2", "gone")],
+    });
+    const id = ThreadId.make("thread-2");
+    const temporary = {
+      ...state,
+      sidebarThreadSummaryById: {
+        ...state.sidebarThreadSummaryById,
+        [id]: {
+          ...state.sidebarThreadSummaryById[id]!,
+          temporary: {
+            rule: { afterMinutes: 60, onClose: false, onSettle: false },
+            since: "2026-08-02T00:00:00.000Z",
+          },
+        },
+      },
+    };
+    const rows = createEnvironmentRowSerializer(roomy).serialize(temporary, ENV, { content: true });
+    expect(rows.threads.map((row) => row.threadId)).toEqual(["thread-1"]);
+    expect(rows.bodies.map((row) => row.threadId)).toEqual(["thread-1"]);
+  });
+
   it("writes the envelope without capture time and threads with sessions and liveness stripped", () => {
     const { rows, envelope, threads } = decodedRows(environmentState(["thread-1"]));
     expect(envelope).toMatchObject({

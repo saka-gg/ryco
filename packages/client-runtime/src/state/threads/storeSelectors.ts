@@ -304,11 +304,11 @@ export function createEnvironmentFallbackThreadRefSelector(
     }
 
     const candidates = environmentState.threadIds.flatMap((threadId) => {
-      const candidate = toFallbackThreadCandidate(
-        threadId,
-        environmentState.sidebarThreadSummaryById[threadId],
-        environmentState.threadShellById[threadId],
-      );
+      const summary = environmentState.sidebarThreadSummaryById[threadId];
+      const shell = environmentState.threadShellById[threadId];
+      // Opening a temporary chat unasked would keep one that is being closed.
+      if ((summary ?? shell)?.temporary !== undefined) return [];
+      const candidate = toFallbackThreadCandidate(threadId, summary, shell);
       return candidate ? [candidate] : [];
     });
     const resultThreadId = sortThreads(candidates, sortOrder)[0]?.id ?? null;

@@ -59,6 +59,7 @@ import {
   EnvironmentId,
   type DesktopAppBranding,
   type DesktopHostedIdentityActionResult,
+  type DesktopHostedIdentityMissing,
   type DesktopHostedIdentityState,
   type DesktopServerExposureMode,
   type DesktopServerExposureState,
@@ -289,8 +290,9 @@ import {
   type MacCodeSignatureKind,
 } from "./unsignedMacUpdateInstaller.ts";
 import { lazyAsyncResource } from "./lazyAsyncResource.ts";
+import type { DesktopNativeSecurityHelper } from "./nativeSecurityHelper.ts";
 import {
-  createDesktopProtectedRecordStore,
+  type DesktopProtectedRecordStore,
   desktopProtectedRecordExists,
 } from "./protectedRecordStore.ts";
 import {
@@ -347,6 +349,7 @@ import {
   CREATE_HUB_NODE_LINK_CHANNEL,
   HUB_ACCOUNT_CHANNEL,
   NEARBY_DEVICES_CHANNEL,
+  WINDOWS_FIREWALL_CHANNEL,
   LOCAL_NETWORK_CERTIFICATES_CHANNEL,
   DESKTOP_COMPUTER_USE_IPC,
 } from "./desktopIpcChannels.ts";
@@ -536,8 +539,8 @@ let desktopHostedIdentityControlGeneration = "";
 let desktopNativeIdentityContext: {
   readonly origin: string;
   readonly installationId: string;
-  readonly records: ReturnType<typeof createDesktopProtectedRecordStore>;
-  readonly security: InstanceType<typeof DesktopHubStack.DesktopNativeSecurityHelper>;
+  readonly records: DesktopProtectedRecordStore;
+  readonly security: DesktopNativeSecurityHelper;
   readonly trust: InstanceType<typeof DesktopHubStack.DesktopE2eeTrustStore>;
   readonly prekey: InstanceType<typeof DesktopHubStack.DesktopE2eePrekeyIssuer>;
   readonly nativeE2eePlatform: ReturnType<typeof DesktopHubStack.createDesktopNativeE2eePlatform>;
@@ -1128,52 +1131,48 @@ const loadDesktopHubStack = lazyAsyncResource(async () => {
   return stack;
 });
 
+const desktopSecurityHelperPath = (stack: Awaited<ReturnType<typeof loadDesktopHubStack>>) =>
+  stack.resolveDesktopNativeSecurityHelperPath({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    moduleDirectory: __dirname,
+  });
+
+/** Whether this PC has a TPM does not change while Ryco runs; a failed check is asked again. */
+const checkedDesktopAccountKeyHardware = lazyAsyncResource(async () => {
+  const stack = await loadDesktopHubStack();
+  const missing = await stack.checkDesktopAccountKeyHardware(
+    stack.createNativeSecurityHelperRunner(desktopSecurityHelperPath(stack), { timeoutMs: 8_000 }),
+  );
+  if (missing === "check-failed") throw new Error("Windows did not say whether it has a TPM.");
+  return missing;
+});
+
+const desktopHostedIdentityMissing = async (): Promise<DesktopHostedIdentityMissing | null> =>
+  process.platform === "win32"
+    ? checkedDesktopAccountKeyHardware().catch(() => "check-failed" as const)
+    : null;
+
 const ensureDesktopNativeIdentityContext = lazyAsyncResource(
   async (): Promise<NonNullable<typeof desktopNativeIdentityContext>> => {
     if (desktopNativeIdentityContext !== null) return desktopNativeIdentityContext;
     if (!isDesktopHostedIdentitySupported(process.platform) || desktopSettings.hubOrigin === null) {
       throw new Error("Desktop native Hub identity is unavailable.");
     }
+    const stack = await loadDesktopHubStack();
     const {
       createDesktopNativeE2eePlatform,
-      createDesktopNativeSecretStore,
       createNativeSecurityHelperRunner,
       DesktopE2eePrekeyIssuer,
       DesktopE2eeTrustStore,
-      desktopNativeInstallationNamespace,
-      DesktopNativeSecurityHelper,
-      desktopNativeSecurityNamespace,
-      getOrCreateDesktopInstallationId,
-      resolveDesktopNativeSecurityHelperPath,
-    } = await loadDesktopHubStack();
-    const protection = getDesktopSecretStorage();
-    const installationRecords = createDesktopProtectedRecordStore({
+      openDesktopAccountKeys,
+    } = stack;
+    const { installationId, records, security } = await openDesktopAccountKeys({
+      origin: desktopSettings.hubOrigin,
+      variant: desktopAuthorizationVariant(),
       directory: NATIVE_SECURITY_DIR,
-      namespace: desktopNativeInstallationNamespace(desktopAuthorizationVariant()),
-      protection,
-    });
-    const installationId = await getOrCreateDesktopInstallationId(installationRecords);
-    const namespace = desktopNativeSecurityNamespace(
-      `${desktopSettings.hubOrigin}\0${installationId}`,
-    );
-    const records = createDesktopProtectedRecordStore({
-      directory: NATIVE_SECURITY_DIR,
-      namespace,
-      protection,
-    });
-    const security = new DesktopNativeSecurityHelper({
-      run: createNativeSecurityHelperRunner(
-        resolveDesktopNativeSecurityHelperPath({
-          isPackaged: app.isPackaged,
-          resourcesPath: process.resourcesPath,
-          moduleDirectory: __dirname,
-        }),
-      ),
-      store: createDesktopNativeSecretStore({
-        directory: NATIVE_SECURITY_DIR,
-        namespace,
-        protection,
-      }),
+      protection: getDesktopSecretStorage(),
+      run: createNativeSecurityHelperRunner(desktopSecurityHelperPath(stack)),
     });
     const prekey = new DesktopE2eePrekeyIssuer({
       origin: desktopSettings.hubOrigin,
@@ -1195,7 +1194,6 @@ const ensureDesktopNativeIdentityContext = lazyAsyncResource(
         security,
         records,
         prekey,
-        platform: "darwin",
       }),
     };
     desktopNativeIdentityContext = context;
@@ -3020,7 +3018,10 @@ function registerDesktopAuthorizationProtocol(): void {
   // Packaged builds declare the scheme in their bundle; only write the
   // LaunchServices / registry entry when this build is not the handler yet.
   if (app.isDefaultProtocolClient(scheme)) return;
-  app.setAsDefaultProtocolClient(scheme);
+  // An unpackaged Electron needs to be told which app to start; only Windows takes that.
+  const entry = process.defaultApp ? process.argv[1] : undefined;
+  if (entry === undefined) app.setAsDefaultProtocolClient(scheme);
+  else app.setAsDefaultProtocolClient(scheme, process.execPath, [Path.resolve(entry)]);
 }
 
 function handleDesktopAuthorizationCallback(rawUrl: string): boolean {
@@ -4733,6 +4734,7 @@ function registerIpcHandlers(): void {
   });
 
   registerServerAccessIpc({
+    desktopHostedIdentityMissing,
     desktopSettings: () => desktopSettings,
     commitDesktopSettings,
     desktopServerExposureMode: () => desktopServerExposureMode,
@@ -4862,6 +4864,21 @@ function registerIpcHandlers(): void {
     (_event, rawCertificates: unknown) => localNetworkCertificates.replace(rawCertificates),
     { requireMainFrame: true },
   );
+  if (process.platform === "win32") {
+    const loadWindowsFirewall = lazyAsyncResource(async () => {
+      const firewall = await import("./windowsFirewall.ts");
+      return firewall.createWindowsFirewall({
+        resourcesPath: process.resourcesPath,
+        executable: process.execPath,
+        openExternal: async (url) => await shell.openExternal(url),
+      });
+    });
+    handleAppInvoke(
+      WINDOWS_FIREWALL_CHANNEL,
+      async (_event, rawCall: unknown) => (await loadWindowsFirewall())(rawCall),
+      { requireMainFrame: true },
+    );
+  }
   const loadNearbyDevices = lazyAsyncResource(async () => {
     const nearby = await import("./nearbyDevices.ts");
     return nearby.createNearbyDevices({

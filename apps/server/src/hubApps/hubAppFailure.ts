@@ -37,11 +37,11 @@ export const failureOutcome = (failure: HubAppFailure): HubAppCallOutcome => ({
 
 export const HUB_APPS_OFF = new HubAppFailure(
   "off",
-  "Connected apps are off on this device. Turn them on in Ryco on the device, under Settings → Agent Control → Connected apps, or on the Hub's home page.",
+  "Connected apps are off on this device. Turn them on in Ryco on the device, under Settings → Connected apps, or on the Hub's home page.",
 );
 export const HUB_APP_BLOCKED = new HubAppFailure(
   "off",
-  "The owner blocked this app on this device. To let it in again, remove it from the list in Ryco on the device, under Settings → Agent Control → Connected apps.",
+  "The owner blocked this app on this device. To let it in again, remove it from the list in Ryco on the device, under Settings → Connected apps.",
 );
 const FAILED_MESSAGE =
   "Ryco could not do this on the device. Try again, or look in Ryco on the device.";

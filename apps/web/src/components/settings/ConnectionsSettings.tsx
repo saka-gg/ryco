@@ -21,6 +21,7 @@ import {
   SavedEnvironmentSwitchedOffError,
 } from "@ryco/client-runtime/connection";
 import { settingsDevicesMessages } from "@ryco/client-runtime/i18n/messages/settingsDevices";
+import { settingsHubMessages } from "@ryco/client-runtime/i18n/messages/settingsHub";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
@@ -1521,7 +1522,7 @@ const DesktopSshHostRow = memo(function DesktopSshHostRow({
  * This computer's own reach: who may manage it, whether the network can reach it,
  * its pairing links and client sessions (one access subscription while mounted),
  * and the network-access and Tailscale changes. Access and the "Add a device"
- * flow on All devices each mount it only while they show.
+ * flow on Add a device each mount it only while they show.
  */
 function useLocalBackendAccess() {
   const t = useTranslation(settingsDevicesMessages);
@@ -2085,7 +2086,7 @@ type LocalBackendAccess = ReturnType<typeof useLocalBackendAccess>;
 /**
  * This computer's reach, pairing and clients: a device page's Access, and the
  * frozen phone tier's Connections (`includeDesktopRows`, which also keeps the
- * "Add a device" button the settings page shows on All devices).
+ * "Add a device" row the settings page shows on Add a device).
  */
 function LocalBackendAccessSettings({
   includeDesktopRows,
@@ -2494,7 +2495,7 @@ function LocalBackendAccessSettings({
 /**
  * "Add a device" and the network-access confirmation its "Turn on network
  * access" opens, over one {@link useLocalBackendAccess}: Access renders them
- * with its rows, All devices on their own ({@link AddDeviceFlow}).
+ * with its rows, Add a device on their own ({@link AddDeviceFlow}).
  */
 function LocalBackendAddDeviceDialogs({ access }: { readonly access: LocalBackendAccess }) {
   const t = useTranslation(settingsDevicesMessages);
@@ -2585,7 +2586,7 @@ function LocalBackendAddDeviceDialogs({ access }: { readonly access: LocalBacken
 }
 
 /**
- * "Add a device" from All devices: this computer's access state, the dialog
+ * Settings → Add a device: this computer's access state, the dialog
  * and its network-access confirmation, mounted on the first click so the page
  * holds no access subscription until then. `opening` counts clicks; each one
  * mints its own code, as the Access button does.
@@ -2611,10 +2612,19 @@ export function AddDeviceFlow({ opening }: { readonly opening: number }) {
 
 /**
  * The devices this app connects to besides its own: the Hub connection and
- * saved remote environments. All devices shows it below the device cards.
+ * saved remote environments, whole on the frozen phone tier.
  */
-export function ConnectedDevicesSettings() {
+export function ConnectedDevicesSettings({
+  show = "all",
+}: {
+  /**
+   * The desktop settings page has each on its own: the devices paired directly
+   * under the map (`list`), and pairing one under Add a device (`add`).
+   */
+  readonly show?: "all" | "list" | "add";
+} = {}) {
   const t = useTranslation(settingsDevicesMessages);
+  const hubT = useTranslation(settingsHubMessages);
   const desktopBridge = window.desktopBridge;
   const savedEnvironmentsById = useSavedEnvironmentRegistryStore((state) => state.byId);
   const savedEnvironmentIds = useMemo(
@@ -3156,61 +3166,75 @@ export function ConnectedDevicesSettings() {
     </div>
   );
 
+  const addDialog = (
+    <Dialog
+      open={addBackendDialogOpen}
+      onOpenChange={(open) => {
+        setAddBackendDialogOpen(open);
+        if (!open) {
+          setSavedBackendError(null);
+        }
+      }}
+    >
+      <DialogTrigger
+        render={
+          <Button size="xs" variant="outline">
+            <PlusIcon className="size-3" />
+            {show === "add" ? hubT("add.serverAction") : t("common.addEnvironment")}
+          </Button>
+        }
+      />
+      <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>{t("remote.dialogTitle")}</DialogTitle>
+          <DialogDescription>{t("remote.dialogDescription")}</DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              {renderConnectionModeCard({
+                mode: "remote",
+                title: t("remote.modeRemote"),
+                description: t("remote.modeRemoteDescription"),
+                icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
+              })}
+              {desktopBridge
+                ? renderConnectionModeCard({
+                    mode: "ssh",
+                    title: SSH_MODE_TITLE,
+                    description: t("remote.modeSshDescription"),
+                    icon: <TerminalIcon aria-hidden className="size-4" />,
+                  })
+                : null}
+            </div>
+            <AnimatedHeight>
+              {savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
+            </AnimatedHeight>
+          </div>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+
+  if (show === "add") {
+    return (
+      <SettingsRow
+        title={hubT("add.serverTitle")}
+        description={desktopBridge ? hubT("add.serverDescription") : t("remote.dialogDescription")}
+        control={addDialog}
+      />
+    );
+  }
+  // Paired devices are on the map too; this is where they are managed, once there is one.
+  if (show === "list" && savedEnvironmentIds.length === 0) return null;
   return (
     <>
-      {desktopBridge ? <HubSection desktopBridge={desktopBridge} /> : null}
+      {desktopBridge && show === "all" ? <HubSection desktopBridge={desktopBridge} /> : null}
 
       <SettingsSection
-        title={t("remote.title")}
-        headerAction={
-          <Dialog
-            open={addBackendDialogOpen}
-            onOpenChange={(open) => {
-              setAddBackendDialogOpen(open);
-              if (!open) {
-                setSavedBackendError(null);
-              }
-            }}
-          >
-            <DialogTrigger
-              render={
-                <Button size="xs" variant="outline">
-                  <PlusIcon className="size-3" />
-                  {t("common.addEnvironment")}
-                </Button>
-              }
-            />
-            <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
-              <DialogHeader>
-                <DialogTitle>{t("remote.dialogTitle")}</DialogTitle>
-                <DialogDescription>{t("remote.dialogDescription")}</DialogDescription>
-              </DialogHeader>
-              <DialogPanel>
-                <div className="space-y-4">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {renderConnectionModeCard({
-                      mode: "remote",
-                      title: t("remote.modeRemote"),
-                      description: t("remote.modeRemoteDescription"),
-                      icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
-                    })}
-                    {desktopBridge
-                      ? renderConnectionModeCard({
-                          mode: "ssh",
-                          title: SSH_MODE_TITLE,
-                          description: t("remote.modeSshDescription"),
-                          icon: <TerminalIcon aria-hidden className="size-4" />,
-                        })
-                      : null}
-                  </div>
-                  <AnimatedHeight>
-                    {savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
-                  </AnimatedHeight>
-                </div>
-              </DialogPanel>
-            </DialogPopup>
-          </Dialog>
-        }
+        title={show === "list" ? hubT("paired.title") : t("remote.title")}
+        description={show === "list" ? hubT("paired.description") : undefined}
+        headerAction={show === "all" ? addDialog : undefined}
       >
         {savedEnvironmentIds.map((environmentId) => (
           <SavedBackendListRow
@@ -3239,21 +3263,18 @@ export function ConnectedDevicesSettings() {
 }
 
 /**
- * Which part of the connection settings to show. The settings page shows this
- * computer's reach, pairing and clients on its own device page (`access`) and
- * the devices this app connects to under All devices (`devices`); the frozen
- * phone tier shows both (`all`).
+ * Which part of the connection settings to show. This computer's page shows its
+ * own reach, pairing and clients (`access`); the frozen phone tier shows the
+ * devices this app connects to with them (`all`).
  */
-export type ConnectionsSettingsPart = "all" | "access" | "devices";
+export type ConnectionsSettingsPart = "all" | "access";
 
 export function ConnectionsSettings({
   part = "all",
 }: { readonly part?: ConnectionsSettingsPart } = {}) {
   return (
     <SettingsPageContainer>
-      {part === "devices" ? null : (
-        <LocalBackendAccessSettings includeDesktopRows={part === "all"} />
-      )}
+      <LocalBackendAccessSettings includeDesktopRows={part === "all"} />
       {part === "access" ? null : <ConnectedDevicesSettings />}
     </SettingsPageContainer>
   );

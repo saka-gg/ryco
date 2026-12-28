@@ -11,7 +11,7 @@ export function SharingModeCurtain({ threadKey }: { readonly threadKey: string }
       className="m-auto flex max-w-sm flex-col items-center gap-3 p-4 text-center text-sm text-muted-foreground"
       role="status"
     >
-      <p>This thread has a tag you hide while sharing your screen.</p>
+      <p>This thread stays hidden while you share your screen.</p>
       <div className="flex gap-2">
         <Button size="sm" variant="outline" onClick={() => revealThreadWhileSharing(threadKey)}>
           Show anyway

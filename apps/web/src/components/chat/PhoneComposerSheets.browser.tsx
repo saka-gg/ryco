@@ -86,7 +86,7 @@ vi.mock("../../environments/runtime", () => {
   };
 });
 
-import { __resetLocalApiForTests } from "../../localApi";
+import { __resetLocalApiForTests } from "../../localApi.testSupport";
 import { getAppModelOptionsForInstance, type AppModelOption } from "../../modelSelection";
 import {
   deriveProviderInstanceEntries,

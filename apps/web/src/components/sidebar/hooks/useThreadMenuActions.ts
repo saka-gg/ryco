@@ -49,6 +49,7 @@ import {
   isThreadTitleRegenerating,
   regenerateThreadTitle,
 } from "../../../threadTitleRegeneration";
+import { TEMPORARY_THREAD_MOVE_BLOCKED } from "@ryco/shared/temporaryThreadTitle";
 import { environmentSupportsThreadTags, openThreadTagEditor } from "../../../threadTags";
 import { getPresentationTier } from "../../../lib/presentationTier";
 import { buildWorkspaceLocation, runWorkspaceLifecycleAction } from "../../../workspaceLifecycle";
@@ -76,6 +77,10 @@ import type { SidebarProjectGroupMember } from "../../../sidebarProjectGrouping"
 import { attemptThreadArchive, requestThreadArchive } from "../../../threadLifecycleCommands";
 import { requestThreadPinChange } from "../../../threadPinning";
 import { errorMessage } from "~/lib/errorMessage";
+
+/** Loaded on use: most people never see a temporary chat's menu. */
+const keepTemporaryChat = (threadRef: ScopedThreadRef) =>
+  import("../../../temporaryChats").then((chats) => chats.keepTemporaryChat(threadRef));
 
 export type { ThreadMenuActionId, ThreadMenuActionItem };
 
@@ -316,6 +321,7 @@ export function useThreadMenuActions(params: {
       if (!continueElsewhereSourceSupported(readEnvironmentServerConfig(thread.environmentId))) {
         return null;
       }
+      if (thread.temporary !== undefined) return { blockedReason: TEMPORARY_THREAD_MOVE_BLOCKED };
       const blocker = threadSummaryMoveBlocker(thread);
       return { blockedReason: blocker === null ? null : threadProjectMoveBlockerMessage(blocker) };
     },
@@ -416,6 +422,7 @@ export function useThreadMenuActions(params: {
         // The frozen phone tier gains nothing new (AGENTS.md).
         offerTags:
           getPresentationTier() !== "phone" && environmentSupportsThreadTags(thread.environmentId),
+        offerKeep: getPresentationTier() !== "phone" && thread.temporary !== undefined,
         splitAvailable: Boolean(availablePaneSplit(panes.root, panes.activeRef, threadRef)),
         windowAvailable:
           getPresentationTier() !== "phone" && !!globalThis.window?.desktopBridge?.openThreadWindow,
@@ -547,6 +554,11 @@ export function useThreadMenuActions(params: {
 
       if (actionId === "regenerate-title") {
         await regenerateThreadTitle(threadRef);
+        return;
+      }
+
+      if (actionId === "keep-temporary") {
+        await keepTemporaryChat(threadRef);
         return;
       }
 

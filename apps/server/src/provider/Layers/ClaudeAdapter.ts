@@ -166,6 +166,7 @@ import {
   type ClaudeTranscriptPresence,
   readClaudeTranscriptPresence,
 } from "../claudeTranscriptPresence.ts";
+import { deleteClaudeConversation } from "../claudeConversationFiles.ts";
 import { formatProjectCustomSystemPrompt } from "../ProjectCustomSystemPrompt.ts";
 import { ASSISTANT_ATTACHMENT_INSTRUCTIONS } from "../../assistantAttachments.ts";
 import { DEVICE_ROUTING_INSTRUCTIONS } from "../../providerTools/deviceToolRouting.ts";
@@ -203,6 +204,7 @@ import {
 import { makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
 import { requireRuntimeSessionId, stampRuntimeEvent } from "../runtimeSession.ts";
 import { withThreadAttribution } from "../../localServers/threadAttributionEnv.ts";
+import { CLAUDE_TOKEN_PLUGINS_OFF, withTokenSavingEnvironment } from "../../tokenReduction.ts";
 import { providerThreadSnapshotFromTurnIds } from "../providerThreadSnapshot.ts";
 import {
   AGENT_CONTROL_INTERNAL_SERVER_NAME,
@@ -401,14 +403,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         ...(readOptions.dir !== undefined ? { dir: readOptions.dir } : {}),
         includeSystemMessages: readOptions.includeSystemMessages,
       }));
+  const claudeRoot = yield* resolveClaudeSourceRoot(claudeSettings, options?.environment).pipe(
+    Effect.provideService(Path.Path, path),
+  );
   const readTranscriptPresence =
     options?.readTranscriptPresence ??
-    (yield* resolveClaudeSourceRoot(claudeSettings, options?.environment).pipe(
-      Effect.provideService(Path.Path, path),
-      Effect.map(
-        (root) => (sessionId: string) => readClaudeTranscriptPresence({ root, sessionId }),
-      ),
-    ));
+    ((sessionId: string) => readClaudeTranscriptPresence({ root: claudeRoot, sessionId }));
   /** `readTranscriptPresence`; a failed or slow read is `unknown`. */
   const checkTranscriptPresence = (sessionId: string) =>
     Effect.tryPromise(() => readTranscriptPresence(sessionId)).pipe(
@@ -4705,6 +4705,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ),
           }
         : {}),
+      ...(input.tokenSaving === false ? { enabledPlugins: { ...CLAUDE_TOKEN_PLUGINS_OFF } } : {}),
     };
     const tokenMode = input.tokenMode ?? DEFAULT_AGENT_TOKEN_MODE;
     const tokenReductionInstructions = yield* readTokenReductionInstructions(tokenMode);
@@ -4758,7 +4759,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     };
     // Claude Code and every job it starts carry the thread's id, so the servers it leaves running
     // stay listed under this thread (`localServers/threadAttributionEnv.ts`).
-    const sessionEnvironment = withThreadAttribution(claudeEnvironment, threadId);
+    const sessionEnvironment = withTokenSavingEnvironment(
+      withThreadAttribution(claudeEnvironment, threadId),
+      input.tokenSaving,
+    );
     // Only when agent priority changes the argv; otherwise the SDK spawns Claude Code itself.
     // Read per session: open sessions follow a change once they restart.
     const promptSuggestions =
@@ -6377,6 +6381,21 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     listSessions,
     hasSession,
     stopAll,
+    deleteConversation: ({ resumeCursor }) => {
+      const sessionId = readClaudeResumeState(resumeCursor)?.resume;
+      return sessionId === undefined
+        ? Effect.succeed(false)
+        : Effect.tryPromise({
+            try: () => deleteClaudeConversation({ root: claudeRoot, sessionId }),
+            catch: (cause) =>
+              new ProviderAdapterRequestError({
+                provider: PROVIDER,
+                method: "session/delete",
+                detail: "Claude's transcript of this chat could not be removed.",
+                cause,
+              }),
+          });
+    },
     // The capabilities probe run in the directory: no prompt, nothing persisted, no MCP.
     // A failed or timed-out probe fails the read, so it never stands in for an empty list.
     readProjectCommands: (cwd) =>

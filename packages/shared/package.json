@@ -35,6 +35,7 @@
     "./loopbackHost": "./src/loopbackHost.ts",
     "./privateAddress": "./src/privateAddress.ts",
     "./localNetworkAddresses": "./src/localNetworkAddresses.ts",
+    "./renameWithRetry": "./src/renameWithRetry.ts",
     "./nearbyDiscovery": "./src/nearbyDiscovery.ts",
     "./nearbyAdding": "./src/nearbyAdding.ts",
     "./sourceControlDetailContent": "./src/sourceControlDetailContent.ts",
@@ -80,6 +81,10 @@
     "./htmlRender": {
       "types": "./src/htmlRender.ts",
       "import": "./src/htmlRender.ts"
+    },
+    "./htmlRenderMetadata": {
+      "types": "./src/htmlRenderMetadata.ts",
+      "import": "./src/htmlRenderMetadata.ts"
     },
     "./htmlRenderFrame": {
       "types": "./src/htmlRenderFrame.ts",
@@ -409,6 +414,10 @@
       "types": "./src/serverSettings.ts",
       "import": "./src/serverSettings.ts"
     },
+    "./tokenSaving": {
+      "types": "./src/tokenSaving.ts",
+      "import": "./src/tokenSaving.ts"
+    },
     "./settingsSharing": {
       "types": "./src/settingsSharing.ts",
       "import": "./src/settingsSharing.ts"
@@ -588,6 +597,14 @@
     "./messageIntegration": {
       "types": "./src/messageIntegration.ts",
       "import": "./src/messageIntegration.ts"
+    },
+    "./temporaryThreadTitle": {
+      "types": "./src/temporaryThreadTitle.ts",
+      "import": "./src/temporaryThreadTitle.ts"
+    },
+    "./temporaryThread": {
+      "types": "./src/temporaryThread.ts",
+      "import": "./src/temporaryThread.ts"
     },
     "./threadSettlement": {
       "types": "./src/threadSettlement.ts",

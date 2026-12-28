@@ -84,7 +84,7 @@ const listIdleChats = (sql: SqlClient.SqlClient, cutoff: string) =>
   `;
 
 /** The folder's entries when it holds nothing but {@link IGNORED_ENTRIES}, else null. */
-const emptyFolderEntries = async (folder: string): Promise<ReadonlyArray<string> | null> => {
+export const emptyFolderEntries = async (folder: string): Promise<ReadonlyArray<string> | null> => {
   const stats = await lstat(folder).catch(() => null);
   if (stats === null || !stats.isDirectory()) return null;
   const entries = await readdir(folder);

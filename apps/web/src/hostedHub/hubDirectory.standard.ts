@@ -13,7 +13,6 @@ import {
 } from "../platform/desktopWorkspace";
 import { expireHubAccountSession, readHubAccountId, subscribeHubAccount } from "./hubAccount";
 import { hubAccountApi, HostedHubApiError } from "./hubAccountApi";
-import { hubNodeUnreachable } from "./hubNodeCopy";
 import {
   readRememberedHubAccount,
   rememberHubAccount,
@@ -189,10 +188,7 @@ const CONNECT_WAIT_MS = 20_000;
 const isConnected = (environmentId: EnvironmentId) =>
   useSavedEnvironmentRuntimeStore.getState().byId[environmentId]?.connectionState === "connected";
 
-export const awaitHubNodeSettings: Hosted["awaitHubNodeSettings"] = async ({
-  environmentId,
-  label,
-}) => {
+export const awaitHubNodeSettings: Hosted["awaitHubNodeSettings"] = async ({ environmentId }) => {
   if (environmentId === readPrimaryEnvironmentDescriptor()?.environmentId) return null;
   if (isConnected(environmentId)) return null;
   const connected = await new Promise<boolean>((resolve) => {
@@ -206,7 +202,7 @@ export const awaitHubNodeSettings: Hosted["awaitHubNodeSettings"] = async ({
     });
     const timer = globalThis.setTimeout(() => settle(false), CONNECT_WAIT_MS);
   });
-  return connected ? null : hubNodeUnreachable(label);
+  return connected ? null : { reason: "unreachable" };
 };
 
 const DISCOVERED: ReturnType<Hosted["useHubThreadDiscovery"]> = {

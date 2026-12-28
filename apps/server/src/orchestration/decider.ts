@@ -36,6 +36,7 @@ import type {
   ThreadId,
   TurnId,
   TurnSteerRejectionReason,
+  ThreadTemporary,
 } from "@ryco/contracts";
 import {
   CONTEXT_HANDOFF_ACTIVITY_KIND,
@@ -155,6 +156,12 @@ import {
 import { TURN_FINALIZATION_REASON, resolveReleasedTurn } from "./turnFinalization.ts";
 import { latestUserMessage } from "./userMessageOrder.ts";
 import { latestCheckpointTurnCount, threadMoveIdleInput } from "./threadProjectMove.ts";
+import {
+  delegatedTemporary,
+  forkedTemporary,
+  startedTemporary,
+  temporaryDescendants,
+} from "./threadTemporary.ts";
 import { recordWorkGroup, renameWorkGroup } from "./threadWorkGroup.ts";
 
 const nowIso = () => new Date().toISOString();
@@ -194,7 +201,10 @@ type PlannedOrchestrationEvent = Omit<OrchestrationEvent, "sequence">;
 const normalizeTokenMode = (mode: AgentTokenMode | undefined): AgentTokenMode =>
   mode ?? DEFAULT_AGENT_TOKEN_MODE;
 
-type ThreadCreateFields = Omit<Extract<OrchestrationCommand, { type: "thread.create" }>, "type">;
+type ThreadCreateFields = Omit<
+  Extract<OrchestrationCommand, { type: "thread.create" }>,
+  "type" | "temporary"
+>;
 
 /**
  * Shared body of `thread.create` and `thread.delegated.create`. `command` is the
@@ -267,6 +277,33 @@ const decideThreadCreated = Effect.fn("decideThreadCreated")(function* ({
   };
   return event;
 });
+
+/** The change of a thread's temporary state; null for an ordinary thread. */
+const temporaryUpdatedEvent = (
+  command: OrchestrationCommand,
+  threadId: ThreadId,
+  temporary: ThreadTemporary | null,
+  occurredAt: string,
+): PlannedOrchestrationEvent => ({
+  ...withEventBase({
+    aggregateKind: "thread",
+    aggregateId: threadId,
+    occurredAt,
+    commandId: command.commandId,
+  }),
+  type: "thread.temporary-updated",
+  payload: { threadId, temporary },
+});
+
+/** `created`, marked temporary in the same commit: nothing sees the thread without it. */
+const createdTemporary = (
+  command: Extract<OrchestrationCommand, { type: "thread.create" | "thread.delegated.create" }>,
+  created: PlannedOrchestrationEvent,
+  temporary: ThreadTemporary | undefined,
+) =>
+  temporary === undefined
+    ? created
+    : [created, temporaryUpdatedEvent(command, command.threadId, temporary, command.createdAt)];
 
 /**
  * A settled message published as history (imported or inherited by a fork), never a live
@@ -1272,12 +1309,16 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
     }
 
     case "thread.create": {
-      const { type: _type, ...fields } = command;
-      return yield* decideThreadCreated({ readModel, command, fields, lineage: null });
+      const { type: _type, temporary, ...fields } = command;
+      return createdTemporary(
+        command,
+        yield* decideThreadCreated({ readModel, command, fields, lineage: null }),
+        temporary && startedTemporary(temporary, command.createdAt),
+      );
     }
 
     case "thread.delegated.create": {
-      const { type: _type, parentThreadId, delegationLimits, ...fields } = command;
+      const { type: _type, parentThreadId, delegationLimits, temporary: _, ...fields } = command;
       if (parentThreadId === fields.threadId) {
         return yield* new OrchestrationCommandInvariantError({
           commandType: command.type,
@@ -1328,14 +1369,18 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
           detail: DELEGATION_LIMIT_DECIDER_DETAIL,
         });
       }
-      return yield* decideThreadCreated({
-        readModel,
+      return createdTemporary(
         command,
-        // A delegated child starts with a copy of its parent's tool switches; later changes on
-        // the parent don't follow.
-        fields: withInheritedToolOverrides(fields, parent),
-        lineage: resolved.lineage,
-      });
+        yield* decideThreadCreated({
+          readModel,
+          command,
+          // A delegated child starts with a copy of its parent's tool switches; later changes on
+          // the parent don't follow.
+          fields: withInheritedToolOverrides(fields, parent),
+          lineage: resolved.lineage,
+        }),
+        delegatedTemporary(parent, command.createdAt),
+      );
     }
 
     case "thread.fork.create": {
@@ -1515,9 +1560,13 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
       // A fork keeps its source's tags; a moved thread brings them (a carried fork's source is on
       // another node and brings none).
       const sourceTags = source?.tags ?? carried?.tags ?? [];
+      const temporary = forkedTemporary(source, command.createdAt);
       return [
         ...worktreeEvents,
         createdEvent,
+        ...(temporary === undefined
+          ? []
+          : [temporaryUpdatedEvent(command, fields.threadId, temporary, command.createdAt)]),
         ...(sourceTags.length === 0
           ? []
           : [
@@ -1918,6 +1967,96 @@ const decideCommand = Effect.fn("decideOrchestrationCommand.command")(function* 
         type: "thread.work-group-updated",
         payload: { threadId: command.threadId, workGroup },
       };
+    }
+    case "thread.temporary.set": {
+      const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
+      const { temporary } = thread;
+      // A thread made ahead of its first message can still become temporary; a used one cannot.
+      const startsTemporary =
+        temporary === undefined && command.rule !== null && isThreadPristine(thread);
+      if (!isThreadLive(thread) || (temporary === undefined && !startsTemporary)) {
+        return yield* new OrchestrationCommandInvariantError({
+          commandType: command.type,
+          detail: isThreadLive(thread)
+            ? "This chat is not temporary."
+            : "This chat was already deleted.",
+        });
+      }
+      const occurredAt = nowIso();
+      if (temporary === undefined) {
+        return command.rule === null
+          ? []
+          : temporaryUpdatedEvent(
+              command,
+              thread.id,
+              startedTemporary(command.rule, occurredAt),
+              occurredAt,
+            );
+      }
+      if (command.rule === null) {
+        // What its agent started was only temporary because of this chat.
+        return [thread, ...temporaryDescendants(readModel, thread.id)].map(({ id }) =>
+          temporaryUpdatedEvent(command, id, null, occurredAt),
+        );
+      }
+      const { closesAt: _closesAt, ...rest } = temporary;
+      return temporaryUpdatedEvent(
+        command,
+        thread.id,
+        { ...rest, rule: command.rule, since: occurredAt },
+        occurredAt,
+      );
+    }
+    case "thread.temporary.close": {
+      const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
+      const { temporary } = thread;
+      // The rule changed, or the chat went, since the runtime looked: nothing to record.
+      if (!isThreadLive(thread) || temporary === undefined) return [];
+      const closesAt = temporary.rule.onClose ? command.closesAt : null;
+      if ((temporary.closesAt ?? null) === closesAt) return [];
+      const { closesAt: _closesAt, ...rest } = temporary;
+      return temporaryUpdatedEvent(
+        command,
+        thread.id,
+        closesAt === null ? rest : { ...rest, closesAt },
+        nowIso(),
+      );
+    }
+    case "thread.temporary.delete": {
+      const thread = yield* requireThread({ readModel, command, threadId: command.threadId });
+      const reject = (detail: string) =>
+        new OrchestrationCommandInvariantError({ commandType: command.type, detail });
+      if (!isThreadLive(thread)) return yield* reject("This chat was already deleted.");
+      if (thread.temporary === undefined) return yield* reject("This chat is kept.");
+      const { blocker } = canSettleThread(
+        threadSettlementInput(readModel, thread, command.createdAt),
+      );
+      switch (blocker) {
+        case "session-starting":
+        case "session-running":
+        case "queued-turn":
+        case "local-queue":
+          return yield* reject("This chat is working.");
+        // Only a chat that was closed goes with a question open.
+        case "pending-approval":
+        case "pending-user-input":
+          if (command.reason !== "closed" && command.reason !== "parent") {
+            return yield* reject("This chat waits for an answer.");
+          }
+      }
+      const deleted: PlannedOrchestrationEvent = {
+        ...withEventBase({
+          aggregateKind: "thread",
+          aggregateId: thread.id,
+          occurredAt: command.createdAt,
+          commandId: command.commandId,
+        }),
+        type: "thread.deleted",
+        payload: { threadId: thread.id, deletedAt: command.createdAt },
+      };
+      // The deletion last: it is the thread's last word, which its erasure looks for.
+      const ended = yield* watchesEnded(command, thread, "trashed", command.createdAt);
+      return [...ended.filter((event) => event !== null), deleted];
     }
     case "thread.usage-limit.record": {
       const thread = yield* requireThread({ readModel, command, threadId: command.threadId });

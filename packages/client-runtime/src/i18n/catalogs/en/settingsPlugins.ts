@@ -9,7 +9,13 @@ import { defineMessages } from "../../messages.ts";
 export const settingsPluginsMessages = defineMessages("settingsPlugins", {
   "error.unknown": "An error occurred.",
 
-  "tokenMode.title": "Token mode",
+  "tokenSaving.title": "Token saving",
+  "tokenSaving.description":
+    "Shorter answers and plugins that condense output; while off, both stay out of the message box and new sessions.",
+  "tokenSaving.unsupportedStatus": "Update Ryco on this device to turn it on or off.",
+  "tokenSaving.stillRuns":
+    "RTK still condenses command output: it has a hook of its own in your agents, which Ryco does not change. To remove it, run on this device:",
+
   "tokenMode.description":
     "Applied to new threads and draft sessions. Existing threads keep their own mode.",
   "tokenMode.selectLabel": "Default token mode",

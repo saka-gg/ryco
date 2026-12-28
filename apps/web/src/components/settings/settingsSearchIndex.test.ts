@@ -23,6 +23,7 @@ function scope(
   overrides: {
     readonly hosted?: boolean;
     readonly desktopComputerUse?: boolean;
+    readonly desktopHub?: boolean;
     readonly device?: SettingsReach["device"];
     readonly localOnboarding?: boolean;
     readonly capabilities?: ReadonlyArray<SettingsDesktopCapability>;
@@ -33,6 +34,7 @@ function scope(
     reach: {
       hosted: overrides.hosted ?? false,
       desktopComputerUse: overrides.desktopComputerUse ?? false,
+      desktopHub: overrides.desktopHub ?? false,
       device: overrides.device === undefined ? { gated: false, role: "owner" } : overrides.device,
     },
     localOnboarding: overrides.localOnboarding ?? false,
@@ -88,7 +90,10 @@ describe("filterSettingsSearchEntries", () => {
   });
 
   it("keeps this computer's reach and pairing off the hosted client", () => {
-    expect(titles("pairing link", scope())).toEqual(["Pairing link"]);
+    expect(titles("pairing link", scope())).toEqual([
+      "Pairing link",
+      "Another Ryco by its address",
+    ]);
     expect(titles("pairing link", scope({ hosted: true, device: gated("owner") }))).toEqual([]);
   });
 

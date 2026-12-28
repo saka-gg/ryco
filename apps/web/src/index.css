@@ -3432,6 +3432,14 @@ label:has(> select#reasoning-effort) select {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
+.temporary-chat-pill {
+  min-width: 0;
+  border-style: dashed;
+}
+.temporary-chat-pill[data-on="true"] {
+  border-color: color-mix(in oklab, var(--foreground) 45%, transparent);
+  color: var(--foreground);
+}
 .new-thread-pill[data-disabled] {
   cursor: default;
   background: var(--background);

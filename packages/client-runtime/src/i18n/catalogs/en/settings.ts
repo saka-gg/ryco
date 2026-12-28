@@ -196,6 +196,7 @@ export const settingsMessages = defineMessages("settings", {
   "restore.setting.addProjectBaseDirectory": "Add project base directory",
   "restore.setting.confirmThreadArchive": "Archive confirmation",
   "restore.setting.confirmThreadDelete": "Delete confirmation",
+  "restore.setting.temporaryChatRule": "Temporary chats",
   "restore.setting.confirmThreadUnpin": "Unpin confirmation",
   "restore.setting.notifyOnTurnCompleteWhenUnfocused": "Thread alerts",
   "restore.setting.threadNotificationSound": "Alert sound",

@@ -79,16 +79,17 @@ interface TourItem {
   readonly icon: LucideIcon;
   readonly title: string;
   readonly text: string;
-  /** Rows in Settings → Connections to reveal; setup links to them and adds no flow of its own. */
+  /** Places in settings; setup links to them and adds no flow of its own. */
   readonly actions?: readonly {
     readonly label: string;
-    readonly reveal: string;
-    /** This computer's own page (its pairing), or All devices (connecting more). */
-    readonly section: "device" | "devices";
+    /** This computer's own page (its pairing), adding another one, or the Hub account. */
+    readonly section: "device" | "add-device" | "account";
+    /** The row to scroll to, where the page has more than it. */
+    readonly reveal?: string;
   }[];
 }
 
-/** `desktop`: Connections shows the Hub section only in the desktop app. */
+/** `desktop`: only the desktop app holds a Hub account. */
 function tourItems(desktop: boolean): readonly TourItem[] {
   return [
     {
@@ -112,26 +113,21 @@ function tourItems(desktop: boolean): readonly TourItem[] {
       text: "Open this computer on your phone or another browser with a pairing link, or connect more computers.",
       actions: [
         { label: "Pairing link", reveal: PAIRING_LINK_TARGET_ID, section: "device" },
-        { label: "Connect a computer", reveal: "Remote environments", section: "devices" },
-        ...(desktop ? [{ label: "Ryco Hub", reveal: "Hub", section: "devices" } as const] : []),
+        { label: "Connect a computer", section: "add-device" },
+        ...(desktop ? [{ label: "Ryco account", section: "account" } as const] : []),
       ],
     },
   ];
 }
 
-/**
- * Opens this computer's page (its pairing) or All devices in Settings and
- * scrolls to `target`.
- */
-function revealConnectionsSetting(
-  target: string,
-  section: "device" | "devices",
+function openTourSettings(
+  { section, reveal }: NonNullable<TourItem["actions"]>[number],
   environmentId: EnvironmentId,
 ) {
   useSettingsDialogStore
     .getState()
     .openSettings(section, section === "device" ? environmentId : undefined);
-  requestSettingsReveal(target);
+  if (reveal !== undefined) requestSettingsReveal(reveal);
 }
 
 export interface OnboardingDialogProps {
@@ -498,13 +494,7 @@ export function OnboardingDialog({
                               size="xs"
                               variant="outline"
                               disabled={!ready}
-                              onClick={() =>
-                                revealConnectionsSetting(
-                                  action.reveal,
-                                  action.section,
-                                  environmentId,
-                                )
-                              }
+                              onClick={() => openTourSettings(action, environmentId)}
                             >
                               {action.label}
                             </Button>

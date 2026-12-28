@@ -174,7 +174,7 @@ const THREAD_KEY_BATCH_MIN = 100;
 
 /**
  * The live threads after `after` in `(createdAt, id)` order that `keep` accepts, up to `want`
- * of them. Reads thread keys in keyset batches and summaries of those threads only, never the
+ * of them, without the temporary chats: those are no other agent's business. Reads thread keys in keyset batches and summaries of those threads only, never the
  * whole shell, so paging through every thread costs one bounded read per page.
  */
 const collectThreadsInOrder = (
@@ -205,7 +205,7 @@ const collectThreadsInOrder = (
       for (const key of keys) {
         const thread = byId.get(key.threadId);
         // Deleted or archived since its key was read: skipped like the shell would.
-        if (thread === undefined || !input.keep(thread)) continue;
+        if (thread === undefined || thread.temporary !== undefined || !input.keep(thread)) continue;
         if (!input.includeArchived && thread.archivedAt !== null) continue;
         rows.push(thread);
         if (rows.length >= input.want) break;
@@ -324,6 +324,7 @@ export const threadsPage = (
     const rows = threads.filter(
       (thread) =>
         visible(thread) &&
+        thread.temporary === undefined &&
         (input.projectId === undefined || thread.projectId === input.projectId) &&
         (input.includeArchived === true || thread.archivedAt === null),
     );

@@ -84,7 +84,6 @@ export default {
   "trust.connected": "Verbunden",
   "trust.online": "Online",
   "trust.offline": "Offline",
-  "trust.directReady": "Direktzugriff bereit",
   "trust.identityConflict": "Identität geändert · Gesperrt",
   "trust.securing": "Dieses Gerät wird abgesichert …",
   "trust.revoked": "Dieses Gerät wurde auf dem Hub widerrufen · Melde dich erneut an",
@@ -150,11 +149,6 @@ export default {
   "error.secureSetup":
     "Die automatische sichere Einrichtung wurde nicht abgeschlossen. Versuche es erneut, wenn der Hub erreichbar ist.",
   "error.clearSession": "Die Sitzung des nativen Kontos konnte nicht gelöscht werden.",
-  "error.refreshMachines": "Das Rechnerverzeichnis dieses Kontos konnte nicht aktualisiert werden.",
-  "error.approvalMismatch":
-    "Dieser Freigabecode passt nicht zu diesem Desktop-Client, Rechner, Konto oder dem aktuellen Sicherheitsstatus des Geräts.",
-  "error.introduce":
-    "Dieser Desktop-Client konnte dem Rechner nicht vorgestellt werden. Prüfe, ob er online ist, und versuche es erneut.",
   "error.githubLastMethod":
     "Füge eine weitere primäre Anmeldemethode hinzu, bevor du GitHub trennst.",
   "error.githubUnavailable": "Der Zugriff auf das GitHub-Konto ist vorübergehend nicht verfügbar.",
@@ -184,7 +178,7 @@ export default {
   "hub.title": "Hub",
   "hub.connection": "Verbindung",
   "hub.connectAccountBelow":
-    "Verbinde unten dein Ryco-Konto. Ryco registriert diesen Computer dann automatisch bei diesem Hub.",
+    "Melde dich in deinem Ryco-Konto an, dann kommt dieser Computer von selbst hinein.",
   "hub.loading": "Wird geladen …",
   "hub.connectionDescription":
     "Erreiche diesen Computer von überall, auch hinter NAT oder CGNAT, ohne einen Port zu öffnen.",
@@ -232,13 +226,12 @@ export default {
   "nearby.allowDescription":
     "Nur solange dieser Computer kein Konto hat, und nur für eine Ryco-App, die nach Geräten sucht. Er nennt dann seinen Namen und seine Ryco-Version.",
   "account.title": "Ryco-Konto",
-  "account.checking": "Native Kontoeinrichtung dieses Macs wird geprüft …",
+  "account.checking": "Dein Konto auf diesem Computer wird geprüft …",
   "account.finishDescription":
-    "Du bist angemeldet. Schließe die Einrichtung ab, um diesen Mac beim Hub zu registrieren und das lokale Vertrauen automatisch zu verifizieren.",
-  "account.readyDescription":
-    "Du bist angemeldet. Ryco wählt die sichere Verbindung dieses Geräts automatisch; der Gerätestatus dieses Macs steht oben.",
+    "Du bist angemeldet. Schließe die Einrichtung ab, um diesen Computer in dein Konto aufzunehmen.",
+  "account.readyDescription": "Du bist auf diesem Computer angemeldet.",
   "account.signedOutDescription":
-    "Melde dich in deinem Browser an. Ryco übernimmt das Gerät dieses Macs und verifiziert sein lokales Vertrauen automatisch.",
+    "Melde dich im Browser an. Dieser Computer kommt dann in dein Konto, und deine anderen Geräte erscheinen in dieser App.",
   "account.failedDescription":
     "Die automatische sichere Einrichtung wurde nicht abgeschlossen. Gerät und Vertrauensstatus bleiben erhalten, während du es erneut versuchst.",
   "account.status.nodeSetupNeeded": "Angemeldet · Geräteeinrichtung nötig",
@@ -251,22 +244,8 @@ export default {
   "account.signOut": "Abmelden",
   "account.openingBrowser": "Browser wird geöffnet …",
   "account.retrySetup": "Sichere Einrichtung erneut versuchen",
-  "account.connect": "Konto verbinden",
-  "machines.title": "Arbeitsbereich-Rechner",
-  "machines.description":
-    "Verbinde, öffne und verwalte jeden Rechner einzeln. Zwischengespeicherte Listen bleiben bis zur Verbindung schreibgeschützt.",
-  "machines.summary": "{online} online · {connected} verbunden",
+  "account.connect": "Anmelden",
   "machines.refresh": "Aktualisieren",
-  "machines.verify": "Verifizieren",
-  "machines.verifyIndependently": "Unabhängig verifizieren",
-  "machines.addDirect": "Direktzugriff hinzufügen",
-  "machines.addingDirect": "Direktzugriff wird hinzugefügt …",
-  "machines.removeDirect": "Direktzugriff entfernen",
-  "machines.open": "Öffnen",
-  "machines.disconnect": "Trennen",
-  "machines.connect": "Verbinden",
-  "machines.codePlaceholder": "Füge den Freigabecode ein, den genau dieses Gerät zeigt",
-  "machines.codeLabel": "Freigabecode des Rechners",
   "github.linkedDescription":
     "Verwende diese GitHub-Identität, um dich bei Ryco anzumelden. Der Repository-Zugriff bleibt getrennt.",
   "github.description":
@@ -289,7 +268,7 @@ export default {
   "name.lockedPending":
     "Gesperrt, solange die Registrierung aussteht. Brich die Registrierung ab, um den vorgeschlagenen Namen zu ändern.",
   "name.lockedEnrolled":
-    "Benenne das Gerät nach der Registrierung in den Geräteeinstellungen oder in seinen Hub-Details um. Der Name gilt in all deinen Apps.",
+    "Benenne ihn auf seiner Seite unter „Übersicht“ um. Der Name gilt in allen deinen Apps.",
   "name.placeholder": "Automatisch: Rechnername · Gerätecode",
   "name.label": "Hub-Gerätename",
   "name.saving": "Wird gespeichert …",

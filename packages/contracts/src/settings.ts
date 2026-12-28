@@ -52,6 +52,7 @@ import {
   SIDEBAR_AUTO_SETTLE_DAY_OPTIONS,
   SidebarAutoSettleAfterDays,
 } from "./threadAutoSettlement.ts";
+import { DEFAULT_TEMPORARY_THREAD_RULE, TemporaryThreadRule } from "./temporaryThread.ts";
 
 // ── Client Settings (local-only) ───────────────────────────────
 
@@ -165,6 +166,10 @@ export const ClientSettingsSchema = Schema.Struct({
   whatsNewAfterUpdate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadArchive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmThreadDelete: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // What deletes a new temporary chat; each chat can have its own rule.
+  temporaryChatRule: TemporaryThreadRule.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_TEMPORARY_THREAD_RULE)),
+  ),
   confirmThreadUnpin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   diffIgnoreWhitespace: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffWordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -1271,6 +1276,10 @@ export const ServerSettings = Schema.Struct({
   defaultAgentTokenMode: AgentTokenMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_AGENT_TOKEN_MODE)),
   ),
+  // Token saving as a whole: token modes, their controls and the plugins Ryco offers for it. Off
+  // keeps every stored mode and applies none. Unset: nobody chose, so it is on only where a
+  // default mode was picked (`tokenSavingOn` in `@ryco/shared/tokenSaving`).
+  tokenSaving: Schema.optionalKey(Schema.Boolean),
   addProjectBaseDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   textGenerationModelSelection: ModelSelection.pipe(
     Schema.withDecodingDefault(
@@ -1515,6 +1524,7 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreeDependencyReuse: Schema.optionalKey(Schema.Boolean),
   defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
   defaultAgentTokenMode: Schema.optionalKey(AgentTokenMode),
+  tokenSaving: Schema.optionalKey(Schema.Boolean),
   addProjectBaseDirectory: Schema.optionalKey(Schema.String),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
   commitMessageInstructions: Schema.optionalKey(GitWritingInstructions),
@@ -1611,6 +1621,7 @@ export const ClientSettingsPatch = Schema.Struct({
   whatsNewAfterUpdate: Schema.optionalKey(Schema.Boolean),
   confirmThreadArchive: Schema.optionalKey(Schema.Boolean),
   confirmThreadDelete: Schema.optionalKey(Schema.Boolean),
+  temporaryChatRule: Schema.optionalKey(TemporaryThreadRule),
   confirmThreadUnpin: Schema.optionalKey(Schema.Boolean),
   diffIgnoreWhitespace: Schema.optionalKey(Schema.Boolean),
   diffWordWrap: Schema.optionalKey(Schema.Boolean),

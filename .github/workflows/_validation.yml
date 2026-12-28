@@ -132,6 +132,7 @@ jobs:
       # the same scope in-job so they can start without waiting here.
       release: ${{ steps.pick.outputs.release }}
       mobile: ${{ steps.pick.outputs.mobile }}
+      windows: ${{ steps.pick.outputs.windows }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -621,6 +622,63 @@ jobs:
 
       - name: Exercise release-only workflow steps
         run: node scripts/release-smoke.ts
+
+  # The account's keys on a PC and Ryco's firewall rules: Rust that only Windows
+  # compiles and whose calls only Windows answers. The runner may have no TPM;
+  # the key test then checks that the helper says so, and the same calls run
+  # against Windows' software provider. The firewall test writes and removes
+  # rules for programs that do not exist, which needs the runner's administrator.
+  windows-helpers:
+    name: Windows helpers
+    needs: test-matrix
+    if: ${{ needs.test-matrix.outputs.windows == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs['checkout-ref'] != '' && inputs['checkout-ref'] || github.ref }}
+          persist-credentials: false
+
+      - name: Setup project
+        uses: ./.github/actions/setup-ryco
+        with:
+          install-args: --filter=./ --filter=@ryco/desktop --filter=@ryco/scripts
+          bun-cache: none
+          restore-turbo-cache: "false"
+          install-resource-monitor-toolchain: "false"
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.98.1 --profile minimal --component clippy --component rustfmt --no-self-update
+
+      - name: Test the security helper
+        working-directory: apps/desktop/native/security-helper
+        shell: bash
+        run: |
+          cargo +1.98.1 fmt --check
+          cargo +1.98.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.98.1 test --locked -- --nocapture
+
+      - name: Test the firewall tool
+        working-directory: apps/desktop/native/windows-firewall
+        shell: bash
+        run: |
+          cargo +1.98.1 fmt --check
+          cargo +1.98.1 clippy --locked --all-targets -- -D warnings
+          cargo +1.98.1 test --locked -- --include-ignored
+
+      - name: Build both as a release does
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          node scripts/build-native-security-helper.mjs
+          node scripts/build-windows-firewall-helper.mjs
+
+      - name: Test the records on a real Windows profile
+        run: bun run --cwd apps/desktop test -- src/protectedRecordStore.test.ts src/desktopAccountKeys.test.ts
 
   # Nothing else bundles apps/mobile, and its unit tests never run Metro. A
   # production export runs Metro resolution, Babel (React Compiler included),

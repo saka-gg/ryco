@@ -142,6 +142,7 @@ Invalid imports are rejected without changing local preferences. The same shared
 - `chat.new`: create a new chat thread preserving the active thread's branch/worktree state
 - `chat.newLocal`: create a new chat thread for the active project in a new environment (local/worktree determined by app settings (default `local`))
 - `chat.newWithoutProject`: start a chat without a project, in its own Ryco-managed folder (see [docs/chats.md](docs/chats.md)). It defaults to `mod+alt+n` outside the terminal. The default lives in the app, not on the node, so older apps have no key for it. It does nothing when the node does not offer chats, and the key goes to the focused control instead.
+- `chat.newTemporary`: start a chat that deletes itself, by the rule under Settings → Inbox & threads (see [docs/temporary-chats.md](docs/temporary-chats.md)). It defaults to `mod+alt+shift+n` outside the terminal, and like the one above it lives in the app.
 - `composer.stash`: stash prompt text and images, or open the stash picker when the composer is empty
 
 The three new-chat commands work on every page, such as Tasks, Settings or Pull requests, not only

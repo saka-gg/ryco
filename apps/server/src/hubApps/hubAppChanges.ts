@@ -347,7 +347,7 @@ const ceilingOf = ({ integration }: HubAppRequestContext): RuntimeMode =>
   agentControlExternalCeiling(integration).runtimeMode;
 
 const RAISE_CEILING =
-  'To allow more, raise "Threads run with" for this app on the Hub, under Apps, and in Ryco on this device, under Settings → Agent Control → Connected apps.';
+  'To allow more, raise "Threads run with" for this app on the Hub, under Apps, and in Ryco on this device, under Settings → Connected apps.';
 
 export const startThread = (context: HubAppRequestContext, input: HubAppThreadsStartInput) =>
   Effect.gen(function* () {

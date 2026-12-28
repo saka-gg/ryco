@@ -676,7 +676,8 @@ export function getVisibleThreadsForProject<T extends Pick<Thread, "id">>(input:
 }
 
 export function getFallbackThreadIdAfterDelete<
-  T extends Pick<Thread, "id" | "projectId" | "createdAt" | "updatedAt"> & ThreadSortInput,
+  T extends Pick<Thread, "id" | "projectId" | "createdAt" | "updatedAt" | "temporary"> &
+    ThreadSortInput,
 >(input: {
   threads: readonly T[];
   deletedThreadId: T["id"];
@@ -690,7 +691,11 @@ export function getFallbackThreadIdAfterDelete<
   }
 
   const remainingThreads = threads.filter(
-    (thread) => thread.id !== deletedThreadId && !deletedThreadIds?.has(thread.id),
+    (thread) =>
+      thread.id !== deletedThreadId &&
+      !deletedThreadIds?.has(thread.id) &&
+      // Opening a temporary chat unasked would keep one that is being closed.
+      thread.temporary === undefined,
   );
   const sameProjectFallback = sortThreads(
     remainingThreads.filter((thread) => thread.projectId === deletedThread.projectId),

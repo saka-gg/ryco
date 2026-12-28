@@ -30,6 +30,7 @@ export const settingsSharingMessages = defineMessages("settingsSharing", {
   "setting.worktreeDependencyReuse.title": "Worktree dependencies",
   "setting.defaultThreadEnvMode.title": "New threads",
   "setting.defaultAgentTokenMode.title": "Default token mode",
+  "setting.tokenSaving.title": "Token saving",
   "setting.addProjectBaseDirectory.title": "Add project starts in",
   "setting.commitMessageInstructions.title": "Commit message instructions",
   "setting.pullRequestInstructions.title": "Pull request instructions",

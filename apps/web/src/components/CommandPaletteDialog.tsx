@@ -60,6 +60,7 @@ import {
   FolderPlusIcon,
   FolderSymlinkIcon,
   InboxIcon,
+  HatGlassesIcon,
   MessageCircleDashedIcon,
   MessageSquareIcon,
   PinIcon,
@@ -100,6 +101,7 @@ import {
   refreshSourceControlDiscovery,
 } from "../lib/sourceControlDiscoveryState";
 import {
+  type ChatThreadActionContext,
   startNewChatFromContext,
   startNewThreadInProjectFromContext,
   startNewThreadFromContext,
@@ -249,6 +251,9 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { carryWorkspaceSearchToThread } from "../workspaceRouteSearch";
 import { resolveThreadPinCommandPresentation, toggleThreadPin } from "../threadPinning";
 import { errorMessage } from "~/lib/errorMessage";
+
+const startNewTemporaryChat = (context: ChatThreadActionContext) =>
+  import("../temporaryChats").then((chats) => chats.startNewTemporaryChat(context));
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const BROWSE_STALE_TIME_MS = 30_000;
@@ -1490,7 +1495,7 @@ function OpenCommandPaletteDialog() {
     value: "action:toggle-sharing-mode",
     searchTerms: ["sharing mode", "screen sharing", "presentation", "private", "hide", "record"],
     title: sharingModeActive ? "Turn off sharing mode" : "Turn on sharing mode",
-    description: "Hide threads with a tag you hide while sharing your screen",
+    description: "Hide temporary chats and threads with a private tag while you share your screen",
     icon: sharingModeActive ? (
       <EyeIcon className={ITEM_ICON_CLASS} />
     ) : (
@@ -1591,6 +1596,21 @@ function OpenCommandPaletteDialog() {
         },
       });
     }
+
+    actionItems.push({
+      kind: "action",
+      value: "action:new-temporary-chat",
+      searchTerms: ["temporary chat", "incognito", "private", "delete itself", "new chat"],
+      title: "New temporary chat",
+      description: "Deletes itself, by a rule you choose",
+      icon: <HatGlassesIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "chat.newTemporary",
+      ...unavailableDescription(dispatchCapability, routedNodeLabel),
+      disabled: !dispatchCapability.allowed,
+      run: async () => {
+        await startNewTemporaryChat(threadActionContext);
+      },
+    });
 
     actionItems.push({
       kind: "submenu",

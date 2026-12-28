@@ -77,7 +77,6 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "trust.connected": "Connected",
   "trust.online": "Online",
   "trust.offline": "Offline",
-  "trust.directReady": "Direct access ready",
   "trust.identityConflict": "Identity changed · Locked",
   "trust.securing": "Securing this device…",
   "trust.revoked": "This device was revoked on the Hub · Sign in again",
@@ -141,11 +140,6 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "error.readIdentity": "Unable to read the native account setup state.",
   "error.secureSetup": "Automatic secure setup did not finish. Retry when the Hub is reachable.",
   "error.clearSession": "Unable to clear the native account session.",
-  "error.refreshMachines": "Unable to refresh this account's machine directory.",
-  "error.approvalMismatch":
-    "That approval code does not match this Desktop client, machine, account, or current node security state.",
-  "error.introduce":
-    "Unable to introduce this Desktop client to that machine. Confirm it is online and retry.",
   "error.githubLastMethod": "Add another primary sign-in method before disconnecting GitHub.",
   "error.githubUnavailable": "GitHub account access is temporarily unavailable.",
   "error.enableFailed":
@@ -171,8 +165,7 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
 
   "hub.title": "Hub",
   "hub.connection": "Connection",
-  "hub.connectAccountBelow":
-    "Connect your Ryco account below. Ryco will register this computer with this Hub automatically.",
+  "hub.connectAccountBelow": "Sign in to your Ryco account, and this computer joins it by itself.",
   "hub.loading": "Loading…",
   "hub.connectionDescription":
     "Reach this computer from anywhere, including behind NAT or CGNAT, without opening a port.",
@@ -218,13 +211,12 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "nearby.allowDescription":
     "Only while this computer has no account, and only to a Ryco app that looks for devices. It then says its name and its version of Ryco.",
   "account.title": "Ryco account",
-  "account.checking": "Checking this Mac's native account setup…",
+  "account.checking": "Checking your account on this computer…",
   "account.finishDescription":
-    "You are signed in. Finish setup to register this Mac with the Hub and verify local trust automatically.",
-  "account.readyDescription":
-    "You are signed in. Ryco chooses this device's secure connection automatically; this Mac's node status is shown above.",
+    "You are signed in. Finish setup to add this computer to your account.",
+  "account.readyDescription": "You are signed in on this computer.",
   "account.signedOutDescription":
-    "Sign in in your browser. Ryco will claim this Mac's node and verify its local trust automatically.",
+    "Sign in in your browser. This computer then joins your account, and your other devices appear in this app.",
   "account.failedDescription":
     "Automatic secure setup did not finish. Existing node and trust state are preserved while you retry.",
   "account.status.nodeSetupNeeded": "Signed in · Node setup needed",
@@ -237,22 +229,8 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "account.signOut": "Sign out",
   "account.openingBrowser": "Opening browser…",
   "account.retrySetup": "Retry secure setup",
-  "account.connect": "Connect account",
-  "machines.title": "Workspace machines",
-  "machines.description":
-    "Connect, open, and manage each machine independently. Cached lists remain read-only until connected.",
-  "machines.summary": "{online} online · {connected} connected",
+  "account.connect": "Sign in",
   "machines.refresh": "Refresh",
-  "machines.verify": "Verify",
-  "machines.verifyIndependently": "Verify independently",
-  "machines.addDirect": "Add direct access",
-  "machines.addingDirect": "Adding direct access…",
-  "machines.removeDirect": "Remove direct access",
-  "machines.open": "Open",
-  "machines.disconnect": "Disconnect",
-  "machines.connect": "Connect",
-  "machines.codePlaceholder": "Paste the approval code shown by this exact node",
-  "machines.codeLabel": "Machine approval code",
   "github.linkedDescription":
     "Use this GitHub identity to sign in to Ryco. Repository access remains separate.",
   "github.description":
@@ -274,7 +252,7 @@ export const settingsAccountMessages = defineMessages("settingsAccount", {
   "name.lockedPending":
     "Locked while enrollment is pending. Cancel enrollment to change the proposed name.",
   "name.lockedEnrolled":
-    "After enrollment, rename the device in Device settings or its Hub details. The name is shared across your apps.",
+    "Rename it on its page under Overview. The name is shared across your apps.",
   "name.placeholder": "Automatic: machine name · node code",
   "name.label": "Hub node name",
   "name.saving": "Saving…",

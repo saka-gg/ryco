@@ -13,8 +13,7 @@ export default {
   "section.notifications.title": "Benachrichtigungen",
   "section.notifications.description": "Wann Ryco dich auf sich aufmerksam macht.",
   "section.account.title": "Konto",
-  "section.account.description":
-    "Deine Hub-Identität, Anmeldung und Wiederherstellung, auf dem Hub.",
+  "section.account.description": "Wer du auf deinem Hub bist und wo du angemeldet bist.",
   "section.chat.title": "Chat & Eingabe",
   "section.chat.description": "Senden, Streaming und das Eingabefeld.",
   "section.inbox.title": "Posteingang & Threads",
@@ -29,12 +28,18 @@ export default {
   "section.usage.description": "Limits, Preise und Statistiken.",
   "section.plugins.title": "Plugins & MCP",
   "section.plugins.description": "Was jeder Agent über den Chat hinaus erreicht.",
+  "section.apps.title": "Verbundene Apps",
+  "section.apps.description":
+    "Nutze Ryco aus Claude, ChatGPT und anderen Assistenten. Du entscheidest, was jede App darf und wo.",
   "section.agent-control.title": "Agent Control",
   "section.agent-control.description":
     "Lokale Codex- oder Claude-Clients steuern Ryco, mit begrenztem, widerrufbarem Zugriff.",
-  "section.devices.title": "Alle Geräte",
+  "section.devices.title": "Geräte & Verbindungen",
   "section.devices.description":
-    "Jedes Gerät, das diese App erreicht. Öffne eines für seine eigenen Einstellungen.",
+    "Jedes Gerät, das diese App erreicht, und auf welchem Weg. Öffne eins für seine eigenen Einstellungen.",
+  "section.add-device.title": "Gerät hinzufügen",
+  "section.add-device.description":
+    "Ein Computer mit Ryco in deinem Netzwerk erscheint hier von selbst.",
   "section.device.title": "Gerät",
   "section.device.description": "Auf diesem Gerät gespeicherte Einstellungen.",
   "section.updates.title": "Updates",
@@ -219,6 +224,7 @@ export default {
   "restore.setting.addProjectBaseDirectory": "Basisordner für neue Projekte",
   "restore.setting.confirmThreadArchive": "Archivieren bestätigen",
   "restore.setting.confirmThreadDelete": "Löschen bestätigen",
+  "restore.setting.temporaryChatRule": "Temporäre Chats",
   "restore.setting.confirmThreadUnpin": "Lösen bestätigen",
   "restore.setting.notifyOnTurnCompleteWhenUnfocused": "Thread-Hinweise",
   "restore.setting.threadNotificationSound": "Hinweiston",

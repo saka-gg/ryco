@@ -119,6 +119,8 @@ export interface InboxThreadRow {
    * "2 held" when nothing goes out without the person. Null while it holds none.
    */
   readonly followUpQueue: FollowUpQueueBadge | null;
+  /** A temporary chat: its node deletes it. Absent on an ordinary thread. */
+  readonly temporary?: true;
   /** Current provider brand for the task; null renders the neutral mark. */
   readonly providerDriver: string | null;
   readonly providerLabel: string | null;
@@ -419,6 +421,7 @@ export function buildInboxSections(input: BuildInboxInput): ReadonlyArray<InboxS
       changeRequest: buildChangeRequestBadge(entry.worktree),
       roleLabel: environment?.role === "viewer" || environment?.role === "client" ? "Viewer" : null,
       followUpQueue,
+      ...(thread.temporary !== undefined ? { temporary: true as const } : {}),
       providerDriver,
       providerLabel: providerDisplayLabel(providerDriver),
       attentionState: entry.lifecycle.classification,

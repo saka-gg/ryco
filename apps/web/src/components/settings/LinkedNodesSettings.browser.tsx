@@ -151,7 +151,7 @@ it("repairs only the missing direction and retries registration without replacin
   expect(prepareInbound).not.toHaveBeenCalled();
   await dialog.getByRole("button", { name: "Link", exact: true }).click();
   await dialog.getByRole("button", { name: "Try again" }).click();
-  await expect.element(dialog.getByText(/The nodes are linked/)).toBeVisible();
+  await expect.element(dialog.getByText(/The devices are linked/)).toBeVisible();
   expect(prepareInbound).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ role: "viewer", peerEnvironmentId: "Laptop" }),
   );
@@ -173,7 +173,7 @@ it("releases both holds without linking if a known route now names another devic
     release,
   }));
   const view = await render(<LinkedNodesSettings />);
-  await view.getByRole("button", { name: "Link nodes…" }).click();
+  await view.getByRole("button", { name: "Link devices…" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Link", exact: true }).click();
   await expect.element(dialog.getByText(/device changed its identity/)).toBeVisible();
@@ -201,10 +201,10 @@ it("uses the acquired server id for an idle Hub route and leaves the route id fo
   }));
   register.mockClear().mockResolvedValue({});
   const view = await render(<LinkedNodesSettings />);
-  await view.getByRole("button", { name: "Link nodes…" }).click();
+  await view.getByRole("button", { name: "Link devices…" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Link", exact: true }).click();
-  await expect.element(dialog.getByText(/The nodes are linked/)).toBeVisible();
+  await expect.element(dialog.getByText(/The devices are linked/)).toBeVisible();
   expect(prepareInbound).toHaveBeenCalledWith(
     expect.objectContaining({ peerEnvironmentId: "own-mini" }),
   );

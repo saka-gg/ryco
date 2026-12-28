@@ -1062,8 +1062,8 @@ until it is confirmed the same way.
 last active. Any other session can be ended on its own, or all others at once. Ending the current
 one is signing out.
 
-Ryco Desktop reaches the same pages from **Settings → Hub → Manage account**, which opens them in
-the browser, and the hosted workspace's sidebar footer names the signed-in account and opens Profile,
+Ryco Desktop has the profile and the sessions under **Settings → Account**, which opens the rest in
+the browser ([desktop-hub.md](desktop-hub.md)), and the hosted workspace's sidebar footer names the signed-in account and opens Profile,
 with **Connected apps** beside it.
 
 The profile, the session list and the email code are separate Hub routes. Against a Hub that does

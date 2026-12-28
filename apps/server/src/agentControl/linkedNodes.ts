@@ -94,7 +94,7 @@ export const resolveLinkedNode = (
     return {
       ok: false,
       reason:
-        "This node is not linked to any other node. The owner links nodes in Settings → Connections → Linked nodes.",
+        "This node is not linked to any other node. The owner links nodes in Settings → Devices & connections → Linked devices.",
     };
   }
   const wanted = reference.trim().toLowerCase();

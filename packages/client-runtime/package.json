@@ -446,6 +446,10 @@
       "types": "./src/state/threads/threadContentCachePolicy.ts",
       "import": "./src/state/threads/threadContentCachePolicy.ts"
     },
+    "./state/threads/temporaryThreadWords": {
+      "types": "./src/state/threads/temporaryThreadWords.ts",
+      "import": "./src/state/threads/temporaryThreadWords.ts"
+    },
     "./state/threads/threadPins": {
       "types": "./src/state/threads/threadPins.ts",
       "import": "./src/state/threads/threadPins.ts"
@@ -715,6 +719,18 @@
       "types": "./src/i18n/catalogs/en/automations.ts",
       "import": "./src/i18n/catalogs/en/automations.ts"
     },
+    "./i18n/messages/hubApps": {
+      "types": "./src/i18n/catalogs/en/hubApps.ts",
+      "import": "./src/i18n/catalogs/en/hubApps.ts"
+    },
+    "./i18n/messages/hubEnrollment": {
+      "types": "./src/i18n/catalogs/en/hubEnrollment.ts",
+      "import": "./src/i18n/catalogs/en/hubEnrollment.ts"
+    },
+    "./i18n/messages/hubNearby": {
+      "types": "./src/i18n/catalogs/en/hubNearby.ts",
+      "import": "./src/i18n/catalogs/en/hubNearby.ts"
+    },
     "./i18n/messages/mobileMachine": {
       "types": "./src/i18n/catalogs/en/mobileMachine.ts",
       "import": "./src/i18n/catalogs/en/mobileMachine.ts"
@@ -722,6 +738,10 @@
     "./i18n/messages/mobileSettings": {
       "types": "./src/i18n/catalogs/en/mobileSettings.ts",
       "import": "./src/i18n/catalogs/en/mobileSettings.ts"
+    },
+    "./i18n/messages/nodeRevoke": {
+      "types": "./src/i18n/catalogs/en/nodeRevoke.ts",
+      "import": "./src/i18n/catalogs/en/nodeRevoke.ts"
     },
     "./i18n/messages/projectSettingsDialog": {
       "types": "./src/i18n/catalogs/en/projectSettingsDialog.ts",
@@ -779,6 +799,10 @@
       "types": "./src/i18n/catalogs/en/settingsDiagnostics.ts",
       "import": "./src/i18n/catalogs/en/settingsDiagnostics.ts"
     },
+    "./i18n/messages/settingsHub": {
+      "types": "./src/i18n/catalogs/en/settingsHub.ts",
+      "import": "./src/i18n/catalogs/en/settingsHub.ts"
+    },
     "./i18n/messages/settingsInbox": {
       "types": "./src/i18n/catalogs/en/settingsInbox.ts",
       "import": "./src/i18n/catalogs/en/settingsInbox.ts"
@@ -835,6 +859,10 @@
       "types": "./src/i18n/catalogs/en/settingsUsage.ts",
       "import": "./src/i18n/catalogs/en/settingsUsage.ts"
     },
+    "./i18n/messages/settingsWindows": {
+      "types": "./src/i18n/catalogs/en/settingsWindows.ts",
+      "import": "./src/i18n/catalogs/en/settingsWindows.ts"
+    },
     "./i18n/messages/sidebar": {
       "types": "./src/i18n/catalogs/en/sidebar.ts",
       "import": "./src/i18n/catalogs/en/sidebar.ts"
@@ -846,6 +874,10 @@
     "./i18n/messages/tasks": {
       "types": "./src/i18n/catalogs/en/tasks.ts",
       "import": "./src/i18n/catalogs/en/tasks.ts"
+    },
+    "./i18n/messages/temporaryChat": {
+      "types": "./src/i18n/catalogs/en/temporaryChat.ts",
+      "import": "./src/i18n/catalogs/en/temporaryChat.ts"
     }
   },
   "scripts": {

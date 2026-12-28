@@ -74,6 +74,12 @@ export const boundedWaitMs = (context: HubAppRequestContext, wantedMs: number) =
   );
 
 /** Every project the app may use, chats without a project included. */
+/** A temporary chat is between the person and its agent: no app sees that there is one. */
+export const allowsThread = (
+  integration: Parameters<typeof allowsProject>[0],
+  thread: Pick<OrchestrationThreadShell, "projectId" | "temporary">,
+): boolean => thread.temporary === undefined && allowsProject(integration, thread.projectId);
+
 export const visibleProjects = ({ deps, integration }: HubAppRequestContext) =>
   Effect.map(readProjectShells(deps.projections), (projects) =>
     projects.filter((project) => allowsProject(integration, project.id)),
@@ -132,7 +138,7 @@ export const THREAD_NOT_FOUND = "There is no such thread on this device.";
 export const findThread = ({ deps, integration }: HubAppRequestContext, threadId: ThreadId) =>
   Effect.map(
     readScopedShellSnapshot(deps.projections, { threadIds: [threadId] }),
-    ({ threads }) => threads.find((thread) => allowsProject(integration, thread.projectId)) ?? null,
+    ({ threads }) => threads.find((thread) => allowsThread(integration, thread)) ?? null,
   );
 
 export const requireThread = (context: HubAppRequestContext, threadId: ThreadId) =>

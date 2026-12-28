@@ -15,14 +15,15 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { settingsHubMessages } from "@ryco/client-runtime/i18n/messages/settingsHub";
 import type { NodeConnectionStatus } from "@ryco/client-runtime/state/nodeRoutes";
 import type { NodeRouteKind } from "@ryco/contracts/node-routes";
 import { GripVerticalIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
+import { useTranslation } from "../../../i18n";
 import { Button } from "../../ui/button";
-import { HUB_SURFACE_CLASS_NAME } from "../shell/HubSection";
-import { bestStatusOfKind, moveRoute, ROUTE_NAMES, routeStateLabel } from "./connections.logic";
+import { bestStatusOfKind, moveRoute, routeStateLabel } from "./connections.logic";
 import { RouteIcon } from "./RouteIcon";
 
 /**
@@ -68,7 +69,6 @@ export function RouteOrderList({
         <ol
           aria-label={label}
           className={cn(
-            HUB_SURFACE_CLASS_NAME,
             "relative divide-y divide-border/50 overflow-hidden transition-opacity",
             disabled && "opacity-60",
           )}
@@ -105,7 +105,9 @@ function RouteRow({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: kind,
   });
-  const { name, detail } = ROUTE_NAMES[kind];
+  const t = useTranslation(settingsHubMessages);
+  const name = t(`route.${kind}.name`);
+  const detail = t(`route.${kind}.detail`);
   const status = connection ? bestStatusOfKind(connection.routes, kind) : null;
   const inUse = status?.state === "in-use";
   return (
@@ -120,7 +122,10 @@ function RouteRow({
       <button
         type="button"
         disabled={disabled}
-        aria-label={`Move ${name}, tried ${ORDINALS[index] ?? "last"}`}
+        aria-label={t("route.move", {
+          way: name,
+          position: t(`route.position.${POSITIONS[index] ?? 3}`),
+        })}
         className="flex h-8 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground/50 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing disabled:cursor-default"
         {...attributes}
         {...listeners}
@@ -137,7 +142,7 @@ function RouteRow({
         <RouteIcon kind={kind} className="size-4.5" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium text-sm">{name}</p>
+        <p className="truncate font-medium text-[13px]">{name}</p>
         <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
           {connection === undefined ? detail : (status?.address ?? detail)}
         </p>
@@ -146,16 +151,16 @@ function RouteRow({
         <Button
           size="xs"
           variant="ghost"
-          aria-label={`Use ${name} first`}
+          aria-label={t("route.useFirstLabel", { way: name })}
           className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover/route:opacity-100"
           onClick={onUseFirst}
         >
-          Use first
+          {t("route.useFirst")}
         </Button>
       )}
       {connection === undefined ? (
         index === 0 ? (
-          <span className="shrink-0 text-muted-foreground text-xs">Tried first</span>
+          <span className="shrink-0 text-muted-foreground text-xs">{t("route.triedFirst")}</span>
         ) : null
       ) : (
         <span
@@ -170,11 +175,11 @@ function RouteRow({
                   : "text-muted-foreground",
           )}
         >
-          {routeStateLabel(status, connection)}
+          {routeStateLabel(t, status, connection)}
         </span>
       )}
     </li>
   );
 }
 
-const ORDINALS = ["first", "second", "third", "last"];
+const POSITIONS = [0, 1, 2, 3] as const;

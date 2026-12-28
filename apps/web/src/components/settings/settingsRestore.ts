@@ -37,6 +37,7 @@ const RESTORABLE_SETTINGS = [
   "addProjectBaseDirectory",
   "confirmThreadArchive",
   "confirmThreadDelete",
+  "temporaryChatRule",
   "confirmThreadUnpin",
   "notifyOnTurnCompleteWhenUnfocused",
   "threadNotificationSound",

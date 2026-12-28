@@ -143,6 +143,8 @@ export interface EventNdjsonLogger {
   readonly filePath: string;
   write: (event: unknown, threadId: ThreadId | null) => Effect.Effect<void>;
   close: () => Effect.Effect<void>;
+  /** Deletes everything this stream wrote about a thread; what is still queued for it is dropped. */
+  removeThread?: (threadId: ThreadId) => Effect.Effect<void>;
 }
 
 export interface EventNdjsonLoggerOptions {
@@ -604,6 +606,36 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
       return dropped === undefined ? Effect.void : recordDropped(dropped);
     });
 
+  const removeThread = (threadId: ThreadId): Effect.Effect<void> =>
+    Effect.tryPromise(async () => {
+      const segment = resolveThreadSegment(threadId);
+      // The file of records that name no thread.
+      if (segment === GLOBAL_THREAD_SEGMENT) return;
+      const writer = writers.get(segment);
+      if (writer !== undefined) {
+        writers.delete(segment);
+        writer.run = undefined;
+        totalQueuedChars -= writer.bufferedChars;
+        writer.bufferedChars = 0;
+        writer.buffer.length = 0;
+        await closeWriter(writer);
+      }
+      await closingWriters.get(segment);
+      const current = providerEventLogFileName(segment, stream);
+      for (const name of await fs.promises.readdir(directory)) {
+        // The live file and its rotated copies (`.1`, `.1.gz`), never another stream's.
+        if (name !== current && !/^\.\d+(\.gz)?(\.tmp)?$/.test(name.slice(current.length)))
+          continue;
+        if (name.startsWith(current)) {
+          await fs.promises.rm(path.join(directory, name), { force: true });
+        }
+      }
+    }).pipe(
+      Effect.catch((error) =>
+        logWarning("failed to remove provider thread log files", { threadId, error }),
+      ),
+    );
+
   const close = (): Effect.Effect<void> =>
     Effect.promise(async () => {
       loggerClosed = true;
@@ -617,6 +649,7 @@ export const makeEventNdjsonLogger = Effect.fn("makeEventNdjsonLogger")(function
   return {
     filePath,
     write,
+    removeThread,
     close,
   } satisfies EventNdjsonLogger;
 });

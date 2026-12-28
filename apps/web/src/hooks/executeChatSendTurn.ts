@@ -10,6 +10,7 @@ import { claudeCacheReviewPresentation } from "../components/chat/ClaudeCacheRev
 import { isClaudeResumeReviewSkipped } from "./useSettings";
 import { confirmStopBackgroundWorkDialog } from "../components/chat/StopBackgroundWorkDialog";
 import type { ComputerTurnIntent } from "@ryco/contracts";
+import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
 import {
   threadToolOverridesSetCommand,
   type ClaudeCacheReviewPresentation,
@@ -115,6 +116,8 @@ export interface SendTurnThreadContext {
   projectId: ProjectId;
   /** A draft's tool switches, written with the thread its first send creates. */
   toolOverrides?: AgentToolOverrides;
+  /** A temporary draft's rule: the thread its first send creates is deleted by it. */
+  temporary?: TemporaryThreadRule;
   /**
    * Set on the first send of a "No project" chat draft: the bootstrap asks the
    * server to create this chat project (titled from the message) first.
@@ -804,16 +807,26 @@ export async function executeChatSendTurn(input: ExecuteChatSendTurnInput): Prom
       !hasRememberedProjectPreferences(draft.environmentId, project.projectId)
         ? readSettingsFallback()
         : undefined;
-    const config = worktree.baseBranchForWorktree
-      ? await readNodeConfig(
-          resolveNodeConfigSource(draft.environmentId, { currentOnly: isHostedHubMode() }),
-          api,
-        )
-      : null;
+    const config =
+      worktree.baseBranchForWorktree || thread.temporary !== undefined
+        ? await readNodeConfig(
+            resolveNodeConfigSource(draft.environmentId, { currentOnly: isHostedHubMode() }),
+            api,
+          )
+        : null;
     const remembered = needsBranchPrefix
       ? readRememberedProjectPreferences(draft.environmentId, project.projectId, config ?? null)
       : null;
     const supportsPreferences = config?.environment.capabilities.projectPreferences === true;
+    // Never an ordinary chat in its place: that one would be kept.
+    if (
+      thread.temporary !== undefined &&
+      config?.environment.capabilities.temporaryThreads !== true
+    ) {
+      throw new Error(
+        "This device cannot delete chats by itself yet. Update Ryco on it, or make this an ordinary chat. Nothing was sent.",
+      );
+    }
     let worktreeBranchPrefix: string | undefined;
     if (needsBranchPrefix && api.server) {
       const effective = supportsPreferences
@@ -850,6 +863,7 @@ export async function executeChatSendTurn(input: ExecuteChatSendTurnInput): Prom
       interactionMode: settings.interactionMode,
       tokenMode: settings.tokenMode,
       toolOverrides: thread.toolOverrides,
+      temporary: thread.temporary,
       activeThreadBranch: thread.activeThreadBranch,
       worktreePath: thread.worktreePath,
       threadCreatedAt: thread.createdAt,
@@ -879,6 +893,16 @@ export async function executeChatSendTurn(input: ExecuteChatSendTurnInput): Prom
           createdAt: new Date().toISOString(),
         }),
       );
+    }
+
+    // Nor was it marked temporary, which only an unused thread can still become.
+    if (prepared && thread.temporary !== undefined) {
+      await api.orchestration.dispatchCommand({
+        type: "thread.temporary.set",
+        commandId: newCommandId(),
+        threadId: prepared.threadId,
+        rule: thread.temporary,
+      });
     }
 
     // Provider-independent dispatch assembly (title update, next-turn settings,

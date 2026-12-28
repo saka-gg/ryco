@@ -174,6 +174,7 @@ export const DailyRecapQueryLive = Layer.effect(
         WHERE turns.completed_at >= ${from} AND turns.completed_at < ${to}
           AND turns.state = ${state}
           AND threads.deleted_at IS NULL AND projects.deleted_at IS NULL
+          AND threads.temporary_json IS NULL
           AND ${terminalOutcome} AND ${ownTurn}
         GROUP BY threads.thread_id
         ORDER BY "lastActivityAt" DESC, threads.thread_id ASC
@@ -205,7 +206,7 @@ export const DailyRecapQueryLive = Layer.effect(
         JOIN projection_projects projects ON projects.project_id = threads.project_id
         LEFT JOIN projection_thread_sessions sessions ON sessions.thread_id = threads.thread_id
         WHERE threads.deleted_at IS NULL AND threads.archived_at IS NULL
-          AND projects.deleted_at IS NULL
+          AND projects.deleted_at IS NULL AND threads.temporary_json IS NULL
         ORDER BY "lastActivityAt" DESC, threads.thread_id ASC
         LIMIT ${limit}
       `,

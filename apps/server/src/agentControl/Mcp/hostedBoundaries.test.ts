@@ -97,6 +97,7 @@ describe("pre-auth server environment descriptor", () => {
       "stagedOnlyCommit",
       "statisticsMachineScope",
       "storageManagement",
+      "temporaryThreads",
       "terminalOutputScope",
       "terminalWriteRequireIdle",
       "threadBranchAdoption",
