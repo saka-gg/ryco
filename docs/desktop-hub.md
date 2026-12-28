@@ -18,6 +18,8 @@ connected apps beside it. They show once the app is signed in to a Hub, which to
 - **Account** has the username, the places the account is signed in, and signing this app out.
   Passkeys, password, two-factor, email and recovery codes stay on the website, one press away.
 
+![How this computer reaches the others](images/desktop-hub/connections.webp)
+
 ## How it works
 
 The pages are the website's. What differs between the two apps is behind a few modules with a

@@ -21,6 +21,10 @@ code field; everything below is the desktop app's.
 
 **Enter a code** is the page with the device code, as on the website.
 
+![What the app found](images/adding-devices/found.webp)
+
+![The code both computers show](images/adding-devices/agreed.webp)
+
 ## Why both sides agree
 
 Two people could be in the way, and each side stops one of them. Whoever gets a computer's Hub code
