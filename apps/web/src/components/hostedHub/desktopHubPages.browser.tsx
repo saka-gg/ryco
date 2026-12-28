@@ -3,11 +3,15 @@ import "../../index.css";
 
 import {
   EnvironmentId,
-  type DesktopBridge,
+  type DesktopWorkspaceMachineProjection,
   type DesktopWorkspaceStateProjection,
 } from "@ryco/contracts";
 import { DEFAULT_HUB_APP_ACCESS } from "@ryco/contracts/hub-apps";
 import type { DesktopHubAccountRequest } from "@ryco/contracts/desktop-hub-account";
+import type {
+  DesktopNearbyAnswer,
+  DesktopNearbyDevices,
+} from "@ryco/contracts/desktop-nearby-devices";
 import { page, userEvent, type Locator } from "vite-plus/test/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
@@ -137,6 +141,23 @@ const hubAccount = vi.fn(async (request: DesktopHubAccountRequest) => ({
   value: ANSWERS[request.method],
 }));
 
+const machine = (
+  environmentId: EnvironmentId,
+  label: string,
+  online: boolean,
+): DesktopWorkspaceMachineProjection => ({
+  environmentId,
+  nodeId: null,
+  label,
+  online,
+  nativeTrust: "account-trusted",
+  connectionState: online ? "connected" : "disconnected",
+  canReadMetadata: true,
+  canConnect: online,
+  canMutate: online,
+  effectiveRole: "owner",
+  accessReasons: [],
+});
 const SIGNED_OUT: DesktopWorkspaceStateProjection = {
   status: "signed-out",
   accountId: null,
@@ -173,11 +194,11 @@ async function show(body: React.ReactNode) {
 
 beforeEach(async () => {
   await page.viewport(1_280, 860);
-  window.desktopBridge = {
+  Reflect.set(window, "desktopBridge", {
     hubAccount,
     getHubLaunchConfig: async () => ({ origin: "https://hub.example.com" }),
     disconnectHostedIdentity: vi.fn(async () => ({ status: "signed-out" })),
-  } as unknown as DesktopBridge;
+  });
   hubAccount.mockClear();
   openHubPage.mockClear();
   resetHubHomeForTests();
@@ -191,6 +212,192 @@ afterEach(async () => {
   forgetHubAccount();
   Reflect.deleteProperty(window, "desktopBridge");
   document.body.innerHTML = "";
+});
+
+let devicesFound = 0;
+/** Another one for each test: what was added is not offered again. */
+const newDevice = () => ({
+  id: `device-${String(++devicesFound)}`,
+  name: "Studio",
+  kind: "server" as const,
+  address: "192.168.1.9",
+  version: "0.1.73",
+  compatibility: "ready" as const,
+});
+const ENROLLMENT = {
+  id: "enr_1",
+  label: "Studio · 7K2Q",
+  platformOs: "linux",
+  platformArch: "x64",
+  clientVersion: "0.1.73",
+  algorithm: "ed25519",
+  fingerprint: "SHA256:abc",
+  createdAt: 10,
+  expiresAt: Date.now() + 600_000,
+};
+
+/** The app's look at the network, with a person at the device whose answer the test gives. */
+function findNearby(changes: Partial<DesktopNearbyDevices> = {}) {
+  const person = { agree: (_answer: DesktopNearbyAnswer) => undefined as void };
+  const device = newDevice();
+  const cancel = vi.fn(async () => undefined);
+  const answer = vi.fn(
+    () =>
+      new Promise<DesktopNearbyAnswer>((resolve) => {
+        person.agree = resolve;
+      }),
+  );
+  const nearby = {
+    scanNetwork: vi.fn(async () => ({ state: "ready" as const, devices: [device] })),
+    scanTailscale: vi.fn(async () => ({ state: "missing" as const, devices: [] })),
+    ask: vi.fn(async () => ({ ok: true as const, code: "482913" })),
+    answer,
+    cancel,
+    ...changes,
+  } satisfies DesktopNearbyDevices;
+  window.desktopBridge!.nearbyDevices = nearby;
+  window.desktopBridge!.discoverSshHosts = async () => [
+    {
+      alias: "gpu-server",
+      hostname: "gpu-server",
+      username: null,
+      port: null,
+      source: "ssh-config",
+    },
+  ];
+  route.page = "add-device";
+  return { answer, cancel, device, nearby, person };
+}
+const asked = (method: DesktopHubAccountRequest["method"]) =>
+  hubAccount.mock.calls.map(([request]) => request).filter((request) => request.method === method);
+
+describe("adding a device in the desktop app", () => {
+  afterEach(() => {
+    ANSWERS.listNodes = [node("a", "MacBook", true), node("b", "Workstation", false)];
+    ANSWERS.lookupNodeEnrollment = undefined;
+  });
+
+  it("adds a found one with a press and a look at the code, and names it", async () => {
+    const { device, nearby, person } = findNearby();
+    ANSWERS.lookupNodeEnrollment = ENROLLMENT;
+    await show(<HubRoute />);
+    await page.getByRole("button", { name: "Add Studio" }).click();
+    await expect.element(page.getByRole("heading", { name: "Is this Studio?" })).toHaveFocus();
+    await expect.element(page.getByLabelText("Code 4 8 2 9 1 3")).toBeVisible();
+    expect(nearby.ask).toHaveBeenCalledWith(device.id);
+    // Nothing reaches the Hub before the person at the device agreed.
+    expect(asked("lookupNodeEnrollment")).toEqual([]);
+
+    person.agree({ ok: true, deviceCode: "WDJB-MJHT", fingerprint: "SHA256:abc" });
+    const add = page.getByRole("button", { name: "Add device", exact: true });
+    await expect.element(add).toHaveFocus();
+    await expect.element(page.getByText("Linux · x64 · Ryco 0.1.73 · 192.168.1.9")).toBeVisible();
+    expect(asked("approveNodeEnrollment")).toEqual([]);
+    ANSWERS.listNodes = [
+      node("a", "MacBook", true),
+      { ...node("c", ENROLLMENT.label, true), createdAt: 11 },
+    ];
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(page.getByRole("heading", { name: "Studio is on your account" }))
+      .toBeVisible();
+    expect(asked("approveNodeEnrollment")).toEqual([
+      { method: "approveNodeEnrollment", deviceCode: "WDJB-MJHT" },
+    ]);
+    await page.getByLabelText("Name").fill("Studio in the attic");
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect.poll(() => openHubPage.mock.lastCall).toEqual(["home"]);
+    expect(asked("renameNode")).toEqual([
+      { method: "renameNode", nodeId: nodeId("c"), label: "Studio in the attic" },
+    ]);
+    // The device keeps what it was given, and is not offered again while it still answers.
+    expect(nearby.cancel).not.toHaveBeenCalled();
+    await mounted?.unmount();
+    await show(<HubRoute />);
+    await expect.element(page.getByText("Nothing new here yet")).toBeVisible();
+  });
+
+  it("adds nothing when the device showed another code, or is another one to the Hub", async () => {
+    const { answer, cancel, person } = findNearby();
+    ANSWERS.lookupNodeEnrollment = ENROLLMENT;
+    await show(<HubRoute />);
+    await page.getByRole("button", { name: "Add Studio" }).click();
+    await expect.poll(() => answer.mock.calls.length).toBe(1);
+    person.agree({ ok: true, deviceCode: "WDJB-MJHT", fingerprint: "SHA256:abc" });
+    await page.getByRole("button", { name: "It showed another code" }).click();
+    await expect.element(page.getByRole("heading", { name: "Nothing was added" })).toBeVisible();
+    await expect.poll(() => asked("denyNodeEnrollment").length).toBe(1);
+
+    await page.getByRole("button", { name: "Back to found devices" }).click();
+    await page.getByRole("button", { name: "Add Studio" }).click();
+    await expect.poll(() => answer.mock.calls.length).toBe(2);
+    person.agree({ ok: true, deviceCode: "WDJB-MJHT", fingerprint: "SHA256:other" });
+    await expect.element(page.getByText(/^The Hub has other details about Studio/)).toBeVisible();
+    expect(asked("approveNodeEnrollment")).toEqual([]);
+    expect(cancel).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets the device go when the person leaves, and says why it was not added", async () => {
+    const { answer, cancel, person } = findNearby();
+    await show(<HubRoute />);
+    await page.getByRole("button", { name: "Add Studio" }).click();
+    await expect.element(page.getByText("Waiting for Studio…")).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.poll(() => cancel.mock.calls.length).toBe(1);
+    await page.getByRole("button", { name: "Add Studio" }).click();
+    await expect.poll(() => answer.mock.calls.length).toBe(2);
+    person.agree({ ok: false, failure: "declined" });
+    await expect.element(page.getByText("Somebody at Studio said no.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("offers a way to every other computer it knows, and none for those on the account", async () => {
+    const tailscale = (name: string, online: boolean, version: string | null) => ({
+      id: name,
+      name,
+      host: `${name}.tail1234.ts.net`,
+      address: "100.101.1.2",
+      os: "linux" as const,
+      online,
+      ryco: version === null ? null : { environmentId: `env_${name}`, label: name, version },
+    });
+    findNearby({
+      scanNetwork: async () => ({
+        state: "ready",
+        devices: [{ ...newDevice(), compatibility: "device-too-old" }],
+      }),
+      scanTailscale: async () => ({
+        state: "running",
+        devices: [
+          tailscale("macbook", true, null),
+          tailscale("build-box", true, null),
+          tailscale("atelier", true, "0.1.72"),
+          tailscale("thinkpad", false, null),
+        ],
+      }),
+    });
+    await show(<HubRoute />);
+    await expect.element(page.getByText("Update Ryco there first")).toBeVisible();
+    await expect.element(page.getByText("MacBook is on your account already.")).toBeVisible();
+    await expect.element(page.getByText("Offline", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Set up build-box" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Copy command: npx ryco-cli setup" }))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Set up over SSH" })).toBeVisible();
+    await page.getByRole("button", { name: "Set up build-box" }).click();
+    await page.getByRole("button", { name: "How to add atelier" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Copy command: ryco setup" }))
+      .toBeVisible();
+    await page.getByRole("button", { name: "1 computer from your SSH configuration" }).click();
+    await expect.element(page.getByRole("button", { name: "Set up gpu-server" })).toBeVisible();
+    // The code still has its page, and leads back here.
+    await page.getByRole("button", { name: "Enter a code" }).click();
+    await expect.element(page.getByLabelText("Device code")).toHaveFocus();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(page.getByText("Found nearby")).toBeVisible();
+  });
 });
 
 describe("the Hub in the desktop app", () => {
@@ -249,10 +456,7 @@ describe("the Hub in the desktop app", () => {
     route.page = "connections";
     say({
       ...SIGNED_IN,
-      machines: [
-        { environmentId: LAPTOP, label: "MacBook", online: true, connectionState: "connected" },
-        { environmentId: SERVER, label: "Workstation", online: false },
-      ] as never,
+      machines: [machine(LAPTOP, "MacBook", true), machine(SERVER, "Workstation", false)],
     });
     publishNodeConnection(LAPTOP, {
       routes: [

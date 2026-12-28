@@ -180,7 +180,7 @@ export const formatHeadlessServeOutput = (
       ? []
       : [
           "",
-          `Hub relay: enabled via ${accessInfo.hubOrigin}. Link this node to your account with \`ryco hub login\` (or \`ryco hub enroll\`); check it with \`ryco hub status\`.`,
+          `Hub relay: enabled via ${accessInfo.hubOrigin}. Link this node to your account with \`ryco hub login\` (or \`ryco hub nearby\`, from a Ryco app on this network, or \`ryco hub enroll\`); check it with \`ryco hub status\`.`,
         ]),
     "",
     ...(accessInfo.qrUrl === undefined

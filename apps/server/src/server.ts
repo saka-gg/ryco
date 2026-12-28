@@ -83,6 +83,8 @@ import { hubConnectorRoutesLayer } from "./hubConnector/http.ts";
 import { desktopLocalIntroductionRoutesLayer } from "./hubConnector/localIntroductionHttp.ts";
 import { desktopHubReachabilityRouteLayer } from "./hubConnector/desktopHubReachabilityHttp.ts";
 import { directRouteIdentityRouteLayer } from "./hubConnector/directRouteIdentityHttp.ts";
+import { NearbyAdding, NearbyAddingLive } from "./nearby/NearbyAdding.ts";
+import { nearbyAddingRoutesLayer } from "./nearby/nearbyHttp.ts";
 import { automationHookRouteLayer } from "./automationHooks/automationHookHttp.ts";
 import { guestRoutesLayer } from "./guestShare/guestRoutes.ts";
 import { GuestShareServiceLive } from "./guestShare/GuestShareService.ts";
@@ -908,6 +910,7 @@ export const makeRoutesLayer = Layer.mergeAll(
   nodeBrowserFrameRouteLayer,
   previewTunnelRouteLayer,
   hubConnectorRoutesLayer,
+  nearbyAddingRoutesLayer,
   desktopLocalIntroductionRoutesLayer,
   desktopNativeNodeClaimRoutesLayer,
   desktopHubReachabilityRouteLayer,
@@ -939,6 +942,7 @@ export const makeServerLayer = Layer.unwrap(
         // Process lock and key custody: built now that handlers are attached;
         // Hub routes wait for it rather than the whole server.
         yield* startHubConnectorAfterServe(config.hubConnector);
+        yield* Effect.forkScoped((yield* NearbyAdding).start);
         // An update this process was restarted into succeeded once the node is ready.
         const hubConnector = yield* HubConnectorReady;
         yield* Effect.forkScoped(
@@ -1029,7 +1033,9 @@ export const makeServerLayer = Layer.unwrap(
         Layer.provide(
           HttpRouter.serve(makeRoutesLayer, {
             disableLogger: !config.logWebSocketEvents,
-          }).pipe(Layer.provideMerge(HubConnectorDeferredLive)),
+          }).pipe(
+            Layer.provideMerge(NearbyAddingLive.pipe(Layer.provideMerge(HubConnectorDeferredLive))),
+          ),
         ),
       ),
       runtimeStateLayer,

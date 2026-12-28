@@ -94,6 +94,7 @@ import {
   makeChatAttachmentUploads,
 } from "./attachmentUpload.ts";
 import { Diagnostics, type DiagnosticsShape } from "./diagnostics/Services/Diagnostics.ts";
+import { NearbyAdding } from "./nearby/NearbyAdding.ts";
 import { makeRoutesLayer } from "./server.ts";
 import * as WsTestClient from "./test/WsTestClient.ts";
 import { resolveStaticCacheControl } from "./http.ts";
@@ -221,6 +222,12 @@ import {
   stubNativeNodeClaimService,
 } from "./hubConnector/testUtils/e2eeOperatorStub.ts";
 
+const NOT_NEARBY = {
+  availability: "unavailable",
+  findable: false,
+  until: null,
+  request: null,
+} as const;
 const defaultProjectId = ProjectId.make("project-default");
 const defaultThreadId = ThreadId.make("thread-default");
 const defaultDesktopBootstrapToken = "test-desktop-bootstrap-token";
@@ -779,6 +786,11 @@ const buildAppUnderTest = (options?: {
     }).pipe(
       Layer.provide(
         Layer.mergeAll(
+          Layer.succeed(NearbyAdding, {
+            start: Effect.void,
+            read: Effect.succeed(NOT_NEARBY),
+            act: () => Effect.succeed(NOT_NEARBY),
+          }),
           hubConnectorReadyLayer({
             connectorEnabled: false,
             status: () => ({

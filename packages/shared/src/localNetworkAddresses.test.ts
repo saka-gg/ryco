@@ -1,7 +1,7 @@
 import type { NetworkInterfaceInfo } from "node:os";
 import { describe, expect, it } from "vite-plus/test";
 
-import { localNetworkAddresses } from "./localNetworkAddresses.ts";
+import { isOnLocalNetwork, localNetworkAddresses } from "./localNetworkAddresses.ts";
 
 const common = { netmask: "255.255.255.0", mac: "02:00:00:00:00:01", cidr: null };
 const ipv4 = (address: string, internal = false): NetworkInterfaceInfo => ({
@@ -36,5 +36,21 @@ describe("localNetworkAddresses", () => {
         "VMware Network Adapter VMnet8": [ipv4("192.168.99.1")],
       }),
     ).toEqual(["192.168.1.20", "10.0.0.5", "192.168.1.30", "172.20.1.9", "192.168.2.4"]);
+  });
+});
+
+describe("isOnLocalNetwork", () => {
+  it("takes only another private address of the same link", () => {
+    const network = { address: "192.168.1.20", netmask: "255.255.255.0" };
+    expect(isOnLocalNetwork(network, "192.168.1.21")).toBe(true);
+    expect(isOnLocalNetwork(network, "192.168.1.20")).toBe(false);
+    expect(isOnLocalNetwork(network, "192.168.2.21")).toBe(false);
+    expect(isOnLocalNetwork(network, "8.8.8.8")).toBe(false);
+    expect(isOnLocalNetwork(network, "100.64.0.9")).toBe(false);
+    expect(isOnLocalNetwork(network, "::ffff:192.168.1.21")).toBe(false);
+    expect(isOnLocalNetwork({ address: "10.1.2.3", netmask: "255.0.0.0" }, "10.200.0.1")).toBe(
+      true,
+    );
+    expect(isOnLocalNetwork({ address: "10.1.2.3", netmask: "0.0.0.0" }, "10.200.0.1")).toBe(false);
   });
 });

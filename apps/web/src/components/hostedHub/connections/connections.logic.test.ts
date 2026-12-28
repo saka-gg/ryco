@@ -1,5 +1,6 @@
 import type { NodeConnectionStatus, NodeRouteStatus } from "@ryco/client-runtime/state/nodeRoutes";
-import type { NodeLinkOutbound } from "@ryco/contracts/node-links";
+import { EnvironmentId } from "@ryco/contracts";
+import { NodeLinkId, type NodeLinkOutbound } from "@ryco/contracts/node-links";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -80,14 +81,23 @@ describe("the ways to a device", () => {
 });
 
 describe("a link between two devices", () => {
-  const link = (patch: Partial<NodeLinkOutbound>) => patch as NodeLinkOutbound;
-  const endpoint = (httpBaseUrl: string) => ({ httpBaseUrl, wsBaseUrl: "" }) as never;
+  const link = (patch: Partial<NodeLinkOutbound>): NodeLinkOutbound => ({
+    linkId: NodeLinkId.make("link-between-two-1"),
+    peerEnvironmentId: EnvironmentId.make("env-peer"),
+    peerLabel: "Workstation",
+    role: "operator",
+    agentWrites: "ask",
+    createdAt: "2026-12-27T00:00:00.000Z",
+    ...patch,
+  });
 
   it("names the way it last worked", () => {
     expect(linkRouteKind(link({}))).toBeNull();
     expect(linkRouteKind(link({ connectedVia: "hub" }))).toBe("hub");
     const over = (url: string) =>
-      linkRouteKind(link({ connectedVia: "direct", endpoint: endpoint(url) }));
+      linkRouteKind(
+        link({ connectedVia: "direct", endpoint: { httpBaseUrl: url, wsBaseUrl: url } }),
+      );
     expect(over("http://192.168.1.20:3773")).toBe("lan");
     expect(over("http://100.64.0.20:3773")).toBe("tailscale");
     expect(over("https://mac.tail1234.ts.net")).toBe("tailscale");

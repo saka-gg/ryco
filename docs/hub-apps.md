@@ -8,7 +8,8 @@ may do and where.
 
 ## For the user
 
-1. On the Hub, open **Apps** and copy the address, `https://<hub>/mcp`. The page has an **Add to**
+1. Open **Apps**, on the Hub or in the desktop app ([desktop-hub.md](desktop-hub.md)), and copy the
+   address, `https://<hub>/mcp`. The page has an **Add to**
    shortcut or the exact steps for each assistant.
 2. Add it to the assistant as a custom MCP server or connector that signs in with OAuth. There is no
    client id or secret to fill in.

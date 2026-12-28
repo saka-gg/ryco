@@ -66,6 +66,11 @@
       "import": "./src/nodeRoutes.ts",
       "require": "./src/nodeRoutes.ts"
     },
+    "./desktop-nearby-devices": {
+      "types": "./src/desktopNearbyDevices.ts",
+      "import": "./src/desktopNearbyDevices.ts",
+      "require": "./src/desktopNearbyDevices.ts"
+    },
     "./desktop-hub-account": {
       "types": "./src/desktopHubAccount.ts",
       "import": "./src/desktopHubAccount.ts",

@@ -1344,6 +1344,9 @@ export const ServerSettings = Schema.Struct({
   // Whether the account's own devices may reach this node over its local network, encrypted
   // (docs/environment-routes.md). The node opens its addresses only once one of them asks.
   localNetworkConnections: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Whether this node may answer an app on the local network that looks for devices to add, while
+  // it has no account (docs/adding-devices.md).
+  nearbyDiscovery: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Ryco's own MCP servers, added to every provider session that can take them per session
   // (`agentTools.ts`). Node-scoped: each is a command this node runs or an address it calls, so
   // never shared between devices. Sensitive values live in the secret store.
@@ -1549,6 +1552,7 @@ export const ServerSettingsPatch = Schema.Struct({
     }),
   ),
   localNetworkConnections: Schema.optionalKey(Schema.Boolean),
+  nearbyDiscovery: Schema.optionalKey(Schema.Boolean),
   hubApps: Schema.optionalKey(
     Schema.Struct({
       enabled: Schema.optionalKey(Schema.Boolean),

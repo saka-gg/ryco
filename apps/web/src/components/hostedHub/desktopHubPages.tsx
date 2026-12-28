@@ -1,15 +1,13 @@
 import { getRouteApi, Navigate } from "@tanstack/react-router";
 
 import { useShowsHubAccount } from "../../hostedHub/hubAccount";
-import { openHubPage } from "../../hostedHub/hubNavigation";
 import { NoActiveThreadState } from "../NoActiveThreadState";
 import { HubAppsPage } from "./apps/HubAppsPage";
 import { ConnectionsPage } from "./connections/ConnectionsPage";
 import { DesktopHubAccountPage } from "./DesktopHubAccountPage";
 import { HubHome } from "./home/HubHome";
 import { WorkspaceHomePage } from "./home/WorkspaceHomePage";
-import { HostedNodeEnrollmentFlow } from "./HostedNodeEnrollment";
-import { HubPageFrame } from "./shell/HubPageFrame";
+import { AddDevicePage } from "./nearby/AddDevicePage";
 
 /**
  * The Hub's pages in the desktop app, as one chunk: it comes from this
@@ -43,13 +41,7 @@ export function HubRoute() {
     case "account":
       return <DesktopHubAccountPage />;
     case "add-device":
-      return (
-        <HubPageFrame current={null}>
-          <div className="w-full max-w-3xl">
-            <HostedNodeEnrollmentFlow onClose={() => openHubPage("home")} />
-          </div>
-        </HubPageFrame>
-      );
+      return <AddDevicePage />;
     default:
       return <Navigate to="/" replace />;
   }

@@ -136,62 +136,69 @@ export const parseTailscaleStatus = (
     }),
   );
 
-export const readTailscaleStatus: Effect.Effect<
-  TailscaleStatus,
-  TailscaleCommandError | TailscaleStatusParseError,
-  ChildProcessSpawner.ChildProcessSpawner
-> = Effect.gen(function* () {
-  const args = ["status", "--json"];
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* spawner
-    .spawn(ChildProcess.make(TAILSCALE_COMMAND, args))
-    .pipe(
+/** `tailscale status --json` as it is printed. */
+export const readTailscaleStatusJson = (
+  command: string = TAILSCALE_COMMAND,
+  timeoutMs: number = TAILSCALE_STATUS_TIMEOUT_MS,
+): Effect.Effect<string, TailscaleCommandError, ChildProcessSpawner.ChildProcessSpawner> =>
+  Effect.gen(function* () {
+    const args = ["status", "--json"];
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const child = yield* spawner
+      .spawn(ChildProcess.make(command, args))
+      .pipe(
+        Effect.mapError((cause) =>
+          tailscaleCommandError(
+            args,
+            cause instanceof Error ? cause.message : "Failed to spawn tailscale status.",
+            null,
+          ),
+        ),
+      );
+    const [stdout, stderr, exitCode] = yield* Effect.all(
+      [
+        collectStdout(child.stdout),
+        collectStderr(child.stderr),
+        child.exitCode.pipe(Effect.map(Number)),
+      ],
+      { concurrency: "unbounded" },
+    ).pipe(
       Effect.mapError((cause) =>
         tailscaleCommandError(
           args,
-          cause instanceof Error ? cause.message : "Failed to spawn tailscale status.",
+          cause instanceof Error ? cause.message : "Failed to run tailscale status.",
           null,
         ),
       ),
     );
-  const [stdout, stderr, exitCode] = yield* Effect.all(
-    [
-      collectStdout(child.stdout),
-      collectStderr(child.stderr),
-      child.exitCode.pipe(Effect.map(Number)),
-    ],
-    { concurrency: "unbounded" },
-  ).pipe(
-    Effect.mapError((cause) =>
-      tailscaleCommandError(
+    if (exitCode !== 0) {
+      return yield* tailscaleCommandError(
         args,
-        cause instanceof Error ? cause.message : "Failed to run tailscale status.",
-        null,
-      ),
+        `Tailscale status exited with code ${exitCode}.`,
+        exitCode,
+        stderr,
+      );
+    }
+    return stdout;
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOption(timeoutMs),
+    Effect.flatMap((result) =>
+      Option.match(result, {
+        onNone: () =>
+          Effect.fail(
+            tailscaleCommandError(["status", "--json"], "Tailscale status timed out.", null),
+          ),
+        onSome: Effect.succeed,
+      }),
     ),
   );
-  if (exitCode !== 0) {
-    return yield* tailscaleCommandError(
-      args,
-      `Tailscale status exited with code ${exitCode}.`,
-      exitCode,
-      stderr,
-    );
-  }
-  return yield* parseTailscaleStatus(stdout);
-}).pipe(
-  Effect.scoped,
-  Effect.timeoutOption(TAILSCALE_STATUS_TIMEOUT_MS),
-  Effect.flatMap((result) =>
-    Option.match(result, {
-      onNone: () =>
-        Effect.fail(
-          tailscaleCommandError(["status", "--json"], "Tailscale status timed out.", null),
-        ),
-      onSome: Effect.succeed,
-    }),
-  ),
-);
+
+export const readTailscaleStatus: Effect.Effect<
+  TailscaleStatus,
+  TailscaleCommandError | TailscaleStatusParseError,
+  ChildProcessSpawner.ChildProcessSpawner
+> = readTailscaleStatusJson().pipe(Effect.flatMap(parseTailscaleStatus));
 
 export function buildTailscaleHttpsBaseUrl(input: {
   readonly magicDnsName: string;
