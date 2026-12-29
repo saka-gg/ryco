@@ -309,7 +309,8 @@ private struct AutomationRunRow: View {
         .contentShape(.rect)
       }
       .buttonStyle(.rycoPress())
-      .disabled(run.chat == nil)
+      // Without a chat a tap still takes the dot away.
+      .disabled(run.chat == nil && !run.isUnread)
       .accessibilityLabel(run.accessibilityLabel)
       .accessibilityIdentifier("automation.run.\(run.id)")
       if let label = run.retry {

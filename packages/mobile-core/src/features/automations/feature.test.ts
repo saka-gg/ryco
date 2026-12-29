@@ -392,6 +392,38 @@ describe("a run that waits", () => {
   });
 });
 
+describe("a change the machine could not make", () => {
+  it("is named on top of the list, also where nothing else is left of it", async () => {
+    const { host, machine, add } = current;
+    machine.automations = [];
+    machine.proposals = [
+      {
+        proposalId: "create-1",
+        requestId: "request-1",
+        status: "failed",
+        createdAt: minutesAgo(2),
+        updatedAt: minutesAgo(1),
+        expiresAt: inMinutes(10),
+        plan: { kind: "createAutomation", automationId: "new", definition: definition() },
+        result: {
+          outcome: "failed",
+          failedAt: minutesAgo(1),
+          error: { message: "Its start has passed." },
+        },
+      },
+    ];
+    add(STUDIO, "Studio");
+    const list = host.open("list", everywhere);
+    await settle();
+    expect(list.read().state.failed).toMatchObject([
+      { id: "create-1", title: "“Morning review” could not be created" },
+    ]);
+    await host.run("dismiss", { proposalId: "create-1" });
+    await settle();
+    expect(list.read().state.failed).toEqual([]);
+  });
+});
+
 describe("the detail", () => {
   it("says what each run does and leads to the chats they started", async () => {
     const { host, machine, add } = current;
@@ -471,9 +503,53 @@ describe("the detail", () => {
         before: expect.stringContaining("Every weekday at 11:00"),
         after: expect.stringContaining("Every weekend day at 11:00"),
       },
+      { id: "nextRun" },
       { id: "ends", before: "Feb 3", after: "Feb 13" },
       { id: "approval", before: "You approve each run", after: "Runs without asking" },
     ]);
+  });
+
+  it("shows a first run that moved while the days stay", async () => {
+    const { host, machine, add } = current;
+    const from = (startsAt: string, endsAt: string) => ({
+      ...definition(),
+      schedule: {
+        kind: "calendar",
+        timeZone: "UTC",
+        localTime: "11:00",
+        weekdays: [1, 2, 3, 4, 5],
+        startsAt,
+        endsAt,
+      },
+    });
+    const end = new Date(NOW + 20 * DAY);
+    const before = from(inMinutes(0), end.toISOString());
+    machine.automations = [automation({ definition: before })];
+    machine.proposals = [
+      {
+        proposalId: "edit-1",
+        requestId: "request-1",
+        status: "pending-user-approval",
+        createdAt: minutesAgo(1),
+        updatedAt: minutesAgo(1),
+        expiresAt: inMinutes(10),
+        plan: {
+          kind: "updateAutomation",
+          automationId: "morning",
+          before: { definition: before, revision: 3 },
+          after: from(
+            new Date(NOW + 9 * DAY).toISOString(),
+            new Date(end.getTime() + 60 * 60_000).toISOString(),
+          ),
+        },
+      },
+    ];
+    add(STUDIO, "Studio");
+    const topic = host.open("detail", morning);
+    await settle();
+    const changes = topic.read().state.detail?.cards[0]?.changes ?? [];
+    expect(changes.map((change) => change.id)).toEqual(["nextRun", "ends"]);
+    for (const change of changes) expect(change.before).not.toBe(change.after);
   });
 
   it("reads a machine again as soon as it is back", async () => {
@@ -617,6 +693,50 @@ describe("the form", () => {
     expect(machine.command).not.toHaveBeenCalled();
   });
 
+  it("keeps the chosen days when the first run moves", async () => {
+    const { host, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("editor", formOf("new"));
+    await settle();
+    // Mondays, from a Thursday on.
+    for (const day of [0, 2, 3, 4, 5, 6]) await edit({ kind: "weekday", day });
+    await edit({ kind: "start", at: (topic.read().state.form?.startsAt ?? 0) + 60 * 60_000 });
+    await settle();
+    const days = topic.read().state.form?.weekdays.filter((day) => day.isOn);
+    expect(days).toMatchObject([{ day: 1 }]);
+  });
+
+  it("does not save over a change made elsewhere since it opened", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    host.open("editor", formOf("edit"));
+    await settle();
+    await edit({ kind: "text", field: "title", text: "Evening review" });
+    machine.automations = [automation({ revision: 4 })];
+    await host.run("refresh", {});
+    await settle();
+    expect((await host.run("save", { formId: "form" })).value).toMatchObject({
+      saved: false,
+      problem: { field: null, text: expect.stringContaining("changed elsewhere") },
+    });
+    expect(machine.command).not.toHaveBeenCalled();
+  });
+
+  it("names a new one the same when the answer to its save was lost", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    host.open("editor", formOf("new"));
+    await settle();
+    await edit({ kind: "text", field: "title", text: "Weekly notes" });
+    await edit({ kind: "text", field: "prompt", text: "Write them." });
+    machine.command.mockRejectedValueOnce(new Error("The connection was lost."));
+    await host.run("save", { formId: "form" });
+    expect((await host.run("save", { formId: "form" })).value).toMatchObject({ saved: true });
+    const ids = machine.command.mock.calls.map(([command]) => command["automationId"]);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(ids[1]);
+  });
+
   it("continues an open chat of the project", async () => {
     const { host, add } = current;
     add(STUDIO, "Studio");
@@ -628,6 +748,11 @@ describe("the form", () => {
     await edit({ kind: "chat", id: "t1" });
     await settle();
     expect(topic.read().state.form).toMatchObject({ chatLabel: "Fix CI", hasModel: false });
+    // The same place again asks for nothing.
+    await edit({ kind: "place", id: "chat" });
+    await edit({ kind: "text", field: "title", text: "Weekly notes" });
+    await edit({ kind: "text", field: "prompt", text: "Write them." });
+    expect((await host.run("save", { formId: "form" })).value).toMatchObject({ saved: true });
   });
 });
 

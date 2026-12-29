@@ -1,6 +1,5 @@
 import {
   diffScheduleDefinitions,
-  failedScheduleProposals,
   isSchedulePaused,
   runsInWords,
   scheduleModelLabel,
@@ -21,7 +20,7 @@ import type {
   ThreadId,
 } from "@ryco/contracts";
 import { isChatsAutomationScope } from "@ryco/shared/projectKind";
-import { countdown, toMs } from "@ryco/shared/automationSchedule";
+import { countdown, nextRun, toMs } from "@ryco/shared/automationSchedule";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
@@ -33,8 +32,15 @@ import type {
   AutomationsSnapshot,
   FoundAutomation,
 } from "./data.ts";
-import { decisionOf, switchOf } from "./list.ts";
-import { definitionCadence, isElsewhere, type AutomationWords } from "./words.ts";
+import { decisionOf, failuresOf, switchOf } from "./list.ts";
+import { scheduleModelPicker } from "./model/scheduleEditorModel.ts";
+import {
+  definitionCadence,
+  isElsewhere,
+  momentWords,
+  modelOptionWords,
+  type AutomationWords,
+} from "./words.ts";
 
 type DetailTopic = (typeof automationsContract)["topics"]["detail"];
 type DetailValue = TopicValue<DetailTopic>;
@@ -61,25 +67,62 @@ function writeChanges(
     t,
     time,
   ).map((row) => ({ id: String(row.key), label: row.label, before: row.before, after: row.after }));
-  const changes = rows.filter((row) => row.id !== "when");
+  // Written below: in the person's language, for every kind of schedule, and to the minute.
+  const written = new Set(["when", "nextRun", "ends"]);
+  const changes = rows.filter((row) => !written.has(row.id));
   const from = before.schedule;
   const to = after.schedule;
-  // Other days, another time of day or another kind of schedule; the shared row is English.
-  if (from.kind !== to.kind || (from.kind === "calendar" && to.kind === "calendar")) {
-    const cadence = (definition: AgentControlAutomationDefinition) =>
-      definitionCadence(definition, nowMs, words);
-    if (cadence(before) !== cadence(after))
-      changes.unshift({
-        id: "when",
-        label: t("words.diff.when"),
-        before: cadence(before),
-        after: cadence(after),
+  const times: typeof changes = [];
+  const cadence = (definition: AgentControlAutomationDefinition) =>
+    definitionCadence(definition, nowMs, words);
+  if ((from.kind !== to.kind || from.kind === "calendar") && cadence(before) !== cadence(after))
+    times.push({
+      id: "when",
+      label: t("words.diff.when"),
+      before: cadence(before),
+      after: cadence(after),
+    });
+  const [next, newNext] = [nextRun(from, nowMs), nextRun(to, nowMs)];
+  if (from.kind !== "once" && to.kind !== "once" && newNext !== null && next !== newNext)
+    times.push({
+      id: "nextRun",
+      label: t("words.diff.nextRun"),
+      before: next === null ? null : momentWords(next, nowMs, words, isElsewhere(from)),
+      after: momentWords(newNext, nowMs, words, isElsewhere(to)),
+    });
+  const endOf = (schedule: typeof from) => ("endsAt" in schedule ? toMs(schedule.endsAt) : null);
+  const [end, newEnd] = [endOf(from), endOf(to)];
+  if (newEnd !== null && newEnd !== end) {
+    const isSameDay = end !== null && time.date(end, nowMs) === time.date(newEnd, nowMs);
+    const said = (at: number) => (isSameDay ? time.when(at, nowMs) : time.date(at, nowMs));
+    times.push({
+      id: "ends",
+      label: t("words.diff.ends"),
+      before: end === null ? null : said(end),
+      after: said(newEnd),
+    });
+  }
+  changes.unshift(...times);
+  const [model, newModel] = [before.execution.modelSelection, after.execution.modelSelection];
+  if (model.model === newModel.model && model.instanceId === newModel.instanceId) {
+    const optionsOf = (selection: typeof model) =>
+      scheduleModelPicker(providers, selection).options.map((option) =>
+        modelOptionWords(option, words),
+      );
+    const known = new Map(optionsOf(model).map((option) => [option.id, option.value]));
+    // The shared row has the effort alone.
+    for (const option of optionsOf(newModel)) {
+      const value = known.get(option.id) ?? null;
+      if (value === option.value) continue;
+      const shared = changes.findIndex((row) => row.id === "effort");
+      if (shared >= 0) changes.splice(shared, 1);
+      changes.push({
+        id: `option.${option.id}`,
+        label: option.label,
+        before: value,
+        after: option.value,
       });
-    const endOf = (schedule: typeof from) =>
-      "endsAt" in schedule ? time.date(schedule.endsAt, nowMs) : null;
-    const [end, newEnd] = [endOf(from), endOf(to)];
-    if (newEnd !== null && newEnd !== end)
-      changes.push({ id: "ends", label: t("words.diff.ends"), before: end, after: newEnd });
+    }
   }
   const approval = (definition: AgentControlAutomationDefinition) =>
     definition.runPolicy === "run-without-asking"
@@ -193,14 +236,7 @@ function writeCards(
     });
   }
   if (snapshot !== null) {
-    const failed = failedScheduleProposals({
-      projectId,
-      snapshot,
-      queueProposals: [...data.queues.values()].flat(),
-      dismissedLapsed: data.dismissed,
-      nowMs,
-    });
-    for (const change of failed) {
+    for (const change of failuresOf(data, snapshot, projectId)) {
       if (change.automationId !== row.id) continue;
       cards.push({
         id: change.id,

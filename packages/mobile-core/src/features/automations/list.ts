@@ -1,4 +1,5 @@
 import {
+  failedScheduleProposals,
   isSchedulePaused,
   type ScheduleProposal,
   type ScheduleRow,
@@ -11,6 +12,8 @@ import {
   runStatusLabel,
   scheduleWhenLine,
 } from "@ryco/client-runtime/state/automations/words";
+import { automationCheckoutKey } from "@ryco/client-runtime/state/automations/projectCounts";
+import type { AutomationCentreSnapshot } from "@ryco/contracts";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
 import { countdown, toMs } from "@ryco/shared/automationSchedule";
 
@@ -90,6 +93,20 @@ function nextOf(
     tone: "quiet",
   };
 }
+
+/** Approved changes of a project its machine could not make. */
+export const failuresOf = (
+  data: Pick<AutomationsSnapshot, "queues" | "dismissed" | "nowMs">,
+  snapshot: AutomationCentreSnapshot,
+  projectId: ProjectId,
+) =>
+  failedScheduleProposals({
+    projectId,
+    snapshot,
+    queueProposals: [...data.queues.values()].flat(),
+    dismissedLapsed: data.dismissed,
+    nowMs: data.nowMs,
+  });
 
 function writeRows(
   data: AutomationsSnapshot,
@@ -243,13 +260,41 @@ export function createListTopic(
                     reference: { environmentId, projectId, automationId: row.id },
                     title: row.title.trim() || snapshot.words.t("detail.untitled"),
                     place,
-                    detail: dueWords(due, nowMs, snapshot.words),
+                    detail: [
+                      dueWords(due, nowMs, snapshot.words),
+                      ...(due.coalescedOccurrences > 0
+                        ? [own("detail.runMissed", { count: due.coalescedOccurrences })]
+                        : []),
+                    ].join("\n"),
                     approve: own("list.approveRun"),
                     reject: own("list.reject"),
                     isEnabled: editable(environmentId) && !deciding.has(due.proposalId),
                   },
                 ],
           ),
+          failed: checkouts.flatMap((checkout) => {
+            const entry = snapshot.entries.get(
+              automationCheckoutKey(checkout.environmentId, checkout.projectId),
+            );
+            const isShown =
+              (filter.environmentId === null || checkout.environmentId === filter.environmentId) &&
+              (filter.projectId === null || checkout.projectId === filter.projectId);
+            if (!isShown || entry?.status !== "ready") return [];
+            return failuresOf(snapshot, entry.snapshot, checkout.projectId).map((change) => {
+              const title =
+                (change.after ?? change.before)?.execution.title.trim() ||
+                snapshot.words.t("detail.untitled");
+              return {
+                id: change.id,
+                title:
+                  change.kind === "create"
+                    ? own("list.createFailed", { title })
+                    : own("list.changeFailed", { title }),
+                text: change.failure ?? "",
+                dismiss: lapsedWords("edit", snapshot.words.t).dismiss,
+              };
+            });
+          }),
           notice:
             away.length > 0
               ? own("list.saved", {

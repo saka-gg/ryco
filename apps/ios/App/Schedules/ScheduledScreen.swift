@@ -28,6 +28,7 @@ struct ScheduledScreen: View {
               .padding(.bottom, .ryco.x4)
               .accessibilityIdentifier("automations.notice")
           }
+          ForEach(state.failed, id: \.id) { AutomationFailure(failure: $0) }
           if !state.waiting.isEmpty { waiting(state) }
           ForEach(list.lists.rows.rows) { AutomationRowView(entry: $0) }
           if let empty = state.empty {
@@ -122,6 +123,37 @@ struct ScheduledScreen: View {
       }
     }
     .padding(.bottom, .ryco.x5)
+  }
+}
+
+/// A change the person approved and the machine could not make.
+private struct AutomationFailure: View {
+  let failure: AutomationsFailure
+
+  @Environment(RycoCore.self) private var core
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: .ryco.x3) {
+      HStack(alignment: .top, spacing: .ryco.x3) {
+        RycoSymbol("exclamationmark.triangle", size: 18)
+          .foregroundStyle(.ryco.dangerForeground)
+          .frame(width: 24, height: 24)
+        VStack(alignment: .leading, spacing: .ryco.x0_5) {
+          Text(failure.title).rycoFont(.body, .medium).foregroundStyle(.ryco.dangerForeground)
+          if !failure.text.isEmpty {
+            Text(failure.text).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .accessibilityElement(children: .combine)
+      Button(failure.dismiss) { core.send(AutomationsDismissCommand(proposalId: failure.id)) }
+        .buttonStyle(.rycoDecision(isPrimary: false))
+    }
+    .padding(.ryco.x4)
+    .background(.ryco.card, in: .ryco(.panel))
+    .padding(.bottom, .ryco.x5)
+    .accessibilityIdentifier("automations.failed")
   }
 }
 

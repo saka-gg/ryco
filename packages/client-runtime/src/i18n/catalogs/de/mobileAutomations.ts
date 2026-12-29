@@ -33,6 +33,9 @@ export default {
   "list.unavailable":
     "Einige Automationen konnten nicht gelesen werden. Zieh nach unten, um es erneut zu versuchen.",
 
+  "list.createFailed": "„{title}“ konnte nicht angelegt werden",
+  "list.changeFailed": "Die Änderung an „{title}“ konnte nicht übernommen werden",
+
   "empty.title": "Arbeit nach Zeitplan",
   "empty.detail":
     "Eine Automation gibt einem Agenten zu festen Zeiten dieselbe Aufgabe, etwa ein Review an jedem Werktagmorgen. Du gibst jeden Lauf frei, bevor er startet.",
@@ -117,7 +120,7 @@ export default {
   "editor.repeat.days": "An Tagen",
   "editor.repeat.interval": "Intervall",
   "editor.repeat.once": "Einmal",
-  "editor.every": "Wiederholen alle",
+  "editor.every": "Abstand",
   "editor.unit.minutes": "Minuten",
   "editor.unit.hours": "Stunden",
   "editor.unit.days": "Tage",
@@ -146,6 +149,8 @@ export default {
   "editor.approvalNote":
     "Nichts startet, bis du die Automation freigibst und danach jeden einzelnen Lauf.",
   "editor.changeNote": "Nichts ändert sich, bis du es freigibst.",
+  "editor.changedElsewhere":
+    "Diese Automation wurde anderswo geändert, während du sie bearbeitet hast. Schließe das Formular und öffne es erneut, um mit dem neuesten Stand weiterzuarbeiten.",
   "editor.unchanged": "Es wurde nichts geändert.",
   "editor.discardTitle": "Eingaben verwerfen?",
   "editor.discardTitleChanges": "Änderungen verwerfen?",

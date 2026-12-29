@@ -35,6 +35,7 @@ import {
   UNTIL_PRESETS,
   untilLimit,
   WEEK_MS,
+  type ScheduleInput,
 } from "@ryco/shared/automationSchedule";
 import {
   selectProjectsAcrossEnvironments,
@@ -63,7 +64,14 @@ import {
   type ScheduleEditorMode,
 } from "./model/scheduleEditorModel.ts";
 import { draftProblems, type DraftProblem } from "./problems.ts";
-import { draftCadence, intervalWords, isElsewhere, momentWords, zoneName } from "./words.ts";
+import {
+  draftCadence,
+  intervalWords,
+  isElsewhere,
+  modelOptionWords,
+  momentWords,
+  zoneName,
+} from "./words.ts";
 
 type EditorTopic = (typeof automationsContract)["topics"]["editor"];
 type EditorValue = TopicValue<EditorTopic>;
@@ -85,6 +93,10 @@ interface OpenForm {
   readonly initialKey: string;
   /** As it opened: anything else is the person's and not to be lost. */
   readonly openedKey: string;
+  /** What the machine had when it opened: a change of it made elsewhere since is not overwritten. */
+  readonly openedRevision: number | null;
+  /** One for all tries to save, so that a machine that missed its answer knows it again. */
+  readonly newId: AgentControlAutomationId;
   readonly isNew: boolean;
   /** "An existing chat" was picked, but not yet which. */
   readonly isChoosingChat: boolean;
@@ -130,6 +142,12 @@ export function steppedInterval(intervalMs: number, isLonger: boolean): number {
 const projectKey = (environmentId: string, projectId: string) =>
   JSON.stringify([environmentId, projectId]);
 
+/** The weekdays are chosen on their own here; the shared form moves a weekly one with its start. */
+const movedTo = (before: ScheduleDraft, after: ScheduleDraft): ScheduleDraft => ({
+  ...after,
+  weekdays: before.weekdays,
+});
+
 export function createEditors(core: PhoneCore, data: AutomationsData) {
   const forms = new Map<
     string,
@@ -172,6 +190,8 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       draft,
       initialKey: mode === "new" ? scheduleDraftKey(draft) : opening.initialKey,
       openedKey: scheduleDraftKey(draft),
+      openedRevision: found?.row.automation?.revision ?? null,
+      newId: AgentControlAutomationId.make(core.platform.randomUUID()),
       isNew: opening.isNew,
       isChoosingChat: false,
       attempted: false,
@@ -200,6 +220,11 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       }),
     };
   }
+
+  /** Goes through every day up to the end: not again for each letter typed. */
+  const runCount = derived(({ schedule, minute }: { schedule: string; minute: number }) =>
+    countRuns(JSON.parse(schedule) as ScheduleInput, minute * MINUTE_MS),
+  );
 
   const problemsOf = (
     { draft, environmentId, attempted, titleTouched }: OpenForm,
@@ -283,7 +308,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
         });
       }
       case "start":
-        return withDraft(withStart(draft, edit.at));
+        return withDraft(movedTo(draft, withStart(draft, edit.at)));
       case "end":
         return withDraft({ ...draft, endsAt: edit.at });
       case "end-after":
@@ -304,7 +329,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
           ? form
           : withDraft({ ...draft, intervalMs: UNIT_START[edit.unit] });
       case "place":
-        if (edit.id === "chat") return { ...form, isChoosingChat: true };
+        if (edit.id === "chat") return { ...form, isChoosingChat: draft.target === null };
         return {
           ...form,
           isChoosingChat: false,
@@ -361,7 +386,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
             (each) => each.field === edit.field,
           ) ?? {};
         return fix && (field === "start" || field === "interval" || field === "end")
-          ? withDraft(applyDraftFix(draft, field, fix.value))
+          ? withDraft(movedTo(draft, applyDraftFix(draft, field, fix.value)))
           : form;
       }
     }
@@ -505,7 +530,10 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
             ? `${cadence}.`
             : own("editor.summary", {
                 cadence,
-                count: countRuns(schedule, nowMs),
+                count: runCount({
+                  schedule: JSON.stringify(schedule),
+                  minute: Math.floor(nowMs / MINUTE_MS),
+                }),
                 first: momentWords(
                   firstRun(schedule),
                   nowMs,
@@ -529,31 +557,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
             : picker.pillLabel,
         driver: !hasModel ? null : picker.pillProviderDriver,
         hasModel,
-        options: picker.options.map((option) => {
-          const choices =
-            option.kind === "boolean"
-              ? [
-                  { id: "on", label: own("editor.on"), detail: null, isSelected: option.enabled },
-                  {
-                    id: "off",
-                    label: own("editor.off"),
-                    detail: null,
-                    isSelected: !option.enabled,
-                  },
-                ]
-              : option.choices.map(({ id, label, selected }) => ({
-                  id,
-                  label,
-                  detail: null,
-                  isSelected: selected,
-                }));
-          return {
-            id: option.id,
-            label: option.label,
-            value: choices.find((choice) => choice.isSelected)?.label ?? "",
-            choices,
-          };
-        }),
+        options: picker.options.map((option) => modelOptionWords(option, snapshot.words)),
         permission:
           policy.access.segments.find((segment) => segment.selected)?.label ?? policy.pillLabel,
         permissions: policy.access.segments
@@ -686,13 +690,16 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       }
       if (!form.isNew && scheduleDraftKey(draft) === form.initialKey)
         return refuse(own("editor.unchanged"));
+      const revision =
+        saved?.automations.find((each) => each.automationId === draft.id)?.revision ?? null;
+      if (!form.isNew && saved !== null && revision !== form.openedRevision)
+        return refuse(own("editor.changedElsewhere"));
       cell.write({ ...form, saving: true, refused: null });
       const result = await data.send(form.environmentId, {
         kind: "save",
         projectId: draft.projectId,
-        automationId: draft.id ?? AgentControlAutomationId.make(core.platform.randomUUID()),
-        expectedRevision:
-          saved?.automations.find((each) => each.automationId === draft.id)?.revision ?? null,
+        automationId: draft.id ?? form.newId,
+        expectedRevision: revision,
         definition: definitionFromDraft(draft),
       });
       if (!result.ok) return refuse(result.error || t("editor.saveRefused"));

@@ -28,6 +28,9 @@ export const mobileAutomationsMessages = defineMessages("mobileAutomations", {
   },
   "list.unavailable": "Some automations could not be read. Pull down to try again.",
 
+  "list.createFailed": "“{title}” could not be created",
+  "list.changeFailed": "The change of “{title}” could not be applied",
+
   "empty.title": "Put work on a schedule",
   "empty.detail":
     "An automation gives an agent the same task at the times you pick, like a review every weekday morning. You approve each run before it starts.",
@@ -136,6 +139,8 @@ export const mobileAutomationsMessages = defineMessages("mobileAutomations", {
   "editor.off": "Off",
   "editor.approvalNote": "Nothing starts until you approve the automation, and then each run.",
   "editor.changeNote": "Nothing changes until you approve it.",
+  "editor.changedElsewhere":
+    "This automation was changed elsewhere while you edited it. Close the form and open it again to work on its latest version.",
   "editor.unchanged": "Nothing was changed.",
   "editor.discardTitle": "Discard what you entered?",
   "editor.discardTitleChanges": "Discard your changes?",

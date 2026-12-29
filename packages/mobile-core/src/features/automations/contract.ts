@@ -334,6 +334,15 @@ export const automationsContract = defineFeature("automations", {
         waitingTitle: Schema.String,
         /** Runs that wait for the person, the one that expires first on top. */
         waiting: Schema.Array(DueRun),
+        /** Approved, but the machine could not do it; `dismiss` takes one away. */
+        failed: Schema.Array(
+          Schema.Struct({
+            id: Schema.String,
+            title: Schema.String,
+            text: Schema.String,
+            dismiss: Schema.String,
+          }).annotate({ identifier: "Failure" }),
+        ),
         notice: Schema.NullOr(Schema.String),
         empty: Schema.NullOr(
           Schema.Struct({

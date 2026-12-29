@@ -22,6 +22,7 @@ import {
   localTimeZone,
   MINUTE_MS,
 } from "@ryco/shared/automationSchedule";
+import type { scheduleModelPicker } from "./model/scheduleEditorModel.ts";
 
 export interface AutomationWords {
   /** The `automations` catalog, shared with the web. */
@@ -124,4 +125,28 @@ export function nextWords(
   return calendarDayDiff(nowMs, at) === 0
     ? own("list.nextSoon", { when, rel: time.rel(at, nowMs) })
     : own("list.next", { when });
+}
+
+type ModelOption = ReturnType<typeof scheduleModelPicker>["options"][number];
+
+/** One setting of a model with what it can be. */
+export function modelOptionWords(option: ModelOption, { own }: AutomationWords) {
+  const choices =
+    option.kind === "boolean"
+      ? [
+          { id: "on", label: own("editor.on"), detail: null, isSelected: option.enabled },
+          { id: "off", label: own("editor.off"), detail: null, isSelected: !option.enabled },
+        ]
+      : option.choices.map(({ id, label, selected }) => ({
+          id,
+          label,
+          detail: null,
+          isSelected: selected,
+        }));
+  return {
+    id: option.id,
+    label: option.label,
+    value: choices.find((choice) => choice.isSelected)?.label ?? "",
+    choices,
+  };
 }

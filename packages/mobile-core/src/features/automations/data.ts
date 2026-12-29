@@ -15,8 +15,8 @@ import {
   selectSidebarThreadsAcrossEnvironments,
   useStore,
 } from "@ryco/client-runtime/state/threads";
-import type { AgentControlProposalId, AgentControlProposalView } from "@ryco/contracts";
-import { AgentControlAutomationId } from "@ryco/contracts/agent-control";
+import type { AgentControlProposalView } from "@ryco/contracts";
+import { AgentControlAutomationId, AgentControlProposalId } from "@ryco/contracts/agent-control";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
 import { AGENT_CONTROL_CHATS_AUTOMATION_PROJECT_ID } from "@ryco/contracts/automation-scope";
 import { excludeChatProjects } from "@ryco/shared/projectKind";
@@ -367,8 +367,7 @@ export function createAutomationsData(core: PhoneCore) {
     access,
     settled,
     dismiss: (id: string) => {
-      const known = [...read().queues.values()].flat().find((each) => each.proposalId === id);
-      if (known !== undefined) runtime.dismissScheduleProposals([known.proposalId]);
+      runtime.dismissScheduleProposals([AgentControlProposalId.make(id)]);
     },
     async refresh() {
       runtime.requestScheduled(connectedCheckouts(), { fresh: true });

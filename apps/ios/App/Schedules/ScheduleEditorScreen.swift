@@ -97,8 +97,10 @@ private struct AutomationForm: View {
   }
 
   private func askBeforeClosing(_ asks: Bool) {
+    // The binding alone: the view holds the stage, which would hold the view.
+    let question = $asksToDiscard
     if asks {
-      stage.asksBeforeClosing = { asksToDiscard = true }
+      stage.asksBeforeClosing = { question.wrappedValue = true }
     } else {
       stage.asksBeforeClosing = nil
     }
@@ -345,10 +347,16 @@ private struct AutomationForm: View {
       VStack(alignment: .leading, spacing: 0) {
         Text(problem.text).rycoFont(.footnote).foregroundStyle(.ryco.dangerForeground)
         if let fix = problem.fix {
-          Button(fix) { edit(.fix(.init(field: field))) }
-            .rycoFont(.footnote, .bold)
-            .foregroundStyle(.ryco.primary)
-            .frame(minHeight: .ryco.touchTarget)
+          Button {
+            edit(.fix(.init(field: field)))
+          } label: {
+            Text(fix)
+              .rycoFont(.footnote, .bold)
+              .foregroundStyle(.ryco.primary)
+              .frame(minHeight: .ryco.touchTarget)
+              .contentShape(.rect)
+          }
+          .buttonStyle(.rycoPress())
         }
       }
     }

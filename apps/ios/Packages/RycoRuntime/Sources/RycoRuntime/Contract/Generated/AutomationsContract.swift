@@ -37,12 +37,13 @@ public struct AutomationsListTopic: BridgeTopic, Codable, Hashable {
     public var loading: String?
     public var waitingTitle: String
     public var waiting: [AutomationsDueRun]
+    public var failed: [AutomationsFailure]
     public var notice: String?
     public var empty: AutomationsEmpty?
     public var newLabel: String
     public var newIn: AutomationsPlace?
 
-    public init(title: String, machinesTitle: String, machines: [AutomationsMachine], selectedMachineId: String?, loading: String?, waitingTitle: String, waiting: [AutomationsDueRun], notice: String?, empty: AutomationsEmpty?, newLabel: String, newIn: AutomationsPlace?) {
+    public init(title: String, machinesTitle: String, machines: [AutomationsMachine], selectedMachineId: String?, loading: String?, waitingTitle: String, waiting: [AutomationsDueRun], failed: [AutomationsFailure], notice: String?, empty: AutomationsEmpty?, newLabel: String, newIn: AutomationsPlace?) {
       self.title = title
       self.machinesTitle = machinesTitle
       self.machines = machines
@@ -50,6 +51,7 @@ public struct AutomationsListTopic: BridgeTopic, Codable, Hashable {
       self.loading = loading
       self.waitingTitle = waitingTitle
       self.waiting = waiting
+      self.failed = failed
       self.notice = notice
       self.empty = empty
       self.newLabel = newLabel
@@ -64,6 +66,7 @@ public struct AutomationsListTopic: BridgeTopic, Codable, Hashable {
       case loading
       case waitingTitle
       case waiting
+      case failed
       case notice
       case empty
       case newLabel
@@ -79,6 +82,7 @@ public struct AutomationsListTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.loading, forKey: .loading)
       try container.encode(self.waitingTitle, forKey: .waitingTitle)
       try container.encode(self.waiting, forKey: .waiting)
+      try container.encode(self.failed, forKey: .failed)
       try container.encode(self.notice, forKey: .notice)
       try container.encode(self.empty, forKey: .empty)
       try container.encode(self.newLabel, forKey: .newLabel)
@@ -93,6 +97,7 @@ public struct AutomationsListTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.loading, right.loading) else { return false }
       guard ExactText.equal(left.waitingTitle, right.waitingTitle) else { return false }
       guard left.waiting == right.waiting else { return false }
+      guard left.failed == right.failed else { return false }
       guard ExactText.equal(left.notice, right.notice) else { return false }
       guard left.empty == right.empty else { return false }
       guard ExactText.equal(left.newLabel, right.newLabel) else { return false }
@@ -761,6 +766,28 @@ public struct AutomationsDueRun: Codable, Hashable, Sendable {
     guard ExactText.equal(left.approve, right.approve) else { return false }
     guard ExactText.equal(left.reject, right.reject) else { return false }
     guard left.isEnabled == right.isEnabled else { return false }
+    return true
+  }
+}
+
+public struct AutomationsFailure: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var text: String
+  public var dismiss: String
+
+  public init(id: String, title: String, text: String, dismiss: String) {
+    self.id = id
+    self.title = title
+    self.text = text
+    self.dismiss = dismiss
+  }
+
+  public static func == (left: AutomationsFailure, right: AutomationsFailure) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.text, right.text) else { return false }
+    guard ExactText.equal(left.dismiss, right.dismiss) else { return false }
     return true
   }
 }
@@ -1954,5 +1981,5 @@ public struct AutomationsSaveProblem: Codable, Hashable, Sendable {
 }
 
 public enum AutomationsContract {
-  public static let fingerprint = "77bb7c7224cf4ddf"
+  public static let fingerprint = "1fdb598448df7258"
 }
