@@ -229,6 +229,7 @@ public struct RycoSwipeRow<Content: View>: View {
   private let secondary: RycoSwipeAction?
   private let style: RycoSwipeStyle
   private let margins: EdgeInsets
+  private let corners: RectangleCornerRadii
   private let content: Content
 
   /// - Parameters:
@@ -239,12 +240,14 @@ public struct RycoSwipeRow<Content: View>: View {
   ///   - secondary: the outer action on the right; a full swipe never runs it.
   ///   - margins: space around the row, which closes with it when the row is dismissed. Rows with
   ///     blocks have none.
+  ///   - corners: those of the row; one within a card of several rows has none.
   public init(
     _ state: RycoSwipeRowState, resetKey: String = "", leading: RycoSwipeAction? = nil,
     primary: RycoSwipeAction? = nil, secondary: RycoSwipeAction? = nil,
     style: RycoSwipeStyle = .round,
     margins: EdgeInsets = EdgeInsets(
       top: 0, leading: .ryco.listInset, bottom: .ryco.x2, trailing: .ryco.listInset),
+    corners: RectangleCornerRadii = .rycoCard(),
     @ViewBuilder content: () -> Content
   ) {
     self.state = state
@@ -254,6 +257,7 @@ public struct RycoSwipeRow<Content: View>: View {
     self.secondary = secondary
     self.style = style
     self.margins = style == .blocks ? EdgeInsets() : margins
+    self.corners = style == .blocks ? RectangleCornerRadii() : corners
     self.content = content()
   }
 
@@ -272,7 +276,7 @@ public struct RycoSwipeRow<Content: View>: View {
             if style == .blocks { blocks } else { actions }
           }
         }
-        .clipShape(style == .blocks ? AnyShape(.rect) : AnyShape(.ryco(.card)))
+        .clipShape(.rect(cornerRadii: corners, style: .circular))
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { state.width = $0 }
         .padding(margins)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }

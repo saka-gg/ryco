@@ -4,6 +4,7 @@ import {
   type PendingTaskFile,
   type PickedTaskFile,
 } from "@ryco/mobile-core/features/tasks/fileUploads";
+import { englishTaskTexts } from "@ryco/mobile-core/features/tasks/texts";
 import { Alert } from "react-native";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
@@ -17,6 +18,7 @@ import { taskRuntime } from "./tasksRuntime";
 export const taskFileUploads = createTaskFileUploads({
   runtime: taskRuntime,
   newId: uuidv4,
+  texts: englishTaskTexts,
   reportFailure: (title, message) => Alert.alert(title, message),
 });
 

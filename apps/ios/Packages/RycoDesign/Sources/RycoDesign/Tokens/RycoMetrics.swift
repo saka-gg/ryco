@@ -69,3 +69,12 @@ extension Shape where Self == RoundedRectangle {
     RoundedRectangle(cornerRadius: radius.rawValue, style: .circular)
   }
 }
+
+extension RectangleCornerRadii {
+  /// The corners of a card, or of a row within one: round only where the card ends.
+  public static func rycoCard(isFirst: Bool = true, isLast: Bool = true) -> RectangleCornerRadii {
+    let (top, bottom) = (isFirst ? RycoRadius.card.rawValue : 0, isLast ? RycoRadius.card.rawValue : 0)
+    return RectangleCornerRadii(
+      topLeading: top, bottomLeading: bottom, bottomTrailing: bottom, topTrailing: top)
+  }
+}

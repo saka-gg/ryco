@@ -60,6 +60,8 @@ export interface TaskChipModel {
   readonly key: string;
   readonly kind: TaskChipKind;
   readonly label: string;
+  /** Of the chats or files, for an app with its own words. */
+  readonly count?: number;
 }
 
 /** The word a task's live chats show, most urgent chat first. */
@@ -107,6 +109,8 @@ export interface TaskRowModel {
   readonly chips: ReadonlyArray<TaskChipModel>;
   readonly chatWord: TaskChatWord | null;
   readonly chatAction: TaskChatAction;
+  /** A menu may start a chat for it, also where the row shows no button for that. */
+  readonly canStart: boolean;
   /** Created or changed here; the node has not confirmed it yet. */
   readonly pending: boolean;
 }
@@ -180,12 +184,14 @@ export function taskChips(
       key: "chats",
       kind: "chats",
       label: chatCount === 1 ? "1 chat" : `${chatCount} chats`,
+      count: chatCount,
     });
   if (task.files.length > 0)
     chips.push({
       key: "files",
       kind: "files",
       label: task.files.length === 1 ? "1 file" : `${task.files.length} files`,
+      count: task.files.length,
     });
   return chips;
 }
@@ -216,6 +222,8 @@ export interface TaskRowContext {
   readonly privacy?: SharingPrivacy;
   /** Whether a chat can be started at all (the machine has a project to start it in). */
   readonly canStart: boolean;
+  /** What `canStart` is for a menu, where the row leaves its button out; the same by default. */
+  readonly menuCanStart?: boolean;
 }
 
 export function buildTaskRow(task: LocalTaskView, context: TaskRowContext): TaskRowModel {
@@ -265,6 +273,7 @@ export function buildTaskRow(task: LocalTaskView, context: TaskRowContext): Task
     chips: taskChips(task, chats),
     chatWord: done || !first ? null : (first.status as TaskChatWord),
     chatAction,
+    canStart: !done && !readOnly && (context.menuCanStart ?? context.canStart),
     pending: task.creating || task.saving,
   };
 }
@@ -288,7 +297,17 @@ export function compareOpenTaskRows(left: LocalTaskView, right: LocalTaskView): 
 export function taskMatchesQuery(task: LocalTaskView, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const haystack = [
+  const haystack = searchedText(task);
+  return words.every((word) => haystack.includes(word));
+}
+
+const searched = new WeakMap<LocalTaskView, string>();
+
+/** Everything a search looks at, made once per copy of the task: notes can be long. */
+function searchedText(task: LocalTaskView): string {
+  const known = searched.get(task);
+  if (known !== undefined) return known;
+  const text = [
     task.title,
     task.notes,
     task.assignee ?? "",
@@ -310,7 +329,8 @@ export function taskMatchesQuery(task: LocalTaskView, query: string): boolean {
   ]
     .join("\n")
     .toLowerCase();
-  return words.every((word) => haystack.includes(word));
+  searched.set(task, text);
+  return text;
 }
 
 export interface TaskListFilter {
@@ -369,7 +389,9 @@ export function buildTaskSections(
         // Start sits on what is due now; later tasks start from their sheet, which keeps the list calm.
         return buildTaskRow(
           entry.task,
-          key === "today" ? context : { ...context, canStart: false },
+          key === "today"
+            ? context
+            : { ...context, canStart: false, menuCanStart: context.canStart },
         );
       }),
     });

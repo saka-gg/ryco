@@ -1,4 +1,5 @@
 import { createTaskChatStart } from "@ryco/mobile-core/features/tasks/chatStart";
+import { englishTaskTexts } from "@ryco/mobile-core/features/tasks/texts";
 
 import { taskCache } from "./taskCache";
 import { taskFileUploads } from "./taskFileUploads";
@@ -9,4 +10,5 @@ export const { preflightTaskChatStart, delegateTaskChatStart } = createTaskChatS
   cache: taskCache,
   runtime: taskRuntime,
   files: taskFileUploads,
+  texts: englishTaskTexts,
 });

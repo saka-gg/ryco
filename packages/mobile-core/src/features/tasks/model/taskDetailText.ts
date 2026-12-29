@@ -87,12 +87,6 @@ export const uploadingFileDetail = (progress: number) =>
 
 export const FILES_NOT_ADDED_TITLE = "Some files were not added";
 
-export const removeTaskFileQuestion = (name: string) => ({
-  title: "Remove this file?",
-  message: `“${name}” is taken off the task.`,
-  confirmLabel: "Remove",
-});
-
 export const TOO_MANY_LINKS = {
   title: "Too many links",
   message: `A task holds up to ${LOCAL_TASK_MAX_LINKS} links.`,

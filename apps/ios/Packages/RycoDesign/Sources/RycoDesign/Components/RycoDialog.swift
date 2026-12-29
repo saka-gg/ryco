@@ -16,6 +16,31 @@ extension View {
         .opacity(isShown ? 1 : 0)
       })
   }
+
+  /// A card over the dimmed screen and right above the keyboard, for entering something quickly.
+  /// A tap beside it closes it. It is as tall as its content, which scrolls where there is no room.
+  ///
+  /// - Parameter onDismiss: runs once the card is gone, for example to open what was entered.
+  public func rycoKeyboardCard<Item: Identifiable>(
+    item: Binding<Item?>, onDismiss: @escaping () -> Void = {},
+    @ViewBuilder content: @escaping (Item) -> some View
+  ) -> some View {
+    modifier(
+      RycoOverlayModifier(item: item, opening: .fade, closing: .fade, onDismiss: onDismiss) {
+        shown, isShown in
+        ZStack(alignment: .bottom) {
+          Button {
+            item.wrappedValue = nil
+          } label: {
+            Rectangle().fill(.ryco.backdrop).ignoresSafeArea()
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Close")
+          RycoKeyboardCard { content(shown) }
+        }
+        .opacity(isShown ? 1 : 0)
+      })
+  }
 }
 
 /// Shows something over the whole screen, bars included. The cover itself comes and goes at once;
@@ -26,6 +51,8 @@ struct RycoOverlayModifier<Item: Identifiable, Overlay: View>: ViewModifier {
   let opening: RycoMotion
   /// Nil leaves at once.
   let closing: RycoMotion?
+  /// Runs once the overlay is gone.
+  var onDismiss: () -> Void = {}
   @ViewBuilder let overlay: (_ item: Item, _ isShown: Bool) -> Overlay
   /// Stays while the overlay moves out.
   @State private var presented: Item?
@@ -45,7 +72,7 @@ struct RycoOverlayModifier<Item: Identifiable, Overlay: View>: ViewModifier {
           }
         }
       }
-      .cover(item: $presented) { presented in
+      .cover(item: $presented, onDismiss: onDismiss) { presented in
         overlay(presented, isShown)
           .onAppear {
             withAnimation(opening.animation(reduceMotion: reduceMotion)) { isShown = true }
@@ -63,12 +90,13 @@ struct RycoOverlayModifier<Item: Identifiable, Overlay: View>: ViewModifier {
 
 extension View {
   @ViewBuilder fileprivate func cover<Item: Identifiable>(
-    item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> some View
+    item: Binding<Item?>, onDismiss: @escaping () -> Void,
+    @ViewBuilder content: @escaping (Item) -> some View
   ) -> some View {
     #if os(iOS)
-      fullScreenCover(item: item, content: content)
+      fullScreenCover(item: item, onDismiss: onDismiss, content: content)
     #else
-      sheet(item: item, content: content)
+      sheet(item: item, onDismiss: onDismiss, content: content)
     #endif
   }
 }
@@ -86,6 +114,29 @@ struct RycoDialogCard<Content: View>: View {
       .background(.ryco.card, in: RoundedRectangle(cornerRadius: 24, style: .circular))
       .frame(maxWidth: 448)
       .accessibilityAddTraits(.isModal)
+  }
+}
+
+private struct RycoKeyboardCard<Content: View>: View {
+  @State private var contentHeight: CGFloat = 120
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: .ryco.x3) { content }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, .ryco.x4)
+        .padding(.top, .ryco.x3)
+        .padding(.bottom, .ryco.x2)
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
+    }
+    .scrollBounceBehavior(.basedOnSize)
+    .frame(maxHeight: contentHeight)
+    .rycoSurface(
+      .ryco.card, border: .ryco.border, in: RoundedRectangle(cornerRadius: 26, style: .circular))
+    .padding(.ryco.x2)
+    .accessibilityElement(children: .contain)
+    .accessibilityAddTraits(.isModal)
   }
 }
 

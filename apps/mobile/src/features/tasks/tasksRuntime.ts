@@ -1,6 +1,7 @@
 import { createEnvironmentApi } from "@ryco/client-runtime/connection";
 import type { LocalTasksConnections } from "@ryco/client-runtime/state/tasks";
 import { createTaskRuntime } from "@ryco/mobile-core/features/tasks/runtime";
+import { englishTaskTexts } from "@ryco/mobile-core/features/tasks/texts";
 import { Alert } from "react-native";
 
 import { subscribeAppStateResume } from "../../connection/appStateResume";
@@ -32,6 +33,7 @@ export const taskRuntime = createTaskRuntime({
   readEnvironmentApi,
   subscribeEnvironmentApis,
   subscribeAppResume: (listener) => subscribeAppStateResume(() => listener()),
+  texts: englishTaskTexts,
   reportFailure: (title, message) => Alert.alert(title, message),
 });
 

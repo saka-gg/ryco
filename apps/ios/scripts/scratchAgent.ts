@@ -28,11 +28,14 @@
  *   [secret]       asks for a key through Ryco's own tools
  *   [signin]       hands a terminal over
  *   [propose]      asks to change Ryco
+ *   [todo] {…}     adds a task to the person's own, with what `ryco_create_local_task` takes; in
+ *                  the chat's project with `"inProject": true`, numbered with `"count": 200`
  *   [fail]         the turn fails
  *
  * What it asks for can be named: `[approve: npm test]`, `[ask: Which one?]` and `[plan: First this]`.
  * Anything else gets {@link AGENT_REPLY} and a stream of chunks.
  */
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as readline from "node:readline";
@@ -562,6 +565,27 @@ async function answerPrompt(prompt: string): Promise<string> {
         await sleep(1000);
       }
       say("I handed it over.");
+      break;
+    }
+    case "todo": {
+      const {
+        inProject,
+        count: copies,
+        ...task
+      } = JSON.parse(/\[todo\] (.+)/.exec(prompt)?.[1] ?? "") as Json;
+      const context = inProject === true ? await callRyco("ryco_context", {}) : "";
+      const projectId = /\\"projectId\\":\s*\\"([^"\\]+)/.exec(context)?.[1];
+      if (inProject === true && projectId === undefined) throw new Error(`No project: ${context}`);
+      for (let index = 1; index <= Number(copies ?? 1); index += 1) {
+        const answer = await callRyco("ryco_create_local_task", {
+          requestId: randomUUID(),
+          ...task,
+          ...(copies === undefined ? {} : { title: `${String(task["title"])} ${index}` }),
+          ...(projectId === undefined ? {} : { projectId }),
+        });
+        if (!answer.includes("taskId")) throw new Error(answer);
+      }
+      say("It is on your list.");
       break;
     }
     case "work":

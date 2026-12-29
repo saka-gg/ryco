@@ -37,6 +37,7 @@ import { deriveTaskMachines } from "./model/tasksMachinesModel.ts";
 import { createTaskRuntime } from "./runtime.ts";
 import { createSavedTasks } from "./savedTasks.ts";
 import { createTasksTabStateStore } from "./tabState.ts";
+import { taskTexts } from "./texts.ts";
 
 /** The machines a screen shows tasks of. */
 export interface TaskSurfaceMachines {
@@ -67,7 +68,7 @@ export function createPhoneTasks(deps: {
     void questions.ask({
       title,
       message,
-      choices: [{ id: "ok", label: "OK", role: "cancel" }],
+      choices: [{ id: "ok", label: taskTexts.read()("ask.ok"), role: "cancel" }],
     });
 
   const storage = createTaskCacheStorage(createSavedTasks(deps.db));
@@ -88,14 +89,16 @@ export function createPhoneTasks(deps: {
       platform.appLifecycle.subscribe((event) => {
         if (event === "resume") listener();
       }),
+    texts: taskTexts.read,
     reportFailure,
   });
-  const files = createTaskFileUploads({ runtime, newId, reportFailure });
+  const files = createTaskFileUploads({ runtime, newId, texts: taskTexts.read, reportFailure });
   const readSession = (environmentId: EnvironmentId) =>
     apis.readConnection(environmentId)?.shellSnapshotReadiness.read() ?? null;
   const actions = createTaskActions({
     runtime,
     newId,
+    texts: taskTexts.read,
     readSession,
     readMethodCapability: (environmentId, method) =>
       readNodeMethodCapability(supervisor.read(environmentId), environmentId, method),
@@ -108,7 +111,7 @@ export function createPhoneTasks(deps: {
         message,
         choices: [
           { id: "confirm", label: confirmLabel, role: "destructive" },
-          { id: "cancel", label: "Cancel", role: "cancel" },
+          { id: "cancel", label: taskTexts.read()("words.cancel"), role: "cancel" },
         ],
       })) === "confirm",
   });
@@ -267,7 +270,7 @@ export function createPhoneTasks(deps: {
     /** Names the machine's current connection: an edit begun on another one is not saved. */
     readSession,
     reportFailure,
-    chatStart: createTaskChatStart({ cache, runtime, files }),
+    chatStart: createTaskChatStart({ cache, runtime, files, texts: taskTexts.read }),
     tabState: createTasksTabStateStore(platform.kv),
     environments,
     machines,

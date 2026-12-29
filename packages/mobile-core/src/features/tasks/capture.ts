@@ -10,19 +10,17 @@ import {
   CAPTURE_PRIORITIES,
   CAPTURE_TEXT_MAX_LENGTH,
   dueAtOfChoice,
-  noCaptureMachine,
   taskCaptureChoices,
-  taskCaptureInputs,
-  taskCapturePlaceholder,
-  tasksAddedLabel,
+  readTaskCapture,
 } from "./model/taskCaptureModel.ts";
-import { TASK_PRIORITY_LABELS, type TaskPriority } from "./model/tasksListModel.ts";
+import type { TaskPriority } from "./model/tasksListModel.ts";
 import {
   rememberCapture,
   resolveCaptureMachine,
   resolveCaptureProject,
 } from "./model/tasksMachinesModel.ts";
 import { createTaskProjects } from "./slices.ts";
+import { dueChoiceText, dueDayText, taskTexts, type TaskTexts } from "./texts.ts";
 
 type CaptureTopic = (typeof tasksContract)["topics"]["capture"];
 type CaptureValue = TopicValue<CaptureTopic>;
@@ -35,6 +33,10 @@ interface Draft {
   readonly priority: TaskPriority;
   readonly added: number;
 }
+
+type CaptureAnswer = (typeof tasksContract)["commands"]["captureAdd"]["result"]["Type"];
+
+const refused = (text: string): CaptureAnswer => ({ added: false, opens: null, restore: text });
 
 /** The quick capture opened from the list: it starts on the machine and project shown there. */
 function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
@@ -81,19 +83,21 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
       readonly draft: Draft;
       readonly projects: ReturnType<typeof projectsOf>;
       readonly machines: ReturnType<typeof machines.read>;
+      readonly t: TaskTexts;
     }): CaptureValue => {
+      const { t } = input;
       const current = captureDraft(input.draft);
       const choices = taskCaptureChoices(current, Date.now());
       const reachable = input.machines.filter((machine) => machine.reachable);
       return {
         state: {
           isUnavailable: current.environmentId === null,
-          placeholder: taskCapturePlaceholder(current.added),
+          placeholder: t(current.added > 0 ? "capture.another" : "capture.new"),
           maxLength: CAPTURE_TEXT_MAX_LENGTH,
           canAdd: choices.canAdd,
           machine:
             input.machines.find((machine) => machine.environmentId === current.environmentId)
-              ?.label ?? "Machine",
+              ?.label ?? t("words.machine"),
           machines:
             reachable.length > 1
               ? reachable.map((machine) => ({
@@ -107,23 +111,30 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
             current.projects.length === 0
               ? []
               : [
-                  { id: "", title: "No project", selected: choices.projectId === null },
+                  { id: "", title: t("noProject"), selected: choices.projectId === null },
                   ...current.projects.map((project) => ({
                     id: project.projectId,
                     title: project.name,
                     selected: project.projectId === choices.projectId,
                   })),
                 ],
-          due: choices.dueLabel,
+          due:
+            choices.dueAt === null
+              ? t("words.due")
+              : (dueDayText(choices.dueAt, Date.now(), t) ?? t("words.due")),
           hasDue: choices.dueAt !== null,
-          dueChoices: choices.dueChoices,
+          dueChoices: choices.dueChoices.map((choice) => ({
+            ...choice,
+            title: dueChoiceText(choice.id, t),
+          })),
           priority: current.priority,
-          priorityLabel: choices.priorityLabel,
+          priorityLabel:
+            current.priority === "normal" ? t("words.priority") : t(`priority.${current.priority}`),
           priorities: CAPTURE_PRIORITIES.map((priority) => ({
             priority,
-            label: TASK_PRIORITY_LABELS[priority],
+            label: t(`priority.${priority}`),
           })),
-          added: tasksAddedLabel(current.added),
+          added: current.added === 0 ? null : t("capture.added", { count: current.added }),
         },
         lists: {},
       };
@@ -137,12 +148,13 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
         draft: current,
         projects: projectsOf(current.environmentId),
         machines: machines.read(),
+        t: taskTexts.read(),
       });
     },
     subscribe: (onChange) => {
       if (environmentId === null) {
-        const { title, message } = noCaptureMachine(null);
-        tasks.reportFailure(title, message);
+        const t = taskTexts.read();
+        tasks.reportFailure(t("capture.noMachine"), t("capture.noMachineDetail"));
         return () => undefined;
       }
       const surface = tasks.openSurface();
@@ -155,7 +167,7 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
         });
         onChange();
       };
-      const stop = subscribeAll([machines.subscribe, draft.subscribe], follow);
+      const stop = subscribeAll([machines.subscribe, draft.subscribe, taskTexts.subscribe], follow);
       follow();
       return () => {
         stop();
@@ -180,23 +192,51 @@ function createCapture(core: TasksCore, list: Pick<TasksList, "readFilter">) {
     setProject: (id: string) => change({ projectId: id === "" ? null : ProjectIdSchema.make(id) }),
     setDue: (id: string) => change({ dueAt: dueAtOfChoice(id, Date.now()) }),
     setPriority: (priority: TaskPriority) => change({ priority }),
-    add: (text: string, openDetails: boolean) => {
+    /** `restore` is what could not be added, for the field to hold again. */
+    add: async (text: string, openDetails: boolean): Promise<CaptureAnswer> => {
       const current = captureDraft({ ...draft.read(), text });
       const target = current.environmentId;
-      if (closing || target === null) return { added: false, opens: null };
-      const inputs = taskCaptureInputs(current, { single: openDetails, links: [] }, Date.now());
-      if (inputs.length === 0) return { added: false, opens: null };
-      const ids = actions.addTasks(target, inputs);
+      if (closing || target === null) return refused(text);
+      if (!machines.read().find((machine) => machine.environmentId === target)?.reachable) {
+        const t = taskTexts.read();
+        tasks.reportFailure(t("failed.create"), t("capture.offline"));
+        return refused(text);
+      }
+      const lines = readTaskCapture(current, { single: openDetails, links: [] }, Date.now());
+      const inputs = lines.map(({ input }) => input);
+      if (inputs.length === 0) return refused(text);
+      const created = actions.createTasks(target, inputs);
       tabState.update((state) =>
         rememberCapture(state, target, inputs.at(-1)?.projectId ?? current.projectId),
       );
-      const first = ids[0];
+      const first = created[0]?.taskId;
       if (openDetails && first !== undefined) {
         closing = true;
-        return { added: true, opens: { environmentId: target, taskId: first } };
+        return {
+          added: true,
+          opens: { environmentId: target, taskId: first },
+          restore: null,
+        };
       }
-      change({ text: "", added: draft.read().added + inputs.length });
-      return { added: true, opens: null };
+      const typed = draft.read();
+      // What was typed since is the next task.
+      change({
+        text: typed.text === text ? "" : typed.text,
+        added: typed.added + inputs.length,
+      });
+      const failed = await Promise.all(created.map((task) => task.created)).then((taken) =>
+        lines.filter((_, index) => !taken[index]),
+      );
+      if (failed.length === 0) return { added: true, opens: null, restore: null };
+      const now = draft.read();
+      change({ added: now.added - failed.length });
+      return failed.length === inputs.length
+        ? refused(text)
+        : {
+            added: true,
+            opens: null,
+            restore: failed.map(({ line }) => line).join("\n"),
+          };
     },
   };
 }

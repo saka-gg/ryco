@@ -28,6 +28,8 @@ export function createTaskCache(deps: {
   const writtenFrom = new Map<EnvironmentId, Readonly<Record<string, LocalTask>>>();
   /** A purge cancels pending reads, including ones waiting for preferences. */
   const reads = new Map<EnvironmentId, Promise<void>>();
+  /** Removed machines: a write still on its way must not bring their copy back. */
+  const removed = new Set<EnvironmentId>();
   let installed = false;
 
   const enabled = () =>
@@ -45,6 +47,7 @@ export function createTaskCache(deps: {
   }
 
   function schedule(environmentId: EnvironmentId): void {
+    if (removed.has(environmentId)) return;
     const pending = timers.get(environmentId);
     if (pending) clearTimeout(pending);
     timers.set(
@@ -79,7 +82,10 @@ export function createTaskCache(deps: {
     if (installed) return;
     installed = true;
     storage.onTaskCachePurge((environmentId) => {
-      if (environmentId !== null) return forget(environmentId);
+      if (environmentId !== null) {
+        removed.add(environmentId);
+        return forget(environmentId);
+      }
       for (const id of new Set([
         ...reads.keys(),
         ...timers.keys(),
@@ -102,6 +108,8 @@ export function createTaskCache(deps: {
 
   /** Read the saved copy once for concurrent screens. Only a current read may show it. */
   function hydrateTaskCache(environmentId: EnvironmentId): Promise<void> {
+    // Shown again, so it was added again.
+    removed.delete(environmentId);
     const pending = reads.get(environmentId);
     if (pending) return pending;
     const read: Promise<void> = preferences

@@ -13,19 +13,18 @@ import { machineFactsSource, type MachineFactsOf } from "../chats/sources.ts";
 import type { tasksContract } from "./contract.ts";
 import { createSettlingChecks } from "./model/settlingChecks.ts";
 import { dueAtOfChoice } from "./model/taskCaptureModel.ts";
+import { DETAIL_PRIORITIES } from "./model/taskDetailText.ts";
 import { buildTaskGroups, taskGroupItems } from "./model/taskGroupsModel.ts";
 import type { TaskRowModel } from "./model/tasksListModel.ts";
 import {
   TASK_LIST_MODES,
-  TASK_MACHINE_PICKER_TITLE,
   taskDueChoices,
   taskFilterProjects,
   taskListItems,
-  taskProjectFilterLabel,
-  taskSearchPlaceholder,
   tasksListStatus,
   type TaskListMode,
   type TaskListSlice,
+  type TasksEmptyText,
 } from "./model/tasksListView.ts";
 import {
   resolveTaskMachineFilter,
@@ -37,6 +36,7 @@ import {
 } from "./model/tasksMachinesModel.ts";
 import { wireRow, type ListItem } from "./rows.ts";
 import { createTaskSlices } from "./slices.ts";
+import { dueChoiceText, readAtText, taskTexts, type TaskTexts } from "./texts.ts";
 
 type ListTopic = (typeof tasksContract)["topics"]["list"];
 type ListValue = TopicValue<ListTopic>;
@@ -63,6 +63,9 @@ interface ListInput extends Record<string, unknown> {
   readonly factsOf: MachineFactsOf;
   readonly privacy: SharingPrivacy;
   readonly nowMs: number;
+  /** A moment of today, the same one all day. */
+  readonly dayMs: number;
+  readonly t: TaskTexts;
 }
 
 /** The machine and the project the list is narrowed to. */
@@ -75,6 +78,30 @@ function filterOf(input: Pick<ListInput, "machines" | "slices" | "tabState">) {
     slice,
     projectId: slice === null ? null : resolveTaskProjectFilter(input.tabState, slice.projects),
   };
+}
+
+function emptyText(empty: TasksEmptyText, t: TaskTexts) {
+  switch (empty.kind) {
+    case "loading":
+      return { title: t("empty.loading"), detail: "" };
+    case "unread":
+      // The machine's own words.
+      return { title: t("empty.unread"), detail: empty.detail };
+    case "project":
+      return { title: t("empty.project"), detail: t("empty.noneDetail") };
+    default:
+      return { title: t(`empty.${empty.kind}`), detail: t(`empty.${empty.kind}Detail`) };
+  }
+}
+
+/** Which machines are away, and what that means for their tasks. */
+function offlineText(slices: ReadonlyArray<TaskListSlice>, t: TaskTexts): string {
+  const offline = slices.filter((slice) => !slice.machine.reachable);
+  const names = offline.map((slice) => slice.machine.label).join(", ");
+  const wasRead = offline.some((slice) => slice.environment.readAt !== null);
+  return `${t("list.offline", { count: offline.length, names })} ${t(
+    wasRead ? "list.offlineRead" : "list.offlineUnread",
+  )}`;
 }
 
 /** The Tasks tab: every machine's tasks by due day, or the groups of their chats. */
@@ -97,7 +124,10 @@ export function createTasksList(
   let itemsById: ReadonlyMap<string, ListItem> = new Map();
   const itemsOf = derived(
     (
-      input: Pick<ListInput, "machines" | "slices" | "tabState" | "view" | "privacy" | "nowMs">,
+      input: Pick<
+        ListInput,
+        "machines" | "slices" | "tabState" | "view" | "privacy" | "dayMs" | "t"
+      >,
     ): ReadonlyArray<ListItem> => {
       const { machine, projectId } = filterOf(input);
       const filter = {
@@ -114,14 +144,16 @@ export function createTasksList(
             slices: input.slices,
             filter,
             showMachine: input.machines.length > 1 && machine === null,
-            nowMs: input.nowMs,
+            nowMs: input.dayMs,
             showAllDone: input.tabState.showAllDone,
             privacy: input.privacy,
+            savedLabel: (readAt) => input.t("row.saved", { when: readAtText(readAt) }),
           }).items;
     },
   );
 
   const build = derived((input: ListInput): ListValue => {
+    const { t } = input;
     const { mode, query } = input.view;
     const filter = filterOf(input);
     const items = itemsOf({
@@ -130,7 +162,8 @@ export function createTasksList(
       tabState: input.tabState,
       view: input.view,
       privacy: input.privacy,
-      nowMs: input.nowMs,
+      dayMs: input.dayMs,
+      t,
     });
     itemsById = new Map(items.map((item) => [item.key, item]));
     const picker = buildMachinePickerModel({
@@ -141,7 +174,7 @@ export function createTasksList(
       selected: filter.machine?.environmentId ?? null,
       factsOf: input.factsOf,
       now: input.nowMs,
-      title: TASK_MACHINE_PICKER_TITLE,
+      title: t("list.pickerTitle"),
     });
     const projects = taskFilterProjects(input.slices, filter.machine);
     const showMachine = input.machines.length > 1 && filter.machine === null;
@@ -154,6 +187,10 @@ export function createTasksList(
       projectFiltered: filter.projectId !== null,
       tabStateLoaded: input.tabStateLoaded,
     });
+    // Of the machines shown: nothing of them is there to show, not even a saved copy.
+    const shown = filter.slice === null ? input.slices : [filter.slice];
+    const neverRead = shown.every((slice) => slice.environment.readAt === null);
+    const filteredProject = projects.find((project) => project.id === filter.projectId);
     return {
       state: {
         listKey: JSON.stringify([mode, filter.machine?.environmentId ?? null, filter.projectId]),
@@ -161,7 +198,7 @@ export function createTasksList(
         modes:
           input.machines.length === 0
             ? []
-            : TASK_LIST_MODES.map(({ value, label }) => ({ mode: value, label })),
+            : TASK_LIST_MODES.map(({ value }) => ({ mode: value, label: t(`mode.${value}`) })),
         machines: picker.rows.map((row) => ({
           id: row.environmentId,
           label: row.label,
@@ -171,6 +208,8 @@ export function createTasksList(
           detail: row.detail,
         })),
         selectedMachineId: filter.machine?.environmentId ?? null,
+        machinesStatus: picker.allStatus,
+        machinesDetail: picker.allDetail,
         pickerTitle: picker.title,
         projects: projects.map((project) => ({
           id: projectKey(project.environmentId, project.id),
@@ -181,28 +220,53 @@ export function createTasksList(
           filter.machine === null || filter.projectId === null
             ? null
             : projectKey(filter.machine.environmentId, filter.projectId),
-        projectFilterLabel: taskProjectFilterLabel(
-          projects.find((project) => project.id === filter.projectId)?.name ?? null,
-        ),
-        searchPlaceholder: taskSearchPlaceholder(mode),
+        projectFilterLabel:
+          filteredProject === undefined
+            ? t("list.filter")
+            : t("list.filtered", { name: filteredProject.name }),
+        searchPlaceholder: t(mode === "groups" ? "list.searchGroups" : "list.search"),
         ...status,
+        offlineNotice: status.offlineNotice === null ? null : offlineText(shown, t),
+        groupNotice: status.groupNotice === null ? null : t("list.groupNotice"),
         empty:
           status.loading || items.length > 0
             ? null
             : {
-                title: empty.title,
-                detail: empty.detail,
+                ...emptyText(empty, t),
                 isProblem: empty.variant === "card",
-                actionLabel: empty.actionLabel,
+                action:
+                  empty.actionLabel !== null
+                    ? { kind: "add", label: t("words.addTask") }
+                    : input.machines.length === 0
+                      ? input.tabStateLoaded
+                        ? { kind: "connect", label: t("list.connect") }
+                        : null
+                      : status.readError !== null || neverRead
+                        ? { kind: "retry", label: t("list.retry") }
+                        : null,
               },
-        dueChoices: taskDueChoices(input.nowMs).map((choice) => ({ ...choice, selected: false })),
+        dueChoices: taskDueChoices(input.dayMs).map((choice) => ({
+          id: choice.id,
+          title: dueChoiceText(choice.id, t),
+          selected: false,
+        })),
+        priorities: DETAIL_PRIORITIES.map((priority) => ({
+          priority,
+          label: t(`priority.${priority}`),
+        })),
       },
-      lists: { rows: items.map((item) => wireRow(item, input.settling)) },
+      lists: { rows: items.map((item) => wireRow(item, input.settling, input.dayMs, t)) },
     };
   });
 
   // Read at the clock's own pace, so a store change alone never moves it.
   let nowMs = Date.now();
+  /** Moves only with the calendar day: what the rows say does not change in between. */
+  let dayMs = nowMs;
+  const moveClock = () => {
+    nowMs = Date.now();
+    if (new Date(nowMs).toDateString() !== new Date(dayMs).toDateString()) dayMs = nowMs;
+  };
   const readFilter = () => {
     const listed = machines.read();
     return filterOf({ machines: listed, slices: readSlices(listed), tabState: tabState.read() });
@@ -222,6 +286,8 @@ export function createTasksList(
         factsOf: facts.read(),
         privacy: sharingMode.privacy(),
         nowMs,
+        dayMs,
+        t: taskTexts.read(),
       });
     },
     subscribe: (onChange) => {
@@ -243,24 +309,26 @@ export function createTasksList(
         onChange();
       };
       const tick = () => {
-        nowMs = Date.now();
+        moveClock();
         onChange();
       };
       let stopClock: (() => void) | null = null;
       const onFocus = () => {
         stopClock?.();
         stopClock = focused.read() ? every(CLOCK_MS)(tick) : null;
-        if (focused.read()) nowMs = Date.now();
+        if (focused.read()) moveClock();
         follow();
       };
       const stop = subscribeAll([machines.subscribe, view.subscribe, tabState.subscribe], follow);
       const stopRest = subscribeAll(
-        [facts.subscribe, checks.subscribe, sharingMode.subscribe],
+        [facts.subscribe, checks.subscribe, sharingMode.subscribe, taskTexts.subscribe],
         onChange,
       );
       const stopFocus = focused.subscribe(onFocus);
       const stopLifecycle = platform.appLifecycle.subscribe((event) => {
         if (event === "foreground") tick();
+        // The app may not come back.
+        else if (event === "background") checks.flush();
       });
       onFocus();
       return () => {

@@ -357,6 +357,7 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "packages/mobile-core/src/features/settings/phoneSettings.ts",
   "packages/mobile-core/src/features/settings/sharingMode.ts",
   "packages/mobile-core/src/features/sourceControl/feature.ts",
+  "packages/mobile-core/src/features/tasks/texts.ts",
   "packages/mobile-core/src/features/thread/texts.ts",
   "packages/mobile-core/src/features/voice/dictation.ts",
   "packages/mobile-core/src/features/voice/model/rateLabel.ts",

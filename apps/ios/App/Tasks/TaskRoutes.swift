@@ -27,4 +27,6 @@ struct TaskDetailRoute: AppRoute {
 
   var environmentId: String
   var taskId: String
+
+  var screen: some View { TaskDetailScreen(self) }
 }

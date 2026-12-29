@@ -244,6 +244,11 @@ async function createProject(folder: string, repository: string): Promise<void> 
   // A secret is only written into a file Git ignores.
   fs.writeFileSync(path.join(folder, ".gitignore"), ".env\n");
   fs.writeFileSync(path.join(folder, "favicon.svg"), PROJECT_ICON);
+  // A worktree needs a commit to start from.
+  await git("-C", folder, "add", "--all");
+  const author = ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid"];
+  const commit = ["commit", "--quiet", "--no-gpg-sign", "--no-verify", "--message", "Demo"];
+  await git("-C", folder, ...author, ...commit);
 }
 
 async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode> {

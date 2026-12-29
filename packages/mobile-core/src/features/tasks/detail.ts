@@ -3,7 +3,6 @@ import {
   collectGroupChats,
   dueAtDayStart,
   dueAtForDay,
-  dueLabel,
   groupChatOptions,
   groupMembers,
   hasTaskLink,
@@ -33,16 +32,18 @@ import {
   LOCAL_TASK_MAX_FILES,
   LOCAL_TASK_MAX_LINKS,
   LOCAL_TASK_NOTES_MAX_LENGTH,
+  LOCAL_TASK_TITLE_MAX_LENGTH,
 } from "@ryco/contracts/local-tasks";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { createCell, derived, every, subscribeAll } from "../../bridge/source.ts";
+import { readEnvironmentMutationReady } from "../../connection/environmentMutationReady.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import type { InboxEnvironment } from "../chats/model/inboxModel.ts";
 import { classifyPickedDocument } from "../composer/model/draftAttachments.ts";
 import type { tasksContract } from "./contract.ts";
 import type { PendingTaskFile, PickedTaskFile } from "./fileUploads.ts";
-import { dueAtOfChoice } from "./model/taskCaptureModel.ts";
+import { cutTaskTitle, dueAtOfChoice } from "./model/taskCaptureModel.ts";
 import {
   linkableTaskChats,
   taskChatRows,
@@ -51,34 +52,29 @@ import {
   titleToSave,
 } from "./model/taskDetailModel.ts";
 import {
-  assigneeProblem,
   DETAIL_PRIORITIES,
-  FILES_NOT_ADDED_TITLE,
-  formatTaskFileSize,
-  groupChatText,
-  groupSuggestionsNote,
-  LINK_PROMPTS,
+  type LINK_PROMPTS,
   linkFromPrompt,
-  missingTaskText,
   NOTES_SAVE_DELAY_MS,
-  TASK_DETAIL_TEXT,
-  taskChatHint,
-  taskChatsTitle,
-  taskReadOnlyReason,
   THREAD_GROUP_CHOICES,
-  TOO_MANY_LINKS,
-  uploadingFileDetail,
 } from "./model/taskDetailText.ts";
 import { canEditTaskGroup, isCurrentGroupTask } from "./model/taskGroupsModel.ts";
-import {
-  TASK_CHAT_WORDS,
-  TASK_PRIORITY_LABELS,
-  type TaskPriority,
-} from "./model/tasksListModel.ts";
-import { taskCheckLabel, taskDueChoices } from "./model/tasksListView.ts";
+import { TASK_CHAT_WORDS, type TaskPriority } from "./model/tasksListModel.ts";
+import { taskDueChoices } from "./model/tasksListView.ts";
 import type { TaskMachine } from "./model/tasksMachinesModel.ts";
 import type { TaskGroupEdit } from "./actions.ts";
 import { createTaskProjects } from "./slices.ts";
+import {
+  assigneeProblemText,
+  detailNames,
+  dueChoiceText,
+  dueDayText,
+  groupThreadText,
+  readAtText,
+  taskFileSizeText,
+  taskTexts,
+  type TaskTexts,
+} from "./texts.ts";
 
 type DetailTopic = (typeof tasksContract)["topics"]["detail"];
 type DetailValue = TopicValue<DetailTopic>;
@@ -109,6 +105,8 @@ interface SheetView {
   readonly assigneeResult: TaskSaveResult | "saving" | null;
   readonly groupEditor: boolean;
   readonly groupQuery: string;
+  /** Text the machine did not take, shown until it does. */
+  readonly unsaved: Readonly<Record<Field, string | null>>;
 }
 
 type Summaries = ReturnType<typeof selectEnvironmentState>["sidebarThreadSummaryById"];
@@ -127,6 +125,7 @@ interface SheetInput extends Record<string, unknown> {
   readonly view: SheetView;
   readonly privacy: SharingPrivacy;
   readonly nowMs: number;
+  readonly t: TaskTexts;
 }
 
 /** One task's sheet: what it shows, what was typed on it, and what its controls do. */
@@ -142,6 +141,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     assigneeResult: null,
     groupEditor: false,
     groupQuery: "",
+    unsaved: { title: null, notes: null },
   });
   const change = (next: Partial<SheetView>) => view.write({ ...view.read(), ...next });
 
@@ -163,7 +163,26 @@ function createSheet(core: TasksCore, target: TaskTarget) {
 
   /* ------------------------------- typed text ------------------------------- */
 
-  const typed: Record<Field, string | null> = { title: null, notes: null };
+  /**
+   * What the person wrote. "sent" was handed to the writer and never goes out a second time, so
+   * a later edit from elsewhere stays. "failed" came back: it stays in the field, and goes out
+   * again when the machine is back, the field is left or a chat starts.
+   */
+  const typed: Record<
+    Field,
+    | { readonly text: string; readonly state: "typing" | "failed" }
+    /** `sent`: the value the task was given for the text. */
+    | { readonly text: string; readonly state: "sent"; readonly sent: string }
+    | null
+  > = { title: null, notes: null };
+  const setTyped = (field: Field, next: (typeof typed)[Field]) => {
+    const showed = failedText(field);
+    typed[field] = next;
+    if (failedText(field) !== showed)
+      change({ unsaved: { title: failedText("title"), notes: failedText("notes") } });
+  };
+  const failedText = (field: Field) =>
+    typed[field]?.state === "failed" ? typed[field].text : null;
   let notesTimer: ReturnType<typeof setTimeout> | null = null;
 
   const stopNotesTimer = () => {
@@ -171,22 +190,23 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     notesTimer = null;
   };
 
-  /** Saves what was typed into the field, if anything. */
+  /** Saves what was typed into the field, if the task does not have it. */
   const save = (field: Field): void => {
-    const text = typed[field];
-    typed[field] = null;
+    const own = typed[field];
     if (field === "notes") stopNotesTimer();
     const task = readTask();
-    if (text === null || !task) return;
-    if (field === "notes") {
-      if (text !== task.notes) update({ notes: text });
-      return;
-    }
-    const title = titleToSave(text, task.title);
+    if (own === null || own.state === "sent" || !task) return;
+    // Said once already; it goes out when the machine is back.
+    if (own.state === "failed" && !readEnvironmentMutationReady(environmentId)) return;
+    const title = field === "title" ? titleToSave(cutTaskTitle(own.text), task.title) : null;
+    const sent = field === "notes" ? own.text : (title ?? task.title);
+    // First, for a write can fail at once.
+    setTyped(field, { text: own.text, state: "sent", sent });
+    if (field === "notes" && sent !== task.notes) update({ notes: sent });
     if (title !== null) update({ title });
   };
   const write = (field: Field, text: string): void => {
-    typed[field] = text;
+    setTyped(field, { text, state: "typing" });
     if (field === "title") return;
     stopNotesTimer();
     notesTimer = setTimeout(() => save("notes"), NOTES_SAVE_DELAY_MS);
@@ -194,6 +214,26 @@ function createSheet(core: TasksCore, target: TaskTarget) {
   const flush = () => {
     save("title");
     save("notes");
+  };
+  const keepFailed: Parameters<typeof tasks.runtime.onWriteFailed>[0] = (failedOn, operation) => {
+    if (failedOn !== environmentId || operation.kind !== "update" || operation.taskId !== taskId)
+      return;
+    for (const field of ["title", "notes"] as const) {
+      const own = typed[field];
+      // Not when newer text is on its way already: that one has its own answer.
+      if (own?.state === "sent" && operation.patch?.[field] === own.sent)
+        setTyped(field, { text: own.text, state: "failed" });
+    }
+  };
+  let wasReady = true;
+  /** What failed while the machine was away goes out once it is back. */
+  const followMachine = () => {
+    const ready = readEnvironmentMutationReady(environmentId);
+    if (ready === wasReady) return;
+    wasReady = ready;
+    if (!ready) return;
+    if (typed.title?.state === "failed") save("title");
+    if (typed.notes?.state === "failed") save("notes");
   };
 
   /* ------------------------------- what it shows ------------------------------- */
@@ -232,14 +272,15 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     machine: TaskMachine | undefined,
     editable: boolean,
     { assignee: draft, assigneeResult: result }: SheetView,
+    t: TaskTexts,
   ): Detail["assignee"] => {
     if (!task.assignee && (!machine || (!draft && !editable))) return null;
     const saving = result === "saving";
     const stale = result === "changed" || (draft !== null && draft.revision !== task.revision);
     const canSave = editable && !stale && !saving && result !== "unconfirmed";
     return {
-      label: task.assignee ?? "Unassigned",
-      detail: TASK_DETAIL_TEXT.assignee,
+      label: task.assignee ?? t("unassigned"),
+      detail: t("detail.assignee"),
       canEdit: editable,
       edit:
         draft === null
@@ -250,21 +291,22 @@ function createSheet(core: TasksCore, target: TaskTarget) {
               saving,
               canSave,
               canClear: canSave && !!task.assignee,
-              problem: assigneeProblem(result === "saved" || saving ? null : result, stale),
+              problem: assigneeProblemText(result === "saved" || saving ? null : result, stale, t),
             },
     };
   };
 
-  const dueOf = (task: LocalTaskView, nowMs: number): Detail["due"] => {
+  const dueOf = (task: LocalTaskView, nowMs: number, t: TaskTexts): Detail["due"] => {
     const dayMs = dueAtDayStart(task.dueAt);
     const day = dayMs === null ? null : new Date(dayMs);
     const dueAt = dayMs === null ? null : dueAtForDay(dayMs);
     return {
-      label: task.dueAt === null ? "None" : (dueLabel(task.dueAt, nowMs) ?? "None"),
+      label: (task.dueAt === null ? null : dueDayText(task.dueAt, nowMs, t)) ?? t("due.none"),
       choices: taskDueChoices(nowMs)
         .filter((choice) => choice.id !== "none" || task.dueAt !== null)
         .map((choice) => ({
-          ...choice,
+          id: choice.id,
+          title: dueChoiceText(choice.id, t),
           selected: dueAt !== null && dueAtOfChoice(choice.id, nowMs) === dueAt,
         })),
       day:
@@ -275,26 +317,40 @@ function createSheet(core: TasksCore, target: TaskTarget) {
   };
 
   const build = derived((input: SheetInput): DetailValue => {
-    const { task, environment, projects, summaries, privacy, view: sheet } = input;
+    const { task, environment, projects, summaries, privacy, view: sheet, t } = input;
     if (!task)
       return {
-        state: { task: null, missing: missingTaskText(environment.readAt !== null) },
+        state: {
+          task: null,
+          missing:
+            environment.readAt === null
+              ? { title: t("empty.loading"), detail: "" }
+              : { title: t("missing.title"), detail: t("missing.detail") },
+        },
         lists: EMPTY_LISTS,
       };
     const machine = machineOf(input.machines);
-    const readOnly = taskReadOnlyReason({
-      savedReadAt: environment.saved?.ids.has(taskId) ? environment.saved.readAt : null,
-      machine,
-    });
+    const savedReadAt = environment.saved?.ids.has(taskId) ? environment.saved.readAt : null;
+    const readOnly =
+      savedReadAt !== null
+        ? t("detail.saved", { when: readAtText(savedReadAt) })
+        : machine?.reachable
+          ? null
+          : t("detail.offline", { machine: machine?.label ?? t("detail.itsMachine") });
     const readThread = threadReader(summaries, privacy);
     const done = task.state === "done";
-    const chats = taskChatRows(task, readThread, readThread, privacy);
-    const links = taskLinkRows(task.links, readThread, (linkedId) =>
-      input.environments.some(
-        (candidate) =>
-          candidate.environmentId === linkedId &&
-          (candidate.connectionState === "connected" || candidate.connectionState === "read-only"),
-      ),
+    const chats = taskChatRows(task, readThread, readThread, privacy, detailNames(t));
+    const links = taskLinkRows(
+      task.links,
+      readThread,
+      (linkedId) =>
+        input.environments.some(
+          (candidate) =>
+            candidate.environmentId === linkedId &&
+            (candidate.connectionState === "connected" ||
+              candidate.connectionState === "read-only"),
+        ),
+      detailNames(t),
     );
     const latest = chats.find((chat) => chat.openable && chat.tone !== "gone");
     const project = projects.find((candidate) => candidate.id === task.projectId);
@@ -314,33 +370,44 @@ function createSheet(core: TasksCore, target: TaskTarget) {
       state: {
         missing: null,
         task: {
-          title: task.title,
-          notes: task.notes,
-          notesPlaceholder: TASK_DETAIL_TEXT.notesPlaceholder,
+          title: sheet.unsaved.title ?? task.title,
+          titleMaxLength: LOCAL_TASK_TITLE_MAX_LENGTH,
+          notes: sheet.unsaved.notes ?? task.notes,
+          notesPlaceholder: t("detail.notesPlaceholder"),
           notesMaxLength: LOCAL_TASK_NOTES_MAX_LENGTH,
           done,
-          checkLabel: taskCheckLabel(task.title, done),
+          checkLabel: t(done ? "row.reopen" : "row.complete", { title: task.title }),
           saving: task.creating || task.saving,
           readOnly,
           opens: latest ? { environmentId, threadId: latest.threadId } : null,
           canStart: !done && readOnly === null,
-          hint: readOnly === null ? taskChatHint(task) : null,
+          hint:
+            readOnly !== null
+              ? null
+              : done
+                ? t("detail.hintDone")
+                : task.files.length > 0
+                  ? t("detail.hintFiles")
+                  : task.links.length > 0
+                    ? t("detail.hint")
+                    : null,
           priority: task.priority,
           priorities: DETAIL_PRIORITIES.map((priority) => ({
             priority,
-            label: TASK_PRIORITY_LABELS[priority],
+            label: t(`priority.${priority}`),
           })),
           assignee: assigneeOf(
             task,
             machine,
             !!machine?.assignees && readOnly === null && isCurrentGroupTask(environment, task),
             sheet,
+            t,
           ),
-          due: dueOf(task, input.nowMs),
+          due: dueOf(task, input.nowMs, t),
           project: {
-            label: project?.name ?? "None",
+            label: project?.name ?? t("noProject"),
             choices: [
-              { id: "", title: "No project", selected: task.projectId === null },
+              { id: "", title: t("noProject"), selected: task.projectId === null },
               ...projects.map((candidate) => ({
                 id: candidate.id,
                 title: candidate.name,
@@ -348,48 +415,47 @@ function createSheet(core: TasksCore, target: TaskTarget) {
               })),
             ],
             locked: taskProjectLocked(task, (threadId) => summaries[threadId] !== undefined)
-              ? TASK_DETAIL_TEXT.projectLocked
+              ? t("detail.projectLocked")
               : null,
           },
           group:
             machine?.groupAccess === "write" && !environment.saved && !environment.truncated
               ? {
                   choice: task.threadGroup ?? "off",
-                  choices: THREAD_GROUP_CHOICES.map(({ value, label }) => ({
+                  choices: THREAD_GROUP_CHOICES.map(({ value }) => ({
                     choice: value,
-                    label,
+                    label: t(`group.${value}`),
                   })),
-                  detail: TASK_DETAIL_TEXT.threadGroup,
+                  detail: t("detail.threadGroup"),
                   canEdit: canEditGroup,
                   editorLabel: !grouped
                     ? null
                     : sheet.groupEditor
-                      ? TASK_DETAIL_TEXT.hideGroupEditor
-                      : TASK_DETAIL_TEXT.showGroupEditor,
+                      ? t("detail.hideGroupEditor")
+                      : t("detail.showGroupEditor"),
                   editor:
                     members === null
                       ? null
                       : {
                           note:
-                            linked.length < members.length
-                              ? TASK_DETAIL_TEXT.startedChatsStay
-                              : null,
+                            linked.length < members.length ? t("detail.startedChatsStay") : null,
                           full,
                           searchNote: full
-                            ? TASK_DETAIL_TEXT.linksFull
-                            : groupSuggestionsNote(machine.label),
+                            ? t("detail.linksFull", { count: LOCAL_TASK_MAX_LINKS })
+                            : t("detail.suggestions", { machine: machine.label }),
                           emptyNote:
-                            full || suggestions.length > 0
-                              ? null
-                              : TASK_DETAIL_TEXT.noMatchingThreads,
+                            full || suggestions.length > 0 ? null : t("detail.noMatchingThreads"),
                         },
                 }
               : null,
-          chatsTitle: taskChatsTitle(chats.length),
-          linksNote: TASK_DETAIL_TEXT.noLinks,
+          chatsTitle:
+            chats.length === 1 ? t("words.chat") : t("detail.chats", { count: chats.length }),
+          linksNote: t("detail.noLinks"),
           linkPrompts: (["paste", "branch"] as const).map((kind) => ({
             kind,
-            ...LINK_PROMPTS[kind],
+            menu: t(`link.${kind}.menu`),
+            title: t(`link.${kind}.title`),
+            message: t(`link.${kind}.message`),
           })),
           linkableChats: linkableTaskChats(
             task,
@@ -397,7 +463,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
               entry ? (readThread(entry.id) ?? []) : [],
             ),
           ).map(({ id, title }) => ({ id, title })),
-          filesNote: TASK_DETAIL_TEXT.noFiles,
+          filesNote: t("detail.noFiles"),
           freeFileSlots: Math.max(
             0,
             LOCAL_TASK_MAX_FILES - task.files.length - input.pending.length,
@@ -410,7 +476,10 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           id: chat.key,
           title: chat.title,
           detail: chat.error ?? chat.branch,
-          status: { label: chat.word, tone: chat.tone === "gone" ? "unavailable" : chat.tone },
+          status:
+            chat.tone === "gone"
+              ? { label: t("chat.gone"), tone: "unavailable" as const }
+              : { label: t(`chat.${chat.tone}`), tone: chat.tone },
           linked: chat.linked,
           chat: chat.openable ? { environmentId, threadId: chat.threadId } : null,
         })),
@@ -427,33 +496,38 @@ function createSheet(core: TasksCore, target: TaskTarget) {
                   environmentId: opens.kind === "elsewhere" ? opens.environmentId : environmentId,
                   threadId: opens.threadId,
                 },
+          removeLabel: t("removeLink", { name: label }),
         })),
         files: [
           ...task.files.map((file) => ({
             id: file.fileId as string,
             name: file.name,
-            detail: formatTaskFileSize(file.sizeBytes),
+            detail: taskFileSizeText(file.sizeBytes),
             state: file.type,
-            removeLabel: `Remove ${file.name}`,
+            removeLabel: t("removeLink", { name: file.name }),
           })),
           ...input.pending.map((file) => ({
             id: file.key,
             name: file.name,
-            detail: file.error ?? uploadingFileDetail(file.progress),
+            detail:
+              file.error ?? t("detail.uploading", { percent: Math.round(file.progress * 100) }),
             state: file.error === null ? ("uploading" as const) : ("failed" as const),
-            removeLabel: file.error === null ? null : `Dismiss ${file.name}`,
+            removeLabel: file.error === null ? null : t("dismissFile", { name: file.name }),
           })),
         ],
         groupMembers: linked.map(({ key, chat }, position) => ({
           id: key,
-          ...groupChatText(chat),
+          ...groupThreadText(chat, t),
           canMoveUp: canEditGroup && position > 0,
           canMoveDown: canEditGroup && position < linked.length - 1,
+          moveUpLabel: t("moveUp", { name: groupThreadText(chat, t).title }),
+          moveDownLabel: t("moveDown", { name: groupThreadText(chat, t).title }),
+          unlinkLabel: t("unlink", { name: groupThreadText(chat, t).title }),
         })),
         groupSuggestions: suggestions.map((chat) => ({
           id: scopedThreadKey(chat.ref),
-          ...groupChatText(chat),
-          accessibilityLabel: `Link ${chat.title} from ${chat.machine}`,
+          ...groupThreadText(chat, t),
+          accessibilityLabel: t("group.linkThread", { title: chat.title, machine: chat.machine }),
         })),
       },
     };
@@ -478,6 +552,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
         view: sheet,
         privacy,
         nowMs,
+        t: taskTexts.read(),
       });
     },
     subscribe: (onChange) => {
@@ -493,10 +568,14 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           machines.subscribe,
           view.subscribe,
           sharingMode.subscribe,
+          taskTexts.subscribe,
           (changed) => files.pendingFiles.subscribe(changed),
         ],
         onChange,
       );
+      const stopFailures = tasks.runtime.onWriteFailed(keepFailed);
+      const stopMachine = machines.subscribe(followMachine);
+      followMachine();
       const stopClock = every(CLOCK_MS)(tick);
       const stopLifecycle = platform.appLifecycle.subscribe((event) => {
         // The app may not come back: nothing typed waits for it.
@@ -506,6 +585,8 @@ function createSheet(core: TasksCore, target: TaskTarget) {
       return () => {
         flush();
         stop();
+        stopFailures();
+        stopMachine();
         stopClock();
         stopLifecycle();
         surface.close();
@@ -520,7 +601,11 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     const task = readTask();
     if (!task || hasTaskLink(task.links, link)) return;
     if (task.links.length >= LOCAL_TASK_MAX_LINKS) {
-      tasks.reportFailure(TOO_MANY_LINKS.title, TOO_MANY_LINKS.message);
+      const t = taskTexts.read();
+      tasks.reportFailure(
+        t("link.full.title"),
+        t("link.full.message", { count: LOCAL_TASK_MAX_LINKS }),
+      );
       return;
     }
     setLinks([...task.links, link]);
@@ -532,7 +617,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     write,
     endEditing: (field: Field): string => {
       save(field);
-      return readTask()?.[field] ?? "";
+      return failedText(field) ?? readTask()?.[field] ?? "";
     },
     flush,
     update,
@@ -595,7 +680,11 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     addLink: (kind: keyof typeof LINK_PROMPTS, text: string): void => {
       const answer = linkFromPrompt(kind, text);
       if ("link" in answer) addLink(answer.link);
-      else if (answer.problem) tasks.reportFailure(answer.problem.title, answer.problem.message);
+      else if (text.trim() !== "") {
+        const t = taskTexts.read();
+        const reason = kind === "branch" ? "noBranch" : "none";
+        tasks.reportFailure(t(`link.${reason}.title`), t(`link.${reason}.message`));
+      }
     },
     linkChat: (threadId: string) => addLink({ kind: "thread", threadId: ThreadId.make(threadId) }),
     removeLink: (id: string): void => {
@@ -610,7 +699,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
       const taken = picked.flatMap((file): PickedTaskFile[] => {
         const kind = classifyPickedDocument({ ...file, fileUploadMaxBytes: streamingMaxBytes });
         if (typeof kind === "object") {
-          refused = kind.error;
+          refused = taskTexts.read()("files.imagesOnly", { name: file.name });
           return [];
         }
         return [
@@ -622,7 +711,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           },
         ];
       });
-      if (refused !== null) tasks.reportFailure(FILES_NOT_ADDED_TITLE, refused);
+      if (refused !== null) tasks.reportFailure(taskTexts.read()("files.refused"), refused);
       files.addPickedTaskFiles({
         environmentId,
         taskId,

@@ -44,6 +44,8 @@ export type TaskListItem =
       readonly kind: "more";
       readonly key: string;
       readonly label: string;
+      /** How many `expanded` adds to those that always show. */
+      readonly hidden: number;
       readonly expanded: boolean;
     };
 
@@ -78,6 +80,7 @@ function listItems(
         kind: "more",
         key: "more:done",
         label: showAllDone ? "Show fewer" : `Show ${section.rows.length - DONE_PREVIEW_COUNT} more`,
+        hidden: section.rows.length - DONE_PREVIEW_COUNT,
         expanded: showAllDone,
       });
   }
@@ -96,6 +99,8 @@ export function taskListItems(input: {
   readonly nowMs: number;
   readonly showAllDone: boolean;
   readonly privacy: SharingPrivacy;
+  /** What a row says of a copy read then; English by default. */
+  readonly savedLabel?: (readAt: number) => string;
 }): {
   readonly items: ReadonlyArray<TaskListItem>;
   readonly taskByKey: ReadonlyMap<string, LocalTaskView>;
@@ -114,7 +119,7 @@ export function taskListItems(input: {
       saved: slice.environment.saved
         ? {
             ids: slice.environment.saved.ids,
-            label: taskSavedLabel(slice.environment.saved.readAt),
+            label: (input.savedLabel ?? taskSavedLabel)(slice.environment.saved.readAt),
           }
         : null,
       nowMs,
@@ -272,7 +277,20 @@ function offlineNotice(slices: readonly TaskListSlice[]): string | null {
   }`;
 }
 
+/** Which empty list it is, for an app with its own words. */
+export type TasksEmptyKind =
+  | "noMachine"
+  | "loading"
+  | "unread"
+  | "noGroupMatch"
+  | "noGroups"
+  | "offline"
+  | "noResults"
+  | "project"
+  | "none";
+
 export interface TasksEmptyText {
+  readonly kind: TasksEmptyKind;
   readonly variant: "plain" | "card";
   readonly title: string;
   readonly detail: string;
@@ -314,7 +332,13 @@ export function tasksListStatus(input: {
     !(error !== null && firstRead) &&
     firstRead &&
     slices.some((slice) => (groupsOnly ? slice.machine.connected : slice.machine.reachable));
-  const say = (title: string, detail: string, more?: Partial<TasksEmptyText>): TasksEmptyText => ({
+  const say = (
+    kind: TasksEmptyKind,
+    title: string,
+    detail: string,
+    more?: Partial<TasksEmptyText>,
+  ): TasksEmptyText => ({
+    kind,
     variant: "plain",
     title,
     detail,
@@ -325,25 +349,28 @@ export function tasksListStatus(input: {
     if (machines.length === 0)
       return input.tabStateLoaded
         ? say(
+            "noMachine",
             "No machine with tasks",
             "Tasks live on your machines. Pair a machine you own, or sign in to your Hub, to see their tasks here.",
           )
-        : say("Loading…", "");
+        : say("loading", "Loading…", "");
     if (error !== null && firstRead)
-      return say("Tasks could not be read", error.message || "Pull to try again.", {
+      return say("unread", "Tasks could not be read", error.message || "Pull to try again.", {
         variant: "card",
       });
     const searched = input.searching && input.query.trim().length > 0;
     if (groupsOnly)
       return searched
-        ? say("No matching groups", "Try a different group or thread name.")
+        ? say("noGroupMatch", "No matching groups", "Try a different group or thread name.")
         : say(
+            "noGroups",
             "No thread groups here",
             "Open a task on a connected machine and choose Listed or Pinned under Thread group.",
           );
-    if (firstRead) return say("Machine offline", "Reconnect it to read its tasks.");
-    if (searched) return say("No results", "No task matches the search.");
+    if (firstRead) return say("offline", "Machine offline", "Reconnect it to read its tasks.");
+    if (searched) return say("noResults", "No results", "No task matches the search.");
     return say(
+      input.projectFiltered ? "project" : "none",
       input.projectFiltered ? "No tasks in this project" : "No tasks yet",
       "Jot down what needs doing; start an agent chat from any task when you are ready.",
       { actionLabel: canAdd ? "Add a task" : null },

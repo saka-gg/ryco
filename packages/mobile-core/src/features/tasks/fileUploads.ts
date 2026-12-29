@@ -7,6 +7,7 @@ import type { EnvironmentId, LocalTaskFile } from "@ryco/contracts";
 import { createStore } from "zustand/vanilla";
 
 import type { TaskRuntime } from "./runtime.ts";
+import { taskFileProblemText, type TaskTexts } from "./texts.ts";
 
 export interface PendingTaskFile {
   /** `upload:<uuid>`, never a stored file id. */
@@ -50,6 +51,7 @@ export interface PickedTaskFile {
 export function createTaskFileUploads(deps: {
   readonly runtime: Pick<TaskRuntime, "mobileLocalTaskWriter">;
   readonly newId: () => string;
+  readonly texts: () => TaskTexts;
   readonly reportFailure: (title: string, message: string) => void;
 }) {
   const pendingFiles = createStore<TaskFileUploadsState>(() => ({ byTask: {} }));
@@ -130,7 +132,7 @@ export function createTaskFileUploads(deps: {
         added = { uploadToken };
       }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "The upload failed.";
+      const message = cause instanceof Error ? cause.message : deps.texts()("files.uploadFailed");
       patchPending(taskId, key, (file) => ({ ...file, error: message }));
       return;
     }
@@ -162,7 +164,10 @@ export function createTaskFileUploads(deps: {
       streamingMaxBytes: input.streamingMaxBytes,
       inlineMaxBytes: input.streamingMaxBytes === null ? TASK_FILE_INLINE_MAX_BYTES : null,
     });
-    if (plan.error) deps.reportFailure("Some files were not added", plan.error);
+    if (plan.problem) {
+      const t = deps.texts();
+      deps.reportFailure(t("files.refused"), taskFileProblemText(plan.problem, t));
+    }
     if (plan.accepted.length === 0) return;
     const added = plan.accepted.map((candidate) => ({
       candidate,

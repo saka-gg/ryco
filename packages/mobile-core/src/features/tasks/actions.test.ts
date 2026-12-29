@@ -43,6 +43,7 @@ vi.mock("@ryco/client-runtime/state/threads", async (importOriginal) => ({
 }));
 
 import { createTaskActions } from "./actions.ts";
+import { englishTaskTexts } from "./texts.ts";
 
 const confirm = vi.fn(async () => false);
 const {
@@ -55,6 +56,7 @@ const {
 } = createTaskActions({
   runtime: { mobileLocalTaskWriter: runtime.writer },
   newId: () => "task",
+  texts: englishTaskTexts,
   readSession: (id) => (id === "studio" ? runtime.memberSession : runtime.session),
   readMethodCapability: (id) => ({ allowed: !runtime.denied.has(id) }),
   readServerConfig: () => ({

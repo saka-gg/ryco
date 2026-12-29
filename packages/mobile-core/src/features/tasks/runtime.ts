@@ -1,10 +1,9 @@
 import {
   createLocalTaskWriter,
-  LOCAL_TASK_WRITE_FAILED_FALLBACK,
   LOCAL_TASKS_FOCUS_REFRESH_MS,
   localTaskErrorMessage,
-  localTaskWriteFailureTitle,
   retainConnectedLocalTasks,
+  type LocalTaskWriteOperation,
   type LocalTaskWriter,
   type LocalTasksConnections,
   type LocalTasksRefreshTriggers,
@@ -15,6 +14,7 @@ import type { EnvironmentApi, EnvironmentId } from "@ryco/contracts";
 import { readEnvironmentMutationReady } from "../../connection/environmentMutationReady.ts";
 import type { createTaskCache } from "./cache.ts";
 import type { TaskDemand } from "./connectionDemand.ts";
+import type { TaskTexts } from "./texts.ts";
 
 /** How long a write to a Hub machine waits for its connection to come up. */
 const CONNECT_WAIT_MS = 20_000;
@@ -38,6 +38,7 @@ export function createTaskRuntime(deps: {
   /** Notifies when any machine's connection is added, replaced or removed. */
   readonly subscribeEnvironmentApis: (listener: () => void) => () => void;
   readonly subscribeAppResume: (listener: () => void) => () => void;
+  readonly texts: () => TaskTexts;
   /** Says why a change was not saved. */
   readonly reportFailure: (title: string, message: string) => void;
 }) {
@@ -63,6 +64,9 @@ export function createTaskRuntime(deps: {
   }
 
   const writers = new Map<EnvironmentId, LocalTaskWriter>();
+  const failureListeners = new Set<
+    (environmentId: EnvironmentId, operation: LocalTaskWriteOperation) => void
+  >();
 
   /**
    * The machine's task methods on its current connection, once it takes changes
@@ -115,11 +119,16 @@ export function createTaskRuntime(deps: {
       writer = createLocalTaskWriter({
         api: () => taskApi(environmentId),
         environmentId,
-        onError: (cause, operation) =>
+        onError: (cause, operation) => {
+          for (const listener of [...failureListeners]) listener(environmentId, operation);
+          const t = deps.texts();
           deps.reportFailure(
-            localTaskWriteFailureTitle(operation),
-            localTaskErrorMessage(cause, LOCAL_TASK_WRITE_FAILED_FALLBACK),
-          ),
+            operation.kind === "addFile"
+              ? t("failed.addFile", { name: operation.name })
+              : t(`failed.${operation.kind}`),
+            localTaskErrorMessage(cause, t("failed.undone")),
+          );
+        },
       });
       writers.set(environmentId, writer);
     }
@@ -129,6 +138,15 @@ export function createTaskRuntime(deps: {
   return {
     retainMobileLocalTasks,
     mobileLocalTaskWriter,
+    /** Hears of every write that failed, once its change was rolled back. */
+    onWriteFailed: (
+      listener: (environmentId: EnvironmentId, operation: LocalTaskWriteOperation) => void,
+    ): (() => void) => {
+      failureListeners.add(listener);
+      return () => {
+        failureListeners.delete(listener);
+      };
+    },
   };
 }
 

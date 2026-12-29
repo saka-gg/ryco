@@ -127,7 +127,7 @@ private struct FileTile: View {
     .overlay(alignment: .topTrailing) {
       RemoveButton(name: attachment.name) { model.removeAttachment(attachment.id) }
     }
-    .composerFilePicker(isPresented: $picksAgain, model: model, isMultiple: false) { files in
+    .attachmentFileImporter(isPresented: $picksAgain, isMultiple: false) { files in
       // The new copy replaces the one that is gone.
       model.removeAttachment(attachment.id)
       model.attachFiles(files)

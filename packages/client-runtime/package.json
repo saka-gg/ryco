@@ -759,6 +759,10 @@
       "types": "./src/i18n/catalogs/en/mobileSettings.ts",
       "import": "./src/i18n/catalogs/en/mobileSettings.ts"
     },
+    "./i18n/messages/mobileTasks": {
+      "types": "./src/i18n/catalogs/en/mobileTasks.ts",
+      "import": "./src/i18n/catalogs/en/mobileTasks.ts"
+    },
     "./i18n/messages/mobileThreadExtras": {
       "types": "./src/i18n/catalogs/en/mobileThreadExtras.ts",
       "import": "./src/i18n/catalogs/en/mobileThreadExtras.ts"

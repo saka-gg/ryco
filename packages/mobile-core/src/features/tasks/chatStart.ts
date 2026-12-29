@@ -12,6 +12,7 @@ import type { createTaskCache } from "./cache.ts";
 import { TaskChatStartError } from "../newTask/model/taskChatStartError.ts";
 import type { TaskFileUploads } from "./fileUploads.ts";
 import type { TaskRuntime } from "./runtime.ts";
+import type { TaskTexts } from "./texts.ts";
 
 /**
  * Starting a task's chat from the phone, the way the desktop's Start does: the
@@ -24,6 +25,7 @@ export function createTaskChatStart(deps: {
   readonly cache: Pick<ReturnType<typeof createTaskCache>, "isOfflineTaskCopy">;
   readonly runtime: TaskRuntime;
   readonly files: Pick<TaskFileUploads, "whenTaskFilesSent">;
+  readonly texts: () => TaskTexts;
 }) {
   const readTask = (environmentId: EnvironmentId, taskId: string) =>
     selectTaskView(useLocalTasksStore.getState(), environmentId, taskId);
@@ -42,18 +44,9 @@ export function createTaskChatStart(deps: {
       const read =
         selectLocalTasksEnvironment(useLocalTasksStore.getState(), environmentId).readAt !== null &&
         !deps.cache.isOfflineTaskCopy(environmentId);
-      throw new TaskChatStartError(
-        read
-          ? "The task was deleted. Unlink it to start this as a plain chat."
-          : "Couldn’t read the task. Check the connection and try again.",
-        false,
-      );
+      throw new TaskChatStartError(deps.texts()(read ? "start.deleted" : "start.unread"), false);
     }
-    if (task.state === "done")
-      throw new TaskChatStartError(
-        "The task is done. Reopen it, or unlink it to start this as a plain chat.",
-        false,
-      );
+    if (task.state === "done") throw new TaskChatStartError(deps.texts()("start.done"), false);
   }
 
   /** Checks the task can take a chat before anything is sent for it. */
@@ -78,7 +71,7 @@ export function createTaskChatStart(deps: {
     if (!hasErrorTag(cause, "LocalTaskError") && !hasErrorTag(cause, "LocalTasksUnsupportedError"))
       return null;
     const message = cause instanceof Error && cause.message ? cause.message : null;
-    return new TaskChatStartError(message ?? "The machine refused to start the chat.", false);
+    return new TaskChatStartError(message ?? deps.texts()("start.refused"), false);
   }
 
   async function sendTaskStart(
@@ -115,7 +108,7 @@ export function createTaskChatStart(deps: {
         const start = result.delegations.find(
           (delegation) => delegation.commandId === command.commandId,
         );
-        throw new TaskChatStartError(start?.error ?? "The machine didn’t start the chat.", true);
+        throw new TaskChatStartError(start?.error ?? deps.texts()("start.failed"), true);
       }
     } finally {
       release();

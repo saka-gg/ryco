@@ -4,7 +4,8 @@ import { createTaskCaptures } from "./capture.ts";
 import { tasksContract } from "./contract.ts";
 import { createTaskSheets } from "./detail.ts";
 import { createTasksList } from "./list.ts";
-import { runTaskUndo, taskUndoNotices } from "./model/taskUndo.ts";
+import { taskTexts, taskWords } from "./texts.ts";
+import { dismissTaskUndo, runTaskUndo, taskUndoNotices } from "./model/taskUndo.ts";
 
 /** Runs it for a command that answers nothing. */
 const done = (_: unknown) => ({});
@@ -17,6 +18,10 @@ export function tasksFeature(core: PhoneCore): Feature {
 
   return implementFeature(tasksContract, {
     topics: {
+      words: () => ({
+        read: () => ({ state: taskWords(taskTexts.read()), lists: {} }),
+        subscribe: taskTexts.subscribe,
+      }),
       list: () => list.source,
       detail: sheets.source,
       capture: ({ captureId }) => captures.source(captureId),
@@ -28,7 +33,7 @@ export function tasksFeature(core: PhoneCore): Feature {
               notice:
                 notice === null
                   ? null
-                  : { id: notice.id, message: notice.message, undoLabel: "Undo" },
+                  : { id: notice.id, message: notice.message, undoLabel: taskTexts.read()("undo") },
             },
             lists: {},
           };
@@ -64,6 +69,7 @@ export function tasksFeature(core: PhoneCore): Feature {
       },
       setRowDue: ({ rowId, choice }) => done(list.setRowDue(rowId, choice)),
       undo: ({ noticeId }) => done(runTaskUndo(noticeId)),
+      dismissUndo: ({ noticeId }) => done(dismissTaskUndo(noticeId)),
       remove: async (target) => ({
         removed: await sheets.with(target, (sheet) => sheet.remove()),
       }),
@@ -99,7 +105,11 @@ export function tasksFeature(core: PhoneCore): Feature {
       capturePriority: ({ captureId, priority }) =>
         done(captures.read(captureId)?.setPriority(priority)),
       captureAdd: ({ captureId, text, openDetails }) =>
-        captures.read(captureId)?.add(text, openDetails) ?? { added: false, opens: null },
+        captures.read(captureId)?.add(text, openDetails) ?? {
+          added: false,
+          opens: null,
+          restore: text,
+        },
     },
   });
 }

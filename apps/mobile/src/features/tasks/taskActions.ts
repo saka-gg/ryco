@@ -2,6 +2,7 @@ import { StackActions, type NavigationProp, type ParamListBase } from "@react-na
 import type { GroupChat } from "@ryco/client-runtime/state/tasks";
 import type { EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts";
 import { createTaskActions } from "@ryco/mobile-core/features/tasks/actions";
+import { englishTaskTexts } from "@ryco/mobile-core/features/tasks/texts";
 import { Alert } from "react-native";
 
 import { readEnvironmentSession } from "../../connection/environmentApi";
@@ -37,6 +38,7 @@ function confirm(question: {
 const actions = createTaskActions({
   runtime: taskRuntime,
   newId: uuidv4,
+  texts: englishTaskTexts,
   readSession: readEnvironmentSession,
   readMethodCapability: mobileNodeMethodCapability,
   readServerConfig: readEnvironmentServerConfig,
