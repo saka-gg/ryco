@@ -76,8 +76,9 @@ public final class SQLiteDatabase: Sendable {
   ) async throws -> Output {
     try await withCheckedThrowingContinuation { continuation in
       queue.async {
-        continuation.resume(with: Result { try body(self.openConnection()) })
+        let result = Result { try body(self.openConnection()) }
         self.markForBackup()
+        continuation.resume(with: result)
       }
     }
   }
