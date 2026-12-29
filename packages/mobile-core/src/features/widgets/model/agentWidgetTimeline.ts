@@ -3,10 +3,10 @@ import {
   AGENT_ACTIVITY_STALE_AFTER_MS,
   agentActivityShownKey,
   type AgentActivityContentState,
-} from "@ryco/mobile-core/features/notifications/model/agentActivityModel";
-import type { RycoWidgetsNativeModule } from "./rycoWidgetsNative";
-import { AGENT_WIDGET_KIND } from "./widgetKinds";
-import { encodeWidgetTimeline, type WidgetTimelineEntry } from "./widgetTimeline";
+} from "../../notifications/model/agentActivityModel.ts";
+import type { RycoWidgetsNativeModule } from "./widgetsNative.ts";
+import { AGENT_WIDGET_KIND } from "./widgetKinds.ts";
+import { encodeWidgetTimeline, type WidgetTimelineEntry } from "./widgetTimeline.ts";
 
 /**
  * The agent widget (Home Screen small and medium, Lock Screen rectangular and inline): the same
@@ -42,6 +42,8 @@ export interface AgentWidgetRuntime {
    * timeline goes out of date on its own.
    */
   readonly setState: (state: AgentActivityContentState | null) => void;
+  /** Empties the widget until the next state. */
+  readonly clear: () => void;
   /** Stops; `clear` empties the widget, as on sign-out. */
   readonly stop: (options?: { readonly clear?: boolean }) => Promise<void>;
   readonly settled: () => Promise<void>;
@@ -79,6 +81,11 @@ export function startAgentWidgetRuntime(deps: AgentWidgetRuntimeDeps): AgentWidg
       written = { key, at: nowMs };
       const json = encodeWidgetTimeline(buildAgentWidgetTimeline(state, nowMs));
       enqueue(() => deps.native.writeTimeline(AGENT_WIDGET_KIND, json), key);
+    },
+    clear: () => {
+      if (stopped) return;
+      written = null;
+      enqueue(() => deps.native.clear(AGENT_WIDGET_KIND), null);
     },
     stop: async (options = {}) => {
       if (stopped) return writes;

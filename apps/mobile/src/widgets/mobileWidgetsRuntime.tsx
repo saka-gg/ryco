@@ -9,7 +9,10 @@ import {
   subscribeEnvironmentServerConfigs,
 } from "../state/environmentServerConfigs";
 import { rycoWidgetsNative } from "./rycoWidgetsNative";
-import { startWidgetsRuntime, type WidgetsRuntime } from "./widgetsRuntime";
+import {
+  startWidgetsRuntime,
+  type WidgetsRuntime,
+} from "@ryco/mobile-core/features/widgets/model/widgetsRuntime";
 
 /**
  * The app's widgets, for as long as the workspace is unlocked (`WidgetsBridge`), or null in a

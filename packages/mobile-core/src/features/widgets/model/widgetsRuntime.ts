@@ -8,15 +8,15 @@ import {
 import {
   statisticsUnavailableReason,
   type StatisticsAccessEnvironment,
-} from "@ryco/mobile-core/features/usage/model/statisticsAccess";
-import type { RycoWidgetsNativeModule } from "./rycoWidgetsNative";
+} from "../../usage/model/statisticsAccess.ts";
+import type { RycoWidgetsNativeModule } from "./widgetsNative.ts";
 import {
   buildSubscriptionUsageSnapshot,
   buildSubscriptionUsageTimeline,
   type SubscriptionUsageSnapshot,
-} from "./subscriptionUsageSnapshot";
-import { SUBSCRIPTION_USAGE_WIDGET_KIND } from "./widgetKinds";
-import { encodeWidgetTimeline } from "./widgetTimeline";
+} from "./subscriptionUsageSnapshot.ts";
+import { SUBSCRIPTION_USAGE_WIDGET_KIND } from "./widgetKinds.ts";
+import { encodeWidgetTimeline } from "./widgetTimeline.ts";
 
 /** What the widgets follow, injected so the runtime runs without React Native. */
 export interface WidgetsRuntimeDeps {
@@ -39,6 +39,17 @@ export interface WidgetsRuntimeDeps {
   };
   /** What a tap on the widget opens. */
   readonly url: string;
+  /**
+   * Also writes that a connected machine reports no limits, for an extension that says so. Without
+   * it the widget is cleared, which also stands for an app that never ran.
+   */
+  readonly writesEmpty?: boolean;
+  /**
+   * Leaves the last numbers alone while no machine is connected: they go out of date on their own.
+   * They still go when a machine leaves the list or this phone loses owner access to it. Without
+   * it they go with the connection.
+   */
+  readonly keepsOffline?: boolean;
   readonly now?: () => number;
   readonly onError?: (error: unknown) => void;
 }
@@ -128,6 +139,9 @@ export function startWidgetsRuntime(deps: WidgetsRuntimeDeps): WidgetsRuntime {
   // Unknown until the app reports its machines: an empty list would clear the widget.
   let allowed: ReadonlySet<EnvironmentId> | null = null;
   const askedHubs = new Set<EnvironmentId>();
+  /** The machines whose limits may be in the widget, and whether one of them has to leave it. */
+  let mine: ReadonlySet<EnvironmentId> = new Set();
+  let hasLeft = false;
 
   const enqueue = (write: () => Promise<void>, key: string | null) => {
     writes = writes.then(write).catch((error: unknown) => {
@@ -139,14 +153,18 @@ export function startWidgetsRuntime(deps: WidgetsRuntimeDeps): WidgetsRuntime {
 
   const publish = () => {
     if (stopped || allowed === null) return;
+    const isReading = readable().length > 0;
+    if (deps.keepsOffline === true && !isReading && !hasLeft) return;
+    hasLeft = false;
     const snapshot: SubscriptionUsageSnapshot = buildSubscriptionUsageSnapshot(
       widgetEnvironments(deps.configs.snapshot(), deps.hubs.snapshot(), allowed),
       deps.url,
     );
-    const key = JSON.stringify(snapshot);
+    const writesEmpty = deps.writesEmpty === true && isReading;
+    const key = JSON.stringify([snapshot, writesEmpty]);
     if (key === written) return;
     written = key;
-    if (snapshot.providers.length === 0) {
+    if (snapshot.providers.length === 0 && !writesEmpty) {
       enqueue(() => deps.native.clear(SUBSCRIPTION_USAGE_WIDGET_KIND), key);
       return;
     }
@@ -207,7 +225,14 @@ export function startWidgetsRuntime(deps: WidgetsRuntimeDeps): WidgetsRuntime {
     setEnvironments: (environments) => {
       if (stopped) return;
       const next = widgetEnvironmentIds(environments);
-      if (allowed !== null && sameIds(allowed, next)) return;
+      const stillMine = new Set(
+        environments
+          .filter(({ role }) => role !== "viewer" && role !== "operator")
+          .map(({ environmentId }) => environmentId),
+      );
+      if ([...mine].some((id) => !stillMine.has(id))) hasLeft = true;
+      mine = stillMine;
+      if (allowed !== null && sameIds(allowed, next) && !hasLeft) return;
       // A machine that drops out and comes back is new again: its hubs are read when it returns.
       for (const id of askedHubs) if (!next.has(id)) askedHubs.delete(id);
       allowed = next;

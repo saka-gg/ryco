@@ -1002,6 +1002,207 @@ public struct HostAttachmentsKeepOnlyCall: HostServiceCall, Codable, Hashable {
   public typealias Result = EmptyResult
 }
 
+public struct HostLiveActivityListCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "live-activity.list"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var cards: [HostLiveActivityCard]
+
+    public init(cards: [HostLiveActivityCard]) {
+      self.cards = cards
+    }
+  }
+}
+
+public struct HostLiveActivityStartCall: HostServiceCall, Codable, Hashable {
+  public var state: String
+  public var staleAt: Double
+  public var pushUpdates: Bool
+
+  public init(state: String, staleAt: Double, pushUpdates: Bool) {
+    self.state = state
+    self.staleAt = staleAt
+    self.pushUpdates = pushUpdates
+  }
+
+  public static func == (left: HostLiveActivityStartCall, right: HostLiveActivityStartCall) -> Bool {
+    guard ExactText.equal(left.state, right.state) else { return false }
+    guard left.staleAt == right.staleAt else { return false }
+    guard left.pushUpdates == right.pushUpdates else { return false }
+    return true
+  }
+
+  public static let name = "live-activity.start"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var activityId: String
+
+    public init(activityId: String) {
+      self.activityId = activityId
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.activityId, right.activityId) else { return false }
+      return true
+    }
+  }
+}
+
+public struct HostLiveActivityUpdateCall: HostServiceCall, Codable, Hashable {
+  public var activityId: String
+  public var state: String
+  public var staleAt: Double
+  public var updatedAt: Double
+
+  public init(activityId: String, state: String, staleAt: Double, updatedAt: Double) {
+    self.activityId = activityId
+    self.state = state
+    self.staleAt = staleAt
+    self.updatedAt = updatedAt
+  }
+
+  public static func == (left: HostLiveActivityUpdateCall, right: HostLiveActivityUpdateCall) -> Bool {
+    guard ExactText.equal(left.activityId, right.activityId) else { return false }
+    guard ExactText.equal(left.state, right.state) else { return false }
+    guard left.staleAt == right.staleAt else { return false }
+    guard left.updatedAt == right.updatedAt else { return false }
+    return true
+  }
+
+  public static let name = "live-activity.update"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostLiveActivityEndCall: HostServiceCall, Codable, Hashable {
+  public var activityId: String
+  public var state: String?
+  public var dismissAt: Double?
+
+  public init(activityId: String, state: String?, dismissAt: Double?) {
+    self.activityId = activityId
+    self.state = state
+    self.dismissAt = dismissAt
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case activityId
+    case state
+    case dismissAt
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.activityId, forKey: .activityId)
+    try container.encode(self.state, forKey: .state)
+    try container.encode(self.dismissAt, forKey: .dismissAt)
+  }
+
+  public static func == (left: HostLiveActivityEndCall, right: HostLiveActivityEndCall) -> Bool {
+    guard ExactText.equal(left.activityId, right.activityId) else { return false }
+    guard ExactText.equal(left.state, right.state) else { return false }
+    guard left.dismissAt == right.dismissAt else { return false }
+    return true
+  }
+
+  public static let name = "live-activity.end"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostLiveActivityDismissAllCall: HostServiceCall, Codable, Hashable {
+  public var endedOnly: Bool
+
+  public init(endedOnly: Bool) {
+    self.endedOnly = endedOnly
+  }
+
+  public static let name = "live-activity.dismissAll"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostWidgetsInstalledCall: HostServiceCall, Codable, Hashable {
+  public init() {}
+
+  public static let name = "widgets.installed"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var kinds: [String]?
+    public var hidesPreviews: Bool
+
+    public init(kinds: [String]?, hidesPreviews: Bool) {
+      self.kinds = kinds
+      self.hidesPreviews = hidesPreviews
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case kinds
+      case hidesPreviews
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.kinds, forKey: .kinds)
+      try container.encode(self.hidesPreviews, forKey: .hidesPreviews)
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard ExactText.equal(left.kinds, right.kinds) else { return false }
+      guard left.hidesPreviews == right.hidesPreviews else { return false }
+      return true
+    }
+  }
+}
+
+public struct HostWidgetsWriteTimelineCall: HostServiceCall, Codable, Hashable {
+  public var kind: String
+  public var timeline: String
+
+  public init(kind: String, timeline: String) {
+    self.kind = kind
+    self.timeline = timeline
+  }
+
+  public static func == (left: HostWidgetsWriteTimelineCall, right: HostWidgetsWriteTimelineCall) -> Bool {
+    guard ExactText.equal(left.kind, right.kind) else { return false }
+    guard ExactText.equal(left.timeline, right.timeline) else { return false }
+    return true
+  }
+
+  public static let name = "widgets.writeTimeline"
+
+  public typealias Result = EmptyResult
+}
+
+public struct HostWidgetsClearCall: HostServiceCall, Codable, Hashable {
+  public var kind: String?
+
+  public init(kind: String?) {
+    self.kind = kind
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.kind, forKey: .kind)
+  }
+
+  public static func == (left: HostWidgetsClearCall, right: HostWidgetsClearCall) -> Bool {
+    guard ExactText.equal(left.kind, right.kind) else { return false }
+    return true
+  }
+
+  public static let name = "widgets.clear"
+
+  public typealias Result = EmptyResult
+}
+
 public struct HostAppPhaseSignal: HostSignal, Codable, Hashable {
   public var phase: HostAppPhase
 
@@ -1057,6 +1258,60 @@ public struct HostDeviceTokenChangedSignal: HostSignal, Codable, Hashable {
   public init() {}
 
   public static let name = "device-token-changed"
+}
+
+public struct HostLiveActivityPermissionSignal: HostSignal, Codable, Hashable {
+  public var allowed: Bool
+
+  public init(allowed: Bool) {
+    self.allowed = allowed
+  }
+
+  public static let name = "live-activity-permission"
+}
+
+public struct HostLiveActivityTokenSignal: HostSignal, Codable, Hashable {
+  public var activityId: String
+  public var token: String?
+
+  public init(activityId: String, token: String?) {
+    self.activityId = activityId
+    self.token = token
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case activityId
+    case token
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.activityId, forKey: .activityId)
+    try container.encode(self.token, forKey: .token)
+  }
+
+  public static func == (left: HostLiveActivityTokenSignal, right: HostLiveActivityTokenSignal) -> Bool {
+    guard ExactText.equal(left.activityId, right.activityId) else { return false }
+    guard ExactText.equal(left.token, right.token) else { return false }
+    return true
+  }
+
+  public static let name = "live-activity-token"
+}
+
+public struct HostLiveActivityStartTokenSignal: HostSignal, Codable, Hashable {
+  public var token: String
+
+  public init(token: String) {
+    self.token = token
+  }
+
+  public static func == (left: HostLiveActivityStartTokenSignal, right: HostLiveActivityStartTokenSignal) -> Bool {
+    guard ExactText.equal(left.token, right.token) else { return false }
+    return true
+  }
+
+  public static let name = "live-activity-start-token"
 }
 
 public enum HostAuthorizationBrowserOutcome: String, Codable, Hashable, Sendable, CaseIterable {
@@ -1173,6 +1428,38 @@ public struct HostPushKeyDescription: Codable, Hashable, Sendable {
   }
 }
 
+public struct HostLiveActivityCard: Codable, Hashable, Sendable {
+  public var activityId: String
+  public var updatedAt: Double
+  public var staleAt: Double?
+
+  public init(activityId: String, updatedAt: Double, staleAt: Double?) {
+    self.activityId = activityId
+    self.updatedAt = updatedAt
+    self.staleAt = staleAt
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case activityId
+    case updatedAt
+    case staleAt
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.activityId, forKey: .activityId)
+    try container.encode(self.updatedAt, forKey: .updatedAt)
+    try container.encode(self.staleAt, forKey: .staleAt)
+  }
+
+  public static func == (left: HostLiveActivityCard, right: HostLiveActivityCard) -> Bool {
+    guard ExactText.equal(left.activityId, right.activityId) else { return false }
+    guard left.updatedAt == right.updatedAt else { return false }
+    guard left.staleAt == right.staleAt else { return false }
+    return true
+  }
+}
+
 public enum HostAppPhase: String, Codable, Hashable, Sendable, CaseIterable {
   case active
   case inactive
@@ -1187,5 +1474,5 @@ public enum HostNetworkPathKind: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HostContract {
-  public static let fingerprint = "7eb70df866a1d4bc"
+  public static let fingerprint = "591c23f328be09cc"
 }

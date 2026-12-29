@@ -1,5 +1,5 @@
 import { rycoWidgetsNative } from "./rycoWidgetsNative";
-import { AGENT_WIDGET_KIND } from "./widgetKinds";
+import { AGENT_WIDGET_KIND } from "@ryco/mobile-core/features/widgets/model/widgetKinds";
 
 /**
  * Whether the agent widget is on a Home or Lock Screen. False in a build without widgets and in

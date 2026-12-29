@@ -4,7 +4,7 @@ import { createCell, createShared, derived, subscribeAll } from "../../bridge/so
 import type { PhoneCore } from "../../runtime.ts";
 import type { InboxEnvironment } from "../chats/model/inboxModel.ts";
 import { canChangeNodeSettings } from "../settings/model/nodeSettingsTargets.ts";
-import { createCliProxyHubReads } from "./cliProxyHubReads.ts";
+import { cliProxyHubReads } from "./cliProxyHubReads.ts";
 import { describeProviderLimits, nextLimitResetDelay } from "./model/limitsPresentation.ts";
 import {
   deriveProviderLimitsView,
@@ -59,7 +59,7 @@ export function createUsageSession(core: PhoneCore) {
   const data = createStatisticsData(
     createNodeStatisticsLoader({
       readClient: clientOf,
-      hubReads: createCliProxyHubReads(clientOf),
+      hubReads: cliProxyHubReads(core),
     }),
   );
   const resetCredits = createResetCredits(core, { onRefreshed: data.refresh });

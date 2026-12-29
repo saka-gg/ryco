@@ -356,7 +356,7 @@ describe("mobile launch graph boundaries", () => {
     expect(chainsTo(LAUNCH_ENTRY, [/^apps\/mobile\/src\/widgets\/(?!WidgetsBridge)/u])).toEqual([]);
     expect(
       chainsTo("src/widgets/mobileWidgetsRuntime.tsx", [
-        /^apps\/mobile\/src\/widgets\/widgetsRuntime\.ts$/u,
+        /^packages\/mobile-core\/src\/features\/widgets\/model\/widgetsRuntime\.ts$/u,
       ]),
     ).not.toEqual([]);
     // The sign-in screen empties the widgets with a module that loads none of their models.
@@ -365,7 +365,8 @@ describe("mobile launch graph boundaries", () => {
     );
     expect(
       chainsTo("src/widgets/clearWidgets.ts", [
-        /^apps\/mobile\/src\/widgets\/(?:subscriptionUsageSnapshot|widgetsRuntime|mobileWidgetsRuntime)\.tsx?$/u,
+        /^apps\/mobile\/src\/widgets\/mobileWidgetsRuntime\.tsx$/u,
+        /^packages\/mobile-core\/src\/features\/widgets\/model\/(?:subscriptionUsageSnapshot|widgetsRuntime)\.ts$/u,
         /^packages\/client-runtime\/src\/usage\//u,
       ]),
     ).toEqual([]);
@@ -405,7 +406,7 @@ describe("mobile launch graph boundaries", () => {
     // The walker sees the lazy module's own graph, so an empty result is not a blind spot.
     expect(
       chainsTo("src/liveActivity/mobileLiveActivity.tsx", [
-        /^apps\/mobile\/src\/liveActivity\/liveActivityRuntime\.ts$/u,
+        /^packages\/mobile-core\/src\/features\/widgets\/model\/liveActivityRuntime\.ts$/u,
       ]),
     ).not.toEqual([]);
     // The sign-in screen ends the cards with a module that loads neither the runtime nor the Inbox.
@@ -416,6 +417,7 @@ describe("mobile launch graph boundaries", () => {
       chainsTo("src/liveActivity/endLiveActivities.ts", [
         /^apps\/mobile\/src\/liveActivity\/(?!endLiveActivities)/u,
         /^apps\/mobile\/src\/features\//u,
+        /^packages\/mobile-core\/src\/features\//u,
         /^packages\/client-runtime\/src\/state\//u,
       ]),
     ).toEqual([]);

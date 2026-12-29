@@ -48,7 +48,7 @@ final class HostServiceDispatcher: Sendable {
     var queues: [String: AsyncStream<Job>.Continuation] = [:]
     for service in [
       "storage", "secrets", "device-key", "device-secrets", "client-cache", "attachments",
-      "notifications", "push-key",
+      "notifications", "push-key", "live-activity", "widgets",
     ] {
       let (jobs, continuation) = AsyncStream<Job>.makeStream()
       queues[service] = continuation
@@ -333,6 +333,43 @@ final class HostServiceDispatcher: Sendable {
       case HostPushKeyClearBadgeCall.name:
         return try await call(HostPushKeyClearBadgeCall.self) { _ in
           try await services.pushKeys.clearBadge()
+          return .init()
+        }
+      case HostLiveActivityListCall.name:
+        return try await call(HostLiveActivityListCall.self) { _ in
+          .init(cards: await services.liveActivities.cards())
+        }
+      case HostLiveActivityStartCall.name:
+        return try await call(HostLiveActivityStartCall.self) {
+          .init(activityId: try await services.liveActivities.start($0))
+        }
+      case HostLiveActivityUpdateCall.name:
+        return try await call(HostLiveActivityUpdateCall.self) {
+          try await services.liveActivities.update($0)
+          return .init()
+        }
+      case HostLiveActivityEndCall.name:
+        return try await call(HostLiveActivityEndCall.self) {
+          try await services.liveActivities.end($0)
+          return .init()
+        }
+      case HostLiveActivityDismissAllCall.name:
+        return try await call(HostLiveActivityDismissAllCall.self) {
+          await services.liveActivities.dismissAll(endedOnly: $0.endedOnly)
+          return .init()
+        }
+      case HostWidgetsInstalledCall.name:
+        return try await call(HostWidgetsInstalledCall.self) { _ in
+          await services.widgets.surfaces()
+        }
+      case HostWidgetsWriteTimelineCall.name:
+        return try await call(HostWidgetsWriteTimelineCall.self) {
+          try await services.widgets.write($0.timeline, kind: $0.kind)
+          return .init()
+        }
+      case HostWidgetsClearCall.name:
+        return try await call(HostWidgetsClearCall.self) {
+          try await services.widgets.clear(kind: $0.kind)
           return .init()
         }
       default:

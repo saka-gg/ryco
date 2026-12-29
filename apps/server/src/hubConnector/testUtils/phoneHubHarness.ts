@@ -1,6 +1,11 @@
 import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 
-import { WS_METHODS, type ClientOrchestrationCommand } from "@ryco/contracts";
+import {
+  ProviderInstanceId,
+  TurnId,
+  WS_METHODS,
+  type ClientOrchestrationCommand,
+} from "@ryco/contracts";
 import { HubAccountId } from "@ryco/contracts/hosted-identity";
 import {
   HubDeviceGrantId,
@@ -198,6 +203,61 @@ export interface PhoneHubHarness {
   readonly dispose: () => Promise<void>;
 }
 
+/** The shell with a turn that runs in every thread. */
+function withRunningTurns<
+  Shell extends {
+    readonly threads: ReadonlyArray<{ readonly id: string; readonly runtimeMode: string }>;
+  },
+>(shell: Shell): Shell {
+  const startedAt = new Date().toISOString();
+  return {
+    ...shell,
+    threads: shell.threads.map((thread) => ({
+      ...thread,
+      session: {
+        threadId: thread.id,
+        status: "running",
+        providerName: "codex",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        activeTurnId: TurnId.make("turn-running"),
+        lastError: null,
+        updatedAt: startedAt,
+        runtimeMode: thread.runtimeMode,
+      },
+      latestTurn: {
+        turnId: TurnId.make("turn-running"),
+        state: "running",
+        requestedAt: startedAt,
+        startedAt,
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    })),
+  };
+}
+
+/** The shell with its first thread temporary, and its second one started by that one's agent. */
+function withTemporaryThread<
+  Shell extends { readonly threads: ReadonlyArray<{ readonly id: string }> },
+>(shell: Shell): Shell {
+  const temporary = {
+    rule: { afterMinutes: 60, onClose: false, onSettle: false },
+    since: new Date().toISOString(),
+  };
+  const parentThreadId = shell.threads[0]?.id;
+  const lineage = { parentThreadId, rootThreadId: parentThreadId, relationship: "delegated" };
+  return {
+    ...shell,
+    threads: shell.threads.map((thread, index) =>
+      index === 0
+        ? Object.assign({}, thread, { temporary })
+        : index === 1
+          ? Object.assign({}, thread, { lineage })
+          : thread,
+    ),
+  };
+}
+
 export function createPhoneHubHarness(options: {
   readonly nodes: number;
   readonly threadsPerNode?: number;
@@ -207,6 +267,12 @@ export function createPhoneHubHarness(options: {
   readonly pushTopics?: ReadonlyArray<string>;
   /** Where it answers. Its nodes are enrolled at `HUB_ORIGIN`, so at another one they stay offline. */
   readonly origin?: string;
+  /** The Hub also updates and starts Live Activities. */
+  readonly liveActivities?: boolean;
+  /** Every thread runs a turn. */
+  readonly working?: boolean;
+  /** The first thread of a machine is a temporary chat, whose agent started the second one. */
+  readonly temporary?: boolean;
 }): PhoneHubHarness {
   const { role = "operator", origin = HUB_ORIGIN } = options;
   const hubKey = generateKeyPairSync("ed25519");
@@ -266,11 +332,13 @@ export function createPhoneHubHarness(options: {
       },
       readShell: (_index, seeded) => {
         const held = shellHold;
+        const told = options.temporary === true ? withTemporaryThread(seeded) : seeded;
+        const shell = options.working === true ? withRunningTurns(told) : told;
         return held === null
-          ? Effect.succeed(seeded)
+          ? Effect.succeed(shell)
           : Effect.as(
               Effect.promise(() => held),
-              seeded,
+              shell,
             );
       },
       onShellServed: () => undefined,
@@ -402,7 +470,14 @@ export function createPhoneHubHarness(options: {
         return { available: false };
       case NATIVE_PUSH_CAPABILITY_PATH:
         if (options.pushTopics === undefined) throw new HubRefusal(404, "not_found");
-        return { protocolVersion: 1, platforms: ["ios"], topics: options.pushTopics };
+        return {
+          protocolVersion: 1,
+          platforms: ["ios"],
+          topics: options.pushTopics,
+          ...(options.liveActivities === true
+            ? { liveActivities: true, liveActivityStart: true }
+            : {}),
+        };
       case NATIVE_HANDOFF_START_PATH: {
         mint();
         const handoffId = secret();

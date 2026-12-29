@@ -6,6 +6,7 @@ import { watchSocket, type WatchedSocket } from "./diagnostics/connectionLog.ts"
 import { watchConnections } from "./diagnostics/watchConnections.ts";
 import { createFeatures } from "./features.ts";
 import { notificationService } from "./features/notifications/service.ts";
+import { widgetService } from "./features/widgets/service.ts";
 import { createHubDevice } from "./host/hubDevice.ts";
 import { createHostClientCache } from "./host/clientCache.ts";
 import { createHostAttachmentFiles } from "./host/attachmentFiles.ts";
@@ -13,6 +14,7 @@ import type { NativeHost } from "./host/native.ts";
 import { createNotificationDevice } from "./host/notificationDevice.ts";
 import { createHostServices } from "./host/services.ts";
 import { createHostAppLifecycle } from "./host/signals.ts";
+import { createWidgetDevice } from "./host/widgetDevice.ts";
 import { createMobileHttpClient } from "./platform/httpClient.ts";
 import type { InflateRaw } from "./platform/hubHost.ts";
 import { createPhoneCore } from "./runtime.ts";
@@ -83,6 +85,7 @@ export function startCore(
     services,
     config.push,
   );
+  const { device: widgets, receive: receiveWidgetSignal } = createWidgetDevice(services);
   const hub = createHubDevice(services, config, options.inflateRaw ?? null);
   const core = createPhoneCore({
     config: {
@@ -123,6 +126,7 @@ export function startCore(
     randomUUID: () => host.randomUUID(),
     attachmentFiles: files,
     notifications,
+    widgets,
   });
 
   const server = createBridgeServer({
@@ -132,7 +136,7 @@ export function startCore(
     onSignal: (name, payload) => {
       if (name === "upload-progress") reportProgress(payload);
       else if (name === "device-token-changed") deviceTokenChanged();
-      else receiveSignal(name, payload);
+      else if (!receiveWidgetSignal(name, payload)) receiveSignal(name, payload);
     },
     onServiceReply: settle,
     epoch: host.randomUUID(),
@@ -141,7 +145,12 @@ export function startCore(
     ...(options.validateOutput === undefined ? {} : { validateOutput: options.validateOutput }),
   });
   server.start();
-  const stops = [watchConnections(core), core.start(), notificationService(core).start()];
+  const stops = [
+    watchConnections(core),
+    core.start(),
+    notificationService(core).start(),
+    widgetService(core).start(),
+  ];
   return {
     receive: server.receive,
     dispose: () => {

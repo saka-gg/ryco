@@ -166,6 +166,12 @@ interface ServicePayload {
   readonly sql: string;
   readonly params: Array<string | number | null>;
   readonly text?: string | null;
+  readonly activityId: string;
+  readonly state: string;
+  readonly endedOnly: boolean;
+  readonly pushUpdates: boolean;
+  readonly kind: string;
+  readonly timeline: string;
 }
 
 /** What the person does on the sign-in page: the URL it ends with, or null when they close it. */
@@ -181,6 +187,7 @@ export interface FakeHostOptions {
   readonly deviceKey?: FakeDeviceKey;
   readonly clientCache?: SnapshotDbHandle;
   readonly alerts?: ReturnType<typeof createFakePhoneAlerts>;
+  readonly widgets?: ReturnType<typeof createFakeWidgets>;
   readonly signInPage?: SignInPage;
   /** The files earlier launches left, by reference. Later ones go into the host's `files`. */
   readonly files?: Map<string, StoredFile>;
@@ -241,6 +248,22 @@ export function createFakePhoneAlerts() {
   };
 }
 
+/** The widgets on the phone's screens, what was written for them, and its cards. */
+export function createFakeWidgets(installed: ReadonlyArray<string> = []) {
+  return {
+    installed: new Set(installed),
+    /** Whether iOS answers which widgets are on a screen. */
+    answers: true,
+    /** iOS: "Show Previews: Never". */
+    hidesPreviews: false,
+    timelines: new Map<string, unknown>(),
+    cards: new Map<string, unknown>(),
+    started: 0,
+    /** Whether the last card asked for push updates. */
+    asksForPush: false,
+  };
+}
+
 /**
  * The real core in Node, on Node's own fetch, WebSocket and timers, with the
  * host's services in memory. Every value it sends is checked against its
@@ -263,6 +286,7 @@ export function startFakeHost(options: FakeHostOptions = {}) {
   const client = createBridgeClient();
   const clientCache = options.clientCache ?? createTestClientCache();
   const alerts = options.alerts ?? createFakePhoneAlerts();
+  const widgets = options.widgets ?? createFakeWidgets();
   const files = options.files ?? new Map<string, StoredFile>();
   const earlierFiles = [...files.keys()];
   /** Runs before a picked file is read; a test can make it wait. */
@@ -395,6 +419,49 @@ export function startFakeHost(options: FakeHostOptions = {}) {
         return {};
       },
     },
+    "live-activity": {
+      list: () => ({
+        cards: [...widgets.cards.keys()].map((activityId) => ({
+          activityId,
+          updatedAt: 0,
+          staleAt: null,
+        })),
+      }),
+      start: ({ state, pushUpdates }) => {
+        widgets.asksForPush = pushUpdates;
+        const activityId = `card-${(widgets.started += 1)}`;
+        widgets.cards.set(activityId, JSON.parse(state));
+        return { activityId };
+      },
+      update: ({ activityId, state }) => {
+        if (!widgets.cards.has(activityId)) throw new Error("The card is gone.");
+        widgets.cards.set(activityId, JSON.parse(state));
+        return {};
+      },
+      end: ({ activityId }) => {
+        widgets.cards.delete(activityId);
+        return {};
+      },
+      dismissAll: ({ endedOnly }) => {
+        if (!endedOnly) widgets.cards.clear();
+        return {};
+      },
+    },
+    widgets: {
+      installed: () => ({
+        kinds: widgets.answers ? [...widgets.installed] : null,
+        hidesPreviews: widgets.hidesPreviews,
+      }),
+      writeTimeline: ({ kind, timeline }) => {
+        widgets.timelines.set(kind, JSON.parse(timeline));
+        return {};
+      },
+      clear: ({ kind }) => {
+        if (kind === null) widgets.timelines.clear();
+        else widgets.timelines.delete(kind);
+        return {};
+      },
+    },
     passkeys: { supported: () => ({ supported: false }) },
     "background-stay": {
       hold: async (_payload, signal) => {
@@ -451,6 +518,7 @@ export function startFakeHost(options: FakeHostOptions = {}) {
     unwritable,
     stays,
     alerts,
+    widgets,
     files,
     beforeRead,
     upload,

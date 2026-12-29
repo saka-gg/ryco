@@ -7,7 +7,7 @@ import {
   readLiveActivityPushToken,
   readLiveActivityPushToStartToken,
   subscribeLiveActivityPushToken,
-} from "../../liveActivity/liveActivityTokenStore";
+} from "@ryco/mobile-core/features/widgets/model/liveActivityTokenStore";
 import { isAppInFront, subscribeAppInFront } from "../../platform/appInFront";
 import { readMobileNativePlatform, readMobilePushBuild } from "../../platform/config";
 import { mobileKV } from "../../platform/kv";

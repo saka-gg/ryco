@@ -34,6 +34,7 @@ import { chatsContract } from "../../src/features/chats/contract.ts";
 import { chatsFeature } from "../../src/features/chats/feature.ts";
 import { resetSavedProjectIconsForTests } from "../../src/persistence/savedProjectIcons.ts";
 import { createPhoneCore, type PhoneCore } from "../../src/runtime.ts";
+import { createFakeWidgetDevice } from "./fakeWidgetDevice.ts";
 import { createTestClientCache } from "./clientCache.ts";
 import { createBridgeClient } from "./fakeHost.ts";
 import { createFakeHubDevice } from "./fakeHubHost.ts";
@@ -195,6 +196,7 @@ export async function startMachinesHost<Contract extends FeatureContract>(
     now: () => performance.now(),
     hub: createFakeHubDevice(),
     notifications: createFakeNotifications(),
+    widgets: createFakeWidgetDevice(),
     randomUUID: () => crypto.randomUUID(),
     crashLog: {
       read: async () => crashLog.text,

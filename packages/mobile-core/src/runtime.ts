@@ -31,6 +31,7 @@ import { createSavedEnvironmentKV } from "./connection/savedEnvironmentKv.ts";
 import { createSavedSessionHints } from "./connection/savedSessionHints.ts";
 import type { HubDevice } from "./host/hubDevice.ts";
 import type { NotificationDevice } from "./host/notificationDevice.ts";
+import type { WidgetDevice } from "./host/widgetDevice.ts";
 import { createPhoneHub, type PhoneHub } from "./hostedHub/phoneHub.ts";
 import type { AttachmentFilesService } from "./features/composer/attachmentFiles.ts";
 import { createComposer, type Composer } from "./features/composer/composer.ts";
@@ -72,6 +73,7 @@ export interface CorePlatform {
   readonly randomUUID: () => string;
   readonly attachmentFiles: AttachmentFilesService;
   readonly notifications: NotificationDevice;
+  readonly widgets: WidgetDevice;
 }
 
 /** What every feature builds on. A feature reads the shared stores beside it. */

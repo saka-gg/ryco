@@ -48,12 +48,14 @@ apps/ios/
     Platform/                RycoPlatform behind the protocols the core asks for
     Support/                 views every feature uses (TopicReader)
   NotificationService/     the extension that opens the alerts the Hub sends
+  Widgets/                 the extension with the Live Activity and the widgets
   Tests/                   unit tests inside the app: routes and navigation
   UITests/                 XCUITest, run by scripts/e2e.ts
   scripts/                 generate, run, test, lend out simulators
   Packages/RycoDesign/     colors, type, components, the gallery; see its README
   Packages/RycoPlatform/   Keychain, SQLite, Secure Enclave, lifecycle, sign-in, in plain Swift;
-                           its product RycoPush is what the app shares with the extension
+                           its product RycoPush is what the app shares with the notification
+                           extension, RycoGlance what it shares with the widgets
   Packages/RycoRuntime/    the JavaScript host and the Swift side of the bridge
     Contract/Generated/      Swift types of every topic and command; never edited by hand
     Contract/                the protocols those types conform to, KeyedList
@@ -585,6 +587,36 @@ asked, before something is searched; each then answers when it can, at most 20 r
 each machine). A result carries
 its target, which the screen opens through the router.
 
+### The Live Activity and the widgets
+
+`features/widgets` in the core decides what they say; `Widgets/` draws it. The Hub's side of a card is
+[live-activity-push.md](live-activity-push.md). The Expo app imports the same models.
+
+- **What crosses over** is one JSON file per widget in the App Group (`GlanceStore` in RycoGlance): the entries
+  ahead of time, each with its links. The extension has no push key, no keychain group and no way to the Hub.
+  When the gate locks or the person signs out, the core ends the cards and clears the files.
+- **The core writes only for widgets that are on a screen**, deletes the file of one that no longer is, and runs a card only when Live Activity is on in
+  the Notifications settings and allowed in iOS.
+- **Tokens** come from `AgentCards` as signals, also of a card that a push or an earlier launch started, and go
+  into the registration at the Hub, when it offers that and the person switched it on. They are never logged.
+- **A link** is a path of the route table; the extension puts its own app's scheme before it, so a tap can only
+  open this variant.
+- **The words** are in the extension's own String Catalog: a push brings only counts, and the
+  gallery reads its labels from the bundle.
+- **Names**: chat titles show also on a locked phone. Where iOS is set to never show previews of Ryco's
+  alerts, the core sends the tasks without title and project, and the views say "Task". Turning that on, a
+  sign-out, another account and a machine that leaves the list take the names off the card and the widget also
+  while no machine is connected; the card starts again once one is. A machine that is only out of reach or
+  switched off keeps them until they go out of date.
+- **Temporary chats** are in none of it, nor the chats their agents started (`chats/model/lastingThreads.ts`):
+  what is written outside the app outlives them.
+- **Offline** the last timeline stays and goes out of date on its own. The limits go at once when their machine
+  leaves the list or this phone loses owner access to it.
+- **To see them**: `WidgetRenderTests` draws the card and every family in every state, light and dark, at the
+  default and the largest text, and fails when one is cut off. `WidgetTests` uses them on the Home Screen,
+  the Dynamic Island and the Lock Screen.
+- `AgentActivityAttributes` has to keep its name, because the Hub's start push names it.
+
 ### The Hub
 
 `hostedHub/` signs in, keeps the relay connections and owns their recovery, for this app and for
@@ -822,7 +854,8 @@ there, not the scratch node's, which listens on 127.0.0.1.
 
 Run `generate.sh` again after adding, moving or removing a Swift file in the app target. Build output
 goes to `~/Library/Caches/ryco-native/dd/<checkout>-<hash of its path>` (`RYCO_IOS_DERIVED_DATA` changes that), for a
-phone to `~/Library/Caches/ryco-native/dd/device`.
+phone to `~/Library/Caches/ryco-native/dd/device`. To read the path yourself, source `scripts/env.sh`
+from bash: in zsh it gives the wrong one, the same for several checkouts.
 
 **A core from elsewhere.** A Development build started with `RYCO_CORE_URL` (`run.sh --core-url`)
 downloads the core from there instead of using the one inside the app. Any static file server over
@@ -913,30 +946,14 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   can lie outside the activities the phone holds, and the ring is empty until the agent reports again.
 - **Hub**: email and password sign-in without the browser is only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
-- **Live Activity and widgets** are only in `apps/mobile` (`src/liveActivity`, `src/widgets`,
-  `modules/ryco-widgets`, `plugins/withIosWidgetExtension.cjs`; the protocol is
-  [live-activity-push.md](live-activity-push.md)). The plan:
-  1. _Target._ `RycoWidgets`, a WidgetKit extension in `project.yml` (`<id>.widgets`), with the agent card,
-     the agent widget and the subscription usage widget. Move the views of `modules/ryco-widgets/extension` over;
-     they are SwiftUI already. `NSSupportsLiveActivities` goes into the app's Info.plist.
-  2. _Shared data._ A package product next to RycoPush with `AgentActivityAttributes`, its content state and the
-     timeline store, and nothing of RycoPush: the widgets never need the push key. The type has to keep the name
-     `AgentActivityAttributes`, which the Hub's start push names. They use the App Group `group.<id>`, in a
-     directory of their own beside `alert-excerpts`.
-  3. _Core._ `agentActivityModel.ts` is there already. Move `liveActivityRuntime.ts`, `liveActivityPush.ts`,
-     `liveActivityTokenStore.ts`, `agentWidgetTimeline.ts`, `subscriptionUsageSnapshot.ts`, `widgetTimeline.ts` and
-     `widgetsRuntime.ts` behind a `WidgetDevice` in `src/host/`, as `NotificationDevice` is. Start both from
-     `notificationService`, and end the cards and clear the timelines when the gate locks.
-  4. _Host services._ `live-activity`: `list`, `start` (with or without push), `update`, `end`, `dismissAll`; `widgets`:
-     `writeTimeline`, `clear`. Signals: a card's update token (`activityId`, `token` or null) and the push-to-start
-     token.
-  5. _Tokens._ Swift follows `Activity.pushTokenUpdates`, `Activity.activityUpdates` and
-     `Activity.pushToStartTokenUpdates` from launch, also of cards an earlier launch or a push started, and passes
-     every token on. The core puts them into the registration it sends the Hub anyway (`liveActivityToken`,
-     `liveActivityStartToken`), only when the Hub offers it and the person switched it on.
-  6. _Settings._ Two rows more in `features/settings/pages/notifications.ts`, for the preferences `liveActivitiesEnabled` and
-     `liveActivityStartByPush`, which the core already keeps.
-  7. _Links._ A tap opens the app with a link; only paths of the route table.
+- **Live Activity and widgets**: never tried against the Hub's push, which takes a real iPhone. It needs the
+  App Group on the app's id and on `<id>.widgets`, and Push Notifications on the app's id, in the team's
+  account; a Hub that lists the app's id as a topic, has an APNs key that may send to
+  `<id>.push-type.liveactivity`, and answers `liveActivities` (and `liveActivityStart`); then Background
+  alerts and Live Activity on in the settings. The minimal Dynamic Island, which takes a second app's
+  activity, and the widgets placed on the Lock Screen were never seen on a device. The Expo app still has its own Swift and its own feed (`src/liveActivity`,
+  `modules/ryco-widgets`). A push of the Hub
+  brings its own counts, and those do not leave temporary chats out.
 - **Notifications**: whether an alert that arrives in front shows is asked of the running core; while it still
   starts, every one shows. Approve needs previews to be shown always, and iPhones with Face ID come set to
   "When Unlocked"; most people therefore get Open and Deny.

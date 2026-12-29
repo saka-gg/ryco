@@ -38,6 +38,7 @@ import { sourceControlFeature } from "../../src/features/sourceControl/feature.t
 import { threadFeature } from "../../src/features/thread/feature.ts";
 import type { NotificationDevice } from "../../src/host/notificationDevice.ts";
 import { createPhoneCore } from "../../src/runtime.ts";
+import { createFakeWidgetDevice } from "./fakeWidgetDevice.ts";
 import { createTestClientCache } from "./clientCache.ts";
 import { createBridgeClient } from "./fakeHost.ts";
 import { createFakeHubDevice } from "./fakeHubHost.ts";
@@ -211,6 +212,7 @@ export function startThreadHost(notifications: NotificationDevice = createFakeNo
     hub: createFakeHubDevice(),
     crashLog: { read: async () => null, write: async () => undefined },
     notifications,
+    widgets: createFakeWidgetDevice(),
     attachmentFiles: {
       readDataUrl: async () => "",
       save: async (name) => name,

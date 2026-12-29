@@ -135,6 +135,37 @@ public protocol PushKeys: Sendable {
   func clearBadge() async throws
 }
 
+/// The card of the running agents on the Lock Screen and in the Dynamic Island. A state is the
+/// core's JSON; times are epoch milliseconds.
+public protocol LiveActivities: Sendable {
+  /// The cards that still show work.
+  func cards() async -> [HostLiveActivityCard]
+  /// Returns the new card's id. One that gets no push token starts without.
+  func start(_ card: HostLiveActivityStartCall) async throws -> String
+  /// Throws for a card that is gone.
+  func update(_ card: HostLiveActivityUpdateCall) async throws
+  func end(_ card: HostLiveActivityEndCall) async throws
+  func dismissAll(endedOnly: Bool) async
+  /// The permission and the tokens there are, then every change. Asked once.
+  func events() -> AsyncStream<LiveActivityEvent>
+}
+
+public enum LiveActivityEvent: Sendable {
+  case permission(HostLiveActivityPermissionSignal)
+  case token(HostLiveActivityTokenSignal)
+  case startToken(HostLiveActivityStartTokenSignal)
+}
+
+/// What the app's widgets show, in files they share with the app.
+public protocol WidgetTimelines: Sendable {
+  /// The kinds on a Home or Lock Screen, and whether iOS hides previews of the app's alerts.
+  func surfaces() async -> HostWidgetsInstalledCall.Result
+  /// Replaces the file of a kind and has its widgets read it.
+  func write(_ timeline: String, kind: String) async throws
+  /// Nil clears every kind.
+  func clear(kind: String?) async throws
+}
+
 /// The app half of `AppLifecycleService`.
 public protocol AppPhaseSource: Sendable {
   /// The current phase first, then every change.
@@ -161,6 +192,8 @@ public struct PlatformServices: Sendable {
   public var attachments: any AttachmentFiles
   public var notifications: any UserNotifications
   public var pushKeys: any PushKeys
+  public var liveActivities: any LiveActivities
+  public var widgets: any WidgetTimelines
   public var appPhase: any AppPhaseSource
   public var networkPath: any NetworkPathSource
 
@@ -178,6 +211,8 @@ public struct PlatformServices: Sendable {
     attachments: any AttachmentFiles,
     notifications: any UserNotifications,
     pushKeys: any PushKeys,
+    liveActivities: any LiveActivities,
+    widgets: any WidgetTimelines,
     appPhase: any AppPhaseSource,
     networkPath: any NetworkPathSource
   ) {
@@ -194,6 +229,8 @@ public struct PlatformServices: Sendable {
     self.attachments = attachments
     self.notifications = notifications
     self.pushKeys = pushKeys
+    self.liveActivities = liveActivities
+    self.widgets = widgets
     self.appPhase = appPhase
     self.networkPath = networkPath
   }

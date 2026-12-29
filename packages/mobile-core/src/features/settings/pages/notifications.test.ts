@@ -27,10 +27,14 @@ const asked = (granted: boolean) => {
 };
 
 describe("the notifications page", () => {
-  it("starts with one switch, off, and asks for nothing", async () => {
+  it("starts with the alerts off beside the Lock Screen's switch, and asks for nothing", async () => {
     const alerts = asked(true);
     const phone = launch({ alerts });
-    await phone.until(() => expect(phone.sections()).toHaveLength(1));
+    await phone.until(() => expect(phone.sections()).toHaveLength(2));
+    expect(phone.sections()[1]).toMatchObject({
+      id: "lock-screen",
+      rows: [{ id: "live-activity" }],
+    });
     expect(phone.sections()[0]?.rows).toMatchObject([
       { id: "thread-alerts", label: "Thread alerts", isEnabled: true, control: { isOn: false } },
     ]);

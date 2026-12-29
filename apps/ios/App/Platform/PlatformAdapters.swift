@@ -25,6 +25,8 @@ extension PlatformServices {
       attachments: StoredAttachments(store: .shared),
       notifications: SystemNotifications(),
       pushKeys: SharedPushKeys(),
+      liveActivities: AgentCards(),
+      widgets: SharedWidgets(),
       appPhase: LifecycleSource(lifecycle: lifecycle),
       networkPath: LifecycleSource(lifecycle: lifecycle))
   }

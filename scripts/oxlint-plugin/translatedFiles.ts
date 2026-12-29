@@ -377,5 +377,6 @@ export const TRANSLATED_UI_FILES: ReadonlyArray<string> = [
   "packages/mobile-core/src/features/voice/dictation.ts",
   "packages/mobile-core/src/features/voice/model/rateLabel.ts",
   "packages/mobile-core/src/features/voice/reader.ts",
+  "packages/mobile-core/src/features/widgets/service.ts",
   "packages/mobile-core/src/i18n/mobileI18n.ts",
 ];

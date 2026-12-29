@@ -7,6 +7,8 @@ import {
 import { CliProxyHubReads, cliProxyHubsSupported } from "@ryco/client-runtime/usage";
 import type { EnvironmentId } from "@ryco/contracts";
 
+import type { PhoneCore } from "../../runtime.ts";
+
 /**
  * An app's CLIProxyAPI hub reads, by the policy every client shares
  * (`@ryco/client-runtime/usage` `CliProxyHubReads`): a read answers again for 30 s, identical
@@ -37,5 +39,18 @@ export function createCliProxyHubReads(
     }
     knownConfigs = next;
   });
+  return reads;
+}
+
+const readsOf = new WeakMap<object, CliProxyHubReads>();
+
+/** The core's one: what the Limits page and the widget ask for joins. */
+export function cliProxyHubReads(core: Pick<PhoneCore, "settings">): CliProxyHubReads {
+  const { settings } = core;
+  let reads = readsOf.get(settings);
+  if (reads === undefined) {
+    reads = createCliProxyHubReads(settings.clientOf);
+    readsOf.set(settings, reads);
+  }
   return reads;
 }
