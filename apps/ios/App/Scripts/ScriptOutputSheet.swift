@@ -67,6 +67,7 @@ struct ScriptOutputSheet: View {
           .rycoFont(.footnote, .medium)
           .foregroundStyle(state.tone == .failed ? .ryco.dangerForeground : .ryco.foreground)
           .monospacedDigit()
+          .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("scripts.output.status")
       }
       if let problem = runner.error ?? state.notice {

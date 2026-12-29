@@ -169,13 +169,19 @@ async function addScripts(origin: string, token: string): Promise<void> {
   if (!response.ok) throw new Error(`No scripts: ${await response.text()}`);
 }
 
+export interface ScratchNodeOptions {
+  readonly hub?: ScratchNodeHub;
+  /** It has no project, for one to be copied to it. */
+  readonly isEmpty?: boolean;
+}
+
 /** Another process can take the free port before the server does; then the next one is tried. */
 export async function startScratchNode(
-  options: { readonly hub?: ScratchNodeHub } = {},
+  options: ScratchNodeOptions = {},
   attempts = 3,
 ): Promise<ScratchNode> {
   try {
-    return await startOnFreePort(options.hub);
+    return await startOnFreePort(options);
   } catch (error) {
     if (attempts > 1 && String(error).includes("EADDRINUSE")) {
       return startScratchNode(options, attempts - 1);
@@ -184,7 +190,7 @@ export async function startScratchNode(
   }
 }
 
-async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<ScratchNode> {
+async function startOnFreePort({ hub, isEmpty }: ScratchNodeOptions): Promise<ScratchNode> {
   fs.mkdirSync(homes, { recursive: true });
   const root = fs.mkdtempSync(path.join(homes, "e2e-"));
   const home = path.join(root, "home");
@@ -204,6 +210,11 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   });
   fs.writeFileSync(path.join(project, ".gitignore"), ".env\n");
   fs.writeFileSync(path.join(project, "favicon.svg"), PROJECT_ICON);
+  // A worktree needs a commit to start from.
+  await run("git", ["-C", project, "add", "--all"], { env: cleanEnvironment() });
+  const author = ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid"];
+  const commit = ["commit", "--quiet", "--no-gpg-sign", "--no-verify", "--message", "Demo"];
+  await run("git", ["-C", project, ...author, ...commit], { env: cleanEnvironment() });
   fs.writeFileSync(agent, agentScript(), { mode: 0o755 });
   fs.writeFileSync(path.join(home, "userdata/settings.json"), JSON.stringify(settings(agent)));
   if (hub !== undefined) writeHubIdentity(path.join(home, "userdata/hub-identity.json"));
@@ -270,8 +281,10 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   let environmentId: string;
   try {
     environmentId = await waitUntilReady(origin, running.server, home, log);
-    await command("project", "add", project, "--title", "Demo project");
-    await addScripts(origin, (await command("auth", "session", "issue", "--token-only")).trim());
+    if (isEmpty !== true) {
+      await command("project", "add", project, "--title", "Demo project");
+      await addScripts(origin, (await command("auth", "session", "issue", "--token-only")).trim());
+    }
   } catch (error) {
     await stop();
     throw error;

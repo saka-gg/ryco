@@ -196,6 +196,7 @@ extension RycoChoice {
 /// selected row. A disabled row stays readable, so its detail can say why.
 public struct RycoOptionRow<Icon: View>: View {
   @Environment(\.isEnabled) private var isEnabled
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   private let title: String
   private let detail: String
   private let isSelected: Bool
@@ -224,7 +225,7 @@ public struct RycoOptionRow<Icon: View>: View {
           Text(title)
             .rycoFont(.body, .bold)
             .foregroundStyle(.ryco.foreground)
-            .lineLimit(1)
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
           Text(detail)
             .rycoFont(.label, .medium)
             .foregroundStyle(.ryco.foregroundMuted)

@@ -8,15 +8,21 @@ struct HardwareShortcuts: View {
 
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
+  /// Not a `TopicReader`: without them the app works as it does without a keyboard, so there is
+  /// no loading or failure to show.
+  @State private var store: TopicStore<KeyboardShortcutsTopic>?
 
   var body: some View {
-    TopicReader(topic) { store, _ in
-      ForEach(store.lists.shortcuts.rows) { row in
+    ZStack {
+      ForEach(store?.topic == topic ? store?.lists.shortcuts.rows ?? [] : []) { row in
         if let key = row.value.key.first {
           Button(row.value.title) { run(row.value) }
             .keyboardShortcut(KeyEquivalent(key), modifiers: .command)
         }
       }
+    }
+    .onChange(of: topic, initial: true) {
+      if store?.topic != topic { store = core.subscribe(to: topic) }
     }
     // Drawn, but not to be seen, touched or read: iOS leaves out the shortcuts of a hidden view.
     .opacity(0)

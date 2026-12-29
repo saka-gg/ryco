@@ -43,7 +43,10 @@ import XCTest
     let field = app.textFields["scripts.command"]
     field.tap()
     field.typeText("echo typed here")
-    app.buttons["scripts.command.run"].tap()
+    // The sheet makes way for the keyboard first.
+    let typed = app.buttons["scripts.command.run"]
+    try waitUntil(typed, "cannot be tapped") { $0.isEnabled }
+    typed.tap()
     try require(line("typed here"), "The typed command printed nothing.")
     app.buttons["Close"].firstMatch.tap()
     screenshot("scripts with runs")
@@ -66,6 +69,8 @@ import XCTest
     try await node.setOnline(false)
     text.typeText("Ask Ann first.")
     // Leaving the app at once must not lose what was typed last.
+    XCUIDevice.shared.press(.home)
+    _ = app.wait(for: .runningBackground, timeout: 5)
     relaunch()
     try await node.setOnline(true)
     try openTool("Notes", of: chat)
@@ -80,7 +85,7 @@ import XCTest
     let node = try ScratchNode()
     let chat = try await node.startChat("Keys", "Say hello")
     launchFresh(pairingLink: try await node.pairingLink())
-    try require(app.staticTexts[chat].firstMatch, "The chat is not listed.")
+    try require(chatRow(titled: "Keys"), "The chat is not listed.")
 
     app.typeKey("n", modifierFlags: .command)
     try require(app.navigationBars["New Task"], "Command-N opened nothing.")
@@ -103,6 +108,7 @@ import XCTest
     start.tap()
     screenshot("moving")
     try waitUntil(start, "is still there", within: 90) { !$0.exists }
+    XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "The move did not end well.")
     try require(
       sent(containing: "Say hello before the move").firstMatch,
       "The chat did not open on the other machine.", within: 60)
@@ -111,14 +117,19 @@ import XCTest
 
   func testCopiesAProjectToAnotherMachine() async throws {
     try await openMoreTool(
-      "Copy project to another machine…", ofNewChat: "Copy me", "Say hello")
+      "Copy project to another machine…", ofNewChat: "Copy me", "Say hello", withEmptyNode: true)
 
     let start = app.buttons["copy.start"]
     try require(start, "The copy has no screen.")
+    // Nobody reaches the scratch project's remote.
+    let send = app.buttons["copy.mode.Send the files"]
+    try require(send, "The files cannot be sent.", within: 60)
+    if !send.isHittable { app.swipeUp() }
+    send.tap()
     try waitUntil(start, "cannot be tapped", within: 60) { $0.isEnabled }
     screenshotInBothAppearances("copy")
 
-    // The suggested folder is the original's own place, so this Mac's copy needs another one.
+    app.swipeDown()
     app.buttons["copy.folder.change"].tap()
     let parent = app.textFields["copy.folder.parent"]
     try require(parent, "The folder cannot be changed.")
@@ -191,11 +202,10 @@ import XCTest
   }
 
   /// Starts a chat, pairs a second machine and picks an action behind the menu's More.
-  private func openMoreTool(_ title: String, ofNewChat name: String, _ prompt: String)
-    async throws
-  {
+  private func openMoreTool(_ title: String, ofNewChat name: String, _ prompt: String, withEmptyNode isEmpty: Bool = false
+  ) async throws {
     let node = try ScratchNode()
-    let second = try await node.secondNodePairingLink()
+    let second = try await isEmpty ? node.emptyNodePairingLink() : node.secondNodePairingLink()
     let chat = try await node.startChat(name, prompt)
     launchFresh(pairingLink: try await node.pairingLink())
     try open(chat: chat)

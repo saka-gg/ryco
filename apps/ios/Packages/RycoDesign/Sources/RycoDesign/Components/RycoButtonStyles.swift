@@ -51,6 +51,11 @@ public struct RycoTouchShape<Base: Shape>: Shape {
   }
 }
 
+extension Shape where Self == RoundedRectangle {
+  /// A capsule for as long as a button has one line or two; a taller one would cut its text.
+  static var rycoButton: RoundedRectangle { .rect(cornerRadius: 27) }
+}
+
 /// The filled capsule of a screen's main action.
 public struct RycoPrimaryButtonStyle: ButtonStyle {
   public enum Size: Sendable {
@@ -72,8 +77,8 @@ public struct RycoPrimaryButtonStyle: ButtonStyle {
       .padding(.horizontal, size == .compact ? .ryco.x4 : .ryco.x5)
       .padding(.vertical, size == .regular ? .ryco.x3 : .ryco.x2_5)
       .frame(maxWidth: size == .large ? .infinity : nil, minHeight: size == .large ? 54 : nil)
-      .background(.ryco.primary, in: .capsule)
-      .contentShape(RycoTouchShape(.capsule))
+      .background(.ryco.primary, in: .rycoButton)
+      .contentShape(RycoTouchShape(.rycoButton))
       .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
   }
 }
@@ -98,8 +103,8 @@ public struct RycoQuietButtonStyle: ButtonStyle {
       .padding(.horizontal, .ryco.x5)
       .padding(.vertical, .ryco.x2_5)
       .frame(maxWidth: .infinity, minHeight: 54)
-      .rycoSurface(.ryco.card, border: .ryco.border, in: .capsule)
-      .contentShape(.capsule)
+      .rycoSurface(.ryco.card, border: .ryco.border, in: .rycoButton)
+      .contentShape(.rycoButton)
       .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
   }
 }

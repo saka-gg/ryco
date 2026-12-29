@@ -8,6 +8,7 @@ struct ScriptsScreen: View {
   let threadId: String
 
   @Environment(RycoCore.self) private var core
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var command = ""
   @State private var runner = CommandRunner()
   @State private var shown: Run?
@@ -98,15 +99,14 @@ struct ScriptsScreen: View {
         .foregroundStyle(.ryco.foregroundMuted)
         .accessibilityAddTraits(.isHeader)
         .padding(.horizontal, .ryco.x2)
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: .ryco.x2) {
-          field(state).frame(minWidth: 180)
-          runButton(state)
-        }
-        VStack(alignment: .trailing, spacing: .ryco.x2) {
-          field(state)
-          runButton(state)
-        }
+      // One field whatever the text's size: two to choose from would lose what is typed into one.
+      let layout =
+        dynamicTypeSize.isAccessibilitySize
+        ? AnyLayout(VStackLayout(alignment: .trailing, spacing: .ryco.x2))
+        : AnyLayout(HStackLayout(spacing: .ryco.x2))
+      layout {
+        field(state)
+        runButton(state)
       }
       Text(state.place)
         .rycoFont(size: 12, lineHeight: 16)

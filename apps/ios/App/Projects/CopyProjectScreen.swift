@@ -58,6 +58,7 @@ private struct CopyProjectForm: View {
           RycoListSection(form.bringTitle) { options(lists.bring) }
         }
         if !lists.after.rows.isEmpty { after }
+        InlineFooter { footer }
       }
       .padding(.horizontal, .ryco.pageInset)
       .padding(.top, .ryco.x4)
@@ -65,7 +66,7 @@ private struct CopyProjectForm: View {
     }
     .scrollDismissesKeyboard(.interactively)
     .accessibilityIdentifier("copy.page")
-    .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+    .pinnedFooter { footer }
   }
 
   @ViewBuilder private var source: some View {
@@ -299,6 +300,7 @@ private struct CopyProjectProgress: View {
         VStack(alignment: .leading, spacing: .ryco.x4) {
           ForEach(steps.rows) { CopyStepRow(step: $0.value) }
         }
+        InlineFooter { footer }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, .ryco.pageInset)
@@ -306,7 +308,7 @@ private struct CopyProjectProgress: View {
       .padding(.bottom, .ryco.x6)
     }
     .accessibilityIdentifier("copy.steps")
-    .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+    .pinnedFooter { footer }
   }
 
   private var footer: some View {

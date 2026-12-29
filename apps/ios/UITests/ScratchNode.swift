@@ -74,6 +74,11 @@ struct ScratchNode {
     try await post("second-node", [String: String]())
   }
 
+  /// Starts another node without a project, once per run. Returns a link to it.
+  func emptyNodePairingLink() async throws -> String {
+    try await post("empty-node", [String: String]())
+  }
+
   /// Stops the node, and starts it again as it was. Every test shares it, so bring it back.
   func setOnline(_ isOnline: Bool) async throws {
     _ = try await post(isOnline ? "online" : "offline", [String: String]())

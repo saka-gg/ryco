@@ -46,13 +46,14 @@ struct ContinueElsewhereScreen: View {
         }
         targets(store, state)
         facts(state.facts)
+        InlineFooter { footer(state) }
       }
       .padding(.horizontal, .ryco.pageInset)
       .padding(.top, .ryco.x4)
       .padding(.bottom, .ryco.x6)
     }
     .accessibilityIdentifier("move.page")
-    .safeAreaInset(edge: .bottom, spacing: 0) { footer(state) }
+    .pinnedFooter { footer(state) }
   }
 
   private func targets(
