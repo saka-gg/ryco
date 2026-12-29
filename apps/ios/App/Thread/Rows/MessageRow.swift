@@ -28,7 +28,9 @@ struct MessageRow: View {
           content
             .padding(Self.replyInset)
             .frame(maxWidth: .infinity, alignment: .leading)
-          if message.canCopy || message.canUndoFiles { ReplyFooter(message: message) }
+          if message.canCopy || message.canUndoFiles || message.changes != nil {
+            ReplyFooter(message: message)
+          }
         }
       }
     }
@@ -196,6 +198,23 @@ private struct ReplyFooter: View {
   var body: some View {
     HStack(spacing: .ryco.x1) {
       if message.canCopy { MessageCopyButton(messageId: message.messageId) }
+      if let changes = message.changes {
+        RouteLink(
+          ThreadReviewRoute(
+            environmentId: actions.environmentId, threadId: actions.threadId, scope: changes.scope)
+        ) {
+          HStack(spacing: .ryco.x1) {
+            RycoSymbol("doc.text.magnifyingglass", size: 12)
+            Text(changes.label).rycoFont(.caption, .medium)
+          }
+          .foregroundStyle(.ryco.foregroundMuted)
+          .padding(.horizontal, .ryco.x2)
+          .frame(minHeight: 28)
+          .contentShape(RycoTouchShape(.rect))
+        }
+        .buttonStyle(.rycoPress)
+        .accessibilityIdentifier("thread.changes")
+      }
       if message.canUndoFiles {
         Button {
           isAsking = true

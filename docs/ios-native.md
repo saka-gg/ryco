@@ -357,6 +357,27 @@ Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Wai
 while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
 machine sent its projects again.
 
+### Review and source control
+
+`features/review` serves two topics for a chat or for a workspace's uncommitted work: `review.changes`, the files,
+and `review.file`, one file's diff. `model/diffDocument.ts` reads the patch. The diff crosses the bridge as one text
+and one character per line that says what the line is, not as an object per line, so 5,000 lines cost one decode.
+`App/Review/DiffRows.swift` numbers the lines on a worker, and `DiffView.swift` shows them in a UIKit table with the
+colors of RycoMarkdown's highlighter. Lines between two hunks come from the file as it is now, and only when it still
+matches the patch; otherwise the reader is told that the file has moved on.
+
+`features/sourceControl` serves a checkout's status and its branches. `sourceControl.run` answers with a
+`confirmation` instead of acting when a push or a pull request would touch the default branch; the app asks, and runs
+it again with the choice.
+
+Status, the uncommitted patch and the first page of branches are saved on the phone by the same code as in the
+Expo app (`persistence/mobileQueryCache.ts`, `features/sourceControl/sourceControlReads.ts`): only while "remember
+content" is on, and gone with the machine. What is saved shows at once, with its age while the machine is away, and
+offers no action before the machine has answered again. The diffs of a chat's turns are not saved.
+
+A pull past the end of a line turns to the next file (`DiffTableView`), but only when the lines already stood at that
+edge as the finger came down, so scrolling through a long line never does.
+
 ### Notifications
 
 [push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
@@ -689,6 +710,8 @@ words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …)
 `scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
 `resetAutomations()` puts the automations of `scripts/scratchAutomations.ts` on the node, which restarts it: call
 it before the app starts, and take them away again after the test.
+`ScratchNode.addRepository` adds a project with a history and a remote on disk (`scripts/scratchRepository.ts`),
+where `[change]` changes files of every kind.
 
 `e2e-hub.ts` does the same against a Hub you started for it: it enrolls the scratch node there, signs in on
 the Hub's page, verifies the machine both ways and chats over the encrypted relay. It wants the Hub's
@@ -767,7 +790,7 @@ CI does not build the app yet.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
 - **Settings**: a machine's own settings are a placeholder. The appearance page
-  offers choices nothing in this app follows yet: wrapped code, haptics while a reply streams, and the
+  offers choices nothing in this app follows yet: wrapped code in a chat (diffs do), haptics while a reply streams, and the
   voice and speed of read aloud. The workspace page misses Expo's "Update everything".
 - **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing.
@@ -809,5 +832,7 @@ CI does not build the app yet.
   access, archived chats, a machine's own page, node verification and the title of the licenses. In Settings the
   defaults for new tasks (`newTaskDefaults.ts`), the provider sign-in sheet and what a machine itself says about its
   storage (what an entry is and why it stays, a refused or failed cleanup) are English too.
+- **Review and source control**: comments on lines, staging single files, comparing branches, publishing a repository
+  and notes have no screen yet. Whitespace changes cannot be hidden, and a diff has no search.
 - **Largest text sizes**: the title "Chats" is cut once the list is scrolled, and a chat row cuts the names of its
   machine and project.

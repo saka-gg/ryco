@@ -72,6 +72,12 @@ const Message = Schema.Struct({
   canEdit: Schema.Boolean,
   /** "Undo file changes" of the turn this reply ended. */
   canUndoFiles: Schema.Boolean,
+  /** The files the turn this reply ended changed; `scope` opens them in the review. */
+  changes: Schema.NullOr(
+    Schema.Struct({ scope: Schema.String, label: Schema.String }).annotate({
+      identifier: "MessageChanges",
+    }),
+  ),
 }).annotate({ identifier: "Message" });
 
 const Work = Schema.Struct({
@@ -536,6 +542,14 @@ export const threadContract = defineFeature("thread", {
         filesAvailable: Schema.Boolean,
         /** It has file changes to review. */
         reviewAvailable: Schema.Boolean,
+        /** Whose Git state source control shows; null without a project. */
+        sourceControl: Schema.NullOr(
+          Schema.Struct({
+            label: Schema.String,
+            projectId: Schema.String,
+            worktreeId: Schema.NullOr(Schema.String),
+          }).annotate({ identifier: "SourceControl" }),
+        ),
         menu: Schema.Array(MenuSection),
         /** What the menu's copy items put on the clipboard. */
         copyReference: Schema.String,

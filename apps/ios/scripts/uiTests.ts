@@ -27,7 +27,8 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
 
 /**
  * What a running test asks of the node: `POST /pairing-link` for a link,
- * `POST /start` with `{title, text, asksFirst?, detached?}` for a chat of its own,
+ * `POST /start` with `{title, text, asksFirst?, detached?, project?}` for a chat of its own,
+ * `POST /repository` with `{title}` for a project with a history, as `{id, folder}`,
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
  * `POST /second-node` for a link to another node with a checkout of the same repository,
  * `POST /push` with an APNs payload to have the simulator get a notification,
@@ -56,6 +57,10 @@ async function startControl(
     if (request.url === "/start") {
       const { title, text, ...options } = JSON.parse(body) as { title: string; text: string };
       return node.startThread(title, text, options);
+    }
+    if (request.url === "/repository") {
+      const { title } = JSON.parse(body) as { title: string };
+      return JSON.stringify(await node.addRepository(title));
     }
     if (request.url === "/second-node") return (await secondNode()).pairingUrl();
     if (request.url === "/push") {

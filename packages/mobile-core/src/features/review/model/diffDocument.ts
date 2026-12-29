@@ -1,0 +1,206 @@
+/**
+ * One file's patch as the diff viewer shows it: every line's kind and text, where the line numbers
+ * start over, and the unchanged stretches Git left out, which open on a tap once the file itself
+ * was read.
+ *
+ * A document crosses the bridge as two strings and a short list, not as thousands of rows: the app
+ * splits it away from the main thread.
+ */
+
+/** How many lines the viewer takes; more is stated instead of shown. */
+export const MAX_DIFF_LINES = 20_000;
+/** A patch this long is not even asked for: it would cross the relay and fill the phone. */
+export const MAX_DIFF_PATCH_CHARS = 4 * 1024 * 1024;
+/** A longer line is minified or data: its start is enough. */
+const MAX_LINE_CHARS = 2_000;
+/** Git's context: a last hunk with less of it ends where the file ends. */
+const CONTEXT_LINES = 3;
+
+/** ` ` unchanged, `+` added, `-` removed, `@` a separator with hidden lines, `!` a remark of Git's. */
+export type DiffLineKind = " " | "+" | "-" | "@" | "!";
+
+export interface DiffSection {
+  /** The line it stands before, or the separator itself. */
+  readonly line: number;
+  /** The numbers the next line has. */
+  readonly oldLine: number;
+  readonly newLine: number;
+  /** What Git says the hunk is in, such as a function's first line. */
+  readonly heading: string;
+  /** How many lines hide here; null at the end of the file, where nobody has counted yet. */
+  readonly hidden: number | null;
+  /** Names the stretch for `expand`; null when there is nothing to open. */
+  readonly gap: string | null;
+}
+
+export interface DiffDocument {
+  /** One `DiffLineKind` per line. */
+  readonly kinds: string;
+  /** The lines without their marks, joined by newlines. */
+  readonly text: string;
+  readonly sections: ReadonlyArray<DiffSection>;
+  readonly lineCount: number;
+  /** The longest line, for the width of the sideways scrolling code. */
+  readonly longestLine: number;
+}
+
+interface Hunk {
+  readonly oldStart: number;
+  readonly newStart: number;
+  readonly heading: string;
+  readonly lines: ReadonlyArray<{ readonly kind: DiffLineKind; readonly text: string }>;
+  readonly oldEnd: number;
+  readonly newEnd: number;
+}
+
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/u;
+
+export function readHunks(patch: string): ReadonlyArray<Hunk> {
+  const hunks: Hunk[] = [];
+  const lines = patch.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  for (let index = 0; index < lines.length;) {
+    const header = HUNK_HEADER.exec(lines[index]!);
+    index += 1;
+    if (header === null) continue;
+    let oldLeft = header[2] === undefined ? 1 : Number(header[2]);
+    let newLeft = header[4] === undefined ? 1 : Number(header[4]);
+    // "-0,0" and "+12,0" name the line before an empty side.
+    const oldStart = Number(header[1]) + (oldLeft === 0 ? 1 : 0);
+    const newStart = Number(header[3]) + (newLeft === 0 ? 1 : 0);
+    const oldEnd = oldStart + oldLeft;
+    const newEnd = newStart + newLeft;
+    const body: Array<{ kind: DiffLineKind; text: string }> = [];
+    // Counted, not guessed from the marks: a removed line may itself start with "@@".
+    for (; index < lines.length; index += 1) {
+      const line = lines[index]!;
+      if (line.startsWith("\\")) {
+        body.push({ kind: "!", text: "" });
+        continue;
+      }
+      if (oldLeft <= 0 && newLeft <= 0) break;
+      const mark = line[0];
+      if (mark === "+") newLeft -= 1;
+      else if (mark === "-") oldLeft -= 1;
+      else {
+        oldLeft -= 1;
+        newLeft -= 1;
+      }
+      body.push({
+        kind: mark === "+" || mark === "-" ? mark : " ",
+        // An empty context line may have lost its space on the way.
+        text: line.slice(1).replace(/\r$/u, ""),
+      });
+    }
+    hunks.push({ oldStart, newStart, heading: header[5]!.trim(), lines: body, oldEnd, newEnd });
+  }
+  return hunks;
+}
+
+const END = "end";
+
+/** The file as read now fits the patch's new side, so what lies between the hunks can be shown. */
+export function sourceFits(patch: string, source: ReadonlyArray<string>): boolean {
+  return readHunks(patch).every((hunk) => {
+    let line = hunk.newStart - 1;
+    return hunk.lines.every(({ kind, text }) => {
+      if (kind !== " " && kind !== "+") return true;
+      const fits = source[line] === text;
+      line += 1;
+      return fits;
+    });
+  });
+}
+
+/** A file's text as lines, without the empty one after the last newline. */
+export function sourceLines(contents: string): ReadonlyArray<string> {
+  const lines = contents.split(/\r?\n/u);
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
+export function buildDiffDocument(
+  patch: string,
+  options: {
+    /** The whole new side, once it was read and fits. */
+    readonly source?: ReadonlyArray<string> | null;
+    readonly expanded?: ReadonlySet<string>;
+    /** Nothing lies outside the patch of an added or deleted file. */
+    readonly whole?: boolean;
+    readonly noNewline?: string;
+  } = {},
+): DiffDocument {
+  const { source = null, expanded, whole = false, noNewline = "" } = options;
+  const kinds: string[] = [];
+  const texts: string[] = [];
+  const sections: DiffSection[] = [];
+  let longestLine = 0;
+  const add = (kind: DiffLineKind, value: string) => {
+    const text = value.length > MAX_LINE_CHARS ? `${value.slice(0, MAX_LINE_CHARS)}…` : value;
+    kinds.push(kind);
+    texts.push(text);
+    if (text.length > longestLine) longestLine = text.length;
+  };
+
+  let oldLine = 1;
+  let newLine = 1;
+  const hunks = readHunks(patch);
+  hunks.forEach((hunk, index) => {
+    const hidden = hunk.newStart - newLine;
+    const gap = `${newLine}-${hunk.newStart}`;
+    if (!whole && hidden > 0 && source !== null && expanded?.has(gap)) {
+      if (index === 0)
+        sections.push({ line: 0, oldLine, newLine, heading: "", hidden: 0, gap: null });
+      for (let line = newLine; line < hunk.newStart; line += 1) add(" ", source[line - 1] ?? "");
+    } else {
+      sections.push({
+        line: kinds.length,
+        oldLine: hunk.oldStart,
+        newLine: hunk.newStart,
+        heading: hunk.heading,
+        hidden: whole ? 0 : Math.max(0, hidden),
+        gap: !whole && hidden > 0 ? gap : null,
+      });
+      if (!whole && hidden > 0) add("@", hunk.heading);
+    }
+    for (const { kind, text } of hunk.lines) add(kind, kind === "!" ? noNewline : text);
+    oldLine = hunk.oldEnd;
+    newLine = hunk.newEnd;
+  });
+
+  const last = hunks.at(-1);
+  if (!whole && last !== undefined) {
+    if (source !== null) {
+      const hidden = source.length - (newLine - 1);
+      if (hidden > 0 && expanded?.has(END)) {
+        for (let line = newLine; line <= source.length; line += 1) add(" ", source[line - 1]!);
+      } else if (hidden > 0) {
+        sections.push({ line: kinds.length, oldLine, newLine, heading: "", hidden, gap: END });
+        add("@", "");
+      }
+    } else if (endsWithContext(last)) {
+      sections.push({ line: kinds.length, oldLine, newLine, heading: "", hidden: null, gap: END });
+      add("@", "");
+    }
+  }
+  return {
+    kinds: kinds.join(""),
+    text: texts.join("\n"),
+    sections,
+    lineCount: kinds.length,
+    longestLine,
+  };
+}
+
+function endsWithContext(hunk: Hunk): boolean {
+  const tail = hunk.lines.slice(-CONTEXT_LINES);
+  return tail.length === CONTEXT_LINES && tail.every(({ kind }) => kind === " ");
+}
+
+/** The name the app's highlighter looks a file's language up by. */
+export function diffLanguage(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+  if (name === "dockerfile" || name === "makefile") return name;
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1);
+}

@@ -10,8 +10,10 @@ import { navigationContract } from "./features/navigation/contract.ts";
 import { newTaskContract } from "./features/newTask/contract.ts";
 import { notificationsContract } from "./features/notifications/contract.ts";
 import { pullRequestsContract } from "./features/pullRequests/contract.ts";
+import { reviewContract } from "./features/review/contract.ts";
 import { searchContract } from "./features/search/contract.ts";
 import { settingsContract } from "./features/settings/contract.ts";
+import { sourceControlContract } from "./features/sourceControl/contract.ts";
 import { tasksContract } from "./features/tasks/contract.ts";
 import { threadContract } from "./features/thread/contract.ts";
 import { usageContract } from "./features/usage/contract.ts";
@@ -29,8 +31,10 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   newTaskContract,
   notificationsContract,
   pullRequestsContract,
+  reviewContract,
   searchContract,
   settingsContract,
+  sourceControlContract,
   tasksContract,
   threadContract,
   usageContract,

@@ -7,16 +7,20 @@ import SwiftUI
 /// loading and failures, with a way to try again, look the same on every screen.
 struct TopicReader<Topic: BridgeTopic, Content: View>: View {
   let topic: Topic
+  /// Whether what is on screen stays until the next topic has something to show.
+  let isSteady: Bool
   @ViewBuilder let content: (TopicStore<Topic>, Topic.State) -> Content
 
   @Environment(RycoCore.self) private var core
   @State private var store: TopicStore<Topic>?
+  @State private var last: TopicStore<Topic>?
 
   init(
-    _ topic: Topic,
+    _ topic: Topic, isSteady: Bool = false,
     @ViewBuilder content: @escaping (TopicStore<Topic>, Topic.State) -> Content
   ) {
     self.topic = topic
+    self.isSteady = isSteady
     self.content = content
   }
 
@@ -24,7 +28,7 @@ struct TopicReader<Topic: BridgeTopic, Content: View>: View {
     // A container of its own: a `Group` in a list gives `onChange` to each branch, and every new
     // branch would subscribe again, forever. `TopicReaderTests` counts.
     ZStack {
-      if let store, store.topic == topic {
+      if let store = shown {
         switch store.status {
         case .loading: ProgressView().tint(.ryco.spinner)
         case .failed(let error): TopicFailureView(error: error, store: store)
@@ -36,8 +40,22 @@ struct TopicReader<Topic: BridgeTopic, Content: View>: View {
     }
     .onChange(of: topic, initial: true) {
       // It may ask again when the view returns to the screen, and a new store would start over.
-      if store?.topic != topic { store = core.subscribe(to: topic) }
+      if store?.topic != topic {
+        // One that never showed anything is not worth keeping.
+        if isSteady, store?.state != nil { last = store }
+        store = core.subscribe(to: topic)
+      }
     }
+    .onChange(of: store?.state != nil) { _, isShowing in
+      if isShowing { last = nil }
+    }
+  }
+
+  private var shown: TopicStore<Topic>? {
+    let current = store?.topic == topic ? store : nil
+    guard isSteady, let last else { return current }
+    if let current, case .loading = current.status { return last }
+    return current ?? (store?.state == nil ? last : store)
   }
 }
 

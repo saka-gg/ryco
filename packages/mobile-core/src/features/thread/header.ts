@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileGitMessages } from "@ryco/client-runtime/i18n/messages/mobileGit";
 import { listThreadLifecycleActions } from "@ryco/client-runtime/state/lifecycle";
 import {
   deriveUsageLimitBanner,
@@ -59,6 +61,7 @@ const EMPTY_HEADER = {
   badge: null,
   filesAvailable: false,
   reviewAvailable: false,
+  sourceControl: null,
   menu: [],
   copyReference: "",
   deleteConfirmation: { title: "", message: "" },
@@ -429,6 +432,14 @@ export function headerTopic(
                 },
                 filesAvailable: model.filesVisible,
                 reviewAvailable: model.reviewVisible,
+                sourceControl:
+                  view.project && model.filesVisible
+                    ? {
+                        label: i18n.translator(i18n.getSnapshot(), mobileGitMessages)("git.title"),
+                        projectId: view.project.id,
+                        worktreeId: view.worktree?.id ?? null,
+                      }
+                    : null,
                 menu,
                 copyReference: model.copyReference.value,
                 deleteConfirmation: deleteConfirmationOf(view, reader, title),

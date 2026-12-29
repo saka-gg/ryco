@@ -48,12 +48,22 @@ struct ThreadDetailsCard: View {
             }
           }
           if header.reviewAvailable {
-            quickButton("Changes", "arrow.triangle.branch") {
+            quickButton("Changes", "doc.text.magnifyingglass") {
               open(ThreadReviewRoute(environmentId: environmentId, threadId: threadId))
             }
           }
         }
         .padding(.top, .ryco.x3)
+      }
+      if let git = header.sourceControl {
+        quickButton(git.label, "arrow.triangle.pull") {
+          open(
+            ProjectSourceControlRoute(
+              environmentId: actions.environmentId, projectId: git.projectId,
+              worktreeId: git.worktreeId))
+        }
+        .padding(.top, .ryco.x2)
+        .accessibilityIdentifier("thread.details.source-control")
       }
     }
     .padding(.ryco.x3_5)
