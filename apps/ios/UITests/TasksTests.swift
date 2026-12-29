@@ -171,6 +171,9 @@ import XCTest
 
     let list = app.scrollViews["task.detail"]
     let urgent = app.segmentedControls.buttons["Urgent"].firstMatch
+    // `typeText` makes the keyboard go and come back, and the sheet grows with it: a tap in between
+    // hits what was there before.
+    try await Task.sleep(for: .seconds(2))
     try show(urgent, in: list)
     urgent.tap()
     try waitUntil(urgent, "was not chosen") { $0.isSelected }
@@ -471,6 +474,170 @@ import XCTest
       app.swipeUp(velocity: .fast)
     }
     XCTAssertTrue(rows.firstMatch.exists)
+  }
+
+  /// The notes save themselves a moment after the last letter. A choice made at that moment stays.
+  func testKeepsAPriorityChosenRightAfterTyping() async throws {
+    let node = try ScratchNode()
+    let task = unique("Book the flight")
+    try await node.addTask(.init(title: task, notes: "By train", dueAt: day(0)))
+    try await openTasks(of: node)
+    try show(row(task))
+    row(task).tap()
+    let (list, notes) = (app.scrollViews["task.detail"], field("task.notes"))
+    try require(notes, "The task did not open.")
+    for (index, delay) in [0, 0.3, 0.5, 0.7, 0.9, 0.5].enumerated() {
+      try show(notes, in: list)
+      notes.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()
+      // On the keyboard itself: `typeText` counts as a hardware keyboard, for which the system takes
+      // this one away and brings it back half a second later, and the sheet moves with it.
+      let key = app.keys["a"]
+      try require(key, "The keyboard did not come up.")
+      try await Task.sleep(for: .seconds(1))
+      key.tap()
+      let typed = Date.now
+      let choice = app.segmentedControls.buttons[index % 2 == 0 ? "Urgent" : "Low"].firstMatch
+      if !choice.isHittable { try show(choice, in: list) }
+      let wait = delay - Date.now.timeIntervalSince(typed)
+      if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
+      // By its place: looking for it once more would take the moment away.
+      choice.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+      try waitUntil(choice, "was not chosen after \(delay) s") { $0.isSelected }
+      // Nor does the answer of the machine take it back.
+      try await Task.sleep(for: .seconds(1.5))
+      XCTAssertTrue(choice.isSelected, "The choice went away again after \(delay) s.")
+    }
+  }
+
+  /// No swipe deletes: the whole way opens a chat at most, and the button asks first.
+  func testSwipesATaskWithoutLosingIt() async throws {
+    let node = try ScratchNode()
+    let task = unique("Water the garden")
+    try await node.addTask(.init(title: task, dueAt: day(0)))
+    try await openTasks(of: node)
+    try show(row(task))
+    func swipe(_ width: CGFloat) {
+      let start = row(task).coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+      start.press(
+        forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -width, dy: 0)),
+        withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
+    swipe(110)
+    screenshotInBothAppearances("tasks swiped")
+    let due = app.buttons["Due"].firstMatch
+    try require(due, "The due day is not behind the row.")
+    due.tap()
+    let tomorrow = app.buttons["Tomorrow"].firstMatch
+    try require(tomorrow, "The days did not open.")
+    tomorrow.tap()
+    try waitUntil(row(task), "did not move to tomorrow") { $0.label.contains("Due tomorrow") }
+
+    try show(row(task))
+    swipe(300)
+    let form = app.navigationBars["New Task"]
+    try require(form, "The whole way does not start a chat.")
+    app.buttons["shell.close"].firstMatch.tap()
+    XCTAssertTrue(form.waitForNonExistence(timeout: 10))
+
+    check("Complete \(task)").tap()
+    try show(app.staticTexts["Done"].firstMatch)
+    try show(row(task))
+    swipe(300)
+    XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "The whole way deletes.")
+    XCTAssertTrue(row(task).exists, "The whole way deleted the task.")
+    let delete = app.buttons["Delete task"].firstMatch
+    if !delete.exists { swipe(110) }
+    screenshotInBothAppearances("tasks done swiped")
+    try require(delete, "A done task cannot be deleted.")
+    delete.tap()
+    let alert = app.alerts.firstMatch
+    try require(alert, "Nothing asks before the task goes.")
+    alert.buttons["Cancel"].tap()
+    XCTAssertTrue(row(task).waitForExistence(timeout: 5), "It was deleted all the same.")
+  }
+
+  /// A pasted list is one task for each of its lines.
+  func testAddsEachLineOfAPastedList() async throws {
+    let node = try ScratchNode()
+    let names = ["Eggs", "Flour", "Butter"].map(unique)
+    try await openTasks(of: node)
+    try require(app.buttons["tasks.new"], "A task cannot be added.", within: 30)
+    app.buttons["tasks.new"].tap()
+    let title = field("tasks.capture.title")
+    try require(title, "The capture did not open.")
+    UIPasteboard.general.string = names.joined(separator: "\n")
+    title.tap()
+    let paste = app.menuItems["Paste"].firstMatch
+    if !paste.waitForExistence(timeout: 2) { title.press(forDuration: 1.2) }
+    try require(paste, "Nothing can be pasted.")
+    paste.tap()
+    let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+    if allow.waitForExistence(timeout: 2) { allow.tap() }
+    try waitUntil(title, "does not hold the list") {
+      ($0.value as? String)?.contains(names[2]) == true
+    }
+    screenshotInBothAppearances("tasks capture pasted")
+    app.buttons["tasks.capture.add"].tap()
+    try require(app.staticTexts["tasks.capture.added"], "Nothing says that they were added.")
+    app.buttons["Close"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+    for name in names {
+      try show(row(name))
+      XCTAssertFalse(names.contains { $0 != name && row(name).label.contains($0) }, row(name).label)
+    }
+  }
+
+  /// The words, the questions and the messages of the tab in German.
+  func testSpeaksGerman() async throws {
+    let node = try ScratchNode()
+    let (late, open) = (unique("Rechnung bezahlen"), unique("Folien vorbereiten"))
+    try await node.addTask(
+      .init(title: late, priority: "urgent", dueAt: day(-2), inProject: true))
+    try await node.addTask(
+      .init(
+        title: open, notes: "Höchstens zehn.", priority: "high", dueAt: day(1),
+        links: [.init(url: "https://github.com/demo/demo/pull/12")], inProject: true))
+    try await openTasks(of: node)
+    app.terminate()
+    app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+    app.launch()
+    // The shell's own tab may not be translated yet.
+    let tab = app.tabBars.buttons.matching(NSPredicate(format: "label IN {'Tasks', 'Aufgaben'}"))
+      .firstMatch
+    try require(tab, "The app did not start.", within: 30)
+    tab.tap()
+    try require(row(late), "The task is not listed.", within: 40)
+    XCTAssertTrue(row(late).label.contains("Überfällig"), row(late).label)
+    screenshotInBothAppearances("tasks german")
+    let done = app.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier BEGINSWITH 'tasks.check.' AND label CONTAINS %@", late)
+    ).firstMatch
+    done.tap()
+    let undo = app.buttons["Rückgängig"]
+    try require(undo, "The change cannot be taken back.")
+    screenshot("tasks completed german")
+    undo.tap()
+    app.buttons["tasks.new"].tap()
+    try require(field("tasks.capture.title"), "The capture did not open.")
+    screenshot("tasks capture german")
+    app.buttons.matching(NSPredicate(format: "label IN {'Close', 'Schließen'}")).firstMatch
+      .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+    try show(row(open))
+    row(open).tap()
+    let list = app.scrollViews["task.detail"]
+    try require(list, "The task did not open.")
+    screenshotInBothAppearances("task detail german")
+    try show(app.buttons["task.add-link"], in: list)
+    screenshot("task detail german links")
+    let delete = app.buttons["task.delete"]
+    try show(delete, in: list)
+    screenshot("task detail german end")
+    delete.tap()
+    let alert = app.alerts.firstMatch
+    try require(alert, "Nothing asks first.")
+    screenshotInBothAppearances("task delete german")
+    try require(alert.buttons["Abbrechen"], "The question is not in German.")
+    alert.buttons["Abbrechen"].tap()
+    XCTAssertTrue(list.exists)
   }
 
   // MARK: Helpers

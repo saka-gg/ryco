@@ -156,6 +156,83 @@ describe("the words", () => {
   });
 });
 
+describe("in German", () => {
+  beforeEach(() => i18n.select(resolveLocaleSelection("de", [])));
+  afterEach(() => i18n.select(resolveLocaleSelection("en", [])));
+
+  it("says what a row, its undo and its delete question say", async () => {
+    await begin(
+      [
+        localTask("a", {
+          title: "Login reparieren",
+          dueAt: dueIn(1),
+          links: [
+            { kind: "thread", threadId: "t1" },
+            { kind: "thread", threadId: "t2" },
+          ],
+        }),
+      ],
+      [thread("t1", { title: "One" }), thread("t2", { title: "Two" })],
+    );
+    const list = await openList();
+    await eventually(() =>
+      expect(list.row("Login reparieren").content).toMatchObject({
+        due: { label: "Morgen fällig" },
+        chips: [{ kind: "chats", label: "2 Chats" }],
+      }),
+    );
+    await run("setRowDue", { rowId: list.row("Login reparieren").id, choice: "none" });
+    expect(notice()).toMatchObject({ message: "Fälligkeit entfernt", undoLabel: "Rückgängig" });
+    const target = { environmentId: STUDIO, taskId: "a" };
+    await run("setDone", { ...target, done: true });
+    expect(notice()).toMatchObject({ message: "„Login reparieren“ erledigt" });
+    const kept = run("remove", target);
+    expect(await answer("cancel")).toMatchObject({
+      title: "Aufgabe löschen?",
+      choices: [{ label: "Löschen" }, { label: "Abbrechen" }],
+    });
+    expect(await kept).toEqual({ removed: false });
+  });
+
+  it("names links, a group and what went wrong", async () => {
+    await begin([
+      localTask("a", {
+        threadGroup: "pinned",
+        links: [
+          { kind: "pr", number: 7 },
+          { kind: "workItem", provider: "linear", key: "ENG-1" },
+          { kind: "thread", threadId: "gone" },
+        ],
+      }),
+    ]);
+    const sheet = await openTask("a");
+    expect(sheet.lists().links).toMatchObject([
+      { label: "#7", detail: "Pull Request #7" },
+      { label: "ENG-1", detail: "Linear ENG-1" },
+      { label: "Verknüpfter Chat", detail: "Chat" },
+    ]);
+    expect(sheet.lists().chats).toMatchObject([
+      { title: "Verknüpfter Chat", status: { label: "Nicht mehr da" } },
+    ]);
+    await sheet.run("addLink", { kind: "paste", text: "hallo" });
+    expect(await answer("ok")).toMatchObject({ title: "Kein Link" });
+    await sheet.run("addFiles", {
+      files: [{ reference: "one", name: "plan.pdf", mimeType: "application/pdf", sizeBytes: 3 }],
+    });
+    expect(await answer("ok")).toMatchObject({
+      title: "Einige Dateien wurden nicht hinzugefügt",
+      message: expect.stringContaining("„plan.pdf“ kann nicht angehängt werden"),
+    });
+    const list = await openList();
+    await run("selectMode", { mode: "groups" });
+    await eventually(() =>
+      expect(list.rows().map(({ content }) => content)).toMatchObject([
+        { kind: "group", info: "Angeheftet · Mac Studio · 1 Chat · 1 nicht verfügbar" },
+      ]),
+    );
+  });
+});
+
 describe("the list", () => {
   it("files every machine's tasks by due day, most pressing first", async () => {
     await begin(
@@ -465,9 +542,75 @@ describe("a task's sheet", () => {
     node.server.updateLocalTask.mockRejectedValueOnce(new Error("Away."));
     await sheet.run("write", { field: "notes", text: "New" });
     await eventually(() => expect(node.server.updateLocalTask).toHaveBeenCalledTimes(1));
-    await eventually(() => expect(sheet.task()).toMatchObject({ notes: "Old", saving: false }));
+    expect(await answer("ok")).toMatchObject({ title: "Couldn’t save the task" });
+    // It stays in the field.
+    await eventually(() => expect(sheet.task()).toMatchObject({ notes: "New", saving: false }));
     expect(await sheet.run("endEditing", { field: "notes" })).toEqual({ text: "New" });
     await eventually(() => expect(node.read("a").notes).toBe("New"));
+  });
+
+  it("does not hold on to newer text when only the text before it failed", async () => {
+    await begin([localTask("a", { notes: "Old" })]);
+    const sheet = await openTask("a");
+    let refuse = () => {};
+    const road = new Promise<never>((_, reject) => (refuse = () => reject(new Error("Away."))));
+    node.server.updateLocalTask.mockImplementationOnce(() => road);
+    await sheet.run("write", { field: "notes", text: "First" });
+    await sheet.run("endEditing", { field: "notes" });
+    await eventually(() => expect(node.server.updateLocalTask).toHaveBeenCalledTimes(1));
+    await sheet.run("write", { field: "notes", text: "Second" });
+    await sheet.run("endEditing", { field: "notes" });
+    refuse();
+    expect(await answer("ok")).toMatchObject({ title: "Couldn’t save the task" });
+    await eventually(() => expect(node.read("a").notes).toBe("Second"));
+    await eventually(() => expect(sheet.task().saving).toBe(false));
+    const theirs = { ...node.read("a"), notes: "Theirs", revision: node.read("a").revision + 1 };
+    node.tasks.set("a", theirs);
+    useLocalTasksStore.getState().applyTask(STUDIO, theirs);
+    expect(await sheet.run("endEditing", { field: "notes" })).toEqual({ text: "Theirs" });
+    sheet.topic.close();
+    await settle();
+    expect(node.read("a").notes).toBe("Theirs");
+  });
+
+  it("keeps what was typed when the machine goes away, and saves it when it is back", async () => {
+    await begin([localTask("a", { notes: "Old" })]);
+    const sheet = await openTask("a");
+    await sheet.run("write", { field: "notes", text: "New" });
+    host.goOffline(STUDIO);
+    // The field closes with the machine.
+    expect(await sheet.run("endEditing", { field: "notes" })).toEqual({ text: "New" });
+    expect(await answer("ok")).toMatchObject({ title: "Couldn’t save the task" });
+    await eventually(() => expect(sheet.task().readOnly).not.toBeNull());
+    expect(sheet.task().notes).toBe("New");
+    expect(node.read("a").notes).toBe("Old");
+    host.setConnected(STUDIO, true);
+    host.sync([], PROJECTS);
+    await eventually(() => expect(node.read("a").notes).toBe("New"));
+  });
+
+  it("never writes old text over a later edit from elsewhere", async () => {
+    await begin([localTask("a", { notes: "Old" })]);
+    const sheet = await openTask("a");
+    await sheet.run("write", { field: "notes", text: "Mine" });
+    await eventually(() => expect(node.read("a").notes).toBe("Mine"));
+    await eventually(() => expect(sheet.task().saving).toBe(false));
+    const theirs = { ...node.read("a"), notes: "Theirs", revision: node.read("a").revision + 1 };
+    node.tasks.set("a", theirs);
+    useLocalTasksStore.getState().applyTask(STUDIO, theirs);
+    expect(await sheet.run("endEditing", { field: "notes" })).toEqual({ text: "Theirs" });
+    sheet.topic.close();
+    await settle();
+    expect(node.read("a").notes).toBe("Theirs");
+  });
+
+  it("cuts a title the machine would refuse, and never in the middle of an emoji", async () => {
+    await begin([localTask("a")]);
+    const sheet = await openTask("a");
+    expect(sheet.task().titleMaxLength).toBe(500);
+    await sheet.run("write", { field: "title", text: `${"x".repeat(499)}😀` });
+    await sheet.run("endEditing", { field: "title" });
+    await eventually(() => expect(node.read("a").title).toBe("x".repeat(499)));
   });
 
   it("keeps a priority chosen while the notes are on their way", async () => {
@@ -526,7 +669,7 @@ describe("a task's sheet", () => {
     await sheet.run("setProject", { project: "site" });
     await eventually(() =>
       expect(sheet.task()).toMatchObject({
-        due: { label: "None", day: null },
+        due: { label: "No date", day: null },
         project: { label: "site", locked: null },
       }),
     );
@@ -599,6 +742,8 @@ describe("a task's sheet", () => {
 
     await sheet.run("addLink", { kind: "paste", text: "hello" });
     expect(await answer("ok")).toMatchObject({ title: "Not a link" });
+    await sheet.run("addLink", { kind: "branch", text: "two words" });
+    expect(await answer("ok")).toMatchObject({ title: "Not a branch name" });
   });
 
   it("adds images to a machine without uploads and refuses other files there", async () => {
@@ -748,7 +893,7 @@ describe("the capture", () => {
         text: "Fix the login #site @tomorrow",
         openDetails: false,
       }),
-    ).toEqual({ added: true, opens: null });
+    ).toEqual({ added: true, opens: null, restore: null });
     await eventually(() =>
       expect(capture.state()).toMatchObject({
         added: "1 task added",
@@ -769,6 +914,7 @@ describe("the capture", () => {
     expect(await capture.run("captureAdd", { text: "- One\n- Two", openDetails: false })).toEqual({
       added: true,
       opens: null,
+      restore: null,
     });
     await eventually(() => expect(capture.state().added).toBe("3 tasks added"));
     expect(capture.state().canAdd).toBe(true);
@@ -794,6 +940,34 @@ describe("the capture", () => {
     expect(await capture.run("captureAdd", { text: "Again", openDetails: false })).toEqual({
       added: false,
       opens: null,
+      restore: "Again",
+    });
+  });
+
+  it("gives back what the machine did not take", async () => {
+    await begin([]);
+    const capture = openCapture();
+    node.server.createLocalTask.mockImplementationOnce(async () => {
+      throw new Error("Full.");
+    });
+    expect(
+      await capture.run("captureAdd", { text: "One @tomorrow\nTwo", openDetails: false }),
+    ).toEqual({
+      added: true,
+      opens: null,
+      restore: "One @tomorrow",
+    });
+    await eventually(() => expect(capture.state().added).toBe("1 task added"));
+    expect(await answer("ok")).toMatchObject({ title: "Couldn’t add the task" });
+
+    host.goOffline(STUDIO);
+    expect(await capture.run("captureAdd", { text: "Later", openDetails: false })).toEqual({
+      added: false,
+      opens: null,
+      restore: "Later",
+    });
+    expect(await answer("ok")).toMatchObject({
+      message: "Its machine is offline. Your text is still here.",
     });
   });
 

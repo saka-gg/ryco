@@ -137,10 +137,12 @@ struct TaskCaptureView: View {
     Task {
       let command = TasksCaptureAddCommand(
         captureId: topic.captureId, text: typed, openDetails: openDetails)
-      guard let answer = await core.attempt(command), answer.added else {
-        if text.isEmpty { text = typed }
-        return
+      let answer = await core.attempt(command)
+      if let restore = answer.map(\.restore) ?? typed, !openDetails {
+        // Before what was typed since, on a line of its own: each line is a task.
+        text = text.isEmpty ? restore : "\(restore)\n\(text)"
       }
+      guard let answer, answer.added else { return }
       adds += 1
       if let task = answer.opens { onClose(task) }
     }

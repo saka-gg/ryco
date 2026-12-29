@@ -71,8 +71,9 @@ private struct TaskRow: View {
 
   var body: some View {
     RycoSwipeRow(
-      swipe, leading: task.readOnly ? nil : check, primary: chat ?? (task.readOnly ? nil : delete),
-      secondary: task.readOnly || task.done ? nil : due,
+      swipe, leading: task.readOnly ? nil : check, primary: chat,
+      // Never the full swipe: that must not delete.
+      secondary: task.readOnly ? nil : task.done ? delete : due,
       margins: EdgeInsets(
         top: 0, leading: .ryco.listInset, bottom: 0, trailing: .ryco.listInset),
       corners: .rycoCard(isFirst: task.isFirst, isLast: task.isLast)
@@ -98,10 +99,10 @@ private struct TaskRow: View {
             summary
             state
           }
-          .padding(.vertical, .ryco.x3)
+          .padding(.bottom, .ryco.x3)
         } else {
           HStack(spacing: .ryco.x2) {
-            summary.padding(.vertical, .ryco.x3)
+            summary
             state
           }
         }
@@ -126,7 +127,10 @@ private struct TaskRow: View {
           if !task.chips.isEmpty { chips }
         }
       }
-      .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+      // Within the link, so that all of the row's height opens it.
+      .padding(.top, .ryco.x3)
+      .padding(.bottom, textSize.isAccessibilitySize ? 0 : .ryco.x3)
+      .frame(maxWidth: .infinity, minHeight: .ryco.touchTarget, alignment: .leading)
       .contentShape(.rect)
     }
     .buttonStyle(.rycoPress(opacity: 0.6))

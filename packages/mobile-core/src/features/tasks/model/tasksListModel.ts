@@ -297,7 +297,17 @@ export function compareOpenTaskRows(left: LocalTaskView, right: LocalTaskView): 
 export function taskMatchesQuery(task: LocalTaskView, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const haystack = [
+  const haystack = searchedText(task);
+  return words.every((word) => haystack.includes(word));
+}
+
+const searched = new WeakMap<LocalTaskView, string>();
+
+/** Everything a search looks at, made once per copy of the task: notes can be long. */
+function searchedText(task: LocalTaskView): string {
+  const known = searched.get(task);
+  if (known !== undefined) return known;
+  const text = [
     task.title,
     task.notes,
     task.assignee ?? "",
@@ -319,7 +329,8 @@ export function taskMatchesQuery(task: LocalTaskView, query: string): boolean {
   ]
     .join("\n")
     .toLowerCase();
-  return words.every((word) => haystack.includes(word));
+  searched.set(task, text);
+  return text;
 }
 
 export interface TaskListFilter {

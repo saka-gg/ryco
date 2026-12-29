@@ -79,14 +79,15 @@ export function createTaskActions(deps: {
     return deps.newId();
   }
 
-  function addTasks(
+  /** Shows the tasks at once; `created` says whether the machine took each. */
+  function createTasks(
     environmentId: EnvironmentId,
     inputs: ReadonlyArray<TaskCaptureInput>,
-  ): ReadonlyArray<string> {
+  ): ReadonlyArray<{ readonly taskId: string; readonly created: Promise<boolean> }> {
     const writer = mobileLocalTaskWriter(environmentId);
     return inputs.map((input) => {
       const taskId = newLocalTaskId();
-      void writer.create({
+      const created = writer.create({
         taskId,
         title: input.title,
         notes: "",
@@ -96,9 +97,14 @@ export function createTaskActions(deps: {
       });
       // Creating takes no links; they follow as the task's first save, queued behind it.
       if (input.links.length > 0) writer.update(taskId, { links: [...input.links] });
-      return taskId;
+      return { taskId, created: created.then((task) => task !== null) };
     });
   }
+
+  const addTasks = (
+    environmentId: EnvironmentId,
+    inputs: ReadonlyArray<TaskCaptureInput>,
+  ): ReadonlyArray<string> => createTasks(environmentId, inputs).map(({ taskId }) => taskId);
 
   function updateTask(environmentId: EnvironmentId, taskId: string, patch: LocalTaskPatch) {
     mobileLocalTaskWriter(environmentId).update(taskId, patch);
@@ -305,6 +311,7 @@ export function createTaskActions(deps: {
 
   return {
     newLocalTaskId,
+    createTasks,
     addTasks,
     updateTask,
     setTaskAssignee,

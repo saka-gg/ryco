@@ -105,7 +105,11 @@ export function tasksFeature(core: PhoneCore): Feature {
       capturePriority: ({ captureId, priority }) =>
         done(captures.read(captureId)?.setPriority(priority)),
       captureAdd: ({ captureId, text, openDetails }) =>
-        captures.read(captureId)?.add(text, openDetails) ?? { added: false, opens: null },
+        captures.read(captureId)?.add(text, openDetails) ?? {
+          added: false,
+          opens: null,
+          restore: text,
+        },
     },
   });
 }

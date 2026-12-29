@@ -3,6 +3,7 @@ import {
   LOCAL_TASKS_FOCUS_REFRESH_MS,
   localTaskErrorMessage,
   retainConnectedLocalTasks,
+  type LocalTaskWriteOperation,
   type LocalTaskWriter,
   type LocalTasksConnections,
   type LocalTasksRefreshTriggers,
@@ -63,6 +64,9 @@ export function createTaskRuntime(deps: {
   }
 
   const writers = new Map<EnvironmentId, LocalTaskWriter>();
+  const failureListeners = new Set<
+    (environmentId: EnvironmentId, operation: LocalTaskWriteOperation) => void
+  >();
 
   /**
    * The machine's task methods on its current connection, once it takes changes
@@ -116,6 +120,7 @@ export function createTaskRuntime(deps: {
         api: () => taskApi(environmentId),
         environmentId,
         onError: (cause, operation) => {
+          for (const listener of [...failureListeners]) listener(environmentId, operation);
           const t = deps.texts();
           deps.reportFailure(
             operation.kind === "addFile"
@@ -133,6 +138,15 @@ export function createTaskRuntime(deps: {
   return {
     retainMobileLocalTasks,
     mobileLocalTaskWriter,
+    /** Hears of every write that failed, once its change was rolled back. */
+    onWriteFailed: (
+      listener: (environmentId: EnvironmentId, operation: LocalTaskWriteOperation) => void,
+    ): (() => void) => {
+      failureListeners.add(listener);
+      return () => {
+        failureListeners.delete(listener);
+      };
+    },
   };
 }
 

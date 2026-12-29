@@ -1554,21 +1554,32 @@ public struct TasksCaptureAddCommand: BridgeCommand, Codable, Hashable {
   public struct Result: Codable, Hashable, Sendable {
     public var added: Bool
     public var opens: TasksTaskTarget?
+    public var restore: String?
 
-    public init(added: Bool, opens: TasksTaskTarget?) {
+    public init(added: Bool, opens: TasksTaskTarget?, restore: String?) {
       self.added = added
       self.opens = opens
+      self.restore = restore
     }
 
     private enum CodingKeys: String, CodingKey {
       case added
       case opens
+      case restore
     }
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.added, forKey: .added)
       try container.encode(self.opens, forKey: .opens)
+      try container.encode(self.restore, forKey: .restore)
+    }
+
+    public static func == (left: Result, right: Result) -> Bool {
+      guard left.added == right.added else { return false }
+      guard left.opens == right.opens else { return false }
+      guard ExactText.equal(left.restore, right.restore) else { return false }
+      return true
     }
   }
 
@@ -2797,6 +2808,7 @@ public struct TasksDetail: Codable, Hashable, Sendable {
   public var notes: String
   public var notesPlaceholder: String
   public var notesMaxLength: Int
+  public var titleMaxLength: Int
   public var done: Bool
   public var checkLabel: String
   public var saving: Bool
@@ -2818,11 +2830,12 @@ public struct TasksDetail: Codable, Hashable, Sendable {
   public var freeFileSlots: Int
   public var acceptsFiles: Bool
 
-  public init(title: String, notes: String, notesPlaceholder: String, notesMaxLength: Int, done: Bool, checkLabel: String, saving: Bool, readOnly: String?, opens: TasksChatTarget?, canStart: Bool, hint: String?, priority: TasksPriority, priorities: [TasksPriorityChoice], assignee: TasksAssignee?, due: TasksDue, project: TasksProject, group: TasksGroup?, chatsTitle: String, linksNote: String, linkPrompts: [TasksLinkPrompt], linkableChats: [TasksLinkableChat], filesNote: String, freeFileSlots: Int, acceptsFiles: Bool) {
+  public init(title: String, notes: String, notesPlaceholder: String, notesMaxLength: Int, titleMaxLength: Int, done: Bool, checkLabel: String, saving: Bool, readOnly: String?, opens: TasksChatTarget?, canStart: Bool, hint: String?, priority: TasksPriority, priorities: [TasksPriorityChoice], assignee: TasksAssignee?, due: TasksDue, project: TasksProject, group: TasksGroup?, chatsTitle: String, linksNote: String, linkPrompts: [TasksLinkPrompt], linkableChats: [TasksLinkableChat], filesNote: String, freeFileSlots: Int, acceptsFiles: Bool) {
     self.title = title
     self.notes = notes
     self.notesPlaceholder = notesPlaceholder
     self.notesMaxLength = notesMaxLength
+    self.titleMaxLength = titleMaxLength
     self.done = done
     self.checkLabel = checkLabel
     self.saving = saving
@@ -2850,6 +2863,7 @@ public struct TasksDetail: Codable, Hashable, Sendable {
     case notes
     case notesPlaceholder
     case notesMaxLength
+    case titleMaxLength
     case done
     case checkLabel
     case saving
@@ -2878,6 +2892,7 @@ public struct TasksDetail: Codable, Hashable, Sendable {
     try container.encode(self.notes, forKey: .notes)
     try container.encode(self.notesPlaceholder, forKey: .notesPlaceholder)
     try container.encode(self.notesMaxLength, forKey: .notesMaxLength)
+    try container.encode(self.titleMaxLength, forKey: .titleMaxLength)
     try container.encode(self.done, forKey: .done)
     try container.encode(self.checkLabel, forKey: .checkLabel)
     try container.encode(self.saving, forKey: .saving)
@@ -2905,6 +2920,7 @@ public struct TasksDetail: Codable, Hashable, Sendable {
     guard ExactText.equal(left.notes, right.notes) else { return false }
     guard ExactText.equal(left.notesPlaceholder, right.notesPlaceholder) else { return false }
     guard left.notesMaxLength == right.notesMaxLength else { return false }
+    guard left.titleMaxLength == right.titleMaxLength else { return false }
     guard left.done == right.done else { return false }
     guard ExactText.equal(left.checkLabel, right.checkLabel) else { return false }
     guard left.saving == right.saving else { return false }
@@ -3015,5 +3031,5 @@ public struct TasksTaskTarget: Codable, Hashable, Sendable {
 }
 
 public enum TasksContract {
-  public static let fingerprint = "86d6c808ded362bc"
+  public static let fingerprint = "89103c4b7a776a6d"
 }

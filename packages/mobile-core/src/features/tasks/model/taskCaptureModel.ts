@@ -69,32 +69,45 @@ export function dueAtOfChoice(id: string, nowMs: number): string | null {
   return pick ? dueAtForDay(pick.dayMs) : null;
 }
 
+/** A title the node takes: not longer than it allows, and never half an emoji. */
+export const cutTaskTitle = (title: string): string =>
+  title.length <= LOCAL_TASK_TITLE_MAX_LENGTH
+    ? title
+    : title.slice(0, LOCAL_TASK_TITLE_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/, "");
+
 /**
- * The tasks a capture adds: one, or one per line of a pasted list. Opening the task afterwards
- * (`single`) always means one.
+ * The tasks a capture adds, each with the words it comes from: one, or one per line of a pasted
+ * list. Opening the task afterwards (`single`) always means one.
  */
-export function taskCaptureInputs(
+export function readTaskCapture(
   draft: TaskCaptureDraft,
   options: { readonly single: boolean; readonly links: ReadonlyArray<LocalTaskLink> },
   nowMs: number,
-): ReadonlyArray<TaskCaptureInput> {
+): ReadonlyArray<{ readonly line: string; readonly input: TaskCaptureInput }> {
   const lines = options.single ? [] : splitPastedTaskLines(draft.text);
   return (lines.length > 1 ? lines : [draft.text]).flatMap((line) => {
     const item = parseTaskQuickAdd(line, draft.projects, nowMs);
-    const title = item.title.slice(0, LOCAL_TASK_TITLE_MAX_LENGTH).trim();
+    const title = cutTaskTitle(item.title).trim();
     return title.length === 0
       ? []
       : [
           {
-            title,
-            projectId: item.projectId ?? draft.projectId,
-            dueAt: item.dueAt ?? draft.dueAt,
-            priority: draft.priority,
-            links: options.links,
+            line,
+            input: {
+              title,
+              projectId: item.projectId ?? draft.projectId,
+              dueAt: item.dueAt ?? draft.dueAt,
+              priority: draft.priority,
+              links: options.links,
+            },
           },
         ];
   });
 }
+
+export const taskCaptureInputs = (
+  ...capture: Parameters<typeof readTaskCapture>
+): ReadonlyArray<TaskCaptureInput> => readTaskCapture(...capture).map(({ input }) => input);
 
 export const taskCapturePlaceholder = (added: number) => (added > 0 ? "Another task" : "New task");
 

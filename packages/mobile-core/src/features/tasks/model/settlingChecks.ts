@@ -62,6 +62,7 @@ export function createSettlingChecks<Row extends CheckedRow>(deps: {
         clearTimeout(timer);
         write();
       }
+      if (waiting.length > 0) for (const listener of [...listeners]) listener();
     },
   };
 }

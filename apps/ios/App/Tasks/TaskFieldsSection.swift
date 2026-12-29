@@ -133,6 +133,7 @@ private struct DueDays: View {
 
   @Environment(RycoCore.self) private var core
   @Environment(TaskWords.self) private var words
+  @Environment(\.calendar) private var calendar
   @State private var picks = 0
 
   var body: some View {
@@ -161,11 +162,21 @@ private struct DueDays: View {
       }
       MultiDatePicker(words.due, selection: days)
         .tint(.ryco.accent)
+        // The core's days are Gregorian, whatever calendar the phone shows elsewhere.
+        .environment(\.calendar, gregorian)
         .accessibilityIdentifier("task.due.days")
     }
     .padding(.horizontal, .ryco.x4)
     .padding(.bottom, .ryco.x3)
     .sensoryFeedback(.selection, trigger: picks)
+  }
+
+  private var gregorian: Calendar {
+    var gregorian = Calendar(identifier: .gregorian)
+    gregorian.locale = calendar.locale
+    gregorian.timeZone = calendar.timeZone
+    gregorian.firstWeekday = calendar.firstWeekday
+    return gregorian
   }
 
   private func color(of choice: TasksChoice) -> Color {

@@ -13,9 +13,15 @@ struct TaskDetailScreen: View {
       initialValue: TasksDetailTopic(environmentId: route.environmentId, taskId: route.taskId))
   }
 
-  var body: some View { TaskWordsReader { content } }
+  var body: some View { TaskWordsReader { TaskSheet(topic: topic) } }
+}
 
-  private var content: some View {
+private struct TaskSheet: View {
+  let topic: TasksDetailTopic
+
+  @Environment(TaskWords.self) private var words
+
+  var body: some View {
     TopicReader(topic) { store, state in
       if let task = state.task {
         TaskDetailForm(target: topic, store: store, task: task)
@@ -28,6 +34,7 @@ struct TaskDetailScreen: View {
         .accessibilityIdentifier("task.missing")
       }
     }
+    .navigationTitle(words.task)
   }
 }
 
@@ -64,12 +71,10 @@ private struct TaskDetailForm: View {
       .padding(.top, .ryco.x2)
       .padding(.bottom, .ryco.x8)
     }
-    // At once: with the keyboard up, the page goes back to the text that is written as soon as
-    // that saves, and whatever was scrolled into view leaves from under the finger.
-    .scrollDismissesKeyboard(.immediately)
+    .scrollDismissesKeyboard(.interactively)
     .accessibilityIdentifier("task.detail")
-    // In the bar, and always: a line that comes and goes lays the page out under the finger.
-    .toolbar { SavingNote(isShown: task.saving) }
+    // In the bar: a line that comes and goes in the page would move it under the finger.
+    .toolbar { if task.saving { SavingNote() } }
   }
 
   private var heading: some View {
@@ -177,8 +182,6 @@ private struct TaskDetailForm: View {
 }
 
 private struct SavingNote: ToolbarContent {
-  let isShown: Bool
-
   @Environment(TaskWords.self) private var words
 
   var body: some ToolbarContent {
@@ -194,8 +197,6 @@ private struct SavingNote: ToolbarContent {
       .rycoFont(.caption)
       .foregroundStyle(.ryco.foregroundTertiary)
       .fixedSize()
-      .opacity(isShown ? 1 : 0)
-      .accessibilityHidden(!isShown)
       .accessibilityIdentifier("task.saving")
   }
 }
@@ -260,7 +261,10 @@ private struct TaskTitleField: View {
   @FocusState private var isFocused: Bool
 
   var body: some View {
-    TaskText(target: target, field: .title, value: task.title, isFocused: $isFocused) { text in
+    TaskText(
+      target: target, field: .title, value: task.title, maxLength: task.titleMaxLength,
+      isFocused: $isFocused
+    ) { text in
       TextField(
         words.title, text: text, prompt: Text(words.title).foregroundStyle(.ryco.placeholder),
         axis: .vertical

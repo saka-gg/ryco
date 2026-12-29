@@ -63,6 +63,8 @@ interface ListInput extends Record<string, unknown> {
   readonly factsOf: MachineFactsOf;
   readonly privacy: SharingPrivacy;
   readonly nowMs: number;
+  /** A moment of today, the same one all day. */
+  readonly dayMs: number;
   readonly t: TaskTexts;
 }
 
@@ -124,7 +126,7 @@ export function createTasksList(
     (
       input: Pick<
         ListInput,
-        "machines" | "slices" | "tabState" | "view" | "privacy" | "nowMs" | "t"
+        "machines" | "slices" | "tabState" | "view" | "privacy" | "dayMs" | "t"
       >,
     ): ReadonlyArray<ListItem> => {
       const { machine, projectId } = filterOf(input);
@@ -142,7 +144,7 @@ export function createTasksList(
             slices: input.slices,
             filter,
             showMachine: input.machines.length > 1 && machine === null,
-            nowMs: input.nowMs,
+            nowMs: input.dayMs,
             showAllDone: input.tabState.showAllDone,
             privacy: input.privacy,
             savedLabel: (readAt) => input.t("row.saved", { when: readAtText(readAt) }),
@@ -160,7 +162,7 @@ export function createTasksList(
       tabState: input.tabState,
       view: input.view,
       privacy: input.privacy,
-      nowMs: input.nowMs,
+      dayMs: input.dayMs,
       t,
     });
     itemsById = new Map(items.map((item) => [item.key, item]));
@@ -241,7 +243,7 @@ export function createTasksList(
                         ? { kind: "retry", label: t("list.retry") }
                         : null,
               },
-        dueChoices: taskDueChoices(input.nowMs).map((choice) => ({
+        dueChoices: taskDueChoices(input.dayMs).map((choice) => ({
           id: choice.id,
           title: dueChoiceText(choice.id, t),
           selected: false,
@@ -251,12 +253,18 @@ export function createTasksList(
           label: t(`priority.${priority}`),
         })),
       },
-      lists: { rows: items.map((item) => wireRow(item, input.settling, input.nowMs, t)) },
+      lists: { rows: items.map((item) => wireRow(item, input.settling, input.dayMs, t)) },
     };
   });
 
   // Read at the clock's own pace, so a store change alone never moves it.
   let nowMs = Date.now();
+  /** Moves only with the calendar day: what the rows say does not change in between. */
+  let dayMs = nowMs;
+  const moveClock = () => {
+    nowMs = Date.now();
+    if (new Date(nowMs).toDateString() !== new Date(dayMs).toDateString()) dayMs = nowMs;
+  };
   const readFilter = () => {
     const listed = machines.read();
     return filterOf({ machines: listed, slices: readSlices(listed), tabState: tabState.read() });
@@ -276,6 +284,7 @@ export function createTasksList(
         factsOf: facts.read(),
         privacy: sharingMode.privacy(),
         nowMs,
+        dayMs,
         t: taskTexts.read(),
       });
     },
@@ -298,14 +307,14 @@ export function createTasksList(
         onChange();
       };
       const tick = () => {
-        nowMs = Date.now();
+        moveClock();
         onChange();
       };
       let stopClock: (() => void) | null = null;
       const onFocus = () => {
         stopClock?.();
         stopClock = focused.read() ? every(CLOCK_MS)(tick) : null;
-        if (focused.read()) nowMs = Date.now();
+        if (focused.read()) moveClock();
         follow();
       };
       const stop = subscribeAll([machines.subscribe, view.subscribe, tabState.subscribe], follow);
@@ -316,6 +325,8 @@ export function createTasksList(
       const stopFocus = focused.subscribe(onFocus);
       const stopLifecycle = platform.appLifecycle.subscribe((event) => {
         if (event === "foreground") tick();
+        // The app may not come back.
+        else if (event === "background") checks.flush();
       });
       onFocus();
       return () => {

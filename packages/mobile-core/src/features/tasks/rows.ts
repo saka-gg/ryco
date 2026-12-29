@@ -151,12 +151,25 @@ function rowContent(
   }
 }
 
-export const wireRow = (
+interface MadeRow {
+  readonly checked: boolean | undefined;
+  readonly dayMs: number;
+  readonly t: TaskTexts;
+  readonly row: WireRow;
+}
+const made = new WeakMap<ListItem, MadeRow>();
+
+/** The same row again as long as nothing it says changed. */
+export function wireRow(
   item: ListItem,
   settling: ReadonlyMap<string, boolean>,
-  nowMs: number,
+  dayMs: number,
   t: TaskTexts,
-): WireRow => ({
-  id: item.key,
-  content: rowContent(item, settling, nowMs, t),
-});
+): WireRow {
+  const checked = item.kind === "row" ? settling.get(item.row.key) : undefined;
+  const last = made.get(item);
+  if (last && last.checked === checked && last.dayMs === dayMs && last.t === t) return last.row;
+  const row = { id: item.key, content: rowContent(item, settling, dayMs, t) };
+  made.set(item, { checked, dayMs, t, row });
+  return row;
+}

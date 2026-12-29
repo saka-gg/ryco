@@ -72,7 +72,6 @@ export default {
   moveUp: "{name} nach oben verschieben",
   moveDown: "{name} nach unten verschieben",
   unlink: "Verknüpfung mit {name} lösen",
-  none: "Ohne",
   noProject: "Kein Projekt",
   unassigned: "Nicht zugewiesen",
   "priority.low": "Niedrig",
@@ -94,7 +93,7 @@ export default {
   "detail.hideGroupEditor": "Verwaltung ausblenden",
   "detail.chats": "Chats · {count}",
   "group.off": "Aus",
-  "group.listed": "Gelistet",
+  "group.listed": "In der Liste",
   "group.pinned": "Angeheftet",
   "mode.list": "Nach Fälligkeit",
   "mode.groups": "Chatgruppen",
@@ -146,7 +145,7 @@ export default {
   "empty.noGroupMatchDetail": "Versuche es mit einem anderen Gruppen- oder Chatnamen.",
   "empty.noGroups": "Noch keine Chatgruppen",
   "empty.noGroupsDetail":
-    "Öffne eine Aufgabe auf einem verbundenen Rechner und wähle unter „Chatgruppe“ entweder „Gelistet“ oder „Angeheftet“.",
+    "Öffne eine Aufgabe auf einem verbundenen Rechner und wähle unter „Chatgruppe“ entweder „In der Liste“ oder „Angeheftet“.",
   "empty.project": "Keine Aufgaben in diesem Projekt",
   "empty.none": "Noch keine Aufgaben",
   "empty.noneDetail":
@@ -162,7 +161,7 @@ export default {
   "detail.offline":
     "{machine} ist offline. Änderungen sind wieder möglich, sobald die Verbindung steht.",
   "detail.itsMachine": "Der Rechner der Aufgabe",
-  "detail.saved": "Stand vom {when}. Lade die Aufgabe neu, bevor du sie änderst.",
+  "detail.saved": "Stand vom {when}. Ändern kannst du die Aufgabe, sobald sie neu geladen ist.",
   "detail.hintDone": "Öffne die Aufgabe wieder, um einen Chat zu starten.",
   "detail.hint": "Der Chat startet mit den Notizen und Links der Aufgabe.",
   "detail.hintFiles":
@@ -183,6 +182,9 @@ export default {
   "link.branch.message": "Gib den Namen genau so ein, wie Git ihn kennt.",
   "link.none.title": "Kein Link",
   "link.none.message": "Das ist weder eine URL noch ein Jira-Schlüssel.",
+  "link.noBranch.title": "Kein Branch-Name",
+  "link.noBranch.message":
+    "Ein Branch-Name enthält keine Leerzeichen und ist höchstens 255 Zeichen lang.",
   "link.full.title": "Zu viele Links",
   "link.full.message": "Eine Aufgabe kann höchstens {count} Links enthalten.",
   "link.pr": "Pull Request #{number}",
@@ -201,7 +203,7 @@ export default {
   "chip.files": { one: "{count} Datei", other: "{count} Dateien" },
   "row.saved": "Stand: {when}",
   "group.pin": "Gruppe anheften",
-  "group.unpin": "Gruppe lösen",
+  "group.unpin": "Gruppe nicht mehr anheften",
   "group.empty": "Noch keine verknüpften Chats.",
   "group.threads": { one: "{count} Chat", other: "{count} Chats" },
   "group.unavailable": "{count} nicht verfügbar",
@@ -230,7 +232,7 @@ export default {
   "ask.remove": "Entfernen",
 
   "assignee.changed":
-    "Die Aufgabe wurde geändert oder neu verbunden. Brich ab und öffne die Bearbeitung erneut, um den aktuellen Stand zu ändern.",
+    "Die Aufgabe wurde inzwischen geändert oder ihr Rechner neu verbunden. Brich ab und öffne die Bearbeitung erneut, um den aktuellen Stand zu ändern.",
   "assignee.unconfirmed":
     "Speichern nicht bestätigt. Prüfe zuerst, wer aktuell zuständig ist, bevor du noch etwas änderst.",
   "assignee.unavailable":
@@ -244,6 +246,15 @@ export default {
   "files.imagesOnly":
     "„{name}“ kann nicht angehängt werden: Dieser Rechner nimmt in Nachrichten nur Bilder an. Aktualisiere Ryco darauf, um Dateien zu senden.",
   "files.uploadFailed": "Das Hochladen ist fehlgeschlagen.",
+  "start.deleted":
+    "Die Aufgabe wurde gelöscht. Entferne sie hier, um einen gewöhnlichen Chat zu starten.",
+  "start.unread":
+    "Die Aufgabe konnte nicht geladen werden. Prüfe die Verbindung und versuche es erneut.",
+  "start.done":
+    "Die Aufgabe ist erledigt. Öffne sie wieder oder entferne sie hier, um einen gewöhnlichen Chat zu starten.",
+  "start.refused": "Der Rechner hat den Start des Chats abgelehnt.",
+  "start.failed": "Der Rechner hat den Chat nicht gestartet.",
+  "capture.offline": "Der Rechner ist offline. Dein Text ist noch da.",
   "failed.create": "Die Aufgabe konnte nicht hinzugefügt werden",
   "failed.update": "Die Aufgabe konnte nicht gespeichert werden",
   "failed.remove": "Die Aufgabe konnte nicht gelöscht werden",

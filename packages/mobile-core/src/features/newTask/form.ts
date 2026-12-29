@@ -11,6 +11,7 @@ import {
 } from "@ryco/client-runtime/state/settings";
 import {
   nextFreeTaskBranch,
+  selectLocalTasksEnvironment,
   selectTaskView,
   useLocalTasksStore,
 } from "@ryco/client-runtime/state/tasks";
@@ -290,6 +291,9 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
         message: readiness.blockedReason,
       };
     }
+    // Sent now, it would be a chat of its own, not the task's.
+    if (seedsFrom && seed === null && taskPending(seedsFrom.environmentId))
+      return incomplete("The task is still loading.");
     // The machine chosen is gone or only to be read, while another one could take the task.
     if (!readiness.connected && !readiness.queueing) return incomplete("Choose a machine.");
     if (
@@ -620,6 +624,15 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
       ? { environmentId: launch.environmentId, taskId: params.localTaskId }
       : null;
   let releaseTasks = seedsFrom && deps.tasks.retainMobileLocalTasks(seedsFrom.environmentId);
+  /** Its machine is still chosen and has neither listed its tasks nor failed to. */
+  function taskPending(environmentId: EnvironmentId): boolean {
+    if (state.environmentId !== environmentId) return false;
+    const { readAt, error } = selectLocalTasksEnvironment(
+      useLocalTasksStore.getState(),
+      environmentId,
+    );
+    return readAt === null && error === null;
+  }
   function letTasksGo(): void {
     releaseTasks?.();
     releaseTasks = null;
@@ -635,7 +648,8 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     seed = taskChatSeed(task, (id) => sidebarThreadSummaryById[id]?.title ?? null);
     const { prompt, title, projectId, branch, baseBranch } = seed;
     locationEdited = true;
-    drafts.replaceText(key, () => prompt);
+    // The task may arrive after the person began to type.
+    drafts.replaceText(key, (typed) => (typed.trim() === "" ? prompt : `${prompt}\n\n${typed}`));
     state = {
       ...state,
       worktree: { kind: "new" },

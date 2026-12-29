@@ -379,10 +379,11 @@ services under them (`model/`, `service.ts`), so a rule has one home.
   itself sets `Stage.hasCard` and gives the card the modifier.
 - **Its texts are in the `mobileTasks` catalog**, English and German. The fixed labels come as one topic,
   `tasks.words`; `TaskWordsReader` puts them into the environment as `TaskWords`. A new label is a line in
-  `words.ts`, one in each catalog, and `generate:swift`. Still English only: what Undo and the questions say,
-  what went wrong with a link, a file or an assignee, and the summary of a thread group.
+  `words.ts`, one in each catalog, and `generate:swift`. What the core says itself (questions, Undo, what went
+  wrong) it says through the `texts` it is given; the Expo app gives it `englishTaskTexts`.
 - **A row** swipes right to complete and left to start or open its chat; its Due menu is beside that. A long
-  press has all of it, the priority and Delete.
+  press has all of it, the priority and Delete. A full swipe never deletes: on a finished task Delete is the
+  button beside, and like everywhere it asks first.
 
 ### Notifications
 

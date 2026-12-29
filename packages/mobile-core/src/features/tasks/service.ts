@@ -269,7 +269,7 @@ export function createPhoneTasks(deps: {
     /** Names the machine's current connection: an edit begun on another one is not saved. */
     readSession,
     reportFailure,
-    chatStart: createTaskChatStart({ cache, runtime, files }),
+    chatStart: createTaskChatStart({ cache, runtime, files, texts: taskTexts.read }),
     tabState: createTasksTabStateStore(platform.kv),
     environments,
     machines,

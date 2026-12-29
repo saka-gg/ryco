@@ -32,16 +32,18 @@ import {
   LOCAL_TASK_MAX_FILES,
   LOCAL_TASK_MAX_LINKS,
   LOCAL_TASK_NOTES_MAX_LENGTH,
+  LOCAL_TASK_TITLE_MAX_LENGTH,
 } from "@ryco/contracts/local-tasks";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { createCell, derived, every, subscribeAll } from "../../bridge/source.ts";
+import { readEnvironmentMutationReady } from "../../connection/environmentMutationReady.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import type { InboxEnvironment } from "../chats/model/inboxModel.ts";
 import { classifyPickedDocument } from "../composer/model/draftAttachments.ts";
 import type { tasksContract } from "./contract.ts";
 import type { PendingTaskFile, PickedTaskFile } from "./fileUploads.ts";
-import { dueAtOfChoice } from "./model/taskCaptureModel.ts";
+import { cutTaskTitle, dueAtOfChoice } from "./model/taskCaptureModel.ts";
 import {
   linkableTaskChats,
   taskChatRows,
@@ -103,6 +105,8 @@ interface SheetView {
   readonly assigneeResult: TaskSaveResult | "saving" | null;
   readonly groupEditor: boolean;
   readonly groupQuery: string;
+  /** Text the machine did not take, shown until it does. */
+  readonly unsaved: Readonly<Record<Field, string | null>>;
 }
 
 type Summaries = ReturnType<typeof selectEnvironmentState>["sidebarThreadSummaryById"];
@@ -137,6 +141,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     assigneeResult: null,
     groupEditor: false,
     groupQuery: "",
+    unsaved: { title: null, notes: null },
   });
   const change = (next: Partial<SheetView>) => view.write({ ...view.read(), ...next });
 
@@ -158,8 +163,26 @@ function createSheet(core: TasksCore, target: TaskTarget) {
 
   /* ------------------------------- typed text ------------------------------- */
 
-  /** Kept until the field is left: a save that failed goes out again then, or with a chat. */
-  const typed: Record<Field, string | null> = { title: null, notes: null };
+  /**
+   * What the person wrote. "sent" was handed to the writer and never goes out a second time, so
+   * a later edit from elsewhere stays. "failed" came back: it stays in the field, and goes out
+   * again when the machine is back, the field is left or a chat starts.
+   */
+  const typed: Record<
+    Field,
+    | { readonly text: string; readonly state: "typing" | "failed" }
+    /** `sent`: the value the task was given for the text. */
+    | { readonly text: string; readonly state: "sent"; readonly sent: string }
+    | null
+  > = { title: null, notes: null };
+  const setTyped = (field: Field, next: (typeof typed)[Field]) => {
+    const showed = failedText(field);
+    typed[field] = next;
+    if (failedText(field) !== showed)
+      change({ unsaved: { title: failedText("title"), notes: failedText("notes") } });
+  };
+  const failedText = (field: Field) =>
+    typed[field]?.state === "failed" ? typed[field].text : null;
   let notesTimer: ReturnType<typeof setTimeout> | null = null;
 
   const stopNotesTimer = () => {
@@ -169,19 +192,21 @@ function createSheet(core: TasksCore, target: TaskTarget) {
 
   /** Saves what was typed into the field, if the task does not have it. */
   const save = (field: Field): void => {
-    const text = typed[field];
+    const own = typed[field];
     if (field === "notes") stopNotesTimer();
     const task = readTask();
-    if (text === null || !task) return;
-    if (field === "notes") {
-      if (text !== task.notes) update({ notes: text });
-      return;
-    }
-    const title = titleToSave(text, task.title);
+    if (own === null || own.state === "sent" || !task) return;
+    // Said once already; it goes out when the machine is back.
+    if (own.state === "failed" && !readEnvironmentMutationReady(environmentId)) return;
+    const title = field === "title" ? titleToSave(cutTaskTitle(own.text), task.title) : null;
+    const sent = field === "notes" ? own.text : (title ?? task.title);
+    // First, for a write can fail at once.
+    setTyped(field, { text: own.text, state: "sent", sent });
+    if (field === "notes" && sent !== task.notes) update({ notes: sent });
     if (title !== null) update({ title });
   };
   const write = (field: Field, text: string): void => {
-    typed[field] = text;
+    setTyped(field, { text, state: "typing" });
     if (field === "title") return;
     stopNotesTimer();
     notesTimer = setTimeout(() => save("notes"), NOTES_SAVE_DELAY_MS);
@@ -189,6 +214,26 @@ function createSheet(core: TasksCore, target: TaskTarget) {
   const flush = () => {
     save("title");
     save("notes");
+  };
+  const keepFailed: Parameters<typeof tasks.runtime.onWriteFailed>[0] = (failedOn, operation) => {
+    if (failedOn !== environmentId || operation.kind !== "update" || operation.taskId !== taskId)
+      return;
+    for (const field of ["title", "notes"] as const) {
+      const own = typed[field];
+      // Not when newer text is on its way already: that one has its own answer.
+      if (own?.state === "sent" && operation.patch?.[field] === own.sent)
+        setTyped(field, { text: own.text, state: "failed" });
+    }
+  };
+  let wasReady = true;
+  /** What failed while the machine was away goes out once it is back. */
+  const followMachine = () => {
+    const ready = readEnvironmentMutationReady(environmentId);
+    if (ready === wasReady) return;
+    wasReady = ready;
+    if (!ready) return;
+    if (typed.title?.state === "failed") save("title");
+    if (typed.notes?.state === "failed") save("notes");
   };
 
   /* ------------------------------- what it shows ------------------------------- */
@@ -256,7 +301,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     const day = dayMs === null ? null : new Date(dayMs);
     const dueAt = dayMs === null ? null : dueAtForDay(dayMs);
     return {
-      label: (task.dueAt === null ? null : dueDayText(task.dueAt, nowMs, t)) ?? t("none"),
+      label: (task.dueAt === null ? null : dueDayText(task.dueAt, nowMs, t)) ?? t("due.none"),
       choices: taskDueChoices(nowMs)
         .filter((choice) => choice.id !== "none" || task.dueAt !== null)
         .map((choice) => ({
@@ -325,8 +370,9 @@ function createSheet(core: TasksCore, target: TaskTarget) {
       state: {
         missing: null,
         task: {
-          title: task.title,
-          notes: task.notes,
+          title: sheet.unsaved.title ?? task.title,
+          titleMaxLength: LOCAL_TASK_TITLE_MAX_LENGTH,
+          notes: sheet.unsaved.notes ?? task.notes,
           notesPlaceholder: t("detail.notesPlaceholder"),
           notesMaxLength: LOCAL_TASK_NOTES_MAX_LENGTH,
           done,
@@ -359,7 +405,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
           ),
           due: dueOf(task, input.nowMs, t),
           project: {
-            label: project?.name ?? t("none"),
+            label: project?.name ?? t("noProject"),
             choices: [
               { id: "", title: t("noProject"), selected: task.projectId === null },
               ...projects.map((candidate) => ({
@@ -527,6 +573,9 @@ function createSheet(core: TasksCore, target: TaskTarget) {
         ],
         onChange,
       );
+      const stopFailures = tasks.runtime.onWriteFailed(keepFailed);
+      const stopMachine = machines.subscribe(followMachine);
+      followMachine();
       const stopClock = every(CLOCK_MS)(tick);
       const stopLifecycle = platform.appLifecycle.subscribe((event) => {
         // The app may not come back: nothing typed waits for it.
@@ -536,6 +585,8 @@ function createSheet(core: TasksCore, target: TaskTarget) {
       return () => {
         flush();
         stop();
+        stopFailures();
+        stopMachine();
         stopClock();
         stopLifecycle();
         surface.close();
@@ -566,8 +617,7 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     write,
     endEditing: (field: Field): string => {
       save(field);
-      typed[field] = null;
-      return readTask()?.[field] ?? "";
+      return failedText(field) ?? readTask()?.[field] ?? "";
     },
     flush,
     update,
@@ -630,9 +680,10 @@ function createSheet(core: TasksCore, target: TaskTarget) {
     addLink: (kind: keyof typeof LINK_PROMPTS, text: string): void => {
       const answer = linkFromPrompt(kind, text);
       if ("link" in answer) addLink(answer.link);
-      else if (answer.problem) {
+      else if (text.trim() !== "") {
         const t = taskTexts.read();
-        tasks.reportFailure(t("link.none.title"), t("link.none.message"));
+        const reason = kind === "branch" ? "noBranch" : "none";
+        tasks.reportFailure(t(`link.${reason}.title`), t(`link.${reason}.message`));
       }
     },
     linkChat: (threadId: string) => addLink({ kind: "thread", threadId: ThreadId.make(threadId) }),

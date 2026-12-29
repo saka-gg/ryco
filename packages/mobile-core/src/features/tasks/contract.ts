@@ -237,6 +237,7 @@ const Detail = Schema.Struct({
   notes: Schema.String,
   notesPlaceholder: Schema.String,
   notesMaxLength: Schema.Int,
+  titleMaxLength: Schema.Int,
   done: Schema.Boolean,
   checkLabel: Schema.String,
   /** A change is on its way to the machine. */
@@ -618,6 +619,8 @@ export const tasksContract = defineFeature("tasks", {
       result: Schema.Struct({
         added: Schema.Boolean,
         opens: Schema.NullOr(Target.annotate({ identifier: "TaskTarget" })),
+        /** What the machine did not take, for the field to hold again. */
+        restore: Schema.NullOr(Schema.String),
       }),
     }),
   },

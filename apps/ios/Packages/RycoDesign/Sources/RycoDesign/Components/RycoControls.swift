@@ -132,9 +132,6 @@ extension RycoChoice {
       control.selectedSegmentTintColor = RycoColorToken.card.platformColor
       control.addTarget(
         context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
-      control.onTouchEnd = { [weak control, coordinator = context.coordinator] in
-        if let control { coordinator.show(on: control) }
-      }
       control.setContentHuggingPriority(.defaultLow, for: .horizontal)
       return control
     }
@@ -156,9 +153,8 @@ extension RycoChoice {
           control.setTitle(title, forSegmentAt: index)
         }
       }
-      context.coordinator.index =
-        choices.firstIndex { $0.value == selection } ?? UISegmentedControl.noSegment
-      context.coordinator.show(on: control)
+      let index = choices.firstIndex { $0.value == selection } ?? UISegmentedControl.noSegment
+      if control.selectedSegmentIndex != index { control.selectedSegmentIndex = index }
 
       // The bar has a fixed height, so its text stops growing where it would no longer fit.
       let fontSize = 13 * min(typography.dynamicTypeSize.rycoScale, 1.353)
@@ -180,60 +176,12 @@ extension RycoChoice {
     @MainActor final class Coordinator: NSObject {
       var select: (Int) -> Void = { _ in }
       var fontSize: CGFloat?
-      /// What the owner has selected.
-      var index = UISegmentedControl.noSegment
-      /// What the person chose, until the owner has it too.
-      private var chosen: Int?
-      private var waiting: Task<Void, Never>?
 
-      /// An owner that answers a moment later keeps the choice this long; one that refuses it
-      /// gets its own back then.
-      private static var answerTime: Duration { .seconds(1) }
-
-      @objc func changed(_ control: CapsuleSegmentedControl) {
-        chosen = control.selectedSegmentIndex
-        waiting?.cancel()
-        waiting = Task { [weak self, weak control] in
-          try? await Task.sleep(for: Self.answerTime)
-          guard !Task.isCancelled, let self, let control else { return }
-          chosen = nil
-          show(on: control)
-        }
-        select(control.selectedSegmentIndex)
-      }
-
-      /// Selects what the owner has, unless a finger is on the control or the owner has not heard
-      /// of the last choice yet: an update for another reason must not take either away.
-      func show(on control: CapsuleSegmentedControl) {
-        guard !control.isTouched else { return }
-        if chosen == index { chosen = nil }
-        guard chosen == nil, control.selectedSegmentIndex != index else { return }
-        control.selectedSegmentIndex = index
-      }
+      @objc func changed(_ control: UISegmentedControl) { select(control.selectedSegmentIndex) }
     }
   }
 
   private final class CapsuleSegmentedControl: UISegmentedControl {
-    private(set) var isTouched = false
-    var onTouchEnd: () -> Void = {}
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-      isTouched = true
-      super.touchesBegan(touches, with: event)
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-      super.touchesEnded(touches, with: event)
-      isTouched = false
-      onTouchEnd()
-    }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-      super.touchesCancelled(touches, with: event)
-      isTouched = false
-      onTouchEnd()
-    }
-
     override func layoutSubviews() {
       super.layoutSubviews()
       layer.cornerRadius = bounds.height / 2

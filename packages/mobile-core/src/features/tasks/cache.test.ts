@@ -108,6 +108,8 @@ describe("mobile task copies", () => {
   });
 
   it("removes both machines after simultaneous updates without clearing live views", async () => {
+    // As every screen does before it reads: an earlier test removed them.
+    await Promise.all([hydrateTaskCache(a), hydrateTaskCache(b)]);
     live(a, "first");
     live(b, "second");
     await vi.advanceTimersByTimeAsync(2100);
@@ -117,6 +119,21 @@ describe("mobile task copies", () => {
     expect(db.values.size).toBe(0);
     expect(stateOf(a).tasks.task?.title).toBe("first");
     expect(stateOf(b).tasks.task?.title).toBe("second");
+  });
+
+  it("does not save a removed machine again when a late write settles", async () => {
+    await hydrateTaskCache(a);
+    live(a, "first");
+    await vi.advanceTimersByTimeAsync(2100);
+    await purgeTaskCache(a);
+    live(a, "late");
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(await readTaskCache(a)).toBeNull();
+    // Added again, it is saved again.
+    await hydrateTaskCache(a);
+    live(a, "back");
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(parseSavedTaskList(await readTaskCache(a))?.tasks).toHaveLength(1);
   });
 
   it.each(["remove machine", "off and on", "live read"])(

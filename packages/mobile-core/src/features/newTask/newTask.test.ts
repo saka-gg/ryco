@@ -636,6 +636,28 @@ describe("a chat for a task of the Tasks tab", () => {
     });
   });
 
+  it("waits for a task that is still to be read, and keeps what was typed until then", async () => {
+    const answer = await tasks.server.listLocalTasks();
+    let arrive = () => {};
+    const reading = new Promise<void>((resolve) => (arrive = resolve));
+    tasks.server.listLocalTasks.mockImplementation(() => reading.then(() => answer));
+    const screen = await open(forTask);
+    await eventually(() => expect(tasks.server.listLocalTasks).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(await screen.send("Start with the tests")).toEqual({ outcome: "kept" });
+    expect(screen.composer().buttons.message.enabled).toBe(false);
+    arrive();
+    await seeded(screen);
+    expect(screen.draft().text).toMatch(/^Fix login[^]*Safari only[^]*\n\nStart with the tests$/);
+  });
+
+  it("does not wait for a task the machine no longer has", async () => {
+    tasks.tasks.clear();
+    const screen = await open(forTask);
+    await screen.ready();
+    expect(screen.draft().text).toBe("");
+  });
+
   it("moves past a branch the project already has", async () => {
     branches = ["task/fix-login"];
     const screen = await open(forTask);
