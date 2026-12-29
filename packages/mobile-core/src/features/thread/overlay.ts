@@ -12,7 +12,7 @@ export interface Overlay<Value> {
 /** Answered requests leave the chat and their entries behind: only the newest are kept. */
 const MAX_ENTRIES = 200;
 
-export function createOverlay<Value>(): Overlay<Value> {
+export function createOverlay<Value>(maxEntries = MAX_ENTRIES): Overlay<Value> {
   const values = new Map<string, Value>();
   const listeners = new Set<() => void>();
   return {
@@ -20,7 +20,7 @@ export function createOverlay<Value>(): Overlay<Value> {
     set: (key, value) => {
       values.delete(key);
       if (value !== undefined) values.set(key, value);
-      if (values.size > MAX_ENTRIES) values.delete(values.keys().next().value!);
+      if (values.size > maxEntries) values.delete(values.keys().next().value!);
       for (const listener of [...listeners]) listener();
     },
     subscribe: (listener) => {

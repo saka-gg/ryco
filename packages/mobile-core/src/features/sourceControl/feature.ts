@@ -1,6 +1,13 @@
 import { i18n } from "@ryco/client-runtime/i18n";
+import { isTransportConnectionErrorMessage } from "@ryco/client-runtime/errors";
+import { localeFormatters } from "@ryco/client-runtime/i18n/format";
 import { mobileGitMessages } from "@ryco/client-runtime/i18n/messages/mobileGit";
-import type { EnvironmentApi, GitStackedAction, VcsRef, VcsStatusResult } from "@ryco/contracts";
+import type {
+  EnvironmentApi,
+  EnvironmentId,
+  GitStackedAction,
+  VcsStatusResult,
+} from "@ryco/contracts";
 import { WorktreeId } from "@ryco/contracts/worktree";
 import { requiresDefaultBranchConfirmation } from "@ryco/shared/gitDefaultBranch";
 
@@ -11,7 +18,8 @@ import {
   type TopicSource,
   type TopicValue,
 } from "../../bridge/implement.ts";
-import { subscribeAll } from "../../bridge/source.ts";
+import { every, subscribeAll } from "../../bridge/source.ts";
+import { createMobileQueryReader } from "../../persistence/mobileQueryReader.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { errorMessage } from "../composer/errorMessage.ts";
 import { checkouts, type CheckoutParams } from "./checkouts.ts";
@@ -31,8 +39,6 @@ type Action = NonNullable<StatusTopic["state"]["Type"]["pull"]>;
 type ActionId = Action["id"];
 type Run = (typeof sourceControlContract)["commands"]["run"];
 
-/** Branches asked for at once; a search reaches the others. */
-const BRANCH_PAGE_SIZE = 100;
 const BRANCH_SEARCH_DELAY_MS = 200;
 
 const words = () => i18n.translator(i18n.getSnapshot(), mobileGitMessages);
@@ -74,6 +80,18 @@ function progressOf(t: Words, action: ActionId): string {
   }
 }
 
+/** That the machine is away, and how old what is shown is. */
+export function savedNotice(t: Words, machine: string, checkedAt: number | null): string {
+  if (checkedAt === null) return t("git.offline", { machine });
+  const now = Date.now();
+  const age = localeFormatters(i18n.getSnapshot().selection).relativeTime(
+    Math.min(checkedAt, now),
+    now,
+    "long",
+  );
+  return t("git.offlineSince", { machine, age });
+}
+
 const phaseWords = (t: Words, phase: string): string | null =>
   phase === "commit"
     ? t("git.committing")
@@ -92,6 +110,14 @@ function syncLabel(t: Words, status: VcsStatusResult): string {
   return status.hasUpstream ? t("git.upToDate") : t("git.notPushed");
 }
 
+const UNKNOWN = {
+  status: null,
+  statusFailed: false,
+  statusError: "",
+  live: false,
+  checkedAt: null,
+} as const;
+
 const wireFiles = (files: VcsStatusResult["workingTree"]["files"]) =>
   files.map((file) => {
     const cut = file.path.lastIndexOf("/") + 1;
@@ -100,8 +126,9 @@ const wireFiles = (files: VcsStatusResult["workingTree"]["files"]) =>
       path: file.path,
       name: file.path.slice(cut),
       folder: file.path.slice(0, cut),
-      additions: file.insertions,
-      deletions: file.deletions,
+      // Git counts nothing in a new or a binary file; "+0 −0" would say that nothing changed.
+      additions: file.insertions + file.deletions === 0 ? null : file.insertions,
+      deletions: file.insertions + file.deletions === 0 ? null : file.deletions,
     };
   });
 
@@ -115,7 +142,9 @@ export function sourceControlFeature(core: PhoneCore): Feature {
         const t = words();
         const checkout = shared.resolve(params);
         const { cwd, connected, key, machineLabel: machine, project, worktree } = checkout;
-        const { status, statusError, live } = shared.read(key);
+        const { status, statusFailed, statusError, live, checkedAt } =
+          cwd === null ? UNKNOWN : shared.read({ environmentId: checkout.environmentId, cwd });
+        const problem = statusFailed ? statusError || t("git.statusFailed") : null;
         const running = key === null ? undefined : busy.get(key);
         // A status from before the connection was lost shows what was true: actions wait.
         const mutable = checkout.mutable && live && running === undefined;
@@ -139,7 +168,7 @@ export function sourceControlFeature(core: PhoneCore): Feature {
                     title: t("review.workspaceTitle"),
                     detail: t("git.offlineEmpty", { machine }),
                   }
-                : statusError !== null
+                : problem !== null
                   ? { title: t("git.statusFailed"), detail: statusError }
                   : null
               : isRepository
@@ -148,8 +177,11 @@ export function sourceControlFeature(core: PhoneCore): Feature {
         return {
           state: {
             title: t("git.title"),
-            loading: status === null && empty === null,
+            loading:
+              empty === null && (status === null || (connected && !live && problem === null)),
+            ready: status !== null,
             empty,
+            retryLabel: status === null && problem !== null ? t("review.tryAgain") : null,
             emptyAction:
               status !== null && !isRepository
                 ? action("initialize", t("git.initialize"), mutable)
@@ -158,10 +190,10 @@ export function sourceControlFeature(core: PhoneCore): Feature {
               empty !== null
                 ? null
                 : !connected
-                  ? t("git.offline", { machine })
+                  ? savedNotice(t, machine, checkedAt)
                   : !checkout.mutable
                     ? t("git.notReady", { machine })
-                    : statusError,
+                    : problem,
             projectLabel: worktree?.title?.trim() || project?.name || "",
             placeLabel: [machine, cwd].filter(Boolean).join(" · "),
             branch,
@@ -195,6 +227,7 @@ export function sourceControlFeature(core: PhoneCore): Feature {
             committedHeader: t("git.committed"),
             commitTitle: t("git.commitTitle"),
             messagePlaceholder: t("git.messagePlaceholder"),
+            messageHint: t("git.messageHint"),
             commitChoicesHeader: t("git.afterCommitting"),
             commitChoices: commitChoices(status, mutable).map((choice) => {
               const { id, title, detail } = COMMIT_CHOICES[choice.action];
@@ -209,7 +242,12 @@ export function sourceControlFeature(core: PhoneCore): Feature {
       },
       subscribe: (onChange) =>
         subscribeAll(
-          [(changed) => shared.subscribe(params, { changes: false }, changed), i18n.subscribe],
+          [
+            (changed) => shared.subscribe(params, { changes: false }, changed),
+            i18n.subscribe,
+            // The age of what was last known.
+            every(60_000),
+          ],
           onChange,
         ),
     };
@@ -219,10 +257,21 @@ export function sourceControlFeature(core: PhoneCore): Feature {
     params: CheckoutParams & { readonly query: string },
   ): TopicSource<BranchesTopic> {
     const query = params.query.trim();
-    let refs: ReadonlyArray<VcsRef> | null = null;
-    let error: string | null = null;
-    let current = true;
-    let readFrom: EnvironmentApi | undefined;
+    const { vcsRefsQuery: pages, vcsRefSearchQuery: searches } = shared.reads;
+    /** What is known of the branches: the first page, or the ones the search found. */
+    const refsOf = (environmentId: EnvironmentId, cwd: string) => {
+      const page = pages.getSnapshot(pages.keyOf({ environmentId, cwd }));
+      if (query === "") {
+        return { ...page, refs: page.data?.refs ?? null, complete: page.data !== null };
+      }
+      const found = searches.getSnapshot(searches.keyOf({ environmentId, cwd, query }));
+      if (found.data !== null) return { ...found, refs: found.data.refs, complete: true };
+      // The ones at hand meanwhile, so that the list does not blink with every letter.
+      const wanted = query.toLowerCase();
+      const known = page.data?.refs.filter(({ name }) => name.toLowerCase().includes(wanted));
+      const { savedAt } = page;
+      return { ...found, savedAt, refs: known?.length ? known : null, complete: false };
+    };
 
     const branch = (t: Words, row: BranchRow, mutable: boolean) => ({
       id: row.key,
@@ -241,27 +290,41 @@ export function sourceControlFeature(core: PhoneCore): Feature {
     return {
       read: (): TopicValue<BranchesTopic> => {
         const t = words();
-        const { cwd, connected, key, mutable, machineLabel } = shared.resolve(params);
+        const { environmentId, cwd, connected, key, mutable, machineLabel } =
+          shared.resolve(params);
         const running = key === null ? undefined : busy.get(key);
+        const known = cwd === null ? null : refsOf(environmentId, cwd);
+        const refs = known?.refs ?? null;
+        const complete = known?.complete === true;
         const sections =
           refs === null || cwd === null
             ? { local: [], remote: [] }
             : buildBranchSections(refs, cwd);
-        const createName = refs === null ? null : branchToCreate(query, refs);
+        const createName = refs !== null && complete ? branchToCreate(query, refs) : null;
         const failure =
           cwd === null
             ? t("review.workspaceDetail")
             : !connected
-              ? t("git.offlineEmpty", { machine: machineLabel })
-              : error;
-        const mayAct = mutable && running === undefined;
+              ? refs === null
+                ? t("git.offlineEmpty", { machine: machineLabel })
+                : null
+              : known?.error
+                ? errorMessage(known.error, t("git.branchesFailed"))
+                : null;
+        const notice =
+          !connected && refs !== null ? savedNotice(t, machineLabel, known?.savedAt ?? null) : null;
+        // A saved list is for reading.
+        const isLive = known?.savedAt === null;
+        const mayAct = mutable && isLive && running === undefined;
         const rows = sections.local.length + sections.remote.length;
         return {
           state: {
             title: t("git.branches"),
             searchPlaceholder: t("git.branchSearch"),
-            loading: refs === null && failure === null,
+            loading: connected && failure === null && (!complete || !isLive),
             error: failure,
+            notice,
+            retryLabel: connected && known?.error ? t("review.tryAgain") : null,
             createName: mayAct ? createName : null,
             createLabel: createName === null ? "" : t("git.createBranch", { branch: createName }),
             problem:
@@ -269,7 +332,7 @@ export function sourceControlFeature(core: PhoneCore): Feature {
                 ? t("git.invalidBranch", { branch: query })
                 : null,
             empty:
-              refs !== null && rows === 0
+              complete && rows === 0 && createName === null
                 ? { title: t("git.noBranch"), detail: t("git.noBranchDetail") }
                 : null,
             localHeader: t("git.localBranches"),
@@ -283,47 +346,37 @@ export function sourceControlFeature(core: PhoneCore): Feature {
         };
       },
       subscribe: (onChange) => {
-        current = true;
-        const load = () => {
+        const deps = { supervisor: services.supervisor, isFocused: () => true, onChange };
+        const page = createMobileQueryReader(pages, deps);
+        const search = createMobileQueryReader(searches, deps);
+        let isWaiting = query !== "";
+        const show = () => {
           const { environmentId, cwd } = shared.resolve(params);
-          const api = services.readApi(environmentId);
-          if (api === readFrom || api === undefined || cwd === null) return;
-          readFrom = api;
-          error = null;
-          api.vcs
-            .listRefs({ cwd, limit: BRANCH_PAGE_SIZE, ...(query === "" ? {} : { query }) })
-            .then(
-              (answer) => {
-                refs = answer.refs;
-              },
-              (cause: unknown) => {
-                error = errorMessage(cause, words()("git.statusFailed"));
-              },
-            )
-            .finally(() => {
-              if (current) onChange();
-            });
+          if (cwd === null) return;
+          page.show({ environmentId, cwd }, environmentId);
+          if (query !== "" && !isWaiting) {
+            search.show({ environmentId, cwd, query }, environmentId);
+          }
+        };
+        const changed = () => {
+          show();
+          onChange();
         };
         const stop = subscribeAll(
-          [(changed) => shared.subscribe(params, { changes: false }, changed), i18n.subscribe],
-          () => {
-            if (timer === null) load();
-            onChange();
-          },
+          [(listener) => shared.subscribe(params, { changes: false }, listener), i18n.subscribe],
+          changed,
         );
         // A word is typed letter by letter, each a topic of its own.
-        let timer: ReturnType<typeof setTimeout> | null = setTimeout(
-          () => {
-            timer = null;
-            load();
-          },
-          query === "" ? 0 : BRANCH_SEARCH_DELAY_MS,
-        );
+        const timer = setTimeout(() => {
+          isWaiting = false;
+          changed();
+        }, BRANCH_SEARCH_DELAY_MS);
+        show();
         return () => {
-          current = false;
-          readFrom = undefined;
-          if (timer !== null) clearTimeout(timer);
+          clearTimeout(timer);
           stop();
+          page.stop();
+          search.stop();
         };
       },
     };
@@ -346,18 +399,47 @@ export function sourceControlFeature(core: PhoneCore): Feature {
     if (busy.get(key) !== undefined) throw failure("not-ready", t("git.busy"));
     const say = (label: string) => busy.set(key, { action: action.id, label });
     say(action.label);
+    // Its outcome is read even when the screen that asked for it has closed.
+    const release = shared.hold(params);
     try {
       return await work(api, cwd, say);
     } catch (error) {
-      throw failure("failed", errorMessage(error, t("git.failed")), error);
+      // It may have happened all the same: nobody may take this for a no.
+      const lost =
+        services.readApi(environmentId) !== api ||
+        isTransportConnectionErrorMessage(errorMessage(error, ""));
+      const said = lost
+        ? t("git.connectionLost", { machine: machineLabel })
+        : errorMessage(error, t("git.failed"));
+      throw failure("failed", said, error);
     } finally {
       // The status first, so that the screen never offers what was just done.
-      await shared.refresh(params);
-      busy.set(key, undefined);
+      try {
+        await shared.refresh(params);
+      } finally {
+        busy.set(key, undefined);
+        release();
+      }
     }
   }
 
   const runFailure = failureOf(sourceControlContract.commands.run);
+
+  /** Whether to ask depends on the branch the machine is on now, not on a saved answer. */
+  async function knowBranch(params: CheckoutParams, failure: typeof runFailure): Promise<void> {
+    const { environmentId, cwd, connected, machineLabel } = shared.resolve(params);
+    if (cwd === null || !connected) return;
+    if (shared.read({ environmentId, cwd }).live) return;
+    const release = shared.hold(params);
+    try {
+      await shared.refresh(params);
+      if (!shared.read({ environmentId, cwd }).live) {
+        throw failure("not-ready", words()("git.notReady", { machine: machineLabel }));
+      }
+    } finally {
+      release();
+    }
+  }
 
   /** What to ask before the default branch takes a push; null when nothing has to be asked. */
   function confirmationOf(
@@ -366,22 +448,25 @@ export function sourceControlFeature(core: PhoneCore): Feature {
   ): Run["result"]["Type"]["confirmation"] {
     const t = words();
     const stacked = STACKED[action];
-    const { status } = shared.read(shared.resolve(params).key);
+    const { environmentId, cwd } = shared.resolve(params);
+    const status = cwd === null ? null : shared.read({ environmentId, cwd }).status;
     if (stacked === undefined || status === null) return null;
     if (!requiresDefaultBranchConfirmation(stacked, status.isDefaultRef)) return null;
     const branch = status.refName ?? t("git.detached");
     const opensPullRequest = stacked === "commit_push_pr";
+    const canMove = stacked !== "push";
     return {
+      branch,
       title: opensPullRequest
         ? t("git.defaultPullRequestTitle", { branch })
         : t("git.defaultPushTitle", { branch }),
       detail: opensPullRequest
         ? t("git.defaultPullRequestDetail", { branch })
-        : t("git.defaultPushDetail", { branch }),
+        : t(canMove ? "git.defaultPushDetail" : "git.defaultPushOnlyDetail", { branch }),
       continueLabel: opensPullRequest
         ? t("git.continuePullRequest")
         : t("git.continuePush", { branch }),
-      featureLabel: t("git.featureBranch"),
+      featureLabel: canMove ? t("git.featureBranch") : null,
       cancelLabel: t("git.cancel"),
     };
   }
@@ -393,9 +478,18 @@ export function sourceControlFeature(core: PhoneCore): Feature {
         await shared.refresh(params);
         return {};
       },
-      run: async ({ action, message, choice, ...params }) => {
+      run: async ({ action, message, choice, branch, ...params }) => {
         const t = words();
-        if (choice === null) {
+        await knowBranch(params, runFailure);
+        if (choice !== null) {
+          const { environmentId, cwd } = shared.resolve(params);
+          const status = cwd === null ? null : shared.read({ environmentId, cwd }).status;
+          const now = status?.refName ?? t("git.detached");
+          // The answer was about another branch.
+          if (status !== null && branch !== now) {
+            throw runFailure("not-ready", t("git.branchMoved", { branch: now }));
+          }
+        } else {
           const confirmation = confirmationOf(params, action);
           if (confirmation !== null) return { confirmation, done: null };
         }

@@ -9,6 +9,7 @@ struct ChangesScreen: View {
   @State private var query = ""
 
   @Environment(RycoCore.self) private var core
+  @Environment(\.dynamicTypeSize) private var textSize
 
   init(target: ReviewTarget, scope: String) {
     self.target = target
@@ -96,7 +97,11 @@ struct ChangesScreen: View {
   }
 
   private func totals(_ state: ReviewChangesTopic.State) -> some View {
-    HStack(spacing: .ryco.x2) {
+    let layout =
+      textSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: .ryco.x2))
+    return layout {
       Text(state.summary).rycoFont(.label, .bold).foregroundStyle(.ryco.foreground)
       ChangeCounts(additions: state.additions, deletions: state.deletions)
     }
@@ -134,12 +139,15 @@ struct ChangesScreen: View {
 private struct ChangedFileRow: View {
   let file: ReviewChangedFile
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
   var body: some View {
     HStack(spacing: .ryco.x3) {
       Text(letter)
         .rycoMono(.footnote)
         .foregroundStyle(tone)
-        .frame(width: 22, height: 22)
+        .padding(.horizontal, .ryco.x1)
+        .frame(minWidth: 22, minHeight: 22)
         .background(.ryco.subtle, in: .rect(cornerRadius: 6))
       VStack(alignment: .leading, spacing: .ryco.x0_5) {
         Text(file.name)
@@ -153,19 +161,24 @@ private struct ChangedFileRow: View {
             .lineLimit(1)
             .truncationMode(.head)
         }
+        if textSize.isAccessibilitySize { counts }
       }
       .multilineTextAlignment(.leading)
       .frame(maxWidth: .infinity, alignment: .leading)
-      if let binary = file.binaryLabel {
-        Text(binary).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
-      } else {
-        ChangeCounts(additions: file.additions, deletions: file.deletions)
-      }
+      if !textSize.isAccessibilitySize { counts }
       RycoRowChevron()
     }
     .padding(.vertical, .ryco.x2_5)
     .frame(minHeight: 52)
     .contentShape(.rect)
+  }
+
+  @ViewBuilder private var counts: some View {
+    if let binary = file.binaryLabel {
+      Text(binary).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
+    } else {
+      ChangeCounts(additions: file.additions, deletions: file.deletions)
+    }
   }
 
   private var letter: String {
@@ -191,6 +204,8 @@ struct ChangeCounts: View {
   let additions: Int?
   let deletions: Int?
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
   var body: some View {
     HStack(spacing: .ryco.x1_5) {
       if let additions { Text("+\(additions)").foregroundStyle(.ryco.diffAdd) }
@@ -198,6 +213,7 @@ struct ChangeCounts: View {
     }
     .rycoMono(.footnote)
     .lineLimit(1)
-    .fixedSize()
+    .minimumScaleFactor(0.5)
+    .fixedSize(horizontal: !textSize.isAccessibilitySize, vertical: true)
   }
 }

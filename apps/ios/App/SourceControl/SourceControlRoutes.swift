@@ -54,7 +54,8 @@ struct ProjectChangesRoute: AppRoute {
     ChangesScreen(
       target: ReviewTarget(
         environmentId: environmentId, projectId: projectId, worktreeId: worktreeId),
-      scope: "unstaged")
+      // Whichever side has something.
+      scope: "all")
   }
 }
 

@@ -1,20 +1,23 @@
+import { appAtomRegistry } from "@ryco/client-runtime/rpc";
 import { scopeProjectRef } from "@ryco/client-runtime/scoped";
 import {
   selectProjectByRef,
   selectSidebarWorktreesAcrossEnvironments,
   useStore,
 } from "@ryco/client-runtime/state/threads";
-import type { GitLocalChangesResult, VcsStatusResult } from "@ryco/contracts";
+import type { EnvironmentApi, VcsStatusResult } from "@ryco/contracts";
 import { EnvironmentId, ProjectId } from "@ryco/contracts/base-schemas";
 
 import { createShared, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
+import { createMobileQueryReader } from "../../persistence/mobileQueryReader.ts";
 import { homeEnvironmentsSource } from "../chats/homeEnvironments.ts";
+import type { InboxEnvironment } from "../chats/model/inboxModel.ts";
 import { errorMessage } from "../composer/errorMessage.ts";
 import { createOverlay } from "../thread/overlay.ts";
 import { threadServices } from "../thread/services.ts";
-import { watchRepositoryStatus } from "../newTask/repositoryWatch.ts";
 import { resolveCheckoutCwd } from "./model/checkoutModel.ts";
+import { createSourceControlReads } from "./sourceControlReads.ts";
 
 export interface CheckoutParams {
   readonly environmentId: string;
@@ -22,52 +25,103 @@ export interface CheckoutParams {
   readonly worktreeId: string | null;
 }
 
-/** Checkouts a reader goes back and forth between; what they answered shows at once. */
-const RETAINED_CHECKOUTS = 6;
-
-interface CheckoutData {
-  readonly status: VcsStatusResult | null;
-  readonly statusError: string | null;
-  /** The status came over the connection there is now. */
-  readonly live: boolean;
-  readonly changes: GitLocalChangesResult | null;
+/** What the last read of a checkout came to, beside the answers the cache keeps. */
+interface Session {
+  /** The status the connection there is now answered with; any other is from before. */
+  readonly live: { readonly status: VcsStatusResult; readonly api: EnvironmentApi } | null;
+  /** When that was, for once the machine is away. */
+  readonly checkedAt: number | null;
+  /** The connection the uncommitted patch was read over. */
+  readonly changesFrom: EnvironmentApi | null;
+  readonly changesReadAt: number | null;
   readonly changesError: string | null;
   readonly changesLoading: boolean;
 }
 
-const EMPTY: CheckoutData = {
-  status: null,
-  statusError: null,
-  live: false,
-  changes: null,
+const NEW: Session = {
+  live: null,
+  checkedAt: null,
+  changesFrom: null,
+  changesReadAt: null,
   changesError: null,
   changesLoading: false,
 };
+/** Sessions nobody looks at any more; the query cache keeps as many answers. */
+const MAX_SESSIONS = 12;
 
 /**
- * What the machines say of the checkouts on screen: the status, streamed while somebody looks, and
- * the uncommitted patch, read again when the status moved. Memory only.
+ * Whether the machine answers now. It keeps its api while the connection is tried again, so that
+ * alone says nothing; what a screen shows meanwhile is what was last known. After a send nobody
+ * confirmed, a Hub machine is listed as offline for writing and still answers reads.
+ */
+export function isReachable(
+  api: EnvironmentApi | undefined,
+  environment: Pick<InboxEnvironment, "connectionState" | "deliveryUnknown"> | null,
+): boolean {
+  if (api === undefined) return false;
+  const state = environment?.connectionState;
+  if (state === "offline") return environment?.deliveryUnknown === true;
+  return state !== "reconnecting";
+}
+
+interface Checkout {
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string;
+}
+
+/**
+ * What the machines say of the checkouts on screen: the status, streamed while somebody looks, the
+ * uncommitted patch, read again when the status moved, and the branches. Each shows its last answer
+ * at once, kept on this phone as the Expo app keeps it (`sourceControlReads.ts`): only while saved
+ * content is on, gone with the machine. A saved answer is for reading; actions wait for a live one.
  */
 function createCheckouts(core: PhoneCore) {
   const services = threadServices(core);
   const { supervisor } = services;
   const environments = homeEnvironmentsSource(core);
-  const data = new Map<string, CheckoutData>();
+  const reads = createSourceControlReads({ ensureApi: services.requireApi });
+  const { vcsStatusQuery: statuses, localChangesMirror: patches } = reads;
+  const sessions = new Map<string, Session>();
   const watches = new Map<string, (listener: () => void) => () => void>();
   const listeners = new Set<() => void>();
   const busy = createOverlay<{ readonly action: string; readonly label: string }>();
 
-  const keyOf = (environmentId: string, cwd: string) => JSON.stringify([environmentId, cwd]);
-  const read = (key: string) => data.get(key) ?? EMPTY;
-  const write = (key: string, change: Partial<CheckoutData>) => {
-    const next = { ...read(key), ...change };
-    data.delete(key);
-    data.set(key, next);
-    for (const known of data.keys()) {
-      if (data.size <= RETAINED_CHECKOUTS) break;
-      if (!watches.has(known)) data.delete(known);
-    }
+  const keyOf = ({ environmentId, cwd }: Checkout) => JSON.stringify([environmentId, cwd]);
+  const notify = () => {
     for (const listener of [...listeners]) listener();
+  };
+  const sessionOf = (key: string) => sessions.get(key) ?? NEW;
+  const note = (key: string, change: Partial<Session>) => {
+    const next = { ...sessionOf(key), ...change };
+    sessions.delete(key);
+    sessions.set(key, next);
+    for (const known of sessions.keys()) {
+      if (sessions.size <= MAX_SESSIONS) break;
+      if (!watches.has(known)) sessions.delete(known);
+    }
+  };
+
+  const read = (checkout: Checkout) => {
+    const session = sessionOf(keyOf(checkout));
+    const api = services.readApi(checkout.environmentId);
+    const status = statuses.getSnapshot(statuses.keyOf(checkout));
+    const changes = patches.getSnapshot(patches.keyOf(checkout));
+    const live = api !== undefined && status.error === null && session.live?.api === api;
+    return {
+      status: status.data,
+      // Without a connection the read fails too, and the screen says so better.
+      statusFailed: api !== undefined && status.error !== null,
+      statusError: status.error === null ? "" : errorMessage(status.error, ""),
+      /** The status came over the connection there is now. */
+      live: live && session.live.status === status.data,
+      /** When what is shown was true. */
+      checkedAt: status.savedAt ?? session.checkedAt,
+      changes: changes.data,
+      changesLive: api !== undefined && session.changesFrom === api,
+      changesCheckedAt: changes.savedAt ?? session.changesReadAt,
+      changesError: session.changesError,
+      changesLoading: session.changesLoading,
+    };
   };
 
   /** The folder on its machine, or null while this phone does not know it. */
@@ -93,91 +147,137 @@ function createCheckouts(core: PhoneCore) {
       project,
       worktree,
       cwd,
-      key: cwd === null ? null : keyOf(environmentId, cwd),
+      key: cwd === null ? null : keyOf({ environmentId, cwd }),
       machineLabel: environment?.label ?? "",
-      connected: services.readApi(environmentId) !== undefined,
+      connected: isReachable(services.readApi(environmentId), environment),
       mutable: environment?.mutationReady === true,
     };
   };
 
-  const readChanges = async (environmentId: EnvironmentId, cwd: string) => {
-    const key = keyOf(environmentId, cwd);
-    if (read(key).changesLoading) return;
-    write(key, { changesLoading: true });
+  const owed = new Set<string>();
+  const readChanges = async (checkout: Checkout): Promise<void> => {
+    const { environmentId, cwd } = checkout;
+    const key = keyOf(checkout);
+    if (sessionOf(key).changesLoading) {
+      // The answer on its way may be older than what asks for this one.
+      owed.add(key);
+      return;
+    }
+    const api = services.readApi(environmentId);
+    if (api === undefined) return;
+    note(key, { changesLoading: true });
     try {
-      const known = read(key).changes;
-      const answer = await services.requireApi(environmentId).vcs.readLocalChanges({
+      const known = read(checkout).changes;
+      const answer = await api.vcs.readLocalChanges({
         cwd,
-        ...(known === null ? {} : { knownRevision: known.revision as never }),
+        ...(known === null ? {} : { knownRevision: known.revision }),
       });
-      write(key, {
-        changes: answer.unchanged && known !== null ? known : answer,
+      note(key, {
+        changesFrom: api,
+        changesReadAt: Date.now(),
         changesError: null,
         changesLoading: false,
       });
+      patches.writeData(
+        patches.keyOf(checkout),
+        () => (answer.unchanged && known !== null ? known : answer),
+        { live: true },
+      );
     } catch (error) {
-      write(key, { changesError: errorMessage(error, ""), changesLoading: false });
+      note(key, { changesError: errorMessage(error, ""), changesLoading: false });
     }
+    notify();
+    if (owed.delete(key) && watches.has(key)) await readChanges(checkout);
   };
 
   /** Follows the status on whichever connection the machine has now. */
-  const watchStatus = (environmentId: EnvironmentId, cwd: string) => {
-    const key = keyOf(environmentId, cwd);
+  const watchStatus = (checkout: Checkout) => {
+    const key = keyOf(checkout);
     let watch = watches.get(key);
     if (watch === undefined) {
-      const shared = createShared((changed) => {
-        let api = services.readApi(environmentId);
-        let stop: (() => void) | null = null;
-        const start = () => {
-          stop?.();
-          stop = null;
-          if (api === undefined) {
-            write(key, { live: false });
-            return;
-          }
-          stop = watchRepositoryStatus(api, cwd, {
-            status: (status) => {
-              write(key, { status, statusError: null, live: true });
-              changed();
-            },
-            failure: (error) => write(key, { statusError: errorMessage(error, "") }),
-          });
+      watch = createShared((changed) => {
+        const { environmentId, cwd } = checkout;
+        const queryKey = statuses.keyOf(checkout);
+        let api: EnvironmentApi | undefined;
+        let stopStream: () => void = () => undefined;
+        /** The last answer looked at. One from before this watch or connection stays an old one. */
+        let seen = statuses.getSnapshot(queryKey).data;
+        const forgetLive = () => {
+          seen = statuses.getSnapshot(queryKey).data;
+          if (sessionOf(key).live !== null) note(key, { live: null });
         };
-        start();
-        const unsubscribe = supervisor.subscribe(() => {
+        const settle = () => {
+          const { data, savedAt } = statuses.getSnapshot(queryKey);
+          if (data !== null && savedAt === null && data !== seen && api !== undefined) {
+            seen = data;
+            note(key, { live: { status: data, api }, checkedAt: Date.now() });
+            changed();
+          }
+          notify();
+        };
+        const follow = () => {
           const next = services.readApi(environmentId);
           if (next === api) return;
+          stopStream();
+          forgetLive();
           api = next;
-          start();
+          stopStream =
+            next?.vcs.onStatus(
+              { cwd },
+              (status) => statuses.writeData(queryKey, () => status, { live: true }),
+              {
+                onResubscribe: () => {
+                  forgetLive();
+                  statuses.refresh(queryKey);
+                  notify();
+                },
+              },
+            ) ?? (() => undefined);
+          settle();
+        };
+        // Its saved answer first, then the read, and another one after each reconnect.
+        const reader = createMobileQueryReader(statuses, {
+          supervisor,
+          isFocused: () => true,
+          onChange: settle,
         });
+        reader.show(checkout, environmentId);
+        const stopSupervisor = supervisor.subscribe(follow);
+        follow();
         return () => {
-          unsubscribe();
-          stop?.();
+          stopSupervisor();
+          stopStream();
+          reader.stop();
           watches.delete(key);
-          write(key, { live: false });
+          // Nobody hears of a change from here on.
+          forgetLive();
         };
       });
-      watch = shared;
       watches.set(key, watch);
     }
     return watch;
   };
 
+  /** Follows a checkout while something is done with it, whatever is on screen. */
+  const hold = (params: CheckoutParams): (() => void) => {
+    const { environmentId, cwd } = resolve(params);
+    return cwd === null ? () => undefined : watchStatus({ environmentId, cwd })(() => undefined);
+  };
+
   return {
     services,
+    reads,
+    hold,
     busy,
-    read: (key: string | null) => (key === null ? EMPTY : read(key)),
+    read,
     resolve,
     readChanges,
     refresh: async (params: CheckoutParams) => {
-      const { environmentId, cwd, key } = resolve(params);
-      if (cwd === null || key === null) return;
-      try {
-        const status = await services.requireApi(environmentId).vcs.refreshStatus({ cwd });
-        write(key, { status, statusError: null, live: true });
-      } catch (error) {
-        write(key, { statusError: errorMessage(error, "") });
-      }
+      const { environmentId, cwd } = resolve(params);
+      if (cwd === null || services.readApi(environmentId) === undefined) return;
+      // A read on its way may be from before whatever asks for this one.
+      reads.refreshCheckoutReads(environmentId, cwd);
+      await statuses.refreshAsync(statuses.keyOf({ environmentId, cwd }));
     },
     /** Follows a checkout while it is on screen, also when its folder is only known later. */
     subscribe: (
@@ -189,25 +289,32 @@ function createCheckouts(core: PhoneCore) {
       let stopWatch: (() => void) | null = null;
       const sync = () => {
         const { environmentId, cwd, key, connected } = resolve(params);
+        const checkout = cwd === null ? null : { environmentId, cwd };
         if (key !== watched) {
           stopWatch?.();
           stopWatch = null;
           watched = key;
-          if (cwd !== null) {
-            stopWatch = watchStatus(
-              environmentId,
-              cwd,
-            )(() => {
-              if (options.changes) void readChanges(environmentId, cwd);
-            });
+          if (checkout !== null) {
+            const stops = [
+              watchStatus(checkout)(() => {
+                if (options.changes) void readChanges(checkout);
+              }),
+            ];
+            if (options.changes) {
+              stops.push(
+                patches.watch(checkout),
+                appAtomRegistry.subscribe(patches.getAtom(patches.keyOf(checkout)), onChange),
+              );
+            }
+            stopWatch = () => {
+              for (const stop of stops) stop();
+            };
           }
         }
-        // Without a status yet to ask for them.
-        if (options.changes && cwd !== null && connected) {
-          const { changes, changesError, changesLoading } = read(key!);
-          if (changes === null && changesError === null && !changesLoading) {
-            void readChanges(environmentId, cwd);
-          }
+        // Without a status yet to ask for them, or after a reconnect that brought the same one.
+        if (options.changes && checkout !== null && connected) {
+          const { changesLive, changesError, changesLoading } = read(checkout);
+          if (!changesLive && changesError === null && !changesLoading) void readChanges(checkout);
         }
       };
       const changed = () => {

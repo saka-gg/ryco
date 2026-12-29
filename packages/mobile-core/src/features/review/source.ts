@@ -15,7 +15,7 @@ import { readGitPatchFiles, type GitPatchFileStatus } from "@ryco/shared/gitPatc
 
 import { derived, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
-import { checkouts } from "../sourceControl/checkouts.ts";
+import { checkouts, isReachable } from "../sourceControl/checkouts.ts";
 import { createThreadReader } from "../thread/reader.ts";
 import { threadServices } from "../thread/services.ts";
 
@@ -56,6 +56,8 @@ export interface ReviewReading {
   readonly scopes: ReadonlyArray<ReviewScope>;
   readonly scope: ReviewScope | null;
   readonly files: ReadonlyArray<ReviewFile>;
+  /** When a workspace's changes were read, for once its machine is away. */
+  readonly checkedAt: number | null;
   /** The files come from the saved chat: their patches are not here. */
   readonly saved: boolean;
   /** Where the files are, to read one whole. */
@@ -213,7 +215,7 @@ function chatSource(core: PhoneCore, target: ReviewTarget & { readonly threadId:
 
   const view = () => {
     const { chrome, project, worktree, environment, availability } = reader.read();
-    const connected = services.readApi(reader.environmentId) !== undefined;
+    const connected = isReachable(services.readApi(reader.environmentId), environment ?? null);
     const parts = chrome ? scopesOf({ summaries: chrome.turnDiffSummaries }) : null;
     const last = parts?.turns[0]?.count ?? 0;
     const input: CheckpointDiffInput | null =
@@ -276,7 +278,7 @@ function chatSource(core: PhoneCore, target: ReviewTarget & { readonly threadId:
   const source: ReviewSource = {
     read: () => {
       const { parts, input, connected, availability, machineLabel, cwd, data, error } = view();
-      const common = { machineLabel, connected, cwd, error };
+      const common = { machineLabel, connected, cwd, error, checkedAt: null };
       if (parts === null) {
         const phase = availability === "missing" ? "missing" : "loading";
         return { ...common, phase, scopes: [], scope: null, files: [], saved: true };
@@ -387,8 +389,9 @@ function checkoutSource(core: PhoneCore, target: ReviewTarget & { readonly proje
 
   const view = () => {
     const checkout = shared.resolve(target);
-    const reading = shared.read(checkout.key);
-    const { changes } = reading;
+    const { environmentId, cwd } = checkout;
+    const reading = cwd === null ? null : shared.read({ environmentId, cwd });
+    const changes = reading?.changes ?? null;
     const id: "staged" | "unstaged" =
       target.scope === "staged" || target.scope === "unstaged"
         ? target.scope
@@ -420,12 +423,13 @@ function checkoutSource(core: PhoneCore, target: ReviewTarget & { readonly proje
             ? "missing"
             : side !== null
               ? "ready"
-              : reading.changesError !== null || !connected
+              : (reading?.changesError ?? null) !== null || !connected
                 ? "failed"
                 : "loading",
         machineLabel,
         connected,
-        error: reading.changesError,
+        error: reading?.changesError ?? null,
+        checkedAt: reading?.changesCheckedAt ?? null,
         scopes: [scopeOf("unstaged"), scopeOf("staged")],
         scope: scopeOf(id),
         files: side?.files ?? [],
@@ -442,7 +446,7 @@ function checkoutSource(core: PhoneCore, target: ReviewTarget & { readonly proje
     refresh: async () => {
       const { environmentId, cwd } = shared.resolve(target);
       await shared.refresh(target);
-      if (cwd !== null) await shared.readChanges(environmentId, cwd);
+      if (cwd !== null) await shared.readChanges({ environmentId, cwd });
     },
     subscribe: (onChange) => shared.subscribe(target, { changes: true }, onChange),
   };

@@ -19,10 +19,7 @@ import {
   type KeyedQueryReadDefinition,
 } from "@ryco/client-runtime/rpc";
 
-import {
-  awaitSavedQueryStore,
-  type SavedQueryCodec,
-} from "@ryco/mobile-core/persistence/savedQueries";
+import { awaitSavedQueryStore, type SavedQueryCodec } from "./savedQueries.ts";
 
 export interface MobileQueryState<T> {
   readonly data: T | null;
@@ -33,6 +30,15 @@ export interface MobileQueryState<T> {
   readonly savedAt: number | null;
   /** Opaque shell snapshot identity. Never serialized or stored with a saved answer. */
   readonly liveSession?: object;
+}
+
+/** One mounted reader's view of an entry, on the connection it has now. */
+export interface MobileQueryResult<T> extends MobileQueryState<T> {
+  /** True only for a settled read from this connection, in a client-bound cache. */
+  readonly isCurrent: boolean;
+  /** Display data from this attempt may outlive a failed refresh. This is not write authority. */
+  readonly fromCurrentSession: boolean;
+  readonly refetch: () => Promise<{ readonly data: T | null }>;
 }
 
 /** Carry the accepted socket attempt through the registry without retaining its client. */

@@ -136,7 +136,7 @@ import UIKit
 }
 
 /// The longest turn of the main run loop.
-@MainActor private final class BusyMeter {
+@MainActor final class BusyMeter {
   private var observer: CFRunLoopObserver?
   private var woke = ContinuousClock.now
   private var longest = Duration.zero

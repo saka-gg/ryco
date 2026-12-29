@@ -37,8 +37,10 @@ public struct SourceControlStatusTopic: BridgeTopic, Codable, Hashable {
   public struct State: Codable, Hashable, Sendable {
     public var title: String
     public var loading: Bool
+    public var ready: Bool
     public var empty: SourceControlMessage?
     public var emptyAction: SourceControlAction?
+    public var retryLabel: String?
     public var notice: String?
     public var projectLabel: String
     public var placeLabel: String
@@ -59,14 +61,17 @@ public struct SourceControlStatusTopic: BridgeTopic, Codable, Hashable {
     public var committedHeader: String
     public var commitTitle: String
     public var messagePlaceholder: String
+    public var messageHint: String
     public var commitChoicesHeader: String
     public var commitChoices: [SourceControlAction]
 
-    public init(title: String, loading: Bool, empty: SourceControlMessage?, emptyAction: SourceControlAction?, notice: String?, projectLabel: String, placeLabel: String, branch: String, branchAccessibilityLabel: String, syncLabel: String, progress: String?, pull: SourceControlAction?, push: SourceControlAction?, commit: SourceControlAction?, createPullRequest: SourceControlAction?, pullRequestHeader: String, pullRequest: SourceControlPullRequest?, changesHeader: String, changesLabel: String, viewChangesLabel: String, hasChanges: Bool, committedHeader: String, commitTitle: String, messagePlaceholder: String, commitChoicesHeader: String, commitChoices: [SourceControlAction]) {
+    public init(title: String, loading: Bool, ready: Bool, empty: SourceControlMessage?, emptyAction: SourceControlAction?, retryLabel: String?, notice: String?, projectLabel: String, placeLabel: String, branch: String, branchAccessibilityLabel: String, syncLabel: String, progress: String?, pull: SourceControlAction?, push: SourceControlAction?, commit: SourceControlAction?, createPullRequest: SourceControlAction?, pullRequestHeader: String, pullRequest: SourceControlPullRequest?, changesHeader: String, changesLabel: String, viewChangesLabel: String, hasChanges: Bool, committedHeader: String, commitTitle: String, messagePlaceholder: String, messageHint: String, commitChoicesHeader: String, commitChoices: [SourceControlAction]) {
       self.title = title
       self.loading = loading
+      self.ready = ready
       self.empty = empty
       self.emptyAction = emptyAction
+      self.retryLabel = retryLabel
       self.notice = notice
       self.projectLabel = projectLabel
       self.placeLabel = placeLabel
@@ -87,6 +92,7 @@ public struct SourceControlStatusTopic: BridgeTopic, Codable, Hashable {
       self.committedHeader = committedHeader
       self.commitTitle = commitTitle
       self.messagePlaceholder = messagePlaceholder
+      self.messageHint = messageHint
       self.commitChoicesHeader = commitChoicesHeader
       self.commitChoices = commitChoices
     }
@@ -94,8 +100,10 @@ public struct SourceControlStatusTopic: BridgeTopic, Codable, Hashable {
     private enum CodingKeys: String, CodingKey {
       case title
       case loading
+      case ready
       case empty
       case emptyAction
+      case retryLabel
       case notice
       case projectLabel
       case placeLabel
@@ -116,6 +124,7 @@ public struct SourceControlStatusTopic: BridgeTopic, Codable, Hashable {
       case committedHeader
       case commitTitle
       case messagePlaceholder
+      case messageHint
       case commitChoicesHeader
       case commitChoices
     }
@@ -124,8 +133,10 @@ public struct SourceControlStatusTopic: BridgeTopic, Codable, Hashable {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.title, forKey: .title)
       try container.encode(self.loading, forKey: .loading)
+      try container.encode(self.ready, forKey: .ready)
       try container.encode(self.empty, forKey: .empty)
       try container.encode(self.emptyAction, forKey: .emptyAction)
+      try container.encode(self.retryLabel, forKey: .retryLabel)
       try container.encode(self.notice, forKey: .notice)
       try container.encode(self.projectLabel, forKey: .projectLabel)
       try container.encode(self.placeLabel, forKey: .placeLabel)
@@ -146,6 +157,7 @@ public struct SourceControlStatusTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.committedHeader, forKey: .committedHeader)
       try container.encode(self.commitTitle, forKey: .commitTitle)
       try container.encode(self.messagePlaceholder, forKey: .messagePlaceholder)
+      try container.encode(self.messageHint, forKey: .messageHint)
       try container.encode(self.commitChoicesHeader, forKey: .commitChoicesHeader)
       try container.encode(self.commitChoices, forKey: .commitChoices)
     }
@@ -153,8 +165,10 @@ public struct SourceControlStatusTopic: BridgeTopic, Codable, Hashable {
     public static func == (left: State, right: State) -> Bool {
       guard ExactText.equal(left.title, right.title) else { return false }
       guard left.loading == right.loading else { return false }
+      guard left.ready == right.ready else { return false }
       guard left.empty == right.empty else { return false }
       guard left.emptyAction == right.emptyAction else { return false }
+      guard ExactText.equal(left.retryLabel, right.retryLabel) else { return false }
       guard ExactText.equal(left.notice, right.notice) else { return false }
       guard ExactText.equal(left.projectLabel, right.projectLabel) else { return false }
       guard ExactText.equal(left.placeLabel, right.placeLabel) else { return false }
@@ -175,6 +189,7 @@ public struct SourceControlStatusTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.committedHeader, right.committedHeader) else { return false }
       guard ExactText.equal(left.commitTitle, right.commitTitle) else { return false }
       guard ExactText.equal(left.messagePlaceholder, right.messagePlaceholder) else { return false }
+      guard ExactText.equal(left.messageHint, right.messageHint) else { return false }
       guard ExactText.equal(left.commitChoicesHeader, right.commitChoicesHeader) else { return false }
       guard left.commitChoices == right.commitChoices else { return false }
       return true
@@ -252,6 +267,8 @@ public struct SourceControlBranchesTopic: BridgeTopic, Codable, Hashable {
     public var searchPlaceholder: String
     public var loading: Bool
     public var error: String?
+    public var notice: String?
+    public var retryLabel: String?
     public var createName: String?
     public var createLabel: String
     public var problem: String?
@@ -260,11 +277,13 @@ public struct SourceControlBranchesTopic: BridgeTopic, Codable, Hashable {
     public var remoteHeader: String
     public var progress: String?
 
-    public init(title: String, searchPlaceholder: String, loading: Bool, error: String?, createName: String?, createLabel: String, problem: String?, empty: SourceControlMessage?, localHeader: String, remoteHeader: String, progress: String?) {
+    public init(title: String, searchPlaceholder: String, loading: Bool, error: String?, notice: String?, retryLabel: String?, createName: String?, createLabel: String, problem: String?, empty: SourceControlMessage?, localHeader: String, remoteHeader: String, progress: String?) {
       self.title = title
       self.searchPlaceholder = searchPlaceholder
       self.loading = loading
       self.error = error
+      self.notice = notice
+      self.retryLabel = retryLabel
       self.createName = createName
       self.createLabel = createLabel
       self.problem = problem
@@ -279,6 +298,8 @@ public struct SourceControlBranchesTopic: BridgeTopic, Codable, Hashable {
       case searchPlaceholder
       case loading
       case error
+      case notice
+      case retryLabel
       case createName
       case createLabel
       case problem
@@ -294,6 +315,8 @@ public struct SourceControlBranchesTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.searchPlaceholder, forKey: .searchPlaceholder)
       try container.encode(self.loading, forKey: .loading)
       try container.encode(self.error, forKey: .error)
+      try container.encode(self.notice, forKey: .notice)
+      try container.encode(self.retryLabel, forKey: .retryLabel)
       try container.encode(self.createName, forKey: .createName)
       try container.encode(self.createLabel, forKey: .createLabel)
       try container.encode(self.problem, forKey: .problem)
@@ -308,6 +331,8 @@ public struct SourceControlBranchesTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.searchPlaceholder, right.searchPlaceholder) else { return false }
       guard left.loading == right.loading else { return false }
       guard ExactText.equal(left.error, right.error) else { return false }
+      guard ExactText.equal(left.notice, right.notice) else { return false }
+      guard ExactText.equal(left.retryLabel, right.retryLabel) else { return false }
       guard ExactText.equal(left.createName, right.createName) else { return false }
       guard ExactText.equal(left.createLabel, right.createLabel) else { return false }
       guard ExactText.equal(left.problem, right.problem) else { return false }
@@ -391,14 +416,16 @@ public struct SourceControlRunCommand: BridgeCommand, Codable, Hashable {
   public var worktreeId: String?
   public var action: SourceControlActionId
   public var message: String
+  public var branch: String?
   public var choice: SourceControlChoice?
 
-  public init(environmentId: String, projectId: String, worktreeId: String?, action: SourceControlActionId, message: String, choice: SourceControlChoice?) {
+  public init(environmentId: String, projectId: String, worktreeId: String?, action: SourceControlActionId, message: String, branch: String?, choice: SourceControlChoice?) {
     self.environmentId = environmentId
     self.projectId = projectId
     self.worktreeId = worktreeId
     self.action = action
     self.message = message
+    self.branch = branch
     self.choice = choice
   }
 
@@ -408,6 +435,7 @@ public struct SourceControlRunCommand: BridgeCommand, Codable, Hashable {
     case worktreeId
     case action
     case message
+    case branch
     case choice
   }
 
@@ -418,6 +446,7 @@ public struct SourceControlRunCommand: BridgeCommand, Codable, Hashable {
     try container.encode(self.worktreeId, forKey: .worktreeId)
     try container.encode(self.action, forKey: .action)
     try container.encode(self.message, forKey: .message)
+    try container.encode(self.branch, forKey: .branch)
     try container.encode(self.choice, forKey: .choice)
   }
 
@@ -427,6 +456,7 @@ public struct SourceControlRunCommand: BridgeCommand, Codable, Hashable {
     guard ExactText.equal(left.worktreeId, right.worktreeId) else { return false }
     guard left.action == right.action else { return false }
     guard ExactText.equal(left.message, right.message) else { return false }
+    guard ExactText.equal(left.branch, right.branch) else { return false }
     guard left.choice == right.choice else { return false }
     return true
   }
@@ -557,16 +587,35 @@ public struct SourceControlChangedFile: Codable, Hashable, Sendable {
   public var path: String
   public var name: String
   public var folder: String
-  public var additions: Int
-  public var deletions: Int
+  public var additions: Int?
+  public var deletions: Int?
 
-  public init(id: String, path: String, name: String, folder: String, additions: Int, deletions: Int) {
+  public init(id: String, path: String, name: String, folder: String, additions: Int?, deletions: Int?) {
     self.id = id
     self.path = path
     self.name = name
     self.folder = folder
     self.additions = additions
     self.deletions = deletions
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case path
+    case name
+    case folder
+    case additions
+    case deletions
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.path, forKey: .path)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.folder, forKey: .folder)
+    try container.encode(self.additions, forKey: .additions)
+    try container.encode(self.deletions, forKey: .deletions)
   }
 
   public static func == (left: SourceControlChangedFile, right: SourceControlChangedFile) -> Bool {
@@ -680,13 +729,15 @@ public struct SourceControlBranch: Codable, Hashable, Sendable {
 extension SourceControlBranch: BridgeRow {}
 
 public struct SourceControlConfirmation: Codable, Hashable, Sendable {
+  public var branch: String
   public var title: String
   public var detail: String
   public var continueLabel: String
-  public var featureLabel: String
+  public var featureLabel: String?
   public var cancelLabel: String
 
-  public init(title: String, detail: String, continueLabel: String, featureLabel: String, cancelLabel: String) {
+  public init(branch: String, title: String, detail: String, continueLabel: String, featureLabel: String?, cancelLabel: String) {
+    self.branch = branch
     self.title = title
     self.detail = detail
     self.continueLabel = continueLabel
@@ -694,7 +745,27 @@ public struct SourceControlConfirmation: Codable, Hashable, Sendable {
     self.cancelLabel = cancelLabel
   }
 
+  private enum CodingKeys: String, CodingKey {
+    case branch
+    case title
+    case detail
+    case continueLabel
+    case featureLabel
+    case cancelLabel
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.branch, forKey: .branch)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.continueLabel, forKey: .continueLabel)
+    try container.encode(self.featureLabel, forKey: .featureLabel)
+    try container.encode(self.cancelLabel, forKey: .cancelLabel)
+  }
+
   public static func == (left: SourceControlConfirmation, right: SourceControlConfirmation) -> Bool {
+    guard ExactText.equal(left.branch, right.branch) else { return false }
     guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.detail, right.detail) else { return false }
     guard ExactText.equal(left.continueLabel, right.continueLabel) else { return false }
@@ -710,5 +781,5 @@ public enum SourceControlChoice: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum SourceControlContract {
-  public static let fingerprint = "52c755453ca0e2eb"
+  public static let fingerprint = "464fcfdd24866ef7"
 }

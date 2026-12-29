@@ -3,12 +3,23 @@ import RycoMarkdown
 import RycoRuntime
 import SwiftUI
 
+enum DiffDirection { case previous, next }
+
+/// Whether there is a file on either side.
+struct DiffNeighbours: Equatable {
+  var previous = false
+  var next = false
+}
+
 /// A diff's lines. UIKit's table, because SwiftUI's lists lay out every row before one that is
 /// scrolled to, and thousands of lines have to move without a hitch, sideways as well.
 struct DiffView: View {
   let diff: ReviewDiff
   let wraps: Bool
   let labels: ReviewFileLabels
+  let neighbours: DiffNeighbours
+  /// The reader pulled the lines past their edge.
+  let turn: (DiffDirection) -> Void
   let expand: (_ gap: String) -> Void
 
   @Environment(\.rycoTypography) private var typography
@@ -20,7 +31,7 @@ struct DiffView: View {
       if let rows {
         DiffTable(
           rows: rows, colors: colors, wraps: wraps, surface: typography.codeSurface,
-          labels: labels, expand: expand)
+          labels: labels, neighbours: neighbours, turn: turn, expand: expand)
       } else {
         ProgressView().tint(.ryco.spinner)
       }
@@ -41,12 +52,16 @@ private struct DiffTable: UIViewRepresentable {
   let wraps: Bool
   let surface: RycoCodeSurface
   let labels: ReviewFileLabels
+  let neighbours: DiffNeighbours
+  let turn: (DiffDirection) -> Void
   let expand: (_ gap: String) -> Void
 
   func makeUIView(context: Context) -> DiffTableView { DiffTableView() }
 
   func updateUIView(_ view: DiffTableView, context: Context) {
     view.expand = expand
+    view.turn = turn
+    view.neighbours = neighbours
     view.show(rows, colors: colors, wraps: wraps, surface: surface, labels: labels)
   }
 }
@@ -54,17 +69,40 @@ private struct DiffTable: UIViewRepresentable {
 /// A table inside a scroll view that moves sideways; line numbers and separators stay in place.
 private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDelegate {
   var expand: (_ gap: String) -> Void = { _ in }
+  var turn: (DiffDirection) -> Void = { _ in }
+  var neighbours = DiffNeighbours() {
+    didSet { sideways.alwaysBounceHorizontal = neighbours.previous || neighbours.next }
+  }
 
+  /// How far past the edge turns to the next file; a finger moves about twice as far.
+  private static let turningPull: CGFloat = 56
   private let sideways = UIScrollView()
   private let table = UITableView(frame: .zero, style: .plain)
-  private var rows = DiffRows(rows: [], columns: 0)
+  private var rows = DiffRows(rows: [], columns: 0, digits: 1)
   private var colors: [[RycoCodeRun]] = []
   private var wraps = false
   private var labels: ReviewFileLabels?
   private var style: DiffStyle?
+  private let arrows = (previous: DiffTableView.arrow("chevron.left"), next: DiffTableView.arrow("chevron.right"))
+  /// Which edges the lines stood at when the finger came down: a scroll through a long line that
+  /// runs into its end turns nothing.
+  private var edges = DiffNeighbours()
+  private var isTurning = false
+  private let tap = UIImpactFeedbackGenerator(style: .light)
+
+  private static func arrow(_ name: String) -> UIImageView {
+    let view = UIImageView(
+      image: UIImage(
+        systemName: name,
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)))
+    view.contentMode = .center
+    view.alpha = 0
+    return view
+  }
 
   init() {
     super.init(frame: .zero)
+    for arrow in [arrows.previous, arrows.next] { addSubview(arrow) }
     sideways.delegate = self
     sideways.isDirectionalLockEnabled = true
     sideways.alwaysBounceHorizontal = false
@@ -95,7 +133,9 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     self.rows = rows
     self.colors = colors
     self.labels = labels
-    if style?.surface != surface { style = DiffStyle(surface) }
+    if style?.surface != surface || style?.digits != rows.digits {
+      style = DiffStyle(surface, digits: rows.digits)
+    }
     if self.wraps != wraps { sideways.contentOffset.x = 0 }
     self.wraps = wraps
     layoutTable()
@@ -106,6 +146,9 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     super.layoutSubviews()
     guard sideways.frame != bounds else { return }
     sideways.frame = bounds
+    let arrow = CGSize(width: Self.turningPull, height: bounds.height)
+    arrows.previous.frame = CGRect(origin: .zero, size: arrow)
+    arrows.next.frame = CGRect(origin: CGPoint(x: bounds.width - arrow.width, y: 0), size: arrow)
     layoutTable()
     if wraps { table.reloadData() }
   }
@@ -130,6 +173,45 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
     guard scrollView === sideways else { return }
     pinIndicator()
     for case let cell as DiffCell in table.visibleCells { pin(cell) }
+    showPull()
+  }
+
+  /// How far the lines are pulled past an edge that leads somewhere, with that edge.
+  private var pull: (direction: DiffDirection, distance: CGFloat)? {
+    let end = max(0, sideways.contentSize.width - bounds.width)
+    let x = sideways.contentOffset.x
+    if x < 0, neighbours.previous, edges.previous { return (.previous, -x) }
+    if x > end, neighbours.next, edges.next { return (.next, x - end) }
+    return nil
+  }
+
+  private func showPull() {
+    let pull = pull
+    for (arrow, direction) in [(arrows.previous, DiffDirection.previous), (arrows.next, .next)] {
+      let distance = pull?.direction == direction ? pull?.distance ?? 0 : 0
+      arrow.alpha = min(1, distance / Self.turningPull)
+      arrow.tintColor =
+        (distance >= Self.turningPull ? RycoColorToken.foreground : .foregroundMuted).platformColor
+    }
+    let turns = sideways.isDragging && (pull?.distance ?? 0) >= Self.turningPull
+    if turns, !isTurning { tap.impactOccurred() }
+    isTurning = turns
+  }
+
+  func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    guard scrollView === sideways else { return }
+    let end = max(0, sideways.contentSize.width - bounds.width)
+    edges = DiffNeighbours(
+      previous: sideways.contentOffset.x < 1, next: sideways.contentOffset.x > end - 1)
+    tap.prepare()
+  }
+
+  func scrollViewWillEndDragging(
+    _ scrollView: UIScrollView, withVelocity velocity: CGPoint,
+    targetContentOffset: UnsafeMutablePointer<CGPoint>
+  ) {
+    guard scrollView === sideways, let pull, pull.distance >= Self.turningPull else { return }
+    turn(pull.direction)
   }
 
   private func pin(_ cell: DiffCell) {
@@ -233,25 +315,37 @@ private final class DiffTableView: UIView, UITableViewDataSource, UITableViewDel
 /// The fonts, colors and sizes of the rows, made once for a text size.
 private final class DiffStyle {
   let surface: RycoCodeSurface
+  let digits: Int
   let font: UIFont
   let numberFont: UIFont
+  let signFont: UIFont
   let text = RycoColorToken.foreground.platformColor
   let muted = RycoColorToken.foregroundMuted.platformColor
+  /// Of a changed line's number: on the tint, the color of its side would be too faint to read.
+  let strong = RycoColorToken.foregroundSecondary.platformColor
   let screen = RycoColorToken.screen.platformColor
   let separator = RycoColorToken.subtle.platformColor
   let added = RycoColorToken.diffAdd.platformColor
   let deleted = RycoColorToken.diffDel.platformColor
+  /// Wide enough for the highest line number in it.
+  let gutterWidth: CGFloat
+  static let signWidth: CGFloat = 12
   /// Of the code, after the line number and the sign.
   let codeInset: CGFloat
   private let column: CGFloat
   private var colors: [UInt64: UIColor] = [:]
 
-  init(_ surface: RycoCodeSurface) {
+  init(_ surface: RycoCodeSurface, digits: Int) {
     self.surface = surface
+    self.digits = digits
     font = .monospacedSystemFont(ofSize: surface.fontSize, weight: .regular)
     numberFont = .monospacedDigitSystemFont(ofSize: surface.lineNumberFontSize, weight: .regular)
+    signFont = .monospacedSystemFont(ofSize: surface.lineNumberFontSize, weight: .bold)
     column = ("0" as NSString).size(withAttributes: [.font: font]).width
-    codeInset = surface.gutterWidth + surface.codePadding
+    let digit = ("0" as NSString).size(withAttributes: [.font: numberFont]).width
+    gutterWidth = max(
+      surface.gutterWidth, (digit * CGFloat(digits) + Self.signWidth + 9).rounded(.up))
+    codeInset = gutterWidth + surface.codePadding
   }
 
   func width(columns: Int) -> CGFloat {
@@ -332,7 +426,7 @@ private final class DiffCell: UITableViewCell {
     image: UIImage(
       systemName: "arrow.up.and.down",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)))
-  private var surface: RycoCodeSurface?
+  private var metrics: (rowHeight: CGFloat, gutter: CGFloat, padding: CGFloat)?
   private var isSeparator = false
 
   override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
@@ -351,7 +445,7 @@ private final class DiffCell: UITableViewCell {
   func show(
     _ row: DiffRows.Row, colors: [RycoCodeRun], wraps: Bool, style: DiffStyle, expandHint: String
   ) {
-    surface = style.surface
+    metrics = (style.surface.rowHeight, style.gutterWidth, style.surface.codePadding)
     isSeparator = row.kind == .separator
     let tone: UIColor? =
       switch row.kind {
@@ -386,10 +480,10 @@ private final class DiffCell: UITableViewCell {
       gutter.backgroundColor = style.screen
       gutterTint.backgroundColor = tint
       number.font = style.numberFont
-      number.textColor = tone ?? style.muted
+      number.textColor = tone == nil ? style.muted : style.strong
       number.text = row.number.map(String.init)
-      sign.font = style.numberFont
-      sign.textColor = tone
+      sign.font = style.signFont
+      sign.textColor = style.text
       sign.text = row.kind == .added ? "+" : row.kind == .deleted ? "−" : nil
       accessibilityLabel = [sign.text, number.text, row.text].compactMap(\.self)
         .joined(separator: " ")
@@ -404,26 +498,26 @@ private final class DiffCell: UITableViewCell {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    guard let surface else { return }
+    guard let metrics else { return }
     let height = contentView.bounds.height
     if isSeparator {
-      expandIcon.frame = CGRect(x: pinned.minX, y: 0, width: surface.gutterWidth, height: height)
+      expandIcon.frame = CGRect(x: pinned.minX, y: 0, width: metrics.gutter, height: height)
       caption.frame = CGRect(
-        x: pinned.minX + surface.gutterWidth + surface.codePadding, y: 0,
-        width: max(0, pinned.width - surface.gutterWidth - surface.codePadding * 2),
+        x: pinned.minX + metrics.gutter + metrics.padding, y: 0,
+        width: max(0, pinned.width - metrics.gutter - metrics.padding * 2),
         height: height)
       return
     }
-    gutter.frame = CGRect(x: pinned.minX, y: 0, width: surface.gutterWidth, height: height)
+    gutter.frame = CGRect(x: pinned.minX, y: 0, width: metrics.gutter, height: height)
     gutterTint.frame = gutter.bounds
-    let signWidth: CGFloat = 12
+    let signWidth = DiffStyle.signWidth
     number.frame = CGRect(
-      x: 0, y: 0, width: surface.gutterWidth - signWidth - 3, height: surface.rowHeight)
+      x: 0, y: 0, width: metrics.gutter - signWidth - 3, height: metrics.rowHeight)
     sign.frame = CGRect(
-      x: surface.gutterWidth - signWidth, y: 0, width: signWidth, height: surface.rowHeight)
-    let x = surface.gutterWidth + surface.codePadding
+      x: metrics.gutter - signWidth, y: 0, width: signWidth, height: metrics.rowHeight)
+    let x = metrics.gutter + metrics.padding
     code.frame = CGRect(
-      x: x, y: 0, width: max(0, contentView.bounds.width - x - surface.codePadding),
+      x: x, y: 0, width: max(0, contentView.bounds.width - x - metrics.padding),
       height: height)
   }
 }

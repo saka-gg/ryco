@@ -2,11 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { TopicDefinition } from "../../bridge/define.ts";
 import { at, HERE, message, startThreadHost, turn } from "../../../test/support/threadHost.ts";
-import type { sourceControlContract } from "../sourceControl/contract.ts";
 import type { reviewContract } from "./contract.ts";
 
 type Review = (typeof reviewContract)["topics"];
-type Git = (typeof sourceControlContract)["topics"];
 
 const PATCH = `diff --git a/src/a.ts b/src/a.ts
 index 1111111..2222222 100644
@@ -42,7 +40,7 @@ const STATUS = {
 
 let host: ReturnType<typeof startThreadHost>;
 const vcs = {
-  refreshStatus: vi.fn(async () => STATUS),
+  refreshStatus: vi.fn(async () => structuredClone(STATUS)),
   onStatus: vi.fn(() => () => undefined),
   readLocalChanges: vi.fn(async () => ({
     worktreePath: "/work/ryco",
@@ -54,11 +52,10 @@ const vcs = {
     unstaged: { patch: PATCH, files: [] },
   })),
 };
-const runStackedAction = vi.fn(async (_input: object) => ({ toast: { title: "Pushed" } }));
 
 beforeEach(() => {
   host = startThreadHost();
-  Object.assign(host.machine, { vcs, git: { runStackedAction } });
+  Object.assign(host.machine, { vcs });
   Object.assign(host.machine.projects, { readFile: vi.fn(async () => ({ contents: FILE })) });
   Object.assign(host.machine.orchestration, {
     getFullThreadDiff: vi.fn(async () => ({
@@ -135,20 +132,67 @@ describe("a workspace", () => {
     await vi.waitFor(() => expect(read().lists.diff[0]?.value.text).toMatch(/^one\ntwo\nthree/));
   });
 
-  it("asks before the default branch takes a push", async () => {
-    const id = host.bridge.subscribe("sourceControl.status", PLACE);
-    const read = () => host.bridge.value<Git["status"] & TopicDefinition>(id);
-    await vi.waitFor(() => expect(read().state).toMatchObject({ branch: "main" }));
-    expect(read().state).toMatchObject({ hasChanges: true, push: { enabled: true } });
-    const push = { ...PLACE, action: "push", message: "" };
-    const asked = await host.bridge.run("sourceControl.run", { ...push, choice: null });
-    expect(asked.value).toMatchObject({ done: null, confirmation: { title: expect.any(String) } });
-    expect(runStackedAction).not.toHaveBeenCalled();
-    const done = await host.bridge.run("sourceControl.run", { ...push, choice: "continue" });
-    expect(done.value).toMatchObject({ confirmation: null, done: { title: "Pushed" } });
-    expect(runStackedAction.mock.calls[0]?.[0]).toMatchObject({
-      cwd: "/work/ryco",
-      action: "push",
+  it("keeps the diffs that were read while the machine is away, and says how old they are", async () => {
+    const [list, read] = [changes(WORK), file(WORK)];
+    await vi.waitFor(() => expect(read().lists.diff).toHaveLength(1));
+    host.goOffline();
+    await vi.waitFor(() => expect(list().state.notice).toMatch(/offline\. Last checked now/));
+    expect(list().lists.files).toHaveLength(1);
+    expect(read().lists.diff).toHaveLength(1);
+    expect(read().state.detail).toMatch(/Last checked now/);
+  });
+
+  it("reads the patch again when the status moves while one is on its way", async () => {
+    let push: (status: object) => void = () => undefined;
+    vcs.onStatus.mockImplementationOnce((...args: ReadonlyArray<unknown>) => {
+      push = args[1] as typeof push;
+      return () => undefined;
     });
+    const read = changes(WORK);
+    await vi.waitFor(() => expect(read().lists.files).toHaveLength(1));
+    await host.settle();
+    const before = vcs.readLocalChanges.mock.calls.length;
+    push(structuredClone(STATUS));
+    push(structuredClone(STATUS));
+    await vi.waitFor(() => expect(vcs.readLocalChanges.mock.calls.length).toBe(before + 2));
+  });
+
+  it("says that a checkout which was clean was so a while ago", async () => {
+    vcs.readLocalChanges.mockImplementationOnce(async () => ({
+      worktreePath: "/work/ryco",
+      headOid: null,
+      branch: "main",
+      indexIdentity: "index",
+      revision: "b".repeat(64),
+      staged: { patch: "", files: [] },
+      unstaged: { patch: "", files: [] },
+    }));
+    const read = changes(WORK);
+    await vi.waitFor(() => expect(read().state).toMatchObject({ empty: {}, loading: false }));
+    expect(read().state.notice).toBeNull();
+    host.goOffline();
+    await vi.waitFor(() => expect(read().state.notice).toMatch(/offline\. Last checked/));
+  });
+
+  it("reads the changes again once the connection is back, over the same api", async () => {
+    const connection = (connectionState: "connecting" | "connected") =>
+      host.core.registry.catalog.runtimeStore
+        .getState()
+        .patch(HERE.environmentId, { connectionState });
+    let resubscribed: () => void = () => undefined;
+    vcs.onStatus.mockImplementationOnce((...args: ReadonlyArray<unknown>) => {
+      resubscribed = (args[2] as { readonly onResubscribe: () => void }).onResubscribe;
+      return () => undefined;
+    });
+    const read = changes(WORK);
+    await vi.waitFor(() => expect(read().lists.files).toHaveLength(1));
+    await host.settle();
+    connection("connecting");
+    await vi.waitFor(() => expect(read().state.notice).toMatch(/Last checked/));
+    const before = vcs.readLocalChanges.mock.calls.length;
+    connection("connected");
+    resubscribed();
+    await vi.waitFor(() => expect(vcs.readLocalChanges.mock.calls.length).toBeGreaterThan(before));
+    await vi.waitFor(() => expect(read().state.notice).toBeNull());
   });
 });

@@ -39,6 +39,7 @@ export const mobileGitMessages = defineMessages("mobileGit", {
   "file.renamedFrom": "Renamed from {path}",
   "file.wrap": "Wrap long lines",
   "file.share": "Share patch",
+  "file.shareFailed": "The patch could not be shared",
   "file.copyPath": "Copy path",
   "file.copyLine": "Copy line",
   "file.copyBlock": "Copy this block",
@@ -62,9 +63,11 @@ export const mobileGitMessages = defineMessages("mobileGit", {
   "git.title": "Source control",
   "git.loading": "Reading the repository…",
   "git.offline": "{machine} is offline. This is what was last known.",
+  "git.offlineSince": "{machine} is offline. Last checked {age}.",
   "git.offlineEmpty": "{machine} is offline. Its repository shows once it is back.",
   "git.notReady": "{machine} does not take changes right now.",
   "git.statusFailed": "The repository could not be read.",
+  "git.branchesFailed": "The branches could not be read.",
   "git.noRepositoryTitle": "No Git repository",
   "git.noRepositoryDetail":
     "Initialize Git in this folder to track changes, commit and publish them.",
@@ -94,7 +97,8 @@ export const mobileGitMessages = defineMessages("mobileGit", {
   "git.committed": "Committed on this branch",
   "git.viewChanges": "View changes",
   "git.commitTitle": "Commit",
-  "git.messagePlaceholder": "Message (leave empty and Ryco writes one)",
+  "git.messagePlaceholder": "Message",
+  "git.messageHint": "Leave it empty and Ryco writes one.",
   "git.afterCommitting": "Then",
   "git.commitOnly": "Commit only",
   "git.commitOnlyDetail": "Records every change in this workspace",
@@ -115,6 +119,8 @@ export const mobileGitMessages = defineMessages("mobileGit", {
   "git.invalidBranch": "“{branch}” cannot be a branch name.",
   "git.busy": "Another action is still running here.",
   "git.failed": "That did not work. Check the repository and try again.",
+  "git.connectionLost":
+    "The connection to {machine} was lost before it answered. It may have worked: check the branch before you try again.",
   "git.done": "Done",
   "git.pulled": "Pulled",
   "git.alreadyUpToDate": "Already up to date",
@@ -124,6 +130,8 @@ export const mobileGitMessages = defineMessages("mobileGit", {
   "git.defaultPushTitle": "Push to {branch}?",
   "git.defaultPushDetail":
     "“{branch}” is the default branch. You can push there, or move the work to a new feature branch first.",
+  "git.defaultPushOnlyDetail": "“{branch}” is the default branch.",
+  "git.branchMoved": "The checkout is on “{branch}” now. Nothing was done.",
   "git.defaultPullRequestTitle": "Open a pull request from {branch}?",
   "git.defaultPullRequestDetail":
     "“{branch}” is the default branch. You can go on, or move the work to a new feature branch first.",

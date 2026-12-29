@@ -45,6 +45,7 @@ const mobileGit: TranslationCatalog<(typeof mobileGitMessages)["source"]> = {
   "file.renamedFrom": "Umbenannt von {path}",
   "file.wrap": "Lange Zeilen umbrechen",
   "file.share": "Patch teilen",
+  "file.shareFailed": "Der Patch konnte nicht geteilt werden",
   "file.copyPath": "Pfad kopieren",
   "file.copyLine": "Zeile kopieren",
   "file.copyBlock": "Diesen Block kopieren",
@@ -71,9 +72,11 @@ const mobileGit: TranslationCatalog<(typeof mobileGitMessages)["source"]> = {
   "git.title": "Versionsverwaltung",
   "git.loading": "Repository wird gelesen…",
   "git.offline": "{machine} ist offline. Das ist der letzte bekannte Stand.",
+  "git.offlineSince": "{machine} ist offline. Zuletzt geprüft: {age}.",
   "git.offlineEmpty": "{machine} ist offline. Das Repository erscheint, sobald sie zurück ist.",
   "git.notReady": "{machine} nimmt gerade keine Änderungen an.",
   "git.statusFailed": "Das Repository konnte nicht gelesen werden.",
+  "git.branchesFailed": "Die Branches konnten nicht gelesen werden.",
   "git.noRepositoryTitle": "Kein Git-Repository",
   "git.noRepositoryDetail":
     "Richte Git in diesem Ordner ein, um Änderungen zu verfolgen, zu committen und zu veröffentlichen.",
@@ -106,7 +109,8 @@ const mobileGit: TranslationCatalog<(typeof mobileGitMessages)["source"]> = {
   "git.committed": "Auf diesem Branch committet",
   "git.viewChanges": "Änderungen ansehen",
   "git.commitTitle": "Committen",
-  "git.messagePlaceholder": "Nachricht (leer lassen, dann schreibt Ryco eine)",
+  "git.messagePlaceholder": "Nachricht",
+  "git.messageHint": "Leer lassen, dann schreibt Ryco eine.",
   "git.afterCommitting": "Danach",
   "git.commitOnly": "Nur committen",
   "git.commitOnlyDetail": "Hält jede Änderung in diesem Arbeitsbereich fest",
@@ -127,6 +131,8 @@ const mobileGit: TranslationCatalog<(typeof mobileGitMessages)["source"]> = {
   "git.invalidBranch": "„{branch}“ ist kein gültiger Branchname.",
   "git.busy": "Hier läuft noch eine andere Aktion.",
   "git.failed": "Das hat nicht geklappt. Prüfe das Repository und versuche es noch einmal.",
+  "git.connectionLost":
+    "Die Verbindung zu {machine} brach vor der Antwort ab. Vielleicht hat es geklappt: Prüfe den Branch, bevor du es noch einmal versuchst.",
   "git.done": "Fertig",
   "git.pulled": "Gepullt",
   "git.alreadyUpToDate": "Schon aktuell",
@@ -136,6 +142,8 @@ const mobileGit: TranslationCatalog<(typeof mobileGitMessages)["source"]> = {
   "git.defaultPushTitle": "Nach {branch} pushen?",
   "git.defaultPushDetail":
     "„{branch}“ ist der Standard-Branch. Du kannst dorthin pushen oder die Arbeit zuerst auf einen neuen Feature-Branch verschieben.",
+  "git.defaultPushOnlyDetail": "„{branch}“ ist der Standard-Branch.",
+  "git.branchMoved": "Der Checkout ist jetzt auf „{branch}“. Es wurde nichts getan.",
   "git.defaultPullRequestTitle": "Pull Request von {branch} öffnen?",
   "git.defaultPullRequestDetail":
     "„{branch}“ ist der Standard-Branch. Du kannst fortfahren oder die Arbeit zuerst auf einen neuen Feature-Branch verschieben.",

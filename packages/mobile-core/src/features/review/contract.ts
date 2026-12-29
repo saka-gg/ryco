@@ -80,6 +80,7 @@ const Labels = Schema.Struct({
   next: Schema.String,
   wrap: Schema.String,
   share: Schema.String,
+  shareFailed: Schema.String,
   copyPath: Schema.String,
   copyLine: Schema.String,
   copyBlock: Schema.String,

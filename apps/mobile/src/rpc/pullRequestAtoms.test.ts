@@ -39,7 +39,7 @@ import {
   resetSavedQueryStoreForTests,
   setSavedQueryStore,
 } from "@ryco/mobile-core/persistence/savedQueries";
-import { createMemorySavedQueryStore } from "./savedQueries.testSupport";
+import { createMemorySavedQueryStore } from "@ryco/mobile-core/persistence/savedQueries.testSupport";
 
 const ENV = "env-a" as EnvironmentId;
 const OTHER_ENV = "env-b" as EnvironmentId;

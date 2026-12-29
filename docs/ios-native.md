@@ -368,7 +368,15 @@ matches the patch; otherwise the reader is told that the file has moved on.
 
 `features/sourceControl` serves a checkout's status and its branches. `sourceControl.run` answers with a
 `confirmation` instead of acting when a push or a pull request would touch the default branch; the app asks, and runs
-it again with the choice. Nothing here is saved on the phone, neither patches nor status.
+it again with the choice.
+
+Status, the uncommitted patch and the first page of branches are saved on the phone by the same code as in the
+Expo app (`persistence/mobileQueryCache.ts`, `features/sourceControl/sourceControlReads.ts`): only while "remember
+content" is on, and gone with the machine. What is saved shows at once, with its age while the machine is away, and
+offers no action before the machine has answered again. The diffs of a chat's turns are not saved.
+
+A pull past the end of a line turns to the next file (`DiffTableView`), but only when the lines already stood at that
+edge as the finger came down, so scrolling through a long line never does.
 
 ### Notifications
 
@@ -668,6 +676,8 @@ A test asks `ScratchNode` for a pairing link, a chat of its own, a second node w
 same repository or a message "from another device". The
 words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …) are listed at the top of
 `scripts/scratchAgent.ts`; they work in the chat too, so a test can put any row or card on screen.
+`ScratchNode.addRepository` adds a project with a history and a remote on disk (`scripts/scratchRepository.ts`),
+where `[change]` changes files of every kind.
 
 `e2e-hub.ts` does the same against a Hub you started for it: it enrolls the scratch node there, signs in on
 the Hub's page, verifies the machine both ways and chats over the encrypted relay. It wants the Hub's

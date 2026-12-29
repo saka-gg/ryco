@@ -2,13 +2,13 @@ import type { EnvironmentId } from "@ryco/contracts";
 import { KEY_SEP } from "@ryco/client-runtime/rpc";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { createMobileQueryCache } from "./mobileQueryCache";
+import { createMobileQueryCache } from "./mobileQueryCache.ts";
 import {
   resetSavedQueryStoreForTests,
   setSavedQueryStore,
   type SavedQueryCodec,
-} from "@ryco/mobile-core/persistence/savedQueries";
-import { createMemorySavedQueryStore } from "./savedQueries.testSupport";
+} from "./savedQueries.ts";
+import { createMemorySavedQueryStore } from "./savedQueries.testSupport.ts";
 
 const ENV = "env-1" as EnvironmentId;
 

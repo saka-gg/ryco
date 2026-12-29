@@ -9,6 +9,7 @@ struct CommitScreen: View {
   @Environment(RycoCore.self) private var core
   @State private var runner = SourceControlRunner()
   @State private var message = ""
+  @FocusState private var isWriting: Bool
 
   var body: some View {
     TopicReader(place.status) { _, state in
@@ -24,8 +25,21 @@ struct CommitScreen: View {
             .accessibilityElement(children: .combine)
             RycoTextField(state.messagePlaceholder, text: $message, axis: .vertical)
               .lineLimit(3...8)
+              .focused($isWriting)
               .disabled(runner.isBusy)
+              .accessibilityHint(state.messageHint)
               .accessibilityIdentifier("commit.message")
+            Text(state.messageHint)
+              .rycoFont(.footnote)
+              .foregroundStyle(.ryco.foregroundMuted)
+              .accessibilityHidden(true)
+            // Why nothing below can be tapped.
+            if let reason = state.empty?.detail ?? state.notice {
+              Text(reason)
+                .rycoFont(.footnote)
+                .foregroundStyle(.ryco.foregroundMuted)
+                .accessibilityIdentifier("commit.notice")
+            }
             if let progress = state.progress {
               HStack(spacing: .ryco.x2) {
                 ProgressView().controlSize(.small).tint(.ryco.spinner)
@@ -55,6 +69,8 @@ struct CommitScreen: View {
 
   private func choice(for action: SourceControlAction) -> some View {
     Button {
+      // How it went shows at the top, not behind the keyboard.
+      isWriting = false
       runner.run(
         action.id, message: message.trimmingCharacters(in: .whitespacesAndNewlines), in: place,
         on: core)

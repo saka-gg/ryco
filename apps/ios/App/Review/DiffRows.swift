@@ -34,6 +34,8 @@ struct DiffRows: Sendable {
   let rows: [Row]
   /// Of the widest row.
   let columns: Int
+  /// Digits of the highest line number.
+  let digits: Int
 
   @concurrent static func read(_ diff: ReviewDiff) async -> DiffRows {
     var sections = diff.sections[...]
@@ -74,7 +76,7 @@ struct DiffRows: Sendable {
         columns: isPlain ? length : nil, number: number,
         section: kind == .separator ? section : nil)
     }
-    return DiffRows(rows: rows, columns: widest)
+    return DiffRows(rows: rows, columns: widest, digits: String(max(old, new)).count)
   }
 
   private static func shown(_ line: Substring) -> (text: String, isWhole: Bool) {

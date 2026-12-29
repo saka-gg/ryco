@@ -25,14 +25,18 @@ struct SourceControlScreen: View {
           if let empty = state.empty {
             RycoEmptyState(
               empty.title, detail: empty.detail, variant: .plain,
-              actionTitle: state.emptyAction?.title
+              actionTitle: state.emptyAction?.title ?? state.retryLabel
             ) {
-              if let action = state.emptyAction { run(action) }
+              if let action = state.emptyAction {
+                run(action)
+              } else {
+                core.send(place.refresh)
+              }
             }
             .disabled(state.emptyAction.map { !$0.enabled || runner.isBusy } ?? false)
             .padding(.vertical, .ryco.x10)
             .accessibilityIdentifier("git.empty")
-          } else if !state.loading {
+          } else if state.ready {
             branch(state)
             actions(state)
             changes(state, files: store.lists.changes.rows.map(\.value))
@@ -106,12 +110,27 @@ struct SourceControlScreen: View {
         .disabled(!commit.enabled || runner.isBusy)
         .accessibilityIdentifier("git.commit")
       }
-      HStack(spacing: .ryco.x3) {
-        if let pull = state.pull { button(pull, "arrow.down") }
-        if let push = state.push { button(push, "arrow.up") }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: .ryco.x3) { pullAndPush(state) }
+        VStack(spacing: .ryco.x3) { pullAndPush(state) }
       }
-      if let create = state.createPullRequest { button(create, "arrow.triangle.pull") }
+      if let create = state.createPullRequest {
+        VStack(alignment: .leading, spacing: .ryco.x1_5) {
+          button(create, "arrow.triangle.pull")
+          // It commits as well, which its name does not say.
+          Text(create.detail)
+            .rycoFont(.footnote)
+            .foregroundStyle(.ryco.foregroundMuted)
+            .padding(.horizontal, .ryco.x2)
+            .accessibilityHidden(true)
+        }
+      }
     }
+  }
+
+  @ViewBuilder private func pullAndPush(_ state: SourceControlStatusTopic.State) -> some View {
+    if let pull = state.pull { button(pull, "arrow.down") }
+    if let push = state.push { button(push, "arrow.up") }
   }
 
   private func button(_ action: SourceControlAction, _ icon: String) -> some View {
@@ -217,10 +236,16 @@ struct SourceControlScreen: View {
 private struct SourceControlFiles: View {
   let files: [SourceControlChangedFile]
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
   var body: some View {
     VStack(spacing: 0) {
       ForEach(files.prefix(30), id: \.id) { file in
-        HStack(spacing: .ryco.x2) {
+        let layout =
+          textSize.isAccessibilitySize
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+          : AnyLayout(HStackLayout(spacing: .ryco.x2))
+        layout {
           (Text(file.folder).foregroundStyle(.ryco.foregroundMuted)
             + Text(file.name).foregroundStyle(.ryco.foreground))
             .rycoFont(.footnote)

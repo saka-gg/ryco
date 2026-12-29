@@ -11,6 +11,8 @@ import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
+import { createRepository } from "./scratchRepository.ts";
+
 const run = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../../..");
 const cli = path.join(repo, "apps/server/src/bin.ts");
@@ -41,8 +43,12 @@ export interface ScratchNode {
       readonly asksFirst?: boolean;
       /** Not to be waited for, such as a turn that ends only once somebody answers. */
       readonly detached?: boolean;
+      /** The folder of a project of its own, from `addRepository`. */
+      readonly project?: string;
     },
   ) => Promise<string>;
+  /** Adds a project whose repository has a history and a remote; see `scratchRepository.ts`. */
+  readonly addRepository: (title: string) => Promise<{ readonly id: string; folder: string }>;
   /** Sends to a chat without waiting for the reply. */
   readonly sendMessage: (threadId: string, prompt: string) => Promise<void>;
   /** The id of the approval a chat waits for. */
@@ -177,6 +183,11 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   });
   fs.writeFileSync(path.join(project, ".gitignore"), ".env\n");
   fs.writeFileSync(path.join(project, "favicon.svg"), PROJECT_ICON);
+  // Whoever commits on this node; the person at this Mac has no part in it.
+  fs.writeFileSync(
+    path.join(root, ".gitconfig"),
+    "[user]\n\tname = Test\n\temail = test@example.com\n",
+  );
   fs.writeFileSync(agent, agentScript(), { mode: 0o755 });
   fs.writeFileSync(path.join(home, "userdata/settings.json"), JSON.stringify(settings(agent)));
   if (hub !== undefined) writeHubIdentity(path.join(home, "userdata/hub-identity.json"));
@@ -240,6 +251,19 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
     }
   };
 
+  /** The `value` of the first row in the node's own database. */
+  const read = (query: string, parameter: string): string | undefined => {
+    const database = new DatabaseSync(path.join(home, "userdata/state.sqlite"), {
+      readOnly: true,
+    });
+    try {
+      const row = database.prepare(query).get(parameter);
+      return row === undefined ? undefined : String(row["value"]);
+    } finally {
+      database.close();
+    }
+  };
+
   let environmentId: string;
   try {
     environmentId = await waitUntilReady(origin, running.server, home, log);
@@ -259,31 +283,35 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
     },
     startThread: async (title, prompt, options = {}) => {
       const started = await command(
-        ...["thread", "start", prompt, "--project", project, "--title", title],
+        ...["thread", "start", prompt, "--project", options.project ?? project, "--title", title],
         ...["--model", "cursor/default", "--json"],
         ...(options.asksFirst === true ? ["--runtime-mode", "approval-required"] : []),
         ...(options.detached === true ? [] : ["--wait", "--timeout", "60s"]),
       );
       return (JSON.parse(started) as { threadId: string }).threadId;
     },
+    addRepository: async (title) => {
+      const folder = path.join(root, `repository-${randomBytes(4).toString("hex")}`);
+      createRepository(folder, env);
+      await command("project", "add", folder, "--title", title);
+      const row = read(
+        "SELECT project_id AS value FROM projection_projects WHERE workspace_root = ?",
+        // The node keeps the path without links.
+        fs.realpathSync(folder),
+      );
+      if (row === undefined) throw new Error("The node did not add the project.");
+      return { id: row, folder };
+    },
     sendMessage: async (threadId, prompt) => {
       await command("thread", "send", threadId, prompt);
     },
     pendingApproval: async (threadId) => {
-      const database = new DatabaseSync(path.join(home, "userdata/state.sqlite"), {
-        readOnly: true,
-      });
-      try {
-        const row = database
-          .prepare(
-            "SELECT request_id FROM projection_pending_approvals WHERE thread_id = ? AND status = 'pending'",
-          )
-          .get(threadId);
-        if (row === undefined) throw new Error("The chat waits for no approval.");
-        return String(row["request_id"]);
-      } finally {
-        database.close();
-      }
+      const request = read(
+        "SELECT request_id AS value FROM projection_pending_approvals WHERE thread_id = ? AND status = 'pending'",
+        threadId,
+      );
+      if (request === undefined) throw new Error("The chat waits for no approval.");
+      return request;
     },
     cli: command,
     pause,

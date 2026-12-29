@@ -6,6 +6,8 @@
  *   [steps]        a thought, commands and a changed file, then a reply
  *   [long 200]     a turn of 200 replies of different heights, with steps between them
  *   [stream 60]    a markdown reply in 60 pieces, about ten a second
+ *   [change]       changes files of every kind; for a project of `scratchRepository.ts`
+ *   [change 2]     changes one of them again
  *   [paths]        a reply with tables, narrow and wide, and long paths
  *   [work]         works until it is stopped
  *   [approve]      asks before it runs a command
@@ -21,6 +23,8 @@
  */
 import * as readline from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
+
+import { changeFiles } from "./scratchRepository.ts";
 
 /** How the reply to a plain prompt starts, and the last of what it streams. */
 export const AGENT_REPLY = "Hello from the test agent.";
@@ -109,6 +113,7 @@ const MODES = {
 };
 
 let mcpServers: ReadonlyArray<McpServer> = [];
+let folder = process.cwd();
 let nextId = 1;
 let toolCalls = 0;
 let cancelled = false;
@@ -338,6 +343,11 @@ async function answerPrompt(prompt: string): Promise<string> {
         },
       });
       break;
+    case "change":
+      changeFiles(folder, count);
+      await command("git status --short", "Files of every kind");
+      say("I changed the files.");
+      break;
     case "paths":
       say(PATHS);
       break;
@@ -364,6 +374,7 @@ async function handle(method: string, params: Json): Promise<unknown> {
       };
     case "session/new":
     case "session/load":
+      folder = String(params.cwd ?? folder);
       mcpServers = (params.mcpServers ?? []) as ReadonlyArray<McpServer>;
       // After the answer: a session has to exist before it can have commands.
       setTimeout(

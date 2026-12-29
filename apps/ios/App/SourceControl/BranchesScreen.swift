@@ -27,7 +27,7 @@ struct BranchesScreen: View {
           .padding(.bottom, .ryco.x2)
           .accessibilityIdentifier("branches.failure")
       }
-      TopicReader(topic) { store, state in
+      TopicReader(topic, isSteady: true) { store, state in
         list(
           state, local: store.lists.local.rows.map(\.value),
           remote: store.lists.remote.rows.map(\.value)
@@ -58,7 +58,21 @@ struct BranchesScreen: View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         if let error = state.error {
-          RycoErrorBanner(error).padding(.bottom, .ryco.x3)
+          RycoErrorBanner(error)
+            .padding(.bottom, .ryco.x3)
+            .accessibilityIdentifier("branches.error")
+          if let retry = state.retryLabel {
+            Button(retry) { core.send(place.refresh) }
+              .buttonStyle(.rycoPrimary(.compact))
+              .padding(.bottom, .ryco.x3)
+          }
+        }
+        if let notice = state.notice {
+          Text(notice)
+            .rycoFont(.footnote)
+            .foregroundStyle(.ryco.foregroundMuted)
+            .padding(.bottom, .ryco.x3)
+            .accessibilityIdentifier("branches.notice")
         }
         if let progress = state.progress {
           HStack(spacing: .ryco.x2) {

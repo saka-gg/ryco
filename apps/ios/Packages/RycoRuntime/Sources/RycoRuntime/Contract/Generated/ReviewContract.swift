@@ -758,17 +758,19 @@ public struct ReviewFileLabels: Codable, Hashable, Sendable {
   public var next: String
   public var wrap: String
   public var share: String
+  public var shareFailed: String
   public var copyPath: String
   public var copyLine: String
   public var copyBlock: String
   public var more: String
   public var expandHint: String
 
-  public init(previous: String, next: String, wrap: String, share: String, copyPath: String, copyLine: String, copyBlock: String, more: String, expandHint: String) {
+  public init(previous: String, next: String, wrap: String, share: String, shareFailed: String, copyPath: String, copyLine: String, copyBlock: String, more: String, expandHint: String) {
     self.previous = previous
     self.next = next
     self.wrap = wrap
     self.share = share
+    self.shareFailed = shareFailed
     self.copyPath = copyPath
     self.copyLine = copyLine
     self.copyBlock = copyBlock
@@ -781,6 +783,7 @@ public struct ReviewFileLabels: Codable, Hashable, Sendable {
     guard ExactText.equal(left.next, right.next) else { return false }
     guard ExactText.equal(left.wrap, right.wrap) else { return false }
     guard ExactText.equal(left.share, right.share) else { return false }
+    guard ExactText.equal(left.shareFailed, right.shareFailed) else { return false }
     guard ExactText.equal(left.copyPath, right.copyPath) else { return false }
     guard ExactText.equal(left.copyLine, right.copyLine) else { return false }
     guard ExactText.equal(left.copyBlock, right.copyBlock) else { return false }
@@ -791,5 +794,5 @@ public struct ReviewFileLabels: Codable, Hashable, Sendable {
 }
 
 public enum ReviewContract {
-  public static let fingerprint = "ecc77bbaf875a186"
+  public static let fingerprint = "edc0c0216502e805"
 }

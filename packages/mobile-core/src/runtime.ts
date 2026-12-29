@@ -38,6 +38,7 @@ import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
+import { clearMobileQueryCachesForEnvironment } from "./persistence/mobileQueryCache.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
 import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
 import { createMobileEndpoint } from "./platform/endpoint.ts";
@@ -162,6 +163,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
   /** Everything this phone holds of a machine beside the live stores. */
   const forgetEnvironment = (environmentId: EnvironmentId) => {
     savedContent.forgetEnvironment(environmentId);
+    clearMobileQueryCachesForEnvironment(environmentId);
     composer.forgetEnvironment(environmentId);
     newTaskLaunches.forgetEnvironment(environmentId);
   };

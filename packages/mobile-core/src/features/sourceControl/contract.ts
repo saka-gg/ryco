@@ -49,8 +49,8 @@ const ChangedFile = Schema.Struct({
   path: Schema.String,
   name: Schema.String,
   folder: Schema.String,
-  additions: Schema.Int,
-  deletions: Schema.Int,
+  additions: Schema.NullOr(Schema.Int),
+  deletions: Schema.NullOr(Schema.Int),
 }).annotate({ identifier: "ChangedFile" });
 
 const Branch = Schema.Struct({
@@ -63,10 +63,13 @@ const Branch = Schema.Struct({
 
 /** What acting on the default branch asks first. */
 const Confirmation = Schema.Struct({
+  /** What the answer is about; goes back with it. */
+  branch: Schema.String,
   title: Schema.String,
   detail: Schema.String,
   continueLabel: Schema.String,
-  featureLabel: Schema.String,
+  /** Null where there is nothing to move: a plain push makes no commit. */
+  featureLabel: Text,
   cancelLabel: Schema.String,
 }).annotate({ identifier: "Confirmation" });
 
@@ -76,11 +79,16 @@ export const sourceControlContract = defineFeature("sourceControl", {
       params: Checkout,
       state: Schema.Struct({
         title: Schema.String,
+        /** The machine is being asked; what it last said shows meanwhile. */
         loading: Schema.Boolean,
+        /** There is a status to show, live or saved. */
+        ready: Schema.Boolean,
         /** In place of everything. */
         empty: Schema.NullOr(Message),
         /** The one thing to do about `empty`. */
         emptyAction: Schema.NullOr(Action),
+        /** The button that asks again, when `empty` is a failure. */
+        retryLabel: Text,
         notice: Text,
         projectLabel: Schema.String,
         /** The machine and the folder on it. */
@@ -105,6 +113,7 @@ export const sourceControlContract = defineFeature("sourceControl", {
         /** The commit form. */
         commitTitle: Schema.String,
         messagePlaceholder: Schema.String,
+        messageHint: Schema.String,
         commitChoicesHeader: Schema.String,
         commitChoices: Schema.Array(Action),
       }),
@@ -117,6 +126,9 @@ export const sourceControlContract = defineFeature("sourceControl", {
         searchPlaceholder: Schema.String,
         loading: Schema.Boolean,
         error: Text,
+        /** That the machine is away, above the branches it last had. */
+        notice: Schema.NullOr(Schema.String),
+        retryLabel: Text,
         /** The typed name, as a branch that can be made. */
         createName: Text,
         createLabel: Schema.String,
@@ -139,6 +151,8 @@ export const sourceControlContract = defineFeature("sourceControl", {
       payload: inCheckout({
         action: ActionId,
         message: Schema.String,
+        /** The branch the question named; null without a `choice`. */
+        branch: Text,
         choice: Schema.NullOr(
           Schema.Literals(["continue", "feature"]).annotate({ identifier: "Choice" }),
         ),

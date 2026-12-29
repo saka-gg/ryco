@@ -14,7 +14,7 @@ import { isChatProject } from "@ryco/shared/projectKind";
 
 import { readEnvironmentSession } from "../../connection/environmentApi";
 import { mobileNodeMethodCapability } from "../../connection/nodeMethodCapability";
-import { isCurrentMobileAnswer } from "../../rpc/mobileQueryCache";
+import { isCurrentMobileAnswer } from "@ryco/mobile-core/persistence/mobileQueryCache";
 import { issueDetailQuery, workItemDetailQuery } from "../../rpc/projectExplorerAtoms";
 import type { MobileQueryResult } from "../../rpc/useMobileQuery";
 import { readEnvironmentMutationReady } from "@ryco/mobile-core/connection/environmentMutationReady";

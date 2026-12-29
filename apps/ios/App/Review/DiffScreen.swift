@@ -19,7 +19,7 @@ struct DiffScreen: View {
 
   var body: some View {
     TopicReader(SettingsLookTopic()) { _, look in
-      TopicReader(target.file(file, in: scope)) { store, state in
+      TopicReader(target.file(file, in: scope), isSteady: true) { store, state in
         VStack(spacing: 0) {
           header(state)
           Divider().overlay(Color.ryco.border)
@@ -75,22 +75,34 @@ struct DiffScreen: View {
           core.send(
             ReviewRetryFileCommand(
               environmentId: target.environmentId, threadId: target.threadId,
-              projectId: target.projectId, worktreeId: target.worktreeId, scope: scope, file: file))
+              projectId: target.projectId, worktreeId: target.worktreeId, scope: scope,
+              file: state.path))
         }
         .padding(.horizontal, .ryco.pageInset)
         .padding(.vertical, .ryco.x10)
       }
+      .simultaneousGesture(
+        DragGesture(minimumDistance: 30).onEnded { drag in
+          let (across, down) = (drag.translation.width, drag.translation.height)
+          if abs(across) > 90, abs(across) > abs(down) * 2 { turn(across < 0 ? .next : .previous, state) }
+        }
+      )
       .accessibilityIdentifier("diff.message")
     } else if let diff {
-      DiffView(diff: diff, wraps: wraps, labels: state.labels) { gap in
+      DiffView(
+        diff: diff, wraps: wraps, labels: state.labels,
+        neighbours: DiffNeighbours(
+          previous: state.previousFile != nil, next: state.nextFile != nil),
+        turn: { turn($0, state) }
+      ) { gap in
         core.send(
           ReviewExpandCommand(
             environmentId: target.environmentId, threadId: target.threadId,
-            projectId: target.projectId, worktreeId: target.worktreeId, scope: scope, file: file,
-            gap: gap))
+            projectId: target.projectId, worktreeId: target.worktreeId, scope: scope,
+            file: state.path, gap: gap))
       }
       // A file opens at its top.
-      .id(file)
+      .id(state.path)
     } else {
       ProgressView().tint(.ryco.spinner)
     }
@@ -99,7 +111,7 @@ struct DiffScreen: View {
   private func bar(_ state: ReviewFileTopic.State, wraps: Bool) -> some View {
     HStack {
       RycoHeaderIconButton(state.labels.previous, systemImage: "chevron.left") {
-        if let previous = state.previousFile { file = previous }
+        turn(.previous, state)
       }
       .disabled(state.previousFile == nil)
       .opacity(state.previousFile == nil ? 0.35 : 1)
@@ -113,7 +125,7 @@ struct DiffScreen: View {
       .accessibilityIdentifier("diff.wrap")
       Spacer()
       RycoHeaderIconButton(state.labels.next, systemImage: "chevron.right") {
-        if let next = state.nextFile { file = next }
+        turn(.next, state)
       }
       .disabled(state.nextFile == nil)
       .opacity(state.nextFile == nil ? 0.35 : 1)
@@ -134,7 +146,7 @@ struct DiffScreen: View {
     ]) { id in
       switch id {
       case "wrap": setWraps(!wraps)
-      case "share": share()
+      case "share": share(state)
       default: UIPasteboard.general.string = state.path
       }
     } label: {
@@ -147,18 +159,22 @@ struct DiffScreen: View {
     .accessibilityIdentifier("diff.menu")
   }
 
+  private func turn(_ direction: DiffDirection, _ state: ReviewFileTopic.State) {
+    if let to = direction == .next ? state.nextFile : state.previousFile { file = to }
+  }
+
   private func setWraps(_ wraps: Bool) { core.send(ReviewSetWrapsLinesCommand(wraps: wraps)) }
 
-  private func share() {
+  private func share(_ state: ReviewFileTopic.State) {
     let command = ReviewPatchCommand(
       environmentId: target.environmentId, threadId: target.threadId, projectId: target.projectId,
-      worktreeId: target.worktreeId, scope: scope, file: file)
+      worktreeId: target.worktreeId, scope: scope, file: state.path)
     Task {
       guard let patch = await core.attempt(command) else { return }
       do {
         shared = try await SharedPatch.write(patch.text, named: patch.fileName)
       } catch {
-        CoreNotices.shared.say("That did not work", detail: error.localizedDescription)
+        CoreNotices.shared.say(state.labels.shareFailed, detail: error.localizedDescription)
       }
     }
   }
@@ -171,6 +187,8 @@ private struct SharedPatch: Identifiable {
 
   @concurrent static func write(_ text: String, named name: String) async throws -> SharedPatch {
     let folder = FileManager.default.temporaryDirectory.appending(path: "patches")
+    // One that a sheet left behind goes with the next.
+    try? FileManager.default.removeItem(at: folder)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let url = folder.appending(path: (name as NSString).lastPathComponent)
     try Data(text.utf8).write(to: url)

@@ -9,9 +9,10 @@ import {
   type TopicSource,
   type TopicValue,
 } from "../../bridge/implement.ts";
-import { derived, subscribeAll } from "../../bridge/source.ts";
+import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { createOverlay } from "../thread/overlay.ts";
+import { savedNotice } from "../sourceControl/feature.ts";
 import { threadServices } from "../thread/services.ts";
 import { reviewContract } from "./contract.ts";
 import {
@@ -41,6 +42,9 @@ interface Expansion {
   readonly source: ReadonlyArray<string>;
   readonly gaps: ReadonlySet<string>;
 }
+
+/** Each holds a whole file. */
+const MAX_EXPANSIONS = 8;
 
 /** The next file loads ahead unless it is a big one. */
 const PRELOADED_PATCH_CHARS = 200_000;
@@ -151,11 +155,14 @@ function changesTopic(core: PhoneCore, target: ReviewTarget): TopicSource<Change
           scopeLabel: t("review.scopeLabel"),
           empty: emptyList(t, target, reading),
           notice:
-            files.length === 0
-              ? null
-              : !reading.connected
-                ? t("review.savedNotice", { machine })
-                : reading.error,
+            // A checkout that was clean may not be any more.
+            !reading.connected && target.threadId === null && reading.phase === "ready"
+              ? savedNotice(t, machine, reading.checkedAt)
+              : files.length === 0
+                ? null
+                : reading.connected
+                  ? reading.error
+                  : t("review.savedNotice", { machine }),
           searchPlaceholder: t("review.searchPlaceholder"),
           noMatch: {
             title: t("review.noMatch"),
@@ -165,17 +172,28 @@ function changesTopic(core: PhoneCore, target: ReviewTarget): TopicSource<Change
         },
         lists: {
           files: wired,
-          scopes: reading.scopes.map((entry) => ({ id: entry.id, ...scopeWords(t, entry) })),
+          scopes: reading.scopes.map((entry) => ({
+            id: entry.id,
+            // The list on screen has counted for itself; the machine's summary skips binary files.
+            ...scopeWords(
+              t,
+              entry.id === scope?.id && files.length > 0 && entry.fileCount !== null
+                ? { ...entry, fileCount: files.length }
+                : entry,
+            ),
+          })),
         },
       };
     },
-    subscribe: (onChange) => subscribeAll([source.subscribe, i18n.subscribe], onChange),
+    subscribe: (onChange) =>
+      // The age of what was last known.
+      subscribeAll([source.subscribe, i18n.subscribe, every(60_000)], onChange),
   };
 }
 
 export function reviewFeature(core: PhoneCore): Feature {
   const services = threadServices(core);
-  const expansions = createOverlay<Expansion>();
+  const expansions = createOverlay<Expansion>(MAX_EXPANSIONS);
   const expandFailure = failureOf(reviewContract.commands.expand);
   const patchFailure = failureOf(reviewContract.commands.patch);
 
@@ -303,6 +321,9 @@ export function reviewFeature(core: PhoneCore): Feature {
             path: params.file,
             detail: [
               file && t("file.position", { position: at + 1, count: files.length }),
+              file && !reading.connected && !reading.saved
+                ? savedNotice(t, reading.machineLabel, reading.checkedAt)
+                : null,
               file?.previousPath && t("file.renamedFrom", { path: file.previousPath }),
             ]
               .filter(Boolean)
@@ -319,6 +340,7 @@ export function reviewFeature(core: PhoneCore): Feature {
               next: t("file.next"),
               wrap: t("file.wrap"),
               share: t("file.share"),
+              shareFailed: t("file.shareFailed"),
               copyPath: t("file.copyPath"),
               copyLine: t("file.copyLine"),
               copyBlock: t("file.copyBlock"),
@@ -330,10 +352,13 @@ export function reviewFeature(core: PhoneCore): Feature {
         };
       },
       subscribe: (onChange) => {
-        const stop = subscribeAll([source.subscribe, expansions.subscribe, i18n.subscribe], () => {
-          load();
-          onChange();
-        });
+        const stop = subscribeAll(
+          [source.subscribe, expansions.subscribe, i18n.subscribe, every(60_000)],
+          () => {
+            load();
+            onChange();
+          },
+        );
         load();
         return stop;
       },

@@ -4,10 +4,15 @@ import XCTest
 @MainActor class UITestCase: XCTestCase {
   let app = XCUIApplication()
 
+  /// For `launchFresh`: the largest text a person can choose.
+  static let largestText = [
+    "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+  ]
+
   /// Starts the app without anything an earlier test saved, paired if a link is given.
-  func launchFresh(pairingLink: String? = nil) {
+  func launchFresh(pairingLink: String? = nil, arguments: [String] = []) {
     // Whatever the simulator speaks.
-    app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
     app.launchEnvironment["RYCO_ERASE_SAVED_STATE"] = "1"
     app.launchEnvironment["RYCO_PAIRING_URL"] = pairingLink
     app.launch()
@@ -22,6 +27,18 @@ import XCTest
     let file = FileManager.default.temporaryDirectory.appending(path: "changed-core.js")
     try (built + Data("\n;\(script)".utf8)).write(to: file)
     app.launchEnvironment["RYCO_CORE_URL"] = file.absoluteString
+  }
+
+  /// Stops the node, and starts it again however the test goes: the others share it.
+  func whileAway(_ node: ScratchNode, _ test: () async throws -> Void) async throws {
+    try await node.setOnline(false)
+    do {
+      try await test()
+    } catch {
+      try await node.setOnline(true)
+      throw error
+    }
+    try await node.setOnline(true)
   }
 
   /// Ends the app and starts it as a person would, with what it saved.

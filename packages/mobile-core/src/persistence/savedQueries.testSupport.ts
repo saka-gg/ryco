@@ -1,6 +1,6 @@
 import type { EnvironmentId } from "@ryco/contracts";
 
-import type { SavedQueryStore } from "@ryco/mobile-core/persistence/savedQueries";
+import type { SavedQueryStore } from "./savedQueries.ts";
 
 /**
  * An in-memory saved query store for tests: saves are queued like the real

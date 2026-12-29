@@ -39,7 +39,10 @@ import * as Schema from "effect/Schema";
 
 import { readEnvironmentSession, readRpcClient } from "../connection/environmentApi";
 import { cachedPayloadBytes } from "@ryco/mobile-core/persistence/cacheSize";
-import { createMobileQueryCache, runWithRetry } from "./mobileQueryCache";
+import {
+  createMobileQueryCache,
+  runWithRetry,
+} from "@ryco/mobile-core/persistence/mobileQueryCache";
 import { PullRequestNodeOfflineError } from "./pullRequestAtoms";
 import { schemaSavedQueryCodec } from "@ryco/mobile-core/persistence/savedQueryCodec";
 

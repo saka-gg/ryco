@@ -37,7 +37,7 @@ struct SourceControlPlace: Hashable, Sendable {
 
   func run(
     _ action: SourceControlActionId, message: String = "", choice: SourceControlChoice? = nil,
-    in place: SourceControlPlace, on core: RycoCore
+    branch: String? = nil, in place: SourceControlPlace, on core: RycoCore
   ) {
     guard !isBusy else { return }
     isBusy = true
@@ -48,7 +48,8 @@ struct SourceControlPlace: Hashable, Sendable {
         let result = try await core.run(
           SourceControlRunCommand(
             environmentId: place.environmentId, projectId: place.projectId,
-            worktreeId: place.worktreeId, action: action, message: message, choice: choice))
+            worktreeId: place.worktreeId, action: action, message: message,
+            branch: branch, choice: choice))
         if let confirmation = result.confirmation {
           question = Question(action: action, message: message, confirmation: confirmation)
         }
@@ -71,17 +72,20 @@ extension View {
     } set: {
       if !$0 { runner.question = nil }
     }
+    func answer(_ question: SourceControlRunner.Question, _ choice: SourceControlChoice) {
+      runner.run(
+        question.action, message: question.message, choice: choice,
+        branch: question.confirmation.branch, in: place, on: core)
+    }
     return rycoAlert(
       runner.question?.confirmation.title ?? "", isPresented: isPresented,
       presenting: runner.question
     ) { question in
-      Button(question.confirmation.featureLabel) {
-        runner.run(
-          question.action, message: question.message, choice: .feature, in: place, on: core)
+      if let feature = question.confirmation.featureLabel {
+        Button(feature) { answer(question, .feature) }
       }
       Button(question.confirmation.continueLabel) {
-        runner.run(
-          question.action, message: question.message, choice: .continue, in: place, on: core)
+        answer(question, .continue)
       }
       Button(question.confirmation.cancelLabel, role: .cancel) {}
     } message: { question in

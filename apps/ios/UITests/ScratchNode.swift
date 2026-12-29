@@ -45,14 +45,31 @@ struct ScratchNode {
   /// - Parameters:
   ///   - asksFirst: the agent asks before it runs anything.
   ///   - detached: does not wait for the turn, which may end only once the test answers.
+  ///   - repository: the project to work in instead of the node's first.
   func startChat(
-    _ title: String, _ text: String, asksFirst: Bool = false, detached: Bool = false
+    _ title: String, _ text: String, asksFirst: Bool = false, detached: Bool = false,
+    in repository: Repository? = nil
   ) async throws -> String {
     struct Chat: Encodable {
-      var title: String, text: String, asksFirst: Bool, detached: Bool
+      var title: String, text: String, asksFirst: Bool, detached: Bool, project: String?
     }
     return try await post(
-      "start", Chat(title: title, text: text, asksFirst: asksFirst, detached: detached))
+      "start",
+      Chat(
+        title: title, text: text, asksFirst: asksFirst, detached: detached,
+        project: repository?.folder))
+  }
+
+  struct Repository: Decodable {
+    let id: String
+    let folder: String
+  }
+
+  /// Adds a project with a history and a remote on disk, on a branch that is pushed.
+  /// `scripts/scratchRepository.ts` says what is in it.
+  func addRepository(_ title: String) async throws -> Repository {
+    let added = try await post("repository", ["title": title])
+    return try JSONDecoder().decode(Repository.self, from: Data(added.utf8))
   }
 
   /// What a chat's agent does with its first message.
