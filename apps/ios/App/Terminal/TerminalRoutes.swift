@@ -16,4 +16,6 @@ struct ThreadScriptsRoute: AppRoute {
 
   var environmentId: String
   var threadId: String
+
+  var screen: some View { ScriptsScreen(environmentId: environmentId, threadId: threadId) }
 }

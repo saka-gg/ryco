@@ -388,6 +388,8 @@ const MenuItem = Schema.Struct({
     "archive",
     "unarchive",
     "delete",
+    "scripts",
+    "notes",
   ]).annotate({ identifier: "MenuItemKind" }),
   title: Schema.String,
   /** Why it is disabled. */
@@ -399,7 +401,7 @@ const MenuItem = Schema.Struct({
 }).annotate({ identifier: "MenuItem" });
 
 const MenuSection = Schema.Struct({
-  id: Schema.Literals(["chat", "state"]).annotate({ identifier: "MenuSectionKind" }),
+  id: Schema.Literals(["chat", "state", "workspace"]).annotate({ identifier: "MenuSectionKind" }),
   items: Schema.Array(MenuItem),
   /** Rarer items, behind one "More" row at the end. */
   more: Schema.Array(MenuItem),
@@ -536,6 +538,12 @@ export const threadContract = defineFeature("thread", {
         filesAvailable: Schema.Boolean,
         /** It has file changes to review. */
         reviewAvailable: Schema.Boolean,
+        /** Its project's scripts and commands can run in a terminal. */
+        scriptsAvailable: Schema.Boolean,
+        /** Its project keeps notes on the machine. */
+        notesAvailable: Schema.Boolean,
+        /** The worktree it works in, for the screens about its checkout. */
+        worktreeId: Text,
         menu: Schema.Array(MenuSection),
         /** What the menu's copy items put on the clipboard. */
         copyReference: Schema.String,

@@ -31,7 +31,7 @@ import {
   notesScopeOptions,
   notesStatusLabel,
   unsavedNoteScopes,
-} from "./notesModel";
+} from "@ryco/mobile-core/features/notes/model/notesModel";
 
 type ProjectNotesRouteProps = StaticScreenProps<SourceControlRouteParams>;
 

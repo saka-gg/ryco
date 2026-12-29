@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { TerminalEvent } from "@ryco/contracts";
 
-import { runScriptInTerminal, shellPromptShown } from "./runScriptInTerminal";
+import { runScriptInTerminal, shellPromptShown } from "./runScriptInTerminal.ts";
 
 const request = { cwd: "/r", worktreePath: null, env: { RYCO_PROJECT_ROOT: "/r" }, input: "ls\r" };
 

@@ -8,6 +8,7 @@ import {
   floatingThreadAttention,
   threadErrorBannerMessage,
   threadHeaderSettlement,
+  threadWorkspaceTools,
   visibleFailedTurnNotice,
 } from "./threadDetailModel.ts";
 
@@ -120,5 +121,42 @@ describe("floatingThreadAttention", () => {
       "approval",
     );
     expect(floatingThreadAttention({ ...none, approvals: 2 })).toBe("approval");
+  });
+});
+
+describe("threadWorkspaceTools", () => {
+  it("offers each tool only where the node and the thread have it", () => {
+    expect(
+      threadWorkspaceTools({
+        headerModel: { filesVisible: true, terminalVisible: false },
+        capabilities: { projectContentSearch: true, worktreeNotes: true },
+        nodeBrowserAvailable: false,
+        hasProject: true,
+        hasCheckout: false,
+        deviceAvailability: { kind: "unsupported-platform" },
+      }),
+    ).toEqual({
+      findInFiles: true,
+      scripts: false,
+      servers: false,
+      notes: false,
+      devices: false,
+    });
+    expect(
+      threadWorkspaceTools({
+        headerModel: null,
+        capabilities: undefined,
+        nodeBrowserAvailable: true,
+        hasProject: true,
+        hasCheckout: true,
+        deviceAvailability: { kind: "available" },
+      }),
+    ).toEqual({
+      findInFiles: false,
+      scripts: false,
+      servers: true,
+      notes: false,
+      devices: true,
+    });
   });
 });

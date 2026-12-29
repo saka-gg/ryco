@@ -273,12 +273,15 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
     public var badge: ThreadBadge?
     public var filesAvailable: Bool
     public var reviewAvailable: Bool
+    public var scriptsAvailable: Bool
+    public var notesAvailable: Bool
+    public var worktreeId: String?
     public var menu: [ThreadMenuSection]
     public var copyReference: String
     public var taskId: String
     public var deleteConfirmation: ThreadConfirmation
 
-    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, menu: [ThreadMenuSection], copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
+    public init(title: String, subtitle: String, machineLabel: String, projectId: String?, projectLabel: String, worktreeLabel: String, branchLabel: String?, statusLabel: String, statusTone: ThreadStatusTone, accessibilityLabel: String, cached: Bool, badge: ThreadBadge?, filesAvailable: Bool, reviewAvailable: Bool, scriptsAvailable: Bool, notesAvailable: Bool, worktreeId: String?, menu: [ThreadMenuSection], copyReference: String, taskId: String, deleteConfirmation: ThreadConfirmation) {
       self.title = title
       self.subtitle = subtitle
       self.machineLabel = machineLabel
@@ -293,6 +296,9 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       self.badge = badge
       self.filesAvailable = filesAvailable
       self.reviewAvailable = reviewAvailable
+      self.scriptsAvailable = scriptsAvailable
+      self.notesAvailable = notesAvailable
+      self.worktreeId = worktreeId
       self.menu = menu
       self.copyReference = copyReference
       self.taskId = taskId
@@ -314,6 +320,9 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       case badge
       case filesAvailable
       case reviewAvailable
+      case scriptsAvailable
+      case notesAvailable
+      case worktreeId
       case menu
       case copyReference
       case taskId
@@ -336,6 +345,9 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.badge, forKey: .badge)
       try container.encode(self.filesAvailable, forKey: .filesAvailable)
       try container.encode(self.reviewAvailable, forKey: .reviewAvailable)
+      try container.encode(self.scriptsAvailable, forKey: .scriptsAvailable)
+      try container.encode(self.notesAvailable, forKey: .notesAvailable)
+      try container.encode(self.worktreeId, forKey: .worktreeId)
       try container.encode(self.menu, forKey: .menu)
       try container.encode(self.copyReference, forKey: .copyReference)
       try container.encode(self.taskId, forKey: .taskId)
@@ -357,6 +369,9 @@ public struct ThreadHeaderTopic: BridgeTopic, Codable, Hashable {
       guard left.badge == right.badge else { return false }
       guard left.filesAvailable == right.filesAvailable else { return false }
       guard left.reviewAvailable == right.reviewAvailable else { return false }
+      guard left.scriptsAvailable == right.scriptsAvailable else { return false }
+      guard left.notesAvailable == right.notesAvailable else { return false }
+      guard ExactText.equal(left.worktreeId, right.worktreeId) else { return false }
       guard left.menu == right.menu else { return false }
       guard ExactText.equal(left.copyReference, right.copyReference) else { return false }
       guard ExactText.equal(left.taskId, right.taskId) else { return false }
@@ -2942,6 +2957,7 @@ public struct ThreadBadge: Codable, Hashable, Sendable {
 public enum ThreadMenuSectionKind: String, Codable, Hashable, Sendable, CaseIterable {
   case chat
   case state
+  case workspace
 }
 
 public enum ThreadMenuItemKind: String, Codable, Hashable, Sendable, CaseIterable {
@@ -2955,6 +2971,8 @@ public enum ThreadMenuItemKind: String, Codable, Hashable, Sendable, CaseIterabl
   case archive
   case unarchive
   case delete
+  case scripts
+  case notes
 }
 
 public struct ThreadMenuItem: Codable, Hashable, Sendable {
@@ -3162,5 +3180,5 @@ public struct ThreadRevertNotice: Codable, Hashable, Sendable {
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "e950243e837105e3"
+  public static let fingerprint = "50932752d9bb9b7d"
 }

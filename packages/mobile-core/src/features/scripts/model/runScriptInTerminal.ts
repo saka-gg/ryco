@@ -4,7 +4,7 @@ import {
   SCRIPT_TERMINAL_COLS,
   SCRIPT_TERMINAL_ROWS,
   type ScriptRunRequest,
-} from "./projectScriptsModel";
+} from "./projectScriptsModel.ts";
 
 /** How long a new shell may take to print its prompt before the command is typed anyway. */
 export const SHELL_READY_TIMEOUT_MS = 10_000;

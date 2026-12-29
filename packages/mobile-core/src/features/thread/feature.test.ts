@@ -899,6 +899,22 @@ describe("the header", () => {
     });
   });
 
+  it("offers the project's scripts, and its notes where the machine keeps them", async () => {
+    const header = openHeader();
+    expect(header.read().state).toMatchObject({ scriptsAvailable: true, notesAvailable: false });
+    expect(items(header).map(({ id }) => id)).not.toContain("notes");
+    host.setConfig((config) => ({
+      ...config,
+      environment: {
+        ...config.environment,
+        capabilities: { ...config.environment.capabilities, worktreeNotes: true },
+      },
+    }));
+    await host.settle();
+    expect(header.read().state).toMatchObject({ scriptsAvailable: true, notesAvailable: true });
+    expect(items(header).map(({ id }) => id)).toEqual(expect.arrayContaining(["scripts", "notes"]));
+  });
+
   it("says why a saved copy cannot be changed", async () => {
     host.goOffline();
     const header = openHeader();
@@ -906,7 +922,7 @@ describe("the header", () => {
       state: { cached: true, statusLabel: "Offline", statusTone: "muted" },
       lists: { banners: [{ id: "cached", placement: "top", tone: "info" }] },
     });
-    const copies = ["copy-reference", "copy-task-id"];
+    const copies = ["copy-reference", "copy-task-id", "scripts", "notes"];
     expect(items(header).every(({ id, enabled }) => enabled === copies.includes(id))).toBe(true);
     for (const [command, payload] of [
       ["rename", { title: "Other" }],

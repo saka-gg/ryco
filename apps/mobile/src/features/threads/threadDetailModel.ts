@@ -8,7 +8,6 @@ import type { ClaudeCacheObservation, EnvironmentId, ProjectId, ThreadId } from 
 
 import { claudeCacheSummaryLabel } from "./claudeCacheSummary";
 import type { ThreadTitlePillGoal, ThreadTitlePillView } from "./threadContextSheetModel";
-import type { ThreadHeaderModel } from "@ryco/mobile-core/features/thread/model/threadHeaderModel";
 
 export {
   SERVER_QUEUE_EDIT_IN_PROGRESS,
@@ -24,6 +23,7 @@ export {
   withUploadedFileTokens,
   serverQueueEditView,
 } from "@ryco/mobile-core/features/composer/model/threadComposerModel";
+export { threadWorkspaceTools } from "@ryco/mobile-core/features/thread/model/threadDetailModel";
 
 /**
  * The thread screen's (`ThreadDetailScreen.tsx`) decisions that depend only on what they are
@@ -47,33 +47,6 @@ export function delegatedChildAttention<Id extends string>(
     (candidate) => candidate.tone === "attention" && candidate.childThreadId !== null,
   );
   return row?.childThreadId != null ? { threadId: row.childThreadId, title: row.label } : null;
-}
-
-/** The workspace tools the header menu offers for this thread. */
-export function threadWorkspaceTools(input: {
-  readonly headerModel: Pick<ThreadHeaderModel, "filesVisible" | "terminalVisible"> | null;
-  readonly capabilities:
-    | {
-        readonly projectContentSearch?: boolean | undefined;
-        readonly threadLocalServers?: boolean | undefined;
-        readonly worktreeNotes?: boolean | undefined;
-      }
-    | undefined;
-  readonly nodeBrowserAvailable: boolean;
-  readonly hasProject: boolean;
-  /** A real checkout (a project-less chat has no repository). */
-  readonly hasCheckout: boolean;
-  readonly deviceAvailability: { readonly kind: string } | null;
-}) {
-  const { headerModel, capabilities } = input;
-  return {
-    findInFiles: headerModel?.filesVisible === true && capabilities?.projectContentSearch === true,
-    scripts: headerModel?.terminalVisible === true && input.hasProject,
-    servers: capabilities?.threadLocalServers === true || input.nodeBrowserAvailable,
-    notes: input.hasCheckout && capabilities?.worktreeNotes === true,
-    devices:
-      input.deviceAvailability !== null && input.deviceAvailability.kind !== "unsupported-platform",
-  };
 }
 
 /** The fork sheet's request for "Fork from here" on a reply of a turn. */

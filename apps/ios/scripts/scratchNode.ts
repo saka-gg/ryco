@@ -59,6 +59,12 @@ export interface ScratchNode {
 /** An orange square with a white dot, to be told from the folder that stands in for no icon. */
 const PROJECT_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#f97316"/><circle cx="16" cy="16" r="7" fill="#fff"/></svg>`;
 
+/** One that ends by itself and one that has to be stopped. */
+const PROJECT_SCRIPTS = [
+  { name: "Check", command: "echo checking the project && sleep 2 && echo all good", icon: "test" },
+  { name: "Serve", command: "echo listening on port 4000 && sleep 600", icon: "play" },
+].map((script) => ({ id: script.name.toLowerCase(), runOnWorktreeCreate: false, ...script }));
+
 const REPOSITORY = "https://git.example.invalid/demo/demo.git";
 
 /** Without the variables of the Ryco this may itself run in, which would point the CLI at it. */
@@ -144,6 +150,25 @@ async function waitUntilReady(
   throw new Error(`The scratch node did not start:\n${fs.readFileSync(log, "utf8").slice(-4000)}`);
 }
 
+/** The command line has no words for a project's scripts. */
+async function addScripts(origin: string, token: string): Promise<void> {
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  const snapshot = (await (
+    await fetch(`${origin}/api/orchestration/snapshot`, { headers })
+  ).json()) as { readonly projects: ReadonlyArray<{ readonly id: string }> };
+  const response = await fetch(`${origin}/api/orchestration/dispatch`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      type: "project.meta.update",
+      commandId: `scratch-${randomBytes(8).toString("hex")}`,
+      projectId: snapshot.projects[0]?.id,
+      scripts: PROJECT_SCRIPTS,
+    }),
+  });
+  if (!response.ok) throw new Error(`No scripts: ${await response.text()}`);
+}
+
 /** Another process can take the free port before the server does; then the next one is tried. */
 export async function startScratchNode(
   options: { readonly hub?: ScratchNodeHub } = {},
@@ -169,6 +194,8 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   fs.mkdirSync(path.join(home, "userdata"), { recursive: true });
   fs.mkdirSync(project);
   fs.writeFileSync(path.join(project, "README.md"), "# Demo\n");
+  // Without one zsh greets a new person with questions, and a terminal runs nothing.
+  fs.writeFileSync(path.join(root, ".zshrc"), "PS1='$ '\n");
   // A secret is only written into a file Git ignores.
   await run("git", ["init", "--quiet", project], { env: cleanEnvironment() });
   // Never contacted: the projects of two nodes are the same repository by it.
@@ -244,6 +271,7 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   try {
     environmentId = await waitUntilReady(origin, running.server, home, log);
     await command("project", "add", project, "--title", "Demo project");
+    await addScripts(origin, (await command("auth", "session", "issue", "--token-only")).trim());
   } catch (error) {
     await stop();
     throw error;

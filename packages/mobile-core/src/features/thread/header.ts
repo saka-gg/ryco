@@ -8,6 +8,8 @@ import {
   usageLimitBannerDescription,
 } from "@ryco/client-runtime/state/threads";
 
+import { isChatProject } from "@ryco/shared/projectKind";
+
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
 import type { threadContract, ThreadParams, WireBanner, WireMenuSection } from "./contract.ts";
@@ -18,6 +20,7 @@ import {
   firstThreadSettlementEntry,
   threadErrorBannerMessage,
   threadHeaderSettlement,
+  threadWorkspaceTools,
   visibleFailedTurnNotice,
 } from "./model/threadDetailModel.ts";
 import {
@@ -59,6 +62,9 @@ const EMPTY_HEADER = {
   badge: null,
   filesAvailable: false,
   reviewAvailable: false,
+  scriptsAvailable: false,
+  notesAvailable: false,
+  worktreeId: null,
   menu: [],
   copyReference: "",
   deleteConfirmation: { title: "", message: "" },
@@ -76,6 +82,8 @@ function menuItemId(
     case "compact":
     case "stop-session":
     case "delete":
+    case "scripts":
+    case "notes":
       return action.id;
     case "settlement":
       return model.settlementAction?.kind ?? null;
@@ -331,6 +339,14 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
           ...(entry ? { settlement: threadHeaderSettlement(entry) } : {}),
         })
       : null;
+    const tools = threadWorkspaceTools({
+      headerModel: model,
+      capabilities: view.config?.environment.capabilities,
+      hasProject: view.project !== null,
+      hasCheckout: view.project !== null && !isChatProject(view.project),
+      nodeBrowserAvailable: false,
+      deviceAvailability: null,
+    });
     const sections =
       model === null || !thread
         ? []
@@ -338,6 +354,7 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
             model,
             sourceControlAvailable: false,
             deviceAvailable: false,
+            tools,
             sideChatAvailable: false,
             forkAvailable: false,
             addTaskAvailable: false,
@@ -352,17 +369,21 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
               view.cached.actionsDisabled ||
               overlays.busy.get(reader.key) !== undefined,
           });
-    const menu = sections.flatMap(({ id, actions, more }): WireMenuSection[] =>
-      id === "workspace" || model === null
+    const menu =
+      model === null
         ? []
-        : [{ id, items: menuItems(actions, model), more: menuItems(more ?? [], model) }],
-    );
+        : sections.map(({ id, actions, more }): WireMenuSection => ({
+            id,
+            items: menuItems(actions, model),
+            more: menuItems(more ?? [], model),
+          }));
     const evaluations = [settlement?.nextSettlementEvaluationAtMs, usageLimit?.refreshAtMs].filter(
       (at): at is number => typeof at === "number",
     );
     return {
       model,
       menu,
+      tools,
       usageLimit,
       title: displayedThreadTitle(model?.title, overlays.renames.get(reader.key) ?? null) ?? "",
       banners: [...topBanners(view), ...(usageLimit ? [usageLimitBanner(usageLimit)] : [])],
@@ -399,7 +420,7 @@ export function headerTopic(
   return {
     read: (): TopicValue<HeaderTopic> => {
       const view = reader.read();
-      const { model, menu, title, banners, nextChangeAtMs } = readHeader(view);
+      const { model, menu, tools, title, banners, nextChangeAtMs } = readHeader(view);
       wakeAt?.(nextChangeAtMs);
       const machineLabel = view.environment?.label ?? "";
       const common = {
@@ -429,6 +450,9 @@ export function headerTopic(
                 },
                 filesAvailable: model.filesVisible,
                 reviewAvailable: model.reviewVisible,
+                scriptsAvailable: tools.scripts,
+                notesAvailable: tools.notes,
+                worktreeId: view.worktree?.id ?? null,
                 menu,
                 copyReference: model.copyReference.value,
                 deleteConfirmation: deleteConfirmationOf(view, reader, title),
