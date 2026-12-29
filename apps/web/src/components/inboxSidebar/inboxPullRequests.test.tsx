@@ -4,6 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import { InboxPullRequestBadges } from "./InboxPullRequestBadges";
 import {
+  groupInboxPullRequests,
+  resolveInboxRowPullRequests,
+  summarizeInboxPullRequests,
+} from "./inboxPullRequestTally.logic";
+import {
   resolveInboxChangeStats,
   resolveInboxPullRequest,
   resolveInboxPullRequests,
@@ -177,6 +182,52 @@ describe("inbox pull requests", () => {
       expect(html).toContain(`text-${color}-`);
     },
   );
+});
+
+describe("inbox pull request counts", () => {
+  const pr = (number: number, state: "open" | "closed" | "merged" | null, isDraft = false) => ({
+    number,
+    state,
+    isDraft,
+  });
+
+  it("groups by status, open first and merged last, newest first inside", () => {
+    const groups = groupInboxPullRequests([
+      pr(1, "merged"),
+      pr(2, "closed"),
+      pr(3, "open", true),
+      pr(4, "open"),
+      pr(5, "merged"),
+      pr(6, null),
+    ]);
+    expect(groups.map(({ label, requests }) => [label, requests.map((r) => r.number)])).toEqual([
+      ["Open", [4]],
+      ["Draft", [3]],
+      ["Unknown", [6]],
+      ["Closed", [2]],
+      ["Merged", [5, 1]],
+    ]);
+    expect(summarizeInboxPullRequests(groups, "PR")).toBe(
+      "6 PRs: 1 open, 1 draft, 1 unknown, 1 closed, 2 merged",
+    );
+  });
+
+  it("counts the thread's own once and takes the loaded stack's newer states", () => {
+    const own = pr(42, "open");
+    expect(
+      resolveInboxRowPullRequests({
+        own,
+        others: [pr(41, "open"), pr(42, "open"), pr(30, "merged")],
+        loaded: [pr(41, "merged"), pr(42, "open"), pr(43, "open")],
+      }),
+    ).toEqual([own, pr(41, "merged"), pr(30, "merged")]);
+  });
+
+  it("stays empty for a thread without its own pull request", () => {
+    expect(
+      resolveInboxRowPullRequests({ own: null, others: [pr(1, "merged")], loaded: [] }),
+    ).toEqual([]);
+  });
 });
 
 describe("inbox change stats", () => {
