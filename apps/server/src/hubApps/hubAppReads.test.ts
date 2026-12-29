@@ -116,6 +116,7 @@ describe("projects and models", () => {
           {
             model: "claude-fable-5-2",
             name: "Claude Fable 5.2",
+            speeds: ["fast"],
             efforts: ["low", "medium", "high", "xhigh"],
             defaultEffort: "medium",
           },
@@ -214,6 +215,15 @@ describe("threads", () => {
       [39_000, false],
       [39_000, false],
     ]);
+    const short = await node.ok<HubAppThreadsReadResult>("threads.read", {
+      threadId: long,
+      maxCharsPerMessage: 500,
+    });
+    expect(short.messages.map(({ text, truncated }) => [text.length, truncated])).toEqual([
+      [500, true],
+      [500, true],
+      [500, true],
+    ]);
   });
 
   it("searches what was said, in the app's projects only", async () => {
@@ -259,6 +269,29 @@ describe("threads", () => {
     expect(threads[0]?.lastReply?.text).toContain("Here is the key");
     expect(JSON.stringify(threads)).not.toContain(SECRET);
     expect(threads[1]?.lastReply).toBeNull();
+  });
+
+  it("tells a reply once to a caller that waits again", async () => {
+    const wait = (since?: string) =>
+      node.ok<HubAppThreadsWaitResult>("threads.wait", {
+        threadIds: [first],
+        timeoutSeconds: 0,
+        ...(since === undefined ? {} : { since }),
+      });
+    const { asOf } = await wait();
+    expect(Date.parse(asOf!)).toBeLessThanOrEqual(Date.now());
+    // Just written: at worst told twice, never lost.
+    expect((await wait(asOf)).threads[0]?.lastReply?.text).toContain("Here is the key");
+    const later = new Date(Date.now() + 60_000).toISOString();
+    expect((await wait(later)).threads[0]).toMatchObject({
+      thread: { threadId: "first" },
+      lastReply: null,
+    });
+    expect((await wait("not a time")).threads[0]?.lastReply).not.toBeNull();
+
+    await node.say(first, "first-more", "And one more thing.", "turn-0");
+    const after = await wait(asOf);
+    expect(after.threads[0]?.lastReply?.text).toBe("And one more thing.");
   });
 
   it("wakes a wait when the thread stops, and ends it in time otherwise", async () => {
@@ -343,6 +376,30 @@ describe("threads", () => {
     expect(changes.patch).not.toContain(SECRET);
     expect(changes.patch).not.toContain("never shown");
     expect(changes.truncated).toBe(true);
+
+    // The list alone, then the one file the whole patch had no room for.
+    expect(
+      await node.ok<HubAppThreadsChangesResult>("threads.changes", {
+        threadId: first,
+        summary: true,
+      }),
+    ).toMatchObject({
+      files: [{ path: "a.ts" }, { path: "b.ts" }, { path: "c.ts" }],
+      patch: "",
+      truncated: false,
+    });
+    const one = await node.ok<HubAppThreadsChangesResult>("threads.changes", {
+      threadId: first,
+      paths: ["./c.ts"],
+    });
+    expect(one).toMatchObject({ files: [{ path: "c.ts" }], truncated: false });
+    expect(one.patch).toBe("diff --git a/c.ts b/c.ts\n+never shown\n");
+    expect(
+      await node.ok<HubAppThreadsChangesResult>("threads.changes", {
+        threadId: first,
+        paths: ["src/"],
+      }),
+    ).toMatchObject({ files: [], patch: "", truncated: false });
   });
 });
 

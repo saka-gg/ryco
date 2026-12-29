@@ -19,10 +19,17 @@ export const AgentControlInspectThreadInput = Schema.Struct({
   limit: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(100))),
   cursor: Schema.optional(OrchestrationThreadHistoryCursor),
 });
+/** The recent messages `ryco_wait_threads` returns per thread, and the most it can be asked for. */
+export const AGENT_CONTROL_WAIT_THREADS_MESSAGE_LIMIT_MAX = 5;
+
 export const AgentControlWaitThreadsInput = Schema.Struct({
   node,
   threadIds: Schema.Array(ThreadId).check(Schema.isMinLength(1), Schema.isMaxLength(8)),
   timeoutMs: Schema.optional(NonNegativeInt),
+  /** Recent messages per thread; absent means the most, 0 only the thread's state. */
+  messageLimit: Schema.optional(
+    NonNegativeInt.check(Schema.isLessThanOrEqualTo(AGENT_CONTROL_WAIT_THREADS_MESSAGE_LIMIT_MAX)),
+  ),
 });
 
 export const AgentControlSearchThreadsInput = Schema.Struct({
