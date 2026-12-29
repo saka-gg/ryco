@@ -14,7 +14,7 @@ import XCTest
       try waitUntil(row(thread), "does not say \(status)") { $0.label.contains(status) }
     }
     screenshotInBothAppearances("list")
-    app.tabBars.buttons["Chats"].tap()
+    chatsTab.tap()
 
     chip("Needs you").tap()
     try requireGone(row(working), "A working chat is listed under Needs you.")
@@ -92,7 +92,7 @@ import XCTest
     let archived = app.buttons["chats.archived"]
     for _ in 0..<8 where !archived.isHittable { app.swipeUp() }
     archived.tap()
-    try require(app.navigationBars["Archived tasks"], "The archive did not open.")
+    try require(app.navigationBars["Archived chats"], "The archive did not open.")
     let archivedRow = app.buttons["chats.archived.row.\(thread)"]
     try require(archivedRow, "The archive does not have the chat.")
     screenshotInBothAppearances("archive")
@@ -112,7 +112,7 @@ import XCTest
     // All the way does the same at once. This comes second because the first time ends the agent's
     // session, and a node takes no archiving back that did.
     drag(row, by: -330)
-    let undo = app.buttons["Undo archive Archive me"]
+    let undo = app.buttons["Undo. Archived: Archive me"]
     try require(undo, "There is no way back.")
     // At once: the notice goes after five seconds, and pictures take most of them.
     undo.tap()
@@ -143,7 +143,7 @@ import XCTest
     try reachRow(row)
     row.press(forDuration: 1)
     try require(app.buttons["Unpin"], "The menu did not open.")
-    for entry in ["Settle", "Snooze until tomorrow", "Hide in list", "Archive", "Copy task ID"] {
+    for entry in ["Settle", "Snooze until tomorrow", "Hide", "Archive", "Copy chat ID"] {
       XCTAssertTrue(app.buttons[entry].exists, "The menu lacks \(entry).")
     }
     screenshotInBothAppearances("menu")
@@ -197,7 +197,7 @@ import XCTest
     try await launch(node)
 
     app.swipeUp()
-    app.tabBars.buttons["Chats"].tap()
+    chatsTab.tap()
     try waitUntil(chip("All"), "did not come back with a tap on the tab") {
       $0.exists && $0.isHittable
     }
@@ -256,7 +256,7 @@ import XCTest
     do {
       let offline = NSPredicate(format: "label CONTAINS[c] 'offline' OR label CONTAINS[c] 'reconnecting'")
       await fulfillment(of: [expectation(for: offline, evaluatedWith: row)], timeout: 60)
-      app.tabBars.buttons["Chats"].tap()
+      chatsTab.tap()
       screenshotInBothAppearances("offline")
       // Nothing that would need the machine is offered; a pin is this phone's own.
       drag(row, by: 90)

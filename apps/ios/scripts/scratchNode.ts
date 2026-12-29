@@ -206,6 +206,11 @@ async function waitUntilReady(
   throw new Error(`The scratch node did not start:\n${fs.readFileSync(log, "utf8").slice(-4000)}`);
 }
 
+async function nameOf(origin: string): Promise<string> {
+  const response = await fetch(`${origin}/.well-known/ryco/environment`);
+  return ((await response.json()) as { label: string }).label;
+}
+
 /** Another process can take the free port before the server does; then the next one is tried. */
 export async function startScratchNode(
   options: ScratchNodeOptions = {},
@@ -251,6 +256,10 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
   if (machine !== undefined) {
     const script = `#!/bin/sh\necho ${JSON.stringify(machine.name)}\n`;
     fs.writeFileSync(path.join(tools, "scutil"), script, { mode: 0o755 });
+    // The node takes its path from the login shell, where the system's own tools come first.
+    for (const profile of [".zprofile", ".zshrc", ".bash_profile"]) {
+      fs.writeFileSync(path.join(root, profile), `export PATH=${JSON.stringify(tools)}:"$PATH"\n`);
+    }
   }
   const codex = codexLimitResetsAt === undefined ? null : path.join(tools, "codex");
   if (codexLimitResetsAt !== undefined) {
@@ -325,6 +334,16 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
   let environmentId: string;
   try {
     environmentId = await waitUntilReady(origin, running.server, home, log);
+    // It waits half a second for the answer and then takes this Mac's name: a busy Mac needs longer.
+    for (
+      let tries = 0;
+      machine !== undefined && (await nameOf(origin)) !== machine.name;
+      tries += 1
+    ) {
+      if (tries === 5) throw new Error(`The scratch node is not called ${machine.name}.`);
+      await pause();
+      await resume();
+    }
     await command("project", "add", project, "--title", DEMO_PROJECT);
   } catch (error) {
     await stop();

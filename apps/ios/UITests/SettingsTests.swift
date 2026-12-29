@@ -118,7 +118,9 @@ import XCTest
     app.launchEnvironment["RYCO_PAIRING_URL"] = second
     relaunch()
     app.launchEnvironment = [:]
-    try require(app.staticTexts["2 online"], "The second machine is not connected.", within: 30)
+    try waitUntil(app.buttons["chats.machines"], "does not count both machines", within: 30) {
+      $0.exists && $0.label.contains("2 machines") && $0.label.contains("All online")
+    }
     let byProject = app.buttons["By project"].firstMatch
     try require(byProject, "The chats have no filters.")
     byProject.tap()
@@ -135,7 +137,7 @@ import XCTest
     flip(group)
     try await eventually("The switch did not turn off.") { group.value as? String == "0" }
     goBack()
-    app.tabBars.buttons["Chats"].tap()
+    chatsTab.tap()
     try await eventually("The checkouts are still one project.") { projects.count == 2 }
     screenshotInBothAppearances("projects apart")
   }
@@ -144,7 +146,7 @@ import XCTest
     let node = try ScratchNode()
     try await launch(node)
     // Something to clear.
-    app.tabBars.buttons["Chats"].tap()
+    chatsTab.tap()
     try showChatRow(node).tap()
     try require(app.navigationBars["First chat"], "The chat did not open.")
     app.navigationBars.buttons.firstMatch.tap()

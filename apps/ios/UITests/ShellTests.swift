@@ -31,7 +31,7 @@ import XCTest
       screenshot("tab \(tab)")
     }
     screenshotInBothAppearances("settings")
-    app.tabBars.buttons["Chats"].tap()
+    chatsTab.tap()
 
     openLink("tasks/new")
     try require(app.navigationBars["New Task"], "The sheet did not open.")
@@ -82,7 +82,8 @@ import XCTest
     try await changeCore(of: node, with: Self.failingTopics)
     launchFresh(pairingLink: try await node.pairingLink())
 
-    let retry = app.buttons["Try again"]
+    // More than one: the badge of the Chats tab fails on its own.
+    let retry = app.buttons["Try again"].firstMatch
     try require(retry, "The failed gate looked like loading.")
     screenshot("failed gate")
     retry.tap()
@@ -96,8 +97,8 @@ import XCTest
     let reply = replies(containing: node.reply).firstMatch
     // Whether it may be shown, the header, the messages and the cards are topics of their own.
     for part in ["privacy", "header", "messages", "cards"] {
-      try require(retry.firstMatch, "The failed \(part) looked like loading.")
-      retry.firstMatch.tap()
+      try require(retry, "The failed \(part) looked like loading.")
+      retry.tap()
       XCTAssertTrue(app.buttons["Trying again…"].waitForNonExistence(timeout: 20))
     }
     try require(reply, "The chat did not come back.")

@@ -42,6 +42,8 @@ interface DayChat {
     readonly draft?: true;
     readonly failing?: true;
   };
+  /** Its agent goes on after a reply: the turn is over and the session still runs. */
+  readonly goesOn?: true;
   /** Sent while it works. */
   readonly queued?: string;
   /** Minutes since its last change, or since it began to work. */
@@ -109,6 +111,10 @@ const CHATS: ReadonlyArray<DayChat> = [
   {
     ...{ title: "Continue the dashboard from the checkpoint", project: "life-dashboard" },
     ...{ branch: "feat/widgets", machine: "m5", asks: "[work]", ago: 0.6, quiet: 25 },
+  },
+  {
+    ...{ title: "Answer the review comments", project: "storefront", branch: "fix/review" },
+    ...{ machine: "m5", goesOn: true, ago: 9, quiet: 280 },
   },
   {
     ...{ title: "Test the launcher on Windows", project: "launcher", branch: "check/win-lock" },
@@ -230,6 +236,9 @@ function writeChat(database: DatabaseSync, threadId: string, chat: DayChat, scen
       "UPDATE projection_threads SET latest_completed_turn_at = ? WHERE thread_id = ? AND latest_completed_turn_at IS NOT NULL",
     )
     .run(time, threadId);
+  if (chat.goesOn === true && scene !== "quiet") {
+    set("projection_thread_sessions", { status: "running" });
+  }
   if (chat.snoozed === true) {
     set("projection_threads", { snoozed_until: iso(at(1, "09:00")), snoozed_at: iso(Date.now()) });
   }
@@ -352,7 +361,9 @@ async function fill(node: ScratchNode, chats: ReadonlyArray<DayChat>, scene: Sce
         )
         .run(parent, parent, threadId);
     }
-    const done = started.filter(([, chat]) => chat.asks === undefined && !chat.snoozed);
+    const done = started.filter(
+      ([, chat]) => chat.asks === undefined && !chat.snoozed && !chat.goesOn,
+    );
     const [first] = done;
     if (first === undefined || first[1].machine !== "m5") return;
     for (let index = 0; index < ARCHIVED; index += 1) {

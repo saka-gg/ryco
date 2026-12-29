@@ -47,6 +47,11 @@ import XCTest
     return field
   }
 
+  /// Its label also says how many chats need the person.
+  var chatsTab: XCUIElement {
+    app.tabBars.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chats'")).firstMatch
+  }
+
   func chatRow(_ node: ScratchNode) -> XCUIElement {
     app.descendants(matching: .any)["chats.row.\(node.threadID)"].firstMatch
   }

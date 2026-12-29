@@ -300,7 +300,7 @@ import XCTest
   }
 
   private func chat(_ node: ScratchNode, _ name: String) throws {
-    app.tabBars.buttons["Chats"].tap()
+    chatsTab.tap()
     let row = try showChatRow(node)
     row.tap()
     try require(replies(containing: node.reply).firstMatch, "The chat did not open.", within: 30)

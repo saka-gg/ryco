@@ -13,8 +13,8 @@ import XCTest
       // The longest wait first, and a plan, which stops nothing, last.
       "Which database for the importer?", "Fix flaky checkout test", "Plan the billing migration",
       // The latest first.
-      "Continue the dashboard", "Test the launcher on Windows", "Rewrite the launcher in Tauri",
-      "Rewrite the iPhone app",
+      "Continue the dashboard", "Test the launcher on Windows", "Answer the review comments",
+      "Rewrite the launcher in Tauri", "Coordinate the settings redesign", "Rewrite the iPhone app",
       // Failures first.
       "Port the importer to streams", "Validate the Windows build",
     ])
@@ -23,6 +23,8 @@ import XCTest
       "Fix flaky checkout test": "Approval, waiting",
       "Plan the billing migration": "Plan ready",
       "Rewrite the launcher in Tauri": "Working for",
+      // Its turn is over, its session is not: a time all the same.
+      "Answer the review comments": "Working for",
       "Rewrite the iPhone app": "1 queued",
       "Port the importer to streams": "Failed: Usage limit reached",
     ]
@@ -30,14 +32,14 @@ import XCTest
       try waitUntil(chatRow(titled: title), "does not say \(words)") { $0.label.contains(words) }
     }
     XCTAssertEqual(count(of: "Needs you"), 3)
-    XCTAssertEqual(count(of: "Working"), 4)
+    XCTAssertEqual(count(of: "Working"), 6)
     XCTAssertTrue(app.buttons["chats.machines"].label.contains("3 machines"))
     XCTAssertTrue(app.buttons["chats.line"].label.contains("Codex limit reached"))
     measure("busy")
     screenshotInBothAppearances("busy")
 
     // A chip shows its section and nothing else, as many chats as it says.
-    for (title, chats) in [("Needs you", 3), ("Working", 4)] {
+    for (title, chats) in [("Needs you", 3), ("Working", 6)] {
       chip(title).tap()
       try waitUntil(app, "does not list \(chats) chats under \(title)") { _ in
         self.titles.count == chats
@@ -72,7 +74,7 @@ import XCTest
     try require(chat, "Nothing works.")
     working.tap()
     try requireGone(chat, "Working did not fold.")
-    XCTAssertTrue(working.label.contains("4"), "It does not say how many work: \(working.label)")
+    XCTAssertTrue(working.label.contains("6"), "It does not say how many work: \(working.label)")
     measure("folded")
     screenshotInBothAppearances("folded")
 
@@ -121,7 +123,7 @@ import XCTest
       else { return false }
       return titles[first + 1].hasPrefix("Tidy the release notes")
     }
-    app.tabBars.buttons["Chats"].tap()
+    chatsTab.tap()
     try await Task.sleep(for: .seconds(1))
     screenshotInBothAppearances("busy pinned")
   }
@@ -280,6 +282,63 @@ import XCTest
     chatRow(titled: "Which database").press(forDuration: 1)
     try require(app.buttons["panel.archive"], "The long press shows nothing.")
     screenshot("largest details")
+  }
+
+  func testScrollsThroughHundredsOfChats() async throws {
+    let node = try ScratchNode()
+    try await launch(.many, on: node, machines: 1)
+    screenshotInBothAppearances("many")
+    let more = app.buttons["chats.show-more"]
+    var swipes = 0
+    while !more.exists, swipes < 60 {
+      app.swipeUp(velocity: .fast)
+      swipes += 1
+    }
+    print("MANY: \(swipes) swipes to the first Show more")
+    try require(more, "The list has no end.")
+    try reachRow(more)
+    more.tap()
+    let start = Date.now
+    for _ in 0..<15 { app.swipeUp(velocity: .fast) }
+    print("MANY: 15 swipes in \(Date.now.timeIntervalSince(start)) s")
+    XCTAssertGreaterThan(titles.count, 3, "The rows did not follow the finger.")
+    screenshot("many far down")
+    chatsTab.tap()
+    try waitUntil(chip("All"), "did not come back with the top") { $0.exists && $0.isHittable }
+  }
+
+  func testPullingTheListAsksTheMachines() async throws {
+    let node = try ScratchNode()
+    try await launch(.quiet, on: node, machines: 3)
+    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3))
+    start.press(
+      forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 330)),
+      withVelocity: .default, thenHoldForDuration: 0.1)
+    let line = app.descendants(matching: .any)["chats.line"].firstMatch
+    try waitUntil(line, "does not say that it asks", within: 5) {
+      $0.exists && $0.label.contains("Checking 3 machines")
+    }
+    screenshot("pulled")
+    try requireGone(line, "It never stopped asking.")
+  }
+
+  func testSpeaksGerman() async throws {
+    let node = try ScratchNode()
+    try await launch(.busy, on: node, machines: 3)
+    app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+    relaunch()
+    try require(chatRow(titled: "Which database"), "The list did not come back.", within: 60)
+    try await Task.sleep(for: .seconds(3))
+    let control = app.buttons["chats.machines"]
+    XCTAssertTrue(control.label.contains("Alle online"), control.label)
+    screenshotInBothAppearances("german")
+    app.buttons["chats.machines"].tap()
+    try require(app.buttons["machines.all"], "The picker did not open.")
+    screenshot("german machines")
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+    chatRow(titled: "Rewrite the iPhone app").press(forDuration: 1)
+    try require(app.buttons["panel.archive"], "The long press shows nothing.")
+    screenshot("german details")
   }
 
   // MARK: Helpers
