@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+
 import { implementFeature, type Feature } from "../../bridge/implement.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { machineFactsSource, workspaceSource } from "../chats/sources.ts";
@@ -8,6 +10,7 @@ import {
   pullRequestTabCommands,
   type PullRequestListView,
 } from "./listView.ts";
+import { pullRequestText } from "./presentation.ts";
 import { createScreenViews } from "./view.ts";
 
 const EMPTY = {};
@@ -71,16 +74,19 @@ export function pullRequestsFeature(core: PhoneCore): Feature {
           ),
       }),
       file: ({ number, path }) => ({
-        read: () => ({
-          state: {
-            title: `#${number}`,
-            heading: "Changes are not in this app yet",
-            detail: `${path} can be read on the host, or in Ryco on the web. The conversation, checks and actions of the pull request are here.`,
-            openLabel: "Open pull request",
-          },
-          lists: {},
-        }),
-        subscribe: () => () => undefined,
+        read: () => {
+          const t = pullRequestText();
+          return {
+            state: {
+              title: `#${number}`,
+              heading: t("file.title"),
+              detail: t("file.detail", { path }),
+              openLabel: t("file.open"),
+            },
+            lists: {},
+          };
+        },
+        subscribe: i18n.subscribe,
       }),
     },
     commands: {

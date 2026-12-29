@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileTaskSourceMessages } from "@ryco/client-runtime/i18n/messages/mobileTaskSource";
 import {
   derivePullRequestsCapabilities,
   PULL_REQUEST_SORT_OPTIONS,
@@ -6,6 +8,10 @@ import {
   type StackFootPartTone,
   type StackSpineTone,
 } from "@ryco/client-runtime/state/pull-request-review";
+import {
+  selectBootstrapCompleteForEnvironment,
+  useStore,
+} from "@ryco/client-runtime/state/threads";
 import { EnvironmentId } from "@ryco/contracts/base-schemas";
 
 import type { TopicValue } from "../../bridge/implement.ts";
@@ -56,8 +62,10 @@ import {
 import {
   checkCounts,
   diffStats,
+  hostReason,
   labelOf,
   mention,
+  pullRequestText,
   reviewGlyph,
   stateGlyph,
   timeLabel,
@@ -87,6 +95,8 @@ const FOOT_TONE: Readonly<Record<StackFootPartTone, Tone>> = {
   blocked: "warning",
 };
 
+const shortcutText = () => i18n.translator(i18n.getSnapshot(), mobileTaskSourceMessages);
+
 function rowOf(item: PullRequestListItemModel): ListRow {
   switch (item.kind) {
     case "heading":
@@ -102,7 +112,12 @@ function rowOf(item: PullRequestListItemModel): ListRow {
       };
     case "row": {
       const { row, spine } = item;
-      const layer = row.stack ? `, stack layer ${row.stack.position} of ${row.stack.size}` : "";
+      const t = pullRequestText();
+      const said = {
+        number: String(row.number),
+        title: row.title,
+        readiness: row.readinessLabel,
+      };
       return {
         id: item.key,
         content: {
@@ -128,7 +143,10 @@ function rowOf(item: PullRequestListItemModel): ListRow {
           },
           url: row.url,
           branch: row.headRefName,
-          accessibilityLabel: `Pull request ${row.number}, ${row.title}, ${row.readinessLabel}${layer}`,
+          startChatLabel: row.state === "open" ? shortcutText()("pull.startChat") : null,
+          accessibilityLabel: row.stack
+            ? t("row.layer", { ...said, position: row.stack.position, size: row.stack.size })
+            : t("row.label", said),
         },
       };
     }
@@ -156,9 +174,35 @@ function filtersOf(
       selected: value === sort,
     })),
     failingOnly: filters.failingOnly === true,
-    failingOnlyBlocked: checkRollup ? null : "This host does not report checks on lists.",
+    failingOnlyBlocked: checkRollup ? null : pullRequestText()("filters.failingBlocked"),
     hideDrafts: filters.hideDrafts === true,
     labels: screen.labels.map((label) => ({ ...labelOf(label), selected: chosen.has(label.name) })),
+  };
+}
+
+function listWords(): ListValue["state"]["words"] {
+  const t = pullRequestText();
+  const shortcuts = shortcutText();
+  return {
+    title: t("title"),
+    search: t("search"),
+    cancel: t("cancel"),
+    segments: t("segments"),
+    loading: t("loading"),
+    searchRepositories: t("repository.search"),
+    rowHint: t("rowHint"),
+    openOnHost: t("openOnHost"),
+    copyLink: shortcuts("pull.copyLink"),
+    copyBranch: shortcuts("pull.copyBranch"),
+    copied: shortcuts("pull.copied"),
+    filters: t("filters"),
+    filterState: t("filters.state"),
+    filterSort: t("filters.sort"),
+    filterShow: t("filters.show"),
+    failingOnly: t("filters.failing"),
+    hideDrafts: t("filters.drafts"),
+    labels: t("labels"),
+    reset: t("filters.reset"),
   };
 }
 
@@ -311,6 +355,35 @@ export function openPullRequestList(
     return { environments, choice, choices, machineIds, machineId };
   }
 
+  /**
+   * No machine has said yet which repositories it has: nothing is known of them,
+   * which is not the same as there being none.
+   */
+  function awaitedMachines() {
+    const { environments, projects } = workspace.read();
+    const known = useStore.getState();
+    if (
+      projects.length > 0 ||
+      environments.length === 0 ||
+      environments.some(({ environmentId }) =>
+        selectBootstrapCompleteForEnvironment(known, environmentId),
+      )
+    ) {
+      return null;
+    }
+    const t = pullRequestText();
+    const expected = environments.some(
+      ({ connectionState }) =>
+        connectionState === "reconnecting" || readablePullRequestConnection(connectionState),
+    );
+    return {
+      kind: expected ? "loading-rows" : "plain",
+      title: expected ? t("loading") : t("empty.unreachable"),
+      detail: expected ? "" : t("empty.unreachableDetail"),
+      offersReset: false,
+    } as const;
+  }
+
   function target() {
     const { choice } = selection();
     return { environmentId: choice?.environmentId ?? null, cwd: choice?.cwd ?? null };
@@ -378,6 +451,7 @@ export function openPullRequestList(
     }: {
       readonly items: ReadonlyArray<PullRequestListItemModel>;
       readonly nowMs: number;
+      readonly language: ReturnType<typeof i18n.getSnapshot>;
     }) => items.map(rowOf),
   );
 
@@ -405,33 +479,39 @@ export function openPullRequestList(
     const offline = choice !== null && !choice.connected;
     const shown = filtersOf(chosen, screen, derivePullRequestsCapabilities(host).listCheckRollup);
     const searched = query.read();
-    const empty = pullRequestListEmptyState({
-      hasRepository: choice !== null,
-      decided: tabState.isLoaded() || fixed !== null,
-      offline,
-      machine: machine?.label ?? null,
-      searching: searched !== null && searched.trim().length > 0,
-      segment: chosen.segment,
-      activeFilters: shown.active,
-      screen,
-    });
+    // The reads for "Mine" and "To review" may have answered where the whole list did not.
+    const hasRows = screen.items.length > 0;
+    const empty =
+      (choice === null && fixed === null && awaitedMachines()) ||
+      pullRequestListEmptyState({
+        hasRepository: choice !== null,
+        decided: tabState.isLoaded() || fixed !== null,
+        offline,
+        machine: machine?.label ?? null,
+        searching: searched !== null && searched.trim().length > 0,
+        segment: chosen.segment,
+        activeFilters: shown.active,
+        screen,
+      });
     const factsOf = facts.read();
-    const machines =
+    const picker =
       machineIds === null
-        ? []
+        ? null
         : buildMachinePickerModel({
             environments: machinePickerEnvironmentsAmong(environments, machineIds),
             selected: machineId,
             factsOf,
             now: nowMs,
-          }).rows;
+          });
     const machinesWithRepositories = new Set(choices.map((entry) => entry.environmentId)).size;
+    const t = pullRequestText();
     const notice = offline
-      ? `${machine?.label ?? "This machine"} is offline.`
-      : freshness.refreshNotice;
+      ? t("machine.offline", { machine: machine?.label ?? t("machine.unnamed") })
+      : (freshness.refreshNotice ?? (hasRows && screen.status === "error" ? screen.error : null));
     return {
       state: {
-        machines: machines.map((row) => ({
+        words: listWords(),
+        machines: (picker?.rows ?? []).map((row) => ({
           id: row.environmentId,
           label: row.label,
           kind: factsOf(row.environmentId, row.label).kind,
@@ -440,6 +520,8 @@ export function openPullRequestList(
           detail: row.detail,
         })),
         selectedMachineId: machineId,
+        machinesStatus: picker?.allStatus ?? "",
+        machinesDetail: picker?.allDetail ?? "",
         pickerTitle: PULL_REQUESTS_PICKER_TITLE,
         repositories: choices.map((entry) => ({
           id: entry.key,
@@ -447,8 +529,10 @@ export function openPullRequestList(
           note: pullRequestRepositoryMachineNote(entry, machinesWithRepositories),
         })),
         repositoryId: choice?.key ?? null,
-        repositoryLabel: choice?.label ?? "Repository",
-        repositoryAccessibilityLabel: `Repository ${choice?.label ?? "none"}. Change repository.`,
+        repositoryLabel: choice?.label ?? t("repository"),
+        repositoryAccessibilityLabel: choice
+          ? t("repository.choose", { name: choice.label })
+          : t("repository.none"),
         segments: screen.involvementSupported
           ? PULL_REQUEST_SEGMENTS.map(({ value, label }) => ({
               segment: value,
@@ -463,7 +547,7 @@ export function openPullRequestList(
           notice === null
             ? null
             : {
-                text: freshnessNoticeText(freshness.savedAt, notice),
+                text: freshnessNoticeText(freshness.savedAt, hostReason(notice)),
                 action:
                   offline || freshness.refreshing
                     ? null
@@ -473,20 +557,23 @@ export function openPullRequestList(
           choice?.connected && !choice.canAct && machine?.role === "viewer"
             ? pullRequestViewerNotice(machine.label)
             : null,
-        error: screen.status !== "error" && notice === null ? screen.error : null,
+        error: screen.status !== "error" && notice === null ? hostReason(screen.error) : null,
         paused: screen.paused ? PULL_REQUESTS_PAUSED : null,
-        empty: empty && {
-          kind: empty.kind,
-          title: empty.title,
-          detail: empty.detail,
-          resetLabel: empty.offersReset ? "Reset filters" : null,
-        },
+        empty: hasRows
+          ? null
+          : empty && {
+              kind: empty.kind,
+              title: empty.title,
+              detail: hostReason(empty.detail),
+              resetLabel: empty.offersReset ? t("filters.resetAll") : null,
+              retryLabel: screen.status === "error" && !offline ? t("empty.retry") : null,
+            },
         project: choice && {
           environmentId: choice.environmentId,
           projectId: choice.projectId,
         },
       },
-      lists: { rows: rowsOf({ items: screen.items, nowMs }) },
+      lists: { rows: rowsOf({ items: screen.items, nowMs, language: i18n.getSnapshot() }) },
     };
   }
 
@@ -503,7 +590,7 @@ export function openPullRequestList(
     if (runs) tick();
   };
   const stop = subscribeAll(
-    [workspace.subscribe, facts.subscribe, tabState.subscribe, query.subscribe],
+    [workspace.subscribe, facts.subscribe, tabState.subscribe, query.subscribe, i18n.subscribe],
     () => sync(),
   );
   const stopLifecycle = appLifecycle.subscribe(followClock);

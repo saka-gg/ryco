@@ -218,7 +218,7 @@ export const mobileSettingsMessages = defineMessages("mobileSettings", {
   "cache.clearing": "Clearing…",
   "cache.clearQuestion": "Clear cache for {machine}?",
   "cache.clearDetail":
-    "Removes this device’s downloaded task summaries and project images from this phone. Originals, message drafts, and queued messages stay intact. Connected devices can download fresh data as you use the app.",
+    "Removes this device’s downloaded task summaries, saved pull requests, unsent pull request reviews and project images from this phone. Originals, message drafts, and queued messages stay intact. Connected devices can download fresh data as you use the app.",
   "cache.footer":
     "Images are kept in memory only. Live tasks remain available while connected. Cache data may build up again when a device sends updates or you reopen content.",
   "readAloud.title": "Read aloud",

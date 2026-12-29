@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobilePullRequestsMessages } from "@ryco/client-runtime/i18n/messages/mobilePullRequests";
 import type {
   ChangeRequestChecksOverall,
   PullRequestReadinessTone,
@@ -16,6 +18,32 @@ import {
 import type { PullRequestCheckCounts, PullRequestRowReview } from "./model/pullRequestListModel.ts";
 
 /** The shapes both topics send. */
+
+export const pullRequestText = () =>
+  i18n.translator(i18n.getSnapshot(), mobilePullRequestsMessages);
+
+/** What the machine puts around the host's words: which operation, which command, which folder. */
+const MACHINE_WORDS = [
+  /Source control provider \S+ failed in \S+?: /gu,
+  /Source control repository operation \S+ failed for \S+?: /gu,
+  /Git command failed in .+? \((?:[A-Za-z]:|\/).*?\) - /gu,
+  /VCS process failed in .+? exited with \d+ - /gu,
+  /VCS (?:output decode|repository detection) failed in .+? - /gu,
+];
+
+/** The host's own words for a failure, each sentence once. */
+export function hostReason<Text extends string | null>(text: Text): Text {
+  if (text === null) return text;
+  const t = pullRequestText();
+  const plain = text
+    .replace(/VCS process timed out in .+? after \d+ms/gu, t("host.timedOut"))
+    .replace(/VCS process failed to spawn in \S+: .+/gu, t("host.notStarted"));
+  const said = MACHINE_WORDS.reduce<string>((rest, words) => rest.replace(words, ""), plain)
+    .split("\n")
+    .map((line) => line.trim().replace(/^(?:fatal|error): /u, ""))
+    .filter((line) => line !== "" && !/^[A-Za-z]+Error$/u.test(line));
+  return ([...new Set(said)].join("\n") || text) as Text;
+}
 
 export type Tone = PullRequestReadinessTone;
 
@@ -64,10 +92,11 @@ export const labelOf = (label: SourceControlLabel) => ({
   color: pullRequestLabelColor(label.color),
 });
 
-export const diffStats = (additions: number | null, deletions: number | null) =>
-  additions === null && deletions === null
-    ? null
-    : { additions: additions ?? 0, deletions: deletions ?? 0 };
+export function diffStats(additions: number | null, deletions: number | null) {
+  if (additions === null && deletions === null) return null;
+  const counts = { additions: additions ?? 0, deletions: deletions ?? 0 };
+  return { ...counts, accessibilityLabel: pullRequestText()("detail.diff", counts) };
+}
 
 export const mention = (login: string | null | undefined) => (login ? `@${login}` : null);
 

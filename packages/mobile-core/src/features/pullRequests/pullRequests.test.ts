@@ -1,3 +1,5 @@
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
+import { useStore } from "@ryco/client-runtime/state/threads";
 import type {
   ChangeRequest,
   ChangeRequestActivity,
@@ -327,6 +329,63 @@ describe("the list", () => {
     expect(list.mock.calls.length - asked).toBeLessThanOrEqual(3);
   });
 
+  it("says why the list cannot be read, in the host's words, and reads it again", async () => {
+    const answers = list.getMockImplementation()!;
+    list.mockRejectedValue(
+      new Error("Source control provider github failed in listChangeRequests: The server is busy."),
+    );
+    const topic = openList();
+    await eventually(() =>
+      expect(topic.read().state.empty).toMatchObject({
+        kind: "card",
+        detail: "The server is busy.",
+        retryLabel: "Try again",
+        resetLabel: null,
+      }),
+    );
+    list.mockImplementation(answers);
+    await machines.run("refresh", { viewId: "list" });
+    await eventually(() => expect(numbers(topic)).toContain("#7"));
+    expect(topic.read().state.empty).toBeNull();
+  });
+
+  it("keeps the rows that were read when the whole list was refused", async () => {
+    const answers = list.getMockImplementation()!;
+    list.mockImplementation(async (input) => {
+      if (input.involvement === undefined) throw new Error("The server is busy.");
+      return answers(input);
+    });
+    const topic = openList();
+    await eventually(() => expect(numbers(topic)).toEqual(expect.arrayContaining(["#8", "#9"])));
+    await eventually(() =>
+      expect(topic.read().state).toMatchObject({
+        empty: null,
+        notice: { text: "The server is busy.", action: { kind: "retry" } },
+      }),
+    );
+    list.mockImplementation(answers);
+  });
+
+  it("does not say there are no repositories before a machine was reached", async () => {
+    machines.addMachine(LAPTOP, "MacBook");
+    machines.goOffline(LAPTOP);
+    machines.goOffline(STUDIO);
+    useStore.setState(useStore.getInitialState(), true);
+    const topic = openList();
+    await eventually(() =>
+      expect(topic.read().state.empty).toMatchObject({
+        kind: "plain",
+        title: "No machine is connected",
+        retryLabel: null,
+      }),
+    );
+    // Reached, but its list has not arrived.
+    machines.addMachine(STUDIO, "Mac Studio");
+    await eventually(() => expect(topic.read().state.empty?.kind).toBe("loading-rows"));
+    machines.sync([], { projects: [] });
+    await eventually(() => expect(topic.read().state.empty?.title).toBe("No repositories"));
+  });
+
   it("offers no segments where the host cannot tell them apart", async () => {
     provider = { kind: "unknown", name: "Unknown", baseUrl: "https://git.example" };
     const topic = openList();
@@ -353,7 +412,8 @@ describe("one pull request", () => {
         files: "1 file",
         diff: { additions: 12, deletions: 3 },
         openLabel: "Open on GitHub",
-        canCopyWebLink: false,
+        menuLabel: "Actions for #7",
+        copyWebLink: null,
       },
       checks: { summary: "All 1 passed" },
       people: { reviewers: [{ login: "carol", state: { tone: "success" } }] },
@@ -363,7 +423,7 @@ describe("one pull request", () => {
     expect(lists.rows[0]?.content).toEqual({ kind: "description", body: "Adds **the list**." });
     expect(threadIn(topic)).toMatchObject({
       location: "src/list.ts:12",
-      canReply: true,
+      replyLabel: "Reply",
       resolve: { label: "Resolve", resolves: true },
     });
 
@@ -415,6 +475,33 @@ describe("one pull request", () => {
     const { chats } = topic.read().state;
     expect(chats.map((entry) => entry.threadId)).toEqual(["new", "old"]);
     expect(chats[0]?.detail).toContain("Mac Studio · ");
+  });
+
+  it("speaks the chosen language, also in rows that are already there", async () => {
+    const [topic, list] = [openDetail(), openList()];
+    await ready(topic);
+    await eventually(() => expect(numbers(list)).not.toEqual([]));
+    try {
+      await i18n.select(resolveLocaleSelection("de", []));
+      await settle();
+      expect(topic.read().state).toMatchObject({
+        header: { files: "1 Datei", diff: { accessibilityLabel: "12 hinzugefügt, 3 entfernt" } },
+        people: { reviewersTitle: "Reviewer", noLabels: "Keine" },
+        commentPrompt: "Kommentar schreiben …",
+      });
+      expect(threadIn(topic)).toMatchObject({ replyLabel: "Antworten" });
+      expect(list.read().state.words).toMatchObject({ cancel: "Abbrechen" });
+      expect(
+        list
+          .read()
+          .lists.rows.some(
+            ({ content }) =>
+              content.kind === "pull-request" && content.startChatLabel === "Chat starten",
+          ),
+      ).toBe(true);
+    } finally {
+      await i18n.select(resolveLocaleSelection("en", []));
+    }
   });
 
   it("says when the checkout is not known", async () => {
@@ -545,6 +632,65 @@ describe("changes", () => {
     );
   });
 
+  it("brings a form back that was closed before the host refused it", async () => {
+    let refuse = () => {};
+    host.addChangeRequestComment.mockImplementationOnce(
+      () => new Promise((_, reject) => (refuse = () => reject(new Error("The host said no.")))),
+    );
+    const topic = openDetail();
+    await ready(topic);
+    await act("openSheet", { kind: "comment", threadId: null });
+    await act("submitSheet", { title: null, body: "Thanks" });
+    await act("closeSheet");
+    await eventually(() => expect(topic.read().state.sheet).toBeNull());
+    refuse();
+    await eventually(() =>
+      expect(topic.read().state.sheet).toMatchObject({
+        kind: "comment",
+        error: "The host said no.",
+        bodyText: "Thanks",
+      }),
+    );
+    // Another form starts without the message of this one.
+    await act("closeSheet");
+    await act("openSheet", { kind: "edit", threadId: null });
+    await eventually(() =>
+      expect(topic.read().state.sheet).toMatchObject({ kind: "edit", error: null }),
+    );
+  });
+
+  it("shows the form that is still being sent instead of an empty one", async () => {
+    let refuse = () => {};
+    host.addChangeRequestComment.mockImplementationOnce(
+      () => new Promise((_, reject) => (refuse = () => reject(new Error("The host said no.")))),
+    );
+    const topic = openDetail();
+    await ready(topic);
+    await act("openSheet", { kind: "comment", threadId: null });
+    await act("submitSheet", { title: null, body: "Thanks" });
+    await act("closeSheet");
+    await act("openSheet", { kind: "edit", threadId: null });
+    await eventually(() =>
+      expect(topic.read().state.sheet).toMatchObject({
+        kind: "comment",
+        bodyText: "Thanks",
+        busy: true,
+      }),
+    );
+    refuse();
+    await eventually(() =>
+      expect(topic.read().state.sheet).toMatchObject({
+        kind: "comment",
+        bodyText: "Thanks",
+        error: "The host said no.",
+        canSubmit: true,
+      }),
+    );
+    await act("submitSheet", { title: null, body: "Thanks" });
+    await eventually(() => expect(topic.read().state.sheet).toBeNull());
+    expect(host.addChangeRequestComment).toHaveBeenCalledTimes(2);
+  });
+
   it("replies to a review thread and resolves it", async () => {
     const topic = openDetail();
     await ready(topic);
@@ -560,7 +706,17 @@ describe("changes", () => {
 
     await ready(topic);
     activity = activityOf({ reviewThreads: [reviewThread({ isResolved: true })] });
+    let answer = () => {};
+    host.setReviewThreadResolved.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = () => resolve({}))),
+    );
     await act("resolveThread", { threadId: "t1", resolved: true });
+    // The row says so at once, and offers the way back once the host has answered.
+    expect(threadIn(topic)).toMatchObject({
+      resolved: "Resolved",
+      resolve: { label: "Unresolve", enabled: false },
+    });
+    answer();
     await eventually(() => expect(message(topic)).toBe("Conversation resolved."));
     await eventually(() =>
       expect(threadIn(topic)).toMatchObject({
@@ -570,13 +726,71 @@ describe("changes", () => {
     );
   });
 
+  it("shows a thread as open again when it could not be resolved, and says why", async () => {
+    const topic = openDetail();
+    await ready(topic);
+    host.setReviewThreadResolved.mockRejectedValueOnce(new Error("The host said no."));
+    await act("resolveThread", { threadId: "t1", resolved: true });
+    await eventually(() => expect(message(topic)).toContain("The host said no."));
+    expect(threadIn(topic)).toMatchObject({
+      resolved: null,
+      resolve: { label: "Resolve", resolves: true, enabled: true },
+    });
+  });
+
+  it("takes back only the thread that was refused, and waits while it reads again", async () => {
+    activity = activityOf({
+      reviewThreads: [reviewThread({}), reviewThread({ id: "t2" })],
+    });
+    const topic = openDetail();
+    await ready(topic);
+    const state = () =>
+      Object.fromEntries(
+        topic
+          .read()
+          .lists.rows.flatMap((row) =>
+            row.content.kind === "post"
+              ? row.content.threads.map(({ id, resolved, resolve }) => [
+                  id,
+                  { resolved: resolved !== null, enabled: resolve?.enabled },
+                ])
+              : [],
+          ),
+      );
+    // The host took the first one, and its answer is still being read.
+    let read = () => {};
+    host.getChangeRequestActivity.mockImplementationOnce(
+      () => new Promise((resolve) => (read = () => resolve(activity))),
+    );
+    await act("resolveThread", { threadId: "t1", resolved: true });
+    await eventually(() => expect(message(topic)).toBe("Conversation resolved."));
+    await eventually(() =>
+      expect(state()).toEqual({
+        t1: { resolved: true, enabled: false },
+        t2: { resolved: false, enabled: false },
+      }),
+    );
+    await act("resolveThread", { threadId: "t2", resolved: true });
+    expect(host.setReviewThreadResolved).toHaveBeenCalledOnce();
+    expect(message(topic)).toBe("Conversation resolved.");
+    read();
+    await eventually(() => expect(state()["t2"]).toEqual({ resolved: false, enabled: true }));
+    host.setReviewThreadResolved.mockRejectedValueOnce(new Error("The host said no."));
+    await act("resolveThread", { threadId: "t2", resolved: true });
+    await eventually(() => expect(message(topic)).toContain("The host said no."));
+    expect(state()).toEqual({
+      t1: { resolved: true, enabled: true },
+      t2: { resolved: false, enabled: true },
+    });
+  });
+
   it("offers nothing on a thread the host keeps to others", async () => {
     activity = activityOf({
       reviewThreads: [reviewThread({ viewerCanReply: false, viewerCanResolve: false })],
     });
     const topic = openDetail();
     await ready(topic);
-    expect(threadIn(topic)).toMatchObject({ canReply: false, resolve: null });
+    expect(threadIn(topic)).toMatchObject({ replyLabel: null, resolve: null });
     await act("resolveThread", { threadId: "t1", resolved: true });
     expect(host.setReviewThreadResolved).not.toHaveBeenCalled();
   });
@@ -632,7 +846,7 @@ describe("changes", () => {
     await eventually(() =>
       expect(again.read().state.sheet).toMatchObject({
         bodyText: "Please split this.",
-        discardLabel: "Discard local",
+        discardLabel: "Discard draft",
       }),
     );
     expect(again.read().state.sheet?.options.find((option) => option.selected)?.id).toBe(
@@ -718,6 +932,39 @@ describe("changes", () => {
     });
   });
 
+  it("offers the failed jobs again when the host refuses to run them, and says why", async () => {
+    detail = detailOf({
+      checkRollup: [check("Lint", "SUCCESS"), check("Test", "FAILURE")],
+    } as Partial<SourceControlChangeRequestDetail>);
+    const topic = openDetail({ tab: "checks" });
+    await ready(topic);
+    host.rerunWorkflow.mockRejectedValueOnce(new Error("The host said no."));
+    await act("rerunFailedChecks");
+    await eventually(() => expect(message(topic)).toContain("The host said no."));
+    expect(topic.read().state.rerun).toEqual({ label: "Re-run failed jobs", enabled: true });
+  });
+
+  it("reads the checks again when only some of the runs could be restarted", async () => {
+    detail = detailOf({
+      checkRollup: [
+        check("Test", "FAILURE"),
+        { ...check("Deploy", "FAILURE"), url: "https://github.com/acme/app/actions/runs/78/job/2" },
+      ],
+    } as Partial<SourceControlChangeRequestDetail>);
+    const topic = openDetail({ tab: "checks" });
+    await ready(topic);
+    host.rerunWorkflow
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error("The host said no."));
+    const before = host.getChangeRequestDetail.mock.calls.length;
+    await act("rerunFailedChecks");
+    await eventually(() => expect(message(topic)).toContain("The host said no."));
+    expect(host.rerunWorkflow).toHaveBeenCalledTimes(2);
+    await eventually(() =>
+      expect(host.getChangeRequestDetail.mock.calls.length).toBeGreaterThan(before),
+    );
+  });
+
   it("changes labels from what the picker opened with", async () => {
     const topic = openDetail();
     await ready(topic);
@@ -741,6 +988,17 @@ describe("changes", () => {
       reference: "7",
       action: { kind: "labels", add: ["bug"], remove: [] },
     });
+  });
+
+  it("shows the title it was given", async () => {
+    const topic = openDetail();
+    await ready(topic);
+    await act("openSheet", { kind: "edit", threadId: null });
+    await eventually(() => expect(topic.read().state.sheet?.titleText).toBeTruthy());
+    detail = detailOf({ title: "Renamed on the phone" });
+    await act("submitSheet", { title: "Renamed on the phone", body: null });
+    await eventually(() => expect(message(topic)).toBe("Saved."));
+    await eventually(() => expect(topic.read().state.header?.title).toBe("Renamed on the phone"));
   });
 
   it("completes people and references", async () => {

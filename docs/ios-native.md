@@ -392,6 +392,14 @@ Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Wai
 while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
 machine sent its projects again.
 
+A task can start from one of the project's branches, open pull requests, issues or work items: the `sources`
+topic (`sourceBrowser.ts`) is the picker in the workspace sheet, and the route's `sourcePullRequest` opens the
+form with one chosen ("Start a chat" on a pull request). The last known list shows at once and is read again
+behind it; typing narrows it on the phone and asks the host when nothing there matches. A branch becomes the
+base of a new worktree. For anything else the machine first makes the worktree and its chat
+(`git.createWorktreeForProject`), and the task's first message goes into that chat; when that fails, the
+draft stays. It needs the machine connected, so such a task never waits in the outbox.
+
 ### The chats list
 
 `App/Chats/` draws the `chats` feature. `model/homeListModel.ts` puts every chat of the chosen machines into
@@ -456,6 +464,26 @@ services under them (`model/`, `service.ts`), so a rule has one home.
 - **A row** swipes right to complete and left to start or open its chat; its Due menu is beside that. A long
   press has all of it, the priority and Delete. A full swipe never deletes: on a finished task Delete is the
   button beside, and like everywhere it asks first.
+
+### Pull requests
+
+`App/PullRequests/` draws the `pullRequests` feature: `list` is the tab, `detail` one pull request with its
+sheet and its question. The reads, the rules and the store of unsent reviews are the ones `apps/mobile` uses,
+in the same storage format. When the machine is asked is the Expo app's rule: a saved copy shows first, a change reads again what it made
+old, and an open pull request on screen is read again while its checks run.
+
+Nothing is sent without a step the core opened: comments, replies, reviews, merges and edits go out
+from `detail.sheet`, approving and updating a branch from `detail.confirmation`. `pullRequestActions.ts`
+checks the connection, the role and that the revision on screen is still the current one, once when offered and
+again when sent. While the same revision is only read again, what is on screen stays, and nothing can be sent.
+
+Resolving a thread, reopening one and running failed checks again have no question, as on the web: a thread's row
+changes at the tap and goes back with a sentence when the host refuses. They, replies and
+the linked chats are not on the Expo app's screen.
+
+The screens' own texts are in the `mobilePullRequests` catalog and come with the topics; the list's fixed ones are
+its `words`. Sentences the Expo app shares (`features/pullRequests/model/`: readiness, next steps, questions, tabs,
+empty lists) are still English in both apps.
 
 ### Notifications
 
@@ -795,6 +823,14 @@ where `[change]` changes files of every kind.
 `ScratchNode.startScene` brings about a whole day on up to three machines (`scripts/busyDay.ts`: `busy`,
 `quiet`, `one`, `empty`, and `many` with hundreds of chats); `HomeTests` runs on them.
 
+For pull requests the test asks for the node with a forge (`forgeNodePairingLink`): a second node whose `gh`
+is `scripts/scratchForge.ts`, a stand-in that answers from a file and never reaches a network. Its pull requests
+and issues are listed there, and the project is a real checkout: Git's remote is a repository beside it, so the
+machine can make a worktree from a pull request. `setForge(_:_:)` has it refuse something, or be slow, until a test
+says otherwise, and `setForgeOnline(_:)` stops that node. A call it does not know fails, and the script prints it at
+the end. `ForgeTestCase` holds what those tests share.
+`scratchNode.ts --forge` starts one by hand.
+
 `e2e-hub.ts` does the same against a Hub you started for it: it enrolls the scratch node there, signs in on
 the Hub's page, verifies the machine both ways and chats over the encrypted relay. It wants the Hub's
 address, an account with a password and a command that approves the node, as arguments or from the
@@ -884,8 +920,7 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   A saved copy of chats must leave them out, as `environmentSnapshotCodec.ts` in `apps/mobile` does.
 - **Token saving** ([token-saving.md](token-saving.md)): the composer offers the token modes only where it is on; the
   switch itself belongs to a machine's settings, which are a placeholder.
-- **New task** (`App/Tasks`): starting from a branch, pull request, issue or work item (`NewTaskSourcePicker` in
-  `apps/mobile`), the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
+- **New task** (`App/Tasks`): the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
   (`share`) and the Home Screen quick actions. The route parses `share`, and nothing reads it. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.
 - **Tasks** (`App/Tasks`): the schedules over the list (`ScheduledSection` in `apps/mobile`), and adding a
@@ -899,6 +934,10 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   to the chat (`ryco.send`), and shows as a tile in the conversation, not in place.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
+- **Pull requests** (`App/PullRequests`): the Files tab lists the changed files and says that the diff is not in this app
+  yet. The diff itself, line comments, viewed marks, the review guide, one commit's changes, patches kept for offline,
+  the search across repositories and moving an unsent review between devices are only in `apps/mobile`. Storage does not count
+  the saved pull requests.
 - **Settings**: a machine's own settings are a placeholder. The workspace page misses Expo's "Update everything".
 - **Composer** (`App/Composer`): a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing.
@@ -934,12 +973,13 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   buttons under a message. More needs more room between them.
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
   opened and an image in the workspace are read through JavaScript whole; the host has no file for them yet.
-- **Languages**: only Settings, the chats list, Automations, Review, source control, read aloud and dictation have text
-  catalogs, so with the phone in German the rest is English, and a chat's menu mixes both: the tabs and
-  their names for VoiceOver, a chat, Tasks, Pull requests, Statistics, Search, Machines, the Hub account, pairing and
+- **Languages**: only Settings, the chats list, Tasks, Pull requests, the sources of a new task, Automations, Review,
+  source control, find, agents, artifacts, forks, read aloud and dictation have text catalogs, so with the phone in
+  German the rest is English, and a chat's menu mixes both: the tabs and their names for VoiceOver, a chat, Statistics, Search, Machines, the Hub account, pairing and
   access, a machine's own page, node verification and the title of the licenses. In Settings the
   defaults for new tasks (`newTaskDefaults.ts`), the provider sign-in sheet and what a machine itself says about its
   storage (what an entry is and why it stays, a refused or failed cleanup) are English too.
+  What the Expo app shares of the Pull requests screens is English too.
 - **Review and source control**: comments on lines, staging single files, comparing branches, publishing a repository
   and notes have no screen yet. Whitespace changes cannot be hidden, and a diff has no search.
 - **Largest text sizes**: the machine picker lists about three machines before it has to be scrolled.

@@ -642,8 +642,6 @@ import XCTest
 
   // MARK: Helpers
 
-  private func unique(_ text: String) -> String { "\(text) \(UUID().uuidString.prefix(6))" }
-
   /// The start of a day from today on, as an agent writes it.
   private func day(_ offset: Int) -> String {
     let day = Calendar.current.date(

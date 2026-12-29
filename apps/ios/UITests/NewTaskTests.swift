@@ -87,7 +87,7 @@ import XCTest
     machine.tap()
     try require(app.buttons["Manage machines…"], "The machines did not open.")
     screenshotInBothAppearances("new task machines")
-    closePopover()
+    tapTitle()
     try waitUntil(location, "is covered") { $0.exists && $0.isHittable }
 
     location.tap()
@@ -239,14 +239,8 @@ import XCTest
     return node
   }
 
-  private func unique(_ text: String) -> String { "\(text) \(UUID().uuidString.prefix(6))" }
-
   private func type(_ text: String) {
     if !field.hasFocus { field.tap() }
     field.typeText(text)
-  }
-
-  private func closePopover() {
-    app.navigationBars.staticTexts.firstMatch.tap()
   }
 }

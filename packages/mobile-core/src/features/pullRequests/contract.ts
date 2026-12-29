@@ -53,6 +53,8 @@ const CheckCounts = Schema.Struct({
 const DiffStats = Schema.Struct({
   additions: Schema.Int,
   deletions: Schema.Int,
+  /** "18 additions, 4 deletions". */
+  accessibilityLabel: Schema.String,
 }).annotate({ identifier: "DiffStats" });
 
 /** A line that says why something is not current, with a button that acts on it. */
@@ -115,6 +117,8 @@ const ListRow = Schema.Struct({
       ),
       url: Schema.String,
       branch: Schema.String,
+      /** Opens New task with it chosen; null when it is not open any more. */
+      startChatLabel: Text,
       accessibilityLabel: Schema.String,
     }),
     /** The branch a stack lands on. */
@@ -127,6 +131,29 @@ const ListRow = Schema.Struct({
     }),
   ]).annotate({ identifier: "ListContent" }),
 }).annotate({ identifier: "ListRow" });
+
+/** What the list says that is the same for every repository. */
+const ListWords = Schema.Struct({
+  title: Schema.String,
+  search: Schema.String,
+  cancel: Schema.String,
+  segments: Schema.String,
+  loading: Schema.String,
+  searchRepositories: Schema.String,
+  rowHint: Schema.String,
+  openOnHost: Schema.String,
+  copyLink: Schema.String,
+  copyBranch: Schema.String,
+  copied: Schema.String,
+  filters: Schema.String,
+  filterState: Schema.String,
+  filterSort: Schema.String,
+  filterShow: Schema.String,
+  failingOnly: Schema.String,
+  hideDrafts: Schema.String,
+  labels: Schema.String,
+  reset: Schema.String,
+}).annotate({ identifier: "ListWords" });
 
 const FilterOption = Schema.Struct({
   id: Schema.String,
@@ -186,10 +213,15 @@ const Thread = Schema.Struct({
   comments: Schema.Array(Comment),
   /** "2 more replies on the host". */
   more: Text,
-  canReply: Schema.Boolean,
+  /** The button that answers it; null when the reader may not. */
+  replyLabel: Text,
   /** The button that resolves or reopens it; null when the reader may not. */
   resolve: Schema.NullOr(
-    Schema.Struct({ label: Schema.String, resolves: Schema.Boolean }).annotate({
+    Schema.Struct({
+      label: Schema.String,
+      resolves: Schema.Boolean,
+      enabled: Schema.Boolean,
+    }).annotate({
       identifier: "ResolveAction",
     }),
   ),
@@ -239,6 +271,8 @@ const DetailRow = Schema.Struct({
       title: Schema.String,
       shortId: Schema.String,
       author: Text,
+      id: Schema.String,
+      copyLabel: Schema.String,
     }),
     Schema.Struct({
       kind: Schema.Literal("file"),
@@ -246,6 +280,7 @@ const DetailRow = Schema.Struct({
       directory: Text,
       changes: Schema.String,
       path: Schema.String,
+      copyLabel: Schema.String,
     }),
     Schema.Struct({ kind: Schema.Literal("note"), text: Schema.String }),
   ]).annotate({ identifier: "DetailContent" }),
@@ -259,15 +294,31 @@ const Header = Schema.Struct({
   glyph: Glyph,
   /** "feature → main". */
   branches: Schema.String,
+  headBranch: Schema.String,
+  baseBranch: Schema.String,
   diff: Schema.NullOr(DiffStats),
   /** "4 files". */
   files: Text,
+  /** "by @octocat". */
   author: Text,
   url: Text,
   /** "Open on GitHub". */
   openLabel: Schema.String,
-  canCopyWebLink: Schema.Boolean,
-  canEdit: Schema.Boolean,
+  /** The menu beside the title, for VoiceOver: "Actions for #51". */
+  menuLabel: Schema.String,
+  /** The link for the Ryco web app, as the menu and as VoiceOver say it; null without one. */
+  copyWebLink: Schema.NullOr(
+    Schema.Struct({ label: Schema.String, accessibilityLabel: Schema.String }).annotate({
+      identifier: "CopyWebLink",
+    }),
+  ),
+  /** Opens New task with this pull request chosen; null when it is not open any more. */
+  startChatLabel: Text,
+  copyBranchLabel: Schema.String,
+  copyLinkLabel: Schema.String,
+  copiedLabel: Schema.String,
+  /** "Edit title and description"; null when the reader may not. */
+  editLabel: Text,
   nextStep: Schema.NullOr(
     Schema.Struct({ label: Schema.String, reason: Text, tone: Tone }).annotate({
       identifier: "NextStep",
@@ -293,6 +344,9 @@ const ActionBar = Schema.Struct({
     Schema.Struct({
       label: Schema.String,
       enabled: Schema.Boolean,
+      /** What VoiceOver calls the menu, and its heading. */
+      menuLabel: Schema.String,
+      menuTitle: Schema.String,
       menu: Schema.Array(
         Schema.Struct({
           /** For `selectMergeOption`. */
@@ -332,6 +386,7 @@ const Sheet = Schema.Struct({
   error: Text,
   /** The title field; null for a form without one. */
   titleText: Text,
+  titleLabel: Schema.String,
   /** The text field; null for a form without one. */
   bodyText: Text,
   bodyPlaceholder: Schema.String,
@@ -403,6 +458,16 @@ const DetailState = Schema.Struct({
       counts: Schema.NullOr(CheckCounts),
       summary: Schema.String,
       accessibilityLabel: Schema.String,
+      /** The first ones that failed, to read without opening the tab. */
+      failing: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          title: Schema.String,
+          detail: Schema.String,
+          state: Glyph,
+          url: Text,
+        }).annotate({ identifier: "FailingCheck" }),
+      ),
     }).annotate({ identifier: "ChecksSummary" }),
   ),
   people: Schema.NullOr(
@@ -411,10 +476,13 @@ const DetailState = Schema.Struct({
         Schema.Struct({ login: Schema.String, state: Glyph }).annotate({ identifier: "Reviewer" }),
       ),
       labels: Schema.Array(Label),
+      reviewersTitle: Schema.String,
+      labelsTitle: Schema.String,
       noReviewers: Schema.String,
       noLabels: Schema.String,
-      canEditReviewers: Schema.Boolean,
-      canEditLabels: Schema.Boolean,
+      /** "Change the reviewers."; null when the reader may not. */
+      editReviewers: Text,
+      editLabels: Text,
     }).annotate({ identifier: "People" }),
   ),
   stack: Schema.NullOr(
@@ -435,6 +503,7 @@ const DetailState = Schema.Struct({
       ),
     }).annotate({ identifier: "Stack" }),
   ),
+  chatsTitle: Schema.String,
   /** The chats that work on it, the latest first. */
   chats: Schema.Array(
     Schema.Struct({
@@ -483,6 +552,8 @@ const Suggestion = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   detail: Text,
+  /** "Insert @octocat". */
+  accessibilityLabel: Schema.String,
   /** The whole text with it filled in, and the cursor after it, in UTF-16 units. */
   text: Schema.String,
   cursor: Schema.Int,
@@ -506,8 +577,12 @@ export const pullRequestsContract = defineFeature("pullRequests", {
         projectId: Text,
       }),
       state: Schema.Struct({
+        words: ListWords,
         machines: Schema.Array(Machine),
         selectedMachineId: Text,
+        /** What "All machines" says of them, in two lengths. */
+        machinesStatus: Schema.String,
+        machinesDetail: Schema.String,
         pickerTitle: Schema.String,
         repositories: Schema.Array(
           Schema.Struct({ id: Schema.String, title: Schema.String, note: Text }).annotate({
@@ -541,6 +616,8 @@ export const pullRequestsContract = defineFeature("pullRequests", {
             title: Schema.String,
             detail: Schema.String,
             resetLabel: Text,
+            /** Reads the list again; null where that would not help. */
+            retryLabel: Text,
           }).annotate({ identifier: "Empty" }),
         ),
         /** Whose checkout a row opens through. */

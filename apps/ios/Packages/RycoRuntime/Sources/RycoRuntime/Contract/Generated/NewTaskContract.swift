@@ -14,8 +14,10 @@ public struct NewTaskFormTopic: BridgeTopic, Codable, Hashable {
   public var pr: String?
   public var provider: String?
   public var model: String?
+  public var sourcePullRequest: String?
+  public var sourceTitle: String?
 
-  public init(formId: String, environmentId: String?, projectId: String?, worktreeId: String?, editLaunchKey: String?, chat: Bool, localTaskId: String?, prompt: String?, repo: String?, pr: String?, provider: String?, model: String?) {
+  public init(formId: String, environmentId: String?, projectId: String?, worktreeId: String?, editLaunchKey: String?, chat: Bool, localTaskId: String?, prompt: String?, repo: String?, pr: String?, provider: String?, model: String?, sourcePullRequest: String?, sourceTitle: String?) {
     self.formId = formId
     self.environmentId = environmentId
     self.projectId = projectId
@@ -28,6 +30,8 @@ public struct NewTaskFormTopic: BridgeTopic, Codable, Hashable {
     self.pr = pr
     self.provider = provider
     self.model = model
+    self.sourcePullRequest = sourcePullRequest
+    self.sourceTitle = sourceTitle
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -43,6 +47,8 @@ public struct NewTaskFormTopic: BridgeTopic, Codable, Hashable {
     case pr
     case provider
     case model
+    case sourcePullRequest
+    case sourceTitle
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -59,6 +65,8 @@ public struct NewTaskFormTopic: BridgeTopic, Codable, Hashable {
     try container.encode(self.pr, forKey: .pr)
     try container.encode(self.provider, forKey: .provider)
     try container.encode(self.model, forKey: .model)
+    try container.encode(self.sourcePullRequest, forKey: .sourcePullRequest)
+    try container.encode(self.sourceTitle, forKey: .sourceTitle)
   }
 
   public static func == (left: NewTaskFormTopic, right: NewTaskFormTopic) -> Bool {
@@ -74,6 +82,8 @@ public struct NewTaskFormTopic: BridgeTopic, Codable, Hashable {
     guard ExactText.equal(left.pr, right.pr) else { return false }
     guard ExactText.equal(left.provider, right.provider) else { return false }
     guard ExactText.equal(left.model, right.model) else { return false }
+    guard ExactText.equal(left.sourcePullRequest, right.sourcePullRequest) else { return false }
+    guard ExactText.equal(left.sourceTitle, right.sourceTitle) else { return false }
     return true
   }
 
@@ -175,6 +185,100 @@ public struct NewTaskFormTopic: BridgeTopic, Codable, Hashable {
       if let change = delta.machines { try self.machines.apply(change) }
       if let change = delta.projects { try self.projects.apply(change) }
       if let change = delta.worktrees { try self.worktrees.apply(change) }
+    }
+  }
+}
+
+public struct NewTaskSourcesTopic: BridgeTopic, Codable, Hashable {
+  public var formId: String
+
+  public init(formId: String) {
+    self.formId = formId
+  }
+
+  public static func == (left: NewTaskSourcesTopic, right: NewTaskSourcesTopic) -> Bool {
+    guard ExactText.equal(left.formId, right.formId) else { return false }
+    return true
+  }
+
+  public static let name = "newTask.sources"
+
+  public struct State: Codable, Hashable, Sendable {
+    public var title: String
+    public var kinds: [NewTaskSourceTab]
+    public var kind: NewTaskSourceKind
+    public var symbol: String
+    public var searchPrompt: String
+    public var loading: Bool
+    public var note: String?
+    public var empty: NewTaskSourcesEmpty?
+
+    public init(title: String, kinds: [NewTaskSourceTab], kind: NewTaskSourceKind, symbol: String, searchPrompt: String, loading: Bool, note: String?, empty: NewTaskSourcesEmpty?) {
+      self.title = title
+      self.kinds = kinds
+      self.kind = kind
+      self.symbol = symbol
+      self.searchPrompt = searchPrompt
+      self.loading = loading
+      self.note = note
+      self.empty = empty
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case title
+      case kinds
+      case kind
+      case symbol
+      case searchPrompt
+      case loading
+      case note
+      case empty
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.title, forKey: .title)
+      try container.encode(self.kinds, forKey: .kinds)
+      try container.encode(self.kind, forKey: .kind)
+      try container.encode(self.symbol, forKey: .symbol)
+      try container.encode(self.searchPrompt, forKey: .searchPrompt)
+      try container.encode(self.loading, forKey: .loading)
+      try container.encode(self.note, forKey: .note)
+      try container.encode(self.empty, forKey: .empty)
+    }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard ExactText.equal(left.title, right.title) else { return false }
+      guard left.kinds == right.kinds else { return false }
+      guard left.kind == right.kind else { return false }
+      guard ExactText.equal(left.symbol, right.symbol) else { return false }
+      guard ExactText.equal(left.searchPrompt, right.searchPrompt) else { return false }
+      guard left.loading == right.loading else { return false }
+      guard ExactText.equal(left.note, right.note) else { return false }
+      guard left.empty == right.empty else { return false }
+      return true
+    }
+  }
+
+  public struct Snapshot: Decodable, Sendable {
+    public let rows: [NewTaskSourceRow]
+  }
+
+  public struct Delta: Decodable, Sendable {
+    public let rows: ListDelta<NewTaskSourceRow>?
+  }
+
+  @MainActor public final class Lists: TopicLists {
+    public let rows = KeyedList<NewTaskSourceRow>()
+
+    public init() {}
+
+    public func replace(with snapshot: Snapshot) throws(ListDeltaError) {
+      try self.rows.replace(with: snapshot.rows)
+    }
+
+    public func apply(_ delta: Delta) throws(ListDeltaError) {
+      if let change = delta.rows { try self.rows.apply(change) }
     }
   }
 }
@@ -386,6 +490,97 @@ public struct NewTaskSelectLocationCommand: BridgeCommand, Codable, Hashable {
   }
 
   public static let name = "newTask.selectLocation"
+
+  public struct Result: Codable, Hashable, Sendable {
+    public var done: Bool
+
+    public init(done: Bool) {
+      self.done = done
+    }
+  }
+
+  public typealias Failure = NoFailure
+}
+
+public struct NewTaskShowSourceKindCommand: BridgeCommand, Codable, Hashable {
+  public var formId: String
+  public var kind: NewTaskSourceKind
+
+  public init(formId: String, kind: NewTaskSourceKind) {
+    self.formId = formId
+    self.kind = kind
+  }
+
+  public static func == (left: NewTaskShowSourceKindCommand, right: NewTaskShowSourceKindCommand) -> Bool {
+    guard ExactText.equal(left.formId, right.formId) else { return false }
+    guard left.kind == right.kind else { return false }
+    return true
+  }
+
+  public static let name = "newTask.showSourceKind"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct NewTaskSearchSourcesCommand: BridgeCommand, Codable, Hashable {
+  public var formId: String
+  public var query: String
+
+  public init(formId: String, query: String) {
+    self.formId = formId
+    self.query = query
+  }
+
+  public static func == (left: NewTaskSearchSourcesCommand, right: NewTaskSearchSourcesCommand) -> Bool {
+    guard ExactText.equal(left.formId, right.formId) else { return false }
+    guard ExactText.equal(left.query, right.query) else { return false }
+    return true
+  }
+
+  public static let name = "newTask.searchSources"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct NewTaskRefreshSourcesCommand: BridgeCommand, Codable, Hashable {
+  public var formId: String
+
+  public init(formId: String) {
+    self.formId = formId
+  }
+
+  public static func == (left: NewTaskRefreshSourcesCommand, right: NewTaskRefreshSourcesCommand) -> Bool {
+    guard ExactText.equal(left.formId, right.formId) else { return false }
+    return true
+  }
+
+  public static let name = "newTask.refreshSources"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
+public struct NewTaskPickSourceCommand: BridgeCommand, Codable, Hashable {
+  public var formId: String
+  public var id: String
+
+  public init(formId: String, id: String) {
+    self.formId = formId
+    self.id = id
+  }
+
+  public static func == (left: NewTaskPickSourceCommand, right: NewTaskPickSourceCommand) -> Bool {
+    guard ExactText.equal(left.formId, right.formId) else { return false }
+    guard ExactText.equal(left.id, right.id) else { return false }
+    return true
+  }
+
+  public static let name = "newTask.pickSource"
 
   public struct Result: Codable, Hashable, Sendable {
     public var done: Bool
@@ -692,6 +887,41 @@ public enum NewTaskLocationKind: String, Codable, Hashable, Sendable, CaseIterab
   case worktree
 }
 
+public struct NewTaskChosenSource: Codable, Hashable, Sendable {
+  public var label: String
+  public var detail: String
+  public var busy: Bool
+
+  public init(label: String, detail: String, busy: Bool) {
+    self.label = label
+    self.detail = detail
+    self.busy = busy
+  }
+
+  public static func == (left: NewTaskChosenSource, right: NewTaskChosenSource) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard left.busy == right.busy else { return false }
+    return true
+  }
+}
+
+public struct NewTaskSourceEntry: Codable, Hashable, Sendable {
+  public var title: String
+  public var detail: String
+
+  public init(title: String, detail: String) {
+    self.title = title
+    self.detail = detail
+  }
+
+  public static func == (left: NewTaskSourceEntry, right: NewTaskSourceEntry) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    return true
+  }
+}
+
 public struct NewTaskLocation: Codable, Hashable, Sendable {
   public var kind: NewTaskLocationKind
   public var worktreeId: String?
@@ -701,8 +931,10 @@ public struct NewTaskLocation: Codable, Hashable, Sendable {
   public var baseBranch: String
   public var basePlaceholder: String
   public var rootDetail: String
+  public var source: NewTaskChosenSource?
+  public var sourceEntry: NewTaskSourceEntry?
 
-  public init(kind: NewTaskLocationKind, worktreeId: String?, label: String, branch: String?, newBranch: String, baseBranch: String, basePlaceholder: String, rootDetail: String) {
+  public init(kind: NewTaskLocationKind, worktreeId: String?, label: String, branch: String?, newBranch: String, baseBranch: String, basePlaceholder: String, rootDetail: String, source: NewTaskChosenSource?, sourceEntry: NewTaskSourceEntry?) {
     self.kind = kind
     self.worktreeId = worktreeId
     self.label = label
@@ -711,6 +943,8 @@ public struct NewTaskLocation: Codable, Hashable, Sendable {
     self.baseBranch = baseBranch
     self.basePlaceholder = basePlaceholder
     self.rootDetail = rootDetail
+    self.source = source
+    self.sourceEntry = sourceEntry
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -722,6 +956,8 @@ public struct NewTaskLocation: Codable, Hashable, Sendable {
     case baseBranch
     case basePlaceholder
     case rootDetail
+    case source
+    case sourceEntry
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -734,6 +970,8 @@ public struct NewTaskLocation: Codable, Hashable, Sendable {
     try container.encode(self.baseBranch, forKey: .baseBranch)
     try container.encode(self.basePlaceholder, forKey: .basePlaceholder)
     try container.encode(self.rootDetail, forKey: .rootDetail)
+    try container.encode(self.source, forKey: .source)
+    try container.encode(self.sourceEntry, forKey: .sourceEntry)
   }
 
   public static func == (left: NewTaskLocation, right: NewTaskLocation) -> Bool {
@@ -745,6 +983,8 @@ public struct NewTaskLocation: Codable, Hashable, Sendable {
     guard ExactText.equal(left.baseBranch, right.baseBranch) else { return false }
     guard ExactText.equal(left.basePlaceholder, right.basePlaceholder) else { return false }
     guard ExactText.equal(left.rootDetail, right.rootDetail) else { return false }
+    guard left.source == right.source else { return false }
+    guard left.sourceEntry == right.sourceEntry else { return false }
     return true
   }
 }
@@ -837,6 +1077,100 @@ public struct NewTaskStartedChat: Codable, Hashable, Sendable {
   public static func == (left: NewTaskStartedChat, right: NewTaskStartedChat) -> Bool {
     guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
     guard ExactText.equal(left.threadId, right.threadId) else { return false }
+    return true
+  }
+}
+
+public struct NewTaskSourceRow: Codable, Hashable, Sendable {
+  public var id: String
+  public var title: String
+  public var detail: String?
+  public var selected: Bool
+
+  public init(id: String, title: String, detail: String?, selected: Bool) {
+    self.id = id
+    self.title = title
+    self.detail = detail
+    self.selected = selected
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case title
+    case detail
+    case selected
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.selected, forKey: .selected)
+  }
+
+  public static func == (left: NewTaskSourceRow, right: NewTaskSourceRow) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard left.selected == right.selected else { return false }
+    return true
+  }
+}
+
+extension NewTaskSourceRow: BridgeRow {}
+
+public enum NewTaskSourceKind: String, Codable, Hashable, Sendable, CaseIterable {
+  case branch
+  case pr
+  case issue
+  case workItem
+}
+
+public struct NewTaskSourceTab: Codable, Hashable, Sendable {
+  public var kind: NewTaskSourceKind
+  public var label: String
+
+  public init(kind: NewTaskSourceKind, label: String) {
+    self.kind = kind
+    self.label = label
+  }
+
+  public static func == (left: NewTaskSourceTab, right: NewTaskSourceTab) -> Bool {
+    guard left.kind == right.kind else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    return true
+  }
+}
+
+public struct NewTaskSourcesEmpty: Codable, Hashable, Sendable {
+  public var title: String
+  public var detail: String
+  public var retry: String?
+
+  public init(title: String, detail: String, retry: String?) {
+    self.title = title
+    self.detail = detail
+    self.retry = retry
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case title
+    case detail
+    case retry
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.detail, forKey: .detail)
+    try container.encode(self.retry, forKey: .retry)
+  }
+
+  public static func == (left: NewTaskSourcesEmpty, right: NewTaskSourcesEmpty) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.detail, right.detail) else { return false }
+    guard ExactText.equal(left.retry, right.retry) else { return false }
     return true
   }
 }
@@ -989,5 +1323,5 @@ public enum NewTaskField: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum NewTaskContract {
-  public static let fingerprint = "ceb9e09160ee5f0f"
+  public static let fingerprint = "ce565342bb72da32"
 }

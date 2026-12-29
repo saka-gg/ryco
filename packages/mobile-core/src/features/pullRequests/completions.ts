@@ -7,6 +7,7 @@ import {
   rankReferences,
   type CompletionSuggestion,
 } from "./model/pullRequestCompletionModel.ts";
+import { pullRequestText } from "./presentation.ts";
 
 const REFERENCE_DELAY_MS = 250;
 const REFERENCE_LIMIT = 6;
@@ -66,6 +67,7 @@ export function createCompletions(deps: {
       id: suggestion.key,
       title: suggestion.title,
       detail: suggestion.detail,
+      accessibilityLabel: pullRequestText()("insert", { name: suggestion.title }),
       ...applyCompletion(text, token, suggestion),
     }));
   };

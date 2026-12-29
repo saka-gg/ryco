@@ -50,13 +50,20 @@ public struct RycoLargeTitle: View {
 
   private let title: String
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
   public init(_ title: String) { self.title = title }
 
   public var body: some View {
     Text(title)
       .rycoFont(size: 34, lineHeight: 41, .bold)
       .foregroundStyle(.ryco.foreground)
-      .lineLimit(1)
+      // Two words take two lines at the largest sizes. It is far larger than the text around it
+      // already, so it stops growing before a single word would be cut.
+      .lineLimit(textSize.isAccessibilitySize && title.contains(" ") ? 2 : 1)
+      .minimumScaleFactor(0.6)
+      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+      .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, .ryco.listInset)
       .padding(.top, .ryco.x1)

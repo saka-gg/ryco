@@ -444,7 +444,7 @@ export function createMessageSender(
         const { block } = read(ref);
         if (block !== null) return fail(ref, block.message);
         const { queueing } = unstarted.read();
-        unstarted.start({ text: draft.text, attachments });
+        await unstarted.start({ text: draft.text, attachments });
         return queueing ? "saved" : "sent";
       } catch (error) {
         return fail(

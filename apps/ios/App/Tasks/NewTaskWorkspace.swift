@@ -10,22 +10,35 @@ struct NewTaskLocationButton: View {
 
   @Environment(\.dynamicTypeSize) private var textSize
   @State private var isOpen = false
+  // The sheet's own state would not do: SwiftUI builds its content anew when the phone turns dark
+  // or light, and the reader would be back at its first page.
+  @State private var choosesSource = false
+  @State private var detent = PresentationDetent.medium
 
   var body: some View {
     Button {
+      choosesSource = false
+      // The names of a new worktree need the room of the whole sheet.
+      detent = location.kind == .newWorktree || textSize.isAccessibilitySize ? .large : .medium
       isOpen = true
     } label: {
       VStack(spacing: .ryco.x0_5) {
         HStack(spacing: .ryco.x1_5) {
-          RycoSymbol(location.kind == .root ? "folder" : "arrow.triangle.branch", size: 14)
-            .foregroundStyle(.ryco.icon)
+          if location.source?.busy == true {
+            ProgressView().controlSize(.small).tint(.ryco.spinner)
+          } else {
+            let isRoot = location.kind == .root && location.source == nil
+            RycoSymbol(isRoot ? "folder" : "arrow.triangle.branch", size: 14)
+              .foregroundStyle(.ryco.icon)
+          }
           // Side by side both would be cut at the largest sizes.
           let layout =
             textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(spacing: .ryco.x1_5))
           layout {
-            Text(location.label).foregroundStyle(.ryco.foreground).lineLimit(1).layoutPriority(1)
+            Text(location.label).foregroundStyle(.ryco.foreground)
+              .lineLimit(textSize.isAccessibilitySize ? 3 : 1).layoutPriority(1)
             if let branch = location.branch {
               Text(location.kind == .newWorktree ? "from \(branch)" : branch)
                 .foregroundStyle(.ryco.foregroundMuted)
@@ -36,6 +49,13 @@ struct NewTaskLocationButton: View {
           RycoSymbol("chevron.down", size: 10).foregroundStyle(.ryco.iconSubtle)
         }
         .rycoFont(.footnote, .medium)
+        // While the worktree is made, the note above the text says so.
+        if let source = location.source, !source.busy {
+          Text(source.detail)
+            .rycoFont(.caption)
+            .foregroundStyle(.ryco.foregroundMuted)
+            .multilineTextAlignment(.center)
+        }
         if let newBranch {
           Text(newBranch)
             .rycoMono(.caption)
@@ -51,11 +71,17 @@ struct NewTaskLocationButton: View {
     }
     .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .ryco(.card)))
     .padding(.horizontal, .ryco.x4)
+    .disabled(location.source?.busy == true)
     .accessibilityLabel("Workspace: \(location.label)")
-    .accessibilityValue([newBranch, location.branch].compactMap(\.self).joined(separator: ", from "))
+    .accessibilityValue(
+      location.source?.detail
+        ?? [newBranch, location.branch].compactMap(\.self).joined(separator: ", from ")
+    )
     .accessibilityIdentifier("newtask.location")
     .sheet(isPresented: $isOpen) {
-      NewTaskWorkspaceSheet(formId: formId, location: location, worktrees: worktrees)
+      NewTaskWorkspaceSheet(
+        formId: formId, location: location, worktrees: worktrees,
+        detent: $detent, choosesSource: $choosesSource)
     }
   }
 
@@ -70,25 +96,19 @@ private struct NewTaskWorkspaceSheet: View {
   let formId: String
   let location: NewTaskLocation
   let worktrees: [KeyedRow<NewTaskWorktree>]
+  @Binding var detent: PresentationDetent
+  /// Not a link in the row: the row changes while the reader looks for a source.
+  @Binding var choosesSource: Bool
 
   @Environment(RycoCore.self) private var core
   @Environment(\.dismiss) private var dismiss
-  /// The names of a new worktree need the room of the whole sheet.
-  @State private var detent: PresentationDetent
-
-  init(formId: String, location: NewTaskLocation, worktrees: [KeyedRow<NewTaskWorktree>]) {
-    self.formId = formId
-    self.location = location
-    self.worktrees = worktrees
-    _detent = State(initialValue: location.kind == .newWorktree ? .large : .medium)
-  }
-
   var body: some View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: .ryco.x2) {
           RycoOptionRow(
-            "Project root", detail: location.rootDetail, isSelected: location.kind == .root,
+            "Project root", detail: location.rootDetail,
+            isSelected: location.kind == .root && location.source == nil,
             action: { select(.root) }
           ) { icon("folder") }
           .accessibilityIdentifier("newtask.location.root")
@@ -98,6 +118,7 @@ private struct NewTaskWorkspaceSheet: View {
           ) { icon("plus.square.on.square") }
           .accessibilityIdentifier("newtask.location.new-worktree")
           if location.kind == .newWorktree { newWorktree }
+          if let entry = location.sourceEntry { sourceEntry(entry) }
           if !worktrees.isEmpty {
             Text("Worktrees")
               .rycoFont(.label, .medium)
@@ -122,9 +143,47 @@ private struct NewTaskWorkspaceSheet: View {
       .navigationTitle("Workspace")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { RycoDismissButton(.done) { dismiss() } }
+      .navigationDestination(isPresented: $choosesSource) {
+        NewTaskSourcePicker(formId: formId) { dismiss() }
+      }
     }
     .presentationDetents([.medium, .large], selection: $detent)
+    // Pulling a list down reads it again; it does not close the sheet.
+    .presentationContentInteraction(.scrolls)
     .presentationDragIndicator(.visible)
+  }
+
+  /// The pull request, issue or work item it starts from, and the way to another one.
+  private func sourceEntry(_ entry: NewTaskSourceEntry) -> some View {
+    Button {
+      detent = .large
+      choosesSource = true
+    } label: {
+      HStack(spacing: .ryco.x3) {
+        icon("arrow.triangle.pull")
+        VStack(alignment: .leading, spacing: .ryco.x0_5) {
+          Text(location.source?.label ?? entry.title)
+            .rycoFont(.body, .bold)
+            .foregroundStyle(.ryco.foreground)
+          Text(location.source == nil ? entry.detail : entry.title)
+            .rycoFont(.label, .medium)
+            .foregroundStyle(.ryco.foregroundMuted)
+        }
+        .lineLimit(3)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if location.source != nil {
+          RycoSymbol("checkmark", size: 16).foregroundStyle(.ryco.icon)
+        }
+        RycoRowChevron()
+      }
+      .padding(.horizontal, .ryco.x4)
+      .padding(.vertical, .ryco.x3)
+      .contentShape(.ryco(.card))
+    }
+    .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .ryco(.card)))
+    .accessibilityAddTraits(location.source == nil ? [] : .isSelected)
+    .accessibilityIdentifier("newtask.location.source")
   }
 
   private var newWorktree: some View {

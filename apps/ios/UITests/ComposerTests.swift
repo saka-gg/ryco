@@ -364,8 +364,6 @@ import XCTest
     return node
   }
 
-  private func unique(_ text: String) -> String { "\(text) \(UUID().uuidString.prefix(6))" }
-
   private func type(_ text: String) {
     if !field.hasFocus { field.tap() }
     field.typeText(text)

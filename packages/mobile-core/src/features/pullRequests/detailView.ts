@@ -1,3 +1,4 @@
+import { i18n } from "@ryco/client-runtime/i18n";
 import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
 import {
   buildWebReviewLink,
@@ -91,6 +92,7 @@ import {
 } from "./pullRequestActions.ts";
 import { displayedSavedAt, mismatchedPullRequestHead } from "./pullRequestAnswers.ts";
 import { followSourceControlProvider } from "./sourceControlProvider.ts";
+import { hostReason, pullRequestText } from "./presentation.ts";
 import { createSync, type ScreenView } from "./view.ts";
 
 type DetailParams = (typeof pullRequestsContract)["topics"]["detail"]["params"]["Type"];
@@ -102,7 +104,7 @@ const CLOCK_MS = 60_000;
 
 const NO_PICKER_ROWS: DetailValue["lists"]["picker"] = [];
 
-const draftWords = pullRequestsChangesMessages.source;
+const draftText = () => i18n.translator(i18n.getSnapshot(), pullRequestsChangesMessages);
 
 const UNTOUCHED: PullRequestActionsState = {
   method: null,
@@ -182,6 +184,12 @@ export function openPullRequestDetail(
   const memory = createCell(UNTOUCHED);
   const sheet = createCell<OpenSheet | null>(null);
   const asked = createCell<Asked | null>(null);
+  /** Threads the reader just resolved or reopened, until the host's own answer says the same. */
+  const chosenThreads = createCell<ReadonlyMap<string, boolean>>(new Map());
+  /** The one of them that is on its way. */
+  let sentThread: string | null = null;
+  /** The form that is on its way, with its text, in case it is closed before the host answers. */
+  let sentForm: OpenSheet | null = null;
   let opened = 0;
   let onScreen = true;
   let nowMs = Date.now();
@@ -351,6 +359,31 @@ export function openPullRequestDetail(
     }
   }
 
+  function followChosenThreads(now: Snapshot) {
+    const chosen = chosenThreads.read();
+    if (chosen.size === 0) return;
+    const { pending, error } = memory.read();
+    if (pending === "thread-resolve") return;
+    const refused = error === null ? null : sentThread;
+    sentThread = null;
+    const left = [...chosen].filter(([id, resolved]) => {
+      // It did not go out: the row says again what is true, and the message why.
+      if (id === refused) return false;
+      const thread = now.activity.data?.reviewThreads?.find((entry) => entry.id === id);
+      return thread !== undefined && thread.isResolved !== resolved;
+    });
+    if (left.length !== chosen.size) chosenThreads.write(new Map(left));
+  }
+
+  /** A form closed while it was sent comes back when it was refused: its text is nowhere else. */
+  function followSentForm() {
+    const { pending, error } = memory.read();
+    if (sentForm === null || pending !== null) return;
+    const form = sentForm;
+    sentForm = null;
+    if (error !== null && sheet.read() === null) sheet.write(form);
+  }
+
   function linkKey(cwd: string | null, invalid: boolean): string | null {
     const { reviewHead, reviewBase, reviewTarget } = position.read();
     return reviewHead && !invalid && cwd !== null && number !== null
@@ -435,6 +468,8 @@ export function openPullRequestDetail(
     }
     followLink(now);
     followDraftOwner(now);
+    followChosenThreads(now);
+    followSentForm();
     // A form whose action went away (the pull request was merged) closes, and stays closed.
     if (
       (kind === "review" || kind === "merge") &&
@@ -451,8 +486,9 @@ export function openPullRequestDetail(
   const visible = () => onScreen && appLifecycle.isForeground();
   /** A running CI moves on its own while the screen is looked at. */
   function followChecks(now: Pick<Snapshot, "detail" | "checks">) {
+    // A question is about the answer on screen: a new one would take it back.
     const intervalMs =
-      visible() && now.detail.data?.state === "open"
+      visible() && asked.read() === null && now.detail.data?.state === "open"
         ? pullRequestLiveChecksIntervalMs(now.checks.overall, now.checks.groups.running.length)
         : null;
     if (intervalMs === (live?.intervalMs ?? null)) return;
@@ -516,6 +552,7 @@ export function openPullRequestDetail(
     }: Pick<ThreadRules, keyof ThreadRules> & {
       readonly items: ReadonlyArray<PullRequestDetailItem>;
       readonly nowMs: number;
+      readonly language: ReturnType<typeof i18n.getSnapshot>;
     }) => items.map((item) => detailRowOf(item, rules)),
   );
   const chatsOf = derived(
@@ -532,13 +569,13 @@ export function openPullRequestDetail(
       const { data, error } = people.read();
       return {
         items: data?.filter((person) => person.login !== detail?.author).map(personItem) ?? null,
-        error: error?.message ?? null,
+        error: hostReason(error?.message ?? null),
       } satisfies PickerAnswer;
     }
     const { data, error } = labels.read();
     return {
       items: data?.map(labelItem) ?? null,
-      error: error?.message ?? null,
+      error: hostReason(error?.message ?? null),
     } satisfies PickerAnswer;
   }
 
@@ -548,6 +585,8 @@ export function openPullRequestDetail(
       capabilities: now.capabilities,
       role: now.environment?.role,
       blocked: !now.offering,
+      chosen: chosenThreads.read(),
+      busy: now.control.pending !== null || now.control.blockedReason !== null,
     };
   }
   const mayWith = (now: Snapshot, threadId: string | null) => {
@@ -592,10 +631,11 @@ export function openPullRequestDetail(
   }
 
   function blockedState(now: Snapshot): State["blocked"] {
+    const t = pullRequestText();
     if (now.cwd === null || number === null) {
       return {
-        title: "Pull request unavailable",
-        detail: "The selected node has not published this checkout yet.",
+        title: t("detail.unavailable"),
+        detail: t("detail.unavailableDetail"),
         busy: false,
         openCurrentLabel: null,
         retryLabel: null,
@@ -607,9 +647,10 @@ export function openPullRequestDetail(
     const { savedAt } = now.freshness;
     return {
       title,
-      detail: savedAt === null ? reason : `${reason} Saved ${savedAtLabel(savedAt)}.`,
+      detail:
+        savedAt === null ? reason : t("detail.saved", { reason, time: savedAtLabel(savedAt) }),
       busy: checking,
-      openCurrentLabel: checking ? null : "Use current pull request",
+      openCurrentLabel: checking ? null : t("detail.useCurrent"),
       retryLabel: checking ? null : READ_NOTICE_ACTION.retry,
     };
   }
@@ -633,10 +674,13 @@ export function openPullRequestDetail(
     { control, rechecking }: Snapshot,
     bar: State["bar"],
     form: OpenSheet | null,
+    noticed: boolean,
   ): State["message"] {
-    if (control.error !== null && form === null) return { text: control.error, tone: "danger" };
+    if (control.error !== null && form === null)
+      return { text: hostReason(control.error), tone: "danger" };
     if (control.notice !== null) return { text: control.notice, tone: "success" };
-    return control.blockedReason !== null && bar !== null && !rechecking
+    // The notice above the pull request says it already.
+    return control.blockedReason !== null && bar !== null && !rechecking && !noticed
       ? { text: control.blockedReason, tone: "neutral" }
       : null;
   }
@@ -668,6 +712,7 @@ export function openPullRequestDetail(
         ? pickerRows(form, picker)
         : NO_PICKER_ROWS;
     const { offering } = now;
+    const t = pullRequestText();
     const shownTab = tab.read();
     const question = asked.read();
     const counts: Readonly<Record<PullRequestDetailTab, number | null>> = {
@@ -678,10 +723,10 @@ export function openPullRequestDetail(
     };
     return {
       state: {
-        title: number === null ? "Pull request" : `#${number}`,
+        title: number === null ? t("detail.title") : `#${number}`,
         blocked,
         notice: notice && {
-          text: freshnessNoticeText(notice.savedAt, notice.message),
+          text: freshnessNoticeText(notice.savedAt, hostReason(notice.message)),
           action: notice.action && {
             kind: notice.action,
             label: READ_NOTICE_ACTION[notice.action],
@@ -698,7 +743,7 @@ export function openPullRequestDetail(
             canCopyWebLink: webLinkOf(now) !== null,
             canEdit: control.edits.edit && offering,
           }),
-        loadError: data === null ? (detail.error?.message ?? null) : null,
+        loadError: data === null ? hostReason(detail.error?.message ?? null) : null,
         checks: data && detailChecks(checks),
         people:
           data &&
@@ -707,6 +752,7 @@ export function openPullRequestDetail(
             labels: control.edits.labels && offering,
           }),
         stack: number === null ? null : detailStack(data, number),
+        chatsTitle: t("detail.chats"),
         chats: chatsOf({ workspace: workspace.read(), project: now.project, number, nowMs }),
         tab: shownTab,
         tabs: PULL_REQUEST_DETAIL_TABS.map(({ value, label }) => ({
@@ -716,28 +762,21 @@ export function openPullRequestDetail(
         })),
         commentPrompt:
           shownTab === "conversation" && control.edits.comment && offering
-            ? "Write a comment…"
+            ? t("detail.commentPrompt")
             : null,
         filesNote:
           shownTab !== "files" || data === null
             ? null
             : commit
-              ? `The changes of commit ${commit.slice(0, 8)} are not in this app yet. Open them on ${hostName}.`
-              : `Reading the changes is not in this app yet. Open them on ${hostName}.`,
-        rerun:
-          shownTab === "checks"
-            ? detailRerun(
-                control,
-                canRerunPullRequestChecks({
-                  detail: data,
-                  capabilities,
-                  role: now.environment?.role,
-                }),
-                checks,
-              )
-            : null,
+              ? t("detail.commitNote", { commit: commit.slice(0, 8), host: hostName })
+              : t("detail.filesNote", { host: hostName }),
+        rerun: detailRerun(
+          control,
+          canRerunPullRequestChecks({ detail: data, capabilities, role: now.environment?.role }),
+          checks,
+        ),
         loading: detail.isLoading || (shownTab === "conversation" && activity.isLoading),
-        message: messageOf(now, bar, form),
+        message: messageOf(now, bar, form, notice !== null),
         bar,
         sheet:
           form === null || picker === null
@@ -755,7 +794,7 @@ export function openPullRequestDetail(
           title: question.title,
           message: question.message,
           confirm: question.confirm,
-          cancel: draftWords["transfer.cancel"],
+          cancel: draftText()("transfer.cancel"),
           destructive: question.destructive,
         },
       },
@@ -774,6 +813,7 @@ export function openPullRequestDetail(
                   checks,
                 }),
                 nowMs,
+                language: i18n.getSnapshot(),
                 ...threadRules(now),
               })
             : [],
@@ -827,6 +867,56 @@ export function openPullRequestDetail(
     });
   }
 
+  function submitForm(
+    form: OpenSheet,
+    {
+      control,
+      done,
+      text,
+      title,
+      body,
+    }: {
+      readonly control: PullRequestActionsControl;
+      readonly done: () => void;
+      readonly text: string;
+      readonly title: string | null;
+      readonly body: string | null;
+    },
+  ) {
+    switch (form.kind) {
+      case "review":
+        if (body !== null) draftOf({ control }).setSummary(body);
+        draftOf({ control }).submit(done);
+        return;
+      case "merge":
+        control.runMerge(done);
+        return;
+      case "edit": {
+        const next = { title: title ?? form.title, body: body ?? form.body };
+        const edit = pullRequestDetailsEdit(form.start, next);
+        if (edit !== null && next.title.trim())
+          control.runUpdate(edit, pullRequestText()("saved"), done);
+        return;
+      }
+      case "comment":
+        if (text) control.addComment(text, done);
+        return;
+      case "reply":
+        if (text && form.threadId !== null) control.replyToThread(form.threadId, text, done);
+        return;
+      case "reviewers":
+      case "labels": {
+        const edit = pullRequestListEdit(form.initial, form.chosen);
+        if (edit === null) return;
+        control.runUpdate(
+          { kind: form.kind, ...edit },
+          pullRequestText()(`${form.kind}.updated`),
+          done,
+        );
+      }
+    }
+  }
+
   const complete = createCompletions({
     people: async () => {
       if (!wantsPeople) {
@@ -850,6 +940,8 @@ export function openPullRequestDetail(
       memory.subscribe,
       sheet.subscribe,
       asked.subscribe,
+      chosenThreads.subscribe,
+      i18n.subscribe,
       (listener) => drafts.subscribe(listener),
       (listener) => mobileHostedConnectionsStore.subscribe(listener),
     ],
@@ -889,6 +981,11 @@ export function openPullRequestDetail(
     openCurrent: () => position.write({ tab: tab.read() }),
     webLink: () => webLinkOf(snapshot()),
     openSheet: (kind, threadId) => {
+      // One is still on its way: it comes back as it was sent, and closes or says why it failed.
+      if (sentForm !== null) {
+        sheet.write(sentForm);
+        return;
+      }
       const now = snapshot();
       const { control, detail } = now;
       if (detail.data === null || !now.offering) return;
@@ -904,7 +1001,10 @@ export function openPullRequestDetail(
           : kind === "reply"
             ? mayWith(now, threadId).reply
             : control.edits[kind];
-      if (offered) sheet.write(openSheetFor(nextId(), kind, threadId, detail.data));
+      if (!offered) return;
+      // What went wrong before has nothing to do with this form.
+      if (control.pending === null) memory.write({ ...memory.read(), error: null });
+      sheet.write(openSheetFor(nextId(), kind, threadId, detail.data));
     },
     closeSheet: () => sheet.write(null),
     editSheet: (title, body) => {
@@ -963,37 +1063,10 @@ export function openPullRequestDetail(
       const { control } = snapshot();
       const done = closing(form.id);
       const text = (body ?? form.body).trim();
-      switch (form.kind) {
-        case "review":
-          if (body !== null) draftOf({ control }).setSummary(body);
-          draftOf({ control }).submit(done);
-          return;
-        case "merge":
-          control.runMerge(done);
-          return;
-        case "edit": {
-          const next = { title: title ?? form.title, body: body ?? form.body };
-          const edit = pullRequestDetailsEdit(form.start, next);
-          if (edit !== null && next.title.trim()) control.runUpdate(edit, "Saved.", done);
-          return;
-        }
-        case "comment":
-          if (text) control.addComment(text, done);
-          return;
-        case "reply":
-          if (text && form.threadId !== null) control.replyToThread(form.threadId, text, done);
-          return;
-        case "reviewers":
-        case "labels": {
-          const edit = pullRequestListEdit(form.initial, form.chosen);
-          if (edit === null) return;
-          control.runUpdate(
-            { kind: form.kind, ...edit },
-            form.kind === "reviewers" ? "Reviewers updated." : "Labels updated.",
-            done,
-          );
-        }
-      }
+      const written = { ...form, title: title ?? form.title, body: body ?? form.body };
+      submitForm(form, { control, done, text, title, body });
+      const isWritten = form.kind === "comment" || form.kind === "reply" || form.kind === "edit";
+      if (isWritten && memory.read().pending !== null) sentForm = written;
     },
     ask: (about) => {
       const now = snapshot();
@@ -1008,9 +1081,9 @@ export function openPullRequestDetail(
           const { discardLocal } = draftOf(now);
           if (discardLocal === null) return;
           askFirst({
-            title: draftWords["transfer.discardLocal"],
+            title: draftText()("transfer.discardLocal"),
             message: null,
-            confirm: draftWords["transfer.discard"],
+            confirm: pullRequestText()("review.discard"),
             destructive: true,
             run: () => {
               discardLocal();
@@ -1047,7 +1120,14 @@ export function openPullRequestDetail(
         control.setMethod(method);
       }
     },
-    resolveThread: (threadId, resolved) => snapshot().control.setThreadResolved(threadId, resolved),
+    resolveThread: (threadId, resolved) => {
+      const now = snapshot();
+      if (now.control.pending !== null || now.rechecking) return;
+      sentThread = threadId;
+      now.control.setThreadResolved(threadId, resolved);
+      if (memory.read().pending !== "thread-resolve") return;
+      chosenThreads.write(new Map(chosenThreads.read()).set(threadId, resolved));
+    },
     rerunFailedChecks: () => {
       const { control, checks } = snapshot();
       control.rerunFailedChecks(rerunnablePullRequestRuns(checks));

@@ -38,6 +38,17 @@ const ProjectIcon = Schema.Struct({
   readable: Schema.Boolean,
 }).annotate({ identifier: "ProjectIcon" });
 
+const SourceKind = Schema.Literals(["branch", "pr", "issue", "workItem"]).annotate({
+  identifier: "SourceKind",
+});
+
+const SourceRow = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  detail: Schema.NullOr(Schema.String),
+  selected: Schema.Boolean,
+}).annotate({ identifier: "SourceRow" });
+
 const Notice = Schema.Struct({
   id: Schema.Literals(["task", "preferences", "usage-limit", "link"]).annotate({
     identifier: "NoticeId",
@@ -82,6 +93,21 @@ const FormState = Schema.Struct({
       basePlaceholder: Schema.String,
       /** Under "Project root". */
       rootDetail: Schema.String,
+      /** The pull request, issue or work item it starts from: it gets a worktree of its own. */
+      source: Schema.NullOr(
+        Schema.Struct({
+          label: Schema.String,
+          detail: Schema.String,
+          /** Its worktree is being made; nothing about the task changes meanwhile. */
+          busy: Schema.Boolean,
+        }).annotate({ identifier: "ChosenSource" }),
+      ),
+      /** The way to the `sources` picker; null without a project to look in. */
+      sourceEntry: Schema.NullOr(
+        Schema.Struct({ title: Schema.String, detail: Schema.String }).annotate({
+          identifier: "SourceEntry",
+        }),
+      ),
     }).annotate({ identifier: "Location" }),
   ),
   /** The project to create first. */
@@ -162,9 +188,39 @@ export const newTaskContract = defineFeature("newTask", {
         pr: Schema.NullOr(Schema.String),
         provider: Schema.NullOr(Schema.String),
         model: Schema.NullOr(Schema.String),
+        /** The number and title of a pull request of this project to start from. */
+        sourcePullRequest: Schema.NullOr(Schema.String),
+        sourceTitle: Schema.NullOr(Schema.String),
       }),
       state: FormState,
       lists: { machines: list(Machine), projects: list(Project), worktrees: list(Worktree) },
+    }),
+    /** What the form's task can start from, while its picker is open; one kind at a time. */
+    sources: topic({
+      params: Form,
+      state: Schema.Struct({
+        title: Schema.String,
+        kinds: Schema.Array(
+          Schema.Struct({ kind: SourceKind, label: Schema.String }).annotate({
+            identifier: "SourceTab",
+          }),
+        ),
+        kind: SourceKind,
+        /** Beside every row of this kind. */
+        symbol: Schema.String,
+        searchPrompt: Schema.String,
+        loading: Schema.Boolean,
+        /** The rows are the last known ones, and why. */
+        note: Schema.NullOr(Schema.String),
+        empty: Schema.NullOr(
+          Schema.Struct({
+            title: Schema.String,
+            detail: Schema.String,
+            retry: Schema.NullOr(Schema.String),
+          }).annotate({ identifier: "SourcesEmpty" }),
+        ),
+      }),
+      lists: { rows: list(SourceRow) },
     }),
     /** What a chat's screen shows in place of the conversation until its first message is there. */
     launch: topic({
@@ -217,6 +273,21 @@ export const newTaskContract = defineFeature("newTask", {
         kind: LocationKind,
         worktreeId: Schema.NullOr(Schema.String),
       }),
+      result: Done,
+    }),
+    /** Another kind in the open `sources` picker; its search starts empty. */
+    showSourceKind: command({
+      payload: Schema.Struct({ ...Form.fields, kind: SourceKind }),
+      result: Empty,
+    }),
+    searchSources: command({
+      payload: Schema.Struct({ ...Form.fields, query: Schema.String }),
+      result: Empty,
+    }),
+    refreshSources: command({ payload: Form, result: Empty }),
+    /** Starts from this `sources` row; another location starts without it again. */
+    pickSource: command({
+      payload: Schema.Struct({ ...Form.fields, id: Schema.String }),
       result: Done,
     }),
     /** The text of one of the form's own fields. */

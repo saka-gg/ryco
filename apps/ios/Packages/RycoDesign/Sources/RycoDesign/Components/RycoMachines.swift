@@ -384,11 +384,12 @@ public struct RycoMachinePicker: View {
   private let look: Look
   private let onManage: () -> Void
 
-  public enum Look: Sendable {
+  public enum Look: Sendable, Equatable {
     /// ``RycoMachineControl``, at a tab's top left.
     case control
-    /// Its symbol alone, for the end of a bar that has a title and other buttons.
-    case icon
+    /// Its symbol alone, for a bar with a title and other buttons. The panel opens at the edge it
+    /// stands at.
+    case icon(HorizontalEdge)
   }
 
   private enum Panel: Identifiable {
@@ -457,7 +458,7 @@ public struct RycoMachinePicker: View {
     .accessibilityLabel("Machine: \(name), \(state). \(title)")
     .sensoryFeedback(.selection, trigger: picks)
     .rycoPanel(
-      item: $panel, place: { _ in .header(look == .icon ? .trailing : .leading, width: 316) }
+      item: $panel, place: { _ in .header(look == .icon(.trailing) ? .trailing : .leading, width: 316) }
     ) { _ in
       RycoMachinePanel(
         all: allowsAll && machines.count > 1 ? ("All machines", allDetail) : nil,

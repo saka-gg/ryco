@@ -274,6 +274,12 @@ import XCTest
     }
   }
 
+  /// An empty field answers with its placeholder.
+  func text(of field: XCUIElement) -> String {
+    let value = field.value as? String ?? ""
+    return value == field.placeholderValue ? "" : value
+  }
+
   /// A task opens on the node's default model, whose agent the scratch node does not have.
   func chooseAgentOfTheNode() throws {
     let pill = app.buttons["composer.model"]
@@ -289,15 +295,17 @@ import XCTest
     row.tap()
     try waitUntil(pill, "does not show the model") { $0.label.contains("GPT-5.4") }
     // The picker stays open while the model has a dial.
-    if row.exists { app.navigationBars.staticTexts.firstMatch.tap() }
+    if row.exists { tapTitle() }
     XCTAssertTrue(row.waitForNonExistence(timeout: 10), "The picker stayed open.")
   }
 
-  /// An empty field answers with its placeholder.
-  func text(of field: XCUIElement) -> String {
-    let value = field.value as? String ?? ""
-    return value == field.placeholderValue ? "" : value
+  /// Closes a popover: the title behind it takes the touch.
+  func tapTitle() {
+    app.navigationBars.staticTexts.firstMatch.tap()
   }
+
+  /// A text no other test has sent.
+  func unique(_ text: String) -> String { "\(text) \(UUID().uuidString.prefix(6))" }
 
   func screenshot(_ name: String) {
     let attachment = XCTAttachment(screenshot: app.screenshot())

@@ -161,7 +161,7 @@ private struct TasksToolbar: ToolbarContent {
       title: state.pickerTitle,
       allStatus: state.machinesStatus, allDetail: state.machinesDetail,
       // Three buttons and the name of a machine leave the title no room.
-      look: isNewInBar ? .icon : .control
+      look: isNewInBar ? .icon(.leading) : .control
     ) {
       router.open(ConnectionsRoute())
     }

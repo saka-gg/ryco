@@ -16,7 +16,8 @@ struct NewTaskScreen: View {
         projectId: route.projectId, worktreeId: route.worktreeId,
         editLaunchKey: route.editLaunchKey, chat: route.chat == "1",
         localTaskId: route.localTaskId, prompt: route.prompt,
-        repo: route.repo, pr: route.pr, provider: route.provider, model: route.model))
+        repo: route.repo, pr: route.pr, provider: route.provider, model: route.model,
+        sourcePullRequest: route.sourcePullRequest, sourceTitle: route.sourceTitle))
   }
 
   var body: some View {
@@ -160,11 +161,13 @@ private struct NewProjectCard: View {
           .rycoFont(.footnote)
           .foregroundStyle(.ryco.foregroundMuted)
       }
-      NewTaskTextField("/srv/code/project", formId: formId, field: .projectPath, value: project.path)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .focused(isFolderFocused)
-        .accessibilityLabel("Workspace path")
+      NewTaskTextField(
+        "/srv/code/project", formId: formId, field: .projectPath, value: project.path
+      )
+      .textInputAutocapitalization(.never)
+      .autocorrectionDisabled()
+      .focused(isFolderFocused)
+      .accessibilityLabel("Workspace path")
       NewTaskTextField(
         project.titlePlaceholder, formId: formId, field: .projectTitle, value: project.title
       )
