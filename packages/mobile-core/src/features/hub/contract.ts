@@ -71,6 +71,9 @@ const SessionWords = Schema.Struct({
   notCancelled: Schema.String,
   notSignedOut: Schema.String,
   notConfirmed: Schema.String,
+  /** The way to `settings.page` `hub`, and the title over it. */
+  hub: Schema.String,
+  hubDomain: Schema.String,
 }).annotate({ identifier: "SessionWords" });
 
 /** The same for the list of machines. */
@@ -116,8 +119,45 @@ const {
   forgetFooter: _forgetFooter,
   ...pageFields
 } = MachinePage.fields;
+
+/** The machine's entry on the Hub, and taking it off the Hub for everybody. */
+const Enrollment = Schema.Struct({
+  title: Schema.String,
+  idLabel: Schema.String,
+  platform: Schema.String,
+  copyLabel: Schema.String,
+  revokeLabel: Schema.String,
+  /** What revoking does, or why it is not possible. */
+  detail: Schema.String,
+  /** Asked before it runs; null when this person cannot revoke it. */
+  question: Schema.NullOr(
+    Schema.Struct({
+      title: Schema.String,
+      subjectPrompt: Schema.String,
+      /** The machine the question is about, as the Hub names it. */
+      facts: Schema.Array(
+        Schema.Struct({
+          label: Schema.String,
+          value: Schema.String,
+          isIdentifier: Schema.Boolean,
+        }).annotate({ identifier: "RevokeFact" }),
+      ),
+      consequences: Schema.Array(Schema.String),
+      confirmLabel: Schema.String,
+      pendingLabel: Schema.String,
+      cancelLabel: Schema.String,
+      /** In place of `cancelLabel` once trying again cannot help. */
+      dismissLabel: Schema.String,
+      doneLabel: Schema.String,
+      /** For a request whose answer never came: nobody knows whether it is revoked. */
+      unanswered: Schema.String,
+    }).annotate({ identifier: "RevokeQuestion" }),
+  ),
+}).annotate({ identifier: "Enrollment" });
+
 const HubMachinePage = Schema.Struct({
   ...pageFields,
+  enrollment: Enrollment,
   blocker: Schema.NullOr(MachineBlocker),
   /** Whether the page leads to `hub.security`. */
   securityEnabled: Schema.Boolean,
@@ -168,6 +208,153 @@ const CEREMONY_ERRORS = [
   /** It was saved, and the machine is not connected again yet. */
   "not-connected",
 ] as const;
+
+const AccountStatus = Schema.Struct({
+  label: Schema.String,
+  tone: Schema.Literals(HOSTED_TONES).annotate({ identifier: "Tone" }),
+}).annotate({ identifier: "AccountStatus" });
+
+const AccountItem = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  detail: Schema.String,
+  status: Schema.NullOr(AccountStatus),
+  /** What an owner compares with the device itself; shown when the item is opened. */
+  facts: Schema.Array(
+    Schema.Struct({
+      label: Schema.String,
+      value: Schema.String,
+      isFingerprint: Schema.Boolean,
+    }).annotate({ identifier: "AccountFact" }),
+  ),
+  rename: Schema.NullOr(
+    Schema.Struct({
+      label: Schema.String,
+      title: Schema.String,
+      message: Schema.String,
+      maxLength: Schema.Int,
+      isEnabled: Schema.Boolean,
+    }).annotate({ identifier: "AccountItemRename" }),
+  ),
+  remove: Schema.NullOr(
+    Schema.Struct({
+      label: Schema.String,
+      isEnabled: Schema.Boolean,
+      /** Asked before it runs; null when `removeAccountItem` opens the `prompt`, which asks. */
+      confirm: Schema.NullOr(Confirmation),
+    }).annotate({ identifier: "AccountItemRemove" }),
+  ),
+}).annotate({ identifier: "AccountItem" });
+
+const AccountSection = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  status: Schema.NullOr(Schema.String),
+  footnote: Schema.String,
+  /** Shown in place of items. */
+  empty: Schema.NullOr(Schema.String),
+  items: Schema.Array(AccountItem),
+  /** Each opens the `prompt`. */
+  rows: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      label: Schema.String,
+      destructive: Schema.Boolean,
+      isEnabled: Schema.Boolean,
+    }).annotate({ identifier: "AccountRow" }),
+  ),
+}).annotate({ identifier: "AccountSection" });
+
+const AccountPrompt = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  message: Schema.String,
+  /** A standing warning about the action itself. */
+  notice: Schema.NullOr(Schema.String),
+  /** What was entered is never part of the state: `isEmpty` says whether the core has any. */
+  fields: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      label: Schema.String,
+      placeholder: Schema.String,
+      isSecret: Schema.Boolean,
+      keyboard: Schema.Literals(["default", "email-address", "number-pad"]).annotate({
+        identifier: "AccountKeyboard",
+      }),
+      maxLength: Schema.Int,
+      isEmpty: Schema.Boolean,
+    }).annotate({ identifier: "AccountField" }),
+  ),
+  /** Goes up when the core emptied a field, as after a refused code. */
+  clears: Schema.Int,
+  /** What an authenticator app is set up with. A secret: only ever shown. */
+  setup: Schema.NullOr(
+    Schema.Struct({
+      /** The text of the code to scan; null when it cannot be drawn. */
+      code: Schema.NullOr(Schema.String),
+      codeLabel: Schema.String,
+      /** In place of the code. */
+      noCode: Schema.String,
+      key: Schema.String,
+      keyLabel: Schema.String,
+      copyLabel: Schema.String,
+    }).annotate({ identifier: "AuthenticatorSetup" }),
+  ),
+  error: Schema.NullOr(Schema.String),
+  busy: Schema.Boolean,
+  /** Null once it is done and `message` says how it went. */
+  submit: Schema.NullOr(
+    Schema.Struct({
+      label: Schema.String,
+      destructive: Schema.Boolean,
+      isEnabled: Schema.Boolean,
+    }).annotate({ identifier: "AccountSubmit" }),
+  ),
+  dismissLabel: Schema.String,
+  /** Stops waiting; null unless something is under way. */
+  cancelLabel: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "AccountPrompt" });
+
+const AccountPage = Schema.Struct({
+  loading: Schema.Boolean,
+  sections: Schema.Array(AccountSection),
+  /** Drawn last, below this phone's own rows. */
+  deleteAccount: Schema.NullOr(AccountSection),
+  error: Schema.NullOr(Schema.String),
+  messages: Schema.Array(Schema.String),
+  /** The button that asks the Hub again; null when nothing is out of date. */
+  retryLabel: Schema.NullOr(Schema.String),
+  /** New codes the person has not confirmed to have saved. */
+  recoveryCodes: Schema.NullOr(
+    Schema.Struct({ codes: Schema.Array(Schema.String), label: Schema.String }).annotate({
+      identifier: "RecoveryCodes",
+    }),
+  ),
+  prompt: Schema.NullOr(AccountPrompt),
+  words: Schema.Struct({
+    /** Beside a section's `status`. */
+    status: Schema.String,
+    codesTitle: Schema.String,
+    codesNote: Schema.String,
+    copyCodes: Schema.String,
+    showDetails: Schema.String,
+    hideDetails: Schema.String,
+    /** What an item's menu is called; its `title` follows. */
+    options: Schema.String,
+    save: Schema.String,
+    cancel: Schema.String,
+  }).annotate({ identifier: "AccountWords" }),
+});
+export type AccountPageState = typeof AccountPage.Type;
+
+const PromptEntry = Schema.Struct({
+  prompt: Schema.String,
+  texts: Schema.Array(
+    Schema.Struct({ id: Schema.String, text: Schema.String }).annotate({
+      identifier: "AccountText",
+    }),
+  ),
+});
 
 export const hubContract = defineFeature("hub", {
   topics: {
@@ -229,6 +416,12 @@ export const hubContract = defineFeature("hub", {
       }),
       lists: {},
     }),
+    /**
+     * How the account signs in, and its devices. Asks the Hub when it opens.
+     *
+     * It can carry new recovery codes and the key for an authenticator app: never log it.
+     */
+    account: topic({ params: Empty, state: AccountPage, lists: {} }),
     /** The machines on the Hub. The Hub is asked for them more often while this is open. */
     machines: topic({
       params: Empty,
@@ -393,6 +586,38 @@ export const hubContract = defineFeature("hub", {
     signOut: command({ payload: Empty, result: Empty }),
     /** Asks an unreachable Hub, or a locked phone, again. */
     retrySession: command({ payload: Empty, result: Empty }),
+    refreshAccount: command({ payload: Empty, result: Empty }),
+    /** Opens the `prompt` behind a row of `hub.account`. */
+    openAccountPrompt: command({
+      payload: Schema.Struct({ row: Schema.String }),
+      result: Empty,
+      errors: ["not-offered"],
+    }),
+    /** What was entered so far: the core decides whether it is enough. */
+    editAccountPrompt: command({ payload: PromptEntry, result: Empty }),
+    /** Starts it. How it went is said in the `prompt`, which closes when there is nothing to say. */
+    submitAccountPrompt: command({
+      payload: PromptEntry,
+      result: Empty,
+      errors: ["not-offered"],
+    }),
+    /** Closes it, or stops waiting while something is under way. */
+    dismissAccountPrompt: command({
+      payload: Schema.Struct({ prompt: Schema.String }),
+      result: Empty,
+    }),
+    removeAccountItem: command({
+      payload: Schema.Struct({ item: Schema.String }),
+      result: Empty,
+      errors: ["not-offered", "failed"],
+    }),
+    renameAccountItem: command({
+      payload: Schema.Struct({ item: Schema.String, label: Schema.String }),
+      result: Empty,
+      errors: ["not-offered", "failed"],
+    }),
+    /** The person says they saved the new recovery codes. They are not shown again. */
+    dismissRecoveryCodes: command({ payload: Empty, result: Empty }),
     acknowledgeDelivery: command({
       payload: Schema.Struct({ environmentId: Schema.String }),
       result: Empty,
@@ -419,6 +644,22 @@ export const hubContract = defineFeature("hub", {
       payload: Schema.Struct({ ...NodeReference, label: Schema.String }),
       result: Empty,
       errors: ["not-allowed", "failed"],
+    }),
+    /**
+     * Takes the machine off the Hub for every account, after the person
+     * confirmed the page's `question`. It cannot be undone.
+     */
+    revokeMachine: command({
+      payload: Node,
+      /** What to say about it: the list may still show the machine for a moment. */
+      result: Schema.Struct({ notice: Schema.String }),
+      errors: [
+        "not-allowed",
+        /** Nothing was changed; it can be tried again. */
+        "failed",
+        /** It is gone already, or nobody knows whether it is: do not ask again. */
+        "settled",
+      ],
     }),
     setMachineIcon: command({
       payload: Schema.Struct({ ...NodeReference, kind: Schema.NullOr(MachineKind) }),

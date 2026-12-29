@@ -59,7 +59,7 @@ describe("the list", () => {
     host.setConnected(LAPTOP, false);
     const root = host.openPage(pageOf("root"));
     expect(root.read().lists.sections.map(({ rows }) => rows.map(({ id }) => id))).toEqual([
-      ["account", "machines"],
+      ["account", "machines", "updates"],
       ["appearance", "notifications", "inbox"],
       ["automations", "provider-accounts", "workspace"],
       ["archived", "storage", "diagnostics", "about"],

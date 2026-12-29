@@ -19,7 +19,7 @@ import { useTranslation } from "../../../../i18n";
 import { SettingsRow } from "../../components/SettingsRow";
 import { SettingsSection } from "../../components/SettingsSection";
 import { SettingsSwitchRow } from "../../components/SettingsSwitchRow";
-import type { AgentsActionResult } from "./machineAgentsController";
+import type { AgentsActionResult } from "@ryco/mobile-core/features/settings/model/machineAgentsController";
 import {
   applyMcpSecretAction,
   mcpSecretEntryProblem,

@@ -34,7 +34,7 @@ import {
   setMobileUpdateSources,
   startMobileNodeUpdateWiring,
 } from "./mobileUpdateEverything";
-import { mobileUpdateSource } from "./mobileUpdateSources";
+import { mobileUpdateSource } from "@ryco/mobile-core/features/settings/model/mobileUpdateSources";
 
 function deviceLines(card: UpdateDeviceCardView): ReadonlyArray<string> {
   const lines: string[] = [];

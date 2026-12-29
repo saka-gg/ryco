@@ -274,6 +274,14 @@ row does (a switch, a choice, a step, a menu, a target to open). `SettingsPageVi
 sends back what the person did with `settings.change` and the row's id. To add a row, build it in
 `features/settings/pages/<page>.ts` with a function of `page.ts`, which takes the row and its action together;
 no Swift is needed. The Notifications page is one of them (`pages/notifications.ts`). A new page is a line in `SETTINGS_PAGES`, a file there, an entry in `pages.ts` and a route.
+
+A machine's own settings are such pages too (`pages/machine*.ts`): the topic names the machine, and a provider's
+page the instance. `machineSettings.ts` reads what the machine last said, says when it is offline or this phone may
+only look, and is the only way to write: the shared permission checks run there. "Update everything"
+(`updates.ts`, `pages/updates.ts`) keeps running when its sheet closes. Two more things a page can do: a row with a
+`prompt` asks for texts in a sheet that stays open until the core took them (a secret goes in and never comes
+back), and a page with `refresh` can be pulled down.
+
 A page's own state (a search, an open choice) lives as long as somebody looks at it.
 
 - **The look.** `settings.look` has the theme, the text sizes and the language. `App/Support/AppLook.swift`
@@ -616,10 +624,16 @@ The `hub` feature is what the screens show:
 | Topic              | Screen                                                                     |
 | ------------------ | -------------------------------------------------------------------------- |
 | `hub.session`      | Sign-in and the account: what to show, the buttons, why it failed          |
+| `hub.account`      | The ways to sign in, the devices, and the question open about one of them  |
 | `hub.machines`     | The Hub's machines, each with its trust and why it cannot be used          |
 | `hub.machine`      | One machine's page, with the actions it offers                             |
 | `hub.security`     | What protects the connection to it, and what to do when something is off   |
 | `hub.verification` | Verifying it: by an approval code, or by its fingerprint and safety number |
+
+Every change to the account is a question of `hostedAccountModel.ts`, shared with the Expo app: a row opens it with
+`openAccountPrompt`, the app hands over what is typed, and only the core says whether it may start and what came of
+it. What was typed is never in the state; new recovery codes and an authenticator's key are, so never log it. The Hub
+itself is chosen on the settings page `hub`; `model/changeHub.ts` checks it and forgets the old one, for both apps.
 
 A machine is always named by its node id and its environment id together. Safety numbers are shown and
 never logged. `test/hubPlane.test.ts` runs all of it against a Hub and nodes inside the process.
@@ -897,8 +911,7 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 
 - **How full the context window is** comes from an activity of the chat. After a long stretch of subagent work it
   can lie outside the activities the phone holds, and the ring is empty until the agent reports again.
-- **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
-  account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
+- **Hub**: email and password sign-in without the browser is only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
 - **Live Activity and widgets** are only in `apps/mobile` (`src/liveActivity`, `src/widgets`,
   `modules/ryco-widgets`, `plugins/withIosWidgetExtension.cjs`; the protocol is
@@ -939,8 +952,6 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 - **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the list only tells VoiceOver. The banner with the
   time left, "Keep this chat" (`features/thread/header.ts` does not pass `temporary`) and the timer mark are missing.
   A saved copy of chats must leave them out, as `environmentSnapshotCodec.ts` in `apps/mobile` does.
-- **Token saving** ([token-saving.md](token-saving.md)): the composer offers the token modes only where it is on; the
-  switch itself belongs to a machine's settings, which are a placeholder.
 - **New task** (`App/Tasks`): the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
   (`share`) and the Home Screen quick actions. The route parses `share`, and nothing reads it. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.
@@ -959,7 +970,8 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   yet. The diff itself, line comments, viewed marks, the review guide, one commit's changes, patches kept for offline,
   the search across repositories and moving an unsent review between devices are only in `apps/mobile`. Storage does not count
   the saved pull requests.
-- **Settings**: a machine's own settings are a placeholder. The workspace page misses Expo's "Update everything".
+- **A machine's settings**: adding or changing an MCP server, the registry of ACP agents and signing in to one, usage
+  prices, and importing conversations are only in `apps/mobile`.
 - **Files** (`App/Files`): editing a file, find in all files (`ThreadFileSearchRoute`), and SVG and HTML as
   they look instead of as source. A machine reads out texts up to 512 KB; larger ones say so.
 - **Projects** (`App/Projects`): a project's settings, its scripts, cloning a repository and copying a project

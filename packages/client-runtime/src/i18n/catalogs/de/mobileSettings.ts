@@ -108,6 +108,20 @@ export default {
   "hub.changeFailed":
     "Ryco konnte den Hub nicht sicher wechseln. Das aktuelle Profil bleibt aktiv.",
   "hub.domain": "Domain",
+  "hub.domainTitle": "Hub-Domain",
+  "hub.domainMessage":
+    "Gib die Domain deines Hubs ein. Ryco prüft vor dem Speichern, ob sie genutzt werden kann.",
+  "hub.checkAndSave": "Prüfen und speichern",
+  "hub.useDefault": "Standard verwenden",
+  "hub.checkFailed": "Ryco konnte diesen Hub nicht prüfen. Versuche es noch einmal.",
+  "hub.refused.required": "Gib die vollständige Hub-Domain ein.",
+  "hub.refused.invalid-url": "Gib eine gültige, vollständige Hub-URL ein.",
+  "hub.refused.invalid-host": "Gib eine gültige, vollständige Hub-URL ein.",
+  "hub.refused.https-required": "Hub-Domains müssen HTTPS verwenden.",
+  "hub.refused.credentials-not-allowed":
+    "Die Hub-URL darf keinen Benutzernamen und kein Passwort enthalten.",
+  "hub.refused.origin-only": "Gib nur die Adresse des Hubs ein, ohne Pfad, Abfrage oder Fragment.",
+  "hub.refused.placeholder-host": "Ersetze den Platzhalter durch deine echte Hub-Domain.",
   "hub.compatibility": "Kompatibilität",
   "hub.accountAndSecurity": "Konto und Sicherheit",
   "hub.account": "Konto",

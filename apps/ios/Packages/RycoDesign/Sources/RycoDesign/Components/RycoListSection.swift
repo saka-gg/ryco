@@ -3,6 +3,7 @@ import SwiftUI
 /// A grouped card of rows with a quiet title above and an optional note below. A line parts the
 /// rows.
 public struct RycoListSection<Content: View>: View {
+  @Environment(\.dynamicTypeSize) private var textSize
   private let title: String?
   private let footer: String?
   private let hasSymbols: Bool
@@ -34,7 +35,7 @@ public struct RycoListSection<Content: View>: View {
             row.overlay(alignment: .top) {
               if row.id != rows.first?.id {
                 Rectangle().fill(.ryco.borderSubtle).frame(height: 1)
-                  .padding(.leading, hasSymbols ? 52 : .ryco.x4)
+                  .padding(.leading, hasSymbols && !textSize.isAccessibilitySize ? 52 : .ryco.x4)
               }
             }
           }
@@ -56,7 +57,8 @@ public struct RycoListSection<Content: View>: View {
 
 /// What a row of a ``RycoListSection`` shows: an optional leading symbol, the label with a quiet
 /// detail under it, the value, and what `accessory` adds on the right. Put it into a `Button` for a
-/// row that does something.
+/// row that does something. At the accessibility text sizes the value goes under the label and the
+/// symbol leaves its room to the words.
 public struct RycoListRow<Accessory: View>: View {
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.dynamicTypeSize) private var textSize
@@ -85,7 +87,7 @@ public struct RycoListRow<Accessory: View>: View {
 
   public var body: some View {
     HStack(spacing: .ryco.x3) {
-      if let symbol {
+      if let symbol, !textSize.isAccessibilitySize {
         RycoSymbol(symbol, size: 20)
           .foregroundStyle(isDestructive ? .ryco.dangerForeground : .ryco.iconMuted)
           .frame(width: 24, height: 24)

@@ -7,7 +7,7 @@ import {
   buildMcpSectionView,
   buildPluginsSectionView,
   pluginStatusForAction,
-} from "./agentsModel";
+} from "./agentsModel.ts";
 import {
   ALL_CAPABILITIES,
   installationFixture,
@@ -17,12 +17,12 @@ import {
   serverFixture,
   serversFixture,
   workspaceFixture,
-} from "./agents.testSupport";
+} from "./agents.testSupport.ts";
 import type {
   AgentControlSectionState,
   McpSectionState,
   PluginsSectionState,
-} from "./machineAgentsController";
+} from "./machineAgentsController.ts";
 
 const t = i18n.translator(i18n.getSnapshot(), mobileMachineMessages);
 

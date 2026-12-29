@@ -1,7 +1,7 @@
 import XCTest
 
 /// The app's own settings: what they change, and that it holds.
-@MainActor final class SettingsTests: UITestCase {
+@MainActor final class SettingsTests: SettingsTestCase {
   func testListsEveryPageAndOpensThem() async throws {
     try await launch()
     for row in ["account", "machines", "appearance", "notifications", "storage", "about"] {
@@ -263,43 +263,9 @@ import XCTest
 
   // MARK: Scripts
 
-  /// Answers some topics and commands itself. `answers[topic]` is what a subscription gets,
-  /// `commands[name]` runs instead of the core's and may show more.
-  private static func answering(_ script: String) -> String {
-    """
-    (() => {
-      const host = globalThis.__rycoHost;
-      const core = globalThis.__rycoCore;
-      const { receive } = core;
-      const open = {};
-      const answers = {};
-      const commands = {};
-      const show = (name, value) => {
-        answers[name] = value;
-        const topic = open[name];
-        if (!topic) return;
-        topic.seq += 1;
-        host.send("snapshot", topic.id, JSON.stringify({ seq: topic.seq, ...value }));
-      };
-      core.receive = (json) => {
-        const message = JSON.parse(json);
-        const isOurs = message.params?.page === undefined || message.params.page === "accounts";
-        if (message.type === "subscribe" && answers[message.topic] && isOurs) {
-          open[message.topic] = { id: message.id, seq: 0 };
-          return show(message.topic, answers[message.topic]);
-        }
-        const run = commands[message.name];
-        if (!run) return receive(json);
-        run(message.payload);
-        host.send("result", message.id, JSON.stringify({ value: {} }));
-      };
-      \(script)
-    })();
-    """
-  }
-
   /// A real sign-in needs an account.
   private static let signingIn = answering(
+    page: "accounts",
     """
     const control = {
       kind: "open", target: { kind: "sign-in", environmentId: "machine", instanceId: "demo" },
@@ -312,7 +278,8 @@ import XCTest
     show("settings.page", {
       state: {
         loading: null, title: "Provider accounts", intro: null, footer: null,
-        searchPlaceholder: null, cancelLabel: "Cancel", changeFailed: "Not changed",
+        canRefresh: false, searchPlaceholder: null, cancelLabel: "Cancel",
+        changeFailed: "Not changed",
       },
       lists: { sections: [section] },
     });
@@ -363,8 +330,6 @@ import XCTest
     app.tabBars.buttons["Settings"].tap()
   }
 
-  private func control(_ id: String) -> XCUIElement { app.buttons["settings.\(id)"].firstMatch }
-
   private func require(_ row: String, _ message: String) throws {
     try require(control(row), message)
   }
@@ -376,34 +341,6 @@ import XCTest
   }
 
   private func goBack() { app.navigationBars.buttons.firstMatch.tap() }
-
-  /// Scrolls the page until the element can be tapped.
-  private func reach(_ element: XCUIElement) throws {
-    let tabs = app.tabBars.firstMatch
-    let bottom = tabs.exists ? tabs.frame.minY : app.frame.maxY - 40
-    for swipe in 0..<24 {
-      if element.exists, element.isHittable, element.frame.maxY < bottom { return }
-      if swipe < 12 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
-    }
-    screenshot("failure")
-    throw Missing(errorDescription: "\(element) cannot be reached.")
-  }
-
-  /// A tap in the middle of a switch's row does nothing.
-  private func flip(_ element: XCUIElement) {
-    let inner = element.switches.firstMatch
-    (inner.exists ? inner : element).tap()
-  }
-
-  private func eventually(_ message: String, _ holds: () throws -> Bool) async throws {
-    let end = Date.now.addingTimeInterval(20)
-    while Date.now < end {
-      if try holds() { return }
-      try await Task.sleep(for: .milliseconds(200))
-    }
-    screenshot("failure")
-    throw Missing(errorDescription: message)
-  }
 
   /// By the background at the left edge, which has nothing on it.
   private func isDark(_ element: XCUIElement) throws -> Bool {

@@ -25,7 +25,7 @@ import {
   leaseHostedRecoveryCodeDisplay,
   type HostedAccountPromptDraft,
   type HostedAccountSection,
-} from "./hostedAccountModel";
+} from "@ryco/mobile-core/features/hub/model/hostedAccountModel";
 import { HostedAccountPrompt } from "./HostedAccountPrompt";
 import {
   deriveHostedAccountView,

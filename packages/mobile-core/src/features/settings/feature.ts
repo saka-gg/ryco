@@ -12,6 +12,7 @@ import { hiddenChat } from "./sharingMode.ts";
 import { createProviderSignIns } from "./signIn.ts";
 
 const changeFailure = failureOf(settingsContract.commands.change);
+const refreshFailure = failureOf(settingsContract.commands.refresh);
 
 export function settingsFeature(core: PhoneCore): Feature {
   const { preferences, settings } = core;
@@ -95,6 +96,16 @@ export function settingsFeature(core: PhoneCore): Feature {
             error instanceof Error ? error.message : t("change.failedDetail"),
             error,
           );
+        }
+      },
+      refresh: async (reference) => {
+        try {
+          await pages.refresh(reference);
+          return {};
+        } catch (error) {
+          const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
+          const message = error instanceof Error ? error.message : t("change.failedDetail");
+          throw refreshFailure("failed", message, error);
         }
       },
       search: ({ text, ...reference }) => {

@@ -7,6 +7,7 @@ import SwiftUI
 struct AppIconPicker: View {
   let control: SettingsControlAppIcons
 
+  @Environment(\.dynamicTypeSize) private var textSize
   @State private var current = AppIcon.current
   @State private var isChanging = false
 
@@ -15,7 +16,12 @@ struct AppIconPicker: View {
       markPath: control.markPath, gridSize: control.gridSize, inset: control.tileInset,
       radius: control.tileRadius)
     {
-      HStack(alignment: .top, spacing: 0) {
+      // Two columns leave the largest text room for a name in one line.
+      let columns = textSize.isAccessibilitySize ? 2 : max(1, control.icons.count)
+      LazyVGrid(
+        columns: Array(repeating: GridItem(spacing: 0, alignment: .top), count: columns),
+        spacing: .ryco.x4
+      ) {
         ForEach(control.icons, id: \.id) { icon in
           let isSelected = icon.iconName == current
           Button {

@@ -886,17 +886,23 @@ export const GIT_REF_NAME_PATTERN =
   // eslint-disable-next-line no-control-regex
   /^(?:$|(?![-/])(?!.*(?:\.\.|@\{|[\x00-\x20\x7f~^:?*[\\]))(?!.*(?:^|\/)\.)(?!.*\.lock(?:\/|$))(?!.*\/\/)(?!.*[/.]$)[^]+)$/s;
 
+export const WORKTREE_BRANCH_PREFIX_MAX_LENGTH = 128;
+
 /** A Git branch namespace without a trailing slash; empty disables the namespace. */
 export const WorktreeBranchPrefix = TrimmedString.check(
-  Schema.isMaxLength(128),
+  Schema.isMaxLength(WORKTREE_BRANCH_PREFIX_MAX_LENGTH),
   Schema.isPattern(GIT_REF_NAME_PATTERN),
 );
 
 /** Server-local filesystem input; platform and filesystem validation belongs to the server. */
 export const WorktreeRoot = TrimmedString.check(Schema.isMaxLength(4096));
 
+export const GIT_WRITING_INSTRUCTIONS_MAX_LENGTH = 4_000;
+
 /** Free-form guidance appended to a generated Git text prompt. Empty adds nothing. */
-export const GitWritingInstructions = TrimmedString.check(Schema.isMaxLength(4_000));
+export const GitWritingInstructions = TrimmedString.check(
+  Schema.isMaxLength(GIT_WRITING_INSTRUCTIONS_MAX_LENGTH),
+);
 
 /**
  * How generated commit messages and pull request text are written: like the repository's

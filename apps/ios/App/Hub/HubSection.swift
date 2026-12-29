@@ -20,7 +20,7 @@ private struct HubSectionContent: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: .ryco.x3) {
+      RycoAdaptiveStack(spacing: .ryco.x3, stackedSpacing: .ryco.x2) {
         Text(state.title)
           .rycoFont(.footnote, .medium)
           .foregroundStyle(.ryco.foregroundMuted)
@@ -42,7 +42,7 @@ private struct HubSectionContent: View {
       }
       if let empty = state.empty { emptyState(empty) }
       if state.canLeave || state.canRefresh || state.canRetry {
-        HStack(spacing: .ryco.x2) {
+        RycoAdaptiveStack(spacing: .ryco.x2) {
           if state.canLeave {
             Button(state.words.leave) {
               core.send(HubLeaveMachineCommand(), orSay: state.words.notLeft)

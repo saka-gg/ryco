@@ -47,6 +47,8 @@ export interface SettingsPage {
   /** What it listens to, and does while it is open. */
   readonly subscribe: (changed: () => void) => () => void;
   readonly search?: (text: string) => void;
+  /** What pulling the page down does; pages without it cannot be pulled. */
+  readonly refresh?: () => Promise<void>;
 }
 
 export type SettingsCore = Pick<
@@ -183,6 +185,55 @@ export const textRow = (
   );
 };
 
+type PromptControl = Extract<Control, { readonly kind: "prompt" }>;
+type PromptField = PromptControl["fields"][number];
+
+export const promptField = (
+  field: Pick<PromptField, "id" | "label"> & Partial<PromptField>,
+): PromptField => ({
+  placeholder: "",
+  text: "",
+  isSecret: false,
+  isMultiline: false,
+  isNumeric: false,
+  ...field,
+});
+
+/** Asks in a sheet. `submit` gets one text per field; what it throws shows there. */
+export const promptRow = (
+  base: RowBase & {
+    readonly title: string;
+    readonly message?: string | null | undefined;
+    readonly fields: ReadonlyArray<PromptField>;
+    readonly toggle?: PromptControl["toggle"];
+    readonly confirmLabel: string;
+    readonly asksFirst?: boolean;
+    readonly submit: Act<[texts: ReadonlyArray<string>, isOn: boolean]>;
+    readonly remove?: { readonly label: string; readonly act: Act<[]> } | null;
+  },
+) => {
+  const { title, fields, confirmLabel, submit, remove } = base;
+  return row(
+    base,
+    {
+      kind: "prompt",
+      title,
+      message: base.message ?? null,
+      fields,
+      toggle: base.toggle ?? null,
+      confirmLabel,
+      removeLabel: remove?.label ?? null,
+      asksFirst: base.asksFirst ?? false,
+    },
+    (change) => {
+      if (change.kind === "tap") return remove?.act ?? null;
+      return change.kind === "prompt" && change.texts.length === fields.length
+        ? () => submit(change.texts, change.isOn)
+        : null;
+    },
+  );
+};
+
 export const copyRow = (base: RowBase & { readonly text: string }) =>
   row(base, { kind: "copy", text: base.text });
 
@@ -195,9 +246,10 @@ export const appIconsRow = (
 /** Words around the rows, the same on every page. */
 type PageWords = Pick<WirePage["state"], "cancelLabel" | "changeFailed">;
 
-export const wirePage = (page: PageValue, words: PageWords): WirePage => ({
+export const wirePage = (page: PageValue, words: PageWords, canRefresh: boolean): WirePage => ({
   state: {
     ...words,
+    canRefresh,
     loading: page.loading ?? null,
     title: page.title,
     intro: page.intro ?? null,

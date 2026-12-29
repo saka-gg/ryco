@@ -5,7 +5,7 @@ import { Path, Rect, Svg } from "react-native-svg";
 import { AppText as Text } from "../../components/AppText";
 import { CopyTextButton } from "../../components/CopyTextButton";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { HostedTotpEnrollmentView } from "./hostedAccountModel";
+import type { HostedTotpEnrollmentView } from "@ryco/mobile-core/features/hub/model/hostedAccountModel";
 import { deriveHostedQrMatrix, hostedQrPath, hostedQrViewBoxSize } from "./hostedTotpQr";
 
 /**

@@ -1,0 +1,1732 @@
+{
+ "session": {
+  "phase": "unavailable",
+  "unavailableReason": "not-configured",
+  "title": "Hub sign-in unavailable",
+  "detail": "This build has no Ryco Hub, or this device cannot create the hardware-backed key a Hub session requires. Pair a Ryco node directly instead.",
+  "accountTitle": "Hub sign-in unavailable",
+  "accountDetail": "This build has no Ryco Hub, or this device cannot create the hardware-backed key a Hub session requires. Pair a Ryco node directly instead.",
+  "account": null,
+  "status": null,
+  "failure": null,
+  "signInMethods": [],
+  "signInLabel": null,
+  "canCancel": false,
+  "canRetry": false,
+  "canSignOut": false,
+  "signOut": null,
+  "deliveryUnknown": null,
+  "words": {
+   "retry": "Try again",
+   "cancel": "Cancel",
+   "done": "Done",
+   "signOut": "Sign out",
+   "or": "or",
+   "addMachine": "Add a machine",
+   "notReached": "Could not reach your Hub",
+   "notCancelled": "Not cancelled",
+   "notSignedOut": "Not signed out",
+   "notConfirmed": "Not confirmed",
+   "hub": "Hub",
+   "hubDomain": "Domain"
+  }
+ },
+ "full": {
+  "loading": false,
+  "sections": [
+   {
+    "id": "external-identities",
+    "title": "GitHub",
+    "status": "@ada",
+    "footnote": "Ada Example. Connected 3mo ago · last used 1d ago. Repository access remains separate.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "disconnect-github",
+      "label": "Disconnect GitHub",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "passkeys",
+    "title": "Passkeys",
+    "status": null,
+    "footnote": "A passkey is the strongest way to sign in. Whether one stays on this device or syncs through your password manager is the platform's decision — each entry below says which. Add one here so this device stops depending on the browser.",
+    "empty": null,
+    "items": [
+     {
+      "id": "pk-1",
+      "title": "Ada's iPhone",
+      "detail": "Added 1mo ago · Last used 1h ago",
+      "status": {
+       "label": "Synced",
+       "tone": "neutral"
+      },
+      "facts": [],
+      "rename": null,
+      "remove": {
+       "label": "Remove",
+       "isEnabled": true,
+       "confirm": null
+      }
+     },
+     {
+      "id": "pk-2",
+      "title": "The security key in the drawer of the office",
+      "detail": "Added 1mo ago · Never used",
+      "status": {
+       "label": "This device only",
+       "tone": "neutral"
+      },
+      "facts": [],
+      "rename": null,
+      "remove": {
+       "label": "Remove",
+       "isEnabled": true,
+       "confirm": null
+      }
+     },
+     {
+      "id": "pk-3",
+      "title": "Unnamed passkey",
+      "detail": "Revoked 3d ago",
+      "status": {
+       "label": "Revoked",
+       "tone": "danger"
+      },
+      "facts": [],
+      "rename": null,
+      "remove": null
+     }
+    ],
+    "rows": [
+     {
+      "id": "add-passkey",
+      "label": "Add a passkey for this device",
+      "destructive": false,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "recovery-codes",
+    "title": "Recovery codes",
+    "status": null,
+    "footnote": "Recovery codes are a last resort for getting back in. Generating a new set replaces the old one.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "regenerate-recovery-codes",
+      "label": "Generate new recovery codes",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "password",
+    "title": "Password",
+    "status": "Set",
+    "footnote": "A password is a fallback credential. It is weaker than a passkey and never replaces one.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "set-password",
+      "label": "Change password",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "remove-password",
+      "label": "Remove password",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "two-factor",
+    "title": "Two-factor authentication",
+    "status": "On",
+    "footnote": "An authenticator app protects the fallback ways of signing in. Setting one up needs a passkey session on this device.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "revoke-totp",
+      "label": "Turn off two-factor authentication",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "email",
+    "title": "Email",
+    "status": "Change pending",
+    "footnote": "Verified for ada@example.com. Change to ada.the.first@a-longer-domain.example.com pending, awaiting confirmation (the link expires in 23h). ada@example.com stays in use until then. Used for account recovery after verification. The Hub accepts the request without confirming whether an address is already known.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "confirm-email-code",
+      "label": "Enter the code from the email",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "resend-email",
+      "label": "Resend verification email",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "verify-email",
+      "label": "Change to a different address",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "cancel-email-change",
+      "label": "Cancel email change",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "devices",
+    "title": "Encrypted devices",
+    "status": null,
+    "footnote": "Signed-in native apps use these device keys to establish encrypted connections automatically. The Hub authorizes account-trusted connections, so this does not protect against a malicious Hub; independent node verification remains the stronger option. A new signed-in Desktop or mobile app enrolls its own keys; private keys stay on that device.",
+    "empty": null,
+    "items": [
+     {
+      "id": "enr_eeeeeeeeeeeeeeeeeeeeee:2",
+      "title": "Ada's iPhone",
+      "detail": "iPhone or iPad · Ryco 0.1.41",
+      "status": {
+       "label": "Active",
+       "tone": "success"
+      },
+      "facts": [
+       {
+        "label": "Enrollment",
+        "value": "enr_eeeeeeeeeeeeeeeeeeeeee",
+        "isFingerprint": false
+       },
+       {
+        "label": "Identity fingerprint",
+        "value": "AAAA-BBBB",
+        "isFingerprint": true
+       },
+       {
+        "label": "Agreement fingerprint",
+        "value": "CCCC-DDDD",
+        "isFingerprint": true
+       },
+       {
+        "label": "Key backing",
+        "value": "Secure Enclave · reported by device",
+        "isFingerprint": false
+       },
+       {
+        "label": "First enrolled",
+        "value": "Apr 1, 2036 at 10:00 AM",
+        "isFingerprint": false
+       },
+       {
+        "label": "Last used",
+        "value": "Not used yet",
+        "isFingerprint": false
+       }
+      ],
+      "rename": {
+       "label": "Rename",
+       "title": "Rename encrypted device",
+       "message": "This label is account metadata. Renaming does not rotate or replace the device keys.",
+       "maxLength": 100,
+       "isEnabled": true
+      },
+      "remove": {
+       "label": "Revoke",
+       "isEnabled": true,
+       "confirm": {
+        "title": "Revoke this encrypted device?",
+        "message": "Ada's iPhone will lose account-authorized native connections, and this enrollment cannot be restored. Enrolling it again takes a fresh sign-in on that device, and on a Hub that cannot re-enroll a removed installation, a reinstall of Ryco there.",
+        "confirmLabel": "Revoke device"
+       }
+      }
+     },
+     {
+      "id": "enr_ffffffffffffffffffffff:2",
+      "title": "An old laptop",
+      "detail": "macOS · Ryco 0.1.41",
+      "status": {
+       "label": "Revoked",
+       "tone": "neutral"
+      },
+      "facts": [
+       {
+        "label": "Enrollment",
+        "value": "enr_ffffffffffffffffffffff",
+        "isFingerprint": false
+       },
+       {
+        "label": "Identity fingerprint",
+        "value": "AAAA-BBBB",
+        "isFingerprint": true
+       },
+       {
+        "label": "Agreement fingerprint",
+        "value": "CCCC-DDDD",
+        "isFingerprint": true
+       },
+       {
+        "label": "Key backing",
+        "value": "Secure Enclave · reported by device",
+        "isFingerprint": false
+       },
+       {
+        "label": "First enrolled",
+        "value": "Apr 1, 2036 at 10:00 AM",
+        "isFingerprint": false
+       },
+       {
+        "label": "Last used",
+        "value": "Not used yet",
+        "isFingerprint": false
+       },
+       {
+        "label": "Revoked",
+        "value": "Apr 1, 2036 at 10:00 AM",
+        "isFingerprint": false
+       }
+      ],
+      "rename": null,
+      "remove": null
+     }
+    ],
+    "rows": []
+   }
+  ],
+  "deleteAccount": {
+   "id": "delete-account",
+   "title": "Delete account",
+   "status": null,
+   "footnote": "Ends every session, removes your devices and your access to nodes, and erases the account. Chats and projects on your nodes stay there.",
+   "empty": null,
+   "items": [],
+   "rows": [
+    {
+     "id": "delete-account",
+     "label": "Delete account…",
+     "destructive": true,
+     "isEnabled": true
+    }
+   ]
+  },
+  "error": null,
+  "messages": [],
+  "retryLabel": null,
+  "recoveryCodes": null,
+  "prompt": null,
+  "words": {
+   "status": "Status",
+   "codesTitle": "Your recovery codes",
+   "codesNote": "Save them somewhere safe. Each works once, and they are not shown again.",
+   "copyCodes": "Copy codes",
+   "showDetails": "Show details",
+   "hideDetails": "Hide details",
+   "options": "Options for",
+   "save": "Save",
+   "cancel": "Cancel"
+  }
+ },
+ "empty": {
+  "loading": false,
+  "sections": [
+   {
+    "id": "external-identities",
+    "title": "GitHub",
+    "status": "Not connected",
+    "footnote": "Connect GitHub as another way to sign in. Repository access remains separate.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "connect-github",
+      "label": "Connect GitHub",
+      "destructive": false,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "passkeys",
+    "title": "Passkeys",
+    "status": null,
+    "footnote": "A passkey is the strongest way to sign in. Whether one stays on this device or syncs through your password manager is the platform's decision — each entry below says which. Add one here so this device stops depending on the browser.",
+    "empty": "No passkeys are registered on this account yet.",
+    "items": [],
+    "rows": [
+     {
+      "id": "add-passkey",
+      "label": "Add a passkey for this device",
+      "destructive": false,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "recovery-codes",
+    "title": "Recovery codes",
+    "status": null,
+    "footnote": "Recovery codes are a last resort for getting back in. Generating a new set replaces the old one.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "regenerate-recovery-codes",
+      "label": "Generate new recovery codes",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "password",
+    "title": "Password",
+    "status": "Not set",
+    "footnote": "A password is a fallback credential. It is weaker than a passkey and never replaces one.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "set-password",
+      "label": "Set password",
+      "destructive": false,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "two-factor",
+    "title": "Two-factor authentication",
+    "status": "Off",
+    "footnote": "An authenticator app protects the fallback ways of signing in. Setting one up needs a passkey session on this device.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "enroll-totp",
+      "label": "Set up an authenticator app",
+      "destructive": false,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "email",
+    "title": "Email",
+    "status": "Not set",
+    "footnote": "This Hub has no mail transport configured, so no message will arrive. The request is accepted and recorded either way.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "verify-email",
+      "label": "Send a verification email",
+      "destructive": false,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "devices",
+    "title": "Encrypted devices",
+    "status": null,
+    "footnote": "Signed-in native apps use these device keys to establish encrypted connections automatically. The Hub authorizes account-trusted connections, so this does not protect against a malicious Hub; independent node verification remains the stronger option. A new signed-in Desktop or mobile app enrolls its own keys; private keys stay on that device.",
+    "empty": "No native devices yet. Sign in from Ryco Desktop or mobile to enroll that app automatically. Web sessions stay separate and do not join this native device trust set.",
+    "items": [],
+    "rows": []
+   }
+  ],
+  "deleteAccount": {
+   "id": "delete-account",
+   "title": "Delete account",
+   "status": null,
+   "footnote": "Ends every session, removes your devices and your access to nodes, and erases the account. Chats and projects on your nodes stay there.",
+   "empty": null,
+   "items": [],
+   "rows": [
+    {
+     "id": "delete-account",
+     "label": "Delete account…",
+     "destructive": true,
+     "isEnabled": true
+    }
+   ]
+  },
+  "error": null,
+  "messages": [],
+  "retryLabel": null,
+  "recoveryCodes": null,
+  "prompt": null,
+  "words": {
+   "status": "Status",
+   "codesTitle": "Your recovery codes",
+   "codesNote": "Save them somewhere safe. Each works once, and they are not shown again.",
+   "copyCodes": "Copy codes",
+   "showDetails": "Show details",
+   "hideDetails": "Hide details",
+   "options": "Options for",
+   "save": "Save",
+   "cancel": "Cancel"
+  }
+ },
+ "stale": {
+  "loading": false,
+  "sections": [
+   {
+    "id": "external-identities",
+    "title": "GitHub",
+    "status": "@ada",
+    "footnote": "Ada Example. Connected 3mo ago · last used 1d ago. Repository access remains separate.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "disconnect-github",
+      "label": "Disconnect GitHub",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "passkeys",
+    "title": "Passkeys",
+    "status": null,
+    "footnote": "A passkey is the strongest way to sign in. Whether one stays on this device or syncs through your password manager is the platform's decision — each entry below says which. Add one here so this device stops depending on the browser.",
+    "empty": null,
+    "items": [
+     {
+      "id": "pk-1",
+      "title": "Ada's iPhone",
+      "detail": "Added 1mo ago · Last used 1h ago",
+      "status": {
+       "label": "Synced",
+       "tone": "neutral"
+      },
+      "facts": [],
+      "rename": null,
+      "remove": {
+       "label": "Remove",
+       "isEnabled": true,
+       "confirm": null
+      }
+     },
+     {
+      "id": "pk-2",
+      "title": "The security key in the drawer of the office",
+      "detail": "Added 1mo ago · Never used",
+      "status": {
+       "label": "This device only",
+       "tone": "neutral"
+      },
+      "facts": [],
+      "rename": null,
+      "remove": {
+       "label": "Remove",
+       "isEnabled": true,
+       "confirm": null
+      }
+     },
+     {
+      "id": "pk-3",
+      "title": "Unnamed passkey",
+      "detail": "Revoked 3d ago",
+      "status": {
+       "label": "Revoked",
+       "tone": "danger"
+      },
+      "facts": [],
+      "rename": null,
+      "remove": null
+     }
+    ],
+    "rows": [
+     {
+      "id": "add-passkey",
+      "label": "Add a passkey for this device",
+      "destructive": false,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "recovery-codes",
+    "title": "Recovery codes",
+    "status": null,
+    "footnote": "Recovery codes are a last resort for getting back in. Generating a new set replaces the old one.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "regenerate-recovery-codes",
+      "label": "Generate new recovery codes",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "password",
+    "title": "Password",
+    "status": "Set",
+    "footnote": "A password is a fallback credential. It is weaker than a passkey and never replaces one.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "set-password",
+      "label": "Change password",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "remove-password",
+      "label": "Remove password",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "two-factor",
+    "title": "Two-factor authentication",
+    "status": "On",
+    "footnote": "An authenticator app protects the fallback ways of signing in. Setting one up needs a passkey session on this device.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "revoke-totp",
+      "label": "Turn off two-factor authentication",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "email",
+    "title": "Email",
+    "status": "Change pending",
+    "footnote": "Verified for ada@example.com. Change to ada.the.first@a-longer-domain.example.com pending, awaiting confirmation (the link expires in 23h). ada@example.com stays in use until then. Used for account recovery after verification. The Hub accepts the request without confirming whether an address is already known.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "confirm-email-code",
+      "label": "Enter the code from the email",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "resend-email",
+      "label": "Resend verification email",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "verify-email",
+      "label": "Change to a different address",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "cancel-email-change",
+      "label": "Cancel email change",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "devices",
+    "title": "Encrypted devices",
+    "status": null,
+    "footnote": "Signed-in native apps use these device keys to establish encrypted connections automatically. The Hub authorizes account-trusted connections, so this does not protect against a malicious Hub; independent node verification remains the stronger option. A new signed-in Desktop or mobile app enrolls its own keys; private keys stay on that device.",
+    "empty": null,
+    "items": [
+     {
+      "id": "enr_eeeeeeeeeeeeeeeeeeeeee:2",
+      "title": "Ada's iPhone",
+      "detail": "iPhone or iPad · Ryco 0.1.41",
+      "status": {
+       "label": "Active",
+       "tone": "success"
+      },
+      "facts": [
+       {
+        "label": "Enrollment",
+        "value": "enr_eeeeeeeeeeeeeeeeeeeeee",
+        "isFingerprint": false
+       },
+       {
+        "label": "Identity fingerprint",
+        "value": "AAAA-BBBB",
+        "isFingerprint": true
+       },
+       {
+        "label": "Agreement fingerprint",
+        "value": "CCCC-DDDD",
+        "isFingerprint": true
+       },
+       {
+        "label": "Key backing",
+        "value": "Secure Enclave · reported by device",
+        "isFingerprint": false
+       },
+       {
+        "label": "First enrolled",
+        "value": "Apr 1, 2036 at 10:00 AM",
+        "isFingerprint": false
+       },
+       {
+        "label": "Last used",
+        "value": "Not used yet",
+        "isFingerprint": false
+       }
+      ],
+      "rename": {
+       "label": "Rename",
+       "title": "Rename encrypted device",
+       "message": "This label is account metadata. Renaming does not rotate or replace the device keys.",
+       "maxLength": 100,
+       "isEnabled": true
+      },
+      "remove": {
+       "label": "Revoke",
+       "isEnabled": true,
+       "confirm": {
+        "title": "Revoke this encrypted device?",
+        "message": "Ada's iPhone will lose account-authorized native connections, and this enrollment cannot be restored. Enrolling it again takes a fresh sign-in on that device, and on a Hub that cannot re-enroll a removed installation, a reinstall of Ryco there.",
+        "confirmLabel": "Revoke device"
+       }
+      }
+     },
+     {
+      "id": "enr_ffffffffffffffffffffff:2",
+      "title": "An old laptop",
+      "detail": "macOS · Ryco 0.1.41",
+      "status": {
+       "label": "Revoked",
+       "tone": "neutral"
+      },
+      "facts": [
+       {
+        "label": "Enrollment",
+        "value": "enr_ffffffffffffffffffffff",
+        "isFingerprint": false
+       },
+       {
+        "label": "Identity fingerprint",
+        "value": "AAAA-BBBB",
+        "isFingerprint": true
+       },
+       {
+        "label": "Agreement fingerprint",
+        "value": "CCCC-DDDD",
+        "isFingerprint": true
+       },
+       {
+        "label": "Key backing",
+        "value": "Secure Enclave · reported by device",
+        "isFingerprint": false
+       },
+       {
+        "label": "First enrolled",
+        "value": "Apr 1, 2036 at 10:00 AM",
+        "isFingerprint": false
+       },
+       {
+        "label": "Last used",
+        "value": "Not used yet",
+        "isFingerprint": false
+       },
+       {
+        "label": "Revoked",
+        "value": "Apr 1, 2036 at 10:00 AM",
+        "isFingerprint": false
+       }
+      ],
+      "rename": null,
+      "remove": null
+     }
+    ],
+    "rows": []
+   }
+  ],
+  "deleteAccount": {
+   "id": "delete-account",
+   "title": "Delete account",
+   "status": null,
+   "footnote": "Ends every session, removes your devices and your access to nodes, and erases the account. Chats and projects on your nodes stay there.",
+   "empty": null,
+   "items": [],
+   "rows": [
+    {
+     "id": "delete-account",
+     "label": "Delete account…",
+     "destructive": true,
+     "isEnabled": true
+    }
+   ]
+  },
+  "error": null,
+  "messages": [
+   "This account-security state may be out of date."
+  ],
+  "retryLabel": "Try again",
+  "recoveryCodes": null,
+  "prompt": null,
+  "words": {
+   "status": "Status",
+   "codesTitle": "Your recovery codes",
+   "codesNote": "Save them somewhere safe. Each works once, and they are not shown again.",
+   "copyCodes": "Copy codes",
+   "showDetails": "Show details",
+   "hideDetails": "Hide details",
+   "options": "Options for",
+   "save": "Save",
+   "cancel": "Cancel"
+  }
+ },
+ "asking": {
+  "loading": false,
+  "sections": [
+   {
+    "id": "external-identities",
+    "title": "GitHub",
+    "status": "Not connected",
+    "footnote": "Connect GitHub as another way to sign in. Repository access remains separate.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "connect-github",
+      "label": "Connect GitHub",
+      "destructive": false,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "passkeys",
+    "title": "Passkeys",
+    "status": null,
+    "footnote": "A passkey is the strongest way to sign in. Whether one stays on this device or syncs through your password manager is the platform's decision — each entry below says which. Add one here so this device stops depending on the browser.",
+    "empty": "Loading your passkeys.",
+    "items": [],
+    "rows": [
+     {
+      "id": "add-passkey",
+      "label": "Add a passkey for this device",
+      "destructive": false,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "recovery-codes",
+    "title": "Recovery codes",
+    "status": null,
+    "footnote": "Recovery codes are a last resort for getting back in. Generating a new set replaces the old one.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "regenerate-recovery-codes",
+      "label": "Generate new recovery codes",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "password",
+    "title": "Password",
+    "status": "Checking…",
+    "footnote": "A password is a fallback credential. It is weaker than a passkey and never replaces one.",
+    "empty": null,
+    "items": [],
+    "rows": []
+   },
+   {
+    "id": "two-factor",
+    "title": "Two-factor authentication",
+    "status": "Checking…",
+    "footnote": "An authenticator app protects the fallback ways of signing in. Setting one up needs a passkey session on this device.",
+    "empty": null,
+    "items": [],
+    "rows": []
+   },
+   {
+    "id": "email",
+    "title": "Email",
+    "status": "Checking…",
+    "footnote": "This Hub has no mail transport configured, so no message will arrive. The request is accepted and recorded either way.",
+    "empty": null,
+    "items": [],
+    "rows": []
+   },
+   {
+    "id": "devices",
+    "title": "Encrypted devices",
+    "status": null,
+    "footnote": "Signed-in native apps use these device keys to establish encrypted connections automatically. The Hub authorizes account-trusted connections, so this does not protect against a malicious Hub; independent node verification remains the stronger option. A new signed-in Desktop or mobile app enrolls its own keys; private keys stay on that device.",
+    "empty": "Loading devices…",
+    "items": [],
+    "rows": []
+   }
+  ],
+  "deleteAccount": {
+   "id": "delete-account",
+   "title": "Delete account",
+   "status": null,
+   "footnote": "Ends every session, removes your devices and your access to nodes, and erases the account. Chats and projects on your nodes stay there.",
+   "empty": null,
+   "items": [],
+   "rows": [
+    {
+     "id": "delete-account",
+     "label": "Delete account…",
+     "destructive": true,
+     "isEnabled": true
+    }
+   ]
+  },
+  "error": null,
+  "messages": [
+   "Checking which sign-in methods are configured.",
+   "Checking which connected accounts this Hub supports."
+  ],
+  "retryLabel": null,
+  "recoveryCodes": null,
+  "prompt": null,
+  "words": {
+   "status": "Status",
+   "codesTitle": "Your recovery codes",
+   "codesNote": "Save them somewhere safe. Each works once, and they are not shown again.",
+   "copyCodes": "Copy codes",
+   "showDetails": "Show details",
+   "hideDetails": "Hide details",
+   "options": "Options for",
+   "save": "Save",
+   "cancel": "Cancel"
+  }
+ },
+ "codes": {
+  "loading": false,
+  "sections": [
+   {
+    "id": "external-identities",
+    "title": "GitHub",
+    "status": "@ada",
+    "footnote": "Ada Example. Connected 3mo ago · last used 1d ago. Repository access remains separate.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "disconnect-github",
+      "label": "Disconnect GitHub",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "passkeys",
+    "title": "Passkeys",
+    "status": null,
+    "footnote": "A passkey is the strongest way to sign in. Whether one stays on this device or syncs through your password manager is the platform's decision — each entry below says which. Add one here so this device stops depending on the browser.",
+    "empty": null,
+    "items": [
+     {
+      "id": "pk-1",
+      "title": "Ada's iPhone",
+      "detail": "Added 1mo ago · Last used 1h ago",
+      "status": {
+       "label": "Synced",
+       "tone": "neutral"
+      },
+      "facts": [],
+      "rename": null,
+      "remove": {
+       "label": "Remove",
+       "isEnabled": true,
+       "confirm": null
+      }
+     },
+     {
+      "id": "pk-2",
+      "title": "The security key in the drawer of the office",
+      "detail": "Added 1mo ago · Never used",
+      "status": {
+       "label": "This device only",
+       "tone": "neutral"
+      },
+      "facts": [],
+      "rename": null,
+      "remove": {
+       "label": "Remove",
+       "isEnabled": true,
+       "confirm": null
+      }
+     },
+     {
+      "id": "pk-3",
+      "title": "Unnamed passkey",
+      "detail": "Revoked 3d ago",
+      "status": {
+       "label": "Revoked",
+       "tone": "danger"
+      },
+      "facts": [],
+      "rename": null,
+      "remove": null
+     }
+    ],
+    "rows": [
+     {
+      "id": "add-passkey",
+      "label": "Add a passkey for this device",
+      "destructive": false,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "recovery-codes",
+    "title": "Recovery codes",
+    "status": null,
+    "footnote": "Recovery codes are a last resort for getting back in. Generating a new set replaces the old one.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "regenerate-recovery-codes",
+      "label": "Generate new recovery codes",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "password",
+    "title": "Password",
+    "status": "Set",
+    "footnote": "A password is a fallback credential. It is weaker than a passkey and never replaces one.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "set-password",
+      "label": "Change password",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "remove-password",
+      "label": "Remove password",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "two-factor",
+    "title": "Two-factor authentication",
+    "status": "On",
+    "footnote": "An authenticator app protects the fallback ways of signing in. Setting one up needs a passkey session on this device.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "revoke-totp",
+      "label": "Turn off two-factor authentication",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "email",
+    "title": "Email",
+    "status": "Change pending",
+    "footnote": "Verified for ada@example.com. Change to ada.the.first@a-longer-domain.example.com pending, awaiting confirmation (the link expires in 23h). ada@example.com stays in use until then. Used for account recovery after verification. The Hub accepts the request without confirming whether an address is already known.",
+    "empty": null,
+    "items": [],
+    "rows": [
+     {
+      "id": "confirm-email-code",
+      "label": "Enter the code from the email",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "resend-email",
+      "label": "Resend verification email",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "verify-email",
+      "label": "Change to a different address",
+      "destructive": false,
+      "isEnabled": true
+     },
+     {
+      "id": "cancel-email-change",
+      "label": "Cancel email change",
+      "destructive": true,
+      "isEnabled": true
+     }
+    ]
+   },
+   {
+    "id": "devices",
+    "title": "Encrypted devices",
+    "status": null,
+    "footnote": "Signed-in native apps use these device keys to establish encrypted connections automatically. The Hub authorizes account-trusted connections, so this does not protect against a malicious Hub; independent node verification remains the stronger option. A new signed-in Desktop or mobile app enrolls its own keys; private keys stay on that device.",
+    "empty": null,
+    "items": [
+     {
+      "id": "enr_eeeeeeeeeeeeeeeeeeeeee:2",
+      "title": "Ada's iPhone",
+      "detail": "iPhone or iPad · Ryco 0.1.41",
+      "status": {
+       "label": "Active",
+       "tone": "success"
+      },
+      "facts": [
+       {
+        "label": "Enrollment",
+        "value": "enr_eeeeeeeeeeeeeeeeeeeeee",
+        "isFingerprint": false
+       },
+       {
+        "label": "Identity fingerprint",
+        "value": "AAAA-BBBB",
+        "isFingerprint": true
+       },
+       {
+        "label": "Agreement fingerprint",
+        "value": "CCCC-DDDD",
+        "isFingerprint": true
+       },
+       {
+        "label": "Key backing",
+        "value": "Secure Enclave · reported by device",
+        "isFingerprint": false
+       },
+       {
+        "label": "First enrolled",
+        "value": "Apr 1, 2036 at 10:00 AM",
+        "isFingerprint": false
+       },
+       {
+        "label": "Last used",
+        "value": "Not used yet",
+        "isFingerprint": false
+       }
+      ],
+      "rename": {
+       "label": "Rename",
+       "title": "Rename encrypted device",
+       "message": "This label is account metadata. Renaming does not rotate or replace the device keys.",
+       "maxLength": 100,
+       "isEnabled": true
+      },
+      "remove": {
+       "label": "Revoke",
+       "isEnabled": true,
+       "confirm": {
+        "title": "Revoke this encrypted device?",
+        "message": "Ada's iPhone will lose account-authorized native connections, and this enrollment cannot be restored. Enrolling it again takes a fresh sign-in on that device, and on a Hub that cannot re-enroll a removed installation, a reinstall of Ryco there.",
+        "confirmLabel": "Revoke device"
+       }
+      }
+     },
+     {
+      "id": "enr_ffffffffffffffffffffff:2",
+      "title": "An old laptop",
+      "detail": "macOS · Ryco 0.1.41",
+      "status": {
+       "label": "Revoked",
+       "tone": "neutral"
+      },
+      "facts": [
+       {
+        "label": "Enrollment",
+        "value": "enr_ffffffffffffffffffffff",
+        "isFingerprint": false
+       },
+       {
+        "label": "Identity fingerprint",
+        "value": "AAAA-BBBB",
+        "isFingerprint": true
+       },
+       {
+        "label": "Agreement fingerprint",
+        "value": "CCCC-DDDD",
+        "isFingerprint": true
+       },
+       {
+        "label": "Key backing",
+        "value": "Secure Enclave · reported by device",
+        "isFingerprint": false
+       },
+       {
+        "label": "First enrolled",
+        "value": "Apr 1, 2036 at 10:00 AM",
+        "isFingerprint": false
+       },
+       {
+        "label": "Last used",
+        "value": "Not used yet",
+        "isFingerprint": false
+       },
+       {
+        "label": "Revoked",
+        "value": "Apr 1, 2036 at 10:00 AM",
+        "isFingerprint": false
+       }
+      ],
+      "rename": null,
+      "remove": null
+     }
+    ],
+    "rows": []
+   }
+  ],
+  "deleteAccount": {
+   "id": "delete-account",
+   "title": "Delete account",
+   "status": null,
+   "footnote": "Ends every session, removes your devices and your access to nodes, and erases the account. Chats and projects on your nodes stay there.",
+   "empty": null,
+   "items": [],
+   "rows": [
+    {
+     "id": "delete-account",
+     "label": "Delete account…",
+     "destructive": true,
+     "isEnabled": true
+    }
+   ]
+  },
+  "error": null,
+  "messages": [],
+  "retryLabel": null,
+  "recoveryCodes": {
+   "codes": [
+    "alfa-1111-aaaa",
+    "bravo-2222-bbbb",
+    "charlie-3333-cccc",
+    "delta-4444-dddd"
+   ],
+   "label": "I saved the codes"
+  },
+  "prompt": null,
+  "words": {
+   "status": "Status",
+   "codesTitle": "Your recovery codes",
+   "codesNote": "Save them somewhere safe. Each works once, and they are not shown again.",
+   "copyCodes": "Copy codes",
+   "showDetails": "Show details",
+   "hideDetails": "Hide details",
+   "options": "Options for",
+   "save": "Save",
+   "cancel": "Cancel"
+  }
+ },
+ "prompts": {
+  "disconnect-github": {
+   "id": "disconnect-github",
+   "title": "Disconnect GitHub?",
+   "message": "GitHub stops working as a Ryco sign-in method. Your Hub refuses this change when GitHub is the only primary sign-in method left.",
+   "notice": "Repository access is separate and is not changed here.",
+   "fields": [],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Disconnect GitHub",
+    "destructive": true,
+    "isEnabled": true
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "add-passkey": {
+   "id": "add-passkey",
+   "title": "Add a passkey for this device",
+   "message": "Ryco asks this device for a new passkey and registers it with your Hub. Whether that passkey stays here or syncs through your password manager is the platform's decision — the list says which. Ryco's own request is signed with a separate key that never leaves this device's secure hardware.",
+   "notice": null,
+   "fields": [
+    {
+     "id": "text",
+     "label": "Name (optional)",
+     "placeholder": "iPhone",
+     "isSecret": false,
+     "keyboard": "default",
+     "maxLength": 64,
+     "isEmpty": true
+    }
+   ],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Add passkey",
+    "destructive": false,
+    "isEnabled": true
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "regenerate-recovery-codes": {
+   "id": "regenerate-recovery-codes",
+   "title": "Generate new recovery codes?",
+   "message": "This replaces your recovery codes. Every code you saved before stops working immediately, and the new set is shown once.",
+   "notice": "There is no way to undo this, and no way to see the old codes again.",
+   "fields": [],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Generate new codes",
+    "destructive": true,
+    "isEnabled": true
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "set-password": {
+   "id": "set-password",
+   "title": "Set or replace your password",
+   "message": "A password lets you sign in on a device that has no passkey. It is a fallback, not a replacement: a passkey stays the strongest way in.",
+   "notice": null,
+   "fields": [
+    {
+     "id": "text",
+     "label": "New password",
+     "placeholder": "At least 8 characters",
+     "isSecret": true,
+     "keyboard": "default",
+     "maxLength": 256,
+     "isEmpty": true
+    },
+    {
+     "id": "secondary",
+     "label": "Repeat password",
+     "placeholder": "Repeat it",
+     "isSecret": true,
+     "keyboard": "default",
+     "maxLength": 256,
+     "isEmpty": true
+    }
+   ],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Save password",
+    "destructive": false,
+    "isEnabled": false
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "remove-password": {
+   "id": "remove-password",
+   "title": "Remove your password?",
+   "message": "Password sign-in stops working for this account. Your passkeys, recovery codes, and any authenticator app are unaffected.",
+   "notice": null,
+   "fields": [],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Remove password",
+    "destructive": true,
+    "isEnabled": true
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "revoke-totp": {
+   "id": "revoke-totp",
+   "title": "Turn off two-factor authentication?",
+   "message": "Signing in with a password or a recovery code stops asking for a code from your authenticator app.",
+   "notice": null,
+   "fields": [],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Turn off",
+    "destructive": true,
+    "isEnabled": true
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "confirm-email-code": {
+   "id": "confirm-email-code",
+   "title": "Enter the verification code",
+   "message": "Enter the six-digit code from the email sent to ada.the.first@a-longer-domain.example.com.",
+   "notice": null,
+   "fields": [
+    {
+     "id": "text",
+     "label": "Code from the email",
+     "placeholder": "123456",
+     "isSecret": false,
+     "keyboard": "number-pad",
+     "maxLength": 6,
+     "isEmpty": true
+    }
+   ],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Verify",
+    "destructive": false,
+    "isEnabled": false
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "resend-email": {
+   "id": "resend-email",
+   "title": "Resend the verification email?",
+   "message": "Your Hub mails a new link to ada.the.first@a-longer-domain.example.com. The earlier one stops working.",
+   "notice": null,
+   "fields": [],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Resend",
+    "destructive": false,
+    "isEnabled": true
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "verify-email": {
+   "id": "verify-email",
+   "title": "Send a verification email",
+   "message": "Your Hub records the address and generates a verification link for it.",
+   "notice": "This Hub has no mail transport configured, so the message is discarded rather than delivered. Nothing will arrive in your inbox until an operator wires one up.",
+   "fields": [
+    {
+     "id": "text",
+     "label": "Email address",
+     "placeholder": "you@example.com",
+     "isSecret": false,
+     "keyboard": "email-address",
+     "maxLength": 254,
+     "isEmpty": true
+    }
+   ],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Send",
+    "destructive": false,
+    "isEnabled": false
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "cancel-email-change": {
+   "id": "cancel-email-change",
+   "title": "Cancel the email change?",
+   "message": "The link already sent stops working, and ada@example.com stays your address.",
+   "notice": null,
+   "fields": [],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Cancel change",
+    "destructive": true,
+    "isEnabled": true
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "delete-account": {
+   "id": "delete-account",
+   "title": "Delete your Hub account?",
+   "message": "This can't be undone. Type your account's email, or its username if it has no email, to confirm.",
+   "notice": "Chats and projects on your nodes stay there.",
+   "fields": [
+    {
+     "id": "text",
+     "label": "Email or username",
+     "placeholder": "you@example.com",
+     "isSecret": false,
+     "keyboard": "email-address",
+     "maxLength": 320,
+     "isEmpty": true
+    }
+   ],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Delete account",
+    "destructive": true,
+    "isEnabled": false
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "pk-2": {
+   "id": "revoke-passkey",
+   "title": "Remove this passkey?",
+   "message": "The security key in the drawer of the office stops working for signing in to your Hub. If it is the passkey this device signed in with, this device has to sign in again.",
+   "notice": null,
+   "fields": [],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Remove passkey",
+    "destructive": true,
+    "isEnabled": true
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "connect-github": {
+   "id": "connect-github",
+   "title": "Connect GitHub?",
+   "message": "Ryco opens your system browser for GitHub authorization, then returns here. This adds a sign-in method and requests no repository access.",
+   "notice": null,
+   "fields": [],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Continue with GitHub",
+    "destructive": false,
+    "isEnabled": true
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "enroll-totp": {
+   "id": "enroll-totp",
+   "title": "Set up an authenticator app",
+   "message": "Ryco asks your Hub for a new setup key and shows it once, as a code you can scan. Setting this up needs a passkey session on this device.",
+   "notice": null,
+   "fields": [],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Get a setup key",
+    "destructive": false,
+    "isEnabled": true
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "setup": {
+   "id": "enroll-totp",
+   "title": "Scan this in your authenticator app",
+   "message": "Scan the code, or type the setup key in by hand, then enter the six digits your app shows. The key is displayed once and is not stored on this device.",
+   "notice": null,
+   "fields": [
+    {
+     "id": "text",
+     "label": "Code from the app",
+     "placeholder": "123456",
+     "isSecret": false,
+     "keyboard": "number-pad",
+     "maxLength": 16,
+     "isEmpty": true
+    }
+   ],
+   "clears": 0,
+   "setup": {
+    "code": "otpauth://totp/Ryco:ada%40example.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Ryco",
+    "codeLabel": "Two-factor setup QR code",
+    "noCode": "This setup key could not be drawn as a code. Enter it by hand instead.",
+    "key": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+    "keyLabel": "Setup key",
+    "copyLabel": "Copy setup key"
+   },
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Turn on two-factor",
+    "destructive": false,
+    "isEnabled": false
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "setup without a code": {
+   "id": "enroll-totp",
+   "title": "Scan this in your authenticator app",
+   "message": "Scan the code, or type the setup key in by hand, then enter the six digits your app shows. The key is displayed once and is not stored on this device.",
+   "notice": null,
+   "fields": [
+    {
+     "id": "text",
+     "label": "Code from the app",
+     "placeholder": "123456",
+     "isSecret": false,
+     "keyboard": "number-pad",
+     "maxLength": 16,
+     "isEmpty": true
+    }
+   ],
+   "clears": 0,
+   "setup": {
+    "code": null,
+    "codeLabel": "Two-factor setup QR code",
+    "noCode": "This setup key could not be drawn as a code. Enter it by hand instead.",
+    "key": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+    "keyLabel": "Setup key",
+    "copyLabel": "Copy setup key"
+   },
+   "error": null,
+   "busy": false,
+   "submit": {
+    "label": "Turn on two-factor",
+    "destructive": false,
+    "isEnabled": false
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "password/busy": {
+   "id": "set-password",
+   "title": "Set or replace your password",
+   "message": "A password lets you sign in on a device that has no passkey. It is a fallback, not a replacement: a passkey stays the strongest way in.",
+   "notice": null,
+   "fields": [
+    {
+     "id": "text",
+     "label": "New password",
+     "placeholder": "At least 8 characters",
+     "isSecret": true,
+     "keyboard": "default",
+     "maxLength": 256,
+     "isEmpty": false
+    },
+    {
+     "id": "secondary",
+     "label": "Repeat password",
+     "placeholder": "Repeat it",
+     "isSecret": true,
+     "keyboard": "default",
+     "maxLength": 256,
+     "isEmpty": false
+    }
+   ],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": true,
+   "submit": {
+    "label": "Save password",
+    "destructive": false,
+    "isEnabled": false
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": "Stop waiting"
+  },
+  "password/refused": {
+   "id": "set-password",
+   "title": "Set or replace your password",
+   "message": "A password lets you sign in on a device that has no passkey. It is a fallback, not a replacement: a passkey stays the strongest way in.",
+   "notice": null,
+   "fields": [
+    {
+     "id": "text",
+     "label": "New password",
+     "placeholder": "At least 8 characters",
+     "isSecret": true,
+     "keyboard": "default",
+     "maxLength": 256,
+     "isEmpty": false
+    },
+    {
+     "id": "secondary",
+     "label": "Repeat password",
+     "placeholder": "Repeat it",
+     "isSecret": true,
+     "keyboard": "default",
+     "maxLength": 256,
+     "isEmpty": false
+    }
+   ],
+   "clears": 0,
+   "setup": null,
+   "error": "The Hub is busy.",
+   "busy": false,
+   "submit": {
+    "label": "Save password",
+    "destructive": false,
+    "isEnabled": true
+   },
+   "dismissLabel": "Cancel",
+   "cancelLabel": null
+  },
+  "password/saved": {
+   "id": "set-password",
+   "title": "Set or replace your password",
+   "message": "Your password was saved.",
+   "notice": null,
+   "fields": [],
+   "clears": 0,
+   "setup": null,
+   "error": null,
+   "busy": false,
+   "submit": null,
+   "dismissLabel": "Done",
+   "cancelLabel": null
+  }
+ }
+}

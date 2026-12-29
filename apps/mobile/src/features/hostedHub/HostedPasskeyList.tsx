@@ -5,7 +5,15 @@ import { AppText as Text } from "../../components/AppText";
 import { StatusPill } from "../../components/StatusPill";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { HostedPasskeyRow } from "./hostedAccountModel";
+import type { HostedPasskeyRow } from "@ryco/mobile-core/features/hub/model/hostedAccountModel";
+
+const PASSKEY_TONE_CLASS = {
+  neutral: { pill: "bg-subtle", text: "text-foreground-muted" },
+  danger: {
+    pill: "bg-danger border border-danger-border",
+    text: "text-danger-foreground",
+  },
+} as const;
 
 /**
  * The account's registered passkeys, as rows for a `SettingsSection` card —
@@ -60,8 +68,12 @@ export function HostedPasskeyList(props: {
             <StatusPill
               size="compact"
               label={row.tone.label}
-              pillClassName={row.tone.pillClassName}
-              textClassName={row.tone.textClassName}
+              pillClassName={
+                PASSKEY_TONE_CLASS[row.tone.tone === "danger" ? "danger" : "neutral"].pill
+              }
+              textClassName={
+                PASSKEY_TONE_CLASS[row.tone.tone === "danger" ? "danger" : "neutral"].text
+              }
             />
           ) : null}
           {row.revoke ? (

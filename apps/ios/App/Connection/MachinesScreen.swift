@@ -76,6 +76,8 @@ struct MachineList<Row>: View {
   let route: (Row) -> SettingsMachineRoute
   let machine: (Row) -> ConnectionMachineRow
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
   var body: some View {
     if !rows.isEmpty {
       VStack(spacing: 0) {
@@ -84,7 +86,9 @@ struct MachineList<Row>: View {
           RouteLink(route) { MachineRow(machine: machine(row)) }
             .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
             .overlay(alignment: .top) {
-              if row[keyPath: id] != rows.first?[keyPath: id] { MachineDivider(inset: 58) }
+              if row[keyPath: id] != rows.first?[keyPath: id] {
+                MachineDivider(inset: textSize.isAccessibilitySize ? .ryco.x3_5 : 58)
+              }
             }
             .accessibilityIdentifier(
               "\(route.nodeId == nil ? "machines" : "hub").row.\(route.environmentId)")
@@ -109,19 +113,26 @@ private struct PairDirectlyStyle: ButtonStyle {
 private struct MachineRow: View {
   let machine: ConnectionMachineRow
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  /// The largest text takes the room of the symbol, and as many lines as it needs.
+  private var isLarge: Bool { textSize.isAccessibilitySize }
+
   var body: some View {
     HStack(spacing: .ryco.x3) {
-      MachineAvatar(kind: machine.kind, tone: machine.tone, size: 34, cutout: .ryco.card)
-        .opacity(dimming)
+      if !isLarge {
+        MachineAvatar(kind: machine.kind, tone: machine.tone, size: 34, cutout: .ryco.card)
+          .opacity(dimming)
+      }
       VStack(alignment: .leading, spacing: .ryco.x0_5) {
         Text(machine.label)
           .rycoFont(size: 16, .medium)
           .foregroundStyle(.ryco.foreground)
-          .lineLimit(1)
-        detail.lineLimit(1)
-        if let hint = machine.hint { Text(hint).lineLimit(2) }
+          .lineLimit(isLarge ? nil : 1)
+        detail.lineLimit(isLarge ? nil : 1)
+        if let hint = machine.hint { Text(hint).lineLimit(isLarge ? nil : 2) }
         if let notice = machine.notice {
-          Text(notice).foregroundStyle(.ryco.machineNotice).lineLimit(2)
+          Text(notice).foregroundStyle(.ryco.machineNotice).lineLimit(isLarge ? nil : 2)
         }
       }
       .rycoFont(size: 13)

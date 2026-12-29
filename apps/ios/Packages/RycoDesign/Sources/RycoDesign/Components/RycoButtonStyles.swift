@@ -52,6 +52,7 @@ public struct RycoTouchShape<Base: Shape>: Shape {
 }
 
 /// The filled capsule of a screen's main action.
+/// Red for what takes something away (`role: .destructive`).
 public struct RycoPrimaryButtonStyle: ButtonStyle {
   public enum Size: Sendable {
     case regular
@@ -66,13 +67,14 @@ public struct RycoPrimaryButtonStyle: ButtonStyle {
   public init(size: Size = .regular) { self.size = size }
 
   public func makeBody(configuration: Configuration) -> some View {
+    let isDestructive = configuration.role == .destructive
     configuration.label
       .rycoFont(size == .large ? .body : .footnote, .bold)
-      .foregroundStyle(.ryco.primaryForeground)
+      .foregroundStyle(isDestructive ? .white : .ryco.primaryForeground)
       .padding(.horizontal, size == .compact ? .ryco.x4 : .ryco.x5)
       .padding(.vertical, size == .regular ? .ryco.x3 : .ryco.x2_5)
       .frame(maxWidth: size == .large ? .infinity : nil, minHeight: size == .large ? 54 : nil)
-      .background(.ryco.primary, in: .capsule)
+      .background(isDestructive ? .ryco.dangerForeground : .ryco.primary, in: .capsule)
       .contentShape(RycoTouchShape(.capsule))
       .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
   }

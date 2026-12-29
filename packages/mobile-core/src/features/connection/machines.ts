@@ -111,6 +111,7 @@ function machinePage(input: {
     connection: connection.map(factRow),
     providersSummary: summary.providers,
     agentsSummary: summary.agents,
+    systemSummary: summary.system,
     settingsFooter: machineSettingsFooter(
       facts,
       role === "client"

@@ -11,10 +11,12 @@ import { mobileLinkedDirectAccessStore } from "../../hostedHub/linkedDirectAcces
 import type { PhoneCore } from "../../runtime.ts";
 import { ICON_CHOICES, saveMachineIcon } from "../connection/machines.ts";
 import type { MachineActionId } from "../connection/model/machinesSheetModel.ts";
-import { hubContract } from "./contract.ts";
+import { hubContract, type AccountPageState } from "./contract.ts";
 import { hubMachinesSource, readHubMachine, type HubMachineReference } from "./hubMachines.ts";
-import { createHubSession } from "./hubSession.ts";
+import { ACCOUNT_WORDS, createHubSession } from "./hubSession.ts";
+import { lazyModule } from "./lazy.ts";
 import { resolveExactNodeRoute } from "./model/exactNodeRouteModel.ts";
+import { revokeMachine } from "./machineRevoke.ts";
 import { machineSecuritySource, runSecurityDecision } from "./machineSecurity.ts";
 import { CeremonyError, createCeremonies } from "./machineVerification.ts";
 
@@ -22,9 +24,60 @@ const signInFailure = failureOf(hubContract.commands.signIn);
 const actionFailure = failureOf(hubContract.commands.runMachineAction);
 const prepareFailure = failureOf(hubContract.commands.prepareSecurity);
 const renameFailure = failureOf(hubContract.commands.renameMachine);
+const revokeFailure = failureOf(hubContract.commands.revokeMachine);
 const iconFailure = failureOf(hubContract.commands.setMachineIcon);
 const securityFailure = failureOf(hubContract.commands.runSecurityAction);
 const ceremonyFailure = failureOf(hubContract.commands.confirmVerification);
+
+const openPromptFailure = failureOf(hubContract.commands.openAccountPrompt);
+const submitFailure = failureOf(hubContract.commands.submitAccountPrompt);
+const removeFailure = failureOf(hubContract.commands.removeAccountItem);
+const renameItemFailure = failureOf(hubContract.commands.renameAccountItem);
+
+/** The account's page and every decision on it: no part of a launch. */
+const accountPage = lazyModule(() => import("./account.ts"));
+const ACCOUNT_LOADING: AccountPageState = {
+  loading: true,
+  sections: [],
+  deleteAccount: null,
+  error: null,
+  messages: [],
+  retryLabel: null,
+  recoveryCodes: null,
+  prompt: null,
+  words: ACCOUNT_WORDS,
+};
+
+function subscribeAccount(listener: () => void): () => void {
+  let stop: (() => void) | null = null;
+  const attach = () => {
+    stop ??= accountPage.read()?.subscribeAccountPage(listener) ?? null;
+  };
+  attach();
+  const stopLoading = accountPage.subscribe(() => {
+    attach();
+    listener();
+  });
+  return () => {
+    stopLoading();
+    stop?.();
+  };
+}
+
+/** Runs a step of the account's page, with its refusal as the command's own. */
+async function accountStep(
+  run: (page: Awaited<ReturnType<typeof accountPage.ready>>) => void | Promise<void>,
+  fail: (code: "not-offered" | "failed", message: string, cause: unknown) => Error,
+): Promise<Record<never, never>> {
+  const page = await accountPage.ready();
+  try {
+    await run(page);
+    return {};
+  } catch (error) {
+    if (error instanceof page.NotOffered) throw fail("not-offered", error.message, error);
+    throw fail("failed", error instanceof Error ? error.message : String(error), error);
+  }
+}
 
 const NOT_OFFERED = "This machine does not offer that right now.";
 
@@ -85,6 +138,13 @@ export function hubFeature(core: PhoneCore): Feature {
       session: () => ({
         read: () => ({ state: session.read(), lists: {} }),
         subscribe: session.subscribe,
+      }),
+      account: () => ({
+        read: () => ({
+          state: accountPage.read()?.readAccountPage() ?? ACCOUNT_LOADING,
+          lists: {},
+        }),
+        subscribe: subscribeAccount,
       }),
       machines: () => {
         const source = hubMachinesSource(core);
@@ -158,6 +218,36 @@ export function hubFeature(core: PhoneCore): Feature {
         await session.retry();
         return {};
       },
+      refreshAccount: async () => {
+        await (await accountPage.ready()).refreshAccountPage();
+        return {};
+      },
+      openAccountPrompt: ({ row }) =>
+        accountStep(
+          (page) => page.openAccountPrompt(row),
+          (_code, message, cause) => openPromptFailure("not-offered", message, cause),
+        ),
+      editAccountPrompt: async ({ prompt, texts }) => {
+        (await accountPage.ready()).editAccountPrompt(prompt, texts);
+        return {};
+      },
+      submitAccountPrompt: ({ prompt, texts }) =>
+        accountStep(
+          (page) => page.submitAccountPrompt(prompt, texts),
+          (_code, message, cause) => submitFailure("not-offered", message, cause),
+        ),
+      dismissAccountPrompt: async ({ prompt }) => {
+        (await accountPage.ready()).dismissAccountPrompt(prompt);
+        return {};
+      },
+      removeAccountItem: ({ item }) =>
+        accountStep((page) => page.removeAccountItem(item), removeFailure),
+      renameAccountItem: ({ item, label }) =>
+        accountStep((page) => page.renameAccountItem(item, label), renameItemFailure),
+      dismissRecoveryCodes: async () => {
+        (await accountPage.ready()).dismissRecoveryCodes();
+        return {};
+      },
       acknowledgeDelivery: ({ environmentId }) => {
         hostedHubController.acknowledgeDeliveryUnknown(EnvironmentId.make(environmentId));
         return {};
@@ -214,6 +304,11 @@ export function hubFeature(core: PhoneCore): Feature {
         }
         await hostedHubController.refreshDirectory();
         return {};
+      },
+      revokeMachine: async (reference) => {
+        const outcome = await revokeMachine(reference);
+        if ("notice" in outcome) return outcome;
+        throw revokeFailure(outcome.code, outcome.message);
       },
       setMachineIcon: async ({ kind, ...reference }) => {
         const editable = (await readHubMachine(reference))?.page.iconEditable === true;

@@ -13,7 +13,10 @@ import { AppText as Text, AppTextInput } from "../../components/AppText";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { HostedAccountButton, HostedAccountPromptView } from "./hostedAccountModel";
+import type {
+  HostedAccountButton,
+  HostedAccountPromptView,
+} from "@ryco/mobile-core/features/hub/model/hostedAccountModel";
 import { HostedTotpEnrollmentCard } from "./HostedTotpEnrollmentCard";
 
 /**

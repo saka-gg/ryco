@@ -7,16 +7,32 @@ struct HubMachineScreen: View {
   let nodeId: String
   let environmentId: String
 
+  @Environment(Router.self) private var router
+  /// Kept here, not on the page: a revoked machine loses its page before the Hub's answer is read.
+  @State private var revoking: HubMachineRevocation?
+
   var body: some View {
     TopicReader(HubMachineTopic(nodeId: nodeId, environmentId: environmentId)) { _, state in
-      if let page = state.page {
-        HubMachinePageView(
-          nodeId: nodeId, environmentId: environmentId, page: page,
-          iconChoices: state.iconChoices.map { .init($0) })
-      } else if state.loading {
-        ProgressView().tint(.ryco.spinner)
-      } else {
-        MachineMissing(detail: "Your Hub does not list this machine.")
+      ZStack {
+        if let page = state.page {
+          HubMachinePageView(
+            nodeId: nodeId, environmentId: environmentId, page: page,
+            iconChoices: state.iconChoices.map { .init($0) },
+            revoke: {
+              revoking = .init(nodeId: nodeId, environmentId: environmentId, question: $0)
+            })
+        } else if state.loading {
+          ProgressView().tint(.ryco.spinner)
+        } else {
+          MachineMissing(detail: "Your Hub does not list this machine.")
+        }
+      }
+      .sheet(item: $revoking) { revocation in
+        NavigationStack {
+          HubMachineRevokeView(revocation: revocation) { router.close(.settingsMachine) }
+            .navigationBarTitleDisplayMode(.inline)
+            .screenBackground()
+        }
       }
     }
   }
@@ -26,11 +42,15 @@ struct HubMachineScreen: View {
 struct HubMachineLookup: View {
   let environmentId: String
 
+  /// The machine shown last: its screen stays when the Hub stops listing it, to say so.
+  @State private var shown: String?
+
   var body: some View {
     TopicReader(HubMachinesTopic()) { machines, state in
       let row = machines.lists.rows.rows.first { $0.value.environmentId == environmentId }
-      if let row {
-        HubMachineScreen(nodeId: row.value.id, environmentId: environmentId)
+      if let nodeId = row?.value.id ?? shown {
+        HubMachineScreen(nodeId: nodeId, environmentId: environmentId)
+          .onChange(of: nodeId, initial: true) { shown = nodeId }
       } else if state.loading {
         ProgressView().tint(.ryco.spinner)
       } else {
@@ -56,6 +76,7 @@ private struct HubMachinePageView: View {
   let environmentId: String
   let page: HubMachinePage
   let iconChoices: [ConnectionIconChoice]
+  let revoke: (HubRevokeQuestion) -> Void
 
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
@@ -83,6 +104,9 @@ private struct HubMachinePageView: View {
           .disabled(!page.securityEnabled)
           .accessibilityIdentifier("machine.security")
       }
+    } end: {
+      HubMachineEnrollment(
+        nodeId: nodeId, enrollment: page.enrollment, isBusy: runner.isBusy, revoke: revoke)
     }
   }
 

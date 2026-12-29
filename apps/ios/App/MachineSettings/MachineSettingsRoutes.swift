@@ -30,6 +30,8 @@ struct SettingsMachineProvidersRoute: AppRoute {
   static let title = "Providers"
 
   var environmentId: String
+
+  var screen: some View { SettingsPageView(.machineProviders, of: environmentId) }
 }
 
 struct SettingsMachineProviderRoute: AppRoute {
@@ -38,6 +40,8 @@ struct SettingsMachineProviderRoute: AppRoute {
 
   var environmentId: String
   var instanceId: String
+
+  var screen: some View { MachineProviderScreen(environmentId: environmentId, instanceId: instanceId) }
 }
 
 struct SettingsMachineAgentsRoute: AppRoute {
@@ -45,6 +49,8 @@ struct SettingsMachineAgentsRoute: AppRoute {
   static let title = "Agents"
 
   var environmentId: String
+
+  var screen: some View { SettingsPageView(.machineAgents, of: environmentId) }
 }
 
 struct SettingsMachineWorkRoute: AppRoute {
@@ -52,6 +58,8 @@ struct SettingsMachineWorkRoute: AppRoute {
   static let title = "Work"
 
   var environmentId: String
+
+  var screen: some View { SettingsPageView(.machineWork, of: environmentId) }
 }
 
 struct SettingsMachineUsagePricesRoute: AppRoute {
@@ -73,4 +81,20 @@ struct SettingsMachineSystemRoute: AppRoute {
   static let title = "System"
 
   var environmentId: String
+
+  var screen: some View { SettingsPageView(.machineSystem, of: environmentId) }
+}
+
+/// One of a machine's providers. It closes once the provider is removed.
+private struct MachineProviderScreen: View {
+  let environmentId: String
+  let instanceId: String
+
+  @Environment(Router.self) private var router
+
+  var body: some View {
+    SettingsPageView(.machineProvider, of: environmentId, instanceId: instanceId) {
+      router.close(.settingsMachineProvider)
+    }
+  }
 }

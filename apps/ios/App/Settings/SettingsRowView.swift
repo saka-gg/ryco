@@ -6,6 +6,7 @@ import SwiftUI
 struct SettingsRowView: View {
   let row: SettingsRow
   let open: (SettingsTarget) -> Void
+  let prompt: (SettingsControlPrompt) -> Void
   let change: (SettingsChange) -> Void
 
   var body: some View {
@@ -69,6 +70,12 @@ struct SettingsRowView: View {
       .accessibilityLabel(row.label)
     case .text(let control):
       TextRow(row: row, control: control) { change(.text(.init(text: $0))) }
+    case .prompt(let control):
+      button {
+        prompt(control)
+      } accessory: {
+        if row.isEnabled, row.symbol == nil { RycoRowChevron() }
+      }
     case .copy(let control):
       button {
         copyText(control.text)

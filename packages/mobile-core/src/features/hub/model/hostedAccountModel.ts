@@ -9,9 +9,7 @@ import {
   type HostedHubState,
 } from "@ryco/client-runtime/authorization";
 
-import { hostedStateErrorMessage } from "@ryco/mobile-core/features/hub/model/hostedAuthModel";
-
-import type { StatusTone } from "../../components/StatusPill";
+import { hostedStateErrorMessage, type HostedStatusTone } from "./hostedAuthModel.ts";
 
 /**
  * Native account management for the hosted plane.
@@ -282,20 +280,17 @@ function button(
 /* Passkey rows                                                                */
 /* -------------------------------------------------------------------------- */
 
-const SYNCED_TONE: StatusTone = {
+const SYNCED_TONE: HostedStatusTone = {
   label: "Synced",
-  pillClassName: "bg-subtle",
-  textClassName: "text-foreground-muted",
+  tone: "neutral",
 };
-const DEVICE_ONLY_TONE: StatusTone = {
+const DEVICE_ONLY_TONE: HostedStatusTone = {
   label: "This device only",
-  pillClassName: "bg-subtle",
-  textClassName: "text-foreground-muted",
+  tone: "neutral",
 };
-const REVOKED_TONE: StatusTone = {
+const REVOKED_TONE: HostedStatusTone = {
   label: "Revoked",
-  pillClassName: "bg-danger border border-danger-border",
-  textClassName: "text-danger-foreground",
+  tone: "danger",
 };
 
 export interface HostedPasskeyRow {
@@ -307,7 +302,7 @@ export interface HostedPasskeyRow {
   readonly id: string;
   readonly label: string;
   readonly detail: string;
-  readonly tone: StatusTone | null;
+  readonly tone: HostedStatusTone | null;
   readonly revoked: boolean;
   /** `undefined` whenever the row must not offer a revoke — never a dead handler. */
   readonly revoke: (() => void) | undefined;
@@ -375,7 +370,7 @@ function passkeyDetail(passkey: HostedHubPasskey, now: number): string {
   return parts.join(" · ");
 }
 
-function passkeyTone(passkey: HostedHubPasskey): StatusTone | null {
+function passkeyTone(passkey: HostedHubPasskey): HostedStatusTone | null {
   if (passkey.revokedAt !== null) return REVOKED_TONE;
   if (passkey.backupState === true) return SYNCED_TONE;
   if (passkey.backupState === false) return DEVICE_ONLY_TONE;

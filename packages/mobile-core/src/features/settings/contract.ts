@@ -18,6 +18,17 @@ export const SETTINGS_PAGES = [
   "about",
   "diagnostics",
   "accounts",
+  /** One machine's own settings, each about `environmentId`. */
+  "machine-providers",
+  /** One of them, `instanceId`. */
+  "machine-provider",
+  "machine-agents",
+  "machine-work",
+  "machine-system",
+  /** A sheet: "Update everything", for every machine. */
+  "updates",
+  /** Which Hub this phone uses. */
+  "hub",
 ] as const;
 
 /** The app's own screens a row leads to. */
@@ -44,6 +55,8 @@ const PageReference = {
   /** For a page about one machine; null for the others. */
   environmentId: Schema.NullOr(Schema.String),
   projectId: Schema.NullOr(Schema.String),
+  /** For the page of one of a machine's providers. */
+  instanceId: Schema.optionalKey(Schema.String),
 };
 
 const Target = Schema.Union([
@@ -56,6 +69,14 @@ const Target = Schema.Union([
     environmentId: Schema.String,
     instanceId: Schema.String,
   }),
+  /** Pushes the page of one of a machine's providers. */
+  Schema.Struct({
+    kind: Schema.Literal("provider"),
+    environmentId: Schema.String,
+    instanceId: Schema.String,
+  }),
+  /** Opens a web page, `https:` only. */
+  Schema.Struct({ kind: Schema.Literal("web"), url: Schema.String }),
   /** Opens what the system lets this app notify about, in its own settings. */
   Schema.Struct({ kind: Schema.Literal("system-notifications") }),
 ]).annotate({ identifier: "Target" });
@@ -65,6 +86,18 @@ const Choice = Schema.Struct({
   label: Schema.String,
   isSelected: Schema.Boolean,
 }).annotate({ identifier: "Choice" });
+
+const PromptField = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  placeholder: Schema.String,
+  /** What it starts with. Never a secret: a stored one only shows as set. */
+  text: Schema.String,
+  /** Typed hidden, and never kept by the app. */
+  isSecret: Schema.Boolean,
+  isMultiline: Schema.Boolean,
+  isNumeric: Schema.Boolean,
+}).annotate({ identifier: "PromptField" });
 
 const AppIcon = Schema.Struct({
   id: Schema.String,
@@ -113,6 +146,24 @@ const Control = Schema.Union([
     text: Schema.String,
     placeholder: Schema.String,
     accessibilityLabel: Schema.String,
+  }),
+  /** Asks for `fields` in a sheet, which stays until the change worked. */
+  Schema.Struct({
+    kind: Schema.Literal("prompt"),
+    title: Schema.String,
+    message: Schema.NullOr(Schema.String),
+    fields: Schema.Array(PromptField),
+    /** A switch under the fields. */
+    toggle: Schema.NullOr(
+      Schema.Struct({ label: Schema.String, isOn: Schema.Boolean }).annotate({
+        identifier: "PromptToggle",
+      }),
+    ),
+    confirmLabel: Schema.String,
+    /** Removes what the row stands for: a `tap`, asked about first with the row's `confirm`. */
+    removeLabel: Schema.NullOr(Schema.String),
+    /** Whether changed texts too are only sent after the row's `confirm`. */
+    asksFirst: Schema.Boolean,
   }),
   /** Copies `text`. It never leaves this device's pasteboard. */
   Schema.Struct({ kind: Schema.Literal("copy"), text: Schema.String }),
@@ -163,6 +214,12 @@ const Change = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("choose"), choice: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("text"), text: Schema.String }),
+  /** What was entered in a prompt: one text per field, in their order. */
+  Schema.Struct({
+    kind: Schema.Literal("prompt"),
+    texts: Schema.Array(Schema.String),
+    isOn: Schema.Boolean,
+  }),
 ]).annotate({ identifier: "Change" });
 
 const SignInReference = { environmentId: Schema.String, instanceId: Schema.String };
@@ -203,6 +260,8 @@ export const settingsContract = defineFeature("settings", {
         footer: Schema.NullOr(Schema.String),
         /** The page has a search field; its text goes through `search`. */
         searchPlaceholder: Schema.NullOr(Schema.String),
+        /** Pulling the page down asks its machines again (`refresh`). */
+        canRefresh: Schema.Boolean,
         /** The way out of a row's confirmation. */
         cancelLabel: Schema.String,
         /** The title over why a change did not work. */
@@ -313,6 +372,8 @@ export const settingsContract = defineFeature("settings", {
         "failed",
       ],
     }),
+    /** Reads the page anew from its machines; ends when they answered. */
+    refresh: command({ payload: Schema.Struct(PageReference), result: Empty, errors: ["failed"] }),
     search: command({
       payload: Schema.Struct({ ...PageReference, text: Schema.String }),
       result: Empty,

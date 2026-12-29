@@ -54,16 +54,20 @@ public struct RycoDismissButton: ToolbarContent {
   }
 
   private let label: Label
+  private let isEnabled: Bool
   private let action: @MainActor () -> Void
 
-  public init(_ label: Label = .close, action: @escaping @MainActor () -> Void) {
+  public init(
+    _ label: Label = .close, isEnabled: Bool = true, action: @escaping @MainActor () -> Void
+  ) {
     self.label = label
+    self.isEnabled = isEnabled
     self.action = action
   }
 
   public var body: some ToolbarContent {
     ToolbarItem(placement: label == .done ? .confirmationAction : .cancellationAction) {
-      RycoDismissControl(label: label, action: action)
+      RycoDismissControl(label: label, action: action).disabled(!isEnabled)
     }
   }
 }

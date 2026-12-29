@@ -6,6 +6,7 @@ import {
 import {
   hostedNodeRevokeFailure,
   type HostedNodeRevokeFailure,
+  type NodeRevokeTranslator,
 } from "@ryco/client-runtime/machineAccess/hostedNodeRevoke";
 import type {
   RemoteMachineAccessApi,
@@ -112,11 +113,12 @@ export async function runDirectAccessAction<T>(
  */
 export async function attemptHostedNodeRevoke(
   revoke: () => Promise<void>,
+  t?: NodeRevokeTranslator,
 ): Promise<HostedNodeRevokeFailure | null> {
   try {
     await revoke();
     return null;
   } catch (cause) {
-    return hostedNodeRevokeFailure(cause, "app");
+    return hostedNodeRevokeFailure(cause, "app", t);
   }
 }

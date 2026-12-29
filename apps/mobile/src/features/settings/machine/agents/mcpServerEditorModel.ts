@@ -10,7 +10,7 @@ import {
 import type { Translator } from "@ryco/client-runtime/i18n";
 import type { mobileMachineMessages } from "@ryco/client-runtime/i18n/messages/mobileMachine";
 
-import type { AgentsMenuAction } from "./agentsModel";
+import type { AgentsMenuAction } from "@ryco/mobile-core/features/settings/model/agentsModel";
 
 type AgentsTranslator = Translator<typeof mobileMachineMessages.source>;
 

@@ -28,15 +28,14 @@ const results = path.join(derivedData, "e2e");
 export type ControlRequests = Readonly<Record<string, (body: string) => Promise<string>>>;
 
 /**
- * What a running test asks of the node: `POST /pairing-link` for a link,
+ * What a running test asks of the node: `POST /pairing-link` for a link, with `{role: "client"}`
+ * for one of somebody who may not change the machine,
  * `POST /start` with `{title, text, asksFirst?, detached?, project?}` for a chat of its own,
  * `POST /repository` with `{title, empty?}` for a project with a history or with no commit at all,
  * as `{id, folder}`,
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
  * `POST /files-project` for a project with files of every kind and a chat in it,
  * `POST /change-file` with `{file, text}` to write or, with null, delete one of them,
- * `POST /files-project` for a project of its own with every kind of file, and `POST /change-file` with
- * `{file, text}` to write or delete one of them,
  * `POST /second-node` for a link to another node with a checkout of the same repository,
  * `POST /forge-node` for a link to one whose project has pull requests (`scratchForge.ts`),
  * `POST /forge-trouble` with `{what, trouble}` to have that forge refuse something or be slow,
@@ -64,7 +63,9 @@ async function startControl(
   const answer = async (request: http.IncomingMessage): Promise<string> => {
     let body = "";
     for await (const chunk of request) body += String(chunk);
-    if (request.url === "/pairing-link") return node.pairingUrl();
+    if (request.url === "/pairing-link") {
+      return node.pairingUrl((JSON.parse(body) as { role?: "client" }).role);
+    }
     if (request.url === "/send") {
       const { threadId, text } = JSON.parse(body) as { threadId: string; text: string };
       await node.sendMessage(threadId, text);

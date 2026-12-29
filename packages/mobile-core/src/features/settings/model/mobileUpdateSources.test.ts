@@ -1,7 +1,7 @@
 import { EnvironmentId } from "@ryco/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { mobileUpdateSource, type MobileUpdateMachine } from "./mobileUpdateSources";
+import { mobileUpdateSource, type MobileUpdateMachine } from "./mobileUpdateSources.ts";
 
 const machine: MobileUpdateMachine = {
   environmentId: EnvironmentId.make("node"),

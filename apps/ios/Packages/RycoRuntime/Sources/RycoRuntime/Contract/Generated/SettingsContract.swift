@@ -5,17 +5,20 @@ public struct SettingsPageTopic: BridgeTopic, Codable, Hashable {
   public var page: SettingsPageId
   public var environmentId: String?
   public var projectId: String?
+  public var instanceId: String?
 
-  public init(page: SettingsPageId, environmentId: String?, projectId: String?) {
+  public init(page: SettingsPageId, environmentId: String?, projectId: String?, instanceId: String? = nil) {
     self.page = page
     self.environmentId = environmentId
     self.projectId = projectId
+    self.instanceId = instanceId
   }
 
   private enum CodingKeys: String, CodingKey {
     case page
     case environmentId
     case projectId
+    case instanceId
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -23,12 +26,14 @@ public struct SettingsPageTopic: BridgeTopic, Codable, Hashable {
     try container.encode(self.page, forKey: .page)
     try container.encode(self.environmentId, forKey: .environmentId)
     try container.encode(self.projectId, forKey: .projectId)
+    try container.encodeIfPresent(self.instanceId, forKey: .instanceId)
   }
 
   public static func == (left: SettingsPageTopic, right: SettingsPageTopic) -> Bool {
     guard left.page == right.page else { return false }
     guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
     guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.instanceId, right.instanceId) else { return false }
     return true
   }
 
@@ -40,15 +45,17 @@ public struct SettingsPageTopic: BridgeTopic, Codable, Hashable {
     public var intro: String?
     public var footer: String?
     public var searchPlaceholder: String?
+    public var canRefresh: Bool
     public var cancelLabel: String
     public var changeFailed: String
 
-    public init(loading: String?, title: String, intro: String?, footer: String?, searchPlaceholder: String?, cancelLabel: String, changeFailed: String) {
+    public init(loading: String?, title: String, intro: String?, footer: String?, searchPlaceholder: String?, canRefresh: Bool, cancelLabel: String, changeFailed: String) {
       self.loading = loading
       self.title = title
       self.intro = intro
       self.footer = footer
       self.searchPlaceholder = searchPlaceholder
+      self.canRefresh = canRefresh
       self.cancelLabel = cancelLabel
       self.changeFailed = changeFailed
     }
@@ -59,6 +66,7 @@ public struct SettingsPageTopic: BridgeTopic, Codable, Hashable {
       case intro
       case footer
       case searchPlaceholder
+      case canRefresh
       case cancelLabel
       case changeFailed
     }
@@ -70,6 +78,7 @@ public struct SettingsPageTopic: BridgeTopic, Codable, Hashable {
       try container.encode(self.intro, forKey: .intro)
       try container.encode(self.footer, forKey: .footer)
       try container.encode(self.searchPlaceholder, forKey: .searchPlaceholder)
+      try container.encode(self.canRefresh, forKey: .canRefresh)
       try container.encode(self.cancelLabel, forKey: .cancelLabel)
       try container.encode(self.changeFailed, forKey: .changeFailed)
     }
@@ -80,6 +89,7 @@ public struct SettingsPageTopic: BridgeTopic, Codable, Hashable {
       guard ExactText.equal(left.intro, right.intro) else { return false }
       guard ExactText.equal(left.footer, right.footer) else { return false }
       guard ExactText.equal(left.searchPlaceholder, right.searchPlaceholder) else { return false }
+      guard left.canRefresh == right.canRefresh else { return false }
       guard ExactText.equal(left.cancelLabel, right.cancelLabel) else { return false }
       guard ExactText.equal(left.changeFailed, right.changeFailed) else { return false }
       return true
@@ -394,13 +404,15 @@ public struct SettingsChangeCommand: BridgeCommand, Codable, Hashable {
   public var page: SettingsPageId
   public var environmentId: String?
   public var projectId: String?
+  public var instanceId: String?
   public var row: String
   public var change: SettingsChange
 
-  public init(page: SettingsPageId, environmentId: String?, projectId: String?, row: String, change: SettingsChange) {
+  public init(page: SettingsPageId, environmentId: String?, projectId: String?, instanceId: String? = nil, row: String, change: SettingsChange) {
     self.page = page
     self.environmentId = environmentId
     self.projectId = projectId
+    self.instanceId = instanceId
     self.row = row
     self.change = change
   }
@@ -409,6 +421,7 @@ public struct SettingsChangeCommand: BridgeCommand, Codable, Hashable {
     case page
     case environmentId
     case projectId
+    case instanceId
     case row
     case change
   }
@@ -418,6 +431,7 @@ public struct SettingsChangeCommand: BridgeCommand, Codable, Hashable {
     try container.encode(self.page, forKey: .page)
     try container.encode(self.environmentId, forKey: .environmentId)
     try container.encode(self.projectId, forKey: .projectId)
+    try container.encodeIfPresent(self.instanceId, forKey: .instanceId)
     try container.encode(self.row, forKey: .row)
     try container.encode(self.change, forKey: .change)
   }
@@ -426,6 +440,7 @@ public struct SettingsChangeCommand: BridgeCommand, Codable, Hashable {
     guard left.page == right.page else { return false }
     guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
     guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.instanceId, right.instanceId) else { return false }
     guard ExactText.equal(left.row, right.row) else { return false }
     guard left.change == right.change else { return false }
     return true
@@ -447,16 +462,63 @@ public struct SettingsChangeCommand: BridgeCommand, Codable, Hashable {
   }
 }
 
+public struct SettingsRefreshCommand: BridgeCommand, Codable, Hashable {
+  public var page: SettingsPageId
+  public var environmentId: String?
+  public var projectId: String?
+  public var instanceId: String?
+
+  public init(page: SettingsPageId, environmentId: String?, projectId: String?, instanceId: String? = nil) {
+    self.page = page
+    self.environmentId = environmentId
+    self.projectId = projectId
+    self.instanceId = instanceId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case page
+    case environmentId
+    case projectId
+    case instanceId
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.page, forKey: .page)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.projectId, forKey: .projectId)
+    try container.encodeIfPresent(self.instanceId, forKey: .instanceId)
+  }
+
+  public static func == (left: SettingsRefreshCommand, right: SettingsRefreshCommand) -> Bool {
+    guard left.page == right.page else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.instanceId, right.instanceId) else { return false }
+    return true
+  }
+
+  public static let name = "settings.refresh"
+
+  public typealias Result = EmptyResult
+
+  public enum Failure: String, CommandFailureCode, CaseIterable {
+    case failed
+  }
+}
+
 public struct SettingsSearchCommand: BridgeCommand, Codable, Hashable {
   public var page: SettingsPageId
   public var environmentId: String?
   public var projectId: String?
+  public var instanceId: String?
   public var text: String
 
-  public init(page: SettingsPageId, environmentId: String?, projectId: String?, text: String) {
+  public init(page: SettingsPageId, environmentId: String?, projectId: String?, instanceId: String? = nil, text: String) {
     self.page = page
     self.environmentId = environmentId
     self.projectId = projectId
+    self.instanceId = instanceId
     self.text = text
   }
 
@@ -464,6 +526,7 @@ public struct SettingsSearchCommand: BridgeCommand, Codable, Hashable {
     case page
     case environmentId
     case projectId
+    case instanceId
     case text
   }
 
@@ -472,6 +535,7 @@ public struct SettingsSearchCommand: BridgeCommand, Codable, Hashable {
     try container.encode(self.page, forKey: .page)
     try container.encode(self.environmentId, forKey: .environmentId)
     try container.encode(self.projectId, forKey: .projectId)
+    try container.encodeIfPresent(self.instanceId, forKey: .instanceId)
     try container.encode(self.text, forKey: .text)
   }
 
@@ -479,6 +543,7 @@ public struct SettingsSearchCommand: BridgeCommand, Codable, Hashable {
     guard left.page == right.page else { return false }
     guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
     guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.instanceId, right.instanceId) else { return false }
     guard ExactText.equal(left.text, right.text) else { return false }
     return true
   }
@@ -689,23 +754,33 @@ public enum SettingsPageId: String, Codable, Hashable, Sendable, CaseIterable {
   case about
   case diagnostics
   case accounts
+  case machineProviders = "machine-providers"
+  case machineProvider = "machine-provider"
+  case machineAgents = "machine-agents"
+  case machineWork = "machine-work"
+  case machineSystem = "machine-system"
+  case updates
+  case hub
 }
 
 public struct SettingsTargetSheet: Codable, Hashable, Sendable {
   public var page: SettingsPageId
   public var environmentId: String?
   public var projectId: String?
+  public var instanceId: String?
 
-  public init(page: SettingsPageId, environmentId: String?, projectId: String?) {
+  public init(page: SettingsPageId, environmentId: String?, projectId: String?, instanceId: String? = nil) {
     self.page = page
     self.environmentId = environmentId
     self.projectId = projectId
+    self.instanceId = instanceId
   }
 
   private enum CodingKeys: String, CodingKey {
     case page
     case environmentId
     case projectId
+    case instanceId
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -713,12 +788,14 @@ public struct SettingsTargetSheet: Codable, Hashable, Sendable {
     try container.encode(self.page, forKey: .page)
     try container.encode(self.environmentId, forKey: .environmentId)
     try container.encode(self.projectId, forKey: .projectId)
+    try container.encodeIfPresent(self.instanceId, forKey: .instanceId)
   }
 
   public static func == (left: SettingsTargetSheet, right: SettingsTargetSheet) -> Bool {
     guard left.page == right.page else { return false }
     guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
     guard ExactText.equal(left.projectId, right.projectId) else { return false }
+    guard ExactText.equal(left.instanceId, right.instanceId) else { return false }
     return true
   }
 }
@@ -739,6 +816,35 @@ public struct SettingsTargetSignIn: Codable, Hashable, Sendable {
   }
 }
 
+public struct SettingsTargetProvider: Codable, Hashable, Sendable {
+  public var environmentId: String
+  public var instanceId: String
+
+  public init(environmentId: String, instanceId: String) {
+    self.environmentId = environmentId
+    self.instanceId = instanceId
+  }
+
+  public static func == (left: SettingsTargetProvider, right: SettingsTargetProvider) -> Bool {
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
+    guard ExactText.equal(left.instanceId, right.instanceId) else { return false }
+    return true
+  }
+}
+
+public struct SettingsTargetWeb: Codable, Hashable, Sendable {
+  public var url: String
+
+  public init(url: String) {
+    self.url = url
+  }
+
+  public static func == (left: SettingsTargetWeb, right: SettingsTargetWeb) -> Bool {
+    guard ExactText.equal(left.url, right.url) else { return false }
+    return true
+  }
+}
+
 public struct SettingsTargetSystemNotifications: Codable, Hashable, Sendable {
   public init() {}
 }
@@ -747,12 +853,16 @@ public enum SettingsTarget: Codable, Hashable, Sendable {
   case route(SettingsTargetRoute)
   case sheet(SettingsTargetSheet)
   case signIn(SettingsTargetSignIn)
+  case provider(SettingsTargetProvider)
+  case web(SettingsTargetWeb)
   case systemNotifications(SettingsTargetSystemNotifications)
 
   private enum Tag: String, Codable {
     case route = "route"
     case sheet = "sheet"
     case signIn = "sign-in"
+    case provider = "provider"
+    case web = "web"
     case systemNotifications = "system-notifications"
   }
 
@@ -765,6 +875,8 @@ public enum SettingsTarget: Codable, Hashable, Sendable {
     case .route: self = .route(try SettingsTargetRoute(from: decoder))
     case .sheet: self = .sheet(try SettingsTargetSheet(from: decoder))
     case .signIn: self = .signIn(try SettingsTargetSignIn(from: decoder))
+    case .provider: self = .provider(try SettingsTargetProvider(from: decoder))
+    case .web: self = .web(try SettingsTargetWeb(from: decoder))
     case .systemNotifications: self = .systemNotifications(try SettingsTargetSystemNotifications(from: decoder))
     }
   }
@@ -780,6 +892,12 @@ public enum SettingsTarget: Codable, Hashable, Sendable {
       try value.encode(to: encoder)
     case .signIn(let value):
       try container.encode(Tag.signIn, forKey: .tag)
+      try value.encode(to: encoder)
+    case .provider(let value):
+      try container.encode(Tag.provider, forKey: .tag)
+      try value.encode(to: encoder)
+    case .web(let value):
+      try container.encode(Tag.web, forKey: .tag)
       try value.encode(to: encoder)
     case .systemNotifications(let value):
       try container.encode(Tag.systemNotifications, forKey: .tag)
@@ -911,6 +1029,105 @@ public struct SettingsControlText: Codable, Hashable, Sendable {
   }
 }
 
+public struct SettingsPromptField: Codable, Hashable, Sendable {
+  public var id: String
+  public var label: String
+  public var placeholder: String
+  public var text: String
+  public var isSecret: Bool
+  public var isMultiline: Bool
+  public var isNumeric: Bool
+
+  public init(id: String, label: String, placeholder: String, text: String, isSecret: Bool, isMultiline: Bool, isNumeric: Bool) {
+    self.id = id
+    self.label = label
+    self.placeholder = placeholder
+    self.text = text
+    self.isSecret = isSecret
+    self.isMultiline = isMultiline
+    self.isNumeric = isNumeric
+  }
+
+  public static func == (left: SettingsPromptField, right: SettingsPromptField) -> Bool {
+    guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard ExactText.equal(left.placeholder, right.placeholder) else { return false }
+    guard ExactText.equal(left.text, right.text) else { return false }
+    guard left.isSecret == right.isSecret else { return false }
+    guard left.isMultiline == right.isMultiline else { return false }
+    guard left.isNumeric == right.isNumeric else { return false }
+    return true
+  }
+}
+
+public struct SettingsPromptToggle: Codable, Hashable, Sendable {
+  public var label: String
+  public var isOn: Bool
+
+  public init(label: String, isOn: Bool) {
+    self.label = label
+    self.isOn = isOn
+  }
+
+  public static func == (left: SettingsPromptToggle, right: SettingsPromptToggle) -> Bool {
+    guard ExactText.equal(left.label, right.label) else { return false }
+    guard left.isOn == right.isOn else { return false }
+    return true
+  }
+}
+
+public struct SettingsControlPrompt: Codable, Hashable, Sendable {
+  public var title: String
+  public var message: String?
+  public var fields: [SettingsPromptField]
+  public var toggle: SettingsPromptToggle?
+  public var confirmLabel: String
+  public var removeLabel: String?
+  public var asksFirst: Bool
+
+  public init(title: String, message: String?, fields: [SettingsPromptField], toggle: SettingsPromptToggle?, confirmLabel: String, removeLabel: String?, asksFirst: Bool) {
+    self.title = title
+    self.message = message
+    self.fields = fields
+    self.toggle = toggle
+    self.confirmLabel = confirmLabel
+    self.removeLabel = removeLabel
+    self.asksFirst = asksFirst
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case title
+    case message
+    case fields
+    case toggle
+    case confirmLabel
+    case removeLabel
+    case asksFirst
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.message, forKey: .message)
+    try container.encode(self.fields, forKey: .fields)
+    try container.encode(self.toggle, forKey: .toggle)
+    try container.encode(self.confirmLabel, forKey: .confirmLabel)
+    try container.encode(self.removeLabel, forKey: .removeLabel)
+    try container.encode(self.asksFirst, forKey: .asksFirst)
+  }
+
+  public static func == (left: SettingsControlPrompt, right: SettingsControlPrompt) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    guard left.fields == right.fields else { return false }
+    guard left.toggle == right.toggle else { return false }
+    guard ExactText.equal(left.confirmLabel, right.confirmLabel) else { return false }
+    guard ExactText.equal(left.removeLabel, right.removeLabel) else { return false }
+    guard left.asksFirst == right.asksFirst else { return false }
+    return true
+  }
+}
+
 public struct SettingsControlCopy: Codable, Hashable, Sendable {
   public var text: String
 
@@ -1013,6 +1230,7 @@ public enum SettingsControl: Codable, Hashable, Sendable {
   case menu(SettingsControlMenu)
   case chips(SettingsControlChips)
   case text(SettingsControlText)
+  case prompt(SettingsControlPrompt)
   case `copy`(SettingsControlCopy)
   case appIcons(SettingsControlAppIcons)
 
@@ -1027,6 +1245,7 @@ public enum SettingsControl: Codable, Hashable, Sendable {
     case menu = "menu"
     case chips = "chips"
     case text = "text"
+    case prompt = "prompt"
     case `copy` = "copy"
     case appIcons = "app-icons"
   }
@@ -1047,6 +1266,7 @@ public enum SettingsControl: Codable, Hashable, Sendable {
     case .menu: self = .menu(try SettingsControlMenu(from: decoder))
     case .chips: self = .chips(try SettingsControlChips(from: decoder))
     case .text: self = .text(try SettingsControlText(from: decoder))
+    case .prompt: self = .prompt(try SettingsControlPrompt(from: decoder))
     case .`copy`: self = .`copy`(try SettingsControlCopy(from: decoder))
     case .appIcons: self = .appIcons(try SettingsControlAppIcons(from: decoder))
     }
@@ -1084,6 +1304,9 @@ public enum SettingsControl: Codable, Hashable, Sendable {
       try value.encode(to: encoder)
     case .text(let value):
       try container.encode(Tag.text, forKey: .tag)
+      try value.encode(to: encoder)
+    case .prompt(let value):
+      try container.encode(Tag.prompt, forKey: .tag)
       try value.encode(to: encoder)
     case .`copy`(let value):
       try container.encode(Tag.`copy`, forKey: .tag)
@@ -1362,12 +1585,29 @@ public struct SettingsChangeText: Codable, Hashable, Sendable {
   }
 }
 
+public struct SettingsChangePrompt: Codable, Hashable, Sendable {
+  public var texts: [String]
+  public var isOn: Bool
+
+  public init(texts: [String], isOn: Bool) {
+    self.texts = texts
+    self.isOn = isOn
+  }
+
+  public static func == (left: SettingsChangePrompt, right: SettingsChangePrompt) -> Bool {
+    guard ExactText.equal(left.texts, right.texts) else { return false }
+    guard left.isOn == right.isOn else { return false }
+    return true
+  }
+}
+
 public enum SettingsChange: Codable, Hashable, Sendable {
   case tap(SettingsChangeTap)
   case `switch`(SettingsChangeSwitch)
   case step(SettingsChangeStep)
   case choose(SettingsChangeChoose)
   case text(SettingsChangeText)
+  case prompt(SettingsChangePrompt)
 
   private enum Tag: String, Codable {
     case tap = "tap"
@@ -1375,6 +1615,7 @@ public enum SettingsChange: Codable, Hashable, Sendable {
     case step = "step"
     case choose = "choose"
     case text = "text"
+    case prompt = "prompt"
   }
 
   private enum TagKey: String, CodingKey {
@@ -1388,6 +1629,7 @@ public enum SettingsChange: Codable, Hashable, Sendable {
     case .step: self = .step(try SettingsChangeStep(from: decoder))
     case .choose: self = .choose(try SettingsChangeChoose(from: decoder))
     case .text: self = .text(try SettingsChangeText(from: decoder))
+    case .prompt: self = .prompt(try SettingsChangePrompt(from: decoder))
     }
   }
 
@@ -1408,6 +1650,9 @@ public enum SettingsChange: Codable, Hashable, Sendable {
       try value.encode(to: encoder)
     case .text(let value):
       try container.encode(Tag.text, forKey: .tag)
+      try value.encode(to: encoder)
+    case .prompt(let value):
+      try container.encode(Tag.prompt, forKey: .tag)
       try value.encode(to: encoder)
     }
   }
@@ -1448,5 +1693,5 @@ public struct SettingsVoice: Codable, Hashable, Sendable {
 }
 
 public enum SettingsContract {
-  public static let fingerprint = "e7070fc7933f43c4"
+  public static let fingerprint = "5ef2fb62f3d10f9b"
 }

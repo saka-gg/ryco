@@ -50,8 +50,8 @@ export interface ScratchNode {
   readonly environmentId: string;
   /** The file of its data, to be written to only where nothing else can make what a test needs. */
   readonly database: string;
-  /** A fresh one-time link; each one pairs one device. */
-  readonly pairingUrl: () => Promise<string>;
+  /** A fresh one-time link; each one pairs one device, as an owner unless told otherwise. */
+  readonly pairingUrl: (role?: "owner" | "client") => Promise<string>;
   /**
    * Starts a chat and waits for the agent's reply. Resolves to the thread's id. `scratchAgent.ts`
    * says what a prompt can ask for.
@@ -461,9 +461,9 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
       await command("project", "add", folder, "--title", "Reread");
       await command("project", "remove", folder);
     },
-    pairingUrl: async () => {
+    pairingUrl: async (role = "owner") => {
       const issued = await command(
-        ...["auth", "pairing", "create", "--role", "owner", "--base-url", origin, "--json"],
+        ...["auth", "pairing", "create", "--role", role, "--base-url", origin, "--json"],
       );
       return (JSON.parse(issued) as { pairUrl: string }).pairUrl;
     },

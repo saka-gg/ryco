@@ -23,6 +23,8 @@ export async function startSettingsHost(
   options: {
     readonly storage?: Map<string, string>;
     readonly api?: Readonly<Record<string, unknown>>;
+    /** Calls the machines answer beside their settings. */
+    readonly server?: Readonly<Record<string, unknown>>;
   } = {},
 ) {
   const settingsOf = () => getEnvironmentServerConfigsSnapshot().get(STUDIO)!.settings;
@@ -36,6 +38,7 @@ export async function startSettingsHost(
         updateSettings,
         getProjectPreferences: async ({ projectId }: { readonly projectId?: string }) =>
           testEffectivePreferences(settingsOf(), projectId),
+        ...options.server,
       },
       ...options.api,
     },

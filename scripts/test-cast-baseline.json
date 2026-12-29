@@ -1,11 +1,11 @@
 {
   "apps/desktop": 137,
-  "apps/mobile": 248,
+  "apps/mobile": 231,
   "apps/server": 1212,
   "apps/web": 704,
   "packages/client-runtime": 544,
   "packages/contracts": 20,
-  "packages/mobile-core": 252,
+  "packages/mobile-core": 268,
   "packages/shared": 60,
   "packages/ssh": 1,
   "packages/tailscale": 1,

@@ -122,6 +122,7 @@ export const MachinePage = Schema.Struct({
   /** What the rows to its settings pages say on the right. */
   providersSummary: Schema.String,
   agentsSummary: Schema.String,
+  systemSummary: Schema.String,
   settingsFooter: Schema.NullOr(Schema.String),
   accessFooter: Schema.String,
   renameEnabled: Schema.Boolean,
