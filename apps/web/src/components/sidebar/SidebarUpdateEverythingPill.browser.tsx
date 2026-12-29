@@ -1,6 +1,13 @@
 import "../../index.css";
 
 import type { DesktopUpdateState } from "@ryco/contracts";
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+} from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { page } from "vite-plus/test/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
@@ -22,6 +29,12 @@ vi.mock("../../updates/useUpdateEverything", () => ({
   useNodeUpdateState: () => null,
 }));
 
+vi.mock("../../hostedHub/hubAccount", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../hostedHub/hubAccount")>()),
+  useShowsHubAccount: () => true,
+  useHubAccountDisplayName: () => "@a_long_account_name_for_testing",
+}));
+
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { setDesktopUpdateState } from "../../rpc/desktopUpdateAtoms";
 import { SidebarProvider } from "../ui/sidebar";
@@ -36,6 +49,7 @@ import {
   updatePlan,
 } from "../updates/updateEverythingTestFixtures";
 import { SidebarUpdateEverythingPill } from "./SidebarUpdateEverythingPill";
+import { SidebarChromeFooter } from "./SidebarChrome";
 
 const DESKTOP_STATE: DesktopUpdateState = {
   enabled: true,
@@ -69,13 +83,11 @@ function setController(overrides: Partial<UpdateEverythingController> = {}) {
 const pill = () => document.querySelector<HTMLElement>('[data-slot="update-everything-pill"]');
 const pillButton = (name: RegExp) => page.getByRole("button", { name });
 
-function Harness() {
+function Harness({ children }: { children?: ReactNode }) {
   return (
     <AppAtomRegistryProvider>
       <SidebarProvider>
-        <div style={{ width: 240 }}>
-          <SidebarUpdateEverythingPill />
-        </div>
+        <div style={{ width: 240 }}>{children ?? <SidebarUpdateEverythingPill />}</div>
       </SidebarProvider>
     </AppAtomRegistryProvider>
   );
@@ -121,6 +133,40 @@ describe("the sidebar Update everything pill", () => {
     setController({ plan: EMPTY_PLAN });
     await mounted.rerender(<Harness />);
     await expect.poll(() => pill()).toBeNull();
+  });
+
+  it("shows updates above one compact row, releasing the space on dismissal", async () => {
+    await page.viewport(1_280, 720);
+    setController();
+    const router = createRouter({
+      routeTree: createRootRoute({ component: SidebarChromeFooter }),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    mounted = await render(
+      <Harness>
+        <RouterProvider router={router} />
+      </Harness>,
+    );
+
+    await expect.element(pillButton(/^Update everything/)).toBeVisible();
+    const account = page.getByRole("button", { name: /^Account: @a_long/ }).element();
+    const footer = account.closest<HTMLElement>('[data-slot="sidebar-footer"]')!;
+    await expect
+      .poll(() => account.getBoundingClientRect().top)
+      .toBeGreaterThanOrEqual(pill()!.getBoundingClientRect().bottom);
+    await page.getByRole("button", { name: "Dismiss update notice" }).click();
+    await expect.poll(() => pill()).toBeNull();
+
+    const row = account.getBoundingClientRect();
+    for (const action of [
+      page.getByRole("button", { name: "Connected apps" }),
+      page.getByRole("link", { name: "Open statistics" }),
+      page.getByRole("button", { name: "Settings" }),
+    ]) {
+      expect(action.element().getBoundingClientRect().top).toBeCloseTo(row.top);
+    }
+    expect(footer.scrollWidth).toBe(footer.clientWidth);
+    expect(footer.clientHeight).toBeLessThan(2 * row.height);
   });
 
   it("dismisses until the plan changes", async () => {
