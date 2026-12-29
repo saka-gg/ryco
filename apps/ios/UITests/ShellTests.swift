@@ -27,7 +27,9 @@ import XCTest
 
     for tab in ["Tasks", "Pull requests", "Usage", "Settings"] {
       app.tabBars.buttons[tab].tap()
-      try require(app.navigationBars[tab], "The tab \(tab) did not open.")
+      // Tasks shows its title in the list until that scrolls, as Chats does.
+      let title = tab == "Tasks" ? app.staticTexts[tab] : app.navigationBars[tab]
+      try require(title, "The tab \(tab) did not open.")
       screenshot("tab \(tab)")
     }
     screenshotInBothAppearances("settings")
