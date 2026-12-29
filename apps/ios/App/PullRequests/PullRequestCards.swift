@@ -176,7 +176,9 @@ struct PullRequestMenu: ToolbarContent {
             .accessibilityLabel(webLink.accessibilityLabel)
         }
       } label: {
-        Image(systemName: "ellipsis")
+        RycoSymbol("ellipsis", size: 17, weight: .medium)
+          .frame(width: 36, height: 36)
+          .contentShape(.circle)
       }
       .tint(.ryco.foreground)
       .accessibilityLabel(header.menuLabel)

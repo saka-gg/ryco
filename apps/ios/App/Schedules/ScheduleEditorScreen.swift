@@ -93,7 +93,7 @@ private struct AutomationForm: View {
       Button {
         save(on: page)
       } label: {
-        AutomationBarLabel(saveLabel)
+        RycoBarLabel(saveLabel)
       }
       .disabled(!form.canSave)
       .accessibilityIdentifier("automation.form.save")

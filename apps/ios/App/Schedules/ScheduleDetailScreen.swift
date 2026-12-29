@@ -107,7 +107,7 @@ private struct AutomationPage: View {
         Button {
           edit(.edit)
         } label: {
-          AutomationBarLabel(detail.editLabel)
+          RycoBarLabel(detail.editLabel)
         }
         .disabled(!detail.canChange)
         .accessibilityIdentifier("automation.edit")

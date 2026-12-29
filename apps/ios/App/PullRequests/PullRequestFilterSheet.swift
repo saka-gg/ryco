@@ -62,9 +62,13 @@ struct PullRequestFilterSheet: View {
       .screenBackground()
       .toolbar {
         ToolbarItem(placement: .topBarLeading) {
-          Button(words.reset) { change(.reset(.init())) }
-            .disabled(filters.active == 0)
-            .accessibilityIdentifier("pullrequests.filter.reset")
+          Button {
+            change(.reset(.init()))
+          } label: {
+            RycoBarLabel(words.reset)
+          }
+          .disabled(filters.active == 0)
+          .accessibilityIdentifier("pullrequests.filter.reset")
         }
         RycoDismissButton(.done) { dismiss() }
       }

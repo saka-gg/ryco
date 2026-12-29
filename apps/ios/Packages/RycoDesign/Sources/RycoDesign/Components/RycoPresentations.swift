@@ -78,14 +78,25 @@ struct RycoDismissControl: View {
       case .close:
         Button("Close", systemImage: "xmark", action: action)
           .accessibilityIdentifier("shell.close")
-      case .cancel: Button("Cancel", action: action).font(.system(size: 17))
+      case .cancel: Button(action: action) { RycoBarLabel("Cancel") }
       case .done:
-        Button("Done", action: action).font(.system(size: 17)).accessibilityIdentifier("shell.done")
+        Button(action: action) { RycoBarLabel("Done") }.accessibilityIdentifier("shell.done")
       }
     }
     .tint(.ryco.foreground)
-    // As the system's own bar buttons: the bar does not grow with its text.
     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+  }
+}
+
+/// The word on a button of a navigation bar. As on the system's own ones its size is fixed: the bar
+/// does not grow with the text.
+public struct RycoBarLabel: View {
+  private let text: String
+
+  public init(_ text: String) { self.text = text }
+
+  public var body: some View {
+    Text(text).font(.system(size: 17)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
   }
 }
 

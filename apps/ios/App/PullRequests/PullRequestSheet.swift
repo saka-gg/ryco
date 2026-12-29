@@ -121,7 +121,7 @@ struct PullRequestSheet: View {
           Button {
             submit(sheet)
           } label: {
-            Text(sheet.submitLabel).fontWeight(.semibold)
+            RycoBarLabel(sheet.submitLabel).fontWeight(.semibold)
           }
           .disabled(!sheet.canSubmit)
           .accessibilityIdentifier("pullrequest.sheet.submit")

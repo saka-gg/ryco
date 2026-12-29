@@ -195,6 +195,8 @@ private struct SavingNote: ToolbarContent {
   private var text: some View {
     Text(words.saving)
       .rycoFont(.caption)
+      // The bar does not grow with the text.
+      .dynamicTypeSize(...DynamicTypeSize.xxLarge)
       .foregroundStyle(.ryco.foregroundTertiary)
       .fixedSize()
       .accessibilityIdentifier("task.saving")
