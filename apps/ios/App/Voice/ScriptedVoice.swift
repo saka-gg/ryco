@@ -6,7 +6,7 @@
   /// line each, half a second apart.
   ///
   ///     refused               neither the microphone nor recognition is allowed
-  ///     languages de-DE       those the phone recognizes by itself; without the line, en-US
+  ///     languages de-DE       those the phone recognizes by itself; without the line, every one
   ///     hear Fix the          words that may still change
   ///     final Fix the build.  the last text of a piece of speech
   ///     wait 3                seconds of silence
@@ -28,7 +28,10 @@
     func requestPermission() async -> Bool { !lines.contains { $0.word == "refused" } }
 
     func onDeviceLocales(for languages: [String]) async -> [String] {
-      guard let line = lines.first(where: { $0.word == "languages" }) else { return ["en-US"] }
+      guard let line = lines.first(where: { $0.word == "languages" }) else {
+        // The keyboard is whichever was used last on this simulator.
+        return languages
+      }
       return line.rest.split(separator: ",").map(String.init)
     }
 
