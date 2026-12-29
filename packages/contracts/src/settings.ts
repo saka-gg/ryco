@@ -515,7 +515,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       Schema.annotateKey({
         title: "Steered messages",
         description:
-          "When Claude reads a message steered into a running turn. At the next step, the reply or tool call in progress finishes first. Interrupting stops it at once.",
+          "When Claude reads a message steered into a running turn. At the next step, the reply or tool call in progress finishes first and Claude carries on with your message. Interrupting ends the request in progress and runs your message as a new one.",
         providerSettingsForm: {
           control: "select",
           options: [

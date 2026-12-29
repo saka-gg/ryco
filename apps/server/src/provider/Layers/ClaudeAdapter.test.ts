@@ -1403,6 +1403,9 @@ describe("ClaudeAdapterLive", () => {
       assert.deepEqual(createInput?.options.settings, {
         ultracode: true,
       });
+      // Named whenever settings are sent, so the SDK's coming default never moves them to a
+      // channel an older Claude Code cannot read.
+      assert.equal(createInput?.options.settingsDelivery, "argv");
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),
@@ -1552,6 +1555,7 @@ describe("ClaudeAdapterLive", () => {
 
       const createInput = harness.getLastCreateQueryInput();
       assert.equal(createInput?.options.settings, undefined);
+      assert.equal(createInput?.options.settingsDelivery, undefined);
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),

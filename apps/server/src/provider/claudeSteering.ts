@@ -18,9 +18,10 @@ import type { ProviderRuntimeTurnStatus } from "@ryco/contracts";
 /**
  * When Claude reads a steered message (`ClaudeSettings.steerDelivery`).
  * - `nextStep`: at the turn's next step. The reply or tool call in progress finishes first, so
- *   nothing is cut off; Claude Code makes a slow search or fetch step aside for the message.
- * - `now`: at once. Claude Code aborts the request in progress, which cuts the paragraph being
- *   written and fails the tool calls in flight.
+ *   nothing is cut off, and the message is answered in the same request.
+ * - `now`: Claude Code aborts the request in progress and runs the message as its next one.
+ *   Against 2.1.358 a running command still finished first, and the aborted result reported no
+ *   queued work, so the steer's reply opened a background turn (docs/providers/claude.md).
  */
 export type ClaudeSteerDelivery = "nextStep" | "now";
 

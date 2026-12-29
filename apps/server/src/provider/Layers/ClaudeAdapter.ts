@@ -4800,7 +4800,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         : {}),
       ...(permissionMode ? { permissionMode } : {}),
       ...(permissionMode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
-      ...(Object.keys(settings).length > 0 ? { settings } : {}),
+      // Named with the settings, as the SDK asks of an app that starts its own Claude Code: on
+      // the command line they reach every Claude Code version, where `initialize` needs 2.1.327.
+      // They hold no secrets (thinking, fast mode, compaction window, plugin and skill switches).
+      ...(Object.keys(settings).length > 0 ? { settings, settingsDelivery: "argv" as const } : {}),
       ...(existingResumeSessionId ? { resume: existingResumeSessionId } : {}),
       // Only a rewind pins the resume point: a plain resume follows the newest leaf.
       ...(existingResumeSessionId && resumeState?.rewindAt

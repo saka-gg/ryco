@@ -493,16 +493,15 @@ How it works:
 - Ryco sends the message to Claude Code as a user message with its own id and a priority. By
   default the priority is `next`: Claude Code keeps the message in its queue and reads it at the
   turn's next step, between tool calls. The paragraph it is writing and the tool calls in flight
-  finish first, so nothing is cut off, and Claude Code makes a slow search or fetch step aside
-  for the message. If the reply ends before a next step, the message runs right after it. Either
-  way it stays one Ryco turn: the message appears in that turn and the reply continues there,
-  with one working state and one completion.
+  finish first, so nothing is cut off. A running command is waited for; the Agent SDK's notes
+  say a slow search or fetch steps aside for the message instead. If the reply ends before a
+  next step, the message runs right after it. Either way it stays one Ryco turn: the message
+  appears in that turn and the reply continues there, with one working state and one completion.
 - To make a steer interrupt instead, set **Steered messages** to **Interrupt the current step**
   in the Claude instance's settings (`steerDelivery: "now"`). The message then goes out with
-  `priority: "now"`: Claude Code stops the request in progress, which ends the paragraph being
-  written and fails the tool calls in flight, and runs the message next. Use it when a long
-  command should not be allowed to finish; Stop followed by a new message does the same in two
-  steps.
+  `priority: "now"`: Claude Code ends the request in progress and runs the message as its next
+  request. It does not cut a running command short (see the checks below), so use Stop to end a
+  long command.
 - The turn waits for the steered message's reply only while Claude Code reports more queued work
   (`queued_turn_count > 0`). It never waits on a timer.
 - While Claude waits for an approval, the composer stays usable on desktop and in the app: sending
@@ -570,11 +569,25 @@ Known edges:
 
 What the two priorities do is read from Claude Code itself (2.1.337): a message with no priority
 is queued as `next` and absorbed into the running request between tool rounds, and a `now`
-message aborts the request. Not yet verified against a live Claude Code: which `terminal_reason`
-an abort reports and which `queued_turn_count` the aborted result carries. Ryco handles every
-combination above. The manual checks that settle them (steer mid-stream, steer during a Bash
-tool, Stop right after a steer on each capability level, each at both priorities) still need to
-be run and their findings recorded here.
+message aborts the request.
+
+Checked once each against a live Claude Code 2.1.358 (Agent SDK 0.3.358), with a message sent
+while a Bash `sleep 8` ran:
+
+- `next`: the command finished normally, Claude read the message with the command's result and
+  followed it in the same request. One result closed the turn: `terminal_reason: "completed"`,
+  `queued_turn_count: 0`, and `user_message_uuids` naming the prompt and the steer. No frame
+  before the result named the steer.
+- `now`: the command still ran to its end and its result was not an error. The request then
+  ended with a `success` result whose `terminal_reason` was `aborted_tools`, with
+  `queued_turn_count: 0` and only the prompt in `user_message_uuids`. Ryco waits for a steer's
+  reply only on a positive count, so here it completes the turn and the reply to the steer
+  appears in a background turn (the edge described above). What Claude Code sent after that
+  result was not recorded.
+
+Not yet verified against a live Claude Code: a steer while Claude is writing a reply rather than
+running a tool, a steer during a subagent, and Stop right after a steer on each capability
+level. Ryco handles every combination above.
 
 Replay tests play hand-authored Claude Agent SDK frames through the real adapter and orchestrator.
 They cover two of the edges above (a steer accepted as the turn finishes, and a dropped steer that
