@@ -17,7 +17,7 @@ import {
 } from "../../persistence/offlineReviews";
 import { OfflinePatchReader } from "./OfflinePatchReader";
 import { offlinePatchActions, type OfflinePatchInput } from "./offlineReviewModel";
-import type { PullRequestRepositoryChoice } from "./pullRequestRepositoriesModel";
+import type { PullRequestRepositoryChoice } from "@ryco/mobile-core/features/pullRequests/model/pullRequestRepositoriesModel";
 
 function useSavedReviews() {
   return useSyncExternalStore(subscribeOfflineReviews, offlineReviewsSnapshot);

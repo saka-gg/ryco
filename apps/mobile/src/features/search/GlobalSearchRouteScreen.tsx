@@ -13,22 +13,27 @@ import { goBackOrHome } from "../../navigation/goBackOrHome";
 import { CrossRepositorySearch } from "../pullRequests/CrossRepositorySearch";
 import { PullRequestFreshnessNotice } from "../pullRequests/PullRequestFreshnessNotice";
 import {
+  AVAILABLE_SEARCH_SCOPES,
   buildSearchSections,
+  SEARCH_COPY,
+  SEARCH_REPOSITORY_CHIPS,
   SEARCH_SCOPE_CHIP_LABELS,
   searchEmptyState,
+  searchNoResultsCopy,
+  searchNotice,
   searchQueryOf,
   searchScopeChips,
+  searchShowAllLabel,
+  searchSnippetText,
   searchSourcesLive,
   scopesForFilter,
   type SearchResult,
   type SearchGroup,
   type SearchScopeFilter,
-} from "./searchModel";
-import {
-  AVAILABLE_SEARCH_SCOPES,
-  useSearchSources,
-  usePullRequestSearchGroup,
-} from "./searchSources";
+} from "@ryco/mobile-core/features/search/model/searchModel";
+import { pullRequestSearchGroup } from "@ryco/mobile-core/features/search/model/pullRequestSearchSource";
+import { useSearchSources } from "./searchSources";
+import { useOpenSearchResult } from "./useOpenSearchResult";
 
 const SEARCH_FIELD_HEIGHT = 40;
 
@@ -71,8 +76,8 @@ export function GlobalSearchRouteScreen() {
           />
           <TextInput
             autoFocus
-            accessibilityLabel="Search chats, messages, pull requests and tasks"
-            placeholder="Search"
+            accessibilityLabel={SEARCH_COPY.fieldLabel}
+            placeholder={SEARCH_COPY.placeholder}
             placeholderTextColor={placeholderColor as string}
             value={text}
             onChangeText={setText}
@@ -90,7 +95,7 @@ export function GlobalSearchRouteScreen() {
       </View>
       <View className="pb-2">
         <ChipBar
-          accessibilityLabel="Search in"
+          accessibilityLabel={SEARCH_COPY.scopesLabel}
           items={searchScopeChips(AVAILABLE_SEARCH_SCOPES).map((scope) => ({
             key: scope,
             label: SEARCH_SCOPE_CHIP_LABELS[scope],
@@ -102,11 +107,12 @@ export function GlobalSearchRouteScreen() {
       {filter === "pullRequests" ? (
         <View className="pb-2">
           <ChipBar
-            accessibilityLabel="PR repositories"
-            items={[
-              { key: "selected", label: "Selected repository", selected: !allRepositories },
-              { key: "all", label: "All repositories", selected: allRepositories },
-            ]}
+            accessibilityLabel={SEARCH_COPY.repositoriesLabel}
+            items={SEARCH_REPOSITORY_CHIPS.map(({ key, label }) => ({
+              key,
+              label,
+              selected: (key === "all") === allRepositories,
+            }))}
             onSelect={(key) => setAllRepositories(key === "all")}
           />
         </View>
@@ -138,8 +144,8 @@ function SearchPrompt() {
     <View className="px-4 pt-16">
       <EmptyState
         variant="plain"
-        title="Search Ryco"
-        detail="Find chats, words inside their messages, pull requests and tasks."
+        title={SEARCH_COPY.prompt.title}
+        detail={SEARCH_COPY.prompt.detail}
       />
     </View>
   );
@@ -156,21 +162,14 @@ export function GlobalSearchResults(props: {
     query,
     scopes: scopesForFilter(filter, AVAILABLE_SEARCH_SCOPES),
   });
-  const notice =
-    query !== null
-      ? groups.find(
-          (group) =>
-            group.scope === "pullRequests" &&
-            (filter === "pullRequests" || group.results.length > 0),
-        )?.notice
-      : undefined;
+  const notice = searchNotice({ query, filter, groups });
   return (
     <>
       {notice ? (
         <PullRequestFreshnessNotice
           savedAt={notice.savedAt}
-          message={filter === "everything" ? `Pull requests · ${notice.message}` : notice.message}
-          action={notice.retry ? { label: "Retry", run: notice.retry } : undefined}
+          message={notice.message}
+          action={notice.retry ? { label: SEARCH_COPY.retry, run: notice.retry } : undefined}
         />
       ) : null}
       <SearchSections {...props} groups={groups} partial={!!notice} />
@@ -182,14 +181,13 @@ function AllRepositoryResults(props: {
   readonly query: string;
   readonly onFilter: (filter: SearchScopeFilter) => void;
 }) {
-  const asGroup = usePullRequestSearchGroup();
   return (
     <CrossRepositorySearch query={props.query}>
       {(answer) => (
         <SearchSections
           {...props}
           filter="pullRequests"
-          groups={[asGroup(answer)]}
+          groups={[pullRequestSearchGroup(answer)]}
           partial={answer.partial}
         />
       )}
@@ -207,6 +205,7 @@ function SearchSections(props: {
   const { query, filter, groups } = props;
   const sections = buildSearchSections(groups, filter);
   const empty = searchEmptyState({ query, sections });
+  const noResults = searchNoResultsCopy({ query, filter, partial: props.partial });
   return (
     <>
       {sections.map((section) => (
@@ -236,7 +235,7 @@ function SearchSections(props: {
               onPress={() => props.onFilter(section.scope)}
             >
               <Text className="text-sm font-ryco-medium text-accent-strong">
-                Show all {section.results.length + section.hiddenCount}
+                {searchShowAllLabel(section)}
               </Text>
             </Pressable>
           ) : null}
@@ -246,21 +245,11 @@ function SearchSections(props: {
         <SearchPrompt />
       ) : empty === "searching" ? (
         <View className="items-center pt-16">
-          <ActivityIndicator accessibilityLabel="Searching" />
+          <ActivityIndicator accessibilityLabel={SEARCH_COPY.searching} />
         </View>
       ) : empty === "no-results" ? (
         <View className="px-4 pt-16">
-          <EmptyState
-            variant="plain"
-            title={props.partial ? "No matches in available results" : "No results"}
-            detail={
-              props.partial
-                ? "Some repositories may still have matching pull requests."
-                : `Nothing matches “${query}”${
-                    filter === "everything" ? "" : ` in ${SEARCH_SCOPE_CHIP_LABELS[filter]}`
-                  }.`
-            }
-          />
+          <EmptyState variant="plain" title={noResults.title} detail={noResults.detail} />
         </View>
       ) : null}
     </>
@@ -273,12 +262,13 @@ function SearchResultRow(props: {
   readonly first: boolean;
 }) {
   const { result } = props;
+  const open = useOpenSearchResult();
   const iconColor = useThemeColor("--color-icon-muted");
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={result.accessibilityLabel}
-      onPress={result.open}
+      onPress={() => open(result)}
       className={`flex-row items-start gap-3 px-3.5 py-3 active:bg-card-alt ${
         props.first ? "" : "border-t border-border-subtle"
       }`}
@@ -296,7 +286,7 @@ function SearchResultRow(props: {
         />
         {result.snippet ? (
           <HighlightedText
-            text={`“${result.snippet}”`}
+            text={searchSnippetText(result.snippet)}
             query={props.query}
             numberOfLines={2}
             className="text-[13px] leading-[18px] text-foreground-muted"

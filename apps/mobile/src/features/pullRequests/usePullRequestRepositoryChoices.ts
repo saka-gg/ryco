@@ -5,16 +5,14 @@ import { useShallow } from "zustand/react/shallow";
 import { selectProjectsAcrossEnvironments, useStore } from "../../state/threadsRuntime";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import {
+  actingPullRequestMachine,
   derivePullRequestRepositoryChoices,
   pullRequestMachineIds,
+  readablePullRequestConnection,
   resolvePullRequestRepositoryChoice,
   type PullRequestRepositoryChoice,
-} from "./pullRequestRepositoriesModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestRepositoriesModel";
 import { usePullRequestTabState, usePullRequestTabStateLoaded } from "./usePullRequestTabState";
-
-export function readablePullRequestConnection(state: string): boolean {
-  return state === "connected" || state === "read-only";
-}
 
 function splitIds(key: string): EnvironmentId[] {
   return key.length > 0 ? (key.split("\u0000") as EnvironmentId[]) : [];
@@ -37,7 +35,7 @@ export function usePullRequestRepositoryChoices(
     .map((environment) => environment.environmentId)
     .join("\u0000");
   const actingKey = environments
-    .filter((environment) => environment.mutationReady && environment.role !== "viewer")
+    .filter((environment) => actingPullRequestMachine(environment))
     .map((environment) => environment.environmentId)
     .join("\u0000");
   const labelsKey = environments

@@ -395,6 +395,23 @@ nothing from the Hub. For a phone:
 2. The Hub has to send to the id as an APNs topic, with a key of that team. Until then the settings say that
    it cannot send to this app. The machines need no setting.
 
+### Usage
+
+`App/Usage/` draws the `usage` feature: subscription limits, what the providers recorded, and work in Ryco.
+Every number, label and bar length comes from the core; `usageDays` and `workDays` are lists, and the charts
+are drawn from them. The core asks the machines once the tab was opened, and keeps the last numbers, dimmed,
+while they answer again. Coming back to Limits asks again after a while (`usage.setFocused`). A link may name the view:
+`ryco-native://usage?tab=activity`.
+
+### Search
+
+`App/Search/` draws the `search` feature, one search across chats, messages, pull requests and tasks. The
+screen sends the whole question (`search.ask`) whenever it changes, and the core answers with sections.
+A scope is a source with `ask`, `read` and `close` (`features/search/source.ts`). None is opened, and no machine
+asked, before something is searched; each then answers when it can, at most 20 results (of messages, 20 from
+each machine). A result carries
+its target, which the screen opens through the router.
+
 ### The Hub
 
 `hostedHub/` signs in, keeps the relay connections and owns their recovery, for this app and for
@@ -708,7 +725,8 @@ CI does not build the app yet.
   "When Unlocked"; most people therefore get Open and Deny.
 - **Chats list**: the rows last seen are not kept for the next start, so after a start without a connection
   a new task has no project to choose. The undo notice belongs to the Chats tab and
-  the archive; other screens that archive or pin should share it.
+  the archive; other screens that archive or pin should share it. Command-1 to 9 on a hardware keyboard do not
+  open the first chats, as in the Expo app.
 - **Work groups** ([work-groups.md](work-groups.md)): the list folds delegated chats under their parent and shows no
   groups. `features/chats/model/inboxWorkGroupModel.ts` holds them; `features/chats/list.ts` leaves them out and
   `rows.ts` throws on their two row kinds.
@@ -727,7 +745,7 @@ CI does not build the app yet.
   system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
-- **Settings**: statistics and a machine's own settings are placeholders. The appearance page
+- **Settings**: a machine's own settings are a placeholder. The appearance page
   offers choices nothing in this app follows yet: wrapped code, haptics while a reply streams, and the
   voice and speed of read aloud. The workspace page misses Expo's "Update everything".
 - **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and

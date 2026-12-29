@@ -12,7 +12,7 @@ import {
   CALENDAR_WEEKDAY_LETTERS,
   calendarMonth,
   shiftCalendarMonth,
-} from "./taskDueCalendarModel";
+} from "@ryco/mobile-core/features/tasks/model/taskDueCalendarModel";
 
 /**
  * A task's due day: the quick picks (Today, Tomorrow, Next week, No date)

@@ -15,23 +15,25 @@ import { refreshProjectExplorerReads } from "../../rpc/projectExplorerAtoms";
 import { CheckDot, SectionTitle } from "../pullRequests/PullRequestParts";
 import { usePullRequestCheckout } from "../pullRequests/usePullRequestData";
 import { WorkflowRunSummary } from "./ActionsTab";
+import {
+  buildWorkflowRerunInput,
+  workflowRerunNotice,
+  workflowRerunTargetKey,
+  type WorkflowRerunTarget,
+} from "@ryco/mobile-core/features/sourceControl/workflowRerun";
 import { explorerScopeFromParams, parseRunIdParam } from "./projectExplorerModel";
 import { CardButton, ProblemState } from "./ProjectExplorerParts";
 import { useExplorerChange } from "./useExplorerChange";
 import { useExplorerNavigation } from "./useExplorerNavigation";
 import { useWorkflowJobLog, useWorkflowRun } from "./useProjectExplorerData";
 import {
-  buildWorkflowRerunInput,
   canRerunFailedJobs,
   deriveWorkflowLog,
   workflowJobRows,
-  workflowRerunNotice,
-  workflowRerunTargetKey,
   workflowRunRow,
   type WorkflowJobRow,
   type WorkflowLogLine,
   type WorkflowLogLineTone,
-  type WorkflowRerunTarget,
 } from "./workflowRunsModel";
 
 type ProjectWorkflowRunRouteProps = StaticScreenProps<{

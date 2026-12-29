@@ -1,11 +1,10 @@
-import { getQueuedThreadKeys } from "@ryco/client-runtime/state/message-queue";
 import { selectEnvironmentState, useStore } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ScopedThreadRef } from "@ryco/contracts";
 
 import { derived, every, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { appAccessSource } from "../access/source.ts";
-import { workspaceSource } from "../chats/sources.ts";
+import { queuedThreadsSource, workspaceSource } from "../chats/sources.ts";
 import { createActionRunner } from "./actionRunner.ts";
 import { createAppBadge } from "./model/appBadge.ts";
 import { appBadgeCounts } from "./model/appBadgeModel.ts";
@@ -151,12 +150,8 @@ function createNotificationService(core: PhoneCore) {
     onError: report("The app badge was not updated."),
   });
   const workspace = workspaceSource(core);
-  const { queueStore } = core.composer.services;
+  const queued = queuedThreadsSource(core);
   const badgeCounts = derived(appBadgeCounts);
-  const queuedKeys = derived(
-    ({ queues }: { readonly queues: Parameters<typeof getQueuedThreadKeys>[0] }) =>
-      getQueuedThreadKeys(queues),
-  );
   /** Null until this run first showed or cleared a badge. */
   let badgeShown: boolean | null = null;
   let badgeClock = Date.now();
@@ -174,7 +169,7 @@ function createNotificationService(core: PhoneCore) {
       badgeCounts({
         source: {
           ...workspace.read(),
-          localQueuedThreadIds: queuedKeys({ queues: queueStore.getState().queuesByThreadKey }),
+          localQueuedThreadIds: queued.read(),
           wokeSeenAtByThreadKey: core.wokeSeen.read(),
         },
         autoSettleAfterDays: sidebarAutoSettleAfterDays,
@@ -190,7 +185,7 @@ function createNotificationService(core: PhoneCore) {
         preferences.subscribePreferences,
         workspace.subscribe,
         core.wokeSeen.subscribe,
-        (changed) => queueStore.subscribe(changed),
+        queued.subscribe,
         (changed) =>
           every(BADGE_CLOCK_MS)(() => {
             badgeClock = Date.now();

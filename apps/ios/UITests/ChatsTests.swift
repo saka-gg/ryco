@@ -127,6 +127,25 @@ import XCTest
     try requireGone(row, "The archived chat is still listed.")
   }
 
+  func testFitsTheArchiveAtTheLargestText() async throws {
+    let node = try ScratchNode()
+    let thread = try await node.start("Archived with a rather long title")
+    try await launch(node)
+    let row = row(thread)
+    try reach(row)
+    drag(row, by: -330)
+    try requireGone(row, "The swipe did not archive.")
+    useLargestText()
+    openLink("settings/archived")
+    let archived = app.buttons["chats.archived.row.\(thread)"]
+    try require(archived, "The archive does not have the chat.", within: 60)
+    screenshot("archive largest text")
+    XCTAssertGreaterThanOrEqual(archived.frame.minX, 0)
+    XCTAssertLessThanOrEqual(archived.frame.maxX, app.frame.maxX)
+    try require(
+      app.buttons["Restore Archived with a rather long title"], "The chat cannot be restored.")
+  }
+
   func testPinsWithASwipeAndFromTheMenu() async throws {
     let node = try ScratchNode()
     let thread = try await node.start("Keep me on top")

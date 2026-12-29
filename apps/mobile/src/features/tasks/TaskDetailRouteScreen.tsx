@@ -5,7 +5,6 @@ import {
   visibleTaskThread,
   hasTaskLink,
   isThreadGroup,
-  parseTaskLinkPaste,
   selectTaskView,
   taskProjectLocked,
   useLocalTasksStore,
@@ -20,7 +19,6 @@ import type { SFSymbol } from "expo-symbols";
 import { useMemo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, LayoutAnimation, Pressable, ScrollView, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useShallow } from "zustand/react/shallow";
 
 import { ComposerAttachMenu } from "../../components/ComposerAttachMenu";
 import { SegmentedControl } from "../../components/SegmentedControl";
@@ -37,38 +35,54 @@ import { useWallClock } from "../../lib/useWallClock";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { fullThreadEntry } from "../../state/threadsRuntime";
 import { useComposerFileUploadMaxBytes } from "../../state/composerFileUpload";
-import {
-  addPickedTaskFiles,
-  dismissPendingTaskFile,
-  useTaskFileUploadsStore,
-} from "./taskFileUploads";
+import { addPickedTaskFiles, dismissPendingTaskFile, usePendingTaskFiles } from "./taskFileUploads";
 import {
   confirmDeleteTask,
+  confirmRemoveTaskFile,
   openTaskChat,
   setTaskDone,
   setTaskGroupVisibility,
   startTaskChat,
   updateTask,
 } from "./taskActions";
-import { linkableTaskChats, taskChatRows, taskLinkRows, titleToSave } from "./taskDetailModel";
+import {
+  linkableTaskChats,
+  taskChatRows,
+  taskLinkRows,
+  titleToSave,
+} from "@ryco/mobile-core/features/tasks/model/taskDetailModel";
+import {
+  DETAIL_PRIORITIES,
+  FILES_NOT_ADDED_TITLE,
+  formatTaskFileSize,
+  LINK_PROMPTS,
+  linkFromPrompt,
+  missingTaskText,
+  NOTES_SAVE_DELAY_MS,
+  TASK_DETAIL_TEXT,
+  taskChatHint,
+  taskChatsTitle,
+  taskReadOnlyReason,
+  THREAD_GROUP_CHOICES,
+  TOO_MANY_LINKS,
+  uploadingFileDetail,
+} from "@ryco/mobile-core/features/tasks/model/taskDetailText";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
-import { canEditTaskGroup, isCurrentGroupTask } from "./taskGroupsModel";
+import {
+  canEditTaskGroup,
+  isCurrentGroupTask,
+} from "@ryco/mobile-core/features/tasks/model/taskGroupsModel";
 import { TaskAssigneeField } from "./TaskAssigneeField";
 import { TaskGroupEditor } from "./TaskGroupEditor";
 import { TaskDuePicker } from "./TaskDuePicker";
 import { TaskCheckbox } from "./TaskRow";
-import { TASK_PRIORITY_LABELS, type TaskPriority } from "./tasksListModel";
-import { mobileLocalTaskWriter } from "./tasksRuntime";
+import { TASK_PRIORITY_LABELS } from "@ryco/mobile-core/features/tasks/model/tasksListModel";
 import { useMachineTasks, useTaskMachines } from "./useMachineTasks";
 
 type TaskDetailRouteScreenProps = StaticScreenProps<{
   readonly environmentId: string;
   readonly taskId: string;
 }>;
-
-const PRIORITIES: ReadonlyArray<TaskPriority> = ["low", "normal", "high", "urgent"];
-/** Notes save this long after the last keystroke (and on leaving the field). */
-const NOTES_SAVE_DELAY_MS = 700;
 
 const LINK_SYMBOLS: Readonly<Record<string, SFSymbol>> = {
   pr: "arrow.triangle.pull",
@@ -192,12 +206,6 @@ function AddButton(props: { readonly label: string; readonly onPress?: () => voi
   );
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 /**
  * One task, editable: title, notes, priority, due day, project, links, files
  * and its chats, with Start chat (or Open chat) and Delete. Every change saves
@@ -214,11 +222,12 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
   const machines = useTaskMachines();
   const machine = machines.find((candidate) => candidate.environmentId === environmentId);
   const saved = environment.saved?.ids.has(taskId) ? environment.saved : null;
-  const readOnly = !machine?.reachable || saved !== null;
+  const readOnlyReason = taskReadOnlyReason({ savedReadAt: saved?.readAt ?? null, machine });
+  const readOnly = readOnlyReason !== null;
   // The machines this phone reaches now: a chat that moved to one of them opens there.
   const environments = useHomeEnvironments();
   const task = useLocalTasksStore((state) => selectTaskView(state, environmentId, taskId));
-  const pendingFiles = useTaskFileUploadsStore(useShallow((state) => state.byTask[taskId] ?? []));
+  const pendingFiles = usePendingTaskFiles(taskId);
   const fileUploadMaxBytes = useComposerFileUploadMaxBytes(environmentId);
   const [title, setTitle] = useState(task?.title ?? "");
   const [notes, setNotes] = useState(task?.notes ?? "");
@@ -279,20 +288,13 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
   if (!task) {
     return (
       <View className="flex-1 bg-screen px-6 pt-16">
-        <EmptyState
-          variant="plain"
-          title={environment.readAt === null ? "Loading…" : "Task not found"}
-          detail={
-            environment.readAt === null
-              ? ""
-              : "It may have been deleted on another device. Close this sheet to go back."
-          }
-        />
+        <EmptyState variant="plain" {...missingTaskText(environment.readAt !== null)} />
       </View>
     );
   }
 
   const done = task.state === "done";
+  const hint = taskChatHint(task);
   const chats = taskChatRows(task, readThread, readThread, privacy);
   const links = taskLinkRows(task.links, readThread, (linkedEnvironmentId) =>
     environments.some(
@@ -331,28 +333,17 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
   const addLink = (link: LocalTaskLink) => {
     if (hasTaskLink(task.links, link)) return;
     if (task.links.length >= LOCAL_TASK_MAX_LINKS) {
-      Alert.alert("Too many links", `A task holds up to ${LOCAL_TASK_MAX_LINKS} links.`);
+      Alert.alert(TOO_MANY_LINKS.title, TOO_MANY_LINKS.message);
       return;
     }
     void Haptics.selectionAsync();
     setLinks([...task.links, link]);
   };
-  const promptLink = () =>
-    Alert.prompt(
-      "Add a link",
-      "Paste a pull request, issue or Jira URL, a Jira key, or any web address.",
-      (text) => {
-        const link = parseTaskLinkPaste(text);
-        if (link) addLink(link);
-        else Alert.alert("Not a link", "That isn’t a URL or a Jira key.");
-      },
-      "plain-text",
-    );
-  const promptBranch = () =>
-    Alert.prompt("Link a branch", "Its name, as git knows it.", (text) => {
-      const name = text.trim();
-      if (name.length > 0 && name.length <= 255 && !/\s/.test(name))
-        addLink({ kind: "branch", name });
+  const promptLink = (kind: keyof typeof LINK_PROMPTS) =>
+    Alert.prompt(LINK_PROMPTS[kind].title, LINK_PROMPTS[kind].message, (text) => {
+      const answer = linkFromPrompt(kind, text);
+      if ("link" in answer) addLink(answer.link);
+      else if (answer.problem) Alert.alert(answer.problem.title, answer.problem.message);
     });
   const pickFiles = (source: ComposerAttachmentSource) => {
     void pickComposerAttachmentsFrom(source, {
@@ -362,7 +353,7 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
         pendingFiles.reduce((total, file) => total + file.sizeBytes, 0),
       fileUploadMaxBytes,
     }).then((picked) => {
-      if (picked.error) Alert.alert("Some files were not added", picked.error);
+      if (picked.error) Alert.alert(FILES_NOT_ADDED_TITLE, picked.error);
       addPickedTaskFiles({
         environmentId,
         taskId,
@@ -372,16 +363,6 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
       });
     });
   };
-  const removeFile = (fileId: string, name: string) =>
-    Alert.alert("Remove this file?", `“${name}” is taken off the task.`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Remove",
-        style: "destructive",
-        onPress: () =>
-          void mobileLocalTaskWriter(environmentId).removeFile(taskId, fileId as never),
-      },
-    ]);
   const start = () => {
     // A tap on Start doesn't blur the fields: what was typed saves before the chat is seeded.
     if (editingTitle.current) saveTitle();
@@ -399,8 +380,8 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
     })),
   ];
   const linkActions: MenuAction[] = [
-    { id: "paste", title: "Paste a URL or key", image: "link" },
-    { id: "branch", title: "A branch", image: "arrow.triangle.branch" },
+    { id: "paste", title: LINK_PROMPTS.paste.menu, image: "link" },
+    { id: "branch", title: LINK_PROMPTS.branch.menu, image: "arrow.triangle.branch" },
     ...(linkable.length > 0
       ? [
           {
@@ -417,8 +398,7 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
   ];
   const onLinkAction = (event: NativeActionEvent) => {
     const id = event.nativeEvent.event;
-    if (id === "paste") promptLink();
-    else if (id === "branch") promptBranch();
+    if (id === "paste" || id === "branch") promptLink(id);
     else if (id.startsWith("chat:")) addLink({ kind: "thread", threadId: id.slice(5) as ThreadId });
   };
 
@@ -488,7 +468,7 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
           scrollEnabled={false}
           maxLength={LOCAL_TASK_NOTES_MAX_LENGTH}
           accessibilityLabel="Notes"
-          placeholder="Notes: what to do, what done looks like"
+          placeholder={TASK_DETAIL_TEXT.notesPlaceholder}
           placeholderTextColor={placeholder}
           className="min-h-20 font-sans text-[15px] leading-[21px]"
           style={{ color: foreground, textAlignVertical: "top" }}
@@ -532,21 +512,10 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
         {readOnly ? (
           <View className="flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-2.5">
             <SymbolView name="wifi.slash" size={14} tintColor={icon} />
-            <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
-              {saved
-                ? `Saved ${new Date(saved.readAt).toLocaleString()}. Refresh the task before editing it.`
-                : `${machine?.label ?? "Its machine"} is offline. Changes are available when it reconnects.`}
-            </Text>
+            <Text className="min-w-0 flex-1 text-xs text-foreground-muted">{readOnlyReason}</Text>
           </View>
-        ) : done ? (
-          <Text className="px-1 text-xs text-foreground-muted">
-            Reopen the task to start a chat for it.
-          </Text>
-        ) : task.files.length > 0 || task.links.length > 0 ? (
-          <Text className="px-1 text-xs text-foreground-muted">
-            The chat starts with the task’s notes and links
-            {task.files.length > 0 ? " and gets its files" : ""}.
-          </Text>
+        ) : hint !== null ? (
+          <Text className="px-1 text-xs text-foreground-muted">{hint}</Text>
         ) : null}
       </View>
 
@@ -555,7 +524,7 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
           <View className="gap-2 px-4 py-3">
             <Text className="text-[15px] text-foreground">Priority</Text>
             <View accessibilityRole="radiogroup" className="flex-row rounded-xl bg-subtle p-0.5">
-              {PRIORITIES.map((value) => {
+              {DETAIL_PRIORITIES.map((value) => {
                 const selected = task.priority === value;
                 return (
                   <Pressable
@@ -635,7 +604,7 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
               label="Project"
               value={project?.name ?? "None"}
               disabled={projectLocked}
-              detail={projectLocked ? "Fixed: the task’s chats run in it." : null}
+              detail={projectLocked ? TASK_DETAIL_TEXT.projectLocked : null}
             />
           </MenuView>
           {machine?.groupAccess === "write" && !environment.saved && !environment.truncated ? (
@@ -643,19 +612,13 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
               <Text className="text-[15px] text-foreground">Thread group</Text>
               <SegmentedControl<"off" | "listed" | "pinned">
                 value={task.threadGroup ?? "off"}
-                options={[
-                  { value: "off", label: "Off" },
-                  { value: "listed", label: "Listed" },
-                  { value: "pinned", label: "Pinned" },
-                ]}
+                options={THREAD_GROUP_CHOICES}
                 onChange={(value) => {
                   if (canEditTaskGroup(machine, environment, task))
                     setTaskGroupVisibility(environmentId, task, value);
                 }}
               />
-              <Text className="text-xs text-foreground-muted">
-                Show linked chats together on your devices. Pinning changes only the group order.
-              </Text>
+              <Text className="text-xs text-foreground-muted">{TASK_DETAIL_TEXT.threadGroup}</Text>
               {isThreadGroup(task) ? (
                 <TaskGroupEditor
                   key={taskId}
@@ -671,7 +634,7 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
       </View>
 
       {chats.length > 0 ? (
-        <Group title={chats.length === 1 ? "Chat" : `Chats · ${chats.length}`}>
+        <Group title={taskChatsTitle(chats.length)}>
           {chats.map((chat, index) => (
             <Row
               key={chat.key}
@@ -697,7 +660,7 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
         <Group title="Links">
           {links.length === 0 ? (
             <Text className="px-4 py-3 text-[15px] text-foreground-tertiary">
-              Pull requests, issues, branches, chats and pages this task is about.
+              {TASK_DETAIL_TEXT.noLinks}
             </Text>
           ) : (
             links.map((link, index) => (
@@ -736,7 +699,7 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
         <Group title="Files">
           {task.files.length === 0 && pendingFiles.length === 0 ? (
             <Text className="px-4 py-3 text-[15px] text-foreground-tertiary">
-              Every chat started from the task gets these files.
+              {TASK_DETAIL_TEXT.noFiles}
             </Text>
           ) : null}
           {task.files.map((file, index) => (
@@ -745,11 +708,11 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
               first={index === 0}
               symbol={file.type === "image" ? "photo" : "doc"}
               label={file.name}
-              detail={formatBytes(file.sizeBytes)}
+              detail={formatTaskFileSize(file.sizeBytes)}
               accessory={
                 <RemoveButton
                   label={`Remove ${file.name}`}
-                  onPress={() => removeFile(file.fileId, file.name)}
+                  onPress={() => void confirmRemoveTaskFile(environmentId, taskId, file)}
                 />
               }
             />
@@ -760,7 +723,7 @@ export function TaskDetailRouteScreen(props: TaskDetailRouteScreenProps) {
               first={task.files.length === 0 && index === 0}
               symbol={file.error ? "exclamationmark.triangle" : "arrow.up.circle"}
               label={file.name}
-              detail={file.error ?? `Uploading… ${Math.round(file.progress * 100)}%`}
+              detail={file.error ?? uploadingFileDetail(file.progress)}
               {...(file.error
                 ? {
                     accessory: (

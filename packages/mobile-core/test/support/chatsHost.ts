@@ -2,6 +2,7 @@ import {
   clearAllProjectIconCaches,
   type EnvironmentConnection,
 } from "@ryco/client-runtime/connection";
+import type { AppLifecycleService } from "@ryco/client-runtime/platform";
 import {
   recordWsConnectionClosed,
   recordWsConnectionOpened,
@@ -154,6 +155,8 @@ export async function startMachinesHost<Contract extends FeatureContract>(
     readonly clientCache?: ReturnType<typeof createTestClientCache> | undefined;
     /** What the machines answer besides commands and icons, by method group. */
     readonly api?: Fields;
+    /** In front and online for good, unless a test says otherwise. */
+    readonly appLifecycle?: AppLifecycleService;
     /** Runs once the saved machines are read. */
     readonly start?: (core: PhoneCore) => () => void;
     /** Features next to this one, read with `openTopic`. */
@@ -180,7 +183,7 @@ export async function startMachinesHost<Contract extends FeatureContract>(
     config: { clientMode: "standard" },
     httpClient: { fetch: () => Promise.reject(new Error("No network.")) },
     socket: { webSocketConstructor: () => ({}) },
-    appLifecycle: {
+    appLifecycle: options.appLifecycle ?? {
       isForeground: () => true,
       isOnline: () => true,
       subscribe: () => () => undefined,

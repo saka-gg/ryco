@@ -5,22 +5,12 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { PullRequestReviewerRow, PullRequestReviewerState } from "./pullRequestPeopleModel";
+import {
+  REVIEWER_STATE_SYMBOL,
+  REVIEWER_STATE_WORD,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestConfirmations";
+import type { PullRequestReviewerRow } from "@ryco/mobile-core/features/pullRequests/model/pullRequestPeopleModel";
 import { PullRequestLabelChip } from "./PullRequestPresentation";
-
-const STATE_SYMBOL: Readonly<Record<PullRequestReviewerState, string>> = {
-  approved: "checkmark.circle.fill",
-  "changes-requested": "exclamationmark.bubble.fill",
-  commented: "bubble.left.fill",
-  pending: "clock",
-};
-
-const STATE_WORD: Readonly<Record<PullRequestReviewerState, string>> = {
-  approved: "approved",
-  "changes-requested": "requested changes",
-  commented: "commented",
-  pending: "review requested",
-};
 
 function Reviewer(props: { readonly reviewer: PullRequestReviewerRow }) {
   const success = useThemeColor("--color-success") as string;
@@ -31,10 +21,10 @@ function Reviewer(props: { readonly reviewer: PullRequestReviewerRow }) {
   return (
     <View
       accessible
-      accessibilityLabel={`${props.reviewer.login}, ${STATE_WORD[state]}`}
+      accessibilityLabel={`${props.reviewer.login}, ${REVIEWER_STATE_WORD[state]}`}
       className="flex-row items-center gap-1 rounded-full bg-subtle px-2 py-1"
     >
-      <SymbolView name={STATE_SYMBOL[state] as never} size={11} tintColor={color} />
+      <SymbolView name={REVIEWER_STATE_SYMBOL[state] as never} size={11} tintColor={color} />
       <Text className="text-xs text-foreground-secondary">{props.reviewer.login}</Text>
     </View>
   );

@@ -9,8 +9,14 @@ import {
   initialDraftModelSelection,
   readEffectiveProjectPreferences,
 } from "@ryco/client-runtime/state/settings";
+import {
+  nextFreeTaskBranch,
+  selectTaskView,
+  useLocalTasksStore,
+} from "@ryco/client-runtime/state/tasks";
 import { scopedThreadKey } from "@ryco/client-runtime/scoped";
 import {
+  selectEnvironmentState,
   usageLimitNoticePresentation,
   useStore,
   type Project,
@@ -40,6 +46,8 @@ import {
   unstartedChatRef,
   type UnstartedChat,
 } from "../composer/unstartedChats.ts";
+import { taskChatSeed, type TaskChatSeed } from "../tasks/model/taskChatSeedModel.ts";
+import type { TaskRuntime } from "../tasks/runtime.ts";
 import { resolveMobileNewTaskTarget } from "./delivery/newTaskController.ts";
 import { readNewTaskLaunch, readNewTaskLaunchDraftForEdit } from "./delivery/newTaskLaunch.ts";
 import type { NewTaskLaunches } from "./launches.ts";
@@ -77,6 +85,7 @@ export interface NewTaskFormDeps {
   readonly preferences: PreferencesStore;
   readonly launches: NewTaskLaunches;
   readonly workspace: ReturnType<typeof workspaceSource>;
+  readonly tasks: Pick<TaskRuntime, "retainMobileLocalTasks">;
 }
 
 export interface NewTaskFormParams {
@@ -86,6 +95,8 @@ export interface NewTaskFormParams {
   readonly chat: boolean;
   /** A waiting or failed task to write again. */
   readonly editLaunchKey: string | null;
+  /** The task of the launch's machine, on its Tasks page, that this starts a chat for. */
+  readonly localTaskId: string | null;
   /** What a prompt link asks for, as its query. */
   readonly link: URLSearchParams | null;
 }
@@ -97,7 +108,7 @@ interface FormState extends NewTaskChoices {
   readonly preferences: "waiting" | "loading" | "ready" | "failed";
   readonly usageFallback: NewTaskUsageFallback | null;
   readonly linkNotice: string | null;
-  /** The task on the Tasks page this starts a chat for; only an edited one has it. */
+  /** The task on the Tasks page this starts a chat for. */
   readonly task: NewTaskTaskLink | null;
   readonly started: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null;
 }
@@ -602,6 +613,57 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
       });
   }
 
+  /** What the task gives its chat, once it was read; its machine's tasks are kept until then. */
+  let seed: TaskChatSeed | null = null;
+  const seedsFrom =
+    editedDraft === null && launch.environmentId && params.localTaskId !== null
+      ? { environmentId: launch.environmentId, taskId: params.localTaskId }
+      : null;
+  let releaseTasks = seedsFrom && deps.tasks.retainMobileLocalTasks(seedsFrom.environmentId);
+  function letTasksGo(): void {
+    releaseTasks?.();
+    releaseTasks = null;
+  }
+
+  /** The task says what its chat starts with and where: a new worktree on its own branch. */
+  function seedFromTask(): void {
+    if (!seedsFrom || seed !== null || !initialized) return;
+    const { environmentId, taskId } = seedsFrom;
+    const task = selectTaskView(useLocalTasksStore.getState(), environmentId, taskId);
+    if (!task) return;
+    const { sidebarThreadSummaryById } = selectEnvironmentState(useStore.getState(), environmentId);
+    seed = taskChatSeed(task, (id) => sidebarThreadSummaryById[id]?.title ?? null);
+    const { prompt, title, projectId, branch, baseBranch } = seed;
+    locationEdited = true;
+    drafts.replaceText(key, () => prompt);
+    state = {
+      ...state,
+      worktree: { kind: "new" },
+      newBranch: branch,
+      baseBranch,
+      task: { environmentId, taskId, title, projectId },
+    };
+  }
+
+  let checkedBranch: string | null = null;
+  /**
+   * The task's branch may exist in the project already (an earlier chat, a manual checkout):
+   * moves past it, once per project, while the field still holds the name filled in for it.
+   */
+  function moveToFreeBranch({ project, readiness }: Form): void {
+    const { environmentId, task, worktree, newBranch } = state;
+    if (!seed || !task || !project || !environmentId || !readiness.connected) return;
+    if (worktree.kind !== "new" || !newBranch.startsWith("task/")) return;
+    const checked = JSON.stringify([environmentId, project.cwd]);
+    const api = apis.read(environmentId);
+    if (checkedBranch === checked || !api) return;
+    checkedBranch = checked;
+    const { title, startBranches } = seed;
+    void nextFreeTaskBranch(api.vcs, { cwd: project.cwd, title, startBranches }).then((next) => {
+      if (next !== null && state.newBranch === newBranch) update({ newBranch: next });
+    });
+  }
+
   let machine: EnvironmentId | null = null;
   function moveToMachine(): void {
     const { environmentId } = state;
@@ -621,7 +683,9 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     try {
       chooseDefaults(read());
       moveToMachine();
+      seedFromTask();
       const form = read();
+      moveToFreeBranch(form);
       repository.follow(
         form.readiness.connected && state.environmentId
           ? apis.read(state.environmentId)
@@ -632,6 +696,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     } finally {
       settling = false;
     }
+    if (seed !== null) letTasksGo();
     if (state !== before) unstartedChats.changed();
     openLink(read());
   }
@@ -724,7 +789,12 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
   const letGo = editedDraft && editLaunchKey ? launches.hold(editLaunchKey) : null;
   const leaveSeat = unstartedChats.open(ref, chat);
   const stopFollowing = subscribeAll(
-    [workspace.subscribe, subscribeEnvironmentServerConfigs, preferences.subscribePreferences],
+    [
+      workspace.subscribe,
+      subscribeEnvironmentServerConfigs,
+      preferences.subscribePreferences,
+      ...(seedsFrom ? [(changed: () => void) => useLocalTasksStore.subscribe(changed)] : []),
+    ],
     settle,
   );
   settle();
@@ -756,6 +826,8 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
       reading = null;
       settle();
     },
+    /** It becomes a plain chat, with everything else on the form as it is. */
+    unlinkTask: () => update({ task: null }),
     dismissLinkNotice: () => update({ linkNotice: null }),
     /** Takes the model the notice offers, or leaves everything as it is. */
     answerUsageFallback: (take: boolean) => {
@@ -774,6 +846,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
       closed = true;
       if (linkTimer) clearTimeout(linkTimer);
       stopFollowing();
+      letTasksGo();
       repository.stop();
       leaveSeat();
       letGo?.();

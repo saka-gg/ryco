@@ -34,9 +34,15 @@ import type { NotificationDevice } from "./host/notificationDevice.ts";
 import { createPhoneHub, type PhoneHub } from "./hostedHub/phoneHub.ts";
 import type { AttachmentFilesService } from "./features/composer/attachmentFiles.ts";
 import { createComposer, type Composer } from "./features/composer/composer.ts";
+import {
+  createDeviceThreadPinStore,
+  type DeviceThreadPinStore,
+} from "./features/chats/model/threadPinStore.ts";
 import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen.ts";
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
+import { createPhoneTasks, type PhoneTasks } from "./features/tasks/service.ts";
+import { createPullRequests, type PullRequests } from "./features/pullRequests/pullRequests.ts";
 import { createPhoneSettings, type PhoneSettings } from "./features/settings/phoneSettings.ts";
 import { createSavedContent, type SavedContent } from "./persistence/savedContent.ts";
 import { createSnapshotDb, type SnapshotDbHandle } from "./persistence/snapshotDb.ts";
@@ -78,12 +84,18 @@ export interface PhoneCore {
   readonly savedContent: SavedContent;
   /** What the settings screens change beside the preferences, and what runs because of it. */
   readonly settings: PhoneSettings;
+  /** The chats pinned on this phone. */
+  readonly threadPins: DeviceThreadPinStore;
   /** When this phone last saw each chat that woke from snooze. */
   readonly wokeSeen: ReturnType<typeof createSnoozeWokeSeenStore>;
   /** Drafts, sends and the offline outbox, for every chat. */
   readonly composer: Composer;
+  /** The person's own tasks on their machines. */
+  readonly tasks: PhoneTasks;
   /** The tasks this phone sent, and those it keeps for a machine that is away. */
   readonly newTaskLaunches: NewTaskLaunches;
+  /** What the hosts said of pull requests, and the reviews being written here. */
+  readonly pullRequests: PullRequests;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
   readonly start: () => () => void;
 }
@@ -157,13 +169,29 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     appLifecycle,
   });
   const composer = createComposer({ platform, registry, hub, preferences });
-  const newTaskLaunches = createNewTaskLaunches({ kv: platform.kv, composer });
+  const pullRequests = createPullRequests({ kv: platform.kv, registry });
   const settings = createPhoneSettings({ platform, registry, hub, preferences });
+  const tasks = createPhoneTasks({
+    platform,
+    registry,
+    hub,
+    preferences,
+    db,
+    composer,
+    settings,
+  });
+  const newTaskLaunches = createNewTaskLaunches({
+    kv: platform.kv,
+    composer,
+    tasks: tasks.chatStart,
+  });
   /** Everything this phone holds of a machine beside the live stores. */
   const forgetEnvironment = (environmentId: EnvironmentId) => {
     savedContent.forgetEnvironment(environmentId);
     composer.forgetEnvironment(environmentId);
     newTaskLaunches.forgetEnvironment(environmentId);
+    tasks.forgetEnvironment(environmentId);
+    pullRequests.forgetEnvironment(environmentId);
   };
 
   return {
@@ -172,9 +200,12 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     preferences,
     savedContent,
     settings,
+    threadPins: createDeviceThreadPinStore(platform.kv),
     wokeSeen: createSnoozeWokeSeenStore(platform.kv),
     composer,
+    tasks,
     newTaskLaunches,
+    pullRequests,
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),
@@ -193,7 +224,9 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       const stops = [
         savedContent.start(),
         composer.start(),
+        tasks.start(),
         newTaskLaunches.run(),
+        pullRequests.start(),
         settings.start(),
         on("foreground", preferences.retryStoredRead),
         on("online", () => seedWsConnectionOnlineStatus(appLifecycle)),

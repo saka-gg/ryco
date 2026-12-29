@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { useLocalTasksStore } from "@ryco/client-runtime/state/tasks";
 import { useStore } from "@ryco/client-runtime/state/threads";
 
 import {
@@ -10,6 +11,7 @@ import {
   thread,
 } from "../../../test/support/chatsHost.ts";
 import { eventually, settle } from "../../../test/support/eventually.ts";
+import { createFakeTaskNode, localTask } from "../../../test/support/fakeTaskNode.ts";
 import type { composerContract } from "../composer/contract.ts";
 import { composerFeature } from "../composer/feature.ts";
 import { newTaskContract } from "./contract.ts";
@@ -42,6 +44,10 @@ const projectPreferences = async () => ({
   worktreeBranchPrefix: { value: "ryco", source: "server" },
 });
 const preferences = vi.fn(projectPreferences);
+/** The branches the project has already. */
+let branches: ReadonlyArray<string>;
+const listRefs = async () => ({ refs: branches.map((name) => ({ name })), nextCursor: null });
+let tasks: ReturnType<typeof createFakeTaskNode>;
 let host: Host;
 let forms = 0;
 
@@ -51,7 +57,11 @@ const machineConfig: Parameters<Awaited<ReturnType<typeof boot>>["addMachine"]>[
     providers: [provider("codex", "codex", "gpt-5.6"), provider("claude", "claudeAgent", "opus")],
     environment: {
       ...config.environment,
-      capabilities: { ...config.environment.capabilities, projectPreferences: true },
+      capabilities: {
+        ...config.environment.capabilities,
+        projectPreferences: true,
+        localTasks: true,
+      },
     },
   });
 
@@ -60,14 +70,15 @@ const boot = (storage?: Map<string, string>) =>
     storage,
     others: (core) => [composerFeature(core)],
     start: (core) => {
-      const stops = [core.composer.start(), core.newTaskLaunches.run()];
+      const stops = [core.composer.start(), core.newTaskLaunches.run(), core.tasks.start()];
       return () => {
         for (const stop of stops) stop();
       };
     },
     api: {
-      server: { getProjectPreferences: preferences },
+      server: { ...tasks.server, getProjectPreferences: preferences },
       vcs: {
+        listRefs,
         refreshStatus: async () => ({ refName: "main" }),
         onStatus: () => () => undefined,
       },
@@ -110,6 +121,11 @@ beforeEach(async () => {
   envMode = "local";
   preferences.mockReset().mockImplementation(projectPreferences);
   newTaskLaunchStore.setState({ launchesByKey: {} });
+  useLocalTasksStore.setState(useLocalTasksStore.getInitialState(), true);
+  branches = [];
+  tasks = createFakeTaskNode([
+    localTask("fix", { title: "Fix login", notes: "Safari only", projectId: "ryco" }),
+  ]);
   host = await start();
 });
 afterEach(() => host.dispose());
@@ -124,6 +140,7 @@ async function open(params: Partial<FormParams> = {}, on: Host = host) {
     projectId: null,
     worktreeId: null,
     editLaunchKey: null,
+    localTaskId: null,
     chat: false,
     prompt: null,
     repo: null,
@@ -597,6 +614,58 @@ describe("while the machine is away", () => {
     );
     host.core.newTaskLaunches.forgetEnvironment(STUDIO);
     await eventually(() => expect(waiting.read().lists.rows).toEqual([]));
+  });
+});
+
+describe("a chat for a task of the Tasks tab", () => {
+  const forTask = { environmentId: STUDIO, projectId: "ryco", localTaskId: "fix" };
+  const seeded = async (screen: Screen) => {
+    await screen.ready();
+    await eventually(() => expect(screen.draft().text).toContain("Fix login"));
+  };
+
+  it("starts with the task's words, on its own branch in a new worktree", async () => {
+    const screen = await open(forTask);
+    await seeded(screen);
+    expect(screen.draft().text).toContain("Safari only");
+    expect(screen.form()).toMatchObject({
+      project: { kind: "project", title: "ryco" },
+      location: { newBranch: "task/fix-login" },
+      offersChat: false,
+      notices: [{ id: "task", text: "Fix login" }],
+    });
+  });
+
+  it("moves past a branch the project already has", async () => {
+    branches = ["task/fix-login"];
+    const screen = await open(forTask);
+    await seeded(screen);
+    await eventually(() => expect(screen.form().location?.newBranch).toBe("task/fix-login-2"));
+  });
+
+  it("starts the chat through the machine's task, which records it", async () => {
+    answerAsNode();
+    const screen = await open(forTask);
+    await seeded(screen);
+    expect(await screen.send(screen.draft().text)).toEqual({ outcome: "sent" });
+    await eventually(() => expect(tasks.server.delegateLocalTask).toHaveBeenCalledOnce());
+    expect(tasks.server.delegateLocalTask.mock.calls[0]![0]).toMatchObject({
+      taskId: "fix",
+      command: { type: "thread.turn.start", threadId: screen.formId },
+    });
+    expect(types()).not.toContain("thread.turn.start");
+  });
+
+  it("starts a plain chat once it is unlinked, with everything typed kept", async () => {
+    answerAsNode();
+    const screen = await open(forTask);
+    await seeded(screen);
+    await screen.run("answerNotice", { notice: "task", accept: true });
+    expect(screen.form()).toMatchObject({ offersChat: true, notices: [] });
+    expect(screen.draft().text).toContain("Fix login");
+    await screen.send(screen.draft().text);
+    await turn();
+    expect(tasks.server.delegateLocalTask).not.toHaveBeenCalled();
   });
 });
 

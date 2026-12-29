@@ -132,6 +132,7 @@ private struct ArchivedRow: View {
 
   @Environment(Router.self) private var router
   @Environment(ChatActions.self) private var runner
+  @Environment(\.dynamicTypeSize) private var textSize
   @State private var swipe = RycoSwipeRowState()
 
   var body: some View {
@@ -139,17 +140,18 @@ private struct ArchivedRow: View {
       Button {
         router.open(ThreadRoute(environmentId: chat.environmentId, threadId: chat.threadId))
       } label: {
-        HStack(spacing: .ryco.x3) {
+        layout {
           VStack(alignment: .leading, spacing: .ryco.x1) {
             Text(chat.title)
               .rycoFont(size: 15, lineHeight: 20, .medium)
               .foregroundStyle(.ryco.foreground)
               .multilineTextAlignment(.leading)
-              .lineLimit(2)
+              .lineLimit(isLarge ? 5 : 2)
             Text(chat.archived)
               .rycoFont(.caption)
               .foregroundStyle(.ryco.foregroundTertiary)
-              .lineLimit(1)
+              .lineLimit(isLarge ? 3 : 1)
+              .multilineTextAlignment(.leading)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           // The button over it takes the taps.
@@ -160,11 +162,12 @@ private struct ArchivedRow: View {
       .accessibilityLabel(chat.accessibilityLabel)
       .accessibilityHint(chat.accessibilityHint ?? "")
       .accessibilityIdentifier("chats.archived.row.\(chat.threadId)")
-      .overlay(alignment: .trailing) {
+      .overlay(alignment: isLarge ? .bottomLeading : .trailing) {
         if chat.canRestore {
           Button(action: restore) { restoreLabel }
             .buttonStyle(.rycoPress(opacity: 0.7))
-            .padding(.trailing, .ryco.x3_5)
+            .padding(.horizontal, .ryco.x3_5)
+            .padding(.bottom, isLarge ? .ryco.x3 : 0)
             .accessibilityLabel("Restore \(chat.title)")
         }
       }
@@ -176,12 +179,21 @@ private struct ArchivedRow: View {
     }
   }
 
+  /// The button is below the title where the text leaves no room beside it.
+  private var isLarge: Bool { textSize.isAccessibilitySize }
+
+  private var layout: AnyLayout {
+    isLarge
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: .ryco.x3))
+      : AnyLayout(HStackLayout(spacing: .ryco.x3))
+  }
+
   private var restoreLabel: some View {
     Text("Restore")
       .rycoFont(.label, .medium)
       .foregroundStyle(.ryco.foreground)
       .padding(.horizontal, .ryco.x3)
-      .frame(height: 36)
+      .frame(minHeight: 36)
       .background(.ryco.subtleStrong, in: .capsule)
       .contentShape(Rectangle().inset(by: -.ryco.x2))
   }

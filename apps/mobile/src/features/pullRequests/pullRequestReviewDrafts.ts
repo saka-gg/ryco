@@ -13,3 +13,6 @@ import { mobileKV } from "../../platform/kv";
  * see `clearPullRequestDeviceData`.
  */
 export const usePullRequestReviewDrafts = createReviewDraftStore({ storage: mobileKV });
+
+/** The same store, for code that reads and writes it outside of a render. */
+export const pullRequestReviewDrafts = usePullRequestReviewDrafts;

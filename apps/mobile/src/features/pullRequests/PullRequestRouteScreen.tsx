@@ -32,24 +32,41 @@ import { PULL_REQUEST_ACTION_BAR_HEIGHT, PullRequestActionBar } from "./PullRequ
 import {
   derivePullRequestReviewProgress,
   type PullRequestReviewProgress,
-} from "./pullRequestFileReviewModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestFileReviewModel";
 import { usePullRequestReviewDrafts } from "./pullRequestReviewDrafts";
 import { usePullRequestFilesViewed } from "./usePullRequestFilesViewed";
 import { PullRequestEditSheets, type PullRequestEditSheet } from "./PullRequestEditSheets";
 import { PullRequestPeopleCard } from "./PullRequestPeopleCard";
-import { derivePullRequestReviewers } from "./pullRequestPeopleModel";
+import { derivePullRequestReviewers } from "@ryco/mobile-core/features/pullRequests/model/pullRequestPeopleModel";
 import { PullRequestFreshnessNotice, PullRequestReadNotice } from "./PullRequestFreshnessNotice";
 import { PullRequestGuide } from "./PullRequestGuide";
 import { OfflinePatchActions } from "./OfflinePatchActions";
 import { currentGuideRevision, guideAnchorParams } from "./pullRequestGuideModel";
 import { ReviewPositionNotice } from "./ReviewPositionNotice";
-import { reviewParamsForDetail, reviewTab, type ReviewRouteParams } from "./reviewPositionModel";
+import {
+  reviewParamsForDetail,
+  reviewTab,
+  type ReviewRouteParams,
+} from "@ryco/mobile-core/features/pullRequests/model/reviewPositionModel";
 import { useCopyWebReviewLink } from "./useCopyWebReviewLink";
 import { useReviewPositionBlock } from "./useReviewPositionBlock";
 import { PullRequestCheckRing } from "./PullRequestCheckRing";
-import { describeCheckCounts, shortCheckCounts } from "./pullRequestCheckRingModel";
-import { PULL_REQUEST_STACK_SYMBOL, pullRequestStateGlyph } from "./pullRequestGlyphModel";
-import { pullRequestCheckCounts, type PullRequestCheckCounts } from "./pullRequestListModel";
+import {
+  describeCheckCounts,
+  shortCheckCounts,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestCheckRingModel";
+import {
+  PULL_REQUEST_STACK_SYMBOL,
+  pullRequestStateGlyph,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestGlyphModel";
+import {
+  checkRowDetail,
+  moreRepliesNote,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestConfirmations";
+import {
+  pullRequestCheckCounts,
+  type PullRequestCheckCounts,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestListModel";
 import {
   PullRequestDiffStats,
   PullRequestStateIcon,
@@ -58,7 +75,7 @@ import {
 import {
   derivePullRequestStackNavigator,
   type PullRequestStackNavigatorModel,
-} from "./pullRequestStackModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestStackModel";
 import {
   derivePullRequestHeader,
   describePullRequestNextStep,
@@ -72,7 +89,7 @@ import {
   type PullRequestHeader,
   type PullRequestNextStep,
   type PullRequestThreadModel,
-} from "./pullRequestDetailModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestDetailModel";
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { ActorLine, CheckDot, PullRequestMarkdown, SectionTitle } from "./PullRequestParts";
 import { usePullRequestActions } from "./usePullRequestActions";
@@ -375,7 +392,7 @@ function ThreadBlock(props: { readonly thread: PullRequestThreadModel }) {
       ))}
       {thread.moreComments > 0 ? (
         <Text className="text-2xs text-foreground-tertiary">
-          {thread.moreComments} more {thread.moreComments === 1 ? "reply" : "replies"} on the host
+          {moreRepliesNote(thread.moreComments)}
         </Text>
       ) : null}
     </View>
@@ -469,10 +486,7 @@ function CheckRow(props: { readonly row: PullRequestCheckRow }) {
           {row.label}
         </Text>
         <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
-          {row.stateLabel}
-          {row.duration ? ` · ${row.duration}` : ""}
-          {row.required ? " · Required" : ""}
-          {row.workflowName && row.workflowName !== row.label ? ` · ${row.workflowName}` : ""}
+          {checkRowDetail(row)}
         </Text>
       </View>
     </Pressable>

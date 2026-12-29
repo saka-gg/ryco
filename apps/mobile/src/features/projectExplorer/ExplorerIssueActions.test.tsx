@@ -54,7 +54,7 @@ vi.mock("@react-navigation/native", () => ({
 vi.mock("react-native", () => ({ View: "View", Alert: {} }));
 vi.mock("./ProjectExplorerParts", () => ({ CardButton: "CardButton" }));
 vi.mock("../../lib/uuid", () => ({ uuidv4: () => "request-id" }));
-vi.mock("../tasks/taskUndo", () => ({ offerTaskUndo: vi.fn() }));
+vi.mock("@ryco/mobile-core/features/tasks/model/taskUndo", () => ({ offerTaskUndo: vi.fn() }));
 vi.mock("../../state/sharingMode", () => ({ readSharingPrivacy: vi.fn() }));
 vi.mock("../../connection/environmentApi", () => ({
   readEnvironmentSession: () => runtime.session,
@@ -111,14 +111,13 @@ vi.mock("@ryco/client-runtime/state/tasks", async (importOriginal) => {
 });
 vi.mock("../tasks/tasksRuntime", async () => {
   const { createLocalTaskWriter } = await import("@ryco/client-runtime/state/tasks");
-  return {
-    mobileLocalTaskWriter: (environmentId: EnvironmentId) =>
-      createLocalTaskWriter({
-        environmentId,
-        api: { createLocalTask: runtime.create, updateLocalTask: runtime.update },
-        onError: runtime.failure,
-      }),
-  };
+  const mobileLocalTaskWriter = (environmentId: EnvironmentId) =>
+    createLocalTaskWriter({
+      environmentId,
+      api: { createLocalTask: runtime.create, updateLocalTask: runtime.update },
+      onError: runtime.failure,
+    });
+  return { mobileLocalTaskWriter, taskRuntime: { mobileLocalTaskWriter } };
 });
 
 const environmentId = EnvironmentId.make("phone");

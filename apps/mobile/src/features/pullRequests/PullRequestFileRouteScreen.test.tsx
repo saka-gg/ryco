@@ -207,7 +207,7 @@ vi.mock("../../rpc/useMobileQuery", () => ({
 import { PullRequestFileRouteScreen } from "./PullRequestFileRouteScreen";
 import { usePullRequestReviewDrafts } from "./pullRequestReviewDrafts";
 import { ReviewPositionNotice } from "./ReviewPositionNotice";
-import type { ReviewRouteParams } from "./reviewPositionModel";
+import type { ReviewRouteParams } from "@ryco/mobile-core/features/pullRequests/model/reviewPositionModel";
 
 function render(params: ReviewRouteParams = {}) {
   const { runtime } = hoisted;

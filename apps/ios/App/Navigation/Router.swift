@@ -11,10 +11,21 @@ import SwiftUI
   var modal: Stage?
   /// What the link that opened this tab asked for, by name.
   fileprivate(set) var parameters: [String: String] = [:]
+  /// Counts the links that opened this tab; two in a row may ask for the same.
+  fileprivate(set) var linksOpened = 0
+  @ObservationIgnored private var linksTaken = 0
   /// Counts taps on the tab that is already open at its first screen.
   fileprivate(set) var scrollsToTop = 0
 
   init(root: AnyRoute? = nil) { self.root = root }
+
+  /// What a link asked for since the last call, so that each link is followed once. Watch
+  /// `linksOpened` for the next one.
+  func takeLink() -> [String: String]? {
+    guard linksTaken != linksOpened else { return nil }
+    linksTaken = linksOpened
+    return parameters
+  }
 }
 
 /// Where the app is, and the only way to go elsewhere. Screens read it from the
@@ -103,6 +114,7 @@ import SwiftUI
     let stage = stage(of: tab)
     stage.path = []
     stage.parameters = parameters
+    stage.linksOpened += 1
   }
 
   /// Everything closed, as after the last machine was removed.

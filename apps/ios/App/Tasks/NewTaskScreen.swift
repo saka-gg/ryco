@@ -14,7 +14,8 @@ struct NewTaskScreen: View {
       initialValue: NewTaskFormTopic(
         formId: UUID().uuidString.lowercased(), environmentId: route.environmentId,
         projectId: route.projectId, worktreeId: route.worktreeId,
-        editLaunchKey: route.editLaunchKey, chat: route.chat == "1", prompt: route.prompt,
+        editLaunchKey: route.editLaunchKey, chat: route.chat == "1",
+        localTaskId: route.localTaskId, prompt: route.prompt,
         repo: route.repo, pr: route.pr, provider: route.provider, model: route.model))
   }
 

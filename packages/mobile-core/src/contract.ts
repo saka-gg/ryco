@@ -8,8 +8,12 @@ import { hubContract } from "./features/hub/contract.ts";
 import { navigationContract } from "./features/navigation/contract.ts";
 import { newTaskContract } from "./features/newTask/contract.ts";
 import { notificationsContract } from "./features/notifications/contract.ts";
+import { pullRequestsContract } from "./features/pullRequests/contract.ts";
+import { searchContract } from "./features/search/contract.ts";
 import { settingsContract } from "./features/settings/contract.ts";
+import { tasksContract } from "./features/tasks/contract.ts";
 import { threadContract } from "./features/thread/contract.ts";
+import { usageContract } from "./features/usage/contract.ts";
 
 /** Every feature on the bridge, one line each; `features.ts` binds their handlers. */
 export const CONTRACTS: ReadonlyArray<FeatureContract> = [
@@ -22,6 +26,10 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   navigationContract,
   newTaskContract,
   notificationsContract,
+  pullRequestsContract,
+  searchContract,
   settingsContract,
+  tasksContract,
   threadContract,
+  usageContract,
 ];

@@ -9,7 +9,7 @@ import { ErrorBanner } from "../../components/ErrorBanner";
 import { LoadingStrip } from "../../components/LoadingStrip";
 import { openWebLink } from "../../lib/openWebLink";
 import { refreshProjectExplorerReads } from "../../rpc/projectExplorerAtoms";
-import { parsePullRequestNumberParam } from "../pullRequests/pullRequestDetailModel";
+import { parsePullRequestNumberParam } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDetailModel";
 import {
   ActorLine,
   PullRequestMarkdown,

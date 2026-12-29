@@ -7,6 +7,10 @@ import { Pressable, TextInput, View } from "react-native";
 import { AppText as Text } from "../../components/AppText";
 import { readEnvironmentSession } from "../../connection/environmentApi";
 import { useThemeColor } from "../../lib/useThemeColor";
+import {
+  assigneeProblem,
+  TASK_DETAIL_TEXT,
+} from "@ryco/mobile-core/features/tasks/model/taskDetailText";
 import { setTaskAssignee } from "./taskActions";
 
 export function TaskAssigneeField({
@@ -41,6 +45,7 @@ export function TaskAssigneeField({
     }
     inFlight.current = false;
   };
+  const problem = assigneeProblem(result === "saved" || pending ? null : result, stale);
   if (!task.assignee && !draft && !editable) return null;
   return (
     <View className="gap-1 border-t border-border-subtle px-4 py-2">
@@ -84,14 +89,8 @@ export function TaskAssigneeField({
           />
           {pending ? (
             <Text className="text-xs text-foreground-muted">Saving…</Text>
-          ) : stale || result ? (
-            <Text className="text-xs text-warning">
-              {stale
-                ? "This task changed or reconnected. Cancel and reopen to edit the current version."
-                : result === "unconfirmed"
-                  ? "Save not confirmed. Check the latest assignee before making another change."
-                  : "Couldn’t change the assignee. Check your connection and try again."}
-            </Text>
+          ) : problem !== null ? (
+            <Text className="text-xs text-warning">{problem}</Text>
           ) : null}
           <View className="flex-row items-center gap-5">
             <Pressable
@@ -127,9 +126,7 @@ export function TaskAssigneeField({
           </View>
         </>
       ) : null}
-      <Text className="text-xs text-foreground-muted">
-        Local task label only. No invitations, notifications or tracker updates.
-      </Text>
+      <Text className="text-xs text-foreground-muted">{TASK_DETAIL_TEXT.assignee}</Text>
     </View>
   );
 }

@@ -8,7 +8,10 @@ import { useMemo } from "react";
 
 import { readEnvironmentApi } from "../../connection/environmentApi";
 import { selectEnvironmentState, useStore } from "../../state/threadsRuntime";
-import { taskChatSeed, type TaskChatSeed } from "./taskChatSeedModel";
+import {
+  taskChatSeed,
+  type TaskChatSeed,
+} from "@ryco/mobile-core/features/tasks/model/taskChatSeedModel";
 import { useRetainLocalTasks } from "./useMachineTasks";
 
 /**

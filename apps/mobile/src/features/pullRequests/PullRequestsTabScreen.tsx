@@ -1,9 +1,6 @@
 import { MenuView, type NativeActionEvent } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
-import {
-  derivePullRequestsCapabilities,
-  PULL_REQUEST_STATE_OPTIONS,
-} from "@ryco/client-runtime/state/pull-request-review";
+import { derivePullRequestsCapabilities } from "@ryco/client-runtime/state/pull-request-review";
 import type { EnvironmentId, ProjectId } from "@ryco/contracts";
 import * as Haptics from "expo-haptics";
 import { useMemo, useRef, useState } from "react";
@@ -35,22 +32,33 @@ import {
   type PullRequestListRow,
   type PullRequestsSegment,
   type PullRequestTabFilters,
-} from "./pullRequestListModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestListModel";
 import {
+  projectPullRequestChoice,
   pullRequestRepositoryMachineNote,
   type PullRequestRepositoryChoice,
-} from "./pullRequestRepositoriesModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestRepositoriesModel";
+import {
+  patchPullRequestTabFilters,
+  pullRequestAllSegmentLabel,
+  pullRequestListEmptyState,
+  PULL_REQUESTS_PAUSED,
+  PULL_REQUESTS_PICKER_TITLE,
+  PULL_REQUESTS_SEARCH_PLACEHOLDER,
+  pullRequestViewerNotice,
+  resetPullRequestTabFilters,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestTabScreenModel";
 import {
   PullRequestStackFoot,
   PullRequestTabRow,
   type PullRequestRowAction,
 } from "./PullRequestTabRow";
-import { selectPullRequestMachine, selectPullRequestRepository } from "./pullRequestTabStateModel";
-import { usePullRequestList, useSourceControlProvider } from "./usePullRequestData";
 import {
-  readablePullRequestConnection,
-  usePullRequestTabChoice,
-} from "./usePullRequestRepositoryChoices";
+  selectPullRequestMachine,
+  selectPullRequestRepository,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestTabStateModel";
+import { usePullRequestList, useSourceControlProvider } from "./usePullRequestData";
+import { usePullRequestTabChoice } from "./usePullRequestRepositoryChoices";
 import { updatePullRequestTabState, usePullRequestTabState } from "./usePullRequestTabState";
 
 function RepositoryPicker(props: {
@@ -151,7 +159,7 @@ function SearchField(props: {
           autoFocus
           value={props.value}
           onChangeText={props.onChange}
-          placeholder="Title, number, branch, author, label"
+          placeholder={PULL_REQUESTS_SEARCH_PLACEHOLDER}
           placeholderTextColor={placeholder}
           returnKeyType="search"
           autoCorrect={false}
@@ -234,28 +242,12 @@ export function PullRequestsListScreen(props: PullRequestsListScreenProps) {
       ? tabChoice.choice
       : fixedProject === null
         ? null
-        : {
-            key: fixedProject.repositoryIdentity?.canonicalKey ?? fixedProject.cwd,
-            label: fixedProject.name,
-            provider: fixedProject.repositoryIdentity?.provider ?? null,
-            environmentId: fixedProject.environmentId,
-            projectId: fixedProject.id,
-            cwd: fixedProject.cwd,
-            environmentLabel: null,
-            checkouts: 1,
-            machines: 1,
-            connected: environments.some(
-              (environment) =>
-                environment.environmentId === fixedProject.environmentId &&
-                readablePullRequestConnection(environment.connectionState),
+        : projectPullRequestChoice(
+            fixedProject,
+            environments.find(
+              (environment) => environment.environmentId === fixedProject.environmentId,
             ),
-            canAct: environments.some(
-              (environment) =>
-                environment.environmentId === fixedProject.environmentId &&
-                environment.mutationReady &&
-                environment.role !== "viewer",
-            ),
-          };
+          );
   const environmentId = choice?.environmentId ?? null;
   const cwd = choice?.cwd ?? null;
   const machine = environments.find((environment) => environment.environmentId === environmentId);
@@ -275,10 +267,7 @@ export function PullRequestsListScreen(props: PullRequestsListScreenProps) {
   const { screen } = list;
   const capabilities = derivePullRequestsCapabilities(provider);
   const activeFilters = countPullRequestTabFilters(filters);
-  const stateLabel =
-    PULL_REQUEST_STATE_OPTIONS.find((option) => option.value === (filters.state ?? "open"))
-      ?.label ?? "Open";
-  const allLabel = filters.state === "all" ? "All" : `All ${stateLabel.toLowerCase()}`;
+  const allLabel = pullRequestAllSegmentLabel(filters.state);
 
   const selectSegment = (segment: PullRequestsSegment) => {
     if (segment === filters.segment) return;
@@ -295,16 +284,8 @@ export function PullRequestsListScreen(props: PullRequestsListScreenProps) {
   const selectMachine = (environmentId: EnvironmentId | null) =>
     updatePullRequestTabState((state) => selectPullRequestMachine(state, environmentId));
   const patchFilters = (patch: Partial<PullRequestTabFilters>) =>
-    updatePullRequestTabState((state) => {
-      const next: Record<string, unknown> = { ...state.filters, ...patch };
-      for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
-      return { ...state, filters: next as unknown as PullRequestTabFilters };
-    });
-  const resetFilters = () =>
-    updatePullRequestTabState((state) => ({
-      ...state,
-      filters: { segment: state.filters.segment },
-    }));
+    updatePullRequestTabState((state) => patchPullRequestTabFilters(state, patch));
+  const resetFilters = () => updatePullRequestTabState(resetPullRequestTabFilters);
   const openPullRequest = (row: PullRequestListRow) => {
     if (choice === null) return;
     navigation.navigate("ProjectPullRequest", {
@@ -349,7 +330,7 @@ export function PullRequestsListScreen(props: PullRequestsListScreenProps) {
             <MachinePickerButton
               environments={pickerEnvironments}
               selected={tabChoice.environmentId}
-              title="Show pull requests from"
+              title={PULL_REQUESTS_PICKER_TITLE}
               onSelect={selectMachine}
               onManage={() => navigation.navigate("Connections")}
             />
@@ -416,7 +397,7 @@ export function PullRequestsListScreen(props: PullRequestsListScreenProps) {
         <View className="mx-4 flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-2.5">
           <SymbolView name="eye" size={14} tintColor={mutedIcon} />
           <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
-            You can read pull requests on {machine.label}, but not review or merge them there.
+            {pullRequestViewerNotice(machine.label)}
           </Text>
         </View>
       ) : null}
@@ -426,54 +407,21 @@ export function PullRequestsListScreen(props: PullRequestsListScreenProps) {
         </View>
       ) : null}
       {screen.paused ? (
-        <Text className="px-5 text-xs text-foreground-muted">
-          The host is rate limiting this account; these are the last pull requests read.
-        </Text>
+        <Text className="px-5 text-xs text-foreground-muted">{PULL_REQUESTS_PAUSED}</Text>
       ) : null}
     </View>
   );
 
-  const empty =
-    choice !== null && screen.status === "loading" && !offline ? (
-      <LoadingRows />
-    ) : choice === null ? (
-      <EmptyState
-        variant="plain"
-        title={tabStateLoaded || fixed !== undefined ? "No repositories" : "Loading…"}
-        detail={
-          tabStateLoaded || fixed !== undefined
-            ? "Pull requests show up here for projects whose checkout has a remote on GitHub or another host."
-            : ""
-        }
-      />
-    ) : offline && screen.status !== "ready" ? (
-      <EmptyState
-        variant="plain"
-        title="Machine offline"
-        detail={`Reconnect ${machine?.label ?? "this machine"} for the latest pull requests.`}
-      />
-    ) : screen.status === "error" ? (
-      <EmptyState
-        variant="card"
-        title="Pull requests could not be read"
-        detail={screen.error ?? "Pull to try again."}
-      />
-    ) : screen.status === "empty" ? (
-      <EmptyState
-        variant="plain"
-        title={searching && query.trim().length > 0 ? "No results" : screen.emptyTitle}
-        detail={
-          searching && query.trim().length > 0
-            ? "No loaded pull request matches the search."
-            : filters.segment === "review"
-              ? "Nobody is waiting for your review here."
-              : filters.segment === "mine"
-                ? "You have no pull requests here."
-                : screen.emptyDetail
-        }
-        {...(activeFilters > 0 ? { actionLabel: "Reset filters", onAction: resetFilters } : {})}
-      />
-    ) : null;
+  const empty = pullRequestListEmptyState({
+    hasRepository: choice !== null,
+    decided: tabStateLoaded || fixed !== undefined,
+    offline,
+    machine: machine?.label ?? null,
+    searching: searching && query.trim().length > 0,
+    segment: filters.segment,
+    activeFilters,
+    screen,
+  });
 
   return (
     <View className="flex-1 bg-screen">
@@ -508,10 +456,19 @@ export function PullRequestsListScreen(props: PullRequestsListScreenProps) {
           }
         }}
         ListEmptyComponent={
-          empty === null ? null : screen.status === "loading" && !offline && choice !== null ? (
-            empty
+          empty === null ? null : empty.kind === "loading-rows" ? (
+            <LoadingRows />
           ) : (
-            <View className="px-6 py-14">{empty}</View>
+            <View className="px-6 py-14">
+              <EmptyState
+                variant={empty.kind}
+                title={empty.title}
+                detail={empty.detail}
+                {...(empty.offersReset
+                  ? { actionLabel: "Reset filters", onAction: resetFilters }
+                  : {})}
+              />
+            </View>
           )
         }
         refreshControl={

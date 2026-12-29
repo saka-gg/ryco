@@ -8,7 +8,7 @@ import {
 import {
   statisticsUnavailableReason,
   type StatisticsAccessEnvironment,
-} from "../features/settings/statistics/statisticsAccess";
+} from "@ryco/mobile-core/features/usage/model/statisticsAccess";
 import type { RycoWidgetsNativeModule } from "./rycoWidgetsNative";
 import {
   buildSubscriptionUsageSnapshot,

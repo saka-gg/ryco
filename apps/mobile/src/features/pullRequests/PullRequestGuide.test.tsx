@@ -1,7 +1,7 @@
 import { isValidElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { splitPullRequestPatch } from "./pullRequestDiffModel";
+import { splitPullRequestPatch } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
 
 // Keep local state between renders. This suite has no native renderer.
 const state = vi.hoisted(() => ({ index: 0, slots: [] as unknown[] }));

@@ -1,26 +1,19 @@
 import { View } from "react-native";
-import {
-  USAGE_COST_TYPE_COLORS,
-  USAGE_COST_TYPE_LABELS,
-  formatUsageCostShare,
-  listUsageCostTypeShares,
-  type UsageCostBreakdownTotals,
-} from "@ryco/client-runtime/usage";
+import type { describeCostByType } from "@ryco/mobile-core/features/usage/model/recordedUsagePresentation";
 import { AppText as Text } from "../../../components/AppText";
-import { Note, money, useStatisticsPalette } from "./StatisticsParts";
+import { Note, useStatisticsPalette } from "./StatisticsParts";
 
 /**
  * Estimated cost by token type in the usage cost card: one stacked share bar, a legend, the
  * Fast-mode premium and what could not be split. Renders nothing when nothing is split.
  */
-export function UsageCostByType({ totals }: { totals: UsageCostBreakdownTotals }) {
+export function UsageCostByType({ split }: { split: ReturnType<typeof describeCostByType> }) {
   const colors = useStatisticsPalette();
-  const shares = listUsageCostTypeShares(totals);
-  if (!shares.length) return null;
+  if (split === null) return null;
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 16, gap: 12 }}>
       <Text className="font-ryco-medium" style={{ fontSize: 12 }}>
-        Cost by type
+        {split.title}
       </Text>
       <View
         importantForAccessibility="no-hide-descendants"
@@ -34,21 +27,21 @@ export function UsageCostByType({ totals }: { totals: UsageCostBreakdownTotals }
           backgroundColor: colors.accent,
         }}
       >
-        {shares.map((entry) => (
+        {split.shares.map((entry) => (
           <View
-            key={entry.type}
+            key={entry.id}
             style={{
               flexGrow: entry.share,
               flexBasis: 0,
-              backgroundColor: USAGE_COST_TYPE_COLORS[entry.type],
+              backgroundColor: entry.color,
             }}
           />
         ))}
       </View>
       <View style={{ gap: 8 }}>
-        {shares.map((entry) => (
+        {split.shares.map((entry) => (
           <View
-            key={entry.type}
+            key={entry.id}
             accessible
             style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
           >
@@ -57,37 +50,30 @@ export function UsageCostByType({ totals }: { totals: UsageCostBreakdownTotals }
                 width: 8,
                 height: 8,
                 borderRadius: 2,
-                backgroundColor: USAGE_COST_TYPE_COLORS[entry.type],
+                backgroundColor: entry.color,
               }}
             />
-            <Text style={{ flex: 1, fontSize: 12, color: colors.muted }}>
-              {USAGE_COST_TYPE_LABELS[entry.type]}
-            </Text>
+            <Text style={{ flex: 1, fontSize: 12, color: colors.muted }}>{entry.label}</Text>
             <Text className="font-ryco-medium" style={{ fontSize: 12 }}>
-              {money(entry.usd)}
+              {entry.cost}
             </Text>
             <Text style={{ minWidth: 36, fontSize: 12, color: colors.muted, textAlign: "right" }}>
-              {formatUsageCostShare(entry.share)}
+              {entry.percent}
             </Text>
           </View>
         ))}
       </View>
-      {totals.speedPremiumUsd > 0 ? (
+      {split.speedPremium ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
           <Text style={{ flex: 1, fontSize: 12, color: colors.muted }}>
-            Fast-mode premium (included)
+            {split.speedPremium.label}
           </Text>
           <Text className="font-ryco-medium" style={{ fontSize: 12 }}>
-            {money(totals.speedPremiumUsd)}
+            {split.speedPremium.value}
           </Text>
         </View>
       ) : null}
-      {totals.otherUsd > 0 && totals.unsplitBucketCount > 0 ? (
-        <Note>
-          Some cost could not be split: provider-reported costs without published rates, or nodes
-          that need an update.
-        </Note>
-      ) : null}
+      {split.note ? <Note>{split.note}</Note> : null}
     </View>
   );
 }

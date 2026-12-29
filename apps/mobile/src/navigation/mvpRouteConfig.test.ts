@@ -11,7 +11,7 @@ import { routeFilePathParam } from "@ryco/client-runtime/state/files";
 import {
   statisticsLinkPath,
   statisticsTabParam,
-} from "../features/settings/statistics/statisticsRoute";
+} from "@ryco/mobile-core/features/usage/model/statisticsRoute";
 import {
   MVP_ALL_ROOT_ROUTES,
   MVP_ROOT_ROUTES,

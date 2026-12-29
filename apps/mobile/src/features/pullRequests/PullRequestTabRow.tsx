@@ -13,8 +13,11 @@ import { cn } from "../../lib/cn";
 import { relativeTime } from "@ryco/mobile-core/model/relativeTime";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { PullRequestCheckRing } from "./PullRequestCheckRing";
-import { PULL_REQUEST_STACK_SYMBOL, pullRequestStateGlyph } from "./pullRequestGlyphModel";
-import type { PullRequestListRow } from "./pullRequestListModel";
+import {
+  PULL_REQUEST_STACK_SYMBOL,
+  pullRequestStateGlyph,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestGlyphModel";
+import type { PullRequestListRow } from "@ryco/mobile-core/features/pullRequests/model/pullRequestListModel";
 import {
   PULL_REQUEST_MERGED_COLOR,
   PullRequestDiffStats,

@@ -10,15 +10,19 @@ import { selectProjectsAcrossEnvironments, useStore } from "../../state/threadsR
 import { useHomeEnvironments } from "../home/useHomeEnvironments";
 import { PullRequestFreshnessNotice } from "./PullRequestFreshnessNotice";
 import {
+  CROSS_REPOSITORY_RETRY_AFTER_MS,
+  crossRepositoryMachines,
+  crossRepositorySearchNotice,
+  crossRepositorySearchRead,
   indexCrossRepositorySearch,
+  isUnfinishedInvolvedPage,
   searchCrossRepositoryIndex,
   planPullRequestSearch,
   type CrossRepositorySearchRead,
   type CrossRepositorySearch as Answer,
-} from "./crossRepositorySearchModel";
+} from "@ryco/mobile-core/features/pullRequests/model/crossRepositorySearchModel";
 
 type Report = (key: string, read: CrossRepositorySearchRead | null) => void;
-const RETRY_AFTER_MS = [5_000, 10_000, 20_000];
 
 /** One component per live machine/source pair. Mounting or losing another target
  * never tears down this read. Only an unfinished server read polls in the foreground. */
@@ -36,11 +40,10 @@ function ReadTarget({
     target,
     target.environmentId,
   );
-  const current = fromCurrentSession ? data : null;
-  const unfinished = current?.sources.some((source) => source.status === "loading") === true;
+  const unfinished = fromCurrentSession && isUnfinishedInvolvedPage(data);
   const [attempt, setAttempt] = useState(0);
   if (!unfinished && attempt !== 0) setAttempt(0);
-  const delay = RETRY_AFTER_MS[attempt];
+  const delay = CROSS_REPOSITORY_RETRY_AFTER_MS[attempt];
   useEffect(() => {
     if (!unfinished || isFetching || error || delay === undefined) return;
     const timer = setTimeout(() => {
@@ -51,13 +54,11 @@ function ReadTarget({
   }, [unfinished, isFetching, error, delay, refetch]);
 
   useEffect(() => {
-    report(cacheKey, {
-      data: current,
-      fetching: isFetching || (!current && !error),
-      failed: !!error,
-      exhausted: delay === undefined && !isFetching,
-    });
-  }, [report, cacheKey, current, isFetching, error, delay]);
+    report(
+      cacheKey,
+      crossRepositorySearchRead({ data, fromCurrentSession, isFetching, error }, attempt),
+    );
+  }, [report, cacheKey, data, fromCurrentSession, isFetching, error, attempt]);
   useEffect(() => () => report(cacheKey, null), [cacheKey, report]);
   return null;
 }
@@ -81,16 +82,11 @@ function VisibleSearch({
   const environments = useHomeEnvironments();
   const configs = useEnvironmentServerConfigs();
   const plan = useMemo(() => {
-    const capable = new Set(
-      environments
-        .filter(
-          (machine) =>
-            configs.get(machine.environmentId)?.environment.capabilities
-              .crossRepositoryChangeRequests === true,
-        )
-        .map((machine) => machine.environmentId),
+    return planPullRequestSearch(
+      projects,
+      environments,
+      crossRepositoryMachines(environments, configs),
     );
-    return planPullRequestSearch(projects, environments, capable);
   }, [projects, environments, configs]);
   const [reads, setReads] = useState<ReadonlyMap<string, CrossRepositorySearchRead>>(new Map());
   const report = useCallback<Report>((key, read) => {
@@ -114,6 +110,7 @@ function VisibleSearch({
     [plan, targets, reads],
   );
   const answer = useMemo(() => searchCrossRepositoryIndex(query, index), [query, index]);
+  const notice = crossRepositorySearchNotice(answer, targets.length > 0);
   const refresh = () => {
     for (const { target } of targets) refreshInvolvedPullRequests(target);
   };
@@ -124,14 +121,8 @@ function VisibleSearch({
       ))}
       <PullRequestFreshnessNotice
         savedAt={null}
-        message={[
-          answer.unavailable ??
-            "Pull requests you wrote or were asked to review on connected machines.",
-          ...answer.notices,
-        ].join(" ")}
-        action={
-          targets.length > 0 && !answer.loading ? { label: "Refresh", run: refresh } : undefined
-        }
+        message={notice.message}
+        action={notice.actionLabel ? { label: notice.actionLabel, run: refresh } : undefined}
       />
       {children(answer)}
     </>

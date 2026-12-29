@@ -8,7 +8,10 @@ import {
 } from "../rpc/checkpointDiffAtoms";
 import { clearProjectExplorerCache, projectExplorerCacheBytes } from "../rpc/projectExplorerAtoms";
 import { clearPullRequestCache, pullRequestCacheBytes } from "../rpc/pullRequestAtoms";
-import { clearScreenCaches, screenCachesBytes } from "../rpc/mobileQueryCache";
+import {
+  clearScreenCaches,
+  screenCachesBytes,
+} from "@ryco/mobile-core/persistence/mobileQueryCache";
 import { readTaskCacheBytes } from "../features/tasks/taskCacheKeys";
 import {
   clearEnvironmentSnapshotCache,

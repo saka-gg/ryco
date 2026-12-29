@@ -6,7 +6,7 @@ import { SymbolView, type AppSymbolName } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import type { PullRequestDiffRow } from "../pullRequests/pullRequestDiffModel";
+import type { PullRequestDiffRow } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
 
 /** A small uppercase heading over a group of rows. */
 export function SectionTitle(props: {

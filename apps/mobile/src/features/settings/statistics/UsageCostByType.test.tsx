@@ -14,9 +14,9 @@ vi.mock("../../../components/AppText", () => ({
 }));
 vi.mock("./StatisticsParts", () => ({
   Note: "p",
-  money: (value: number) => `$${value.toFixed(2)}`,
   useStatisticsPalette: () => ({ border: "#ddd", accent: "#eee", muted: "#666" }),
 }));
+import { describeCostByType } from "@ryco/mobile-core/features/usage/model/recordedUsagePresentation";
 import { UsageCostByType } from "./UsageCostByType";
 
 function totals(overrides: Partial<UsageCostBreakdownTotals>): UsageCostBreakdownTotals {
@@ -37,7 +37,7 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "
 
 describe("native usage cost by type", () => {
   it("shows each type's cost and share, the Fast-mode premium and what could not be split", () => {
-    const html = renderToStaticMarkup(<UsageCostByType totals={totals({})} />);
+    const html = renderToStaticMarkup(<UsageCostByType split={describeCostByType(totals({}))} />);
     const shown = text(html);
     expect(shown).toContain("Cost by type");
     expect(shown).toContain("Input $2.00 20%");
@@ -54,14 +54,16 @@ describe("native usage cost by type", () => {
     const shown = text(
       renderToStaticMarkup(
         <UsageCostByType
-          totals={totals({
-            totalUsd: 8,
-            cacheWriteUsd: 0,
-            outputUsd: 5,
-            otherUsd: 0,
-            speedPremiumUsd: 0,
-            unsplitBucketCount: 0,
-          })}
+          split={describeCostByType(
+            totals({
+              totalUsd: 8,
+              cacheWriteUsd: 0,
+              outputUsd: 5,
+              otherUsd: 0,
+              speedPremiumUsd: 0,
+              unsplitBucketCount: 0,
+            }),
+          )}
         />,
       ),
     );
@@ -76,7 +78,9 @@ describe("native usage cost by type", () => {
     expect(
       renderToStaticMarkup(
         <UsageCostByType
-          totals={totals({ inputUsd: 0, cacheReadUsd: 0, cacheWriteUsd: 0, outputUsd: 0 })}
+          split={describeCostByType(
+            totals({ inputUsd: 0, cacheReadUsd: 0, cacheWriteUsd: 0, outputUsd: 0 }),
+          )}
         />,
       ),
     ).toBe("");

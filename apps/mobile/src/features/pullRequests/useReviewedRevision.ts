@@ -4,8 +4,9 @@ import { useState } from "react";
 import {
   reviewedRevision,
   reviewedRevisionChange,
+  seenRevision,
   type ReviewedRevision,
-} from "./pullRequestFreshness";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestFreshness";
 
 /** Both review screens remember the revision and account the reader first saw. */
 export function useReviewedRevision(
@@ -14,8 +15,7 @@ export function useReviewedRevision(
 ) {
   const revision = reviewedRevision(detail, activity);
   const [seen, setSeen] = useState<ReviewedRevision | null>(null);
-  if (revision !== null && seen === null) setSeen(revision);
-  else if (seen !== null && seen.login === null && revision?.login)
-    setSeen({ ...seen, login: revision.login, viewerId: revision.viewerId });
+  const kept = seenRevision(seen, revision);
+  if (kept !== seen) setSeen(kept);
   return { seen, setSeen, revision, revisionChange: reviewedRevisionChange(seen, revision) };
 }

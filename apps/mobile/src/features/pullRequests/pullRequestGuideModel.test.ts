@@ -13,8 +13,8 @@ import {
   parsePullRequestDiffRows,
   splitPullRequestPatch,
   PULL_REQUEST_DIFF_EXCERPT_ROWS,
-} from "./pullRequestDiffModel";
-import { reviewAnchor } from "./reviewPositionModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
+import { reviewAnchor } from "@ryco/mobile-core/features/pullRequests/model/reviewPositionModel";
 
 const data = {
   provider: "github",

@@ -4,7 +4,10 @@ import { FlatList, Modal, Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
-import { formatPullRequestDiffStat, readPatchFilesInOrder } from "./pullRequestDiffModel";
+import {
+  formatPullRequestDiffStat,
+  readPatchFilesInOrder,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestDiffModel";
 
 /** An isolated, text-only reader. No live queries, links, draft editors or actions. */
 export function OfflinePatchReader({

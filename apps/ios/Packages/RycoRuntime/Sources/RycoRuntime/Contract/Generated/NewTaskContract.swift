@@ -8,19 +8,21 @@ public struct NewTaskFormTopic: BridgeTopic, Codable, Hashable {
   public var worktreeId: String?
   public var editLaunchKey: String?
   public var chat: Bool
+  public var localTaskId: String?
   public var prompt: String?
   public var repo: String?
   public var pr: String?
   public var provider: String?
   public var model: String?
 
-  public init(formId: String, environmentId: String?, projectId: String?, worktreeId: String?, editLaunchKey: String?, chat: Bool, prompt: String?, repo: String?, pr: String?, provider: String?, model: String?) {
+  public init(formId: String, environmentId: String?, projectId: String?, worktreeId: String?, editLaunchKey: String?, chat: Bool, localTaskId: String?, prompt: String?, repo: String?, pr: String?, provider: String?, model: String?) {
     self.formId = formId
     self.environmentId = environmentId
     self.projectId = projectId
     self.worktreeId = worktreeId
     self.editLaunchKey = editLaunchKey
     self.chat = chat
+    self.localTaskId = localTaskId
     self.prompt = prompt
     self.repo = repo
     self.pr = pr
@@ -35,6 +37,7 @@ public struct NewTaskFormTopic: BridgeTopic, Codable, Hashable {
     case worktreeId
     case editLaunchKey
     case chat
+    case localTaskId
     case prompt
     case repo
     case pr
@@ -50,6 +53,7 @@ public struct NewTaskFormTopic: BridgeTopic, Codable, Hashable {
     try container.encode(self.worktreeId, forKey: .worktreeId)
     try container.encode(self.editLaunchKey, forKey: .editLaunchKey)
     try container.encode(self.chat, forKey: .chat)
+    try container.encode(self.localTaskId, forKey: .localTaskId)
     try container.encode(self.prompt, forKey: .prompt)
     try container.encode(self.repo, forKey: .repo)
     try container.encode(self.pr, forKey: .pr)
@@ -64,6 +68,7 @@ public struct NewTaskFormTopic: BridgeTopic, Codable, Hashable {
     guard ExactText.equal(left.worktreeId, right.worktreeId) else { return false }
     guard ExactText.equal(left.editLaunchKey, right.editLaunchKey) else { return false }
     guard left.chat == right.chat else { return false }
+    guard ExactText.equal(left.localTaskId, right.localTaskId) else { return false }
     guard ExactText.equal(left.prompt, right.prompt) else { return false }
     guard ExactText.equal(left.repo, right.repo) else { return false }
     guard ExactText.equal(left.pr, right.pr) else { return false }
@@ -767,6 +772,7 @@ public struct NewTaskNewProject: Codable, Hashable, Sendable {
 }
 
 public enum NewTaskNoticeId: String, Codable, Hashable, Sendable, CaseIterable {
+  case task
   case preferences
   case usageLimit = "usage-limit"
   case link
@@ -983,5 +989,5 @@ public enum NewTaskField: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 public enum NewTaskContract {
-  public static let fingerprint = "87e04eebd3743307"
+  public static let fingerprint = "ceb9e09160ee5f0f"
 }

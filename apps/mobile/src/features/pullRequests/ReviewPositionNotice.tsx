@@ -4,18 +4,9 @@ import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/AppText";
 import { EmptyState } from "../../components/EmptyState";
 import { LoadingStrip } from "../../components/LoadingStrip";
-import type { PullRequestDetailTab } from "./pullRequestDetailModel";
-import type { ReviewPositionBlock } from "./reviewPositionModel";
-
-const reason: Record<ReviewPositionBlock, string> = {
-  checking: "Checking the linked revision on this machine…",
-  changed: "The head commit or base branch has changed since this link was copied.",
-  unverified: "The linked revision couldn’t be verified. Reconnect and try again.",
-  invalid: "The review link is incomplete or invalid.",
-  commit: "The linked commit couldn’t be verified in this pull request.",
-  file: "The linked file isn’t available in this revision.",
-  line: "This line isn’t in the displayed diff for this revision.",
-};
+import type { PullRequestDetailTab } from "@ryco/mobile-core/features/pullRequests/model/pullRequestDetailModel";
+import { reviewPositionNotice } from "@ryco/mobile-core/features/pullRequests/model/pullRequestConfirmations";
+import type { ReviewPositionBlock } from "@ryco/mobile-core/features/pullRequests/model/reviewPositionModel";
 
 /** Deliberately discard the stale position. Never retarget a line, commit, or file silently. */
 export function ReviewPositionNotice(props: {
@@ -29,6 +20,7 @@ export function ReviewPositionNotice(props: {
 }) {
   const navigation = useNavigation();
   const checking = props.block === "checking";
+  const { title, reason } = reviewPositionNotice(props.block);
   const openCurrent = () =>
     navigation.dispatch(
       StackActions.replace("ProjectPullRequest", {
@@ -43,9 +35,9 @@ export function ReviewPositionNotice(props: {
       {checking ? <LoadingStrip /> : null}
       <EmptyState
         variant="plain"
-        title={checking ? "Checking review link" : "Review position unavailable"}
+        title={title}
         detail={[
-          reason[props.block],
+          reason,
           props.savedAt === null ? null : `Saved ${new Date(props.savedAt).toLocaleString()}.`,
         ]
           .filter(Boolean)

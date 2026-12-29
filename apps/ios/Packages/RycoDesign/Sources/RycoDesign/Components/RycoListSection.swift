@@ -332,11 +332,17 @@ extension Path {
 /// A page's search line, with a cross that empties it.
 public struct RycoSearchField: View {
   private let prompt: String
+  private let label: String
   private let clearLabel: String
   @Binding private var text: String
 
-  public init(_ prompt: String, text: Binding<String>, clearLabel: String = "Clear text") {
+  /// - Parameter label: What VoiceOver calls the field, where the prompt alone says too little.
+  public init(
+    _ prompt: String, text: Binding<String>, label: String? = nil,
+    clearLabel: String = "Clear text"
+  ) {
     self.prompt = prompt
+    self.label = label ?? prompt
     self.clearLabel = clearLabel
     _text = text
   }
@@ -344,8 +350,9 @@ public struct RycoSearchField: View {
   public var body: some View {
     HStack(spacing: .ryco.x2) {
       RycoSymbol("magnifyingglass", size: 15).foregroundStyle(.ryco.iconSubtle)
-      TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(.ryco.foregroundTertiary))
+      TextField(label, text: $text, prompt: Text(prompt).foregroundStyle(.ryco.foregroundTertiary))
         .textFieldStyle(.plain)
+        .accessibilityLabel(label)
         .rycoFont(size: 16)
         .foregroundStyle(.ryco.foreground)
         .autocorrectionDisabled()
@@ -369,7 +376,7 @@ public struct RycoSearchField: View {
       }
     }
     .padding(.horizontal, .ryco.x3)
-    .frame(height: 44)
+    .frame(minHeight: 44)
     .background(.ryco.card, in: .ryco(.control))
   }
 }

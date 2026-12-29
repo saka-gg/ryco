@@ -15,8 +15,12 @@ public enum BridgeContracts {
     "navigation": NavigationContract.fingerprint,
     "newTask": NewTaskContract.fingerprint,
     "notifications": NotificationsContract.fingerprint,
+    "pullRequests": PullRequestsContract.fingerprint,
+    "search": SearchContract.fingerprint,
     "settings": SettingsContract.fingerprint,
+    "tasks": TasksContract.fingerprint,
     "thread": ThreadContract.fingerprint,
+    "usage": UsageContract.fingerprint,
     "host": HostContract.fingerprint,
   ]
 }

@@ -10,8 +10,11 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { pullRequestLabelColor } from "./pullRequestGlyphModel";
-import { countPullRequestTabFilters, type PullRequestTabFilters } from "./pullRequestListModel";
+import { pullRequestLabelColor } from "@ryco/mobile-core/features/pullRequests/model/pullRequestGlyphModel";
+import {
+  countPullRequestTabFilters,
+  type PullRequestTabFilters,
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestListModel";
 
 type SheetFilters = Omit<PullRequestTabFilters, "q" | "segment">;
 

@@ -1,23 +1,27 @@
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { AppText as Text } from "../../../components/AppText";
+import {
+  HEATMAP_OPACITIES,
+  heatmapLeadingDays,
+} from "@ryco/mobile-core/features/usage/model/workActivityPresentation";
 import { Note, useStatisticsPalette } from "./StatisticsParts";
 
 export function ActivityHeatmap({
   points,
-  format,
+  prompt,
 }: {
-  points: readonly { date: string; first: number }[];
-  format: (value: number) => string;
+  points: readonly { date: string; level: number; amount: string }[];
+  /** While no day is selected. */
+  prompt: string;
 }) {
   const colors = useStatisticsPalette();
   const [selection, setSelection] = useState<string | null>(null);
-  const leading = points[0] ? new Date(`${points[0].date}T00:00:00Z`).getUTCDay() : 0;
+  const leading = heatmapLeadingDays(points[0]?.date);
   const cells = [...Array<null>(leading).fill(null), ...points];
   const weeks = Array.from({ length: Math.ceil(cells.length / 7) }, (_, index) =>
     cells.slice(index * 7, index * 7 + 7),
   );
-  const max = Math.max(1, ...points.map((point) => point.first));
   const selected = points.find((point) => point.date === selection);
   return (
     <View className="gap-2">
@@ -30,16 +34,13 @@ export function ActivityHeatmap({
                   <Pressable
                     key={cell.date}
                     onPress={() => setSelection(cell.date)}
-                    accessibilityLabel={`${cell.date}: ${format(cell.first)}`}
+                    accessibilityLabel={`${cell.date}: ${cell.amount}`}
                     style={{
                       width: 10,
                       height: 10,
                       borderRadius: 3,
-                      backgroundColor: cell.first > 0 ? colors.primary : colors.accent,
-                      opacity:
-                        cell.first > 0
-                          ? [0, 0.28, 0.5, 0.74, 1][Math.min(4, Math.ceil((cell.first / max) * 4))]
-                          : 1,
+                      backgroundColor: cell.level > 0 ? colors.primary : colors.accent,
+                      opacity: cell.level > 0 ? HEATMAP_OPACITIES[cell.level] : 1,
                     }}
                   />
                 ) : (
@@ -57,7 +58,7 @@ export function ActivityHeatmap({
         style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 6 }}
       >
         <Text style={{ fontSize: 11, color: colors.muted }}>Less</Text>
-        {[0, 0.28, 0.5, 0.74, 1].map((opacity) => (
+        {HEATMAP_OPACITIES.map((opacity) => (
           <View
             key={opacity}
             style={{
@@ -71,11 +72,7 @@ export function ActivityHeatmap({
         ))}
         <Text style={{ fontSize: 11, color: colors.muted }}>More</Text>
       </View>
-      <Note>
-        {selected
-          ? `${selected.date} · ${format(selected.first)}`
-          : "Tap a day to inspect activity · UTC"}
-      </Note>
+      <Note>{selected ? `${selected.date} · ${selected.amount}` : prompt}</Note>
     </View>
   );
 }

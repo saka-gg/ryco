@@ -1,13 +1,5 @@
 import { MenuView, type MenuAction, type NativeActionEvent } from "@react-native-menu/menu";
-import {
-  dueAtForDay,
-  dueLabel,
-  dueQuickPicks,
-  parseTaskQuickAdd,
-  splitPastedTaskLines,
-} from "@ryco/client-runtime/state/tasks";
 import type { EnvironmentId, LocalTaskLink, ProjectId } from "@ryco/contracts";
-import { LOCAL_TASK_TITLE_MAX_LENGTH } from "@ryco/contracts/local-tasks";
 import * as Haptics from "expo-haptics";
 import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Modal, Pressable, TextInput, View } from "react-native";
@@ -16,24 +8,22 @@ import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
-import { TASK_PRIORITY_LABELS, type TaskPriority } from "./tasksListModel";
-import type { TaskMachine } from "./tasksMachinesModel";
-
-export interface TaskCaptureInput {
-  readonly title: string;
-  readonly projectId: ProjectId | null;
-  readonly dueAt: string | null;
-  readonly priority: TaskPriority;
-  /** Links the task starts with (the chat or pull request it was made from). */
-  readonly links: ReadonlyArray<LocalTaskLink>;
-}
-
-export interface TaskCaptureProject {
-  readonly projectId: ProjectId;
-  readonly name: string;
-}
-
-const PRIORITIES: ReadonlyArray<TaskPriority> = ["urgent", "high", "normal", "low"];
+import {
+  TASK_PRIORITY_LABELS,
+  type TaskPriority,
+} from "@ryco/mobile-core/features/tasks/model/tasksListModel";
+import {
+  CAPTURE_PRIORITIES,
+  CAPTURE_TEXT_MAX_LENGTH,
+  dueAtOfChoice,
+  taskCaptureChoices,
+  taskCaptureInputs,
+  taskCapturePlaceholder,
+  tasksAddedLabel,
+  type TaskCaptureInput,
+  type TaskCaptureProject,
+} from "@ryco/mobile-core/features/tasks/model/taskCaptureModel";
+import type { TaskMachine } from "@ryco/mobile-core/features/tasks/model/tasksMachinesModel";
 
 function CaptureChip(props: {
   readonly symbol: string;
@@ -101,36 +91,27 @@ export function TaskCaptureSheet(props: {
   const linkIcon = useThemeColor("--color-icon-muted") as string;
   const nowMs = Date.now();
 
-  const parsed = parseTaskQuickAdd(text, props.projects, nowMs);
-  const effectiveProjectId = parsed.projectId ?? props.projectId;
-  const effectiveDueAt = parsed.dueAt ?? dueAt;
-  const projectName =
-    props.projects.find((project) => project.projectId === effectiveProjectId)?.name ?? null;
+  const draft = {
+    text,
+    projects: props.projects,
+    projectId: props.projectId,
+    dueAt,
+    priority,
+  };
+  const choices = taskCaptureChoices(draft, nowMs);
+  const { canAdd, projectName } = choices;
   const machine = props.machines.find(
     (candidate) => candidate.environmentId === props.environmentId,
   );
-  const canAdd = parsed.title.length > 0;
 
   const add = (openDetails: boolean) => {
     // Details closes the sheet: a second tap (or Return) before it is gone adds nothing more.
     if (closingRef.current) return;
-    const lines = openDetails ? [] : splitPastedTaskLines(text);
-    const links = props.link ? [props.link.link] : [];
-    const inputs: TaskCaptureInput[] = (lines.length > 1 ? lines : [text]).flatMap((line) => {
-      const item = parseTaskQuickAdd(line, props.projects, nowMs);
-      const title = item.title.slice(0, LOCAL_TASK_TITLE_MAX_LENGTH).trim();
-      return title.length === 0
-        ? []
-        : [
-            {
-              title,
-              projectId: item.projectId ?? props.projectId,
-              dueAt: item.dueAt ?? dueAt,
-              priority,
-              links,
-            },
-          ];
-    });
+    const inputs = taskCaptureInputs(
+      draft,
+      { single: openDetails, links: props.link ? [props.link.link] : [] },
+      nowMs,
+    );
     if (inputs.length === 0) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (openDetails) closingRef.current = true;
@@ -142,25 +123,19 @@ export function TaskCaptureSheet(props: {
     inputRef.current?.focus();
   };
 
-  const dueActions = [
-    // Keyed by label: on a Sunday, Tomorrow and Next week are the same day.
-    ...dueQuickPicks(nowMs).map((pick) => ({
-      id: pick.label,
-      title: pick.label,
-      state: effectiveDueAt === dueAtForDay(pick.dayMs) ? ("on" as const) : ("off" as const),
-    })),
-    { id: "none", title: "No date" },
-  ];
-  const onDue = (event: NativeActionEvent) => {
-    const pick = dueQuickPicks(Date.now()).find((quick) => quick.label === event.nativeEvent.event);
-    setDueAt(pick ? dueAtForDay(pick.dayMs) : null);
-  };
+  const dueActions = choices.dueChoices.map(({ id, title, selected }) => ({
+    id,
+    title,
+    ...(id === "none" ? {} : { state: selected ? ("on" as const) : ("off" as const) }),
+  }));
+  const onDue = (event: NativeActionEvent) =>
+    setDueAt(dueAtOfChoice(event.nativeEvent.event, Date.now()));
   const projectActions: MenuAction[] = [
-    { id: "", title: "No project", state: effectiveProjectId === null ? "on" : "off" },
+    { id: "", title: "No project", state: choices.projectId === null ? "on" : "off" },
     ...props.projects.map((project) => ({
       id: project.projectId,
       title: project.name,
-      state: project.projectId === effectiveProjectId ? ("on" as const) : ("off" as const),
+      state: project.projectId === choices.projectId ? ("on" as const) : ("off" as const),
     })),
   ];
   const machineActions: MenuAction[] = props.machines.map((candidate) => ({
@@ -168,7 +143,7 @@ export function TaskCaptureSheet(props: {
     title: candidate.label,
     state: candidate.environmentId === props.environmentId ? "on" : "off",
   }));
-  const priorityActions = PRIORITIES.map((value) => ({
+  const priorityActions = CAPTURE_PRIORITIES.map((value) => ({
     id: value,
     title: TASK_PRIORITY_LABELS[value],
     state: value === priority ? ("on" as const) : ("off" as const),
@@ -194,12 +169,12 @@ export function TaskCaptureSheet(props: {
               autoFocus
               // Uncontrolled: fast typing never races a re-render; Add clears it through the ref.
               onChangeText={setText}
-              placeholder={added > 0 ? "Another task" : "New task"}
+              placeholder={taskCapturePlaceholder(added)}
               placeholderTextColor={placeholder}
               returnKeyType="done"
               submitBehavior="submit"
               onSubmitEditing={() => add(false)}
-              maxLength={LOCAL_TASK_TITLE_MAX_LENGTH * 4}
+              maxLength={CAPTURE_TEXT_MAX_LENGTH}
               accessibilityLabel="Task title"
               accessibilityHint="Type #project or @friday to file it"
               className="min-h-10 flex-1 font-sans text-[17px]"
@@ -271,8 +246,8 @@ export function TaskCaptureSheet(props: {
             <MenuView title="Due" actions={dueActions} onPressAction={onDue}>
               <CaptureChip
                 symbol="calendar"
-                label={effectiveDueAt === null ? "Due" : (dueLabel(effectiveDueAt, nowMs) ?? "Due")}
-                active={effectiveDueAt !== null}
+                label={choices.dueLabel}
+                active={choices.dueAt !== null}
               />
             </MenuView>
             <MenuView
@@ -284,7 +259,7 @@ export function TaskCaptureSheet(props: {
             >
               <CaptureChip
                 symbol="flag"
-                label={priority === "normal" ? "Priority" : TASK_PRIORITY_LABELS[priority]}
+                label={choices.priorityLabel}
                 active={priority !== "normal"}
               />
             </MenuView>
@@ -300,9 +275,7 @@ export function TaskCaptureSheet(props: {
             </Pressable>
           </View>
           {added > 0 ? (
-            <Text className="text-xs text-foreground-tertiary">
-              {added === 1 ? "1 task added" : `${added} tasks added`}
-            </Text>
+            <Text className="text-xs text-foreground-tertiary">{tasksAddedLabel(added)}</Text>
           ) : null}
         </View>
       </KeyboardAvoidingView>

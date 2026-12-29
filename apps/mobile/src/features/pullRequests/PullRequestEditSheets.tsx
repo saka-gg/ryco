@@ -13,12 +13,12 @@ import { ErrorBanner } from "../../components/ErrorBanner";
 import { cn } from "../../lib/cn";
 import { useThemeColor } from "../../lib/useThemeColor";
 import { PullRequestCompletingInput } from "./PullRequestCompletingInput";
-import { pullRequestLabelColor } from "./pullRequestGlyphModel";
+import { pullRequestLabelColor } from "@ryco/mobile-core/features/pullRequests/model/pullRequestGlyphModel";
 import {
   pullRequestDetailsEdit,
   pullRequestListEdit,
   requestedReviewerLogins,
-} from "./pullRequestPeopleModel";
+} from "@ryco/mobile-core/features/pullRequests/model/pullRequestPeopleModel";
 import type { PullRequestActionsControl } from "./usePullRequestActions";
 import { useRepositoryLabels, useRepositoryPeople } from "./usePullRequestCompletions";
 
