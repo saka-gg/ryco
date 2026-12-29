@@ -321,10 +321,14 @@ export const HOST_SERVICES = {
   },
   /** The files the widgets show, in the App Group. Never a secret. */
   widgets: {
-    /** The kinds a person put on a Home or Lock Screen. */
+    /** The kinds a person put on a Home or Lock Screen, and whether they may name a chat. */
     installed: command({
       payload: Empty,
-      result: Schema.Struct({ kinds: Schema.Array(Schema.String) }),
+      result: Schema.Struct({
+        kinds: Schema.Array(Schema.String),
+        /** iOS never shows previews of Ryco's notifications ("Show Previews: Never"). */
+        hidesPreviews: Schema.Boolean,
+      }),
     }),
     /** `encodeWidgetTimeline`'s JSON. The widget shows it at once. */
     writeTimeline: command({

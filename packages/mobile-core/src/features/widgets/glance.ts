@@ -13,6 +13,7 @@ import { workspaceSource } from "../chats/sources.ts";
 import {
   agentActivityModelName,
   agentActivityThreads,
+  isAgentActivityEnvironmentLive,
 } from "../notifications/model/agentActivityModel.ts";
 
 /** How often a result's 15 minutes are looked at again, and a card before it goes stale. */
@@ -60,8 +61,8 @@ export function agentGlanceSource(core: PhoneCore) {
       });
       return {
         summary: summarizeAgentActivity(threads, nowMs),
-        /** False until some machine is live: nobody can say what runs. */
-        known: threads.some((thread) => thread.live),
+        /** False until some machine is live, also one without chats: nobody can say what runs. */
+        known: source.environments.some(isAgentActivityEnvironmentLive),
       };
     },
   );

@@ -1,6 +1,7 @@
 import Foundation
 import RycoGlance
 import RycoRuntime
+import UserNotifications
 import WidgetKit
 
 /// The files behind the widgets, as the core writes and clears them.
@@ -9,7 +10,13 @@ struct SharedWidgets: WidgetTimelines {
     var errorDescription: String? { "This build has no widgets." }
   }
 
-  func installedKinds() async -> [String] {
+  func surfaces() async -> HostWidgetsInstalledCall.Result {
+    async let kinds = Self.installedKinds()
+    let settings = await UNUserNotificationCenter.current().notificationSettings()
+    return .init(kinds: await kinds, hidesPreviews: settings.showPreviewsSetting == .never)
+  }
+
+  private static func installedKinds() async -> [String] {
     await withCheckedContinuation { continuation in
       WidgetCenter.shared.getCurrentConfigurations { result in
         let kinds = Set((try? result.get())?.map(\.kind) ?? [])

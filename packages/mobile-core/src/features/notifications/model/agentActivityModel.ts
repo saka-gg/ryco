@@ -77,6 +77,8 @@ export interface AgentActivityContentState {
 export interface AgentActivityLinks {
   readonly inbox: string;
   readonly thread: (environmentId: string, threadId: string) => string;
+  /** What a delegated thread's second line says of the one it works for; English without it. */
+  readonly delegatedBy?: (title: string) => string;
 }
 
 /** A card iOS still shows, as `listAgentActivities` reports it or as this app started it. */
@@ -162,7 +164,9 @@ export function agentActivityContentState(
     counts: summary.counts,
     rows: summary.rows.map((row) => ({
       title: row.title,
-      project: row.parentTitle ? `from ${row.parentTitle}` : row.projectName,
+      project: row.parentTitle
+        ? (links.delegatedBy?.(row.parentTitle) ?? `from ${row.parentTitle}`)
+        : row.projectName,
       model: row.modelName,
       phase: row.phase,
       status: agentActivityStatus(row.phase),

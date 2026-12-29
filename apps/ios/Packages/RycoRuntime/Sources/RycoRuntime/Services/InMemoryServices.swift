@@ -179,7 +179,7 @@ public struct NoLiveActivities: LiveActivities {
 public struct NoWidgets: WidgetTimelines {
   public init() {}
 
-  public func installedKinds() -> [String] { [] }
+  public func surfaces() -> HostWidgetsInstalledCall.Result { .init(kinds: [], hidesPreviews: false) }
   public func write(_ timeline: String, kind: String) {}
   public func clear(kind: String?) {}
 }

@@ -204,6 +204,7 @@ export default {
   "notifications.background.onNowhere":
     "An. Jeder Rechner kommt dazu, sobald Ryco sich mit ihm verbindet.",
   "notifications.background.on": "An für {machines}.",
+  "widgets.delegatedBy": "von „{title}“",
   "notifications.lockScreen": "Sperrbildschirm",
   "notifications.liveActivity": "Live-Aktivität",
   "notifications.liveActivityDetail":

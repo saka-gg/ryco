@@ -1131,13 +1131,16 @@ public struct HostWidgetsInstalledCall: HostServiceCall, Codable, Hashable {
 
   public struct Result: Codable, Hashable, Sendable {
     public var kinds: [String]
+    public var hidesPreviews: Bool
 
-    public init(kinds: [String]) {
+    public init(kinds: [String], hidesPreviews: Bool) {
       self.kinds = kinds
+      self.hidesPreviews = hidesPreviews
     }
 
     public static func == (left: Result, right: Result) -> Bool {
       guard ExactText.equal(left.kinds, right.kinds) else { return false }
+      guard left.hidesPreviews == right.hidesPreviews else { return false }
       return true
     }
   }
@@ -1460,5 +1463,5 @@ public enum HostNetworkPathKind: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HostContract {
-  public static let fingerprint = "dd907099fc995cfb"
+  public static let fingerprint = "c38f3b198e375ecd"
 }

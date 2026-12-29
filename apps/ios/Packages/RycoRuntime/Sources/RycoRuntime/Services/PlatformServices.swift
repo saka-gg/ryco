@@ -158,8 +158,8 @@ public enum LiveActivityEvent: Sendable {
 
 /// What the app's widgets show, in files they share with the app.
 public protocol WidgetTimelines: Sendable {
-  /// The kinds on a Home or Lock Screen.
-  func installedKinds() async -> [String]
+  /// The kinds on a Home or Lock Screen, and whether iOS hides previews of the app's alerts.
+  func surfaces() async -> HostWidgetsInstalledCall.Result
   /// Replaces the file of a kind and has its widgets read it.
   func write(_ timeline: String, kind: String) async throws
   /// Nil clears every kind.

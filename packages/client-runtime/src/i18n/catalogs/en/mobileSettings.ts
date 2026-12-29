@@ -193,6 +193,7 @@ export const mobileSettingsMessages = defineMessages("mobileSettings", {
     "Update {machines} for background alerts; on for {others}.",
   "notifications.background.onNowhere": "On. Each machine joins when Ryco connects to it.",
   "notifications.background.on": "On for {machines}.",
+  "widgets.delegatedBy": "from {title}",
   "notifications.lockScreen": "Lock Screen",
   "notifications.liveActivity": "Live Activity",
   "notifications.liveActivityDetail":

@@ -1,6 +1,12 @@
 import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 
-import { WS_METHODS, type ClientOrchestrationCommand } from "@ryco/contracts";
+import {
+  ProviderInstanceId,
+  TurnId,
+  WS_METHODS,
+  type ClientOrchestrationCommand,
+  type OrchestrationShellSnapshot,
+} from "@ryco/contracts";
 import { HubAccountId } from "@ryco/contracts/hosted-identity";
 import {
   HubDeviceGrantId,
@@ -194,6 +200,35 @@ export interface PhoneHubHarness {
   readonly dispose: () => Promise<void>;
 }
 
+/** The shell with a turn that runs in every thread. */
+function withRunningTurns(shell: OrchestrationShellSnapshot): OrchestrationShellSnapshot {
+  const startedAt = new Date().toISOString();
+  return {
+    ...shell,
+    threads: shell.threads.map((thread) => ({
+      ...thread,
+      session: {
+        threadId: thread.id,
+        status: "running",
+        providerName: "codex",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        activeTurnId: TurnId.make("turn-running"),
+        lastError: null,
+        updatedAt: startedAt,
+        runtimeMode: thread.runtimeMode,
+      },
+      latestTurn: {
+        turnId: TurnId.make("turn-running"),
+        state: "running",
+        requestedAt: startedAt,
+        startedAt,
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    })),
+  };
+}
+
 export function createPhoneHubHarness(options: {
   readonly nodes: number;
   readonly threadsPerNode?: number;
@@ -201,6 +236,10 @@ export function createPhoneHubHarness(options: {
   readonly role?: "viewer" | "operator" | "owner";
   /** The bundle ids the Hub can send push to; it has no push at all unless given. */
   readonly pushTopics?: ReadonlyArray<string>;
+  /** The Hub also updates and starts Live Activities. */
+  readonly liveActivities?: boolean;
+  /** Every thread runs a turn. */
+  readonly working?: boolean;
 }): PhoneHubHarness {
   const { role = "operator" } = options;
   const hubKey = generateKeyPairSync("ed25519");
@@ -260,11 +299,12 @@ export function createPhoneHubHarness(options: {
       },
       readShell: (_index, seeded) => {
         const held = shellHold;
+        const shell = options.working === true ? withRunningTurns(seeded) : seeded;
         return held === null
-          ? Effect.succeed(seeded)
+          ? Effect.succeed(shell)
           : Effect.as(
               Effect.promise(() => held),
-              seeded,
+              shell,
             );
       },
       onShellServed: () => undefined,
@@ -389,7 +429,14 @@ export function createPhoneHubHarness(options: {
         return { available: false };
       case NATIVE_PUSH_CAPABILITY_PATH:
         if (options.pushTopics === undefined) throw new HubRefusal(404, "not_found");
-        return { protocolVersion: 1, platforms: ["ios"], topics: options.pushTopics };
+        return {
+          protocolVersion: 1,
+          platforms: ["ios"],
+          topics: options.pushTopics,
+          ...(options.liveActivities === true
+            ? { liveActivities: true, liveActivityStart: true }
+            : {}),
+        };
       case NATIVE_HANDOFF_START_PATH: {
         mint();
         const handoffId = secret();

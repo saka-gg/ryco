@@ -41,8 +41,11 @@ export interface WidgetDevice extends Omit<
   /** Whether the card can show; null until the host said so. */
   readonly readPermission: () => boolean | null;
   readonly subscribePermission: (listener: () => void) => () => void;
-  /** The widget kinds on the Home and Lock Screen. */
-  readonly installedWidgetKinds: () => Promise<ReadonlyArray<string>>;
+  /** The widget kinds on the Home and Lock Screen, and whether iOS hides previews of alerts. */
+  readonly readSurfaces: () => Promise<{
+    readonly kinds: ReadonlyArray<string>;
+    readonly hidesPreviews: boolean;
+  }>;
   readonly clear: (kind: string) => Promise<void>;
   /** Removes everything written for the widgets. */
   readonly clearAll: () => Promise<void>;
@@ -130,7 +133,7 @@ export function createWidgetDevice(services: Services): {
       addListener,
       // Every iOS this app runs on can.
       observeAgentActivityPushToStart: () => true,
-      installedWidgetKinds: async () => (await widgets.installed({})).kinds,
+      readSurfaces: () => widgets.installed({}),
       writeTimeline: async (kind, timeline) =>
         void (await widgets.writeTimeline({ kind, timeline })),
       clear: async (kind) => void (await widgets.clear({ kind })),

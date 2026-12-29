@@ -4,7 +4,7 @@ import { createWidgetDevice } from "./widgetDevice.ts";
 
 function setup() {
   const widgets = {
-    installed: vi.fn(async () => ({ kinds: ["agent-activity"] })),
+    installed: vi.fn(async () => ({ kinds: ["agent-activity"], hidesPreviews: false })),
     writeTimeline: vi.fn(async () => ({})),
     clear: vi.fn(async () => ({})),
   };

@@ -360,7 +360,7 @@ final class HostServiceDispatcher: Sendable {
         }
       case HostWidgetsInstalledCall.name:
         return try await call(HostWidgetsInstalledCall.self) { _ in
-          .init(kinds: await services.widgets.installedKinds())
+          await services.widgets.surfaces()
         }
       case HostWidgetsWriteTimelineCall.name:
         return try await call(HostWidgetsWriteTimelineCall.self) {

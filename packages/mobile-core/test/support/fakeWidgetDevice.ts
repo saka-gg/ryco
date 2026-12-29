@@ -12,7 +12,7 @@ export function createFakeWidgetDevice(): WidgetDevice {
     endAgentActivity: nothing,
     dismissAgentActivities: nothing,
     listAgentActivities: async () => [],
-    installedWidgetKinds: async () => [],
+    readSurfaces: async () => ({ kinds: [], hidesPreviews: false }),
     writeTimeline: nothing,
     clear: nothing,
     clearAll: nothing,

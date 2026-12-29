@@ -169,6 +169,7 @@ interface ServicePayload {
   readonly activityId: string;
   readonly state: string;
   readonly endedOnly: boolean;
+  readonly pushUpdates: boolean;
   readonly kind: string;
   readonly timeline: string;
 }
@@ -251,9 +252,13 @@ export function createFakePhoneAlerts() {
 export function createFakeWidgets(installed: ReadonlyArray<string> = []) {
   return {
     installed: new Set(installed),
+    /** iOS: "Show Previews: Never". */
+    hidesPreviews: false,
     timelines: new Map<string, unknown>(),
     cards: new Map<string, unknown>(),
     started: 0,
+    /** Whether the last card asked for push updates. */
+    asksForPush: false,
   };
 }
 
@@ -416,7 +421,8 @@ export function startFakeHost(options: FakeHostOptions = {}) {
           staleAt: null,
         })),
       }),
-      start: ({ state }) => {
+      start: ({ state, pushUpdates }) => {
+        widgets.asksForPush = pushUpdates;
         const activityId = `card-${(widgets.started += 1)}`;
         widgets.cards.set(activityId, JSON.parse(state));
         return { activityId };
@@ -436,7 +442,7 @@ export function startFakeHost(options: FakeHostOptions = {}) {
       },
     },
     widgets: {
-      installed: () => ({ kinds: [...widgets.installed] }),
+      installed: () => ({ kinds: [...widgets.installed], hidesPreviews: widgets.hidesPreviews }),
       writeTimeline: ({ kind, timeline }) => {
         widgets.timelines.set(kind, JSON.parse(timeline));
         return {};

@@ -2,6 +2,9 @@ import {
   getEnvironmentServerConfigsSnapshot,
   subscribeEnvironmentServerConfigs,
 } from "@ryco/client-runtime/rpc";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
+import type { AgentActivitySummary } from "@ryco/client-runtime/state/threads";
 import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 
 import { subscribeAll } from "../../bridge/source.ts";
@@ -33,8 +36,16 @@ const LINKS: AgentActivityLinks = {
       environmentId: environmentId as EnvironmentId,
       threadId: threadId as ThreadId,
     }),
+  delegatedBy: (title) =>
+    i18n.translator(i18n.getSnapshot(), mobileSettingsMessages)("widgets.delegatedBy", { title }),
 };
 const LIMITS_LINK = "usage?tab=limits";
+
+/** The tasks without a word a person wrote: the extension says "Task" for one without a title. */
+const withoutNames = (summary: AgentActivitySummary): AgentActivitySummary => ({
+  ...summary,
+  rows: summary.rows.map((row) => ({ ...row, title: "", projectName: null, parentTitle: null })),
+});
 
 const report = (what: string) => (error: unknown) =>
   console.warn(what, { error: error instanceof Error ? error.message : String(error) });
@@ -42,7 +53,8 @@ const report = (what: string) => (error: unknown) =>
 /**
  * The Live Activity and the widgets. Both belong to the open workspace: when it locks, the cards
  * end and what was written for the widgets is deleted. The card runs once its switch was ever
- * turned on; a widget is fed only while it is on a screen.
+ * turned on; a widget is fed only while it is on a screen. Neither names a chat when iOS never
+ * shows previews of Ryco's alerts, which name the same chats.
  */
 function createWidgetService(core: PhoneCore) {
   const { platform, preferences } = core;
@@ -89,7 +101,9 @@ function createWidgetService(core: PhoneCore) {
 
   // --- The widgets -----------------------------------------------------------
 
-  let installed: ReadonlySet<string> = new Set();
+  /** Null until the host said it once: nothing is shown before it is known what may be. */
+  let surfaces: { readonly kinds: ReadonlySet<string>; readonly hidesPreviews: boolean } | null =
+    null;
   let agentWidget: AgentWidgetRuntime | null = null;
   let stopUsage: (() => Promise<void>) | null = null;
   /** One for the core: every caller's reads join. */
@@ -124,7 +138,11 @@ function createWidgetService(core: PhoneCore) {
 
   let feed: { readonly key: string; readonly stop: () => void } | null = null;
   /** Follows the tasks for whoever shows them now; each of them starts with what is known. */
-  const feedGlance = (readers: { readonly card: boolean; readonly widget: boolean }) => {
+  const feedGlance = (readers: {
+    readonly card: boolean;
+    readonly widget: boolean;
+    readonly named: boolean;
+  }) => {
     const key = JSON.stringify(readers);
     if (feed?.key === key) return;
     feed?.stop();
@@ -132,7 +150,8 @@ function createWidgetService(core: PhoneCore) {
     if (!readers.card && !readers.widget) return;
     feed = {
       key,
-      stop: glance.follow(({ summary, known, account }) => {
+      stop: glance.follow(({ summary: named, known, account }) => {
+        const summary = readers.named ? named : withoutNames(named);
         if (readers.card) card?.runtime.setSummary(summary, known, account);
         // While nobody can say what runs, the last timeline goes out of date on its own.
         if (readers.widget && known) {
@@ -150,7 +169,7 @@ function createWidgetService(core: PhoneCore) {
   /** Takes everything off the screens. Nothing starts again before it is done. */
   const clear = async () => {
     isClearing = true;
-    feedGlance({ card: false, widget: false });
+    feedGlance({ card: false, widget: false, named: false });
     const ending = [
       // Without a card of this run there may be one of an earlier launch.
       card?.stop() ?? device.dismissAgentActivities(false),
@@ -182,6 +201,7 @@ function createWidgetService(core: PhoneCore) {
       return;
     }
     isCleared = false;
+    if (surfaces === null) return;
     const { liveActivitiesEnabled } = preferences.getPreferencesSnapshot();
     const isAllowed = device.readPermission();
     const isCardOn = liveActivitiesEnabled === true && isAllowed === true;
@@ -190,7 +210,7 @@ function createWidgetService(core: PhoneCore) {
     if (liveActivitiesEnabled !== undefined && isAllowed !== null) card ??= startCard();
     card?.runtime.setEnabled(isCardOn);
 
-    const hasAgentWidget = installed.has(AGENT_WIDGET_KIND);
+    const hasAgentWidget = surfaces.kinds.has(AGENT_WIDGET_KIND);
     if (hasAgentWidget) {
       agentWidget ??= startAgentWidgetRuntime({
         native: device,
@@ -200,22 +220,22 @@ function createWidgetService(core: PhoneCore) {
       void agentWidget?.stop();
       agentWidget = null;
     }
-    if (installed.has(SUBSCRIPTION_USAGE_WIDGET_KIND)) {
+    if (surfaces.kinds.has(SUBSCRIPTION_USAGE_WIDGET_KIND)) {
       stopUsage ??= startUsage();
     } else {
       void stopUsage?.();
       stopUsage = null;
     }
-    feedGlance({ card: isCardOn, widget: hasAgentWidget });
+    feedGlance({ card: isCardOn, widget: hasAgentWidget, named: !surfaces.hidesPreviews });
   };
 
-  /** A widget is added or removed only outside the app. */
-  const readInstalled = () => {
+  /** A widget is added or removed, and previews are turned off, only outside the app. */
+  const readSurfaces = () => {
     void device
-      .installedWidgetKinds()
-      .then((kinds) => {
+      .readSurfaces()
+      .then(({ kinds, hidesPreviews }) => {
         if (over) return;
-        installed = new Set(kinds);
+        surfaces = { kinds: new Set(kinds), hidesPreviews };
         follow();
       })
       .catch(report("The widgets on this phone could not be read."));
@@ -231,10 +251,10 @@ function createWidgetService(core: PhoneCore) {
         follow,
       );
       const stopForeground = appLifecycle.subscribe((event) => {
-        if (event === "foreground") readInstalled();
+        if (event === "foreground") readSurfaces();
       });
       follow();
-      readInstalled();
+      readSurfaces();
       return () => {
         over = true;
         stop();
