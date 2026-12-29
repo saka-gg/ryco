@@ -49,6 +49,7 @@ export async function createPhoneHub(options: {
   readonly threadsPerNode?: number;
   readonly role?: "viewer" | "operator" | "owner";
   readonly pushTopics?: ReadonlyArray<string>;
+  readonly origin?: string;
 }): Promise<PhoneHub> {
   const url = new URL(
     "../../../../apps/server/src/hubConnector/testUtils/phoneHubHarness.ts",

@@ -11,6 +11,8 @@ import {
   CHAT_FOLDER_CLEANUP_DAY_OPTIONS,
   DEFAULT_RESPONSE_STREAMING_MODE,
   GIT_REF_NAME_PATTERN,
+  GIT_WRITING_INSTRUCTIONS_MAX_LENGTH,
+  WORKTREE_BRANCH_PREFIX_MAX_LENGTH,
 } from "@ryco/contracts/settings";
 
 import { machinePageValue, machineSettings, machineText } from "../machineSettings.ts";
@@ -24,9 +26,6 @@ import {
   type SettingsCore,
   type SettingsPage,
 } from "../page.ts";
-
-const INSTRUCTIONS_MAX_LENGTH = 4_000;
-const BRANCH_PREFIX_MAX_LENGTH = 128;
 
 interface Option<Value> {
   readonly value: Value;
@@ -207,8 +206,8 @@ export function machineWorkPage(core: SettingsCore, reference: PageReference): S
                 empty: t("machine.none"),
                 placeholder: "ryco",
                 problem: (value) =>
-                  value.length > BRANCH_PREFIX_MAX_LENGTH
-                    ? t("work.worktrees.prefixTooLong", { max: BRANCH_PREFIX_MAX_LENGTH })
+                  value.length > WORKTREE_BRANCH_PREFIX_MAX_LENGTH
+                    ? t("work.worktrees.prefixTooLong", { max: WORKTREE_BRANCH_PREFIX_MAX_LENGTH })
                     : GIT_REF_NAME_PATTERN.test(value)
                       ? null
                       : t("work.worktrees.prefixInvalid"),
@@ -267,8 +266,10 @@ export function machineWorkPage(core: SettingsCore, reference: PageReference): S
                   placeholder,
                   isMultiline: true,
                   problem: (value) =>
-                    value.length > INSTRUCTIONS_MAX_LENGTH
-                      ? t("work.worktrees.prefixTooLong", { max: INSTRUCTIONS_MAX_LENGTH })
+                    value.length > GIT_WRITING_INSTRUCTIONS_MAX_LENGTH
+                      ? t("work.worktrees.prefixTooLong", {
+                          max: GIT_WRITING_INSTRUCTIONS_MAX_LENGTH,
+                        })
                       : null,
                   save: (value) => writeShared(key, value),
                 }),

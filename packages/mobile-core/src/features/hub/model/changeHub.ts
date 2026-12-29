@@ -1,4 +1,6 @@
 import { hostedHubController, hostedHubStore } from "@ryco/client-runtime/authorization";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 import type { KVService } from "@ryco/client-runtime/platform";
 
 import {
@@ -24,23 +26,8 @@ import { isMobileHostedModeAvailable } from "../../../hostedHub/runtimeAvailabil
 import { mobileE2eeTrustStore } from "../../../platform/e2eeTrustStore.ts";
 import { clearMobileHostedSessionToken } from "../../../platform/sessionCredentials.ts";
 
-function originFailureText(reason: HubOriginFailureReason): string {
-  switch (reason) {
-    case "required":
-      return "Enter the full Hub domain.";
-    case "invalid-url":
-    case "invalid-host":
-      return "Enter a valid absolute Hub URL.";
-    case "https-required":
-      return "Hub domains must use HTTPS.";
-    case "credentials-not-allowed":
-      return "The Hub URL cannot contain a username or password.";
-    case "origin-only":
-      return "Use only the Hub origin, without a path, query, or fragment.";
-    case "placeholder-host":
-      return "Replace the placeholder with your real Hub domain.";
-  }
-}
+const originFailureText = (reason: HubOriginFailureReason): string =>
+  i18n.translator(i18n.getSnapshot(), mobileSettingsMessages)(`hub.refused.${reason}`);
 
 /** Asks the Hub at `origin` whether this app can use it. Only such a one may be saved. */
 export async function checkHubAddress(

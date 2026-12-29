@@ -1,4 +1,6 @@
 import type { ServerConfig } from "@ryco/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@ryco/contracts/provider-instance";
+import { REDACTED_SETTING_SECRET } from "@ryco/shared/settingsSecrets";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { NOW } from "../../../test/support/chatsHost.ts";
@@ -94,6 +96,42 @@ describe("a machine's providers", () => {
     expect(JSON.stringify(page.read())).not.toContain("s3cret-value");
   });
 
+  it("keeps a sign-in stored inside a URL until it is replaced or cleared", async () => {
+    host.addMachine(STUDIO, "Studio", "owner", (config) => ({
+      ...withProviders(config),
+      settings: {
+        ...config.settings,
+        providerInstances: {
+          [ProviderInstanceId.make("open")]: {
+            driver: ProviderDriverKind.make("opencode"),
+            config: { serverUrl: `https://${REDACTED_SETTING_SECRET}@open.example.test` },
+          },
+        },
+      },
+    }));
+    const reference = about("machine-provider", "open");
+    const page = host.openPage(reference);
+    expect(page.row("field.serverUrl")).toMatchObject({
+      value: "https://•••@open.example.test",
+      control: { removeLabel: "Clear", fields: [{ text: "" }] },
+    });
+    await host.change(reference, "field.serverUrl", prompt([""]));
+    expect(host.updateSettings).not.toHaveBeenCalled();
+    await host.change(reference, "field.serverUrl", { kind: "tap" });
+    expect(host.updateSettings).toHaveBeenCalledOnce();
+    expect(JSON.stringify(host.updateSettings.mock.calls)).not.toContain("open.example.test");
+  });
+
+  it("refuses a name that is too long", async () => {
+    host.addMachine(STUDIO, "Studio", "owner", withProviders);
+    const reference = about("machine-provider", "codex");
+    host.openPage(reference);
+    await expect(host.change(reference, "name", prompt(["x".repeat(121)]))).resolves.toMatchObject({
+      error: { message: "At most 120 characters." },
+    });
+    expect(host.updateSettings).not.toHaveBeenCalled();
+  });
+
   it("says so when the provider is gone", () => {
     host.addMachine(STUDIO, "Studio", "owner", withProviders);
     expect(host.openPage(about("machine-provider", "nope")).ids()).toEqual(["missing"]);
@@ -116,7 +154,9 @@ describe("the Hub's page", () => {
   const HUB = pageOf("hub");
   it("keeps an address that is no Hub's out, and says why", async () => {
     const page = host.openPage(HUB);
-    expect(page.row("domain").value).toBe("Not configured");
+    expect(page.row("domain")).toMatchObject({ value: "Not configured", isEnabled: false });
+    // Only once it is known which Hub was saved.
+    await vi.waitFor(() => expect(page.row("domain").isEnabled).toBe(true));
     await expect(
       host.change(HUB, "domain", prompt(["http://hub.example.test/path"])),
     ).resolves.toMatchObject({ error: { code: "failed" } });

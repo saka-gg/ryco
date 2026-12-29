@@ -14,7 +14,7 @@ import {
 } from "../../hostedHub/e2eeEnrollment.ts";
 import { isMobileHostedModeAvailable } from "../../hostedHub/runtimeAvailability.ts";
 import type { AccountPageState } from "./contract.ts";
-import { channelStatus, confirmation, readHubState } from "./hubSession.ts";
+import { ACCOUNT_WORDS, channelStatus, confirmation, readHubState } from "./hubSession.ts";
 import {
   deriveHostedAccountManagementView,
   hostedAccountDraftSurvives,
@@ -23,6 +23,7 @@ import {
   type HostedAccountPromptDraft,
   type HostedAccountPromptView,
   type HostedAccountSection,
+  type HostedTotpEnrollmentView,
 } from "./model/hostedAccountModel.ts";
 import { deriveHostedAccountView, hostedStateErrorMessage } from "./model/hostedAuthModel.ts";
 import {
@@ -49,6 +50,8 @@ const timestamps = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", tim
 let draft: HostedAccountPromptDraft | null = null;
 /** Counts how often the core emptied what the person had entered, as after a refused code. */
 let clears = 0;
+/** While the person's own typing goes in; what they empty themselves is not a clear. */
+let isTyping = false;
 let open = 0;
 const listeners = new Set<() => void>();
 const changed = () => {
@@ -57,6 +60,7 @@ const changed = () => {
 
 const setDraft = (next: HostedAccountPromptDraft | null): void => {
   if (
+    !isTyping &&
     next !== null &&
     draft?.generation === next.generation &&
     (["text", "secondary", "stepUpCode"] as const).some(
@@ -153,6 +157,19 @@ const deviceItem = (row: EncryptedDeviceRow): Item => ({
     : null,
 });
 
+/** Longer than any address of an authenticator, and still a code that can be scanned. */
+const MAX_CODE_LENGTH = 1024;
+
+const authenticatorSetup = ({ provisioningUri, secretBase32 }: HostedTotpEnrollmentView) => ({
+  code:
+    provisioningUri !== "" && provisioningUri.length <= MAX_CODE_LENGTH ? provisioningUri : null,
+  codeLabel: "Two-factor setup QR code",
+  noCode: "This setup key could not be drawn as a code. Enter it by hand instead.",
+  key: secretBase32,
+  keyLabel: "Setup key",
+  copyLabel: "Copy setup key",
+});
+
 const promptOf = (prompt: HostedAccountPromptView): NonNullable<AccountPageState["prompt"]> => ({
   id: prompt.id,
   title: prompt.title,
@@ -169,7 +186,7 @@ const promptOf = (prompt: HostedAccountPromptView): NonNullable<AccountPageState
     isEmpty: field.value === "",
   })),
   clears,
-  setupKey: prompt.enrollment?.secretBase32 ?? null,
+  setup: prompt.enrollment === null ? null : authenticatorSetup(prompt.enrollment),
   error: prompt.errorMessage,
   busy: prompt.busy,
   submit:
@@ -220,7 +237,11 @@ export function readAccountPage(): AccountPageState {
             status: null,
             footnote: `${ACCOUNT_E2EE_TRUST_EXPLANATION} A new signed-in Desktop or mobile app enrolls its own keys; private keys stay on that device.`,
             empty:
-              devices.empty === null ? null : `${devices.empty.title}. ${devices.empty.detail}`,
+              devices.empty === null
+                ? null
+                : devices.loading
+                  ? devices.empty.title
+                  : `${devices.empty.title}. ${devices.empty.detail}`,
             items: devices.rows.map(deviceItem),
             rows: [],
           },
@@ -236,6 +257,7 @@ export function readAccountPage(): AccountPageState {
         ? null
         : { codes: [...session.recoveryCodes], label: session.dismissRecoveryCodes.label },
     prompt: view.prompt === null ? null : promptOf(view.prompt),
+    words: ACCOUNT_WORDS,
   };
 }
 
@@ -338,10 +360,15 @@ type Texts = ReadonlyArray<{ readonly id: string; readonly text: string }>;
 /** Puts what the person entered in the question they see. False once it is another one. */
 export function editAccountPrompt(id: string, texts: Texts): boolean {
   if (draft?.id !== id) return false;
-  for (const { id: key, text } of texts) {
-    management()
-      .prompt?.fields.find((field) => field.key === key)
-      ?.onChangeText(text);
+  isTyping = true;
+  try {
+    for (const { id: key, text } of texts) {
+      management()
+        .prompt?.fields.find((field) => field.key === key)
+        ?.onChangeText(text);
+    }
+  } finally {
+    isTyping = false;
   }
   return true;
 }

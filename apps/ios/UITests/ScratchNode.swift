@@ -29,9 +29,9 @@ struct ScratchNode {
     self.replyEnd = replyEnd
   }
 
-  /// A new one-time link.
-  func pairingLink() async throws -> String {
-    try await post("pairing-link", [String: String]())
+  /// A new one-time link: an owner's, or that of a client, who may not change the machine.
+  func pairingLink(role: String = "owner") async throws -> String {
+    try await post("pairing-link", ["role": role])
   }
 
   /// Sends to the chat as another device would.

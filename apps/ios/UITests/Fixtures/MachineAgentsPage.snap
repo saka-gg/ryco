@@ -1,0 +1,190 @@
+{
+ "seq": 2,
+ "state": {
+  "cancelLabel": "Cancel",
+  "changeFailed": "Could not change this setting",
+  "canRefresh": true,
+  "loading": null,
+  "title": "Agents",
+  "intro": null,
+  "footer": null,
+  "searchPlaceholder": null
+ },
+ "lists": {
+  "sections": [
+   {
+    "id": "mcp",
+    "title": "MCP servers",
+    "footer": "~/.codex/config.toml\nuser scope",
+    "rows": [
+     {
+      "id": "mcp.server.codex:home.github",
+      "label": "github",
+      "detail": "npx -y github-mcp\nSTDIO · User config · 0 tools · 0 resources",
+      "value": "Ready",
+      "symbol": null,
+      "isEnabled": true,
+      "isDestructive": false,
+      "confirm": {
+       "title": "Remove github?",
+       "message": "It is removed from Codex's MCP configuration on Studio.",
+       "confirmLabel": "Remove"
+      },
+      "control": {
+       "kind": "prompt",
+       "title": "github",
+       "message": "npx -y github-mcp\nSTDIO · User config · 0 tools · 0 resources",
+       "fields": [],
+       "toggle": {
+        "label": "Enable github",
+        "isOn": true
+       },
+       "confirmLabel": "Save",
+       "removeLabel": "Remove",
+       "asksFirst": false
+      }
+     },
+     {
+      "id": "mcp.server.codex:home.a-server-with-quite-a-long-name",
+      "label": "a-server-with-quite-a-long-name",
+      "detail": "npx -y github-mcp\nSTDIO · User config · 0 tools · 0 resources",
+      "value": "Disabled",
+      "symbol": null,
+      "isEnabled": true,
+      "isDestructive": false,
+      "confirm": {
+       "title": "Remove a-server-with-quite-a-long-name?",
+       "message": "It is removed from Codex's MCP configuration on Studio.",
+       "confirmLabel": "Remove"
+      },
+      "control": {
+       "kind": "prompt",
+       "title": "a-server-with-quite-a-long-name",
+       "message": "npx -y github-mcp\nSTDIO · User config · 0 tools · 0 resources",
+       "fields": [],
+       "toggle": {
+        "label": "Enable a-server-with-quite-a-long-name",
+        "isOn": false
+       },
+       "confirmLabel": "Save",
+       "removeLabel": "Remove",
+       "asksFirst": false
+      }
+     },
+     {
+      "id": "mcp.server.codex:home.broken",
+      "label": "broken",
+      "detail": "npx -y github-mcp\nSTDIO · User config · 0 tools · 0 resources\nThe command was not found: broken-mcp",
+      "value": "Failed",
+      "symbol": null,
+      "isEnabled": true,
+      "isDestructive": false,
+      "confirm": {
+       "title": "Remove broken?",
+       "message": "It is removed from Codex's MCP configuration on Studio.",
+       "confirmLabel": "Remove"
+      },
+      "control": {
+       "kind": "prompt",
+       "title": "broken",
+       "message": "npx -y github-mcp\nSTDIO · User config · 0 tools · 0 resources",
+       "fields": [],
+       "toggle": {
+        "label": "Enable broken",
+        "isOn": true
+       },
+       "confirmLabel": "Save",
+       "removeLabel": "Remove",
+       "asksFirst": false
+      }
+     },
+     {
+      "id": "mcp.reload",
+      "label": "Reload servers",
+      "detail": "Restarts Codex's MCP servers.",
+      "value": null,
+      "symbol": "arrow.clockwise",
+      "isEnabled": true,
+      "isDestructive": false,
+      "confirm": null,
+      "control": {
+       "kind": "button"
+      }
+     }
+    ]
+   },
+   {
+    "id": "plugins",
+    "title": "Plugins",
+    "footer": "Opinionated helpers that trim what agents read or write. An install runs on the machine.",
+    "rows": [
+     {
+      "id": "plugin.rtk",
+      "label": "RTK",
+      "detail": "Shrinks tool output.\nSystem: Not installed",
+      "value": "Off",
+      "symbol": null,
+      "isEnabled": true,
+      "isDestructive": false,
+      "confirm": null,
+      "control": {
+       "kind": "open",
+       "target": {
+        "kind": "web",
+        "url": "https://example.com/rtk"
+       }
+      }
+     },
+     {
+      "id": "plugin.rtk.install:rtk:global:global",
+      "label": "Install for System",
+      "detail": null,
+      "value": null,
+      "symbol": "arrow.down.circle",
+      "isEnabled": true,
+      "isDestructive": false,
+      "confirm": {
+       "title": "Install for System?",
+       "message": "RTK may run networked installation commands on Studio.",
+       "confirmLabel": "Install"
+      },
+      "control": {
+       "kind": "button"
+      }
+     }
+    ]
+   },
+   {
+    "id": "control",
+    "title": "Agent Control",
+    "footer": "Sessions Ryco starts with Codex get Agent Control automatically.\nInstalling writes Ryco's Agent Control MCP server into the agent's own configuration, for sessions you start outside Ryco. Every task it asks for still needs your approval.",
+    "rows": [
+     {
+      "id": "control.codex:home",
+      "label": "Codex",
+      "detail": "~/.codex/config.toml · MCP name ryco",
+      "value": "Connected",
+      "symbol": null,
+      "isEnabled": true,
+      "isDestructive": false,
+      "confirm": {
+       "title": "Remove Agent Control from Codex?",
+       "message": "Its MCP entry and credential are removed. Ryco-started sessions are not affected.",
+       "confirmLabel": "Remove"
+      },
+      "control": {
+       "kind": "prompt",
+       "title": "Codex",
+       "message": "~/.codex/config.toml · MCP name ryco",
+       "fields": [],
+       "toggle": null,
+       "confirmLabel": "Save",
+       "removeLabel": "Remove",
+       "asksFirst": false
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

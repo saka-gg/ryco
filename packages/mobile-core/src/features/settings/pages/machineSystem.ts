@@ -147,7 +147,8 @@ export function machineSystemPage(core: SettingsCore, reference: PageReference):
                       const { hostOf, ...editor } = hostEditor(toDraft(host));
                       return promptRow({
                         ...editor,
-                        id: `host.${host.name}.${host.target}`,
+                        // Two entries may share a name and an address, with another port each.
+                        id: `host.${index}.${host.name}.${host.target}`,
                         label: host.name,
                         value: host.target,
                         isEnabled,

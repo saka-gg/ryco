@@ -97,11 +97,13 @@ struct HubAccountScreen: View {
           .accessibilityIdentifier("account.sign-out")
         }
       }
-      MachineGroup(title: "Hub") {
-        MachinePageRow(title: "Hub domain") { choosesHub = true }
+      MachineGroup(title: state.words.hub) {
+        MachinePageRow(title: state.words.hubDomain) { choosesHub = true }
           .accessibilityIdentifier("account.hub")
       }
-      if let delete = details?.deleteAccount { HubAccountGroup(section: delete) }
+      if let details, let delete = details.deleteAccount {
+        HubAccountGroup(section: delete, words: details.words)
+      }
     }
     .modifier(
       ConfirmationQuestion(question: $signingOut) {

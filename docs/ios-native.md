@@ -690,8 +690,7 @@ CI does not build the app yet.
 
 ## Open
 
-- **Hub**: email and password sign-in without the browser, the sheet that revokes a machine on the Hub, and the QR
-  code of an authenticator's key (the key itself is shown) are only in `apps/mobile`. A passkey prompt of the app's own
+- **Hub**: email and password sign-in without the browser is only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
 - **Live Activity and widgets** are only in `apps/mobile` (`src/liveActivity`, `src/widgets`,
   `modules/ryco-widgets`, `plugins/withIosWidgetExtension.cjs`; the protocol is

@@ -28,7 +28,7 @@ struct HubAccountDetails: View {
       }
       .padding(.horizontal, .ryco.pageInset)
       .padding(.top, .ryco.x4)
-      ForEach(state.sections, id: \.id) { HubAccountGroup(section: $0) }
+      ForEach(state.sections, id: \.id) { HubAccountGroup(section: $0, words: state.words) }
     }
   }
 
@@ -40,7 +40,7 @@ struct HubAccountDetails: View {
           .foregroundStyle(.ryco.foreground)
       }
       .privacySensitive()
-      Button("Copy") { copyText(recovery.codes.joined(separator: "\n")) }
+      Button(state.words.copyCodes) { copyText(recovery.codes.joined(separator: "\n")) }
         .rycoFont(.body, .medium)
         .foregroundStyle(.ryco.foreground)
         .frame(minHeight: 44)
@@ -59,6 +59,7 @@ struct HubAccountDetails: View {
 /// One way to sign in, or the devices, with its actions.
 struct HubAccountGroup: View {
   let section: HubAccountSection
+  let words: HubAccountWords
 
   @Environment(RycoCore.self) private var core
   @State private var opened: String?
@@ -68,7 +69,7 @@ struct HubAccountGroup: View {
   var body: some View {
     MachineGroup(title: section.title, footer: section.footnote) {
       if let status = section.status {
-        MachineRowLabel(title: "Status") { MachineValue(status) }
+        MachineRowLabel(title: words.status) { MachineValue(status) }
           .accessibilityElement(children: .combine)
       }
       if let empty = section.empty {
@@ -106,14 +107,14 @@ struct HubAccountGroup: View {
       presenting: removing
     ) { item in
       Button(item.remove?.confirm?.confirmLabel ?? "", role: .destructive) { remove(item) }
-      Button("Cancel", role: .cancel) {}
+      Button(words.cancel, role: .cancel) {}
     } message: { item in
       Text(item.remove?.confirm?.message ?? "")
     }
     .sheet(item: $renaming) { item in
       if let rename = item.rename {
         NavigationStack {
-          HubDeviceRename(item: item, rename: rename)
+          HubDeviceRename(item: item, rename: rename, saveLabel: words.save)
             .navigationBarTitleDisplayMode(.inline)
             .screenBackground()
         }
@@ -154,7 +155,7 @@ struct HubAccountGroup: View {
   private func menu(_ item: HubAccountItem) -> some View {
     Menu {
       if !item.facts.isEmpty {
-        Button(opened == item.id ? "Hide details" : "Show details") {
+        Button(opened == item.id ? words.hideDetails : words.showDetails) {
           opened = opened == item.id ? nil : item.id
         }
       }
@@ -173,7 +174,7 @@ struct HubAccountGroup: View {
         .frame(width: 44, height: 44)
         .contentShape(.rect)
     }
-    .accessibilityLabel("Options for \(item.title)")
+    .accessibilityLabel("\(words.options) \(item.title)")
   }
 
   private func remove(_ item: HubAccountItem) {
@@ -193,6 +194,7 @@ extension RycoStatusPill {
 private struct HubDeviceRename: View {
   let item: HubAccountItem
   let rename: HubAccountItemRename
+  let saveLabel: String
 
   @Environment(RycoCore.self) private var core
   @Environment(\.dismiss) private var dismiss
@@ -211,7 +213,7 @@ private struct HubDeviceRename: View {
         RycoTextField(item.title, text: $name)
           .accessibilityIdentifier("account.rename.name")
         if let error { RycoErrorBanner(error) }
-        Button("Save") { save() }
+        Button(saveLabel) { save() }
           .buttonStyle(.rycoPrimary(.large))
           .disabled(trimmed.isEmpty || trimmed.utf16.count > rename.maxLength || isBusy)
           .accessibilityIdentifier("account.rename.save")

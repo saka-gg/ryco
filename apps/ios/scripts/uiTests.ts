@@ -26,7 +26,8 @@ const results = path.join(derivedData, "e2e");
 export type ControlRequests = Readonly<Record<string, (body: string) => Promise<string>>>;
 
 /**
- * What a running test asks of the node: `POST /pairing-link` for a link,
+ * What a running test asks of the node: `POST /pairing-link` for a link, with `{role: "client"}`
+ * for one of somebody who may not change the machine,
  * `POST /start` with `{title, text, asksFirst?, detached?}` for a chat of its own,
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
  * `POST /second-node` for a link to another node with a checkout of the same repository,
@@ -47,7 +48,9 @@ async function startControl(
   const answer = async (request: http.IncomingMessage): Promise<string> => {
     let body = "";
     for await (const chunk of request) body += String(chunk);
-    if (request.url === "/pairing-link") return node.pairingUrl();
+    if (request.url === "/pairing-link") {
+      return node.pairingUrl((JSON.parse(body) as { role?: "client" }).role);
+    }
     if (request.url === "/send") {
       const { threadId, text } = JSON.parse(body) as { threadId: string; text: string };
       await node.sendMessage(threadId, text);

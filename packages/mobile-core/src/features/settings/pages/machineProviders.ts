@@ -51,7 +51,7 @@ export function machineProvidersPage(core: SettingsCore, reference: PageReferenc
                   id: instanceId,
                   label,
                   value: status,
-                  detail: [detail, versions.get(instanceId)].filter(Boolean).join(" · "),
+                  detail: [detail, versions.get(instanceId)].filter(Boolean).join(" · ") || null,
                   target: { kind: "provider", environmentId, instanceId },
                 }),
               ),

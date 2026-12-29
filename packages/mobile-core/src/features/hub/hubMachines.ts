@@ -28,6 +28,7 @@ import {
 import type { PhoneCore } from "../../runtime.ts";
 import { resolveMachineKind } from "../chats/model/machineKindModel.ts";
 import { factRow, iconLabel, machineTexts, NOTICE_CLOCK_MS } from "../connection/machines.ts";
+import { hubNodePlatformLabel } from "../connection/model/machineAccessModel.ts";
 import { machineSettingsSummary } from "../connection/model/machineSettingsModel.ts";
 import { machineDetail, machineListRow } from "../connection/model/machinesSheetModel.ts";
 import {
@@ -38,6 +39,7 @@ import {
   readHubState,
 } from "./hubSession.ts";
 import { subscribeChannelSessions } from "./lazy.ts";
+import { readRevocation } from "./machineRevoke.ts";
 import { resolveExactNodeRoute } from "./model/exactNodeRouteModel.ts";
 import {
   deriveHubNodeSectionModel,
@@ -184,6 +186,13 @@ function machinePage(section: Section, trust: Trust, found: Found) {
     notices: page.notices.filter((notice) => notice !== described.blocker?.message),
     connection: connection.map(factRow),
     securityEnabled: security,
+    enrollment: {
+      title: "Hub",
+      idLabel: "Node ID",
+      platform: hubNodePlatformLabel(node),
+      copyLabel: "Copy ID",
+      ...readRevocation(node),
+    },
     providersSummary: summary.providers,
     agentsSummary: summary.agents,
     systemSummary: summary.system,

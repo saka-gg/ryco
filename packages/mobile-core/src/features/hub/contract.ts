@@ -71,6 +71,9 @@ const SessionWords = Schema.Struct({
   notCancelled: Schema.String,
   notSignedOut: Schema.String,
   notConfirmed: Schema.String,
+  /** The way to `settings.page` `hub`, and the title over it. */
+  hub: Schema.String,
+  hubDomain: Schema.String,
 }).annotate({ identifier: "SessionWords" });
 
 /** The same for the list of machines. */
@@ -116,8 +119,45 @@ const {
   forgetFooter: _forgetFooter,
   ...pageFields
 } = MachinePage.fields;
+
+/** The machine's entry on the Hub, and taking it off the Hub for everybody. */
+const Enrollment = Schema.Struct({
+  title: Schema.String,
+  idLabel: Schema.String,
+  platform: Schema.String,
+  copyLabel: Schema.String,
+  revokeLabel: Schema.String,
+  /** What revoking does, or why it is not possible. */
+  detail: Schema.String,
+  /** Asked before it runs; null when this person cannot revoke it. */
+  question: Schema.NullOr(
+    Schema.Struct({
+      title: Schema.String,
+      subjectPrompt: Schema.String,
+      /** The machine the question is about, as the Hub names it. */
+      facts: Schema.Array(
+        Schema.Struct({
+          label: Schema.String,
+          value: Schema.String,
+          isIdentifier: Schema.Boolean,
+        }).annotate({ identifier: "RevokeFact" }),
+      ),
+      consequences: Schema.Array(Schema.String),
+      confirmLabel: Schema.String,
+      pendingLabel: Schema.String,
+      cancelLabel: Schema.String,
+      /** In place of `cancelLabel` once trying again cannot help. */
+      dismissLabel: Schema.String,
+      doneLabel: Schema.String,
+      /** For a request whose answer never came: nobody knows whether it is revoked. */
+      unanswered: Schema.String,
+    }).annotate({ identifier: "RevokeQuestion" }),
+  ),
+}).annotate({ identifier: "Enrollment" });
+
 const HubMachinePage = Schema.Struct({
   ...pageFields,
+  enrollment: Enrollment,
   blocker: Schema.NullOr(MachineBlocker),
   /** Whether the page leads to `hub.security`. */
   securityEnabled: Schema.Boolean,
@@ -247,8 +287,19 @@ const AccountPrompt = Schema.Struct({
   ),
   /** Goes up when the core emptied a field, as after a refused code. */
   clears: Schema.Int,
-  /** The key for an authenticator app. A secret: only ever shown. */
-  setupKey: Schema.NullOr(Schema.String),
+  /** What an authenticator app is set up with. A secret: only ever shown. */
+  setup: Schema.NullOr(
+    Schema.Struct({
+      /** The text of the code to scan; null when it cannot be drawn. */
+      code: Schema.NullOr(Schema.String),
+      codeLabel: Schema.String,
+      /** In place of the code. */
+      noCode: Schema.String,
+      key: Schema.String,
+      keyLabel: Schema.String,
+      copyLabel: Schema.String,
+    }).annotate({ identifier: "AuthenticatorSetup" }),
+  ),
   error: Schema.NullOr(Schema.String),
   busy: Schema.Boolean,
   /** Null once it is done and `message` says how it went. */
@@ -280,6 +331,17 @@ const AccountPage = Schema.Struct({
     }),
   ),
   prompt: Schema.NullOr(AccountPrompt),
+  words: Schema.Struct({
+    /** Beside a section's `status`. */
+    status: Schema.String,
+    copyCodes: Schema.String,
+    showDetails: Schema.String,
+    hideDetails: Schema.String,
+    /** What an item's menu is called; its `title` follows. */
+    options: Schema.String,
+    save: Schema.String,
+    cancel: Schema.String,
+  }).annotate({ identifier: "AccountWords" }),
 });
 export type AccountPageState = typeof AccountPage.Type;
 
@@ -580,6 +642,22 @@ export const hubContract = defineFeature("hub", {
       payload: Schema.Struct({ ...NodeReference, label: Schema.String }),
       result: Empty,
       errors: ["not-allowed", "failed"],
+    }),
+    /**
+     * Takes the machine off the Hub for every account, after the person
+     * confirmed the page's `question`. It cannot be undone.
+     */
+    revokeMachine: command({
+      payload: Node,
+      /** What to say about it: the list may still show the machine for a moment. */
+      result: Schema.Struct({ notice: Schema.String }),
+      errors: [
+        "not-allowed",
+        /** Nothing was changed; it can be tried again. */
+        "failed",
+        /** It is gone already, or nobody knows whether it is: do not ask again. */
+        "settled",
+      ],
     }),
     setMachineIcon: command({
       payload: Schema.Struct({ ...NodeReference, kind: Schema.NullOr(MachineKind) }),

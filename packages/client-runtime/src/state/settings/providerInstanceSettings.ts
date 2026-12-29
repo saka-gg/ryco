@@ -270,6 +270,9 @@ export function buildProviderDefaultResetPatch(input: {
 // ── Adding an instance ───────────────────────────────────────────────
 
 const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
+/** How long a provider's own name may get. */
+export const PROVIDER_DISPLAY_NAME_MAX_LENGTH = 120;
+
 const INSTANCE_ID_MAX_LENGTH = 64;
 
 /**

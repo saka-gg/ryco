@@ -6,6 +6,7 @@ import {
   type AcpAgentConfig,
 } from "@ryco/client-runtime/state/settings/acpAgentConfig";
 import {
+  PROVIDER_DISPLAY_NAME_MAX_LENGTH,
   withProviderInstanceConfig,
   withProviderInstanceDisplayName,
   withProviderInstanceEnvironment,
@@ -118,12 +119,13 @@ export function machineProviderPage(core: SettingsCore, reference: PageReference
                 isSecret,
               }),
             ],
-            submit: ([entered = ""]) =>
-              saveConfig(
-                configWithFieldText(instance.config, row, isSecret ? entered : entered.trim()),
-              ),
+            submit: ([entered = ""]) => {
+              const answer = isSecret ? entered : entered.trim();
+              if (row.hidesCredentials && answer === "") return;
+              return saveConfig(configWithFieldText(instance.config, row, answer));
+            },
             remove:
-              isSecret && row.saved
+              row.saved || row.hidesCredentials
                 ? { label: t("provider.secret.clear"), act: () => setValue("") }
                 : null,
           });
@@ -196,7 +198,8 @@ export function machineProviderPage(core: SettingsCore, reference: PageReference
             ? tProviders("acpLocal.addArgument")
             : tProviders("acpLocal.argumentLabel", { number: index + 1 });
         return promptRow({
-          id: text === null ? "add-argument" : `argument.${index}`,
+          // With its text: a tap on a list that has changed since must not reach another argument.
+          id: text === null ? "add-argument" : `argument.${index}.${text}`,
           symbol: text === null ? "plus" : undefined,
           label,
           value: text,
@@ -293,7 +296,15 @@ export function machineProviderPage(core: SettingsCore, reference: PageReference
                 text: instance.displayName ?? "",
               }),
             ],
-            submit: ([name = ""]) => save(withProviderInstanceDisplayName(instance, name.trim())),
+            submit: ([entered = ""]) => {
+              const name = entered.trim();
+              if (name.length > PROVIDER_DISPLAY_NAME_MAX_LENGTH) {
+                throw new Error(
+                  t("work.worktrees.prefixTooLong", { max: PROVIDER_DISPLAY_NAME_MAX_LENGTH }),
+                );
+              }
+              return save(withProviderInstanceDisplayName(instance, name));
+            },
           }),
         ],
       },

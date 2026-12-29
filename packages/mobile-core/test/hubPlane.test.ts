@@ -814,6 +814,70 @@ describe("the Hub on the bridge", () => {
     await eventually(() => expect(shown.session().phase).toBe("signed-out"));
   });
 
+  it("takes a machine off the Hub for an owner, after saying what that means", async () => {
+    const { hub, signedIn } = await world(2, "owner");
+    const phone = await signedIn();
+    const second = { nodeId: hub.nodeIds[1]!, environmentId: hub.environmentIds[1]! };
+    const topic = phone.subscribe("hub.machine", second);
+    const page = () => phone.value<HubTopics["machine"]>(topic).state.page;
+    await vi.waitFor(() => expect(page()?.enrollment.question).not.toBeNull(), WAIT);
+    const { question } = page()!.enrollment;
+    expect(question?.title).toBe(`Revoke ${page()!.label}?`);
+    expect(question?.facts.map(({ value }) => value)).toContain(second.nodeId);
+    expect(question?.consequences).toHaveLength(5);
+
+    const revoked = () => hub.requests.filter((request) => request.endsWith("/revoke"));
+    const mixed = { ...second, environmentId: hub.environmentIds[0]! };
+    expect(await phone.run("hub.revokeMachine", mixed)).toMatchObject({
+      error: { code: "not-allowed" },
+    });
+    expect(revoked()).toEqual([]);
+
+    expect(await phone.run("hub.revokeMachine", second)).toMatchObject({
+      value: { notice: expect.stringContaining("was revoked") },
+    });
+    expect(revoked()).toEqual([`POST /api/admin/nodes/${second.nodeId}/revoke`]);
+    await vi.waitFor(() => expect(page()).toBeNull(), WAIT);
+  });
+
+  it("does not offer to ask again once a machine is gone, or may be", async () => {
+    const { hub, signedIn } = await world(2, "owner");
+    const phone = await signedIn();
+    const at = (index: number) => ({
+      nodeId: hub.nodeIds[index]!,
+      environmentId: hub.environmentIds[index]!,
+    });
+    // Revoked by somebody else a moment ago.
+    hub.setListed(1, false);
+    expect(await phone.run("hub.revokeMachine", at(1))).toMatchObject({
+      error: { code: "settled", message: expect.stringContaining("already revoked") },
+    });
+    hub.setReachable(false);
+    expect(await phone.run("hub.revokeMachine", at(0))).toMatchObject({
+      error: { code: "settled", message: expect.stringContaining("not known here") },
+    });
+  });
+
+  it("says why a machine cannot be revoked, and refuses it", async () => {
+    const { hub, machine, signedIn } = await world();
+    const phone = await signedIn();
+    const target = { nodeId: hub.nodeIds[0]!, environmentId: machine };
+    const topic = phone.subscribe("hub.machine", target);
+    const { hostedHubStore } = phone.hosted;
+    const { account } = hostedHubStore.getState();
+    hostedHubStore.setState({ account: { ...account!, role: "operator" } });
+    await vi.waitFor(() => {
+      expect(phone.value<HubTopics["machine"]>(topic).state.page?.enrollment).toMatchObject({
+        detail: "Only an owner of this Hub can revoke a node.",
+        question: null,
+      });
+    }, WAIT);
+    expect(await phone.run("hub.revokeMachine", target)).toMatchObject({
+      error: { code: "not-allowed" },
+    });
+    expect(hub.requests.filter((request) => request.endsWith("/revoke"))).toEqual([]);
+  });
+
   it("says on a machine's page only once what blocks it", async () => {
     const { hub, machine, signedIn } = await world();
     const phone = await signedIn();

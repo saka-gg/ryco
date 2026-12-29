@@ -12,8 +12,12 @@ import {
   NodeE2eeContinuityId,
 } from "@ryco/contracts/native-e2ee";
 import {
+  NATIVE_HANDOFF_CAPABILITY_PATH,
+  NATIVE_HANDOFF_MODE,
+  NATIVE_HANDOFF_PROTOCOL_VERSION,
   NATIVE_HANDOFF_REDEEM_PATH,
   NATIVE_HANDOFF_START_PATH,
+  NATIVE_HANDOFF_VERSION,
   NativeHandoffRedeemRequest,
   NativeHandoffStartRequest,
 } from "@ryco/contracts/native-handoff";
@@ -201,8 +205,10 @@ export function createPhoneHubHarness(options: {
   readonly role?: "viewer" | "operator" | "owner";
   /** The bundle ids the Hub can send push to; it has no push at all unless given. */
   readonly pushTopics?: ReadonlyArray<string>;
+  /** Where it answers. Its nodes are enrolled at `HUB_ORIGIN`, so at another one they stay offline. */
+  readonly origin?: string;
 }): PhoneHubHarness {
-  const { role = "operator" } = options;
+  const { role = "operator", origin = HUB_ORIGIN } = options;
   const hubKey = generateKeyPairSync("ed25519");
   const der = hubKey.publicKey.export({ format: "der", type: "spki" });
   const startedAt = Date.now();
@@ -319,7 +325,7 @@ export function createPhoneHubHarness(options: {
     const statement = await node.advertisement();
     const ticketId = RelayTicketId.make(`rtk_${suffix(sequence)}`);
     const claims = encodeHubDeviceGrantClaims({
-      issuerHubOrigin: HUB_ORIGIN,
+      issuerHubOrigin: origin,
       keyId: grantKey.keyId,
       grantId: HubDeviceGrantId.make(`hgr_${suffix(sequence)}`),
       accountId: HubAccountId.make(ACCOUNT_ID),
@@ -384,6 +390,13 @@ export function createPhoneHubHarness(options: {
   ): Promise<unknown> => {
     const mint = () => verifyProof(headers.get("dpop"), { method, url: url.href, token: null });
     switch (url.pathname) {
+      case NATIVE_HANDOFF_CAPABILITY_PATH:
+        return {
+          service: "ryco-hub",
+          protocolVersion: NATIVE_HANDOFF_PROTOCOL_VERSION,
+          nativeHandoff: { mode: NATIVE_HANDOFF_MODE, version: NATIVE_HANDOFF_VERSION },
+          relyingParty: { id: url.hostname, displayName: "Test Hub" },
+        };
       case "/api/auth/bootstrap-status":
         mint();
         return { available: false };
@@ -396,7 +409,7 @@ export function createPhoneHubHarness(options: {
         handoffs.set(handoffId, Schema.decodeUnknownSync(NativeHandoffStartRequest)(body));
         return {
           handoffId,
-          authorizationUrl: `${HUB_ORIGIN}/native/authorize/${handoffId}`,
+          authorizationUrl: `${origin}/native/authorize/${handoffId}`,
           expiresAt: Date.now() + 60_000,
         };
       }
@@ -418,6 +431,14 @@ export function createPhoneHubHarness(options: {
       }
       default:
         requireSession(headers, method, url.href);
+    }
+    const revoked = /^\/api\/admin\/nodes\/([^/]+)\/revoke$/u.exec(url.pathname)?.[1];
+    if (revoked !== undefined) {
+      const index = nodes.findIndex((node) => node.id === revoked);
+      if (role !== "owner") throw new HubRefusal(403, "forbidden");
+      if (index < 0 || unlisted.has(index)) throw new HubRefusal(404, "not_found");
+      unlisted.add(index);
+      return { ok: true };
     }
     switch (url.pathname) {
       case "/api/auth/session":
@@ -610,7 +631,7 @@ export function createPhoneHubHarness(options: {
   }
 
   return {
-    origin: HUB_ORIGIN,
+    origin,
     nodeIds: nodes.map((node) => node.id),
     environmentIds,
     requests,
@@ -622,7 +643,7 @@ export function createPhoneHubHarness(options: {
       const url = new URL(target);
       const method = init?.method ?? "GET";
       if (!reachable) throw new TypeError("The network is gone.");
-      if (url.origin !== HUB_ORIGIN) throw new TypeError(`Nothing answers at ${url.origin}.`);
+      if (url.origin !== origin) throw new TypeError(`Nothing answers at ${url.origin}.`);
       requests.push(`${method} ${url.pathname}`);
       try {
         const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;

@@ -4,6 +4,8 @@ import {
   hostedHubStore,
   type HostedHubState,
 } from "@ryco/client-runtime/authorization";
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileSettingsMessages } from "@ryco/client-runtime/i18n/messages/mobileSettings";
 
 import { subscribeAll } from "../../bridge/source.ts";
 import {
@@ -82,6 +84,22 @@ const WORDS = {
   notCancelled: "Not cancelled",
   notSignedOut: "Not signed out",
   notConfirmed: "Not confirmed",
+};
+
+const words = () => {
+  const t = i18n.translator(i18n.getSnapshot(), mobileSettingsMessages);
+  return { ...WORDS, hub: t("hub.title"), hubDomain: t("hub.domain") };
+};
+
+/** The buttons and labels of `hub.account` that are the same for every section. */
+export const ACCOUNT_WORDS = {
+  status: "Status",
+  copyCodes: "Copy codes",
+  showDetails: "Show details",
+  hideDetails: "Hide details",
+  options: "Options for",
+  save: "Save",
+  cancel: "Cancel",
 };
 
 export const CONTINUE_IN_BROWSER = "Continue in browser";
@@ -200,7 +218,7 @@ export function createHubSession() {
               label: account.deliveryUnknown.action.label,
               enabled: !account.deliveryUnknown.action.disabled,
             },
-      words: WORDS,
+      words: words(),
     };
   };
 
@@ -224,6 +242,7 @@ export function createHubSession() {
           subscribeMobileHostedModeAvailability,
           subscribeMobileNativeE2eeEnrollment,
           subscribeChannelSessions,
+          i18n.subscribe,
         ],
         changed,
       );

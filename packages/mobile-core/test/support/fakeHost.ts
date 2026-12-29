@@ -254,6 +254,8 @@ export function startFakeHost(options: FakeHostOptions = {}) {
   const deviceKey = options.deviceKey ?? createFakeDeviceKey();
   /** Reading one of these fails, until it is taken out again. */
   const unreadable = new Set<string>();
+  /** Writing or removing one of these fails, until it is taken out again. */
+  const unwritable = new Set<string>();
   /** Calls the core may still cancel. */
   const running = new Map<number, AbortController>();
   /** Ends each background stay the core holds, as iOS does when the time is up. */
@@ -274,10 +276,12 @@ export function startFakeHost(options: FakeHostOptions = {}) {
       return { value: values.get(key) ?? null };
     },
     set: ({ key, value }: ServicePayload) => {
+      if (unwritable.has(key)) throw new Error("It could not be written.");
       values.set(key, value);
       return written;
     },
     remove: ({ key }: ServicePayload) => {
+      if (unwritable.has(key)) throw new Error("It could not be removed.");
       values.delete(key);
       return {};
     },
@@ -444,6 +448,7 @@ export function startFakeHost(options: FakeHostOptions = {}) {
     deviceKey,
     clientCache,
     unreadable,
+    unwritable,
     stays,
     alerts,
     files,

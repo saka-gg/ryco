@@ -14,10 +14,11 @@ import {
   buildUpdateEverythingPlan,
   createNodeUpdateWiring,
   createUpdateEverythingRunner,
+  type UpdateEverythingStartOptions,
 } from "@ryco/client-runtime/updates";
 import type { EnvironmentId } from "@ryco/contracts";
 
-import { subscribeAll } from "../../bridge/source.ts";
+import { createCell, subscribeAll } from "../../bridge/source.ts";
 import { selectShellCurrentByEnvironmentId } from "../chats/model/homeEnvironmentModel.ts";
 import { mobileUpdateSource } from "./model/mobileUpdateSources.ts";
 import type { SettingsMachines } from "./phoneSettings.ts";
@@ -92,6 +93,8 @@ export function createPhoneUpdates(options: {
     ],
   });
 
+  /** Why the last run stopped before it had a result. */
+  const stopped = createCell<string | null>(null);
   const runner = createUpdateEverythingRunner({
     readInputs: () => ({ environments: inputs(), localApp: null }),
     io: {
@@ -108,8 +111,13 @@ export function createPhoneUpdates(options: {
       installThisApp: async () => false,
       newRequestId: options.randomUUID,
     },
-    // The page says how it ended; nothing pops up over another screen.
-    showResult: () => undefined,
+    // The page says how it ended; nothing pops up over another screen. A result it can read
+    // from the run; that there is none, only from here.
+    showResult: ({ title, description }) => {
+      if (runner.getSnapshot().result === null) {
+        stopped.write([title, description].filter(Boolean).join("\n"));
+      }
+    },
     checkAll: async () => {
       const checks: Array<Promise<unknown>> = [];
       for (const environmentId of wiring.attachedEnvironmentIds()) {
@@ -128,6 +136,15 @@ export function createPhoneUpdates(options: {
 
   return {
     runner,
+    stopped: stopped.read,
+    start: (startOptions?: UpdateEverythingStartOptions) => {
+      stopped.write(null);
+      runner.start(startOptions);
+    },
+    dismiss: () => {
+      stopped.write(null);
+      runner.dismissRun();
+    },
     plan: () => plan ?? buildUpdateEverythingPlan({ environments: inputs(), localApp: null }),
     /** Follows the machines' update states while somebody looks, or a run needs them. */
     subscribe: (changed: () => void): (() => void) => {
@@ -145,6 +162,7 @@ export function createPhoneUpdates(options: {
         [
           machines.subscribe,
           store.subscribe,
+          stopped.subscribe,
           // The threads store changes with every streamed word; only running chats matter here.
           (listener) =>
             useStore.subscribe(() => {

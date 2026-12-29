@@ -13,9 +13,10 @@ import { ICON_CHOICES, saveMachineIcon } from "../connection/machines.ts";
 import type { MachineActionId } from "../connection/model/machinesSheetModel.ts";
 import { hubContract, type AccountPageState } from "./contract.ts";
 import { hubMachinesSource, readHubMachine, type HubMachineReference } from "./hubMachines.ts";
-import { createHubSession } from "./hubSession.ts";
+import { ACCOUNT_WORDS, createHubSession } from "./hubSession.ts";
 import { lazyModule } from "./lazy.ts";
 import { resolveExactNodeRoute } from "./model/exactNodeRouteModel.ts";
+import { revokeMachine } from "./machineRevoke.ts";
 import { machineSecuritySource, runSecurityDecision } from "./machineSecurity.ts";
 import { CeremonyError, createCeremonies } from "./machineVerification.ts";
 
@@ -23,6 +24,7 @@ const signInFailure = failureOf(hubContract.commands.signIn);
 const actionFailure = failureOf(hubContract.commands.runMachineAction);
 const prepareFailure = failureOf(hubContract.commands.prepareSecurity);
 const renameFailure = failureOf(hubContract.commands.renameMachine);
+const revokeFailure = failureOf(hubContract.commands.revokeMachine);
 const iconFailure = failureOf(hubContract.commands.setMachineIcon);
 const securityFailure = failureOf(hubContract.commands.runSecurityAction);
 const ceremonyFailure = failureOf(hubContract.commands.confirmVerification);
@@ -43,6 +45,7 @@ const ACCOUNT_LOADING: AccountPageState = {
   retryLabel: null,
   recoveryCodes: null,
   prompt: null,
+  words: ACCOUNT_WORDS,
 };
 
 function subscribeAccount(listener: () => void): () => void {
@@ -301,6 +304,11 @@ export function hubFeature(core: PhoneCore): Feature {
         }
         await hostedHubController.refreshDirectory();
         return {};
+      },
+      revokeMachine: async (reference) => {
+        const outcome = await revokeMachine(reference);
+        if ("notice" in outcome) return outcome;
+        throw revokeFailure(outcome.code, outcome.message);
       },
       setMachineIcon: async ({ kind, ...reference }) => {
         const editable = (await readHubMachine(reference))?.page.iconEditable === true;

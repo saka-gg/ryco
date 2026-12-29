@@ -23,7 +23,7 @@ import {
 
 /** Every machine's Ryco and agent CLIs, brought up to date in one go, with each one's progress. */
 export function updatesPage({ settings }: SettingsCore): SettingsPage {
-  const { runner, plan, subscribe } = settings.updates;
+  const { runner, plan, subscribe, start, stopped, dismiss } = settings.updates;
   /** A machine that loses its connection in the middle of a run still counts. */
   let participants: UpdateEverythingRunParticipants | null = null;
 
@@ -95,7 +95,7 @@ export function updatesPage({ settings }: SettingsCore): SettingsPage {
           symbol: "arrow.down.circle",
           label: t("updates.updateMachine"),
           confirm: chatsStopped([card.environmentId]),
-          act: () => runner.start({ environmentIds: [card.environmentId] }),
+          act: () => start({ environmentIds: [card.environmentId] }),
         }),
       );
     }
@@ -115,7 +115,16 @@ export function updatesPage({ settings }: SettingsCore): SettingsPage {
       const busy = running || isRunActive(run);
       participants = nextRunParticipants(participants, run);
       const progress = run !== null && busy ? runProgress(run, participants) : null;
-      const outcome = running ? null : describeRunResult(result);
+      const reason = stopped();
+      const ended = describeRunResult(result);
+      const outcome = running
+        ? null
+        : reason !== null
+          ? { text: reason, isError: true }
+          : ended && {
+              text: [ended.title, ended.description].filter(Boolean).join("\n"),
+              isError: ended.tone === "error",
+            };
       return {
         title: t("updates.title"),
         sections: [
@@ -138,7 +147,7 @@ export function updatesPage({ settings }: SettingsCore): SettingsPage {
                 label: busy ? t("updates.updating") : t("updates.title"),
                 isEnabled: now.hasWork && !busy,
                 confirm: chatsStopped(null),
-                act: () => runner.start(),
+                act: () => start(),
               }),
               buttonRow({
                 id: "check",
@@ -155,15 +164,13 @@ export function updatesPage({ settings }: SettingsCore): SettingsPage {
                 {
                   id: "outcome",
                   rows: [
-                    noteRow(
-                      "outcome",
-                      [outcome.title, outcome.description].filter(Boolean).join("\n"),
-                      { tone: outcome.tone === "error" ? "danger" : "plain" },
-                    ),
+                    noteRow("outcome", outcome.text, {
+                      tone: outcome.isError ? "danger" : "plain",
+                    }),
                     buttonRow({
                       id: "dismiss",
                       label: t("updates.dismiss"),
-                      act: () => runner.dismissRun(),
+                      act: () => dismiss(),
                     }),
                   ],
                 },

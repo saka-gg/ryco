@@ -21,7 +21,7 @@ struct HubAccountPromptView: View {
           .foregroundStyle(.ryco.foregroundMuted)
           .accessibilityIdentifier("account.prompt.message")
         if let notice = prompt.notice { RycoWarningCard(notice) }
-        if let key = prompt.setupKey { setupKey(key) }
+        if let setup = prompt.setup { authenticator(setup) }
         ForEach(prompt.fields, id: \.id) { field($0) }
         if let error = prompt.error {
           RycoErrorBanner(error).accessibilityIdentifier("account.prompt.error")
@@ -62,15 +62,29 @@ struct HubAccountPromptView: View {
     }
   }
 
-  private func setupKey(_ key: String) -> some View {
+  /// The code and the key are the same secret; it is gone with the question.
+  private func authenticator(_ setup: HubAuthenticatorSetup) -> some View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
-      Text("Setup key").rycoFont(.caption).foregroundStyle(.ryco.foregroundMuted)
-      Text(key)
+      if let code = setup.code {
+        RycoQRCode(code)
+          .accessibilityLabel(setup.codeLabel)
+          .accessibilityIdentifier("account.prompt.code")
+          .privacySensitive()
+          .frame(maxWidth: .infinity)
+          .padding(.bottom, .ryco.x2)
+      } else {
+        Text(setup.noCode)
+          .rycoFont(.footnote, leading: .relaxed)
+          .foregroundStyle(.ryco.foregroundMuted)
+          .accessibilityIdentifier("account.prompt.no-code")
+      }
+      Text(setup.keyLabel).rycoFont(.caption).foregroundStyle(.ryco.foregroundMuted)
+      Text(setup.key)
         .font(.system(.body, design: .monospaced))
         .foregroundStyle(.ryco.foreground)
-        .textSelection(.enabled)
         .privacySensitive()
-      Button("Copy setup key") { copyText(key) }
+        .accessibilityIdentifier("account.prompt.key")
+      Button(setup.copyLabel) { copyText(setup.key) }
         .rycoFont(.body, .medium)
         .foregroundStyle(.ryco.foreground)
         .frame(minHeight: 44)
@@ -82,9 +96,8 @@ struct HubAccountPromptView: View {
     let text = Binding {
       texts[field.id] ?? ""
     } set: { next in
-      let kept = String(next.prefix(field.maxLength))
-      guard kept != texts[field.id] ?? "" else { return }
-      texts[field.id] = kept
+      guard next != texts[field.id] ?? "" else { return }
+      texts[field.id] = next
       core.send(
         HubEditAccountPromptCommand(prompt: prompt.id, texts: entered), orSay: prompt.title)
     }
@@ -106,6 +119,11 @@ struct HubAccountPromptView: View {
             .keyboardType(keyboard(field.keyboard))
         }
       }
+      // Cut after it changed: a text field keeps showing what its binding refuses.
+      .onChange(of: texts[field.id]) { _, next in
+        guard let next, next.count > field.maxLength else { return }
+        texts[field.id] = String(next.prefix(field.maxLength))
+      }
       .autocorrectionDisabled()
       .textInputAutocapitalization(.never)
       .focused($focused, equals: field.id)
@@ -116,7 +134,7 @@ struct HubAccountPromptView: View {
   }
 
   private var entered: [HubAccountText] {
-    prompt.fields.map { .init(id: $0.id, text: texts[$0.id] ?? "") }
+    prompt.fields.map { .init(id: $0.id, text: String((texts[$0.id] ?? "").prefix($0.maxLength))) }
   }
 
   private func keyboard(_ kind: HubAccountKeyboard) -> UIKeyboardType {

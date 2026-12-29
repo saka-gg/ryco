@@ -85,7 +85,8 @@ struct SettingsPromptView: View {
     }
     .scrollDismissesKeyboard(.interactively)
     .navigationTitle(control.title)
-    .toolbar { RycoDismissButton(.cancel) { dismiss() } }
+    // What was started goes on: leaving now would look like it did not.
+    .toolbar { RycoDismissButton(.cancel, isEnabled: !isBusy) { dismiss() } }
     .presentationDetents(control.fields.count > 2 ? [.large] : [.medium, .large])
     .interactiveDismissDisabled(isBusy)
     .onAppear { focused = control.fields.isEmpty ? nil : 0 }

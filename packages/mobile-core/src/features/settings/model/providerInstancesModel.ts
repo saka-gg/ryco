@@ -203,6 +203,8 @@ export interface ProviderFieldRow {
   readonly promptDefault: string;
   /** A secret is saved, so the row offers Clear. */
   readonly saved: boolean;
+  /** A sign-in is stored inside the URL: the prompt starts empty, so empty is no answer. */
+  readonly hidesCredentials: boolean;
   readonly note: string | undefined;
 }
 
@@ -223,7 +225,14 @@ export function providerFieldRow(
   t: MachineTranslator,
 ): ProviderFieldRow {
   const stored = readProviderConfigString(config, field.key);
-  const base = { field, checked: false, promptDefault: "", saved: false, note: field.description };
+  const base = {
+    field,
+    checked: false,
+    promptDefault: "",
+    saved: false,
+    hidesCredentials: false,
+    note: field.description,
+  };
   if (field.control === "switch") {
     const checked = readProviderConfigBoolean(config, field.key, field.defaultBooleanValue);
     return {
@@ -251,6 +260,7 @@ export function providerFieldRow(
       ...base,
       kind: "text",
       value: stored.split(REDACTED_SETTING_SECRET).join("•••"),
+      hidesCredentials: true,
       note: t("provider.field.hiddenCredentials"),
     };
   }

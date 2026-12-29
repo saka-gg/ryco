@@ -7,6 +7,7 @@ import {
   type AcpAgentConfig,
 } from "@ryco/client-runtime/state/settings/acpAgentConfig";
 import {
+  PROVIDER_DISPLAY_NAME_MAX_LENGTH,
   withProviderInstanceConfig,
   withProviderInstanceDisplayName,
   withProviderInstanceEnvironment,
@@ -228,7 +229,7 @@ export function SettingsMachineProviderRouteScreen(props: Props) {
               detail.definition === undefined ? String(detail.row.driver) : detail.definition.label
             }
             placeholder={detail.definition === undefined ? undefined : detail.definition.label}
-            maxLength={120}
+            maxLength={PROVIDER_DISPLAY_NAME_MAX_LENGTH}
             disabled={off}
             onSave={(value) => save(withProviderInstanceDisplayName(detail.row.instance, value))}
           />

@@ -1,4 +1,4 @@
-import { createCell, subscribeAll } from "../../../bridge/source.ts";
+import { createCell, createShared, subscribeAll } from "../../../bridge/source.ts";
 import { machinePageValue, machineSettings, machineText } from "../machineSettings.ts";
 import {
   buildAgentControlSectionView,
@@ -47,7 +47,8 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
     const { server, toggle } = row;
     const removes = row.actions.some(({ id }) => id === "remove");
     const base = {
-      id: `mcp.${server.name}`,
+      // With its agent: the same server may be set up for another one.
+      id: `mcp.server.${controller.read().getSnapshot().mcp.selectedWorkspaceId}.${server.name}`,
       label: row.title,
       value: row.busy ? t("machine.saving") : row.status.label,
       detail: lines([row.connection, row.meta, row.error]),
@@ -270,7 +271,8 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
         ];
       });
     },
-    subscribe: (changed) => {
+    // One controller for every screen that shows the page.
+    subscribe: createShared((changed) => {
       let connection: ReturnType<typeof core.settings.apiOf> | undefined;
       let stopController: (() => void) | undefined;
       const follow = () => {
@@ -301,7 +303,7 @@ export function machineAgentsPage(core: SettingsCore, reference: PageReference):
         stop();
         stopController?.();
       };
-    },
+    }),
     refresh: () => controller.read().load(),
   };
 }

@@ -5,6 +5,9 @@ import { createHubCapabilityClient } from "../../../hostedHub/hubCapability.ts";
 import {
   buildHubDomainResetPlan,
   createHubProfile,
+  deserializeHubProfile,
+  HUB_PROFILE_STORAGE_KEY,
+  hydrateMobileHubProfile,
   readCachedMobileHubProfile,
   subscribeMobileHubProfile,
   type HubProfile,
@@ -30,7 +33,14 @@ export function hubPage({ platform }: SettingsCore): SettingsPage {
   const change = async (next: HubProfile | null) => {
     const { changeHubProfile } = await shared();
     try {
-      await changeHubProfile({ kv: mobileKV, fromOrigin: current()?.origin ?? null, next });
+      // Read again: with a saved Hub the phone could not read, the build's would be left
+      // instead, and the trust in the saved one would stay.
+      const saved = await mobileKV.getItem(HUB_PROFILE_STORAGE_KEY);
+      const unread = saved === null ? null : deserializeHubProfile(saved);
+      // The page knew of no Hub to leave, so nobody was asked.
+      if (unread !== null && current() === null) throw new Error("The saved Hub was not read.");
+      const left = unread ?? current();
+      await changeHubProfile({ kv: mobileKV, fromOrigin: left?.origin ?? null, next });
     } catch {
       throw new Error(texts()("hub.changeFailed"));
     }
@@ -38,10 +48,11 @@ export function hubPage({ platform }: SettingsCore): SettingsPage {
   const checkAndSave = async (origin: string) => {
     const { checkHubAddress } = await shared();
     const checked = await checkHubAddress(client, origin, { allowInsecure }).catch(() => ({
-      problem: "Ryco could not check this Hub. Try again.",
+      problem: texts()("hub.checkFailed"),
     }));
     if ("problem" in checked) throw new Error(checked.problem);
-    if (checked.profile !== null) await change(checked.profile);
+    if (checked.profile === null) throw new Error(texts()("hub.checkFailed"));
+    await change(checked.profile);
   };
 
   return {
@@ -60,11 +71,12 @@ export function hubPage({ platform }: SettingsCore): SettingsPage {
             rows: [
               promptRow({
                 id: "domain",
+                // Until the saved Hub is read, the page would ask about the wrong one.
+                isEnabled: readCachedMobileHubProfile() !== undefined,
                 label: t("hub.domain"),
                 value: profile?.origin ?? t("hub.notConfigured"),
-                title: "Hub domain",
-                message:
-                  "Enter your Hub domain. Ryco checks that it can be used before it is saved.",
+                title: t("hub.domainTitle"),
+                message: t("hub.domainMessage"),
                 fields: [
                   promptField({
                     id: "origin",
@@ -73,7 +85,7 @@ export function hubPage({ platform }: SettingsCore): SettingsPage {
                     text: profile?.origin ?? "",
                   }),
                 ],
-                confirmLabel: "Check and save",
+                confirmLabel: t("hub.checkAndSave"),
                 asksFirst: question !== undefined,
                 confirm:
                   question === undefined
@@ -86,7 +98,7 @@ export function hubPage({ platform }: SettingsCore): SettingsPage {
                 submit: ([origin = ""]) => checkAndSave(origin),
                 remove:
                   usesOwn && buildProfile !== null
-                    ? { label: "Use default", act: () => change(null) }
+                    ? { label: t("hub.useDefault"), act: () => change(null) }
                     : null,
               }),
               plainRow({
@@ -106,6 +118,17 @@ export function hubPage({ platform }: SettingsCore): SettingsPage {
         ],
       };
     },
-    subscribe: subscribeMobileHubProfile,
+    subscribe: (changed) => {
+      let isOpen = true;
+      const stop = subscribeMobileHubProfile(changed);
+      // Nobody is told when there was none, and the page waits for that too.
+      if (readCachedMobileHubProfile() === undefined) {
+        void hydrateMobileHubProfile(mobileKV).then(() => isOpen && changed());
+      }
+      return () => {
+        isOpen = false;
+        stop();
+      };
+    },
   };
 }
