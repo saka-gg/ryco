@@ -29,6 +29,17 @@ import XCTest
     try require(sent(containing: task).firstMatch, "The chat does not show the task.", within: 90)
     try require(replies(containing: "Hello from").firstMatch, "The agent never replied.", within: 90)
     screenshotInBothAppearances("chat from a pull request")
+
+    // The pull request knows the chat now.
+    app.navigationBars.buttons.firstMatch.tap()
+    if !element("pullrequest.detail").waitForExistence(timeout: 5) {
+      app.tabBars.buttons["Pull requests"].tap()
+    }
+    let linked = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH 'pullrequest.chat.'")
+    ).firstMatch
+    try reach(linked)
+    screenshotInBothAppearances("chats of a pull request")
   }
 
   func testStartsFromTheMenuOfAListRow() async throws {

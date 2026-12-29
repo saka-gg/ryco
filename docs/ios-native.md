@@ -381,6 +381,10 @@ Resolving a thread, reopening one and running failed checks again have no questi
 changes at the tap and goes back with a sentence when the host refuses. They, replies and
 the linked chats are not on the Expo app's screen.
 
+The screens' own texts are in the `mobilePullRequests` catalog and come with the topics; the list's fixed ones are
+its `words`. Sentences the Expo app shares (`features/pullRequests/model/`: readiness, next steps, questions, tabs,
+empty lists) are still English in both apps.
+
 ### Notifications
 
 [push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
@@ -647,7 +651,10 @@ words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …)
 
 For pull requests the test asks for the node with a forge (`forgeNodePairingLink`): a second node whose `gh`
 is `scripts/scratchForge.ts`, a stand-in that answers from a file and never reaches a network. Its pull requests
-are listed there. A call it does not know fails, and the script prints it at the end.
+and issues are listed there, and the project is a real checkout: Git's remote is a repository beside it, so the
+machine can make a worktree from a pull request. `setForge(_:_:)` has it refuse something, or be slow, until a test
+says otherwise, and `setForgeOnline(_:)` stops that node. A call it does not know fails, and the script prints it at
+the end. `ForgeTestCase` holds what those tests share.
 `scratchNode.ts --forge` starts one by hand.
 
 `e2e-hub.ts` does the same against a Hub you started for it: it enrolls the scratch node there, signs in on
@@ -708,8 +715,7 @@ CI does not build the app yet.
 - **Pull requests** (`App/PullRequests`): the Files tab lists the changed files and says that the diff is not in this app
   yet. The diff itself, line comments, viewed marks, the review guide, one commit's changes, patches kept for offline,
   the search across repositories and moving an unsent review between devices are only in `apps/mobile`. Storage does not count
-  the saved pull requests. No test has a chat linked to a pull request on screen: the scratch node cannot
-  make that link, so only the core's tests cover it.
+  the saved pull requests.
 - **Settings**: statistics and a machine's own settings are placeholders. The appearance page
   offers choices nothing in this app follows yet: wrapped code, haptics while a reply streams, and the
   voice and speed of read aloud. The workspace page misses Expo's "Update everything".
@@ -743,4 +749,4 @@ CI does not build the app yet.
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
   opened and an image in the workspace are read through JavaScript whole; the host has no file for them yet.
 - **Languages**: the core's texts follow the chosen language only where a text catalog has them; most features'
-  texts are still English literals.
+  texts are still English literals. On the Pull requests screens those are the ones the Expo app shares.
