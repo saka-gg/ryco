@@ -339,6 +339,143 @@ describe("external Agent Control read catalog", () => {
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
+  it("lists each model's options, and says where a task's options come from", async () => {
+    const provider = Schema.decodeUnknownSync(ServerProvider)({
+      instanceId: "codex",
+      driver: "codex",
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: now,
+      models: [
+        {
+          slug: "swift",
+          name: "Swift",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "reasoningEffort",
+                label: "Reasoning",
+                type: "select",
+                options: [
+                  { id: "low", label: "Low", isDefault: true },
+                  { id: "high", label: "High" },
+                ],
+              },
+              { id: "fastMode", label: "Fast", type: "boolean" },
+              { id: "ultrafastMode", label: "Ultrafast", type: "boolean" },
+            ],
+          },
+        },
+        { slug: "plain", name: "Plain", isCustom: false, capabilities: null },
+      ],
+    });
+    const { call, tools, integration } = fixture(DEFAULT_CAPABILITIES, { providers: [provider] });
+    const capabilities = (await call(T.capabilities, {})).structuredContent as {
+      readonly providerInstances: ReadonlyArray<{ readonly models: ReadonlyArray<unknown> }>;
+    };
+    expect(capabilities.providerInstances[0]!.models).toEqual([
+      {
+        slug: "swift",
+        name: "Swift",
+        options: ["reasoningEffort=low*|high", "fastMode", "ultrafastMode"],
+      },
+      { slug: "plain", name: "Plain" },
+    ]);
+
+    const createTask = tools
+      .descriptorsFor(integration())
+      .find(({ name }) => name === T.createTask)!;
+    const options = (createTask.inputSchema.properties as Record<string, unknown>).options as {
+      readonly description: string;
+      readonly items: unknown;
+    };
+    expect(options.description).toContain("ryco_capabilities");
+    expect(options.description).toContain("fastMode");
+    expect(options.items).toEqual({
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        value: { anyOf: [{ type: "string" }, { type: "boolean" }] },
+      },
+      required: ["id", "value"],
+      additionalProperties: false,
+    });
+  });
+
+  it("advertises to each tool only the parameters it reads", () => {
+    const all = fixture(Object.values(C));
+    const schemas = new Map(
+      all.tools.descriptorsFor(all.integration()).map((tool) => [
+        tool.name,
+        tool.inputSchema as {
+          readonly properties: Record<string, unknown>;
+          readonly required?: ReadonlyArray<string>;
+          readonly additionalProperties: boolean;
+        },
+      ]),
+    );
+    const expected: ReadonlyArray<readonly [string, ReadonlyArray<string>, ReadonlyArray<string>]> =
+      [
+        [T.listAutomations, ["projectId", "includeDisabled", "limit"], ["projectId"]],
+        [T.readAutomation, ["automationId"], ["automationId"]],
+        [T.listAutomationRuns, ["automationId", "limit"], ["automationId"]],
+        ...[T.recentActivity, T.orchestrationEvents, T.providerRuntimeEvents].map(
+          (name) =>
+            [
+              name,
+              ["projectId", "threadId", "providerInstanceId", "since", "limit"],
+              ["projectId", "providerInstanceId"],
+            ] as const,
+        ),
+        [
+          T.diagnosticsSummary,
+          ["projectId", "providerInstanceId"],
+          ["projectId", "providerInstanceId"],
+        ],
+        [
+          T.proposeAutomationCancel,
+          ["requestId", "automationId", "expectedRevision"],
+          ["requestId", "automationId", "expectedRevision"],
+        ],
+      ];
+    for (const [name, properties, required] of expected) {
+      const schema = schemas.get(name)!;
+      expect([name, Object.keys(schema.properties).toSorted()]).toEqual([
+        name,
+        properties.toSorted(),
+      ]);
+      expect([name, schema.required]).toEqual([name, required]);
+      expect(schema.additionalProperties).toBe(false);
+    }
+    const create = schemas.get(T.proposeAutomationCreate)!;
+    const update = schemas.get(T.proposeAutomationUpdate)!;
+    // An update names the automation and its revision; a create cannot.
+    expect(Object.keys(create.properties)).not.toContain("automationId");
+    expect(Object.keys(create.properties)).not.toContain("expectedRevision");
+    expect(update.required).toEqual(["requestId", "automationId", "expectedRevision"]);
+    expect(create.required).toEqual([
+      "requestId",
+      "projectId",
+      "providerInstanceId",
+      "title",
+      "prompt",
+      "model",
+      "options",
+      "runtimeMode",
+      "envMode",
+      "schedule",
+    ]);
+    for (const schema of [create, update]) {
+      expect(JSON.stringify(schema.properties.options)).toContain("fastMode");
+      expect(JSON.stringify(schema.properties.schedule)).toContain("fixed-interval");
+    }
+    for (const schema of schemas.values()) expect(schema.properties).not.toHaveProperty("node");
+  });
+
   it("advertises read tools only for their grants and never offers terminal inspection", () => {
     const base = fixture(DEFAULT_CAPABILITIES);
     const defaults = base.tools.descriptorsFor(base.integration()).map((tool) => tool.name);

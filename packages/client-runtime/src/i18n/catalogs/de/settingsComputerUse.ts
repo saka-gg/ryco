@@ -86,11 +86,11 @@ export default {
   "beta.windows.description":
     "Die Einstellungen für die Browser- und App-Steuerung unten sind davon unabhängig. Die native Nutzung unter Windows muss noch validiert werden.",
   "beta.description":
-    "Lass Agents aus jedem Chat heraus die Apps deines Macs und einen Browser nutzen.",
+    "Wenn „Nur im Hintergrund“ aus ist, darf Cua bei Vollzugriff ohne Nachfrage Apps steuern, die Zwischenablage lesen und den Bildschirm aufnehmen. „Auto“ fragt einmal pro Aufgabe, außer du erlaubst den Zugriff für den ganzen Chat.",
   "beta.badge": "Beta",
   "beta.everyChat.title": "In jedem Chat nutzen",
   "beta.everyChat.on":
-    "Agents können den Computer in jedem Chat nutzen. Apps fragen einmal, bevor ein Agent sie nutzt.",
+    "Agents können diesen Mac in jedem Chat nutzen. Dabei gilt der Zugriffsmodus des jeweiligen Chats.",
   "beta.everyChat.off": "Aus. Starte eine einzelne Aufgabe mit {command}.",
   "beta.everyChat.alsoAgentControl": "Beim Einschalten wird auch Agent Control eingeschaltet.",
   "beta.everyChat.label": "Computer-Nutzung in jedem Chat verwenden",
@@ -159,12 +159,16 @@ export default {
   "beta.apps.title": "Immer erlaubte Apps",
   "beta.apps.description":
     "Im geschützten Modus können Agenten diese Apps ohne erneute Nachfrage nutzen.",
-  "beta.apps.removeLabel": "{app} entfernen",
-  "beta.apps.remove": "Entfernen",
   "beta.apps.empty": "Noch keine.",
+  "beta.approval.removeLabel": "{name} entfernen",
+  "beta.approval.remove": "Entfernen",
+  "beta.cua.title": "Gespeicherte Freigaben für den Cua-Treiber",
+  "beta.cua.description":
+    "„Auto“ fragt in diesen Chats auf diesem Mac nicht mehr nach. Wenn du eine Freigabe entfernst, stoppt die laufende Auto-Aufgabe im jeweiligen Chat. Freigaben für temporäre Chats gelten, bis du Ryco beendest.",
+  "beta.cua.unknown": "Chat {id}",
   "beta.backgroundOnly": "Nur im Hintergrund",
   "beta.backgroundOnlyDescription":
-    "Rycos App- und Zwischenablagefreigaben beibehalten und die Vordergrundsteuerung sperren. Bei ausgeschalteter Option verwenden Aufgaben mit Vollzugriff nach deiner jeweiligen Bestätigung den mitgelieferten Cua-Treiber. Änderungen stoppen laufende Aufgaben.",
+    "In jedem Modus den geschützten Treiber nutzen und die Vordergrundsteuerung sperren. Änderungen stoppen laufende Aufgaben.",
   "beta.preview.auto": "Vorschau automatisch anzeigen",
   "beta.preview.autoDescription":
     "Öffnet eine reine Ansichtsvorschau, während ein Agent arbeitet. Sie wird nie dem Modellkontext hinzugefügt.",

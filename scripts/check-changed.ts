@@ -121,6 +121,13 @@ export function partitionTests(
 const READS_REPO_FILES = /readFileSync|readdirSync|readFile\(|@vite-ignore/u;
 const RELATIVE_TO_SELF = /import\.meta\.(?:dirname|url)|__dirname|process\.cwd\(\)/u;
 const USES_TEMP_DIRECTORY = /makeTempDirectory|mkdtemp|tmpdir\(\)|TempDirectory/u;
+// A read target anchored to the test's own file: `new URL(name, import.meta.url)` or
+// `join(import.meta.dirname, "..")`. Unlike process.cwd(), which suites pass to services as an
+// arbitrary directory, it marks a test that reads repo files even when it also writes to a temp
+// directory (a bundle test's build output). Fixture paths do not count: escalatesPackage already
+// runs the whole package for a changed fixture.
+const ANCHORED_TO_SELF =
+  /new URL\((?![^,)]*fixtures?\b)[^,)]+,\s*import\.meta\.url|\b(?:join|resolve)\(\s*(?:import\.meta\.dirname|__dirname),(?![^)]*fixtures?\b)/iu;
 // A repo source file located by path rather than imported, typically a mock process the test
 // spawns (e.g. `path.join(__dirname, "../../scripts/acp-mock-agent.ts")`). Import specifiers
 // never match: they are not arguments to path.join/resolve or new URL.
@@ -133,7 +140,7 @@ export function isImportGraphBlind(source: string): boolean {
   return (
     (READS_REPO_FILES.test(source) &&
       RELATIVE_TO_SELF.test(source) &&
-      !USES_TEMP_DIRECTORY.test(source)) ||
+      (!USES_TEMP_DIRECTORY.test(source) || ANCHORED_TO_SELF.test(source))) ||
     LOCATES_REPO_SOURCE.test(source)
   );
 }

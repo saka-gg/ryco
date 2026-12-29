@@ -21,6 +21,8 @@
  */
 import type { DesktopRemoteInstallState, DesktopUpdateState } from "@ryco/contracts";
 
+import { canDownloadDesktopUpdate } from "./updateState.ts";
+
 export const REMOTE_INSTALL_COUNTDOWN_MS = 30_000;
 /** Keeps the message inside the pipe protocol's text bound with room to spare. */
 const REMOTE_INSTALL_MESSAGE_MAX_LENGTH = 1_000;
@@ -153,15 +155,26 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function offersVersion(state: DesktopUpdateState, version: string): boolean {
-  return state.availableVersion === version || state.downloadedVersion === version;
+/**
+ * The version that can be installed from this state, or `null`. A version left over from
+ * before a running or failed check is not confirmed by the feed and does not count.
+ */
+function obtainableVersion(state: DesktopUpdateState): string | null {
+  if (state.status === "downloaded") return state.downloadedVersion;
+  return state.status === "downloading" || canDownloadDesktopUpdate(state)
+    ? state.availableVersion
+    : null;
 }
 
 function feedMismatchMessage(state: DesktopUpdateState, targetVersion: string): string {
   if (state.status === "error" && state.errorContext === "check" && state.message) {
     return `Could not check for updates: ${state.message}`;
   }
-  const offered = state.downloadedVersion ?? state.availableVersion;
+  // The updater did not settle the check (e.g. it is shutting down).
+  if (state.status === "checking" || state.status === "error") {
+    return "Could not check for updates.";
+  }
+  const offered = obtainableVersion(state);
   return offered === null
     ? `This app's update feed does not offer ${targetVersion}.`
     : `This app's update feed offers ${offered}, not ${targetVersion}.`;
@@ -224,7 +237,7 @@ export function createRemoteAppInstaller(effects: RemoteAppInstallerEffects): Re
     // A check cannot run while a download is under way or done; those already name
     // the version they hold.
     if (
-      !offersVersion(update, targetVersion) &&
+      obtainableVersion(update) !== targetVersion &&
       update.status !== "downloading" &&
       update.status !== "downloaded"
     ) {
@@ -232,12 +245,12 @@ export function createRemoteAppInstaller(effects: RemoteAppInstallerEffects): Re
       if (!live(id, "downloading")) return;
       update = effects.updateState();
     }
-    if (!offersVersion(update, targetVersion)) {
+    if (obtainableVersion(update) !== targetVersion) {
       apply({ type: "failed", message: feedMismatchMessage(update, targetVersion) });
       return;
     }
 
-    if (update.status !== "downloaded" || update.downloadedVersion !== targetVersion) {
+    if (update.status !== "downloaded") {
       await effects.downloadUpdate();
       if (!live(id, "downloading")) return;
       update = effects.updateState();

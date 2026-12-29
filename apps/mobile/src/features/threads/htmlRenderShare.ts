@@ -1,15 +1,17 @@
 import { htmlRenderFileName } from "@ryco/shared/htmlRender";
 import { Directory, File, Paths } from "expo-file-system";
-import { Platform, Share } from "react-native";
+import { Platform } from "react-native";
+
+import { shareFile } from "../../lib/shareFile";
 
 // Sharing a page hands the system share sheet a file, the way the app shares
-// its other attachments (`Share.share({ url })`), so the reader can save it,
+// its other attachments (`shareFile`), so the reader can save it,
 // AirDrop it, or open it in another app. The app itself never opens the page
 // outside its sandboxed WebView.
 
 /**
- * React Native's share sheet carries a file only on iOS; Android's takes text
- * alone, which would send the page's markup as a message.
+ * iOS only: the copy is deleted when the sheet closes, and Android's can
+ * close once an app is picked, before that app has read the file.
  */
 export const HTML_RENDER_SHARE_SUPPORTED = Platform.OS === "ios";
 
@@ -32,7 +34,7 @@ export async function shareHtmlRender(input: {
   const file = new File(directory, htmlRenderFileName(input.title));
   try {
     file.write(input.html);
-    await Share.share({ url: file.uri });
+    await shareFile(file.uri, file.name);
   } finally {
     try {
       if (directory.exists) directory.delete();

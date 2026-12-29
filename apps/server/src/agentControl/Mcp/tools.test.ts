@@ -45,6 +45,7 @@ import type { AgentControlAutomationShape } from "../Services/AgentControlAutoma
 import type { AgentControlSessionRecord } from "../Services/AgentControlSessionRegistry.ts";
 import {
   AGENT_CONTROL_DEVICE_IMAGE_MAX_BASE64_CHARS,
+  AGENT_CONTROL_MCP_TOOL_DESCRIPTORS,
   makeAgentControlMcpTools,
   type AgentControlMcpToolDeps,
 } from "./tools.ts";
@@ -1635,6 +1636,66 @@ it.effect(
       );
     }),
 );
+
+it.effect("ryco_capabilities lists the options a selection may set for each model", () =>
+  Effect.gen(function* () {
+    const provider = decodeProvider({
+      ...Schema.encodeSync(ServerProvider)(codexProvider),
+      models: [
+        {
+          slug: "swift",
+          name: "Swift",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "reasoningEffort",
+                label: "Reasoning",
+                type: "select",
+                options: [
+                  { id: "low", label: "Low" },
+                  { id: "medium", label: "Medium", isDefault: true },
+                ],
+              },
+              { id: "fastMode", label: "Fast", type: "boolean" },
+            ],
+          },
+        },
+        { slug: "plain", name: "Plain", isCustom: false, capabilities: null },
+      ],
+    });
+    const result = yield* call(
+      makeDeps({ getProviders: Effect.succeed([provider]) }),
+      AGENT_CONTROL_MCP_TOOLS.capabilities,
+    );
+    const payload = structured(result) as {
+      readonly providerInstances: ReadonlyArray<{ readonly models: ReadonlyArray<unknown> }>;
+    };
+    assert.deepStrictEqual(payload.providerInstances[0]!.models, [
+      { slug: "swift", name: "Swift", options: ["reasoningEffort=low|medium*", "fastMode"] },
+      { slug: "plain", name: "Plain" },
+    ]);
+  }),
+);
+
+it("says where model options come from, and that an update replaces the selection", () => {
+  const schemaOf = (name: string) =>
+    JSON.stringify(
+      AGENT_CONTROL_MCP_TOOL_DESCRIPTORS.find((tool) => tool.name === name)!.inputSchema,
+    );
+  for (const name of [
+    AGENT_CONTROL_MCP_TOOLS.createThreads,
+    AGENT_CONTROL_MCP_TOOLS.updateThread,
+    AGENT_CONTROL_MCP_TOOLS.proposeAutomationCreate,
+    AGENT_CONTROL_MCP_TOOLS.proposeAutomationUpdate,
+  ]) {
+    assert.include(schemaOf(name), "ryco_capabilities");
+    assert.include(schemaOf(name), "fastMode");
+    assert.include(schemaOf(name), '"required":["id","value"]');
+  }
+  assert.include(schemaOf(AGENT_CONTROL_MCP_TOOLS.updateThread), "Replaces the whole selection");
+  assert.notInclude(schemaOf(AGENT_CONTROL_MCP_TOOLS.createThreads), "Replaces the whole");
+});
 
 // ── Lists ─────────────────────────────────────────────────────────────
 

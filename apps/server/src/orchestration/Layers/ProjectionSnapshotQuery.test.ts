@@ -1278,6 +1278,23 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
         [asMessageId("message-search-wildcard")],
       );
 
+      // The excerpt shows the whole match when it fits, else the match from its start.
+      for (const queryLength of [5, 90, 91, 180, 181]) {
+        for (const offset of [0, 90, 91, 400]) {
+          const query = "z".repeat(queryLength);
+          yield* sql`INSERT INTO projection_thread_messages(message_id, thread_id, role, text, is_streaming, created_at, updated_at)
+            VALUES('message-search-excerpt', 'thread-search-a', 'assistant', ${`${"a".repeat(offset)}${query} end`}, 0, '2026-03-01T00:00:06.000Z', '2026-03-01T00:00:06.000Z')`;
+          const [found] = yield* snapshotQuery.searchThreadMessages({ query, limit: 10 });
+          assert.include(
+            found?.snippet ?? "",
+            query.slice(0, 180),
+            `${queryLength} characters at ${offset}`,
+          );
+          assert.isAtMost(found?.snippet.length ?? 0, 186);
+          yield* sql`DELETE FROM projection_thread_messages WHERE message_id = 'message-search-excerpt'`;
+        }
+      }
+
       // Compare the indexed path against the previous exact predicate over
       // punctuation, Unicode, JSON fallback bodies, and split streaming text.
       const bodies = [

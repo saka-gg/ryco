@@ -36,7 +36,7 @@ describe("main.ts window recovery wiring", () => {
 
   it("restores, then tracks, every window it creates", async () => {
     const create = topLevelFunction(await readMain(), "createWindow");
-    const restore = create.indexOf("desktopWindowState.restore(readDisplayWorkAreas())");
+    const restore = create.indexOf("desktopWindowState.restore(workAreas)");
     const construct = create.indexOf("new BrowserWindow({");
     const track = create.indexOf("desktopWindowState.track(window, restoredWindowState);");
     expect(restore).toBeGreaterThanOrEqual(0);

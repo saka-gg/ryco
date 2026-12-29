@@ -15,7 +15,7 @@ import { useReducedMotionEffective } from "~/hooks/useAppearancePreference";
 import { matchesExactModShortcut } from "~/keybindings";
 import { cn } from "~/lib/utils";
 
-import type { NotesPaneView, NotesSaveState } from "./noteView";
+import type { NotesPaneProblem, NotesPaneView, NotesSaveState } from "./noteView";
 
 /** Editor autosize bounds: it grows with its text, then scrolls. */
 const EDITOR_MIN_HEIGHT = 160;
@@ -71,8 +71,8 @@ export interface NotesPaneProps {
   readonly breadcrumb: { readonly project: string; readonly worktree: string | null };
   /** Non-null makes the editor read-only and explains why (placeholder and title). */
   readonly disabledReason: string | null;
-  /** The last failed read or save, shown under the editor. */
-  readonly error?: string | null | undefined;
+  /** What stands in the way of this text (a failed read or save), shown under the editor. */
+  readonly problem?: NotesPaneProblem | null | undefined;
   /** Non-null turns the Worktree tab off and explains why (a draft without a checkout). */
   readonly worktreeViewDisabledReason?: string | null | undefined;
   /** Hides the icon + title row content when the host already titles the pane. */
@@ -92,7 +92,7 @@ export const NotesPane = memo(function NotesPane(props: NotesPaneProps) {
     saveState,
     breadcrumb,
     disabledReason,
-    error = null,
+    problem = null,
     worktreeViewDisabledReason = null,
     compact = false,
     autoFocus = false,
@@ -211,9 +211,18 @@ export const NotesPane = memo(function NotesPane(props: NotesPaneProps) {
         />
       </div>
 
-      {error !== null ? (
+      {problem !== null ? (
         <div className="notes-error" role="alert" data-slot="notes-error">
-          {error}
+          {problem.message}
+          {problem.actions.length > 0 ? (
+            <div className="notes-problem-actions">
+              {problem.actions.map((action) => (
+                <button key={action.label} type="button" onClick={action.run}>
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

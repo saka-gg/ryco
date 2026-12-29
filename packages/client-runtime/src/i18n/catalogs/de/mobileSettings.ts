@@ -56,6 +56,12 @@ export default {
   "diagnostics.recentCrashes": "Letzte Abstürze",
   "diagnostics.reading": "Wird gelesen …",
   "diagnostics.noCrashes": "Keine Abstürze aufgezeichnet",
+  "diagnostics.startupLogOff":
+    "Updates sind in diesem Build aus, daher gibt es kein Protokoll des Update-Systems.",
+  "diagnostics.appLogUnreadable": "Das Absturzprotokoll der App konnte nicht gelesen werden",
+  "diagnostics.startupLogUnreadable":
+    "Das Protokoll der Abstürze beim Start konnte nicht gelesen werden",
+  "diagnostics.unreadableDetail": "Hier fehlen möglicherweise Abstürze.",
   "diagnostics.report": "Bericht",
   "diagnostics.copyReport": "Absturzbericht kopieren",
   "diagnostics.copyReportDetail":

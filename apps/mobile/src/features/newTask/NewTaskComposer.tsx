@@ -44,12 +44,23 @@ import {
   useComposerCommandMenu,
   type ComposerCommandMenuContext,
 } from "../threads/useComposerCommandMenu";
+import type { ComposerFieldDesign } from "../../lib/appearancePreferences";
 import { useThemeColor } from "../../lib/useThemeColor";
+import { useComposerFieldMetrics } from "../settings/appearance/useComposerFieldMetrics";
 import { runtimeModeConfig } from "../threads/sessionPolicyPresentation";
 import { ComposerModelMenu } from "../threads/ComposerModelMenu";
 import { buildModelPickerModelFromOptions } from "../threads/modelPickerModel";
 import type { ModelOption } from "../../lib/modelOptions";
 import { NewTaskDeviceMenu } from "./NewTaskDeviceMenu";
+
+/** The prompt field at the default base font size. */
+const PROMPT_FIELD: ComposerFieldDesign = {
+  fontSize: 18,
+  lineHeight: 26,
+  minHeight: 96,
+  maxHeight: 144,
+  insetVertical: 12,
+};
 
 export function NewTaskComposer(props: {
   readonly environmentId: EnvironmentId | null;
@@ -104,6 +115,7 @@ export function NewTaskComposer(props: {
   readonly onSend: () => void;
 }) {
   const promptRef = useRef<ComposerEditorHandle>(null);
+  const field = useComposerFieldMetrics(PROMPT_FIELD);
   const modelMenuRef = useRef<AnchoredMenuHandle>(null);
   const keyboardVisible = useKeyboardState((state) => state.isVisible);
   const placeholderColor = useThemeColor("--color-foreground-muted");
@@ -306,9 +318,13 @@ export function NewTaskComposer(props: {
               accessibilityLabel="Task prompt"
               multiline
               editable={!props.busy && !dictation.active}
-              contentInsetVertical={12}
-              style={{ minHeight: 96, maxHeight: 144, marginHorizontal: 12 }}
-              textStyle={{ fontSize: 18, lineHeight: 26 }}
+              contentInsetVertical={PROMPT_FIELD.insetVertical}
+              style={{
+                minHeight: field.minHeight,
+                maxHeight: field.maxHeight,
+                marginHorizontal: 12,
+              }}
+              textStyle={field.textStyle}
             />
             <View className="px-2">
               <ComposerAttachmentStrip

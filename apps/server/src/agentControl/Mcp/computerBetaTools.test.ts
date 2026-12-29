@@ -4,6 +4,7 @@ import { Effect, Option } from "effect";
 import {
   AGENT_CONTROL_CAPABILITIES,
   ProviderInstanceId,
+  type RuntimeMode,
   RuntimeSessionId,
   ThreadId,
   TurnId,
@@ -515,7 +516,7 @@ it("asks nothing to launch the isolated browser, then names the real browser", a
   }
 });
 
-it("routes original Cua tools only for eligible full-access tasks and drops retired turns", async () => {
+it("routes original Cua tools with the authorized Auto or Full Access mode and drops retired turns", async () => {
   const f = fixture();
   const native = { name: "click", description: "Cua click", inputSchema: { type: "object" } };
   const calls: Record<string, unknown>[] = [];
@@ -530,22 +531,23 @@ it("routes original Cua tools only for eligible full-access tasks and drops reti
           : { ready: true },
     );
   });
-  const enable = (mode: "chat" | "request", runtimeMode: "approval-required" | "full-access") => {
+  const enable = (mode: "chat" | "request", runtimeMode: RuntimeMode, temporary = false) => {
     stageComputerTurn(session.threadId, {
       intent: { mode, generation: "active", originalCua: true },
       runtimeMode,
+      temporary,
       label: "Test",
       text: "Click",
     });
     bindComputerTurn(session.threadId, authority.turnId);
   };
   try {
-    enable("request", "approval-required");
-    expect(
-      (await Effect.runPromise(f.tools.descriptorsFor(session))).some(
-        (tool) => tool.name === "click",
-      ),
-    ).toBe(false);
+    for (const mode of ["approval-required", "auto-accept-edits"] as const) {
+      enable("request", mode);
+      const tools = await Effect.runPromise(f.tools.descriptorsFor(session));
+      expect(tools.some((tool) => tool.name === "click")).toBe(false);
+      expect(tools.some((tool) => tool.name === "computer_click")).toBe(true);
+    }
     enable("request", "full-access");
     expect(
       await Effect.runPromise(f.tools.descriptorsFor({ ...session, grantedCapabilities: [] })),
@@ -560,7 +562,14 @@ it("routes original Cua tools only for eligible full-access tasks and drops reti
     expect(
       (await Effect.runPromise(f.tools.callTool(session, "click", args))).content[0]?.text,
     ).toBe("sent");
-    expect(calls).toContainEqual(expect.objectContaining({ operation: "begin", original: true }));
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        operation: "begin",
+        original: true,
+        runtimeMode: "full-access",
+        label: "Test",
+      }),
+    );
     expect(calls).toContainEqual({
       operation: "originalCall",
       threadId: session.threadId,
@@ -572,12 +581,28 @@ it("routes original Cua tools only for eligible full-access tasks and drops reti
     expect(
       (await Effect.runPromise(f.tools.callTool(session, "click", args))).content[0]?.text,
     ).toBe("sent");
+    enable("chat", "auto", true);
+    expect(await Effect.runPromise(f.tools.descriptorsFor(session))).toEqual([native]);
+    expect(
+      (
+        await Effect.runPromise(
+          f.tools.callTool(session, "click", { ...args, runtimeMode: "full-access" }),
+        )
+      ).content[0]?.text,
+    ).toBe("sent");
+    const auto = calls.filter((item) => item.operation === "begin").at(-1);
+    expect(auto).toMatchObject({
+      original: true,
+      runtimeMode: "auto",
+      temporary: true,
+    });
+    expect(auto).not.toHaveProperty("label");
     enable("chat", "approval-required");
     expect((await Effect.runPromise(f.tools.callTool(session, "click", args))).isError).toBe(true);
     enable("chat", "full-access");
     f.retire();
     expect((await Effect.runPromise(f.tools.callTool(session, "click", args))).isError).toBe(true);
-    expect(calls.filter((item) => item.operation === "originalCall")).toHaveLength(2);
+    expect(calls.filter((item) => item.operation === "originalCall")).toHaveLength(3);
   } finally {
     await f.dispose();
   }

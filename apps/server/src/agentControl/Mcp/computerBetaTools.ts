@@ -98,8 +98,7 @@ export function withComputerBetaTools(
       );
     return (await response.json()) as Record<string, unknown>;
   };
-  // Keep the original MCP registry isolated from Ryco's guarded tools. Only
-  // eligible full-access sends from the local desktop can select it.
+  // Keep the original MCP registry isolated from Ryco's guarded tools.
   const nativeNames = new Set<string>();
   const catalog = async (threadId: string, plan: ComputerTurnPlan) => {
     const { tools } = await post(
@@ -398,7 +397,15 @@ export function withComputerBetaTools(
                 threadId: session.threadId,
                 turnId,
                 intent: plan.intent,
-                ...(direct ? { original: true } : {}),
+                // Only the accepted turn determines access, never the tool arguments or intent.
+                ...(direct
+                  ? {
+                      original: true,
+                      runtimeMode: plan.runtimeMode,
+                      temporary: plan.temporary === true,
+                      ...(plan.temporary ? {} : { label: plan.label }),
+                    }
+                  : {}),
               },
               signal,
             ),

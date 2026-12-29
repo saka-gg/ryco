@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import {
   ComputerEvent,
   ComputerTurnIntent,
+  ThreadId,
   type ComputerApprovedApp,
   type ComputerBetaPreferences,
   type ComputerBetaSetup,
@@ -71,7 +72,9 @@ interface Task {
   turnId: string;
   controller: AbortController;
   consent: ComputerTaskConsent;
-  original: boolean;
+  originalMode: "full-access" | "auto" | null;
+  temporary: boolean;
+  label: string;
   driver?: Promise<OriginalCua>;
 }
 const taskKey = (task: { threadId: string; turnId: string }) =>
@@ -94,6 +97,9 @@ export class DesktopComputerBeta {
   private readonly auditLogPath: string;
   private readonly approvalsPath: string;
   private approvedApps: readonly ComputerApprovedApp[] = [];
+  private readonly cuaApprovalsPath: string;
+  private approvedCuaThreads = new Set<string>();
+  private readonly temporaryCuaThreads = new Set<string>();
   /** The build that last had every required grant; a different build missing one is stale. */
   private grantedBuild: string | null = null;
   /** The bundle that had them. Another bundle now holding the grants means Computer Use moved. */
@@ -141,6 +147,16 @@ export class DesktopComputerBeta {
     this.auditLogPath = options.auditLogPath ?? join(options.stateDir, "computer-audit.jsonl");
     // The backend owns this file and writes it beside the audit log.
     this.approvalsPath = computerAppApprovalsPath(dirname(this.auditLogPath));
+    // Kept out of renderer-writable preferences. Only a native sheet can add a thread.
+    this.cuaApprovalsPath = join(options.stateDir, "computer-cua-approvals.json");
+    try {
+      const ids = Schema.decodeUnknownSync(Schema.Array(ThreadId.check(Schema.isMaxLength(256))))(
+        JSON.parse(readFileSync(this.cuaApprovalsPath, "utf8")),
+      );
+      this.approvedCuaThreads = new Set(ids);
+    } catch {
+      // Missing or malformed approvals grant nothing.
+    }
     this.setupPath = join(options.stateDir, SETUP_FILE);
     try {
       this.preferences = Schema.decodeUnknownSync(preferencesSchema)(
@@ -370,6 +386,7 @@ export class DesktopComputerBeta {
       inputMonitorReady: this.monitor.state.ready,
       setup: this.setupState(),
       approvedApps: this.approvedApps,
+      approvedCuaThreadIds: [...this.approvedCuaThreads, ...this.temporaryCuaThreads],
       error: this.error,
     };
   }
@@ -591,6 +608,23 @@ export class DesktopComputerBeta {
     this.publishState();
     return this.state();
   }
+  private saveCuaThreads(ids: Set<string>): void {
+    writeAtomically(this.cuaApprovalsPath, JSON.stringify([...ids]));
+    this.approvedCuaThreads = ids;
+  }
+  async revokeCuaThread(threadId: string): Promise<ComputerBetaState> {
+    if (this.approvedCuaThreads.has(threadId)) {
+      const next = new Set(this.approvedCuaThreads);
+      next.delete(threadId);
+      this.saveCuaThreads(next);
+    } else if (!this.temporaryCuaThreads.delete(threadId)) {
+      return this.state();
+    }
+    this.publishState();
+    if ([...this.tasks.values()].some((t) => t.threadId === threadId && t.originalMode === "auto"))
+      await this.stopTask(threadId);
+    return this.state();
+  }
   update(raw: unknown): ComputerBetaState {
     const next = Schema.decodeUnknownSync(preferencesSchema)(raw);
     writeAtomically(this.settingsPath, JSON.stringify(next));
@@ -661,12 +695,12 @@ export class DesktopComputerBeta {
   }
   private hasOriginal() {
     return [...this.tasks.values()].some(
-      (task) => task.original && !task.controller.signal.aborted,
+      (task) => task.originalMode && !task.controller.signal.aborted,
     );
   }
   private stopOriginal() {
     for (const task of this.tasks.values())
-      if (task.original && !task.controller.signal.aborted) void this.stopTask(task.threadId);
+      if (task.originalMode && !task.controller.signal.aborted) void this.stopTask(task.threadId);
   }
   private launchOriginal(signal: AbortSignal) {
     signal.throwIfAborted();
@@ -686,23 +720,47 @@ export class DesktopComputerBeta {
       controller.abort();
     }
   }
-  private async confirmOriginal(task: Task) {
+  private async approveOriginal(task: Task) {
     const owner = this.getWindow();
     if (!owner || owner.isDestroyed()) throw new Error("Ryco window unavailable.");
+    if (task.originalMode === "full-access") return;
+    if (task.originalMode !== "auto") throw new Error("Not an original Cua turn.");
+    if (this.approvedCuaThreads.has(task.threadId) || this.temporaryCuaThreads.has(task.threadId))
+      return;
     const signal = task.controller.signal;
     const answer = await dialog.showMessageBox(owner, {
       type: "warning",
       title: "Computer Use",
-      message: "Allow full Cua tools for this task?",
-      detail:
-        "This agent can control apps, read the clipboard, use browser tools and record the screen. Cua applies its standard policy. Ryco’s per-app and clipboard prompts, target checks and input cleanup guarantees are unavailable in this mode. Stop ends the driver but an action may already have taken effect.",
-      buttons: ["Cancel", "Allow for this task"],
+      message: "Allow Cua Driver to control this Mac?",
+      detail: [
+        task.label ? `Requested by “${task.label}”` : "",
+        "The agent can control apps and browsers, read the clipboard and record the screen. Cua applies its own policy. Ryco’s app and clipboard prompts, target checks and input cleanup are unavailable. Stop ends the task but cannot undo actions.",
+        task.temporary
+          ? "Approval for this temporary chat lasts until Ryco quits."
+          : "You can revoke chat access in Settings → Computer Use.",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      buttons: [
+        "Cancel",
+        "Allow for this task",
+        task.temporary ? "Allow for this chat" : "Always allow in this chat",
+      ],
       defaultId: 0,
       cancelId: 0,
       signal,
     });
     signal.throwIfAborted();
-    if (answer.response !== 1) throw new Error("Cua task declined.");
+    if (answer.response === 1) return;
+    if (answer.response !== 2) throw new Error("Cua task declined.");
+    if (task.temporary) this.temporaryCuaThreads.add(task.threadId);
+    else this.saveCuaThreads(new Set(this.approvedCuaThreads).add(task.threadId));
+    this.publishState();
+  }
+  private async startOriginal(task: Task) {
+    const signal = task.controller.signal;
+    await this.approveOriginal(task);
+    signal.throwIfAborted();
     if (this.escapeStop()) await this.monitor.activate();
     signal.throwIfAborted();
     if (this.missingPermissions().length || (this.escapeStop() && !this.monitor.state.ready))
@@ -784,15 +842,22 @@ export class DesktopComputerBeta {
         (intent.mode === "chat" && !this.preferences.defaultEnabled)
       )
         throw new Error("Computer task expired or was stopped. Send a new request to resume.");
-      const original = input.original === true;
-      if (original && (!this.originalEnabled() || !intent.originalCua))
-        throw new Error("This task is not eligible for original Cua.");
-      if (this.tasks.has(key) && this.tasks.get(key)?.original !== original)
+      let originalMode: Task["originalMode"] = null;
+      if (input.original === true) {
+        if (
+          !this.originalEnabled() ||
+          !intent.originalCua ||
+          (input.runtimeMode !== "auto" && input.runtimeMode !== "full-access")
+        )
+          throw new Error("This task is not eligible for original Cua.");
+        originalMode = input.runtimeMode;
+      }
+      if (this.tasks.has(key) && this.tasks.get(key)?.originalMode !== originalMode)
         throw new Error("Task driver changed.");
       if (!this.tasks.has(key)) {
         if (
           [...this.tasks.values()].some(
-            (task) => task.threadId !== threadId && (original || task.original),
+            (task) => task.threadId !== threadId && (originalMode || task.originalMode),
           )
         )
           throw new Error("Finish the current desktop task before using original Cua.");
@@ -809,7 +874,12 @@ export class DesktopComputerBeta {
           threadId,
           turnId,
           controller,
-          original,
+          originalMode,
+          temporary: input.temporary === true,
+          label:
+            typeof input.label === "string"
+              ? input.label.replace(/\s+/g, " ").trim().slice(0, 100)
+              : "",
           consent: new ComputerTaskConsent(this.consentSheets.prompt, controller.signal),
         });
         this.send({ type: "target", threadId, turnId, targetId: "pending", label: "Computer" });
@@ -826,10 +896,11 @@ export class DesktopComputerBeta {
       return { ended: true };
     }
     if (operation === "originalCall") {
-      if (!task.original || !this.originalEnabled()) throw new Error("Not an original Cua turn.");
+      if (!task.originalMode || !this.originalEnabled())
+        throw new Error("Not an original Cua turn.");
       const name = textArg(input, "name", 81);
       const args = record(input.args);
-      task.driver ??= this.confirmOriginal(task);
+      task.driver ??= this.startOriginal(task);
       const driver = await task.driver;
       task.controller.signal.throwIfAborted();
       if (this.escapeStop() && !this.monitor.state.ready)

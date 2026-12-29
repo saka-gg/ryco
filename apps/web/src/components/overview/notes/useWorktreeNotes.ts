@@ -3,7 +3,6 @@ import {
   NotesCommand,
   WS_METHODS,
   type EnvironmentId,
-  type NoteScope,
   type NotesApi,
   type ProjectId,
   type WorktreeId,
@@ -11,12 +10,17 @@ import {
 import {
   noteWorktreeKey,
   notesDocumentKey,
+  parkNotesDraft,
   projectNotesKey,
   retainProjectNotes,
   selectNotesDocument,
   selectProjectNotesState,
+  subscribeParkedNotesDrafts,
+  takeParkedNotesDrafts,
   useNotesStore,
   type NotesCheckout,
+  type NotesDraft,
+  type NotesDraftSave,
   type NotesRefreshTriggers,
   type ProjectNotesStatus,
   type ProjectNotesSync,
@@ -36,7 +40,7 @@ import { useHostedHubStore } from "../../../hostedHub/state";
 import { hostedCapabilityCopy, hostedSwitchTargetLabel } from "../../../hostedHub/switchTarget";
 import { selectEnvironmentState, useStore } from "../../../store";
 import type { SidebarWorktreeSummary } from "../../../types";
-import type { NotesPaneView, NotesSaveState } from "./noteView";
+import type { NotesPaneProblem, NotesPaneView, NotesSaveState } from "./noteView";
 
 /** What a thread's notes are written against. */
 export interface WorktreeNotesTarget {
@@ -65,6 +69,8 @@ export interface WorktreeNotes {
   readonly loaded: boolean;
   /** The last failed read or save, or null. */
   readonly error: string | null;
+  /** What stands in the way of a view's text, with the ways out of it, or null. */
+  readonly problemFor: (view: NotesPaneView) => NotesPaneProblem | null;
   /** The pane's scope switch, shared by the card and its flyout. */
   readonly view: NotesPaneView;
   readonly setView: (view: NotesPaneView) => void;
@@ -74,7 +80,7 @@ export interface WorktreeNotes {
   /** The text a view shows: this client's unsaved edit, else the node's document. */
   readonly bodyFor: (view: NotesPaneView) => string;
   readonly saveStateFor: (view: NotesPaneView) => NotesSaveState;
-  /** Why editing a view is off (no reachable notes, hosted role, no checkout), or null. */
+  /** Why editing a view is off (no reachable or loaded notes, hosted role, no checkout), or null. */
   readonly editDisabledReasonFor: (view: NotesPaneView) => string | null;
   /** Either document this thread shows has text (the rail badge). */
   readonly filled: boolean;
@@ -90,6 +96,10 @@ export interface WorktreeNotes {
 export const NOTES_DRAFT_REASON = "Send the first message to start worktree notes";
 const NOTES_UNREACHABLE_REASON = "Connect to a server with notes available.";
 const NOTES_READ_ONLY_REASON = "Notes are read-only here.";
+export const NOTES_LOADING = "Loading notes…";
+export const NOTES_NOT_LOADED = "Notes haven't loaded yet.";
+export const NOTES_RECOVERED_CONFLICT =
+  "These notes changed elsewhere before your text was saved. Saving yours replaces that version.";
 export const NOTES_UNCONFIRMED = "Couldn't confirm your notes were saved. Retrying…";
 export const NOTES_TOO_LONG = `Notes are too long (${NOTE_BODY_MAX_LENGTH.toLocaleString("en-US")} characters max).`;
 export const NOTES_CONFLICT = "Notes kept changing elsewhere. Your text is kept; edit to retry.";
@@ -126,27 +136,8 @@ function worktreeLabel(summary: SidebarWorktreeSummary | undefined): string | nu
   return summary.title?.trim() || summary.branch || null;
 }
 
-/** Text typed here that the node has not confirmed yet. */
-interface Draft {
-  /** The project it belongs to (`projectNotesKey`): another project's drafts are never shown. */
-  readonly projectKey: string;
-  readonly projectId: ProjectId;
-  readonly scope: NoteScope;
-  readonly worktreeId: WorktreeId | null;
-  readonly body: string;
-  /** The node's revision the text was edited from. */
-  readonly baseRevision: number;
-}
+type Drafts = ReadonlyMap<string, NotesDraft>;
 
-type Drafts = ReadonlyMap<string, Draft>;
-
-/** A save awaiting its reply. */
-interface InFlightSave {
-  /** The text it sent. */
-  readonly body: string;
-  /** The document's revision once the node confirms it; null when it did not. */
-  readonly revision: Promise<number | null>;
-}
 const NO_DRAFTS: Drafts = new Map();
 const NO_KEYS: ReadonlySet<string> = new Set();
 
@@ -167,6 +158,11 @@ function withKey(keys: ReadonlySet<string>, key: string, present: boolean): Read
  * revision it was edited from. A save that meets a newer revision re-reads
  * and resends the text typed here (the person typing wins); one whose reply
  * was lost is resent with a short backoff, on reconnect and on focus.
+ *
+ * Nothing is editable before the node's first answer, so a save never starts
+ * from a document nobody has seen. Text still unconfirmed when the project is
+ * left stays in session memory and comes back with the project; if the
+ * document changed elsewhere meanwhile, the person chooses which text stays.
  */
 export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNotes {
   const environmentId = target?.environmentId ?? null;
@@ -194,7 +190,7 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
     epoch: number;
   } | null>(null);
   const epochRef = useRef(0);
-  const inFlight = useRef(new Map<string, InFlightSave>());
+  const inFlight = useRef(new Map<string, NotesDraftSave>());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const conflicts = useRef(new Map<string, number>());
 
@@ -205,7 +201,7 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
     setDraftsState(next);
   }, []);
   const putDraft = useCallback(
-    (draftKey: string, draft: Draft | null) =>
+    (draftKey: string, draft: NotesDraft | null) =>
       setDrafts((current) => {
         if (draft === null && !current.has(draftKey)) return current;
         const next = new Map(current);
@@ -214,6 +210,21 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
         return next;
       }),
     [setDrafts],
+  );
+  /** Settles a draft against the node's document; true when text remains to save. */
+  const settle = useCallback(
+    (draftKey: string, revision: number, body: string) => {
+      const latest = draftsRef.current.get(draftKey);
+      if (!latest) return false;
+      if (latest.body === body) {
+        putDraft(draftKey, null);
+        return false;
+      }
+      const { recovery: _recovery, ...rest } = latest;
+      putDraft(draftKey, { ...rest, baseRevision: revision });
+      return true;
+    },
+    [putDraft],
   );
 
   /** The debounce timers reach the latest {@link flushDraft} through this ref. */
@@ -238,6 +249,8 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
     if (!draft || !current || current.sync.key !== draft.projectKey) return;
     // The reply in flight sends whatever was typed meanwhile.
     if (inFlight.current.has(draftKey)) return;
+    // The person decides this one: see `problemFor`.
+    if (draft.recovery === "conflict") return;
     const command: NotesCommand = {
       kind: "save",
       projectId: draft.projectId,
@@ -252,27 +265,13 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
       return;
     }
     const documentKey = notesDocumentKey(draft.scope, draft.worktreeId);
-    /** Settles the draft against the node's document; true when text remains to save. */
-    const settle = (revision: number, body: string) => {
-      const latest = draftsRef.current.get(draftKey);
-      if (!latest) return false;
-      if (latest.body === body) {
-        putDraft(draftKey, null);
-        return false;
-      }
-      putDraft(draftKey, { ...latest, baseRevision: revision });
-      return true;
-    };
     setSaving((keys) => withKey(keys, draftKey, true));
     let resend: "now" | "later" | null = null;
     try {
       const reply = current.api.command(command);
       inFlight.current.set(draftKey, {
         body: command.body,
-        revision: reply.then(
-          (saved) => selectNotesDocument(saved, draft.scope, draft.worktreeId)?.revision ?? 0,
-          () => null,
-        ),
+        reply: reply.catch(() => null),
       });
       const snapshot = await reply;
       if (current.epoch !== epochRef.current) return;
@@ -284,7 +283,7 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
       conflicts.current.delete(draftKey);
       setLost((keys) => withKey(keys, draftKey, false));
       setSaveError(null);
-      if (settle(revision, command.body)) resend = "later";
+      if (settle(draftKey, revision, command.body)) resend = "later";
     } catch (cause) {
       if (current.epoch !== epochRef.current) return;
       if (isConflict(cause)) {
@@ -298,11 +297,17 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
         }
         const remote = selectNotesDocument(fresh, draft.scope, draft.worktreeId);
         const revision = remote?.revision ?? 0;
-        if (remote && remote.body === draftsRef.current.get(draftKey)?.body)
+        const typed = draftsRef.current.get(draftKey);
+        if (remote && remote.body === typed?.body)
           useNotesStore.getState().markOwn(draft.projectKey, documentKey, revision);
         current.sync.applySnapshot(fresh);
         setLost((keys) => withKey(keys, draftKey, false));
-        if (!settle(revision, remote?.body ?? "")) {
+        if (typed?.recovery && typed.body !== (remote?.body ?? "")) {
+          // Written before the project was left: it never replaces newer text on its own.
+          putDraft(draftKey, { ...typed, recovery: "conflict" });
+          return;
+        }
+        if (!settle(draftKey, revision, remote?.body ?? "")) {
           conflicts.current.delete(draftKey);
           return;
         }
@@ -331,7 +336,47 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
     flushRef.current = flushDraft;
   });
 
+  /** Takes over text another surface, or an earlier visit, left unconfirmed in this project. */
+  const adoptParked = useEvent(() => {
+    const current = binding.current;
+    if (!current) return;
+    const accepts = (draftKey: string) => !draftsRef.current.has(draftKey);
+    for (const { key: draftKey, draft, save } of takeParkedNotesDrafts(current.sync.key, accepts)) {
+      putDraft(draftKey, draft);
+      if (!save) {
+        void flushDraft(draftKey);
+        continue;
+      }
+      // Its last save may still land: nothing else is sent until that is known.
+      inFlight.current.set(draftKey, save);
+      setSaving((keys) => withKey(keys, draftKey, true));
+      void save.reply.then((reply) => {
+        if (current.epoch !== epochRef.current) return;
+        inFlight.current.delete(draftKey);
+        setSaving((keys) => withKey(keys, draftKey, false));
+        if (!reply) return flushDraft(draftKey);
+        const revision = selectNotesDocument(reply, draft.scope, draft.worktreeId)?.revision ?? 0;
+        const store = useNotesStore.getState();
+        store.markOwn(draft.projectKey, notesDocumentKey(draft.scope, draft.worktreeId), revision);
+        const { snapshot } = selectProjectNotesState(store, draft.projectKey);
+        const shown = selectNotesDocument(snapshot, draft.scope, draft.worktreeId)?.revision ?? 0;
+        if (shown < revision) binding.current?.sync.applySnapshot(reply);
+        if (settle(draftKey, revision, save.body)) scheduleFlush(draftKey);
+      });
+    }
+  });
+
+  const forgetDrafts = useEvent(() => {
+    for (const timer of timers.current.values()) clearTimeout(timer);
+    timers.current.clear();
+    conflicts.current.clear();
+    setDrafts(() => NO_DRAFTS);
+    setLost(NO_KEYS);
+    setSaveError(null);
+  });
+
   const flushAll = useEvent(() => {
+    adoptParked();
     for (const draftKey of draftsRef.current.keys()) void flushDraft(draftKey);
   });
 
@@ -376,9 +421,12 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
         epoch,
       };
       setBound(true);
-      // Text typed while unbound, or a reply lost to the reconnect.
+      // Text left behind earlier, typed while unbound, or whose reply the reconnect lost.
       flushAll();
     };
+    const unsubscribeParked = subscribeParkedNotesDrafts((event) =>
+      event === "cleared" ? forgetDrafts() : adoptParked(),
+    );
     const unsubscribe = subscribeEnvironmentConnections(bind);
     bind();
     // The shared sync re-reads on focus; each surface only resends its own text.
@@ -386,29 +434,19 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
     const draftTimers = timers.current;
     const failedSaves = conflicts.current;
     return () => {
-      // Leaving the project: unsaved text goes out once, unconfirmed (the next read shows it).
-      // Text typed during a save follows that save, on the revision it lands as.
+      // Leaving the project: unsaved text goes out once more and stays parked until confirmed.
+      unsubscribeParked();
       const leaving = binding.current;
       for (const [draftKey, draft] of draftsRef.current) {
         const timer = draftTimers.get(draftKey);
         if (timer !== undefined) clearTimeout(timer);
         draftTimers.delete(draftKey);
-        if (!leaving || draft.projectKey !== leaving.sync.key) continue;
-        const send = (expectedRevision: number) =>
-          leaving.api
-            .command({
-              kind: "save",
-              projectId: draft.projectId,
-              scope: draft.scope,
-              worktreeId: draft.worktreeId,
-              body: draft.body,
-              expectedRevision,
-            })
-            .catch(() => undefined);
-        const flight = flying.get(draftKey);
-        if (!flight) void send(draft.baseRevision);
-        else if (flight.body !== draft.body)
-          void flight.revision.then((revision) => send(revision ?? draft.baseRevision));
+        parkNotesDraft({
+          key: draftKey,
+          draft,
+          api: leaving?.sync.key === draft.projectKey ? leaving.api : null,
+          inFlight: flying.get(draftKey) ?? null,
+        });
       }
       failedSaves.clear();
       setDrafts(() => NO_DRAFTS);
@@ -419,7 +457,7 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
       unbind();
       setBound(false);
     };
-  }, [requested, environmentId, projectId, flushAll, setDrafts]);
+  }, [requested, environmentId, projectId, flushAll, adoptParked, forgetDrafts, setDrafts]);
 
   // A different project (or notes turning off) starts over: no failure carries across.
   const [boundKey, setBoundKey] = useState(requested ? key : null);
@@ -475,11 +513,17 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
   const available = requested && bound;
   const snapshot = available ? (notesState?.snapshot ?? null) : null;
 
+  const loaded = snapshot !== null;
+  const readFailed = notesState?.status === "error";
   const disabledReason = !available
     ? NOTES_UNREACHABLE_REASON
-    : capability.allowed
-      ? null
-      : (hostedCapabilityCopy(capability, nodeLabel) ?? NOTES_READ_ONLY_REASON);
+    : !capability.allowed
+      ? (hostedCapabilityCopy(capability, nodeLabel) ?? NOTES_READ_ONLY_REASON)
+      : loaded
+        ? null
+        : readFailed
+          ? NOTES_NOT_LOADED
+          : NOTES_LOADING;
   const worktreeViewDisabledReason = checkout ? null : NOTES_DRAFT_REASON;
 
   /** A view's document address, or null while it has none (a draft's Worktree view). */
@@ -537,8 +581,14 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
     const existing = draftsRef.current.get(address.draftKey);
     const document = documentFor(forView);
     conflicts.current.delete(address.draftKey);
-    if (!existing && body === (document?.body ?? "")) return;
+    if (body === (document?.body ?? "")) {
+      if (!existing) return;
+      // Typed back to the version from elsewhere: nothing is left to decide.
+      if (existing.recovery === "conflict") return putDraft(address.draftKey, null);
+    }
     putDraft(address.draftKey, {
+      // Editing recovered text keeps its recovery: only a save or a choice ends it.
+      ...existing,
       projectKey: key,
       projectId,
       scope: address.scope,
@@ -552,6 +602,28 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
   const flush = useEvent((forView: NotesPaneView) => {
     const address = addressOf(forView);
     if (address && draftsRef.current.has(address.draftKey)) void flushDraft(address.draftKey);
+  });
+
+  const keepMine = useEvent((forView: NotesPaneView) => {
+    const address = addressOf(forView);
+    const draft = address ? draftsRef.current.get(address.draftKey) : undefined;
+    if (!address || !draft) return;
+    const { recovery, ...rest } = draft;
+    if (recovery === "conflict")
+      putDraft(address.draftKey, { ...rest, baseRevision: documentFor(forView)?.revision ?? 0 });
+    void flushDraft(address.draftKey);
+  });
+
+  const discardMine = useEvent((forView: NotesPaneView) => {
+    const address = addressOf(forView);
+    if (!address) return;
+    const timer = timers.current.get(address.draftKey);
+    if (timer !== undefined) clearTimeout(timer);
+    timers.current.delete(address.draftKey);
+    conflicts.current.delete(address.draftKey);
+    putDraft(address.draftKey, null);
+    setLost((keys) => withKey(keys, address.draftKey, false));
+    setSaveError(null);
   });
 
   // A draft has no worktree to edit: the Worktree tab is off, not a hidden choice.
@@ -604,13 +676,45 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
   const error = available
     ? (saveError ?? (hasLost ? NOTES_UNCONFIRMED : null) ?? notesState?.error ?? null)
     : null;
+  const problemFor = useCallback(
+    (forView: NotesPaneView): NotesPaneProblem | null => {
+      const address = addressOf(forView);
+      const draft = address ? drafts.get(address.draftKey) : undefined;
+      const conflicted = available && draft?.recovery === "conflict";
+      const message = conflicted ? NOTES_RECOVERED_CONFLICT : error;
+      if (message === null) return null;
+      if (!loaded) return { message, actions: [{ label: "Retry", run: refresh }] };
+      if (!address || !draft?.recovery || saving.has(address.draftKey) || !capability.allowed)
+        return { message, actions: [] };
+      return {
+        message,
+        actions: [
+          { label: conflicted ? "Save mine" : "Retry", run: () => keepMine(forView) },
+          { label: "Discard mine", run: () => discardMine(forView) },
+        ],
+      };
+    },
+    [
+      addressOf,
+      drafts,
+      available,
+      error,
+      loaded,
+      saving,
+      capability.allowed,
+      refresh,
+      keepMine,
+      discardMine,
+    ],
+  );
   const status = available ? (notesState?.status ?? "idle") : "idle";
   return useMemo(
     () => ({
       available,
       status,
-      loaded: snapshot !== null,
+      loaded,
       error,
+      problemFor,
       view: effectiveView,
       setView,
       worktreeViewDisabledReason,
@@ -627,8 +731,9 @@ export function useWorktreeNotes(target: WorktreeNotesTarget | null): WorktreeNo
     [
       available,
       status,
-      snapshot,
+      loaded,
       error,
+      problemFor,
       effectiveView,
       setView,
       worktreeViewDisabledReason,

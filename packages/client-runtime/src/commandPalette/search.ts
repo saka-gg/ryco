@@ -12,6 +12,12 @@ export interface CommandPaletteSearchItem {
   readonly searchTerms: ReadonlyArray<string>;
   /** IDs that find the item when the query is an ID or ID fragment; such matches list last. */
   readonly idSearchTerms?: ReadonlyArray<string>;
+  /**
+   * The query a server already found the item for. The item matches that query
+   * even when its terms do not contain it, as they may hold only an excerpt of
+   * what the server searched. Any other query goes by the terms.
+   */
+  readonly matchedQuery?: string;
 }
 
 export interface CommandPaletteSearchGroup<TItem> {
@@ -124,7 +130,8 @@ function createIdSearchMatcher(normalizedQuery: string): (id: string) => boolean
  * An empty query shows `activeGroups` unchanged. A query matches an item when
  * its search terms, joined, contain the whole normalized query; an item whose
  * earlier term contains it ranks higher, and an exact or prefix match beats a
- * match inside a term. Ties keep the order the client gave. A leading `>` keeps
+ * match inside a term. An item a server found for this very query always
+ * matches. Ties keep the order the client gave. A leading `>` keeps
  * only the actions group. Outside a submenu, typing replaces recent threads
  * with `searchGroups`.
  */
@@ -164,7 +171,11 @@ export function filterCommandPaletteGroups<TItem extends CommandPaletteSearchIte
     const items = group.items
       .map((item, index) => {
         const haystack = normalizeSearchText(item.searchTerms.join(" "));
-        if (!haystack.includes(normalizedQuery)) {
+        const matches =
+          haystack.includes(normalizedQuery) ||
+          (item.matchedQuery !== undefined &&
+            normalizeSearchText(item.matchedQuery) === normalizedQuery);
+        if (!matches) {
           return item.idSearchTerms?.some(matchesId)
             ? { item, index, rank: ID_ONLY_MATCH_RANK }
             : null;

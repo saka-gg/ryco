@@ -6,6 +6,7 @@
 import { basename } from "node:path";
 
 import type {
+  ModelSelection,
   OrchestrationMessage,
   OrchestrationProjectShell,
   OrchestrationThreadShell,
@@ -20,6 +21,7 @@ import type {
 } from "@ryco/contracts/hub-app-calls";
 import { heldOnlyForDelegationSlot } from "@ryco/shared/delegationSlot";
 import { redactDiagnosticText } from "@ryco/shared/diagnosticRedaction";
+import { modelSelectionSpeed } from "@ryco/shared/model";
 import { isChatProject } from "@ryco/shared/projectKind";
 import { truncateUnicodeSafe } from "@ryco/shared/String";
 import { isThreadTurnRunning } from "@ryco/shared/turnRunning";
@@ -124,6 +126,11 @@ export const threadStatus = (
     : { status: "idle", waitingFor: null };
 };
 
+const speedOf = (selection: ModelSelection): Pick<HubAppThread, "speed"> => {
+  const speed = modelSelectionSpeed(selection);
+  return speed === undefined ? {} : { speed };
+};
+
 export const toHubAppThread = (
   thread: OrchestrationThreadShell,
   context: {
@@ -142,6 +149,7 @@ export const toHubAppThread = (
   },
   ...threadStatus(thread),
   model: modelName(context.providers, thread.modelSelection),
+  ...speedOf(thread.modelSelection),
   branch: thread.branch,
   archived: thread.archivedAt !== null,
   updatedAt: thread.updatedAt,
