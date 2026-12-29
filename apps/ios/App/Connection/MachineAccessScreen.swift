@@ -334,8 +334,15 @@ private struct AccessEntry: View {
   var status: String?
   var tone = RycoStatusPill.Tone.neutral
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
   var body: some View {
-    HStack(alignment: .top, spacing: .ryco.x3) {
+    let isStacked = textSize.isAccessibilitySize
+    let layout =
+      isStacked
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: .ryco.x2))
+      : AnyLayout(HStackLayout(alignment: .top, spacing: .ryco.x3))
+    layout {
       VStack(alignment: .leading, spacing: .ryco.x0_5) {
         Text(title)
           .rycoFont(.body, .medium)
@@ -356,7 +363,11 @@ private struct AccessEntry: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      if let status { RycoStatusPill(status, tone: tone).lineLimit(1).fixedSize() }
+      if let status {
+        RycoStatusPill(status, tone: tone)
+          .lineLimit(isStacked ? nil : 1)
+          .fixedSize(horizontal: !isStacked, vertical: true)
+      }
     }
     .padding(.horizontal, .ryco.x4)
     .padding(.vertical, .ryco.x3_5)

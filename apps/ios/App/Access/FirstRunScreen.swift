@@ -17,7 +17,11 @@ struct LabeledDivider<Label: View>: View {
   var body: some View {
     HStack(spacing: .ryco.x3) {
       line
-      label.fixedSize()
+      // It wraps rather than push the page wider than the screen.
+      label
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
       line
     }
   }

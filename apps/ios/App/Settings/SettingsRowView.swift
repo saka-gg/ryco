@@ -29,7 +29,7 @@ struct SettingsRowView: View {
       button { change(.tap(.init())) } accessory: {}
         .accessibilityAddTraits(control.isSelected ? .isSelected : [])
     case .step(let control):
-      RycoListRow(row.label, detail: row.detail, symbol: row.symbol) {
+      RycoListRow(row.label, detail: row.detail, symbol: row.symbol, stacksAccessory: true) {
         RycoValueStepper(
           row.value ?? "", decreaseLabel: control.decreaseLabel,
           increaseLabel: control.increaseLabel, canDecrease: control.canDecrease,

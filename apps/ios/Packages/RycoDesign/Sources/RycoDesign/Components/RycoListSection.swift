@@ -65,17 +65,21 @@ public struct RycoListRow<Accessory: View>: View {
   private let value: String?
   private let symbol: String?
   private let isDestructive: Bool
+  private let stacksAccessory: Bool
   private let accessory: Accessory
 
+  /// - Parameter stacksAccessory: `accessory` is wide: the largest text puts it below the label.
   public init(
     _ title: String, detail: String? = nil, value: String? = nil, symbol: String? = nil,
-    isDestructive: Bool = false, @ViewBuilder accessory: () -> Accessory
+    isDestructive: Bool = false, stacksAccessory: Bool = false,
+    @ViewBuilder accessory: () -> Accessory
   ) {
     self.title = title
     self.detail = detail
     self.value = value
     self.symbol = symbol
     self.isDestructive = isDestructive
+    self.stacksAccessory = stacksAccessory
     self.accessory = accessory()
   }
 
@@ -105,9 +109,10 @@ public struct RycoListRow<Accessory: View>: View {
             .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
             .truncationMode(.middle)
         }
+        if isAccessoryBelow { accessory }
       }
       .frame(maxWidth: textSize.isAccessibilitySize ? .infinity : nil, alignment: .leading)
-      accessory
+      if !isAccessoryBelow { accessory }
     }
     .padding(.horizontal, .ryco.x4)
     .padding(.vertical, .ryco.x3)
@@ -115,6 +120,8 @@ public struct RycoListRow<Accessory: View>: View {
     .opacity(isEnabled ? 1 : 0.4)
     .contentShape(.rect)
   }
+
+  private var isAccessoryBelow: Bool { stacksAccessory && textSize.isAccessibilitySize }
 
   /// The largest text leaves no room for two beside each other.
   private var layout: AnyLayout {
