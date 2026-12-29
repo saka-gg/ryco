@@ -374,8 +374,9 @@ sends back how many chats the question named, and the core refuses when there ar
 
 A text comes as parts of 500 lines. `CodeTextView` puts them into one TextKit 2 text view and colors it with
 `CodeColors` of `RycoMarkdown` while it is on screen. A long text is one accessibility element: listing its
-paragraphs, as the system does, held the main thread for minutes. A project's file has no link, so `ProjectFileRoute` is
-not in the route table and comes up as `ThreadFileRoute` does.
+paragraphs, as the system does, held the main thread for minutes. `BrokenLines` cuts a very long line into
+paragraphs, which the system could not draw as one, and copying leaves the cuts out. A project's file has no
+link, so `ProjectFileRoute` is not in the route table and comes up as `ThreadFileRoute` does.
 
 ### Notifications
 

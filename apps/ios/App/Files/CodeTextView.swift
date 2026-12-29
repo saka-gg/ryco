@@ -56,8 +56,9 @@ final class CodeCanvas: UIView, UITextViewDelegate {
   private let sideways = UIScrollView()
   private let gutter = LineNumberView()
   private var content: Content?
+  private var lines = BrokenLines("")
   /// Where each line begins, in UTF-16 units.
-  private var lineStarts: [Int] = []
+  private var lineStarts: [Int] { lines.lineStarts }
   private var longestLine = 0
   private var characterWidth: CGFloat = 0
   private var coloring: Task<Void, Never>?
@@ -110,7 +111,9 @@ final class CodeCanvas: UIView, UITextViewDelegate {
   // MARK: Text
 
   private func setText(_ content: Content) {
-    let text = content.pages.map(\.text).joined(separator: "\n")
+    lines = BrokenLines(content.pages.map(\.text).joined(separator: "\n"))
+    let text = lines.text
+    textView.lines = lines
     let font = UIFont.monospacedSystemFont(ofSize: content.surface.fontSize, weight: .regular)
     characterWidth = ("0" as NSString).size(withAttributes: [.font: font]).width
     let paragraph = NSMutableParagraphStyle()
@@ -120,14 +123,10 @@ final class CodeCanvas: UIView, UITextViewDelegate {
     paragraph.defaultTabInterval = characterWidth * 4
     paragraph.tabStops = []
 
-    lineStarts = [0]
     longestLine = 0
-    var unit = 0
     var width = 0
     for next in text.utf16 {
-      unit += 1
       if next == 10 {
-        lineStarts.append(unit)
         longestLine = max(longestLine, width)
         width = 0
       } else {
@@ -180,7 +179,7 @@ final class CodeCanvas: UIView, UITextViewDelegate {
     sideways.frame = CGRect(x: gutterWidth, y: 0, width: room, height: bounds.height)
     let needed = CGFloat(longestLine) * characterWidth + surface.codePadding * 2 + 16
     // A view cannot draw any width: a minified file's lines wrap all the same.
-    let wraps = content.wraps || needed > Self.widest
+    let wraps = content.wraps || !lines.cuts.isEmpty || needed > Self.widest
     let width = wraps ? room : max(room, needed)
     sideways.contentSize = CGSize(width: width, height: bounds.height)
     sideways.alwaysBounceHorizontal = width > room
@@ -249,7 +248,7 @@ final class CodeCanvas: UIView, UITextViewDelegate {
     }
   }
 
-  /// nil for a break inside a line, which some control characters make.
+  /// nil for a break inside a line: a cut, or one that some control characters make.
   private func lineIndex(startingAt offset: Int) -> Int? {
     var (low, high) = (0, lineStarts.count - 1)
     while low <= high {
@@ -265,6 +264,7 @@ final class CodeInnerTextView: UITextView {
   /// The most text, in UTF-16 units, that assistive technology gets in paragraphs.
   private static let longestInParagraphs = 20_000
 
+  var lines: BrokenLines?
   weak var sideways: UIScrollView?
   var didLayOut: (() -> Void)?
 
@@ -279,6 +279,12 @@ final class CodeInnerTextView: UITextView {
   override func layoutSubviews() {
     super.layoutSubviews()
     didLayOut?()
+  }
+
+  /// The cuts in long lines are not the file's.
+  override func copy(_ sender: Any?) {
+    guard let lines, !lines.cuts.isEmpty else { return super.copy(sender) }
+    UIPasteboard.general.string = lines.original(in: selectedRange)
   }
 
   /// Find goes to a match; one far to the right needs the outer view as well.
