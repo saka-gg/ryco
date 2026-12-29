@@ -1,4 +1,4 @@
-import { pullRequestsChangesMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsChanges";
+import { i18n } from "@ryco/client-runtime/i18n";
 import { pullRequestsReviewMessages } from "@ryco/client-runtime/i18n/messages/pullRequestsReview";
 import type {
   SourceControlAssigneeCandidate,
@@ -18,6 +18,7 @@ import {
   pullRequestListEdit,
   requestedReviewerLogins,
 } from "./model/pullRequestPeopleModel.ts";
+import { pullRequestText } from "./presentation.ts";
 import type {
   PullRequestActionsControl,
   PullRequestReviewDraftControl,
@@ -102,21 +103,7 @@ export function pickerRows(sheet: OpenSheet, answer: PickerAnswer): ReadonlyArra
     .map((item) => ({ ...item, selected: chosen.has(item.id) }));
 }
 
-const PICKER = {
-  reviewers: {
-    title: "Reviewers",
-    placeholder: "Search people",
-    empty: "Nobody else can review pull requests in this repository.",
-  },
-  labels: {
-    title: "Labels",
-    placeholder: "Search labels",
-    empty: "This repository has no labels yet.",
-  },
-} as const;
-
-const draftWords = pullRequestsChangesMessages.source;
-const reviewWords = pullRequestsReviewMessages.source;
+const reviewText = () => i18n.translator(i18n.getSnapshot(), pullRequestsReviewMessages);
 
 /** What the form says and whether its button works. */
 export function sheetState(
@@ -132,6 +119,7 @@ export function sheetState(
   },
 ): Sheet {
   const { control, draft, picker } = context;
+  const t = pullRequestText();
   const blocked = control.blockedReason !== null;
   const base: Sheet = {
     kind: sheet.kind,
@@ -143,6 +131,7 @@ export function sheetState(
     notes: control.blockedReason === null || context.rechecking ? [] : [control.blockedReason],
     error: control.error,
     titleText: null,
+    titleLabel: t("edit.titleField"),
     bodyText: null,
     bodyPlaceholder: "",
     editable: true,
@@ -159,8 +148,8 @@ export function sheetState(
       const editable = free && draft.access === "ready";
       return {
         ...base,
-        title: "Review",
-        submitLabel: control.pending === "review" ? "Sending…" : "Submit",
+        title: t("review"),
+        submitLabel: control.pending === "review" ? t("sending") : t("review.submit"),
         canSubmit: editable && control.review !== null,
         editable: editable || (context.rechecking && control.pending === null),
         notes: [
@@ -176,8 +165,7 @@ export function sheetState(
           ].filter((note) => note !== null),
         ],
         bodyText: draft.summary,
-        bodyPlaceholder:
-          draft.event === "approve" ? "Leave a comment (optional)" : "Leave a comment",
+        bodyPlaceholder: t(draft.event === "approve" ? "review.commentOptional" : "review.comment"),
         options: (control.review?.options ?? []).map((option) => ({
           id: option.event,
           label: option.label,
@@ -187,18 +175,18 @@ export function sheetState(
         })),
         adoptLabel:
           draft.access === "legacy" && control.draftTarget && control.pending === null
-            ? "Use draft for this review"
+            ? t("review.adopt")
             : null,
-        discardLabel: draft.discardLocal && editable ? draftWords["transfer.discard"] : null,
+        discardLabel: draft.discardLocal && editable ? t("review.discard") : null,
       };
     }
     case "merge": {
       const { merge } = control;
-      const label = control.pending === "merge" ? "Merging…" : null;
+      const label = control.pending === "merge" ? t("merge.busy") : null;
       return {
         ...base,
-        title: "Merge",
-        submitLabel: label ?? "Merge",
+        title: t("merge"),
+        submitLabel: label ?? t("merge"),
         canSubmit: free && merge !== null,
         options: (merge?.methods ?? []).map((option) => ({
           id: option.method,
@@ -210,15 +198,15 @@ export function sheetState(
         deleteBranch:
           control.deleteBranch === null
             ? null
-            : { label: "Delete the branch after merging", on: control.deleteBranch },
+            : { label: t("merge.deleteBranch"), on: control.deleteBranch },
         confirmLabel: label ?? merge?.confirmLabel ?? null,
       };
     }
     case "edit":
       return {
         ...base,
-        title: "Edit",
-        submitLabel: control.pending === "update" ? "Saving…" : "Save",
+        title: t("edit"),
+        submitLabel: control.pending === "update" ? t("saving") : t("save"),
         canSubmit:
           free &&
           control.edits.edit &&
@@ -226,50 +214,50 @@ export function sheetState(
           pullRequestDetailsEdit(sheet.start, sheet) !== null,
         titleText: sheet.title,
         bodyText: sheet.body,
-        bodyPlaceholder: "Describe the change. Type @ or # to mention.",
+        bodyPlaceholder: t("edit.body"),
       };
     case "comment":
       return {
         ...base,
-        title: "Comment",
-        submitLabel: control.pending === "comment" ? "Saving…" : "Post",
+        title: t("comment"),
+        submitLabel: control.pending === "comment" ? t("saving") : t("comment.post"),
         canSubmit: free && control.edits.comment && sheet.body.trim().length > 0,
         bodyText: sheet.body,
-        bodyPlaceholder: "Write a comment. Type @ or # to mention.",
+        bodyPlaceholder: t("comment.body"),
         editable: control.pending !== "comment",
       };
     case "reply":
       return {
         ...base,
-        title: reviewWords["reply.label"],
-        submitLabel: control.pending === "thread-reply" ? "Sending…" : reviewWords["reply.submit"],
+        title: reviewText()("reply.label"),
+        submitLabel:
+          control.pending === "thread-reply" ? t("sending") : reviewText()("reply.submit"),
         canSubmit: free && context.canReply && sheet.body.trim().length > 0,
         bodyText: sheet.body,
-        bodyPlaceholder: reviewWords["thread.reply"],
+        bodyPlaceholder: reviewText()("thread.reply"),
         editable: control.pending !== "thread-reply",
       };
     case "reviewers":
     case "labels": {
-      const words = PICKER[sheet.kind];
       return {
         ...base,
-        title: words.title,
-        submitLabel: control.pending === "update" ? "Saving…" : "Save",
+        title: t(sheet.kind),
+        submitLabel: control.pending === "update" ? t("saving") : t("save"),
         canSubmit:
           free &&
           control.edits[sheet.kind] &&
           pullRequestListEdit(sheet.initial, sheet.chosen) !== null,
         search: {
-          placeholder: words.placeholder,
+          placeholder: t(`${sheet.kind}.search`),
           message:
             picker.error ??
             (picker.items === null
-              ? "Loading…"
+              ? t("picker.loading")
               : context.rows > 0
                 ? null
                 : sheet.query.trim().length > 0
-                  ? "Nothing matches the search."
-                  : words.empty),
+                  ? t("picker.noMatch")
+                  : t(`${sheet.kind}.empty`)),
         },
       };
     }

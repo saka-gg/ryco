@@ -73,7 +73,7 @@ struct PullRequestActionBar: View {
 
   private func options(_ merge: PullRequestsMergeButton) -> some View {
     Menu {
-      Section("Merge method") {
+      Section(merge.menuTitle) {
         ForEach(merge.menu, id: \.id) { option in
           Toggle(
             isOn: Binding {
@@ -98,7 +98,7 @@ struct PullRequestActionBar: View {
         .contentShape(.rect)
     }
     .disabled(!merge.enabled)
-    .accessibilityLabel("Merge options")
+    .accessibilityLabel(merge.menuLabel)
     .accessibilityIdentifier("pullrequest.merge.options")
   }
 

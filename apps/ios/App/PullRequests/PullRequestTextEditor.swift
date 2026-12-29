@@ -74,7 +74,7 @@ struct PullRequestTextEditor: View {
             .background(.ryco.subtle, in: .ryco(.control))
           }
           .buttonStyle(.rycoPress)
-          .accessibilityLabel("Insert \(suggestion.title)")
+          .accessibilityLabel(suggestion.accessibilityLabel)
         }
       }
     }
@@ -98,10 +98,11 @@ struct PullRequestTextEditor: View {
 /// One line of text that wraps instead of scrolling sideways.
 struct PullRequestTitleEditor: View {
   let writing: PullRequestWriting
+  let label: String
 
   var body: some View {
     PlainTextView(
-      writing: writing, label: "Title", identifier: "pullrequest.sheet.title",
+      writing: writing, label: label, identifier: "pullrequest.sheet.title",
       startsWriting: false, lines: 1
     )
     .rycoInputSurface()

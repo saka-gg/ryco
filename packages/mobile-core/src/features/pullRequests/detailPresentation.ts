@@ -53,6 +53,7 @@ import {
   diffStats,
   labelOf,
   mention,
+  pullRequestText,
   stateGlyph,
   timeLabel,
   type Tone,
@@ -66,7 +67,7 @@ type DetailState = DetailValue["state"];
 type DetailRow = DetailValue["lists"]["rows"][number];
 type Thread = Extract<DetailRow["content"], { readonly kind: "post" }>["threads"][number];
 
-const words = pullRequestsReviewMessages.source;
+const reviewText = () => i18n.translator(i18n.getSnapshot(), pullRequestsReviewMessages);
 const shortcutText = () => i18n.translator(i18n.getSnapshot(), mobileTaskSourceMessages);
 
 const VERDICT_TONE: Readonly<Record<PullRequestReviewVerdict, Tone>> = {
@@ -97,6 +98,7 @@ export interface ThreadRules {
 }
 
 function threadOf(thread: PullRequestThreadModel, rules: ThreadRules): Thread {
+  const words = reviewText();
   const source = rules.threads.find((entry) => entry.id === thread.id);
   const chosen = rules.chosen.get(thread.id);
   const resolved = chosen ?? thread.resolved;
@@ -107,8 +109,8 @@ function threadOf(thread: PullRequestThreadModel, rules: ThreadRules): Thread {
   return {
     id: thread.id,
     location: thread.location,
-    resolved: resolved ? words["thread.resolved"] : null,
-    outdated: thread.outdated ? words["thread.outdated"] : null,
+    resolved: resolved ? words("thread.resolved") : null,
+    outdated: thread.outdated ? words("thread.outdated") : null,
     comments: thread.comments.map((comment) => ({
       id: comment.id,
       author: mention(comment.author),
@@ -116,12 +118,12 @@ function threadOf(thread: PullRequestThreadModel, rules: ThreadRules): Thread {
       body: comment.body,
     })),
     more: moreRepliesNote(thread.moreComments),
-    canReply: offered.reply,
+    replyLabel: offered.reply ? pullRequestText()("reply") : null,
     // The other way stays in the same place while the first one is on its way.
     resolve:
       offered.resolve || chosen !== undefined
         ? {
-            label: words[resolved ? "thread.unresolve" : "thread.resolve"],
+            label: words(resolved ? "thread.unresolve" : "thread.resolve"),
             resolves: !resolved,
             enabled: !rules.busy,
           }
@@ -138,7 +140,12 @@ function conversationOf(row: PullRequestConversationRow, rules: ThreadRules): De
   });
   switch (row.kind) {
     case "comment":
-      return { kind: "post", actor: actor("commented"), body: row.body, threads: [] };
+      return {
+        kind: "post",
+        actor: actor(pullRequestText()("detail.commented")),
+        body: row.body,
+        threads: [],
+      };
     case "review":
       return {
         kind: "post",
@@ -149,7 +156,7 @@ function conversationOf(row: PullRequestConversationRow, rules: ThreadRules): De
     case "thread":
       return {
         kind: "post",
-        actor: actor("commented on a line"),
+        actor: actor(pullRequestText()("detail.commentedLine")),
         body: null,
         threads: [threadOf(row.thread, rules)],
       };
@@ -210,7 +217,7 @@ export function detailRowOf(item: PullRequestDetailItem, rules: ThreadRules): De
           kind: "file",
           name,
           directory: directory || null,
-          changes: item.row.binary ? "binary" : item.row.diffStat,
+          changes: item.row.binary ? pullRequestText()("detail.binary") : item.row.diffStat,
           path: item.row.path,
           copyLabel: shortcutText()("pull.copyPath"),
         },
@@ -233,7 +240,8 @@ export function detailHeader(input: {
   const { header, detail, project, nextStep } = input;
   const identity = project?.repositoryIdentity;
   const files = detail?.changedFiles;
-  const t = shortcutText();
+  const t = pullRequestText();
+  const shortcuts = shortcutText();
   return {
     repository: identity?.owner && identity.name ? `${identity.owner}/${identity.name}` : null,
     reference: `#${header.number}`,
@@ -248,16 +256,18 @@ export function detailHeader(input: {
     headBranch: header.headRefName,
     baseBranch: header.baseRefName,
     diff: diffStats(detail?.additions ?? null, detail?.deletions ?? null),
-    files: files === undefined ? null : `${files} ${files === 1 ? "file" : "files"}`,
-    author: mention(header.author),
+    files: files === undefined ? null : t("detail.files", { count: files }),
+    author: header.author ? t("detail.author", { author: `@${header.author}` }) : null,
     url: header.url,
-    openLabel: `Open on ${input.hostName}`,
-    canCopyWebLink: input.canCopyWebLink,
-    startChatLabel: detail?.state === "open" ? t("pull.startChat") : null,
-    copyBranchLabel: t("pull.copyBranch"),
-    copyLinkLabel: t("pull.copyLink"),
-    copiedLabel: t("pull.copied"),
-    canEdit: input.canEdit,
+    openLabel: t("detail.open", { host: input.hostName }),
+    copyWebLink: input.canCopyWebLink
+      ? { label: t("detail.webLink"), accessibilityLabel: t("detail.webLinkLabel") }
+      : null,
+    startChatLabel: detail?.state === "open" ? shortcuts("pull.startChat") : null,
+    copyBranchLabel: shortcuts("pull.copyBranch"),
+    copyLinkLabel: shortcuts("pull.copyLink"),
+    copiedLabel: shortcuts("pull.copied"),
+    editLabel: input.canEdit ? t("detail.edit") : null,
     nextStep: nextStep && { label: nextStep.label, reason: nextStep.reason, tone: nextStep.tone },
   };
 }
@@ -266,12 +276,15 @@ export function detailHeader(input: {
 const FAILING_CHECKS_SHOWN = 3;
 
 export function detailChecks(checks: ChangeRequestChecksSummary): DetailState["checks"] {
+  const t = pullRequestText();
   const counts = pullRequestCheckCounts(checks);
   return {
-    title: "Checks",
+    title: t("checks"),
     counts: counts && checkCounts(counts),
     summary: counts ? shortCheckCounts(counts) : checks.description,
-    accessibilityLabel: `Checks: ${counts ? describeCheckCounts(counts) : checks.description}`,
+    accessibilityLabel: t("checks.label", {
+      summary: counts ? describeCheckCounts(counts) : checks.description,
+    }),
     failing: derivePullRequestCheckSections(checks)
       .flatMap((section) => section.rows)
       .filter((row) => row.overall === "failing")
@@ -294,7 +307,10 @@ export function detailPeople(
   const reviewers = derivePullRequestReviewers(detail);
   const labels = detail.labels ?? [];
   if (reviewers.length === 0 && labels.length === 0 && !can.reviewers && !can.labels) return null;
+  const t = pullRequestText();
   return {
+    reviewersTitle: t("reviewers"),
+    labelsTitle: t("labels"),
     reviewers: reviewers.map(({ login, state }) => ({
       login,
       state: {
@@ -304,10 +320,10 @@ export function detailPeople(
       },
     })),
     labels: labels.map(labelOf),
-    noReviewers: "None yet",
-    noLabels: "None",
-    canEditReviewers: can.reviewers,
-    canEditLabels: can.labels,
+    noReviewers: t("reviewers.none"),
+    noLabels: t("labels.none"),
+    editReviewers: can.reviewers ? t("reviewers.change") : null,
+    editLabels: can.labels ? t("labels.change") : null,
   };
 }
 
@@ -315,11 +331,14 @@ export function detailStack(
   detail: SourceControlChangeRequestDetail | null,
   number: number,
 ): DetailState["stack"] {
+  const t = pullRequestText();
   const stack = derivePullRequestStackNavigator(detail?.stack, number);
   return (
     stack && {
-      title: stack.positionLabel ? `Stack · ${stack.positionLabel}` : "Stack",
-      base: `on ${stack.baseRefName}`,
+      title: stack.positionLabel
+        ? t("detail.stackPosition", { position: stack.positionLabel })
+        : t("detail.stack"),
+      base: t("detail.stackBase", { branch: stack.baseRefName }),
       layers: stack.layers.map((layer) => {
         const glyph = pullRequestStateGlyph(layer);
         return {
@@ -328,7 +347,12 @@ export function detailStack(
           title: layer.title,
           glyph: stateGlyph(glyph),
           current: layer.current,
-          accessibilityLabel: `Layer ${layer.position}, pull request ${layer.number}, ${layer.title}, ${glyph.label}`,
+          accessibilityLabel: t("detail.stackLayer", {
+            position: layer.position,
+            number: String(layer.number),
+            title: layer.title,
+            state: glyph.label,
+          }),
         };
       }),
     }
@@ -391,6 +415,7 @@ export function detailActionBar(
 ): DetailState["bar"] {
   const bar = pullRequestActionBarModel(control);
   if (bar === null) return null;
+  const t = pullRequestText();
   const { pending } = control;
   const enabled = pending === null && control.blockedReason === null;
   return {
@@ -398,16 +423,18 @@ export function detailActionBar(
       ? { label: reviewButtonLabel(pending === "review", draft.comments), enabled }
       : null,
     approve: bar.approve
-      ? { label: "Approve", enabled: enabled && draft.ready, prominent: bar.merge === null }
+      ? { label: t("approve"), enabled: enabled && draft.ready, prominent: bar.merge === null }
       : null,
     merge: bar.merge && {
       label:
         pending === "merge"
-          ? "Merging…"
+          ? t("merge.busy")
           : pending === "update-branch"
-            ? "Updating…"
+            ? t("merge.updating")
             : bar.merge.label,
       enabled,
+      menuLabel: t("merge.options"),
+      menuTitle: t("merge.method"),
       menu: bar.merge.menu.map((item) => ({
         id: item.id,
         title: item.title,
@@ -427,7 +454,7 @@ export function detailRerun(
 ): DetailState["rerun"] {
   if (!offered || rerunnablePullRequestRuns(checks).length === 0) return null;
   return {
-    label: control.pending === "rerun" ? "Re-running…" : "Re-run failed jobs",
+    label: pullRequestText()(control.pending === "rerun" ? "checks.rerunning" : "checks.rerun"),
     enabled: control.pending === null && control.blockedReason === null,
   };
 }

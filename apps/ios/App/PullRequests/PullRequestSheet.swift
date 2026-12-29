@@ -76,7 +76,7 @@ struct PullRequestSheet: View {
           .accessibilityIdentifier("pullrequest.sheet.confirm")
         }
         if sheet.titleText != nil {
-          PullRequestTitleEditor(writing: title)
+          PullRequestTitleEditor(writing: title, label: sheet.titleLabel)
             .disabled(!sheet.editable)
             .onChange(of: title.text) { edit() }
         }
@@ -111,7 +111,8 @@ struct PullRequestSheet: View {
     .scrollDismissesKeyboard(.interactively)
     .navigationTitle(sheet.title)
     .toolbar {
-      if !sendsBelow {
+      // A merge has one button, which names the method.
+      if !sendsBelow, sheet.confirmLabel == nil {
         ToolbarItem(placement: .topBarTrailing) {
           Button {
             submit(sheet)

@@ -7,6 +7,8 @@ struct PullRequestDetailRowView: View {
   let row: KeyedRow<PullRequestsDetailRow>
   let viewId: String
   let route: ProjectPullRequestRoute
+  /// What VoiceOver says after something was copied.
+  let copied: String
 
   @Environment(Router.self) private var router
   @Environment(\.openURL) private var openURL
@@ -83,7 +85,7 @@ struct PullRequestDetailRowView: View {
   }
 
   private func copyButton(_ title: String, _ text: String) -> some View {
-    Button(title, systemImage: "doc.on.doc") { copyPullRequestText(text) }
+    Button(title, systemImage: "doc.on.doc") { copyPullRequestText(text, said: copied) }
   }
 
   private func lines(_ title: String, detail: String) -> some View {
@@ -210,7 +212,7 @@ private struct ReviewThread: View {
         .accessibilityIdentifier("pullrequest.thread.fold")
       }
       if !isFolded { conversation }
-      if thread.canReply || thread.resolve != nil { actions }
+      if thread.replyLabel != nil || thread.resolve != nil { actions }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, .ryco.x3)
@@ -249,8 +251,8 @@ private struct ReviewThread: View {
 
   private var actions: some View {
     RycoFlow(spacing: .ryco.x5, lineSpacing: 0) {
-      if thread.canReply {
-        action("Reply") {
+      if let reply = thread.replyLabel {
+        action(reply) {
           core.send(
             PullRequestsOpenSheetCommand(viewId: viewId, kind: .reply, threadId: thread.id))
         }

@@ -25,9 +25,9 @@ struct PullRequestList: View {
       LazyVStack(spacing: 0) {
         header
         if let project = state.project {
-          ForEach(store.lists.rows.rows) { PullRequestListRowView(row: $0, project: project) }
+          ForEach(store.lists.rows.rows) { PullRequestListRowView(row: $0, project: project, words: state.words) }
         }
-        if let empty = state.empty { EmptyPullRequests(empty: empty) }
+        if let empty = state.empty { EmptyPullRequests(empty: empty, loading: state.words.loading) }
       }
       .padding(.bottom, .ryco.x10)
     }
@@ -39,10 +39,10 @@ struct PullRequestList: View {
     } action: { _, collapsed in
       isTitleCollapsed = collapsed
     }
-    .modifier(TabTitle(isTab: isTab, isCollapsed: isTitleCollapsed))
+    .modifier(TabTitle(title: state.words.title, isTab: isTab, isCollapsed: isTitleCollapsed))
     .toolbar { toolbar }
     .sheet(isPresented: $showsFilters) {
-      PullRequestFilterSheet(store: store, filters: state.filters)
+      PullRequestFilterSheet(store: store, state: state)
     }
     .onChange(of: stage.scrollsToTop) {
       withAnimation(RycoMotion.resize.animation(reduceMotion: reduceMotion)) {
@@ -63,7 +63,7 @@ struct PullRequestList: View {
         searchField
       } else if isTab {
         VStack(alignment: .leading, spacing: 0) {
-          RycoLargeTitle("Pull requests")
+          RycoLargeTitle(state.words.title)
           if state.repositoryId != nil { RepositoryPicker(state: state) }
         }
       }
@@ -97,7 +97,7 @@ struct PullRequestList: View {
     )
     .sensoryFeedback(.selection, trigger: state.segment)
     .accessibilityElement(children: .contain)
-    .accessibilityLabel("Show pull requests")
+    .accessibilityLabel(state.words.segments)
   }
 
   private var searchField: some View {
@@ -110,7 +110,7 @@ struct PullRequestList: View {
         isSearching = false
         query = ""
       } label: {
-        Text("Cancel")
+        Text(state.words.cancel)
           .rycoFont(.body)
           .foregroundStyle(.ryco.foreground)
           .frame(minHeight: .ryco.touchTarget)
@@ -137,14 +137,14 @@ struct PullRequestList: View {
     }
     ToolbarItem(placement: .topBarTrailing) {
       HStack(spacing: .ryco.x1) {
-        RycoHeaderIconButton("Search pull requests", systemImage: "magnifyingglass") {
+        RycoHeaderIconButton(state.words.search, systemImage: "magnifyingglass") {
           isSearching = true
           position.scrollTo(edge: .top)
         }
         .disabled(isSearching)
         .accessibilityIdentifier("pullrequests.search")
         RycoHeaderIconButton(
-          "Filters", systemImage: "line.3.horizontal.decrease",
+          state.words.filters, systemImage: "line.3.horizontal.decrease",
           isActive: state.filters.active > 0, badge: state.filters.active
         ) { showsFilters = true }
         .accessibilityIdentifier("pullrequests.filters")
@@ -168,18 +168,18 @@ struct PullRequestList: View {
 }
 
 private struct TabTitle: ViewModifier {
+  let title: String
   let isTab: Bool
   let isCollapsed: Bool
 
   func body(content: Content) -> some View {
-    // A project's list keeps its route's title.
     if isTab {
       content
-        .navigationTitle("Pull requests")
+        .navigationTitle(title)
         .toolbar {
           ToolbarItem(placement: .principal) {
             // Between the machine and two buttons there is little room.
-            Text("Pull requests")
+            Text(title)
               .rycoFont(.body, .bold)
               .foregroundStyle(.ryco.foreground)
               .lineLimit(1)
@@ -189,7 +189,7 @@ private struct TabTitle: ViewModifier {
           }
         }
     } else {
-      content
+      content.navigationTitle(title)
     }
   }
 }
@@ -246,7 +246,7 @@ private struct RepositoryPicker: View {
             id: $0.id, title: $0.title, subtitle: $0.note, isOn: $0.id == state.repositoryId)
         },
         title: state.pickerTitle,
-        searchPrompt: state.repositories.count > 8 ? "Search repositories" : nil,
+        searchPrompt: state.repositories.count > 8 ? state.words.searchRepositories : nil,
         onSelect: { core.send(PullRequestsSelectRepositoryCommand(repositoryId: $0)) })
     }
   }
@@ -254,13 +254,15 @@ private struct RepositoryPicker: View {
 
 private struct EmptyPullRequests: View {
   let empty: PullRequestsEmpty
+  /// What VoiceOver says while the first read is under way.
+  let loading: String
 
   @Environment(RycoCore.self) private var core
 
   var body: some View {
     switch empty.kind {
     case .loadingRows:
-      LoadingRows()
+      LoadingRows().accessibilityLabel(loading)
     case .plain, .card:
       RycoEmptyState(
         empty.title, detail: empty.detail, variant: empty.kind == .card ? .card : .plain,
@@ -293,6 +295,5 @@ private struct LoadingRows: View {
     .padding(.horizontal, .ryco.listInset)
     .padding(.vertical, .ryco.x5)
     .accessibilityElement()
-    .accessibilityLabel("Loading pull requests")
   }
 }

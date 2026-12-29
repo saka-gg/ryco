@@ -60,6 +60,7 @@ import {
   diffStats,
   labelOf,
   mention,
+  pullRequestText,
   reviewGlyph,
   stateGlyph,
   timeLabel,
@@ -106,7 +107,12 @@ function rowOf(item: PullRequestListItemModel): ListRow {
       };
     case "row": {
       const { row, spine } = item;
-      const layer = row.stack ? `, stack layer ${row.stack.position} of ${row.stack.size}` : "";
+      const t = pullRequestText();
+      const said = {
+        number: String(row.number),
+        title: row.title,
+        readiness: row.readinessLabel,
+      };
       return {
         id: item.key,
         content: {
@@ -133,7 +139,9 @@ function rowOf(item: PullRequestListItemModel): ListRow {
           url: row.url,
           branch: row.headRefName,
           startChatLabel: row.state === "open" ? shortcutText()("pull.startChat") : null,
-          accessibilityLabel: `Pull request ${row.number}, ${row.title}, ${row.readinessLabel}${layer}`,
+          accessibilityLabel: row.stack
+            ? t("row.layer", { ...said, position: row.stack.position, size: row.stack.size })
+            : t("row.label", said),
         },
       };
     }
@@ -161,9 +169,35 @@ function filtersOf(
       selected: value === sort,
     })),
     failingOnly: filters.failingOnly === true,
-    failingOnlyBlocked: checkRollup ? null : "This host does not report checks on lists.",
+    failingOnlyBlocked: checkRollup ? null : pullRequestText()("filters.failingBlocked"),
     hideDrafts: filters.hideDrafts === true,
     labels: screen.labels.map((label) => ({ ...labelOf(label), selected: chosen.has(label.name) })),
+  };
+}
+
+function listWords(): ListValue["state"]["words"] {
+  const t = pullRequestText();
+  const shortcuts = shortcutText();
+  return {
+    title: t("title"),
+    search: t("search"),
+    cancel: t("cancel"),
+    segments: t("segments"),
+    loading: t("loading"),
+    searchRepositories: t("repository.search"),
+    rowHint: t("rowHint"),
+    openOnHost: t("openOnHost"),
+    copyLink: shortcuts("pull.copyLink"),
+    copyBranch: shortcuts("pull.copyBranch"),
+    copied: shortcuts("pull.copied"),
+    filters: t("filters"),
+    filterState: t("filters.state"),
+    filterSort: t("filters.sort"),
+    filterShow: t("filters.show"),
+    failingOnly: t("filters.failing"),
+    hideDrafts: t("filters.drafts"),
+    labels: t("labels"),
+    reset: t("filters.reset"),
   };
 }
 
@@ -383,6 +417,7 @@ export function openPullRequestList(
     }: {
       readonly items: ReadonlyArray<PullRequestListItemModel>;
       readonly nowMs: number;
+      readonly language: ReturnType<typeof i18n.getSnapshot>;
     }) => items.map(rowOf),
   );
 
@@ -431,11 +466,13 @@ export function openPullRequestList(
             now: nowMs,
           }).rows;
     const machinesWithRepositories = new Set(choices.map((entry) => entry.environmentId)).size;
+    const t = pullRequestText();
     const notice = offline
-      ? `${machine?.label ?? "This machine"} is offline.`
+      ? t("machine.offline", { machine: machine?.label ?? t("machine.unnamed") })
       : freshness.refreshNotice;
     return {
       state: {
+        words: listWords(),
         machines: machines.map((row) => ({
           id: row.environmentId,
           label: row.label,
@@ -452,8 +489,10 @@ export function openPullRequestList(
           note: pullRequestRepositoryMachineNote(entry, machinesWithRepositories),
         })),
         repositoryId: choice?.key ?? null,
-        repositoryLabel: choice?.label ?? "Repository",
-        repositoryAccessibilityLabel: `Repository ${choice?.label ?? "none"}. Change repository.`,
+        repositoryLabel: choice?.label ?? t("repository"),
+        repositoryAccessibilityLabel: choice
+          ? t("repository.choose", { name: choice.label })
+          : t("repository.none"),
         segments: screen.involvementSupported
           ? PULL_REQUEST_SEGMENTS.map(({ value, label }) => ({
               segment: value,
@@ -484,14 +523,14 @@ export function openPullRequestList(
           kind: empty.kind,
           title: empty.title,
           detail: empty.detail,
-          resetLabel: empty.offersReset ? "Reset filters" : null,
+          resetLabel: empty.offersReset ? t("filters.resetAll") : null,
         },
         project: choice && {
           environmentId: choice.environmentId,
           projectId: choice.projectId,
         },
       },
-      lists: { rows: rowsOf({ items: screen.items, nowMs }) },
+      lists: { rows: rowsOf({ items: screen.items, nowMs, language: i18n.getSnapshot() }) },
     };
   }
 
@@ -508,7 +547,7 @@ export function openPullRequestList(
     if (runs) tick();
   };
   const stop = subscribeAll(
-    [workspace.subscribe, facts.subscribe, tabState.subscribe, query.subscribe],
+    [workspace.subscribe, facts.subscribe, tabState.subscribe, query.subscribe, i18n.subscribe],
     () => sync(),
   );
   const stopLifecycle = appLifecycle.subscribe(followClock);

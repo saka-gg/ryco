@@ -92,6 +92,7 @@ import {
 } from "./pullRequestActions.ts";
 import { displayedSavedAt, mismatchedPullRequestHead } from "./pullRequestAnswers.ts";
 import { followSourceControlProvider } from "./sourceControlProvider.ts";
+import { pullRequestText } from "./presentation.ts";
 import { createSync, type ScreenView } from "./view.ts";
 
 type DetailParams = (typeof pullRequestsContract)["topics"]["detail"]["params"]["Type"];
@@ -103,7 +104,7 @@ const CLOCK_MS = 60_000;
 
 const NO_PICKER_ROWS: DetailValue["lists"]["picker"] = [];
 
-const draftWords = pullRequestsChangesMessages.source;
+const draftText = () => i18n.translator(i18n.getSnapshot(), pullRequestsChangesMessages);
 
 const UNTOUCHED: PullRequestActionsState = {
   method: null,
@@ -534,6 +535,7 @@ export function openPullRequestDetail(
     }: Pick<ThreadRules, keyof ThreadRules> & {
       readonly items: ReadonlyArray<PullRequestDetailItem>;
       readonly nowMs: number;
+      readonly language: ReturnType<typeof i18n.getSnapshot>;
     }) => items.map((item) => detailRowOf(item, rules)),
   );
   const chatsOf = derived(
@@ -612,10 +614,11 @@ export function openPullRequestDetail(
   }
 
   function blockedState(now: Snapshot): State["blocked"] {
+    const t = pullRequestText();
     if (now.cwd === null || number === null) {
       return {
-        title: "Pull request unavailable",
-        detail: "The selected node has not published this checkout yet.",
+        title: t("detail.unavailable"),
+        detail: t("detail.unavailableDetail"),
         busy: false,
         openCurrentLabel: null,
         retryLabel: null,
@@ -627,9 +630,10 @@ export function openPullRequestDetail(
     const { savedAt } = now.freshness;
     return {
       title,
-      detail: savedAt === null ? reason : `${reason} Saved ${savedAtLabel(savedAt)}.`,
+      detail:
+        savedAt === null ? reason : t("detail.saved", { reason, time: savedAtLabel(savedAt) }),
       busy: checking,
-      openCurrentLabel: checking ? null : "Use current pull request",
+      openCurrentLabel: checking ? null : t("detail.useCurrent"),
       retryLabel: checking ? null : READ_NOTICE_ACTION.retry,
     };
   }
@@ -688,6 +692,7 @@ export function openPullRequestDetail(
         ? pickerRows(form, picker)
         : NO_PICKER_ROWS;
     const { offering } = now;
+    const t = pullRequestText();
     const shownTab = tab.read();
     const question = asked.read();
     const counts: Readonly<Record<PullRequestDetailTab, number | null>> = {
@@ -698,7 +703,7 @@ export function openPullRequestDetail(
     };
     return {
       state: {
-        title: number === null ? "Pull request" : `#${number}`,
+        title: number === null ? t("detail.title") : `#${number}`,
         blocked,
         notice: notice && {
           text: freshnessNoticeText(notice.savedAt, notice.message),
@@ -727,6 +732,7 @@ export function openPullRequestDetail(
             labels: control.edits.labels && offering,
           }),
         stack: number === null ? null : detailStack(data, number),
+        chatsTitle: t("detail.chats"),
         chats: chatsOf({ workspace: workspace.read(), project: now.project, number, nowMs }),
         tab: shownTab,
         tabs: PULL_REQUEST_DETAIL_TABS.map(({ value, label }) => ({
@@ -736,14 +742,14 @@ export function openPullRequestDetail(
         })),
         commentPrompt:
           shownTab === "conversation" && control.edits.comment && offering
-            ? "Write a comment…"
+            ? t("detail.commentPrompt")
             : null,
         filesNote:
           shownTab !== "files" || data === null
             ? null
             : commit
-              ? `The changes of commit ${commit.slice(0, 8)} are not in this app yet. Open them on ${hostName}.`
-              : `Reading the changes is not in this app yet. Open them on ${hostName}.`,
+              ? t("detail.commitNote", { commit: commit.slice(0, 8), host: hostName })
+              : t("detail.filesNote", { host: hostName }),
         rerun: detailRerun(
           control,
           canRerunPullRequestChecks({ detail: data, capabilities, role: now.environment?.role }),
@@ -768,7 +774,7 @@ export function openPullRequestDetail(
           title: question.title,
           message: question.message,
           confirm: question.confirm,
-          cancel: draftWords["transfer.cancel"],
+          cancel: draftText()("transfer.cancel"),
           destructive: question.destructive,
         },
       },
@@ -787,6 +793,7 @@ export function openPullRequestDetail(
                   checks,
                 }),
                 nowMs,
+                language: i18n.getSnapshot(),
                 ...threadRules(now),
               })
             : [],
@@ -989,7 +996,8 @@ export function openPullRequestDetail(
         case "edit": {
           const next = { title: title ?? form.title, body: body ?? form.body };
           const edit = pullRequestDetailsEdit(form.start, next);
-          if (edit !== null && next.title.trim()) control.runUpdate(edit, "Saved.", done);
+          if (edit !== null && next.title.trim())
+            control.runUpdate(edit, pullRequestText()("saved"), done);
           return;
         }
         case "comment":
@@ -1004,7 +1012,7 @@ export function openPullRequestDetail(
           if (edit === null) return;
           control.runUpdate(
             { kind: form.kind, ...edit },
-            form.kind === "reviewers" ? "Reviewers updated." : "Labels updated.",
+            pullRequestText()(`${form.kind}.updated`),
             done,
           );
         }
@@ -1023,9 +1031,9 @@ export function openPullRequestDetail(
           const { discardLocal } = draftOf(now);
           if (discardLocal === null) return;
           askFirst({
-            title: draftWords["transfer.discardLocal"],
+            title: draftText()("transfer.discardLocal"),
             message: null,
-            confirm: draftWords["transfer.discard"],
+            confirm: pullRequestText()("review.discard"),
             destructive: true,
             run: () => {
               discardLocal();

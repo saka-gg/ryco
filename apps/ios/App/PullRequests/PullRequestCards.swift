@@ -30,7 +30,7 @@ struct PullRequestHeaderView: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .accessibilityAddTraits(.isHeader)
           .accessibilityIdentifier("pullrequest.title")
-        if header.canEdit {
+        if let edit = header.editLabel {
           Button {
             open(.edit)
           } label: {
@@ -41,7 +41,7 @@ struct PullRequestHeaderView: View {
               .contentShape(Rectangle().inset(by: -6))
           }
           .buttonStyle(.rycoPress)
-          .accessibilityLabel("Edit title and description")
+          .accessibilityLabel(edit)
           .accessibilityIdentifier("pullrequest.edit")
         }
       }
@@ -54,8 +54,7 @@ struct PullRequestHeaderView: View {
       }
       RycoFlow(spacing: .ryco.x4, lineSpacing: 0) {
         if let author = header.author {
-          Text("by \(Text(author).foregroundStyle(.ryco.foreground))")
-            .rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
+          Text(author).rycoFont(.label).foregroundStyle(.ryco.foregroundMuted)
         }
         if let url = header.url { link(header.openLabel) { openURL.web(url) } }
       }
@@ -72,7 +71,7 @@ struct PullRequestHeaderView: View {
         .buttonStyle(.rycoPrimary(.compact))
         .accessibilityIdentifier("pullrequest.start-chat")
       }
-      if let next = header.nextStep { nextStep(next) }
+      if let next = header.nextStep { nextStep(next).padding(.top, .ryco.x1) }
     }
   }
 
@@ -172,9 +171,9 @@ struct PullRequestMenu: ToolbarContent {
         Button(header.copyBranchLabel, systemImage: "arrow.triangle.branch") {
           copy(header.headBranch)
         }
-        if header.canCopyWebLink {
-          Button("Copy web link", systemImage: "globe", action: copyWebLink)
-            .accessibilityLabel("Copy Ryco web review link")
+        if let webLink = header.copyWebLink {
+          Button(webLink.label, systemImage: "globe", action: copyWebLink)
+            .accessibilityLabel(webLink.accessibilityLabel)
         }
       } label: {
         Image(systemName: "ellipsis")
@@ -309,7 +308,7 @@ struct PeopleCard: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      row("Reviewers", kind: .reviewers, canEdit: people.canEditReviewers) {
+      row(people.reviewersTitle, kind: .reviewers, edit: people.editReviewers) {
         if people.reviewers.isEmpty { none(people.noReviewers) }
         ForEach(people.reviewers, id: \.login) { reviewer in
           HStack(spacing: .ryco.x1) {
@@ -327,7 +326,7 @@ struct PeopleCard: View {
         }
       }
       Rectangle().fill(.ryco.borderSubtle).frame(height: 1).padding(.leading, .ryco.x4)
-      row("Labels", kind: .labels, canEdit: people.canEditLabels) {
+      row(people.labelsTitle, kind: .labels, edit: people.editLabels) {
         if people.labels.isEmpty { none(people.noLabels) }
         ForEach(people.labels, id: \.name) { PullRequestLabelChip(label: $0) }
       }
@@ -341,7 +340,7 @@ struct PeopleCard: View {
   }
 
   private func row(
-    _ title: String, kind: PullRequestsSheetKind, canEdit: Bool,
+    _ title: String, kind: PullRequestsSheetKind, edit: String?,
     @ViewBuilder values: () -> some View
   ) -> some View {
     let layout =
@@ -360,7 +359,7 @@ struct PeopleCard: View {
           RycoFlow(spacing: .ryco.x1_5) { values() }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        if canEdit { RycoRowChevron() }
+        if edit != nil { RycoRowChevron() }
       }
       .padding(.horizontal, .ryco.x4)
       .padding(.vertical, .ryco.x3)
@@ -369,20 +368,21 @@ struct PeopleCard: View {
     }
     .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.cardAlt, in: .rect))
     // Dimming would hide who reviews it.
-    .allowsHitTesting(canEdit)
+    .allowsHitTesting(edit != nil)
     .accessibilityElement(children: .combine)
-    .accessibilityHint(canEdit ? "Change \(title.lowercased())." : "")
-    .accessibilityRemoveTraits(canEdit ? [] : .isButton)
+    .accessibilityHint(edit ?? "")
+    .accessibilityRemoveTraits(edit == nil ? .isButton : [])
     .accessibilityIdentifier("pullrequest.\(kind.rawValue)")
   }
 }
 
 /// The chats that work on it.
 struct LinkedChats: View {
+  let title: String
   let chats: [PullRequestsLinkedChat]
 
   var body: some View {
-    RycoListSection("Chats") {
+    RycoListSection(title) {
       ForEach(chats, id: \.self) { chat in
         RouteLink(ThreadRoute(environmentId: chat.environmentId, threadId: chat.threadId)) {
           RycoListRow(chat.title, detail: chat.detail, symbol: "text.bubble") { RycoRowChevron() }

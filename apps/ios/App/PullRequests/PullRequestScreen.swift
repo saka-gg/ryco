@@ -90,7 +90,7 @@ private struct PullRequestDetail: View {
               checks: checks, rerun: state.tab == .checks ? nil : state.rerun, viewId: viewId)
           }
           if let people = state.people { PeopleCard(people: people, viewId: viewId) }
-          if !state.chats.isEmpty { LinkedChats(chats: state.chats) }
+          if !state.chats.isEmpty { LinkedChats(title: state.chatsTitle, chats: state.chats) }
         }
         .padding(.horizontal, .ryco.listInset)
         .padding(.top, .ryco.x2)
@@ -109,7 +109,8 @@ private struct PullRequestDetail: View {
         .padding(.horizontal, .ryco.listInset)
         .padding(.bottom, .ryco.x2)
         ForEach(store.lists.rows.rows) {
-          PullRequestDetailRowView(row: $0, viewId: viewId, route: route)
+          PullRequestDetailRowView(
+            row: $0, viewId: viewId, route: route, copied: state.header?.copiedLabel ?? "")
         }
       }
       .padding(.bottom, .ryco.x6)

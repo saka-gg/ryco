@@ -115,7 +115,7 @@ struct PullRequestDiffStats: View {
     .lineLimit(1)
     .fixedSize()
     .accessibilityElement()
-    .accessibilityLabel("\(diff.additions) additions, \(diff.deletions) deletions")
+    .accessibilityLabel(diff.accessibilityLabel)
   }
 }
 
@@ -183,7 +183,7 @@ extension OpenURLAction {
 }
 
 /// Copies and says so with a tap of the phone.
-@MainActor func copyPullRequestText(_ text: String, said: String = "Copied") {
+@MainActor func copyPullRequestText(_ text: String, said: String) {
   UIPasteboard.general.string = text
   UINotificationFeedbackGenerator().notificationOccurred(.success)
   AccessibilityNotification.Announcement(said).post()

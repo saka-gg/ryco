@@ -1,3 +1,4 @@
+import { i18n, resolveLocaleSelection } from "@ryco/client-runtime/i18n";
 import type {
   ChangeRequest,
   ChangeRequestActivity,
@@ -353,7 +354,7 @@ describe("one pull request", () => {
         files: "1 file",
         diff: { additions: 12, deletions: 3 },
         openLabel: "Open on GitHub",
-        canCopyWebLink: false,
+        copyWebLink: null,
       },
       checks: { summary: "All 1 passed" },
       people: { reviewers: [{ login: "carol", state: { tone: "success" } }] },
@@ -363,7 +364,7 @@ describe("one pull request", () => {
     expect(lists.rows[0]?.content).toEqual({ kind: "description", body: "Adds **the list**." });
     expect(threadIn(topic)).toMatchObject({
       location: "src/list.ts:12",
-      canReply: true,
+      replyLabel: "Reply",
       resolve: { label: "Resolve", resolves: true },
     });
 
@@ -415,6 +416,33 @@ describe("one pull request", () => {
     const { chats } = topic.read().state;
     expect(chats.map((entry) => entry.threadId)).toEqual(["new", "old"]);
     expect(chats[0]?.detail).toContain("Mac Studio · ");
+  });
+
+  it("speaks the chosen language, also in rows that are already there", async () => {
+    const [topic, list] = [openDetail(), openList()];
+    await ready(topic);
+    await eventually(() => expect(numbers(list)).not.toEqual([]));
+    try {
+      await i18n.select(resolveLocaleSelection("de", []));
+      await settle();
+      expect(topic.read().state).toMatchObject({
+        header: { files: "1 Datei", diff: { accessibilityLabel: "12 hinzugefügt, 3 entfernt" } },
+        people: { reviewersTitle: "Reviewer", noLabels: "Keine" },
+        commentPrompt: "Kommentar schreiben …",
+      });
+      expect(threadIn(topic)).toMatchObject({ replyLabel: "Antworten" });
+      expect(list.read().state.words).toMatchObject({ cancel: "Abbrechen" });
+      expect(
+        list
+          .read()
+          .lists.rows.some(
+            ({ content }) =>
+              content.kind === "pull-request" && content.startChatLabel === "Chat starten",
+          ),
+      ).toBe(true);
+    } finally {
+      await i18n.select(resolveLocaleSelection("en", []));
+    }
   });
 
   it("says when the checkout is not known", async () => {
@@ -598,7 +626,7 @@ describe("changes", () => {
     });
     const topic = openDetail();
     await ready(topic);
-    expect(threadIn(topic)).toMatchObject({ canReply: false, resolve: null });
+    expect(threadIn(topic)).toMatchObject({ replyLabel: null, resolve: null });
     await act("resolveThread", { threadId: "t1", resolved: true });
     expect(host.setReviewThreadResolved).not.toHaveBeenCalled();
   });
@@ -654,7 +682,7 @@ describe("changes", () => {
     await eventually(() =>
       expect(again.read().state.sheet).toMatchObject({
         bodyText: "Please split this.",
-        discardLabel: "Discard local",
+        discardLabel: "Discard draft",
       }),
     );
     expect(again.read().state.sheet?.options.find((option) => option.selected)?.id).toBe(
@@ -738,6 +766,18 @@ describe("changes", () => {
       runId: "77",
       target: "failed-jobs",
     });
+  });
+
+  it("offers the failed jobs again when the host refuses to run them, and says why", async () => {
+    detail = detailOf({
+      checkRollup: [check("Lint", "SUCCESS"), check("Test", "FAILURE")],
+    } as Partial<SourceControlChangeRequestDetail>);
+    const topic = openDetail({ tab: "checks" });
+    await ready(topic);
+    host.rerunWorkflow.mockRejectedValueOnce(new Error("The host said no."));
+    await act("rerunFailedChecks");
+    await eventually(() => expect(message(topic)).toContain("The host said no."));
+    expect(topic.read().state.rerun).toEqual({ label: "Re-run failed jobs", enabled: true });
   });
 
   it("changes labels from what the picker opened with", async () => {

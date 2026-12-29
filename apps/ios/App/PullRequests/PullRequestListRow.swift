@@ -6,6 +6,7 @@ import SwiftUI
 struct PullRequestListRowView: View {
   let row: KeyedRow<PullRequestsListRow>
   let project: PullRequestsProject
+  let words: PullRequestsListWords
 
   var body: some View {
     switch row.value.content {
@@ -21,7 +22,8 @@ struct PullRequestListRowView: View {
       .padding(.bottom, .ryco.x1)
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(.isHeader)
-    case .pullRequest(let pullRequest): PullRequestRow(pullRequest: pullRequest, project: project)
+    case .pullRequest(let pullRequest):
+      PullRequestRow(pullRequest: pullRequest, project: project, words: words)
     case .foot(let foot): StackFoot(foot: foot)
     }
   }
@@ -44,6 +46,7 @@ private enum Spine {
 private struct PullRequestRow: View {
   let pullRequest: PullRequestsListContentPullRequest
   let project: PullRequestsProject
+  let words: PullRequestsListWords
 
   @Environment(Router.self) private var router
   @Environment(\.openURL) private var openURL
@@ -88,16 +91,18 @@ private struct PullRequestRow: View {
                 sourcePullRequest: pullRequest.number, sourceTitle: pullRequest.title))
           }
         }
-        Button("Open on the host", systemImage: "safari") { openURL.web(pullRequest.url) }
-        Button("Copy link", systemImage: "link") { copyPullRequestText(pullRequest.url) }
-        Button("Copy branch name", systemImage: "arrow.triangle.branch") {
-          copyPullRequestText(pullRequest.branch)
+        Button(words.openOnHost, systemImage: "safari") { openURL.web(pullRequest.url) }
+        Button(words.copyLink, systemImage: "link") {
+          copyPullRequestText(pullRequest.url, said: words.copied)
+        }
+        Button(words.copyBranch, systemImage: "arrow.triangle.branch") {
+          copyPullRequestText(pullRequest.branch, said: words.copied)
         }
       }
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(pullRequest.accessibilityLabel)
-    .accessibilityHint("Touch and hold for quick actions.")
+    .accessibilityHint(words.rowHint)
     .accessibilityAddTraits(.isButton)
     .accessibilityIdentifier("pullrequests.row.\(pullRequest.number)")
   }

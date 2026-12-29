@@ -5,18 +5,19 @@ import SwiftUI
 /// State, order, two narrowings and the repository's labels. Changes apply as they are made.
 struct PullRequestFilterSheet: View {
   let store: TopicStore<PullRequestsListTopic>
-  let filters: PullRequestsFilters
+  let state: PullRequestsListTopic.State
 
   @Environment(RycoCore.self) private var core
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
     // What a tap changed comes back with the topic.
-    let filters = store.state?.filters ?? filters
+    let state = store.state ?? state
+    let (filters, words) = (state.filters, state.words)
     NavigationStack {
       ScrollView {
         LazyVStack(spacing: .ryco.x6) {
-          RycoListSection("State") {
+          RycoListSection(words.filterState) {
             ForEach(filters.states, id: \.id) { option in
               PullRequestChoiceRow(option.label, isSelected: option.selected) {
                 change(.state(.init(id: option.id)))
@@ -24,7 +25,7 @@ struct PullRequestFilterSheet: View {
               .accessibilityIdentifier("pullrequests.filter.state.\(option.id)")
             }
           }
-          RycoListSection("Sort by") {
+          RycoListSection(words.filterSort) {
             ForEach(filters.sorts, id: \.id) { option in
               PullRequestChoiceRow(option.label, isSelected: option.selected) {
                 change(.sort(.init(id: option.id)))
@@ -32,19 +33,19 @@ struct PullRequestFilterSheet: View {
               .accessibilityIdentifier("pullrequests.filter.sort.\(option.id)")
             }
           }
-          RycoListSection("Show") {
+          RycoListSection(words.filterShow) {
             toggle(
-              "Failing checks only", detail: filters.failingOnlyBlocked, isOn: filters.failingOnly
+              words.failingOnly, detail: filters.failingOnlyBlocked, isOn: filters.failingOnly
             ) { change(.failingOnly(.init(on: $0))) }
             .disabled(filters.failingOnlyBlocked != nil)
             .accessibilityIdentifier("pullrequests.filter.failing")
-            toggle("Hide drafts", detail: nil, isOn: filters.hideDrafts) {
+            toggle(words.hideDrafts, detail: nil, isOn: filters.hideDrafts) {
               change(.hideDrafts(.init(on: $0)))
             }
             .accessibilityIdentifier("pullrequests.filter.drafts")
           }
           if !filters.labels.isEmpty {
-            RycoListSection("Labels") {
+            RycoListSection(words.labels) {
               ForEach(filters.labels, id: \.name) { label in
                 PullRequestChoiceRow(label.name, color: label.color, isSelected: label.selected) {
                   change(.label(.init(name: label.name)))
@@ -56,12 +57,12 @@ struct PullRequestFilterSheet: View {
         .padding(.horizontal, .ryco.listInset)
         .padding(.vertical, .ryco.x4)
       }
-      .navigationTitle("Filters")
+      .navigationTitle(words.filters)
       .navigationBarTitleDisplayMode(.inline)
       .screenBackground()
       .toolbar {
         ToolbarItem(placement: .topBarLeading) {
-          Button("Reset") { change(.reset(.init())) }
+          Button(words.reset) { change(.reset(.init())) }
             .disabled(filters.active == 0)
             .accessibilityIdentifier("pullrequests.filter.reset")
         }

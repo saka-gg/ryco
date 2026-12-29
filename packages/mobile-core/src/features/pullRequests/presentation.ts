@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobilePullRequestsMessages } from "@ryco/client-runtime/i18n/messages/mobilePullRequests";
 import type {
   ChangeRequestChecksOverall,
   PullRequestReadinessTone,
@@ -16,6 +18,9 @@ import {
 import type { PullRequestCheckCounts, PullRequestRowReview } from "./model/pullRequestListModel.ts";
 
 /** The shapes both topics send. */
+
+export const pullRequestText = () =>
+  i18n.translator(i18n.getSnapshot(), mobilePullRequestsMessages);
 
 export type Tone = PullRequestReadinessTone;
 
@@ -64,10 +69,11 @@ export const labelOf = (label: SourceControlLabel) => ({
   color: pullRequestLabelColor(label.color),
 });
 
-export const diffStats = (additions: number | null, deletions: number | null) =>
-  additions === null && deletions === null
-    ? null
-    : { additions: additions ?? 0, deletions: deletions ?? 0 };
+export function diffStats(additions: number | null, deletions: number | null) {
+  if (additions === null && deletions === null) return null;
+  const counts = { additions: additions ?? 0, deletions: deletions ?? 0 };
+  return { ...counts, accessibilityLabel: pullRequestText()("detail.diff", counts) };
+}
 
 export const mention = (login: string | null | undefined) => (login ? `@${login}` : null);
 
