@@ -482,15 +482,34 @@ const make = Effect.gen(function* () {
       return true;
     });
 
-  const flushLiveAssistantDeltaBuffers = (input: { commandTag: string; exceptKey?: string }) =>
-    Effect.forEach(
-      Array.from(liveAssistantDeltaBuffers.keys()).filter((key) => key !== input.exceptKey),
-      (key) => flushLiveAssistantDeltaBuffer({ key, commandTag: input.commandTag }),
-      { concurrency: 1 },
-    ).pipe(Effect.asVoid);
+  /**
+   * Flushes one thread's buffers, or every thread's without a `threadId`. Text only has to stay in
+   * order with its own thread's events: flushing the others too would end their coalescing at
+   * every event while several threads stream. The buffers are read when this runs, not when it is
+   * built (`drain` is built once, with the service).
+   */
+  const flushLiveAssistantDeltaBuffers = (input: {
+    commandTag: string;
+    threadId?: ThreadId;
+    exceptKey?: string;
+  }) =>
+    Effect.suspend(() =>
+      Effect.forEach(
+        Array.from(liveAssistantDeltaBuffers)
+          .filter(
+            ([key, buffer]) =>
+              key !== input.exceptKey &&
+              (input.threadId === undefined || buffer.threadId === input.threadId),
+          )
+          .map(([key]) => key),
+        (key) => flushLiveAssistantDeltaBuffer({ key, commandTag: input.commandTag }),
+        { concurrency: 1, discard: true },
+      ),
+    );
 
   const flushLiveAssistantDeltaBuffersSafely = (input: {
     commandTag: string;
+    threadId?: ThreadId;
     exceptKey?: string;
   }) =>
     flushLiveAssistantDeltaBuffers(input).pipe(
@@ -542,6 +561,7 @@ const make = Effect.gen(function* () {
       const key = liveAssistantDeltaBufferKey(input.threadId, input.messageId);
       yield* flushLiveAssistantDeltaBuffersSafely({
         commandTag: "assistant-delta-flush-before-interleaved-assistant-delta",
+        threadId: input.threadId,
         exceptKey: key,
       });
 
@@ -1821,6 +1841,7 @@ const make = Effect.gen(function* () {
       if (!isAssistantTextDeltaEvent(event)) {
         yield* flushLiveAssistantDeltaBuffersSafely({
           commandTag: "assistant-delta-flush-before-runtime-event",
+          threadId: thread.id,
         });
       }
 
@@ -2055,6 +2076,7 @@ const make = Effect.gen(function* () {
           if (liveAssistantDeltaBuffers.size > 0) {
             yield* flushLiveAssistantDeltaBuffersSafely({
               commandTag: "assistant-delta-flush-before-buffered-delta",
+              threadId: thread.id,
             });
           }
           yield* appendHeldAssistantText({

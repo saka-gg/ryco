@@ -97,6 +97,7 @@ export const CLIENT_RUNTIME_PURE_TEST_FILES = [
   "src/state/message-queue/logic.test.ts",
   "src/state/message-queue/store.test.ts",
   "src/state/message-queue/threadView.test.ts",
+  "src/state/notes/drafts.test.ts",
   "src/state/notes/logic.test.ts",
   "src/state/notes/sync.test.ts",
   "src/state/orchestration/orchestrationEventEffects.test.ts",

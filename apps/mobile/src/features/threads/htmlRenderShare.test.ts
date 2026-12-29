@@ -18,6 +18,9 @@ vi.mock("react-native", () => ({
   Share: { share: hoisted.share },
 }));
 
+// Android's sheet; iOS, the platform here, never opens it.
+vi.mock("expo-sharing", () => ({ shareAsync: vi.fn() }));
+
 vi.mock("expo-file-system", () => {
   const { files, directories } = hoisted;
   const uriOf = (parts: ReadonlyArray<string | { uri: string }>) =>

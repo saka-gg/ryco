@@ -188,6 +188,23 @@ export function resolvedProjectCheckout(
   return resolution.kind === "resolved" ? resolution.option : null;
 }
 
+/** Checkouts per repository, counted once for each (immutable) list of options. */
+const checkoutCountsByOptions = new WeakMap<
+  readonly ProjectCheckoutOption[],
+  ReadonlyMap<string, number>
+>();
+
+function checkoutCounts(options: readonly ProjectCheckoutOption[]): ReadonlyMap<string, number> {
+  const known = checkoutCountsByOptions.get(options);
+  if (known) return known;
+  const counts = new Map<string, number>();
+  for (const { repositoryKey } of options) {
+    counts.set(repositoryKey, (counts.get(repositoryKey) ?? 0) + 1);
+  }
+  checkoutCountsByOptions.set(options, counts);
+  return counts;
+}
+
 /**
  * The environment to name beside a checkout's repository, only when several
  * checkouts of that repository are on offer (otherwise the name says it all).
@@ -196,8 +213,8 @@ export function projectCheckoutQualifier(
   option: ProjectCheckoutOption,
   options: readonly ProjectCheckoutOption[],
 ): string | null {
-  const shared = options.filter((candidate) => candidate.repositoryKey === option.repositoryKey);
-  return shared.length > 1 && option.environmentLabel ? option.environmentLabel : null;
+  const count = checkoutCounts(options).get(option.repositoryKey) ?? 0;
+  return count > 1 && option.environmentLabel ? option.environmentLabel : null;
 }
 
 /** Option keys ordered by their threads' latest activity (most recent first). */

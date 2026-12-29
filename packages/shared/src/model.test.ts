@@ -21,11 +21,14 @@ import {
   getProviderOptionStringSelectionValue,
   isClaudeUltrathinkPrompt,
   modelSelectionRequiresContextHandoff,
+  modelSelectionSpeed,
   normalizeModelSlug,
+  offeredFasterSpeeds,
   resolveModelSlugForProvider,
   resolveSelectableModel,
   sameModelSelection,
   trimOrNull,
+  withModelSelectionSpeed,
 } from "./model.ts";
 
 describe("model presentation", () => {
@@ -352,5 +355,52 @@ describe("descriptor helpers", () => {
     ).toBeUndefined();
     expect(getModelSelectionStringOptionValue(selection, "reasoningEffort")).toBe("high");
     expect(getModelSelectionBooleanOptionValue(selection, "fastMode")).toBe(true);
+  });
+});
+
+describe("speed tiers", () => {
+  const selection = {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-5.6",
+    options: [
+      { id: "reasoningEffort", value: "high" },
+      { id: "fastMode", value: true },
+    ],
+  };
+
+  it("lists the faster tiers a model's options offer", () => {
+    expect(offeredFasterSpeeds(undefined)).toEqual([]);
+    expect(
+      offeredFasterSpeeds([
+        { id: "ultrafastMode", label: "Ultrafast", type: "boolean" },
+        { id: "fastMode", label: "Fast Mode", type: "boolean" },
+        { id: "reasoningEffort", label: "Reasoning", type: "select", options: [] },
+      ]),
+    ).toEqual(["fast", "ultrafast"]);
+  });
+
+  it("moves a selection to one tier and keeps its other options", () => {
+    const both = ["fast", "ultrafast"] as const;
+    const ultrafast = withModelSelectionSpeed(selection, "ultrafast", both);
+    expect(ultrafast.options).toEqual([
+      { id: "reasoningEffort", value: "high" },
+      { id: "fastMode", value: false },
+      { id: "ultrafastMode", value: true },
+    ]);
+    expect(modelSelectionSpeed(ultrafast)).toBe("ultrafast");
+    // Off is said, not left out: a provider that keeps its flag has to be told.
+    const standard = withModelSelectionSpeed(ultrafast, "standard", ["fast"]);
+    expect(standard.options).toEqual([
+      { id: "reasoningEffort", value: "high" },
+      { id: "fastMode", value: false },
+    ]);
+    expect(modelSelectionSpeed(standard)).toBeUndefined();
+    expect(
+      withModelSelectionSpeed(
+        { ...selection, options: [{ id: "fastMode", value: true }] },
+        "standard",
+        [],
+      ),
+    ).toEqual({ instanceId: "codex", model: "gpt-5.6" });
   });
 });

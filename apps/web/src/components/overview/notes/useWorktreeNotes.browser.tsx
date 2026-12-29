@@ -6,7 +6,7 @@ import {
   WorktreeId,
   type EnvironmentApi,
 } from "@ryco/contracts";
-import { useNotesStore } from "@ryco/client-runtime/state/notes";
+import { clearParkedNotesDrafts, useNotesStore } from "@ryco/client-runtime/state/notes";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "vitest-browser-react";
@@ -17,6 +17,9 @@ vi.mock("../../../hostedHub/capabilities", () => ({
 
 import {
   NOTES_DRAFT_REASON,
+  NOTES_LOADING,
+  NOTES_NOT_LOADED,
+  NOTES_RECOVERED_CONFLICT,
   NOTES_SAVE_DEBOUNCE_MS,
   NOTES_TOO_LONG,
   NOTES_UNCONFIRMED,
@@ -32,6 +35,7 @@ import { createFakeNotesNode } from "../crown/crownTestFixtures";
 
 const ENV = EnvironmentId.make("env-notes");
 const PROJECT = ProjectId.make("project-notes");
+const OTHER = ProjectId.make("project-other");
 const FEATURE = WorktreeId.make("wt-feature");
 
 const target = (overrides: Partial<WorktreeNotesTarget> = {}): WorktreeNotesTarget => ({
@@ -54,6 +58,14 @@ function Probe(props: { readonly target: WorktreeNotesTarget | null }) {
   return <p data-testid="notes">{notes.bodyFor(notes.view)}</p>;
 }
 const state = () => latest!;
+/** A promise the test resolves. */
+function heldUntil() {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 beforeEach(() => {
@@ -63,6 +75,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await settle();
+  clearParkedNotesDrafts();
   useNotesStore.setState({ byKey: {} });
   __resetEnvironmentApiOverridesForTests();
 });
@@ -257,12 +270,11 @@ describe("useWorktreeNotes", () => {
   });
 
   it("saves unsaved text when the thread moves to another project", async () => {
-    const other = ProjectId.make("project-other");
     const screen = await render(<Probe target={target()} />);
     await expect.poll(() => state().loaded).toBe(true);
 
     state().edit("project", "Before leaving");
-    await screen.rerender(<Probe target={target({ projectId: other })} />);
+    await screen.rerender(<Probe target={target({ projectId: OTHER })} />);
     await expect.poll(() => node.commands.length).toBe(1);
     expect(node.commands[0]).toMatchObject({ projectId: PROJECT, body: "Before leaving" });
     expect(state().bodyFor("project")).toBe("");
@@ -283,7 +295,6 @@ describe("useWorktreeNotes", () => {
       holdNext = false;
       return held.then(() => reply);
     });
-    const other = ProjectId.make("project-other");
     const screen = await render(<Probe target={target()} />);
     await expect.poll(() => state().loaded).toBe(true);
 
@@ -292,7 +303,7 @@ describe("useWorktreeNotes", () => {
     state().flush("project");
     await expect.poll(() => node.commands.length).toBe(1);
     state().edit("project", "First and more");
-    await screen.rerender(<Probe target={target({ projectId: other })} />);
+    await screen.rerender(<Probe target={target({ projectId: OTHER })} />);
     expect(node.commands).toHaveLength(1);
 
     release();
@@ -306,52 +317,210 @@ describe("useWorktreeNotes", () => {
     gate.mockRestore();
   });
 
-  it("a save that ends after the project was left and re-entered does not start a second save", async () => {
-    const releases: Array<() => void> = [];
-    let holdNext = false;
+  it("waits for a save still in flight when the project is re-entered", async () => {
+    const held = heldUntil();
     const command = fake.api.command;
-    // Applied at once; a held reply waits until its release function is called.
-    const gate = vi.spyOn(fake.api, "command").mockImplementation((input) => {
+    // Applied at once; the first reply waits until released.
+    const gate = vi.spyOn(fake.api, "command").mockImplementationOnce(async (input) => {
       const reply = command(input);
-      if (!holdNext) return reply;
-      holdNext = false;
-      return new Promise((resolve, reject) => {
-        releases.push(() => reply.then(resolve, reject));
-      });
+      await held.promise;
+      return reply;
     });
-    const other = ProjectId.make("project-other");
     const screen = await render(<Probe target={target()} />);
     await expect.poll(() => state().loaded).toBe(true);
 
-    holdNext = true;
     state().edit("project", "First");
     state().flush("project");
     await expect.poll(() => node.commands.length).toBe(1);
 
-    await screen.rerender(<Probe target={target({ projectId: other })} />);
+    await screen.rerender(<Probe target={target({ projectId: OTHER })} />);
     await screen.rerender(<Probe target={target()} />);
     await expect.poll(() => state().loaded).toBe(true);
-
-    holdNext = true;
-    state().edit("project", "Second");
-    state().flush("project");
-    await expect.poll(() => node.commands.length).toBe(2);
-
-    // The first save ends while the second is in flight.
-    releases[0]!();
-    await settle();
-    state().edit("project", "Second, more");
+    expect(state().bodyFor("project")).toBe("First");
+    expect(state().saveStateFor("project")).toBe("saving");
+    state().edit("project", "First, more");
     state().flush("project");
     await settle();
-    expect(node.commands).toHaveLength(2);
-    const landed = node.documents[0]!.revision;
+    expect(node.commands).toHaveLength(1);
 
-    releases[1]!();
-    await expect.poll(() => node.commands.length).toBe(3);
-    expect(node.commands[2]).toMatchObject({
-      body: "Second, more",
-      expectedRevision: landed,
+    held.resolve();
+    await expect.poll(() => state().saveStateFor("project"), { timeout: 3000 }).toBe("saved");
+    expect(node.commands.map((sent) => [sent.body, sent.expectedRevision])).toEqual([
+      ["First", 0],
+      ["First, more", 1],
+    ]);
+    await screen.unmount();
+    gate.mockRestore();
+  });
+
+  it("confirms a recovered draft from its late reply without saving it again", async () => {
+    const held = heldUntil();
+    const command = fake.api.command;
+    const gate = vi.spyOn(fake.api, "command").mockImplementationOnce(async (input) => {
+      await held.promise;
+      return command(input);
     });
+    const screen = await render(<Probe target={target()} />);
+    await expect.poll(() => state().loaded).toBe(true);
+    state().edit("project", "Late");
+    await screen.rerender(<Probe target={target({ projectId: OTHER })} />);
+    await screen.rerender(<Probe target={target()} />);
+    await expect.poll(() => state().saveStateFor("project")).toBe("saving");
+
+    held.resolve();
+    await expect.poll(() => state().saveStateFor("project")).toBe("saved");
+    expect(state().bodyFor("project")).toBe("Late");
+    expect(gate).toHaveBeenCalledTimes(1);
+    expect(state().alertDocuments[0]?.own).toBe(true);
+    await screen.unmount();
+    gate.mockRestore();
+  });
+
+  it("brings back text whose final save failed, only in its own project", async () => {
+    const gate = vi.spyOn(fake.api, "command").mockRejectedValue(new Error("network unavailable"));
+    const screen = await render(<Probe target={target()} />);
+    await expect.poll(() => state().loaded).toBe(true);
+    state().edit("project", "Recover this draft");
+    await expect.poll(() => state().bodyFor("project")).toBe("Recover this draft");
+
+    await screen.rerender(<Probe target={target({ projectId: OTHER })} />);
+    await expect.poll(() => gate.mock.calls.length).toBe(1);
+    await expect.poll(() => state().loaded).toBe(true);
+    expect(state().bodyFor("project")).toBe("");
+
+    await screen.rerender(<Probe target={target()} />);
+    await expect.poll(() => state().loaded).toBe(true);
+    expect(state().bodyFor("project")).toBe("Recover this draft");
+    await expect
+      .poll(() =>
+        state()
+          .problemFor("project")
+          ?.actions.map((action) => action.label),
+      )
+      .toEqual(["Retry", "Discard mine"]);
+
+    gate.mockRestore();
+    state().problemFor("project")!.actions[0]!.run();
+    await expect.poll(() => state().saveStateFor("project")).toBe("saved");
+    expect(node.documents[0]).toMatchObject({ body: "Recover this draft", revision: 1 });
+    expect(state().error).toBeNull();
+    await screen.unmount();
+  });
+
+  it("hands text left by a closed surface to the next one", async () => {
+    const gate = vi.spyOn(fake.api, "command").mockRejectedValue(new Error("socket closed"));
+    const screen = await render(<Probe target={target()} />);
+    await expect.poll(() => state().loaded).toBe(true);
+    state().edit("worktree", "Typed offline");
+    await screen.unmount();
+    expect(gate).toHaveBeenCalledTimes(1);
+    gate.mockRestore();
+
+    const next = await render(<Probe target={target()} />);
+    await expect.poll(() => state().bodyFor("worktree")).toBe("Typed offline");
+    await expect.poll(() => state().saveStateFor("worktree")).toBe("saved");
+    expect(node.documents[0]).toMatchObject({ worktreeId: FEATURE, body: "Typed offline" });
+    await next.unmount();
+  });
+
+  it.each([
+    { choice: "Save mine", body: "Mine, continued", commands: 2 },
+    { choice: "Discard mine", body: "Theirs", commands: 1 },
+  ])(
+    "lets the person decide when recovered text met a newer version: $choice",
+    async (expected) => {
+      fake.seed("project", "Base");
+      const gate = vi.spyOn(fake.api, "command").mockRejectedValueOnce(new Error("socket closed"));
+      const screen = await render(<Probe target={target()} />);
+      await expect.poll(() => state().loaded).toBe(true);
+      state().edit("project", "Mine");
+      await screen.rerender(<Probe target={target({ projectId: OTHER })} />);
+      await expect.poll(() => gate.mock.calls.length).toBe(1);
+      fake.seed("project", "Theirs");
+
+      await screen.rerender(<Probe target={target()} />);
+      await expect
+        .poll(() => state().problemFor("project")?.message)
+        .toBe(NOTES_RECOVERED_CONFLICT);
+      // Neither more typing, blur nor focus replaces the newer version.
+      state().edit("project", "Mine, continued");
+      state().flush("project");
+      state().refresh();
+      await settle();
+      expect(node.commands).toHaveLength(1);
+      expect(node.documents[0]?.body).toBe("Theirs");
+      expect(state().bodyFor("project")).toBe("Mine, continued");
+
+      state()
+        .problemFor("project")!
+        .actions.find((action) => action.label === expected.choice)!
+        .run();
+      await expect.poll(() => state().saveStateFor("project")).toBe("saved");
+      expect(state().bodyFor("project")).toBe(expected.body);
+      expect(node.documents[0]?.body).toBe(expected.body);
+      expect(node.commands).toHaveLength(expected.commands);
+      expect(state().problemFor("project")).toBeNull();
+      await screen.unmount();
+      gate.mockRestore();
+    },
+  );
+
+  it("forgets unsaved text when the account ends", async () => {
+    const gate = vi.spyOn(fake.api, "command").mockRejectedValue(new Error("socket closed"));
+    const screen = await render(<Probe target={target()} />);
+    await expect.poll(() => state().loaded).toBe(true);
+    state().edit("project", "Private");
+    await expect.poll(() => state().bodyFor("project")).toBe("Private");
+    clearParkedNotesDrafts();
+    await expect.poll(() => state().bodyFor("project")).toBe("");
+    await screen.unmount();
+    expect(gate).not.toHaveBeenCalled();
+    gate.mockRestore();
+  });
+
+  it("keeps the editor closed until the first read answers", async () => {
+    fake.seed("project", "Existing remote note");
+    const first = heldUntil();
+    const list = fake.api.list;
+    const gate = vi.spyOn(fake.api, "list").mockImplementationOnce(async (input) => {
+      await first.promise;
+      return list(input);
+    });
+    const screen = await render(<Probe target={target({ checkout: null })} />);
+    await expect.poll(() => state().available).toBe(true);
+    expect(state().loaded).toBe(false);
+    expect(state().editDisabledReasonFor("project")).toBe(NOTES_LOADING);
+
+    state().edit("project", "New text");
+    state().flush("project");
+    await settle();
+    expect(state().bodyFor("project")).toBe("");
+
+    first.resolve();
+    await expect.poll(() => state().bodyFor("project")).toBe("Existing remote note");
+    expect(state().editDisabledReasonFor("project")).toBeNull();
+    expect(node.commands).toEqual([]);
+    expect(node.documents[0]?.revision).toBe(1);
+    await screen.unmount();
+    gate.mockRestore();
+  });
+
+  it("offers Retry when the first read fails, without opening the editor", async () => {
+    fake.seed("project", "Existing remote note");
+    const gate = vi.spyOn(fake.api, "list").mockRejectedValueOnce(new Error("offline"));
+    const screen = await render(<Probe target={target({ checkout: null })} />);
+    await expect.poll(() => state().editDisabledReasonFor("project")).toBe(NOTES_NOT_LOADED);
+    state().edit("project", "New text");
+    state().flush("project");
+    await settle();
+    const problem = state().problemFor("project")!;
+    expect(problem.actions.map((action) => action.label)).toEqual(["Retry"]);
+
+    problem.actions[0]!.run();
+    await expect.poll(() => state().bodyFor("project")).toBe("Existing remote note");
+    expect(state().editDisabledReasonFor("project")).toBeNull();
+    expect(state().problemFor("project")).toBeNull();
+    expect(node.commands).toEqual([]);
     await screen.unmount();
     gate.mockRestore();
   });

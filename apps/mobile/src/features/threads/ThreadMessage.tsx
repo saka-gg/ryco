@@ -36,7 +36,7 @@ import { quoteCitationsToPlainText } from "@ryco/shared/quoteCitations";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useEvent } from "expo";
 import { useMemo, useState, type ReactNode } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, ScrollView, View } from "react-native";
 
 import { SymbolView } from "../../components/AppSymbol";
 import { AppText as Text } from "../../components/AppText";
@@ -106,12 +106,6 @@ interface AttachmentMessageContext {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly messageId: MessageId;
-}
-
-function shareAttachmentFile(reference: AttachmentFileReference): void {
-  void shareAttachment(reference).catch(() =>
-    Alert.alert("Could not share the file", "Ryco could not load it from the machine."),
-  );
 }
 
 function ImageAttachment(props: {
@@ -254,7 +248,7 @@ function VideoAttachmentRow(props: {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${props.attachment.name}`}
-        onPress={() => shareAttachmentFile(props.reference)}
+        onPress={() => shareAttachment(props.reference)}
         className="flex-row items-center justify-between px-3 py-2"
       >
         <Text className="text-xs text-foreground-muted" numberOfLines={1}>
@@ -327,7 +321,7 @@ function AudioAttachmentRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Share ${attachment.name}`}
-        onPress={() => shareAttachmentFile(reference)}
+        onPress={() => shareAttachment(reference)}
         className="min-h-11 justify-center"
       >
         <Text className="text-xs text-foreground-muted">Share audio</Text>
@@ -692,7 +686,7 @@ export function ThreadMessage(props: {
                             mimeType: attachment.mimeType,
                             sizeBytes: attachment.sizeBytes,
                           })
-                        : shareAttachmentFile(attachmentReference(attachmentContext, attachment))
+                        : shareAttachment(attachmentReference(attachmentContext, attachment))
                     }
                     className="min-h-20 w-44 justify-center rounded-2xl bg-subtle px-3 py-2"
                   >

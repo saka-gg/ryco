@@ -121,13 +121,25 @@ export const providerFixture = (overrides: {
 
 const LEVELS = ["low", "medium", "high", "xhigh"];
 
+const speedOption = (id: "fastMode" | "ultrafastMode") => ({
+  id,
+  label: id === "fastMode" ? "Fast Mode" : "Ultrafast",
+  type: "boolean" as const,
+});
+
 export const CODEX = providerFixture({
   instanceId: "codex",
   driver: "codex",
   models: ["gpt-5.6", "gpt-5.6-codex"].map((slug) => ({
     slug,
     name: slug === "gpt-5.6" ? "GPT-5.6" : "GPT-5.6 Codex",
-    capabilities: { optionDescriptors: [effortOption("reasoningEffort", LEVELS, "medium")] },
+    capabilities: {
+      optionDescriptors: [
+        effortOption("reasoningEffort", LEVELS, "medium"),
+        // Only the second model has faster tiers.
+        ...(slug === "gpt-5.6" ? [] : [speedOption("fastMode"), speedOption("ultrafastMode")]),
+      ],
+    },
   })),
 });
 export const CLAUDE = providerFixture({
@@ -138,7 +150,9 @@ export const CLAUDE = providerFixture({
       slug: "claude-fable-5-2",
       name: "Claude Fable 5.2",
       isDefault: true,
-      capabilities: { optionDescriptors: [effortOption("effort", LEVELS, "medium")] },
+      capabilities: {
+        optionDescriptors: [effortOption("effort", LEVELS, "medium"), speedOption("fastMode")],
+      },
     },
     {
       slug: "claude-fable-5-1",

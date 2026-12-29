@@ -7,6 +7,7 @@
 import type { CSSProperties } from "react";
 
 import { splitPathAtSeparators, splitPathForDisplay } from "@ryco/shared/projectPaths";
+import { splitGraphemes } from "~/lib/graphemes";
 import { cn } from "~/lib/utils";
 
 /** Parents this short ("/", "C:\") are shown whole; longer ones may ellipsize. */
@@ -34,18 +35,16 @@ const CELL_ALIGNED_START_STYLE: CSSProperties = {
   maxWidth: `calc(round(down, 100% - ${LEAF_END_CHARS}ch + 0.1px, 1ch) + 0.1px)`,
 };
 
-let graphemeSegmenter: Intl.Segmenter | undefined;
-
 /**
  * Cuts a long name before its last `LEAF_END_CHARS` characters, counted in
  * graphemes so an accent or an emoji is never split between the two parts.
- * `null` for a name short enough to stay one piece.
+ * `null` for a name short enough to stay one piece, or whose graphemes this
+ * browser cannot tell apart (it then truncates at its end).
  */
 function splitLeafEnd(leaf: string): { readonly start: string; readonly end: string } | null {
   if (leaf.length <= LEAF_END_CHARS * 2) return null;
-  graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  const graphemes = Array.from(graphemeSegmenter.segment(leaf), (part) => part.segment);
-  if (graphemes.length <= LEAF_END_CHARS * 2) return null;
+  const graphemes = splitGraphemes(leaf);
+  if (graphemes === null || graphemes.length <= LEAF_END_CHARS * 2) return null;
   return {
     start: graphemes.slice(0, -LEAF_END_CHARS).join(""),
     end: graphemes.slice(-LEAF_END_CHARS).join(""),

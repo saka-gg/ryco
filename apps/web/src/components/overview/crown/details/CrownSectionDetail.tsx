@@ -95,7 +95,7 @@ export function CrownNotesDetail(props: {
         saveState={notes.saveStateFor(notes.view)}
         breadcrumb={notes.breadcrumb}
         disabledReason={notes.editDisabledReasonFor(notes.view)}
-        error={notes.error}
+        problem={notes.problemFor(notes.view)}
         worktreeViewDisabledReason={notes.worktreeViewDisabledReason}
         compact={variant === "card"}
         autoFocus={props.autoFocus === true}
