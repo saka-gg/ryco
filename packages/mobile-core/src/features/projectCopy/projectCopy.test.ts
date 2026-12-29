@@ -16,6 +16,7 @@ import { LAPTOP, project, startMachinesHost, STUDIO } from "../../../test/suppor
 import { eventually, settle } from "../../../test/support/eventually.ts";
 import { projectCopyContract } from "./contract.ts";
 import { projectCopyFeature } from "./feature.ts";
+import { createPhoneCopies } from "./phoneCopies.ts";
 
 const PAGE = {
   environmentId: STUDIO,
@@ -390,6 +391,35 @@ describe("copying a project to another machine", () => {
     host.core.copies.forgetEnvironment(LAPTOP);
     await eventually(() => expect(host.storage.get(RECORDS)).toBe("[]"));
     expect(notice().read().state.notice).toBeNull();
+  });
+
+  it("forgets a machine removed before the stored copies were read", async () => {
+    await readyPage();
+    await host.run("start", PAGE);
+    await eventually(() => expect(host.storage.get(RECORDS)).toContain(LAPTOP));
+    // A copy between two other machines stays.
+    const [record] = JSON.parse(host.storage.get(RECORDS)!) as [ProjectCopyJobRecord];
+    const other = { ...record, copyId: "other", targetEnvironmentId: "mini" };
+    host.storage.set(RECORDS, JSON.stringify([record, other]));
+    const { kv } = host.core.platform;
+    let answer!: () => void;
+    const slow = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const later = createPhoneCopies({
+      platform: {
+        ...host.core.platform,
+        kv: { ...kv, getItem: (key) => slow.then(() => kv.getItem(key)) },
+      },
+      apis: host.core.composer.services.apis,
+      copyNodes: host.core.copyNodes,
+    });
+    const loaded = later.whenLoaded();
+    later.forgetEnvironment(LAPTOP);
+    answer();
+    await loaded;
+    expect(later.manager.store.getState().records).toMatchObject([{ copyId: "other" }]);
+    await eventually(() => expect(host.storage.get(RECORDS)).toBe(JSON.stringify([other])));
   });
 
   it("says so when the project is gone", () => {

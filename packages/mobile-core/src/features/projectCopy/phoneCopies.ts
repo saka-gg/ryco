@@ -39,6 +39,8 @@ type StoredKey = (typeof STORED_KEYS)[number];
 /** How long a copy that ended well says so. */
 const RESULT_NOTICE_MS = 8_000;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 const isRemembered = Schema.is(RememberedCopyDestinations);
 
 /** The copy that says how it goes while no copy screen shows it. */
@@ -118,14 +120,23 @@ export function createPhoneCopies({
       // It stays in memory, and the next change writes it again.
     });
   };
+  /** Machines removed before the stored copies were read. */
+  const forgotten = new Set<string>();
+  const concernsForgotten = (entry: unknown) =>
+    isRecord(entry) &&
+    [entry.sourceEnvironmentId, entry.targetEnvironmentId].some(
+      (id) => typeof id === "string" && forgotten.has(id),
+    );
   const load = createStoredLoad({
     read: () => Promise.all(STORED_KEYS.map((key) => kv.getItem(key))),
     onRead: (raw) => {
       for (const [index, key] of STORED_KEYS.entries()) {
         const before = parseStored(raw[index] ?? null, "The project copies");
         const newer = stored.get(key) ?? [];
-        stored.set(key, [...newer, ...(Array.isArray(before) ? before : [])]);
-        if (newer.length > 0) save(key, stored.get(key) ?? []);
+        const all: ReadonlyArray<unknown> = Array.isArray(before) ? before : [];
+        const kept = all.filter((entry) => !concernsForgotten(entry));
+        stored.set(key, [...newer, ...kept]);
+        if (newer.length > 0 || kept.length < all.length) save(key, stored.get(key) ?? []);
       }
       manager.reloadStoredRecords();
     },
@@ -319,36 +330,37 @@ export function createPhoneCopies({
         load.stop();
       };
     },
-    /** The machine was removed here: its copies end, and where they went is forgotten. */
-    forgetEnvironment: (environmentId: EnvironmentId): void => {
-      const { entries, records } = manager.store.getState();
-      const concerns = (record: ProjectCopyEntry["record"]) =>
-        record.targetEnvironmentId === environmentId ||
-        record.sourceEnvironmentId === environmentId;
-      for (const { copyId, record, running } of Object.values(entries)) {
-        if (!running || !concerns(record)) continue;
-        const stop = manager.store.subscribe((state) => {
-          if (state.entries[copyId]?.running) return;
-          stop();
-          // After the copy said how it ended, which is about a machine nobody knows any more.
-          queueMicrotask(() => manager.forgetProjectCopy(copyId));
-        });
-        manager.cancelProjectCopy(copyId);
-        // Once the machine works on its own, only it can cancel, and nobody reaches it any more.
-        manager.detachProjectCopy(copyId);
-      }
-      for (const record of records) {
-        if (concerns(record)) manager.forgetProjectCopy(record.copyId);
-      }
-      const remembered = rememberedDestinations() ?? [];
-      const kept = remembered.filter(
-        (entry) =>
-          entry.sourceEnvironmentId !== environmentId &&
-          entry.targetEnvironmentId !== environmentId,
-      );
-      if (kept.length < remembered.length) save(COPY_DESTINATIONS_STORAGE_KEY, kept);
-    },
+    forgetEnvironment,
   };
+
+  /** The machine was removed here: its copies end, and where they went is forgotten. */
+  function forgetEnvironment(environmentId: EnvironmentId): void {
+    if (!load.isRead()) forgotten.add(environmentId);
+    const { entries, records } = manager.store.getState();
+    const concerns = (record: ProjectCopyEntry["record"]) =>
+      record.targetEnvironmentId === environmentId || record.sourceEnvironmentId === environmentId;
+    for (const { copyId, record, running } of Object.values(entries)) {
+      if (!running || !concerns(record)) continue;
+      const stop = manager.store.subscribe((state) => {
+        if (state.entries[copyId]?.running) return;
+        stop();
+        // After the copy said how it ended, which is about a machine nobody knows any more.
+        queueMicrotask(() => manager.forgetProjectCopy(copyId));
+      });
+      manager.cancelProjectCopy(copyId);
+      // Once the machine works on its own, only it can cancel, and nobody reaches it any more.
+      manager.detachProjectCopy(copyId);
+    }
+    for (const record of records) {
+      if (concerns(record)) manager.forgetProjectCopy(record.copyId);
+    }
+    const remembered = rememberedDestinations() ?? [];
+    const kept = remembered.filter(
+      (entry) =>
+        entry.sourceEnvironmentId !== environmentId && entry.targetEnvironmentId !== environmentId,
+    );
+    if (kept.length < remembered.length) save(COPY_DESTINATIONS_STORAGE_KEY, kept);
+  }
 }
 
 export type PhoneCopies = ReturnType<typeof createPhoneCopies>;
