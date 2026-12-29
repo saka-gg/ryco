@@ -206,16 +206,7 @@ public struct RycoMachineControl: View {
   public var body: some View {
     Button(action: action) {
       HStack(spacing: .ryco.x2) {
-        RycoLineIcon(kind?.lineGlyph ?? .machines, size: 20)
-          .overlay(alignment: .bottomTrailing) {
-            if warns {
-              RycoLineIcon(.warning, size: 12)
-                .foregroundStyle(.ryco.warning)
-                .padding(1)
-                .background(.ryco.screen, in: RoundedRectangle(cornerRadius: 5))
-                .offset(x: 6, y: 5)
-            }
-          }
+        MachineGlyph(kind: kind, warns: warns)
         VStack(alignment: .leading, spacing: 0) {
           Text(title).rycoFont(size: 13, lineHeight: 17, .bold)
           Text(detail)
@@ -235,6 +226,24 @@ public struct RycoMachineControl: View {
       .contentShape(RycoTouchShape(.capsule))
     }
     .buttonStyle(.rycoPress)
+  }
+}
+
+private struct MachineGlyph: View {
+  let kind: RycoMachineKind?
+  let warns: Bool
+
+  var body: some View {
+    RycoLineIcon(kind?.lineGlyph ?? .machines, size: 20)
+      .overlay(alignment: .bottomTrailing) {
+        if warns {
+          RycoLineIcon(.warning, size: 12)
+            .foregroundStyle(.ryco.warning)
+            .padding(1)
+            .background(.ryco.screen, in: RoundedRectangle(cornerRadius: 5))
+            .offset(x: 6, y: 5)
+        }
+      }
   }
 }
 
@@ -372,8 +381,15 @@ public struct RycoMachinePicker: View {
   private let allowsAll: Bool
   private let allStatus: String
   private let allDetail: String
-  private let edge: HorizontalAlignment
+  private let look: Look
   private let onManage: () -> Void
+
+  public enum Look: Sendable {
+    /// ``RycoMachineControl``, at a tab's top left.
+    case control
+    /// Its symbol alone, for the end of a bar that has a title and other buttons.
+    case icon
+  }
 
   private enum Panel: Identifiable {
     case machines
@@ -386,11 +402,10 @@ public struct RycoMachinePicker: View {
   ///   - allowsAll: offers "All machines"; off for a tab that reads one machine at a time.
   ///   - allStatus: what the control says under "All machines", such as "2 online".
   ///   - allDetail: what the panel says beside "All machines", such as "2 of 3 online".
-  ///   - edge: the side of the bar it stands at.
   public init(
     _ machines: [RycoMachine], selection: Binding<String?>, title: String = "Show work from",
     allowsAll: Bool = true, allStatus: String, allDetail: String,
-    edge: HorizontalAlignment = .leading, onManage: @escaping () -> Void
+    look: Look = .control, onManage: @escaping () -> Void
   ) {
     self.machines = machines
     _selection = selection
@@ -398,7 +413,7 @@ public struct RycoMachinePicker: View {
     self.allowsAll = allowsAll
     self.allStatus = allStatus
     self.allDetail = allDetail
-    self.edge = edge
+    self.look = look
     self.onManage = onManage
   }
 
@@ -420,13 +435,30 @@ public struct RycoMachinePicker: View {
     let shown = shown
     let name = shown?.name ?? "All machines"
     let state = shown?.state ?? allStatus
-    RycoMachineControl(
-      name, detail: state, kind: shown?.kind,
-      warns: (shown.map { [$0] } ?? machines).contains { $0.tone != .connected }
-    ) { panel = .machines }
+    let warns = (shown.map { [$0] } ?? machines).contains { $0.tone != .connected }
+    Group {
+      switch look {
+      case .control:
+        RycoMachineControl(name, detail: state, kind: shown?.kind, warns: warns) {
+          panel = .machines
+        }
+      case .icon:
+        Button {
+          panel = .machines
+        } label: {
+          MachineGlyph(kind: shown?.kind, warns: warns)
+            .foregroundStyle(shown == nil ? .ryco.icon : .ryco.accentStrong)
+            .frame(width: .ryco.touchTarget, height: .ryco.touchTarget)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.rycoPress(opacity: 0.6))
+      }
+    }
     .accessibilityLabel("Machine: \(name), \(state). \(title)")
     .sensoryFeedback(.selection, trigger: picks)
-    .rycoPanel(item: $panel, place: { _ in .header(edge, width: 316) }) { _ in
+    .rycoPanel(
+      item: $panel, place: { _ in .header(look == .icon ? .trailing : .leading, width: 316) }
+    ) { _ in
       RycoMachinePanel(
         all: allowsAll && machines.count > 1 ? ("All machines", allDetail) : nil,
         machines: machines, selection: shown?.id, retryTitle: nil, manageTitle: "Manage machines…"

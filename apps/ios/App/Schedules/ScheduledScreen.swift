@@ -74,7 +74,7 @@ struct ScheduledScreen: View {
             state.machines.map(RycoMachine.init), selection: $environmentId,
             title: state.machinesTitle,
             allStatus: state.machinesStatus, allDetail: state.machinesDetail,
-            edge: .trailing
+            look: .icon
           ) {
             router.open(ConnectionsRoute())
           }

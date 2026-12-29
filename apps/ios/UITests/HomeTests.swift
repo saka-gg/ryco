@@ -129,6 +129,26 @@ import XCTest
     screenshotInBothAppearances("busy pinned")
   }
 
+  func testHoldingTheButtonOpensTheAutomationsOfAllMachines() async throws {
+    let node = try ScratchNode()
+    try await launch(.busy, on: node, machines: 3)
+    app.buttons["chats.new"].press(forDuration: 1)
+    let entry = app.buttons["panel.automations"]
+    try require(entry, "Holding the button does not offer the automations.")
+    entry.tap()
+    try require(app.navigationBars["Automations"], "The automations did not open.")
+    let machines = app.buttons["automations.machines"]
+    try require(machines, "The automations do not say which machines they are of.", within: 30)
+    screenshotInBothAppearances("automations")
+    machines.tap()
+    let desktop = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Desktop'")).firstMatch
+    try require(desktop, "The machines are not listed.")
+    screenshotInBothAppearances("automations machines")
+    desktop.tap()
+    try waitUntil(machines, "does not name the chosen machine") { $0.label.contains("Desktop") }
+    screenshotInBothAppearances("automations of one")
+  }
+
   func testChoosesAMachineAndAProject() async throws {
     let node = try ScratchNode()
     try await launch(.busy, on: node, machines: 3)
