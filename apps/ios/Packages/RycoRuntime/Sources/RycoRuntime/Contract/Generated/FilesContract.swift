@@ -507,23 +507,23 @@ public struct FilesMentionCommand: BridgeCommand, Codable, Hashable {
   public static let name = "files.mention"
 
   public struct Result: Codable, Hashable, Sendable {
-    public var newChatPrompt: String?
+    public var newChatFormId: String?
 
-    public init(newChatPrompt: String?) {
-      self.newChatPrompt = newChatPrompt
+    public init(newChatFormId: String?) {
+      self.newChatFormId = newChatFormId
     }
 
     private enum CodingKeys: String, CodingKey {
-      case newChatPrompt
+      case newChatFormId
     }
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
-      try container.encode(self.newChatPrompt, forKey: .newChatPrompt)
+      try container.encode(self.newChatFormId, forKey: .newChatFormId)
     }
 
     public static func == (left: Result, right: Result) -> Bool {
-      guard ExactText.equal(left.newChatPrompt, right.newChatPrompt) else { return false }
+      guard ExactText.equal(left.newChatFormId, right.newChatFormId) else { return false }
       return true
     }
   }
@@ -605,12 +605,14 @@ public struct FilesRow: Codable, Hashable, Sendable {
 
 public struct FilesRecent: Codable, Hashable, Sendable {
   public var id: String
+  public var path: String
   public var name: String
   public var folder: String
   public var accessibilityLabel: String
 
-  public init(id: String, name: String, folder: String, accessibilityLabel: String) {
+  public init(id: String, path: String, name: String, folder: String, accessibilityLabel: String) {
     self.id = id
+    self.path = path
     self.name = name
     self.folder = folder
     self.accessibilityLabel = accessibilityLabel
@@ -618,6 +620,7 @@ public struct FilesRecent: Codable, Hashable, Sendable {
 
   public static func == (left: FilesRecent, right: FilesRecent) -> Bool {
     guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.path, right.path) else { return false }
     guard ExactText.equal(left.name, right.name) else { return false }
     guard ExactText.equal(left.folder, right.folder) else { return false }
     guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
@@ -912,5 +915,5 @@ public struct FilesFileTexts: Codable, Hashable, Sendable {
 }
 
 public enum FilesContract {
-  public static let fingerprint = "d1014c04a58ad082"
+  public static let fingerprint = "5425e190c1690abe"
 }

@@ -21,6 +21,7 @@ import { failureOf, implementFeature, type Feature } from "../../bridge/implemen
 import { subscribeAll } from "../../bridge/source.ts";
 import { registerEnvironmentDevicePurge } from "../../persistence/environmentDevicePurge.ts";
 import type { PhoneCore } from "../../runtime.ts";
+import { unstartedChatRef } from "../composer/unstartedChats.ts";
 import { browserRows, createFolders } from "./browser.ts";
 import { filesContract } from "./contract.ts";
 import { fileLanguage, folderOf, isDocumentPath, otherFileFailure, textBytes } from "./model.ts";
@@ -71,6 +72,8 @@ function failureMessage(t: FilesT, error: string, limit = WORKSPACE_FILE_PREVIEW
       return message(t("files.outside"), t("files.outsideDetail"), null);
     case "denied":
       return message(t("files.denied"), t("files.deniedDetail"), t("files.retry"));
+    case "binary":
+      return message(t("files.binary"), t("files.binaryDetail"), null);
     case "other":
       return message(t("files.fileFailed"), t("projects.failed"), t("files.retry"));
   }
@@ -103,7 +106,7 @@ export function filesFeature(core: PhoneCore): Feature {
   const places = createPlaces(core);
   const folders = createFolders();
   const files = createOpenFiles();
-  const { drafts } = core.composer.services;
+  const { drafts, newId } = core.composer.services;
   // A machine that is forgotten, by hand or with the account, takes what was read of it along.
   registerEnvironmentDevicePurge((environmentId) => {
     folders.forget(environmentId);
@@ -115,7 +118,9 @@ export function filesFeature(core: PhoneCore): Feature {
   const noPlace = (t: FilesT, scope: FilesScopeParams) =>
     places.isSettled(scope.environmentId)
       ? { title: t("files.noWorkspace"), detail: t("files.noWorkspaceDetail"), retry: null }
-      : null;
+      : places.isAway(scope.environmentId)
+        ? { title: t("files.offline"), detail: t("files.offlineDetail"), retry: null }
+        : null;
   const offline = (t: FilesT, { refusal }: FilesPlace) => ({
     title: t("files.offline"),
     detail: refusal ?? t("files.offlineDetail"),
@@ -176,7 +181,8 @@ export function filesFeature(core: PhoneCore): Feature {
         canCollapse: search === null && folder.expanded.size > 0,
       };
       if (search !== null) {
-        const found = search.rows ?? [];
+        // Rows of an earlier query stay only until the machine can answer this one.
+        const found = away && search.answered !== search.query ? [] : (search.rows ?? []);
         const message =
           found.length > 0 || isSearching
             ? null
@@ -401,6 +407,7 @@ export function filesFeature(core: PhoneCore): Feature {
         const place = places.read(scope);
         const path = place && pathInside(place, scope.path);
         if (place === null || path === null || place.api === null) {
+          if (place !== null && path !== null) files.missed(place, path);
           throw bytesFailure("failed", place?.refusal ?? t("files.offlineDetail"));
         }
         const { api, cwd } = place;
@@ -444,6 +451,7 @@ export function filesFeature(core: PhoneCore): Feature {
           return { base64: bytesToBase64(read.bytes), mimeType: read.mimeType };
         } catch (error) {
           if (error instanceof Error && error.name === "CommandFailure") throw error;
+          files.missed(place, path);
           const reason = error instanceof Error ? error.message : "";
           throw bytesFailure("failed", failureMessage(t, reason, limit).message.detail, error);
         }
@@ -452,14 +460,20 @@ export function filesFeature(core: PhoneCore): Feature {
         const place = places.read(scope);
         const path = (place && pathInside(place, scope.path)) ?? scope.path;
         const mention = `@${serializeComposerMentionPath(path)} `;
-        if (scope.threadId === null) return { newChatPrompt: mention };
-        const key = scopedThreadKey(
-          scopeThreadRef(EnvironmentId.make(scope.environmentId), ThreadId.make(scope.threadId)),
-        );
-        drafts.replaceText(key, (text) =>
+        // A new chat's form finds the text as its draft. It is no link's prompt, which would come
+        // with a warning, and which a link could then ask to come without.
+        const newChatFormId = scope.threadId === null ? newId() : null;
+        const chat =
+          newChatFormId === null
+            ? scopeThreadRef(
+                EnvironmentId.make(scope.environmentId),
+                ThreadId.make(scope.threadId!),
+              )
+            : unstartedChatRef(newChatFormId);
+        drafts.replaceText(scopedThreadKey(chat), (text) =>
           text === "" || /\s$/u.test(text) ? `${text}${mention}` : `${text} ${mention}`,
         );
-        return { newChatPrompt: null };
+        return { newChatFormId };
       },
     },
   });

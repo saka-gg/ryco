@@ -38,7 +38,7 @@ export function createPlaces(core: PhoneCore) {
 
   function read({ environmentId: id, threadId, projectId }: FilesScopeParams): FilesPlace | null {
     const environmentId = EnvironmentIds.make(id);
-    const { projects, threads, worktrees } = workspace.read();
+    const { environments, projects, threads, worktrees } = workspace.read();
     const thread =
       threadId === null
         ? null
@@ -58,12 +58,17 @@ export function createPlaces(core: PhoneCore) {
       environmentId,
       WS_METHODS.projectsReadFile,
     );
+    // A paired machine keeps its connection while its socket is gone, so the connection alone does
+    // not say that it can be asked.
+    const isReachable = ["connected", "read-only"].includes(
+      environments.find((entry) => entry.environmentId === id)?.connectionState ?? "offline",
+    );
     const capabilities = readEnvironmentServerConfig(environmentId)?.environment.capabilities;
     return {
       key: `${id}\n${cwd}`,
       environmentId,
       cwd,
-      api: capability.allowed ? (apis.read(environmentId) ?? null) : null,
+      api: capability.allowed && isReachable ? (apis.read(environmentId) ?? null) : null,
       refusal: capability.allowed || capability.kind !== "role" ? null : capability.reason,
       readsBytes: capabilities?.projectReadFileChunk === true,
       watchesFiles: capabilities?.projectFileWatch === true,
@@ -78,6 +83,13 @@ export function createPlaces(core: PhoneCore) {
         .read()
         .environments.find((environment) => environment.environmentId === id);
       return machine === undefined || machine.shellCurrent === true || machine.stale === true;
+    },
+    /** The machine is listed, but it is not connected and nothing of it was saved. */
+    isAway: (id: string): boolean => {
+      const machine = workspace
+        .read()
+        .environments.find((environment) => environment.environmentId === id);
+      return machine?.connectionState === "offline" || machine?.connectionState === "reconnecting";
     },
     subscribe: workspace.subscribe,
   };

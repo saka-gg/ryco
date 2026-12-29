@@ -75,6 +75,7 @@ export const mobileFilesMessages = defineMessages("mobileFiles", {
   "projects.gone": "Project not found",
   "projects.goneDetail": "It is no longer on this machine.",
   "projects.offline": "Not connected. This is the last known state.",
+  "projects.offlineDetail": "The project shows up once {machine} is connected.",
   "projects.copyPath": "Copy path",
   "projects.more": "More",
   "projects.rename": "Rename",
@@ -84,10 +85,12 @@ export const mobileFilesMessages = defineMessages("mobileFiles", {
   "projects.removeTitle": "Remove “{name}”?",
   "projects.removeDetail": "The project leaves Ryco on {machine}. Files on disk are not touched.",
   "projects.removeDetailChats": {
-    one: "The project leaves Ryco on {machine}, and its {count} chat is deleted for good. Files on disk are not touched.",
+    one: "The project leaves Ryco on {machine}, and its {count} chat is deleted with it. Files on disk are not touched.",
     other:
-      "The project leaves Ryco on {machine}, and its {count} chats are deleted for good. Files on disk are not touched.",
+      "The project leaves Ryco on {machine}, and its {count} chats are deleted with it. Files on disk are not touched.",
   },
+  "projects.removeChanged":
+    "The project has a new chat, so nothing was removed. Look at it, then remove the project again.",
   "projects.cancel": "Cancel",
   "projects.notReady": "{machine} takes no changes right now. Try again once it is connected.",
   "projects.failed": "That did not work. Check the machine and try again.",
@@ -100,6 +103,7 @@ export const mobileFilesMessages = defineMessages("mobileFiles", {
   "projects.addIntro": "Choose the folder your code is in. Nothing in it changes.",
   "projects.addUp": "Up one folder",
   "projects.addNoFolders": "No folders in here",
+  "projects.addNoMatches": "No matching folders",
   "projects.addFilter": "Filter folders",
   "projects.addTypePath": "Go to a folder",
   "projects.addGo": "Go",

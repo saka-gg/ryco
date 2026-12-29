@@ -51,6 +51,13 @@ private struct FileContentView: View {
 
   private var showsRaw: Bool { choosesRaw ?? (text?.line != nil) }
 
+  private var hasFile: Bool {
+    switch state.content {
+    case .text, .image, .document: true
+    case .loading, .message: false
+    }
+  }
+
   private var isRendered: Bool { text?.canRender == true && !showsRaw }
 
   var body: some View {
@@ -61,6 +68,13 @@ private struct FileContentView: View {
         content(wraps: wraps)
       }
       .toolbar { ToolbarItem(placement: .primaryAction) { menu(wraps: wraps) } }
+    }
+    // Forgotten with its machine, or not the reader's to see anymore: the copies made of it go too.
+    .onChange(of: hasFile) {
+      guard !hasFile else { return }
+      preview = nil
+      shared = nil
+      exports = FileExports()
     }
     .navigationTitle(state.name)
     .navigationBarTitleDisplayMode(.inline)
@@ -104,11 +118,11 @@ private struct FileContentView: View {
     case .loading:
       ProgressView().tint(.ryco.spinner).frame(maxWidth: .infinity, maxHeight: .infinity)
     case .message(let content):
-      RycoEmptyState(
-        content.message.title, detail: content.message.detail, variant: .plain,
-        actionTitle: content.message.retry, action: refresh
-      )
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      RycoCenteredContent {
+        RycoEmptyState(
+          content.message.title, detail: content.message.detail, variant: .plain,
+          actionTitle: content.message.retry, action: refresh)
+      }
     case .text where isRendered:
       RenderedFile(place: place, path: state.path, pages: pages)
     case .text(let text):
@@ -122,13 +136,14 @@ private struct FileContentView: View {
         command: place.bytes(of: state.path), version: image.version, name: state.name,
         texts: texts)
     case .document:
-      RycoEmptyState(
-        state.name, detail: texts.documentDetail, variant: .plain,
-        actionTitle: texts.openDocument
-      ) {
-        fetch { preview = $0 }
+      RycoCenteredContent {
+        RycoEmptyState(
+          state.name, detail: texts.documentDetail, variant: .plain,
+          actionTitle: texts.openDocument
+        ) {
+          fetch { preview = $0 }
+        }
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
 
@@ -161,12 +176,7 @@ private struct FileContentView: View {
   }
 
   private func actions(wraps: Bool) -> [RycoMenuAction] {
-    let hasFile =
-      switch state.content {
-      case .text, .image, .document: true
-      case .loading, .message: false
-      }
-    return [
+    [
       .init(
         id: Action.find.rawValue, title: texts.find, systemImage: "magnifyingglass",
         isHidden: text == nil),
@@ -203,10 +213,13 @@ private struct FileContentView: View {
   private func fetch(then done: @escaping @MainActor (URL) -> Void) {
     guard !isFetching else { return }
     isFetching = true
+    let exports = exports
     Task {
       defer { isFetching = false }
       do {
-        done(try await exports.fetch(place.bytes(of: state.path), named: state.name, from: core))
+        let file = try await exports.fetch(place.bytes(of: state.path), named: state.name, from: core)
+        // The file may have gone meanwhile, and its copies with it.
+        if exports === self.exports { done(file) }
       } catch {
         CoreNotices.shared.say(texts.shareFailed, detail: error.localizedDescription)
       }
@@ -237,9 +250,11 @@ private struct FileImage: View {
       if let image {
         ZoomableImage(image: image, label: name)
       } else if let failure {
-        RycoEmptyState(
-          texts.bytesFailed, detail: failure, variant: .plain, actionTitle: texts.retry
-        ) { attempt += 1 }
+        RycoCenteredContent {
+          RycoEmptyState(
+            texts.bytesFailed, detail: failure, variant: .plain, actionTitle: texts.retry
+          ) { attempt += 1 }
+        }
       } else {
         ProgressView().tint(.ryco.spinner)
       }
@@ -273,6 +288,7 @@ private struct RenderedFile: View {
     let (core, place, path) = (core, place, path)
     ScrollView {
       MarkdownView(pages.map(\.text).joined(separator: "\n"))
+        .markdownIsKept(false)
         .markdownLinkAction { link in
           switch link {
           case .url(let url): openURL(url)

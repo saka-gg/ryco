@@ -13,6 +13,7 @@ public struct MarkdownView: View {
   @Environment(\.rycoTypography) private var typography
   @Environment(\.markdownLinkAction) private var linkAction
   @Environment(\.markdownImageLoader) private var imageLoader
+  @Environment(\.markdownIsKept) private var isKept
   @Environment(\.openURL) private var openURL
   @State private var revision = Revision()
 
@@ -42,7 +43,7 @@ public struct MarkdownView: View {
           } else if case .url(let url) = link {
             openURL(url)
           }
-        }, loadImage: imageLoader.load),
+        }, loadImage: imageLoader.load, isKept: isKept),
       revision: revision, revisionNumber: revision.number)
   }
 
@@ -105,6 +106,8 @@ public typealias MarkdownImageLoader =
 struct MarkdownActions {
   var open: @MainActor (MarkdownLink) -> Void
   var loadImage: MarkdownImageLoader
+  /// Whether the document stays in memory once its view is gone.
+  var isKept = true
 }
 
 private struct LinkAction: Sendable {
@@ -119,6 +122,7 @@ private struct ImageLoader: Sendable {
 extension EnvironmentValues {
   @Entry fileprivate var markdownLinkAction: LinkAction?
   @Entry fileprivate var markdownImageLoader = ImageLoader()
+  @Entry fileprivate var markdownIsKept = true
 }
 
 extension View {
@@ -134,6 +138,11 @@ extension View {
   /// loads.
   public func markdownImageLoader(_ loader: @escaping MarkdownImageLoader) -> some View {
     environment(\.markdownImageLoader, ImageLoader(load: loader))
+  }
+
+  /// Without it, a text that was laid out stays in memory for a while, to be shown again at once.
+  public func markdownIsKept(_ isKept: Bool) -> some View {
+    environment(\.markdownIsKept, isKept)
   }
 }
 

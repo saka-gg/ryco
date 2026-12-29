@@ -262,8 +262,19 @@ final class CodeCanvas: UIView, UITextViewDelegate {
 }
 
 final class CodeInnerTextView: UITextView {
+  /// The most text, in UTF-16 units, that assistive technology gets in paragraphs.
+  private static let longestInParagraphs = 20_000
+
   weak var sideways: UIScrollView?
   var didLayOut: (() -> Void)?
+
+  /// The system compares the attributes of every paragraph to list them, which holds the main
+  /// thread for minutes in a file of thousands of colored lines. A long text stays one element,
+  /// which VoiceOver reads by line all the same.
+  override var accessibilityElements: [Any]? {
+    get { textStorage.length > Self.longestInParagraphs ? nil : super.accessibilityElements }
+    set { super.accessibilityElements = newValue }
+  }
 
   override func layoutSubviews() {
     super.layoutSubviews()

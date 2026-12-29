@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@ryco/client-runtime/scoped";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -9,6 +10,7 @@ import {
   thread,
 } from "../../../test/support/chatsHost.ts";
 import { eventually, settle } from "../../../test/support/eventually.ts";
+import { unstartedChatRef } from "../composer/unstartedChats.ts";
 import { purgeEnvironmentDeviceData } from "../../persistence/environmentDevicePurge.ts";
 import { filesContract } from "./contract.ts";
 import { filesFeature } from "./feature.ts";
@@ -33,12 +35,19 @@ const searchEntries = vi.fn();
 const readFile = vi.fn();
 let host: Awaited<ReturnType<typeof start>>;
 
-async function start() {
+async function start({ synced = true, watch = undefined as unknown } = {}) {
   const started = await startMachinesHost(filesContract, filesFeature, {
     start: (core) => core.composer.start(),
-    api: { projects: { listEntries, searchEntries, readFile } },
+    api: { projects: { listEntries, searchEntries, readFile, subscribeFileChanges: watch } },
   });
-  started.addMachine(STUDIO, "Mac Studio");
+  started.addMachine(STUDIO, "Mac Studio", undefined, (config) => ({
+    ...config,
+    environment: {
+      ...config.environment,
+      capabilities: { ...config.environment.capabilities, projectFileWatch: watch !== undefined },
+    },
+  }));
+  if (!synced) return started;
   started.sync([thread("chat", { worktreePath: "/work/trees/login" })], {
     projects: [project("ryco", "ryco")],
     worktrees: [],
@@ -120,7 +129,10 @@ describe("the file browser", () => {
     expect(signal.aborted).toBe(true);
   });
 
-  it("says that the machine is away in the middle of a search, and asks again once it is back", async () => {
+  it.each([
+    ["its connection is gone", (on: typeof host, isOn: boolean) => on.setConnected(STUDIO, isOn)],
+    ["only its socket is", (on: typeof host, isOn: boolean) => on.setSocketOpen(STUDIO, isOn)],
+  ])("says that the machine is away in a search when %s, and asks again", async (_, setOnline) => {
     const browser = host.open("browser", CHAT);
     await eventually(() => expect(names(browser)).toHaveLength(2));
     searchEntries.mockReturnValue(new Promise(() => {}));
@@ -128,7 +140,7 @@ describe("the file browser", () => {
     await eventually(() => expect(browser.read().state.searchBusy).toBe(true));
     await eventually(() => expect(searchEntries).toHaveBeenCalledTimes(1));
 
-    host.setConnected(STUDIO, false);
+    setOnline(host, false);
     await eventually(() =>
       expect(browser.read().state).toMatchObject({
         searchBusy: false,
@@ -137,7 +149,7 @@ describe("the file browser", () => {
       }),
     );
     searchEntries.mockResolvedValue({ entries: [entry("src/lib/util.ts")], truncated: false });
-    host.setConnected(STUDIO, true);
+    setOnline(host, true);
     await eventually(() => expect(names(browser)).toEqual(["src/lib/util.ts"]));
   });
 
@@ -172,6 +184,32 @@ describe("the file browser", () => {
     await eventually(() => expect(file.read().lists.pages).toHaveLength(1));
   });
 
+  it("reads again what was cleared while its text was on the way", async () => {
+    let answer = (_: unknown) => {};
+    const good = await readFile({ relativePath: "src/app.ts" });
+    readFile.mockClear();
+    readFile.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const file = host.open("file", { ...CHAT, path: "src/app.ts", line: null });
+    await eventually(() => expect(readFile).toHaveBeenCalledTimes(1));
+    await purgeEnvironmentDeviceData(STUDIO);
+    await eventually(() => expect(file.read().lists.pages).toHaveLength(1));
+    answer({ ...(good as object), contents: "late", version: "v0" });
+    await settle();
+    expect(file.read().lists.pages.map((page) => page.text)).toEqual(["one\ntwo"]);
+  });
+
+  it("does not load forever when the machine is away and nothing was saved", async () => {
+    host.dispose();
+    host = await start({ synced: false });
+    host.setSocketOpen(STUDIO, false);
+    for (const topic of [
+      host.open("browser", CHAT).read().state.message,
+      host.open("file", { ...CHAT, path: "a.ts", line: null }).read().state.content,
+    ]) {
+      expect(JSON.stringify(topic)).toContain("Machine not connected");
+    }
+  });
+
   it("offers another try when the list does not arrive", async () => {
     listEntries.mockRejectedValue(new Error("No."));
     const browser = host.open("browser", CHAT);
@@ -191,7 +229,9 @@ describe("a file", () => {
     expect(file.read().lists.pages.map((page) => page.text)).toEqual(["one\ntwo"]);
     const browser = host.open("browser", CHAT);
     await eventually(() =>
-      expect(browser.read().lists.recent.map((recent) => recent.id)).toEqual(["src/app.ts"]),
+      expect(browser.read().lists.recent).toMatchObject([
+        { id: "/src/app.ts", path: "src/app.ts" },
+      ]),
     );
   });
 
@@ -215,13 +255,12 @@ describe("a file", () => {
   it.each([
     ["File is too large to preview (5000000 bytes). Limit is 524288 bytes.", "Too large to show"],
     ["Binary files cannot be previewed.", "No preview for this file"],
+    ["Not a supported preview file.", "No preview for this file"],
     ["ENOENT: no such file or directory", "File not found"],
     ["ELOOP: too many symbolic links encountered, realpath '/x'", "This link leads nowhere"],
     ["EACCES: permission denied, open '/x'", "No access to this file"],
-    [
-      "Workspace file path must be relative to the project root: odd/up",
-      "Outside this folder",
-    ],
+    ["Workspace file path must be relative to the project root: odd/up", "Outside this folder"],
+    ["Workspace file path must stay within the project root.", "Outside this folder"],
     ["Something new in /Users/me/secret", "This file could not be loaded"],
   ])("says in its own words what went wrong: %s", async (answer, title) => {
     readFile.mockRejectedValue(new Error(answer));
@@ -231,6 +270,87 @@ describe("a file", () => {
     );
     expect(JSON.stringify(file.read().state.content)).not.toContain("/x");
     expect(JSON.stringify(file.read().state.content)).not.toContain("/Users");
+  });
+
+  describe("on a machine that watches files", () => {
+    let tell = (_: unknown) => {};
+    let watched: string[] = [];
+    let stopped: string[] = [];
+    beforeEach(async () => {
+      watched = [];
+      stopped = [];
+      host.dispose();
+      host = await start({
+        watch: ({ cwd }: { cwd: string }, listener: typeof tell) => {
+          tell = listener;
+          watched.push(cwd);
+          return () => void stopped.push(cwd);
+        },
+      });
+    });
+    const versionOf = (file: { read: () => { state: { content: object } } }) =>
+      (file.read().state.content as { version: string }).version;
+
+    it("reads a text again that changed while it was being read", async () => {
+      let answer = (_: unknown) => {};
+      readFile.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const file = host.open("file", { ...CHAT, path: "src/app.ts", line: null });
+      await eventually(() => expect(readFile).toHaveBeenCalledTimes(1));
+      tell({ type: "changed", version: "v2" });
+      readFile.mockResolvedValue({ relativePath: "src/app.ts", contents: "new", version: "v2" });
+      answer({ relativePath: "src/app.ts", contents: "old", version: "v1" });
+      await eventually(() => expect(file.read().lists.pages[0]?.text).toBe("new"));
+      expect(readFile).toHaveBeenCalledTimes(2);
+    });
+
+    it("has an image read once, and again only when it changed", async () => {
+      const image = host.open("file", { ...CHAT, path: "a.png", line: null });
+      const first = versionOf(image);
+      tell({ type: "current", version: "v1" });
+      await settle();
+      expect(versionOf(image)).toBe(first);
+      tell({ type: "changed", version: "v2" });
+      await eventually(() => expect(versionOf(image)).not.toBe(first));
+      const second = versionOf(image);
+      // Too large for a version.
+      tell({ type: "changed", version: null });
+      await eventually(() => expect(versionOf(image)).not.toBe(second));
+    });
+
+    it.each([
+      ["was created after it was opened", { type: "deleted" }],
+      ["was too large for a version", { type: "current", version: null }],
+    ])("has an image read again that %s", async (_, first) => {
+      const image = host.open("file", { ...CHAT, path: "a.png", line: null });
+      const before = versionOf(image);
+      tell(first);
+      await settle();
+      expect(versionOf(image)).toBe(before);
+      tell({ type: "changed", version: "v2" });
+      await eventually(() => expect(versionOf(image)).not.toBe(before));
+    });
+
+    it("goes with a chat that moves to another folder", async () => {
+      const file = host.open("file", { ...CHAT, path: "src/app.ts", line: null });
+      await eventually(() => expect(file.read().lists.pages).toHaveLength(1));
+      readFile.mockResolvedValue({ relativePath: "src/app.ts", contents: "moved", version: "v9" });
+      host.sync([thread("chat", { worktreePath: "/work/trees/other" })]);
+      await eventually(() => expect(file.read().lists.pages[0]?.text).toBe("moved"));
+      expect(readFile.mock.lastCall?.[0]).toMatchObject({ cwd: "/work/trees/other" });
+      expect(watched).toEqual(["/work/trees/login", "/work/trees/other"]);
+      expect(stopped).toEqual(["/work/trees/login"]);
+    });
+
+    it("tries an image again over the next connection", async () => {
+      const image = host.open("file", { ...CHAT, path: "a.png", line: null });
+      const first = versionOf(image);
+      host.setSocketOpen(STUDIO, false);
+      const answer = await host.runCommand("files.bytes", { ...CHAT, path: "a.png" });
+      expect(answer.error).toBeDefined();
+      expect(versionOf(image)).toBe(first);
+      host.setSocketOpen(STUDIO, true);
+      await eventually(() => expect(versionOf(image)).not.toBe(first));
+    });
   });
 
   it("is shared as it is on the machine", async () => {
@@ -246,13 +366,16 @@ describe("a file", () => {
   });
 
   it("goes into a new chat's first message from a project", async () => {
-    const answer = await run("mention", { ...PROJECT, path: "README.md" });
-    expect(answer).toMatchObject({ newChatPrompt: expect.stringContaining("README.md") });
+    const { newChatFormId } = (await run("mention", { ...PROJECT, path: "README.md" })) as {
+      newChatFormId: string;
+    };
+    const key = scopedThreadKey(unstartedChatRef(newChatFormId));
+    expect(host.core.composer.services.drafts.read(key).text).toBe("@README.md ");
   });
 
   it("goes into the chat's draft as the composer writes its own mentions", async () => {
     const draft = () => host.core.composer.services.drafts.read(CHAT_KEY).text;
-    expect(await run("mention", { ...CHAT, path: "README.md" })).toEqual({ newChatPrompt: null });
+    expect(await run("mention", { ...CHAT, path: "README.md" })).toEqual({ newChatFormId: null });
     expect(draft()).toBe("@README.md ");
     await run("mention", { ...CHAT, path: 'odd/with "quotes".txt' });
     expect(draft()).toBe('@README.md @"odd/with \\"quotes\\".txt" ');

@@ -274,6 +274,15 @@ export async function startMachinesHost<Contract extends FeatureContract>(
       role,
     });
   };
+  /** The socket is gone and the paired machine's connection stays, as while it tries again. */
+  const setSocketOpen = (environmentId: EnvironmentIdType, isOpen: boolean) => {
+    const metadata = { environmentId, recordGlobal: false };
+    if (isOpen) recordWsConnectionOpened(metadata);
+    else recordWsConnectionClosed({ code: 1006, reason: "" }, metadata);
+    catalog.runtimeStore
+      .getState()
+      .patch(environmentId, { connectionState: isOpen ? "connected" : "disconnected" });
+  };
   /** Pairs a machine; its list has not arrived yet. */
   const addMachine = (
     environmentId: EnvironmentIdType,
@@ -353,6 +362,7 @@ export async function startMachinesHost<Contract extends FeatureContract>(
     addMachine,
     sync,
     setConnected,
+    setSocketOpen,
     /** The machine went away: its last list stays, as a saved copy. */
     goOffline: (environmentId: EnvironmentIdType) => {
       setConnected(environmentId, false);

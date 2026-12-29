@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  LAPTOP,
   minutesAgo,
   project,
   running,
@@ -65,11 +66,33 @@ describe("a project's page", () => {
 
   it("renames and removes the project on its machine", async () => {
     await host.runCommand("projects.rename", { ...RYCO, title: " Ryco app " });
-    await host.runCommand("projects.remove", RYCO);
+    await host.runCommand("projects.remove", { ...RYCO, chats: 2 });
     expect(host.commands()).toMatchObject([
       { type: "project.meta.update", projectId: "ryco", title: "Ryco app" },
-      { type: "project.delete", projectId: "ryco" },
+      { type: "project.delete", projectId: "ryco", force: true },
     ]);
+  });
+
+  it("does not remove a chat that the question did not name", async () => {
+    const page = host.open("page", RYCO);
+    expect(page.read().state.removal).toMatchObject({ chats: 2 });
+    expect(page.read().state.removal.detail).toContain("Files on disk are not touched");
+    const answer = await host.runCommand("projects.remove", { ...RYCO, chats: 1 });
+    expect(JSON.stringify(answer.error)).toContain("nothing was removed");
+    expect(host.commands()).toEqual([]);
+  });
+
+  it("says that the machine is away when it never sent the project", async () => {
+    host.addMachine(LAPTOP, "Laptop");
+    const page = host.open("page", { environmentId: LAPTOP, projectId: "x" });
+    expect(page.read().state.loading).toBe(true);
+    host.setSocketOpen(LAPTOP, false);
+    await eventually(() =>
+      expect(page.read().state).toMatchObject({
+        loading: false,
+        missing: { title: "Machine not connected" },
+      }),
+    );
   });
 });
 
@@ -83,6 +106,16 @@ describe("adding a project", () => {
     expect(host.commands()).toMatchObject([
       { type: "project.create", workspaceRoot: "/work/new", title: "new" },
     ]);
+  });
+
+  it("starts in the only folder a machine shares", async () => {
+    host.addMachine(LAPTOP, "Laptop", undefined, (config) => ({
+      ...config,
+      workspaceAccessRoot: "/srv/code",
+    }));
+    browse.mockResolvedValue({ parentPath: "/srv/code/", entries: [] });
+    await host.runCommand("projects.browse", { environmentId: LAPTOP, path: null });
+    expect(browse).toHaveBeenCalledWith({ partialPath: "/srv/code/" });
   });
 
   it("opens the project a folder is in already", async () => {

@@ -314,7 +314,9 @@ export function browserRows() {
       paths.map((path) => {
         const name = workspaceFileBasename(path);
         return {
-          id: path,
+          // Never a row's id in the tree, which is on the same screen: no path in it starts so.
+          id: `/${path}`,
+          path,
           name,
           folder: folderOf(path),
           accessibilityLabel: t("files.file", { name }),

@@ -7,7 +7,9 @@ struct AddProjectScreen: View {
   var body: some View {
     TopicReader(ProjectsAddTopic()) { _, state in
       if state.machines.isEmpty {
-        RycoEmptyState(state.noMachine.title, detail: state.noMachine.detail, variant: .plain)
+        RycoCenteredContent {
+          RycoEmptyState(state.noMachine.title, detail: state.noMachine.detail, variant: .plain)
+        }
       } else {
         AddProjectForm(state: state)
       }
@@ -72,7 +74,7 @@ private struct AddProjectForm: View {
             row(folder.name, symbol: "folder", id: folder.name) { go(to: folder.path) }
           }
           if folders.isEmpty {
-            Text(texts.noFolders)
+            Text(shown.folders.isEmpty ? texts.noFolders : texts.noMatches)
               .rycoFont(.footnote)
               .foregroundStyle(.ryco.foregroundMuted)
               .padding(.ryco.pageInset)

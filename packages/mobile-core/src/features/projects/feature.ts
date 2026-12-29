@@ -18,6 +18,7 @@ import {
   getBrowseParentPath,
   inferProjectTitleFromPath,
   normalizeProjectPathForDispatch,
+  resolveInitialProjectBrowsePath,
 } from "@ryco/shared/projectPaths";
 
 import { failureOf, implementFeature, type Feature } from "../../bridge/implement.ts";
@@ -181,13 +182,19 @@ export function projectsFeature(core: PhoneCore): Feature {
         const doomed = chatCount(environmentId, projectId);
         return {
           state: {
-            loading: detail === null && !settled,
+            loading: detail === null && !settled && reachable,
             missing:
-              detail === null && settled
-                ? { title: t("projects.gone"), detail: t("projects.goneDetail") }
-                : null,
+              detail !== null || (!settled && reachable)
+                ? null
+                : settled
+                  ? { title: t("projects.gone"), detail: t("projects.goneDetail") }
+                  : {
+                      title: t("files.offline"),
+                      detail: t("projects.offlineDetail", { machine: machineLabel }),
+                    },
             title: name === "" ? t("projects.title") : name,
             path: detail ? displayProjectPath(detail.project.cwd) : "",
+            fullPath: detail?.project.cwd ?? "",
             branch: branch.read(),
             machine: machineLabel,
             icon: {
@@ -209,6 +216,7 @@ export function projectsFeature(core: PhoneCore): Feature {
                 ? { title: t("projects.noChats"), detail: t("projects.noChatsDetail") }
                 : null,
             removal: {
+              chats: doomed,
               title: t("projects.removeTitle", { name }),
               detail:
                 doomed === 0
@@ -221,6 +229,7 @@ export function projectsFeature(core: PhoneCore): Feature {
               pullRequests: t("projects.pullRequests"),
               chats: t("projects.chats"),
               copyPath: t("projects.copyPath"),
+              copied: t("files.copied"),
               more: t("projects.more"),
               rename: t("projects.rename"),
               save: t("projects.renameSave"),
@@ -277,6 +286,7 @@ export function projectsFeature(core: PhoneCore): Feature {
                 machine: t("projects.addMachine"),
                 up: t("projects.addUp"),
                 noFolders: t("projects.addNoFolders"),
+                noMatches: t("projects.addNoMatches"),
                 filter: t("projects.addFilter"),
                 clearFilter: t("files.clearSearch"),
                 typePath: t("projects.addTypePath"),
@@ -306,12 +316,17 @@ export function projectsFeature(core: PhoneCore): Feature {
         );
         return {};
       },
-      remove: async ({ environmentId, projectId }) => {
-        // Without `force` the machine refuses a project that still has chats, as the sheet said.
+      remove: async ({ environmentId, projectId, chats }) => {
+        const doomed = chatCount(environmentId, projectId);
+        // Nobody agreed to lose a chat that came after the question.
+        if (doomed > chats) {
+          throw removeFailure("failed", translator()("projects.removeChanged"));
+        }
+        // Without `force` the machine refuses a project that still has chats.
         const command = buildProjectDeleteCommand({
           commandId: CommandId.make(newId()),
           projectId: ProjectId.make(projectId),
-          force: chatCount(environmentId, projectId) > 0,
+          force: doomed > 0,
         });
         await change(environmentId, command, (message, cause) =>
           removeFailure("failed", message, cause),
@@ -325,9 +340,14 @@ export function projectsFeature(core: PhoneCore): Feature {
           const machine = machineOf(workspace.read(), environmentId)?.label ?? "Ryco";
           throw browseFailure("failed", t("projects.notReady", { machine }));
         }
-        const { settings } = readEnvironmentServerConfig(id) ?? {};
-        const start = settings?.addProjectBaseDirectory?.trim() || "~/";
-        const directory = ensureBrowseDirectoryPath(path ?? start);
+        const config = readEnvironmentServerConfig(id);
+        const directory =
+          path === null
+            ? resolveInitialProjectBrowsePath({
+                workspaceAccessRoot: config?.workspaceAccessRoot,
+                configuredBaseDirectory: config?.settings.addProjectBaseDirectory,
+              })
+            : ensureBrowseDirectoryPath(path);
         try {
           validateNodeWorkspacePath(directory);
         } catch (error) {

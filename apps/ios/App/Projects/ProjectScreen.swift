@@ -12,7 +12,9 @@ struct ProjectScreen: View {
     TopicReader(ProjectsPageTopic(environmentId: environmentId, projectId: projectId)) {
       store, state in
       if let missing = state.missing {
-        RycoEmptyState(missing.title, detail: missing.detail, variant: .plain)
+        RycoCenteredContent {
+          RycoEmptyState(missing.title, detail: missing.detail, variant: .plain)
+        }
       } else if state.loading {
         ProgressView().tint(.ryco.spinner)
       } else {
@@ -38,6 +40,8 @@ private struct ProjectPage: View {
   @State private var isRenaming = false
   @State private var newTitle = ""
   @State private var isRemoving = false
+  /// As it was when the question came up: what is confirmed is what was read.
+  @State private var removal: ProjectsRemoval?
   @State private var isBusy = false
 
   private var texts: ProjectsPageTexts { state.texts }
@@ -78,11 +82,11 @@ private struct ProjectPage: View {
       Button(texts.save, action: rename)
       Button(texts.cancel, role: .cancel) {}
     }
-    .rycoAlert(state.removal.title, isPresented: $isRemoving) {
+    .rycoAlert(removal?.title ?? "", isPresented: $isRemoving) {
       Button(texts.remove, role: .destructive, action: remove)
       Button(texts.cancel, role: .cancel) {}
     } message: {
-      Text(state.removal.detail)
+      Text(removal?.detail ?? "")
     }
   }
 
@@ -148,11 +152,15 @@ private struct ProjectPage: View {
         isDisabled: !state.canChange || isBusy, startsGroup: true),
     ]) { id in
       switch id {
-      case "copy": UIPasteboard.general.string = state.path
+      case "copy":
+        UIPasteboard.general.string = state.fullPath
+        AccessibilityNotification.Announcement(texts.copied).post()
       case "rename":
         newTitle = state.title
         isRenaming = true
-      case "remove": isRemoving = true
+      case "remove":
+        removal = state.removal
+        isRemoving = true
       default: break
       }
     } label: {
@@ -172,7 +180,11 @@ private struct ProjectPage: View {
   }
 
   private func remove() {
-    run(ProjectsRemoveCommand(environmentId: environmentId, projectId: projectId)) {
+    guard let removal else { return }
+    run(
+      ProjectsRemoveCommand(
+        environmentId: environmentId, projectId: projectId, chats: removal.chats)
+    ) {
       router.close(.project)
     }
   }

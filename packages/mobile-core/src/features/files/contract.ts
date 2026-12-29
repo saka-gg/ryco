@@ -125,6 +125,7 @@ export const filesContract = defineFeature("files", {
         recent: list(
           Schema.Struct({
             id: Schema.String,
+            path: Schema.String,
             name: Schema.String,
             folder: Schema.String,
             accessibilityLabel: Schema.String,
@@ -189,8 +190,8 @@ export const filesContract = defineFeature("files", {
     mention: command({
       payload: Schema.Struct({ ...FilesScope, path: Schema.String }),
       result: Schema.Struct({
-        /** For a project's folder: what a new chat starts with. */
-        newChatPrompt: Schema.NullOr(Schema.String),
+        /** For a project's folder: the form of a new chat, which has the file in its draft. */
+        newChatFormId: Schema.NullOr(Schema.String),
       }),
     }),
   },

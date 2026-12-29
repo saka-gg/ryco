@@ -37,6 +37,7 @@ const PageTexts = Schema.Struct({
   pullRequests: Schema.String,
   chats: Schema.String,
   copyPath: Schema.String,
+  copied: Schema.String,
   more: Schema.String,
   rename: Schema.String,
   save: Schema.String,
@@ -73,6 +74,8 @@ export const projectsContract = defineFeature("projects", {
         missing: Schema.NullOr(Note),
         title: Schema.String,
         path: Schema.String,
+        /** The same without "~", to copy. */
+        fullPath: Schema.String,
         /** The branch its own folder is on; null while unknown and without git. */
         branch: Schema.NullOr(Schema.String),
         machine: Schema.String,
@@ -85,7 +88,12 @@ export const projectsContract = defineFeature("projects", {
         /** In place of the chats; null when there are some. */
         noChats: Schema.NullOr(Note),
         /** What to confirm before `remove`. */
-        removal: Note,
+        removal: Schema.Struct({
+          title: Schema.String,
+          detail: Schema.String,
+          /** How many chats it says go along; `remove` takes it back. */
+          chats: Schema.Number.check(Schema.isInt()),
+        }).annotate({ identifier: "Removal" }),
         texts: PageTexts,
       }),
       lists: { chats: list(Chat) },
@@ -109,6 +117,8 @@ export const projectsContract = defineFeature("projects", {
           machine: Schema.String,
           up: Schema.String,
           noFolders: Schema.String,
+          /** While the filter matches none. */
+          noMatches: Schema.String,
           filter: Schema.String,
           clearFilter: Schema.String,
           typePath: Schema.String,
@@ -126,8 +136,15 @@ export const projectsContract = defineFeature("projects", {
       result: Empty,
       errors: ["failed"],
     }),
-    /** Takes the project and its chats out of Ryco, after the person confirmed `removal`. */
-    remove: command({ payload: Schema.Struct(Project), result: Empty, errors: ["failed"] }),
+    /**
+     * Takes the project and its chats out of Ryco, after the person confirmed `removal`. Refused
+     * when there are more chats by now than it named.
+     */
+    remove: command({
+      payload: Schema.Struct({ ...Project, chats: Schema.Number.check(Schema.isInt()) }),
+      result: Empty,
+      errors: ["failed"],
+    }),
     /** The folders in one of a machine; null for where its code usually is. */
     browse: command({
       payload: Schema.Struct({

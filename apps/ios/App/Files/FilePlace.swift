@@ -28,9 +28,9 @@ struct FilePlace: Hashable {
         FilesMentionCommand(
           environmentId: environmentId, threadId: threadId, projectId: projectId, path: path))
       guard let answer else { return }
-      if let prompt = answer.newChatPrompt {
+      if let formId = answer.newChatFormId {
         router.open(
-          NewTaskRoute(environmentId: environmentId, projectId: projectId, prompt: prompt))
+          NewTaskRoute(environmentId: environmentId, projectId: projectId, formId: formId))
       } else if let threadId {
         router.goBack(to: ThreadRoute(environmentId: environmentId, threadId: threadId)) {
           $0.environmentId == environmentId && $0.threadId == threadId

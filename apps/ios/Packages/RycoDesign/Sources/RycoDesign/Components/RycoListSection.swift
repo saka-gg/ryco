@@ -369,7 +369,7 @@ public struct RycoSearchField: View {
       }
     }
     .padding(.horizontal, .ryco.x3)
-    .frame(height: 44)
+    .frame(minHeight: .ryco.touchTarget)
     .background(.ryco.card, in: .ryco(.control))
   }
 }

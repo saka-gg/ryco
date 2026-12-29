@@ -17,6 +17,8 @@ struct NewTaskRoute: AppRoute {
   var share: String?
   var localTaskId: String?
   var chat: String?
+  /// A form whose draft is there already. A link gains nothing by it: it cannot know one.
+  var formId: String?
 
   var screen: some View { NewTaskScreen(self) }
 }

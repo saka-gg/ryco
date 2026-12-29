@@ -62,7 +62,7 @@ final class MarkdownContainer: PlatformView {
     scrollObservation = nil
     for view in views.values { view.detach() }
     views = [:]
-    if let document { DocumentCache.shared.put(document) }
+    if let document, actions?.isKept != false { DocumentCache.shared.put(document) }
     document = nil
   }
 

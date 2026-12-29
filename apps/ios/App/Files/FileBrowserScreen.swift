@@ -195,6 +195,7 @@ private struct FileTreeRow: View {
     .contextMenu {
       FileRowMenu(path: row.id, isFolder: row.isFolder, place: place, texts: texts)
     }
+    .tint(.ryco.icon)
     .accessibilityElement(children: .ignore)
     .accessibilityAddTraits(.isButton)
     .accessibilityLabel(row.accessibilityLabel)
@@ -230,9 +231,9 @@ private struct FileRecentRow: View {
   let texts: FilesBrowserTexts
 
   var body: some View {
-    RouteLink(place.route(to: file.id)) {
+    RouteLink(place.route(to: file.path)) {
       HStack(spacing: .ryco.x3) {
-        RycoFileIcon(path: file.id, size: 17).frame(width: 20)
+        RycoFileIcon(path: file.path, size: 17).frame(width: 20)
         Text(file.name).rycoFont(.body).foregroundStyle(.ryco.foreground)
           .lineLimit(1).truncationMode(.middle).layoutPriority(1)
         Text(file.folder).rycoFont(.caption).foregroundStyle(.ryco.foregroundTertiary)
@@ -244,9 +245,10 @@ private struct FileRecentRow: View {
       .contentShape(.rect)
     }
     .buttonStyle(.rycoPress(opacity: 0.8, fill: .ryco.subtle, in: .rect))
-    .contextMenu { FileRowMenu(path: file.id, isFolder: false, place: place, texts: texts) }
+    .contextMenu { FileRowMenu(path: file.path, isFolder: false, place: place, texts: texts) }
+    .tint(.ryco.icon)
     .accessibilityLabel(file.accessibilityLabel)
-    .accessibilityIdentifier("files.recent.\(file.id)")
+    .accessibilityIdentifier("files.recent.\(file.path)")
   }
 }
 
@@ -260,8 +262,11 @@ private struct FileRowMenu: View {
   @Environment(Router.self) private var router
 
   var body: some View {
-    Button(texts.mention, systemImage: "at") { place.mention(path, core: core, router: router) }
-    Button(texts.copyPath, systemImage: "doc.on.doc") {
+    RycoMenuItems([
+      .init(id: "mention", title: texts.mention, systemImage: "at"),
+      .init(id: "copy", title: texts.copyPath, systemImage: "doc.on.doc"),
+    ]) { id in
+      if id == "mention" { return place.mention(path, core: core, router: router) }
       UIPasteboard.general.string = path
       AccessibilityNotification.Announcement(texts.copied).post()
     }

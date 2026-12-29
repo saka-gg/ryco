@@ -17,6 +17,13 @@ export interface OpenFile {
   readonly loading: boolean;
   /** Changes with each notice of a change on the machine. */
   readonly version: string;
+  /**
+   * The version the machine named last for a file whose bytes the app reads itself; null for a
+   * large one, which has none.
+   */
+  readonly noticed: string | null | undefined;
+  /** The app's last read of those bytes failed. */
+  readonly missed: boolean;
 }
 
 const UNREAD: OpenFile = {
@@ -26,6 +33,8 @@ const UNREAD: OpenFile = {
   error: null,
   loading: false,
   version: "",
+  noticed: undefined,
+  missed: false,
 };
 
 /** The files on screen and the last few before them. Never in storage. */
@@ -35,6 +44,7 @@ export function createOpenFiles() {
   /** How many screens show a file. Those stay, however many were opened from them. */
   const followers = new Map<string, number>();
   const listeners = new Set<() => void>();
+  let revision = 0;
   const keyOf = (place: FilesPlace, path: string) => `${place.key}\n${path}`;
   const read = (place: FilesPlace, path: string) => files.get(keyOf(place, path)) ?? UNREAD;
 
@@ -53,11 +63,6 @@ export function createOpenFiles() {
     changed();
   }
 
-  /** What a read brought, unless the file was forgotten meanwhile. */
-  function settle(key: string, next: Partial<OpenFile>) {
-    if (files.has(key)) write(key, { ...next, loading: false });
-  }
-
   function load(place: FilesPlace, path: string): Promise<void> {
     const key = keyOf(place, path);
     const running = reads.get(key);
@@ -66,23 +71,37 @@ export function createOpenFiles() {
     if (api === null) return Promise.resolve();
     const held = files.get(key)?.data ?? null;
     write(key, { loading: true });
-    const settled = readFileSince(api.projects.readFile, { cwd, relativePath: path }, held)
+    /** What the read brought, unless the file was forgotten meanwhile. */
+    const settle = (next: Partial<OpenFile>) => {
+      if (reads.get(key) === settled) write(key, { ...next, loading: false });
+    };
+    const settled: Promise<void> = readFileSince(
+      api.projects.readFile,
+      { cwd, relativePath: path },
+      held,
+    )
       .then(
         (data) =>
-          settle(key, {
+          settle({
             ...(data === held ? {} : { data, ...filePages(data.contents) }),
             version: data.version,
             error: null,
           }),
         (error: unknown) =>
-          settle(key, {
+          settle({
             error: error instanceof Error && error.message !== "" ? error.message : "Failed.",
           }),
       )
-      .finally(() => reads.delete(key));
+      .finally(() => {
+        if (reads.get(key) === settled) reads.delete(key);
+      });
     reads.set(key, settled);
     return settled;
   }
+
+  /** Has the app read the bytes of a file again. */
+  const readAgain = (key: string) =>
+    write(key, { version: `again ${(revision += 1)}`, missed: false });
 
   /** Follows a file while somebody looks at it, over whichever connection there is. */
   function follow(readPlace: () => FilesPlace | null, path: string, readsText: boolean) {
@@ -104,8 +123,10 @@ export function createOpenFiles() {
       check: () => {
         const place = readPlace();
         const next = place?.api ?? null;
+        const wasOn = followed;
         hold(place && keyOf(place, path));
-        if (next === api) {
+        // A chat can move to another folder over the same connection.
+        if (next === api && followed === wasOn) {
           if (place === null || next === null || !readsText) return;
           const key = keyOf(place, path);
           if (!files.has(key) && !reads.has(key)) void load(place, path);
@@ -119,6 +140,8 @@ export function createOpenFiles() {
           // One over the connection before may still fail.
           const running = reads.get(keyOf(place, path));
           void (running?.then(() => load(place, path)) ?? load(place, path));
+        } else if (files.get(keyOf(place, path))?.missed) {
+          readAgain(keyOf(place, path));
         }
         const watch = next.projects.subscribeFileChanges;
         if (!place.watchesFiles || watch === undefined) return;
@@ -128,10 +151,30 @@ export function createOpenFiles() {
             if (readsText) void load(place, path);
             return;
           }
+          const file = files.get(key) ?? UNREAD;
+          if (!readsText) {
+            // The first one names what the app is reading already.
+            const isNew =
+              event.type === "changed" ||
+              (file.noticed !== undefined && file.noticed !== event.version);
+            if (event.version !== file.noticed) write(key, { noticed: event.version });
+            if (isNew) readAgain(key);
+            return;
+          }
           const version = event.version ?? "";
-          if (version === (files.get(key)?.version ?? "")) return;
-          if (readsText) void load(place, path);
-          else write(key, { version });
+          const isShown = () => {
+            const { version: shown, error } = files.get(key) ?? UNREAD;
+            return shown === version && error === null;
+          };
+          const running = reads.get(key);
+          if (running === undefined) {
+            if (!isShown()) void load(place, path);
+            return;
+          }
+          // The read on its way may have begun before the change.
+          void running.then(() => {
+            if (api === next && followed === key && !isShown()) void load(place, path);
+          });
         });
       },
       stop: () => {
@@ -145,10 +188,20 @@ export function createOpenFiles() {
     read,
     load,
     follow,
+    /** The app could not read the bytes: it tries again over the next connection. */
+    missed: (place: FilesPlace, path: string): void => {
+      const key = keyOf(place, path);
+      // An image inside a rendered text has no screen of its own to try again.
+      if (followers.has(key)) write(key, { missed: true });
+    },
     /** Drops every text of a machine; a read on its way brings nothing back. */
     forget: (environmentId: string): void => {
       for (const key of [...files.keys()]) {
         if (key.startsWith(`${environmentId}\n`)) files.delete(key);
+      }
+      // Whoever still shows such a file can then start a read of its own.
+      for (const key of [...reads.keys()]) {
+        if (key.startsWith(`${environmentId}\n`)) reads.delete(key);
       }
       changed();
     },

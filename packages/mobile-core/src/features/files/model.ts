@@ -91,10 +91,14 @@ export function nameMatches(path: string, query: string) {
  * What went wrong with a file beyond what the shared classification knows, from the words of the
  * machine. They name whole paths and are English, so no screen shows them.
  */
-export function otherFileFailure(message: string): "loop" | "outside" | "denied" | "other" {
+export function otherFileFailure(
+  message: string,
+): "loop" | "outside" | "denied" | "binary" | "other" {
   if (/ELOOP|symbolic links/iu.test(message)) return "loop";
-  if (/must be relative to the project root/iu.test(message)) return "outside";
+  if (/must (?:be relative to|stay within) the project root/iu.test(message)) return "outside";
   if (/EACCES|EPERM|permission denied/iu.test(message)) return "denied";
+  // An image or a PDF by name only.
+  if (/not a supported preview/iu.test(message)) return "binary";
   return "other";
 }
 

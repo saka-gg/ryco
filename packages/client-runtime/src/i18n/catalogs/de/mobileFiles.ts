@@ -83,6 +83,7 @@ export default {
   "projects.gone": "Projekt nicht gefunden",
   "projects.goneDetail": "Es ist nicht mehr auf diesem Rechner.",
   "projects.offline": "Nicht verbunden. Das ist der letzte bekannte Stand.",
+  "projects.offlineDetail": "Das Projekt erscheint, sobald {machine} verbunden ist.",
   "projects.copyPath": "Pfad kopieren",
   "projects.more": "Mehr",
   "projects.rename": "Umbenennen",
@@ -93,10 +94,12 @@ export default {
   "projects.removeDetail":
     "Das Projekt wird auf {machine} aus Ryco entfernt. Dateien auf der Festplatte bleiben unberührt.",
   "projects.removeDetailChats": {
-    one: "Das Projekt wird auf {machine} aus Ryco entfernt, und sein {count} Chat wird endgültig gelöscht. Dateien auf der Festplatte bleiben unberührt.",
+    one: "Das Projekt wird auf {machine} aus Ryco entfernt, und sein {count} Chat wird mit ihm gelöscht. Dateien auf der Festplatte bleiben unberührt.",
     other:
-      "Das Projekt wird auf {machine} aus Ryco entfernt, und seine {count} Chats werden endgültig gelöscht. Dateien auf der Festplatte bleiben unberührt.",
+      "Das Projekt wird auf {machine} aus Ryco entfernt, und seine {count} Chats werden mit ihm gelöscht. Dateien auf der Festplatte bleiben unberührt.",
   },
+  "projects.removeChanged":
+    "Das Projekt hat einen neuen Chat, deshalb wurde nichts entfernt. Sieh ihn dir an und entferne das Projekt dann erneut.",
   "projects.cancel": "Abbrechen",
   "projects.notReady":
     "{machine} nimmt gerade keine Änderungen an. Versuche es erneut, sobald der Rechner verbunden ist.",
@@ -110,6 +113,7 @@ export default {
   "projects.addIntro": "Wähle den Ordner mit deinem Code. Darin wird nichts geändert.",
   "projects.addUp": "Einen Ordner nach oben",
   "projects.addNoFolders": "Keine Ordner enthalten",
+  "projects.addNoMatches": "Keine passenden Ordner",
   "projects.addFilter": "Ordner filtern",
   "projects.addTypePath": "Zu einem Ordner gehen",
   "projects.addGo": "Los",
