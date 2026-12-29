@@ -7,11 +7,9 @@ import type { mobileAutomationsMessages } from "../en/mobileAutomations.ts";
 
 export default {
   "title.list": "Automationen",
-  "title.detail": "Automation",
   "title.new": "Neue Automation",
   "title.edit": "Automation bearbeiten",
   "machines.title": "Automationen von",
-  "projects.all": "Alle Projekte",
   "projects.none": "Kein Projekt",
 
   "list.loading": "Automationen werden geladen …",
@@ -22,7 +20,8 @@ export default {
   "list.reject": "Ablehnen",
   "list.next": "Nächster Lauf: {when}",
   "list.nextSoon": "Nächster Lauf: {when}, {rel}",
-  "list.waitingForRequest": "Läuft, wenn der Webhook aufgerufen wird",
+  "list.webhook": "Wenn der Webhook aufgerufen wird",
+  "list.webhookNext": "Wartet auf den nächsten Aufruf",
   "list.notActive": "Noch nicht aktiv",
   "list.lastRun": "Letzter Lauf {rel}: {status}",
   "list.noRuns": "Noch nicht gelaufen",
@@ -36,14 +35,14 @@ export default {
 
   "empty.title": "Arbeit nach Zeitplan",
   "empty.detail":
-    "Eine Automation gibt einem Agenten zu festen Zeiten dieselbe Aufgabe, etwa ein Review an jedem Werktagmorgen. Du genehmigst jeden Lauf, bevor er startet.",
+    "Eine Automation gibt einem Agenten zu festen Zeiten dieselbe Aufgabe, etwa ein Review an jedem Werktagmorgen. Du gibst jeden Lauf frei, bevor er startet.",
   "empty.new": "Neue Automation",
   "empty.offlineTitle": "Kein Rechner ist verbunden",
   "empty.offlineDetail":
     "Verbinde einen Rechner, um seine Automationen zu sehen und neue anzulegen.",
   "empty.offTitle": "Agent Control ist ausgeschaltet",
   "empty.offDetail":
-    "Automatisierungen brauchen es. Schalte Agent Control in den Einstellungen von {machines} ein.",
+    "Automationen brauchen es. Schalte Agent Control in den Einstellungen von {machines} ein.",
   "empty.machines": "Rechner öffnen",
   "empty.unavailableTitle": "Die Automationen konnten nicht gelesen werden",
   "empty.unavailableDetail":
@@ -59,17 +58,24 @@ export default {
   "words.at": "{every} um {time}",
   "words.zone": "{cadence}, Zeitzone {zone}",
   "words.once": "Einmal, {when}",
+  "words.yourTime": "{when} deiner Zeit",
 
   "detail.missingTitle": "Automation nicht gefunden",
   "detail.missingDetail": "Vielleicht wurde sie auf einem anderen Gerät beendet.",
+  "detail.awayTitle": "{machine} ist nicht verbunden",
+  "detail.awayDetail": "Verbinde diesen Rechner, um die Automation zu sehen.",
   "detail.enabled": "Läuft nach Zeitplan",
   "detail.enabledWebhook": "Reagiert auf den Webhook",
   "detail.nextRun": "Nächster Lauf",
   "detail.firstRun": "Erster Lauf",
   "detail.lastRun": "Letzter Lauf",
+  "detail.trigger": "Läuft, wenn",
+  "detail.triggerWebhook": "ihr Webhook aufgerufen wird",
+  "detail.lastCall": "Letzter Aufruf",
+  "detail.noCalls": "Noch nicht aufgerufen",
   "detail.ends": "Endet",
   "detail.eachRun": "Jeder Lauf",
-  "detail.runWaiting": "Ein Lauf wartet auf deine Genehmigung",
+  "detail.runWaiting": "Ein Lauf wartet auf deine Freigabe",
   "detail.runDue": "Fällig {when}. Läuft in {left} ab.",
   "detail.runDueNow": "Fällig {when}. Läuft gleich ab.",
   "detail.runMissed": {
@@ -82,8 +88,8 @@ export default {
   "detail.model": "Modell",
   "detail.chatModel": "Das Modell des Chats",
   "detail.permissions": "Berechtigungen",
-  "detail.approval": "Genehmigung",
-  "detail.approvalEach": "Du genehmigst jeden Lauf",
+  "detail.approval": "Freigabe",
+  "detail.approvalEach": "Du gibst jeden Lauf frei",
   "detail.approvalNone": "Läuft ohne Nachfrage",
   "detail.runsIn": "Läuft in",
   "detail.branch": "Ausgangsbranch",
@@ -93,11 +99,11 @@ export default {
   "detail.cancel": "Automation beenden",
   "detail.cancelTitle": "Diese Automation beenden?",
   "detail.cancelMessage":
-    "Sie endet endgültig, sobald du das genehmigst. Ihre Chats und der Laufverlauf bleiben.",
+    "Sie endet endgültig, sobald du das freigibst. Ihre Chats und der Laufverlauf bleiben.",
   "detail.cancelConfirm": "Automation beenden",
   "detail.repropose": "Erneut vorschlagen",
   "detail.keep": "Behalten",
-  "detail.approvalNote": "Eine Änderung gilt, sobald du sie genehmigst.",
+  "detail.approvalNote": "Eine Änderung gilt, sobald du sie freigibst.",
   "detail.runs": "Läufe",
   "detail.noRuns": "Läufe erscheinen hier, sobald der erste fällig ist.",
   "detail.unread": "ungelesen",
@@ -115,8 +121,6 @@ export default {
   "editor.unit.minutes": "Minuten",
   "editor.unit.hours": "Stunden",
   "editor.unit.days": "Tage",
-  "editor.less": "Seltener",
-  "editor.more": "Häufiger",
   "editor.shorter": "Kürzeres Intervall",
   "editor.longer": "Längeres Intervall",
   "editor.start": "Erster Lauf",
@@ -140,10 +144,30 @@ export default {
   "editor.on": "Ein",
   "editor.off": "Aus",
   "editor.approvalNote":
-    "Nichts startet, bis du die Automation genehmigst und danach jeden einzelnen Lauf.",
-  "editor.changeNote": "Nichts ändert sich, bis du es genehmigst.",
+    "Nichts startet, bis du die Automation freigibst und danach jeden einzelnen Lauf.",
+  "editor.changeNote": "Nichts ändert sich, bis du es freigibst.",
   "editor.unchanged": "Es wurde nichts geändert.",
+  "editor.discardTitle": "Eingaben verwerfen?",
+  "editor.discardTitleChanges": "Änderungen verwerfen?",
+  "editor.discardMessage": "Was du eingegeben hast, ist noch nicht gesichert.",
+  "editor.discard": "Verwerfen",
+  "editor.keepEditing": "Weiter bearbeiten",
 
+  "problem.title": "Gib ihr einen kurzen Namen.",
+  "problem.titleLong": "Der Name darf höchstens {max} Zeichen haben.",
+  "problem.prompt": "Schreib, was der Agent bei jedem Lauf tun soll.",
+  "problem.promptLong": "Die Aufgabe hat {length} Zeichen. Erlaubt sind höchstens {max}.",
+  "problem.noRun":
+    "Zwischen dem ersten Lauf und dem Ende liegt kein Termin. Wähle einen anderen Tag oder ein späteres Ende.",
+  "problem.model": "Wähle ein Modell.",
+  "problem.modelGone":
+    "Dieser Rechner kann {model} gerade nicht verwenden. Wähle ein anderes Modell.",
+  "problem.limit":
+    "{project} hat schon {max} aktive Automationen, mehr sind je Projekt nicht möglich. Pausiere oder beende zuerst eine.",
+  "problem.limitProject": "Dieses Projekt",
+
+  "error.unconfirmed":
+    "Es ist nicht sicher, ob das geklappt hat. Zieh nach unten, um zu aktualisieren, bevor du es erneut versuchst.",
   "error.enable":
     "Diese Automation lässt sich gerade nicht ändern. Zieh nach unten, um sie zu aktualisieren.",
   "error.gone": "Das wartet nicht mehr. Zieh nach unten, um zu aktualisieren.",

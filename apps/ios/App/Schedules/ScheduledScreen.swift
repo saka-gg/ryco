@@ -230,19 +230,26 @@ struct AutomationSwitch: View {
   let canSwitch: Bool
 
   @Environment(RycoCore.self) private var core
+  /// Where the person put it. A machine may refuse before the core's own `isOn` was ever sent
+  /// here, and then nothing else would move the switch back.
+  @State private var chosen: Bool?
 
   var body: some View {
     Toggle(
       label,
       isOn: Binding {
-        isOn
-      } set: {
-        core.send(AutomationsSetOnCommand(reference: reference, isOn: $0))
+        chosen ?? isOn
+      } set: { wanted in
+        chosen = wanted
+        Task {
+          await core.attempt(AutomationsSetOnCommand(reference: reference, isOn: wanted))
+          chosen = nil
+        }
       }
     )
     .tint(.ryco.primary)
-    .disabled(!canSwitch)
-    .sensoryFeedback(.selection, trigger: isOn)
+    .disabled(!canSwitch || chosen != nil)
+    .sensoryFeedback(.selection, trigger: chosen ?? isOn)
     .accessibilityIdentifier("automations.switch.\(reference.automationId)")
   }
 }

@@ -42,11 +42,15 @@ private struct AutomationForm: View {
 
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
+  @Environment(Stage.self) private var stage
   /// The person's typing; the core follows it.
   @State private var title: String
   @State private var prompt: String
   @FocusState private var focus: AutomationsTextField?
   @ScaledMetric(relativeTo: .subheadline) private var chipWidth: CGFloat = 44
+  @State private var asksToDiscard = false
+  /// Counts the saves that were turned down, to be felt.
+  @State private var refusals = 0
 
   init(
     formId: String, form: AutomationsForm, saveLabel: String, projects: [AutomationsChoice],
@@ -65,6 +69,48 @@ private struct AutomationForm: View {
   private var words: AutomationsEditorWords { form.words }
 
   var body: some View {
+    ScrollViewReader { page in
+      content.toolbar {
+        ToolbarItem(placement: .confirmationAction) { saveButton(on: page) }
+      }
+    }
+    .sensoryFeedback(.error, trigger: refusals)
+    .onChange(of: isDirty, initial: true) { _, isDirty in askBeforeClosing(isDirty) }
+    .rycoAlert(form.discard.title, isPresented: $asksToDiscard) {
+      Button(form.discard.keep, role: .cancel) {}
+      Button(form.discard.confirm, role: .destructive) {
+        router.close(ScheduleEditorRoute.name)
+      }
+    } message: {
+      Text(form.discard.message)
+    }
+  }
+
+  @ViewBuilder private func saveButton(on page: ScrollViewProxy) -> some View {
+    if form.isSaving {
+      ProgressView().tint(.ryco.spinner)
+    } else {
+      Button(saveLabel) { save(on: page) }
+        .disabled(!form.canSave)
+        .accessibilityIdentifier("automation.form.save")
+    }
+  }
+
+  private func askBeforeClosing(_ asks: Bool) {
+    if asks {
+      stage.asksBeforeClosing = { asksToDiscard = true }
+    } else {
+      stage.asksBeforeClosing = nil
+    }
+  }
+
+  /// The person's letters count before the core has them.
+  private var isDirty: Bool { form.isDirty || title != form.title || prompt != form.prompt }
+
+  /// The top of the form, where a refusal is.
+  private static let top = "top"
+
+  private var content: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: .ryco.x5) {
         if let refused = form.refused {
@@ -81,20 +127,10 @@ private struct AutomationForm: View {
       .padding(.horizontal, .ryco.listInset)
       .padding(.vertical, .ryco.x4)
       .disabled(form.isSaving)
+      .id(Self.top)
     }
     .scrollDismissesKeyboard(.interactively)
-    .interactiveDismissDisabled(form.isDirty)
-    .toolbar {
-      ToolbarItem(placement: .confirmationAction) {
-        if form.isSaving {
-          ProgressView().tint(.ryco.spinner)
-        } else {
-          Button(saveLabel) { save() }
-            .disabled(!form.canSave)
-            .accessibilityIdentifier("automation.form.save")
-        }
-      }
-    }
+    .interactiveDismissDisabled(isDirty)
     .onChange(of: title) { edit(.text(.init(field: .title, text: title))) }
     .onChange(of: prompt) { edit(.text(.init(field: .prompt, text: prompt))) }
     .accessibilityIdentifier("automation.form")
@@ -113,6 +149,7 @@ private struct AutomationForm: View {
         problems(.title)
       }
       .fieldPadding()
+      .id(AutomationsField.title)
       VStack(alignment: .leading, spacing: .ryco.x1) {
         label(words.prompt)
         RycoTextField(words.promptPlaceholder, text: $prompt, axis: .vertical)
@@ -123,6 +160,7 @@ private struct AutomationForm: View {
         problems(.prompt)
       }
       .fieldPadding()
+      .id(AutomationsField.prompt)
       if form.canChangeProject {
         AutomationPicker(
           title: words.project, value: form.projectLabel, choices: projects,
@@ -148,12 +186,17 @@ private struct AutomationForm: View {
         )
         .padding(.ryco.x3)
         .accessibilityIdentifier("automation.form.repeat")
-        if `repeat` == .days { weekdays }
-        if `repeat` == .interval { interval }
+        if `repeat` != .once {
+          VStack(alignment: .leading, spacing: 0) {
+            if `repeat` == .days { weekdays } else { interval }
+            problems(.interval).padding(.horizontal, .ryco.x4).padding(.bottom, .ryco.x3)
+          }
+          .id(AutomationsField.interval)
+        }
         VStack(alignment: .leading, spacing: .ryco.x1) {
           AutomationDatePicker(
             title: words.start, at: form.startsAt, latest: form.latest, timeZone: form.timeZone
-          ) { edit(.start(.init(at: $0))) }
+          ) { AutomationsEditCommand(formId: formId, edit: .start(.init(at: $0))) }
           .accessibilityIdentifier("automation.form.start")
           if let note = form.zoneNote {
             Text(note).rycoFont(.footnote).foregroundStyle(.ryco.foregroundMuted)
@@ -161,6 +204,7 @@ private struct AutomationForm: View {
           problems(.start)
         }
         .fieldPadding()
+        .id(AutomationsField.start)
         if `repeat` != .once { end }
       }
     }
@@ -214,7 +258,6 @@ private struct AutomationForm: View {
         }
       )
       .accessibilityIdentifier("automation.form.unit")
-      problems(.interval)
     }
     .fieldPadding()
   }
@@ -231,7 +274,7 @@ private struct AutomationForm: View {
     VStack(alignment: .leading, spacing: .ryco.x2) {
       AutomationDatePicker(
         title: words.end, at: form.endsAt, latest: form.latest, timeZone: form.timeZone
-      ) { edit(.end(.init(at: $0))) }
+      ) { AutomationsEditCommand(formId: formId, edit: .end(.init(at: $0))) }
       .accessibilityIdentifier("automation.form.end")
       RycoFlow(spacing: .ryco.x2) {
         ForEach(form.ends, id: \.id) { choice in
@@ -252,6 +295,7 @@ private struct AutomationForm: View {
       problems(.end)
     }
     .fieldPadding()
+    .id(AutomationsField.end)
   }
 
   private var howToRun: some View {
@@ -276,6 +320,7 @@ private struct AutomationForm: View {
           .accessibilityIdentifier("automation.form.model")
           problems(.model).padding(.horizontal, .ryco.x4)
         }
+        .id(AutomationsField.model)
         ForEach(form.options, id: \.id) { option in
           AutomationPicker(title: option.label, value: option.value, choices: option.choices) {
             edit(.modelOption(.init(option: option.id, choice: $0)))
@@ -313,7 +358,7 @@ private struct AutomationForm: View {
     core.send(AutomationsEditCommand(formId: formId, edit: edit))
   }
 
-  private func save() {
+  private func save(on page: ScrollViewProxy) {
     focus = nil
     Task {
       // What was typed last may still be on its way.
@@ -322,7 +367,19 @@ private struct AutomationForm: View {
       await core.attempt(
         AutomationsEditCommand(formId: formId, edit: .text(.init(field: .title, text: title))))
       let answer = await core.attempt(AutomationsSaveCommand(formId: formId))
-      if answer?.saved == true { router.close(ScheduleEditorRoute.name) }
+      if answer?.saved == true {
+        router.close(ScheduleEditorRoute.name)
+      } else if let problem = answer?.problem {
+        refusals += 1
+        withAnimation {
+          if let field = problem.field {
+            page.scrollTo(field, anchor: .center)
+          } else {
+            page.scrollTo(Self.top, anchor: .top)
+          }
+        }
+        AccessibilityNotification.Announcement(problem.text).post()
+      }
     }
   }
 }
@@ -375,10 +432,12 @@ private struct AutomationDatePicker: View {
   let at: Double
   let latest: Double
   let timeZone: String
-  let onChange: (Double) -> Void
+  let edit: (Double) -> AutomationsEditCommand
 
-  /// Where the wheels stand until the core has followed.
+  @Environment(RycoCore.self) private var core
+  /// Where the wheels stand until the core has followed the last of their turns.
   @State private var picked: Date?
+  @State private var following: Task<Void, Never>?
 
   private static func date(_ milliseconds: Double) -> Date {
     Date(timeIntervalSince1970: milliseconds / 1000)
@@ -391,14 +450,21 @@ private struct AutomationDatePicker: View {
       selection: Binding {
         picked ?? Self.date(at)
       } set: {
-        picked = $0
-        onChange(($0.timeIntervalSince1970 * 1000).rounded())
+        pick($0)
       }, in: min(now, Self.date(at))...max(now, Self.date(latest), Self.date(at))
     )
     .rycoFont(.body)
     .foregroundStyle(.ryco.foreground)
     .tint(.ryco.primary)
     .environment(\.timeZone, TimeZone(identifier: timeZone) ?? .current)
-    .onChange(of: at) { picked = nil }
+  }
+
+  private func pick(_ date: Date) {
+    picked = date
+    following?.cancel()
+    following = Task {
+      await core.attempt(edit((date.timeIntervalSince1970 * 1000).rounded()))
+      if !Task.isCancelled { picked = nil }
+    }
   }
 }

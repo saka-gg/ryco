@@ -136,7 +136,7 @@ export function automationsFeature(core: PhoneCore): Feature {
         editors.edit(formId, edit);
         return {};
       },
-      save: async ({ formId }) => ({ saved: await editors.save(formId) }),
+      save: ({ formId }) => editors.save(formId),
     },
   });
 }

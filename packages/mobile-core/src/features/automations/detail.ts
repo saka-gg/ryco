@@ -13,14 +13,19 @@ import {
   runStatusLabel,
   scheduleWhenLine,
 } from "@ryco/client-runtime/state/automations/words";
-import type { AutomationCentreRun, ProjectId, RuntimeMode, ThreadId } from "@ryco/contracts";
+import type {
+  AgentControlAutomationDefinition,
+  AutomationCentreRun,
+  ProjectId,
+  RuntimeMode,
+  ThreadId,
+} from "@ryco/contracts";
 import { isChatsAutomationScope } from "@ryco/shared/projectKind";
 import { countdown, toMs } from "@ryco/shared/automationSchedule";
 
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
 import { runtimeModeConfig } from "../composer/model/sessionPolicyPresentation.ts";
-import { nodeConnected } from "../settings/model/nodeSettingsTargets.ts";
 import type { automationsContract } from "./contract.ts";
 import type {
   AutomationReference,
@@ -29,7 +34,7 @@ import type {
   FoundAutomation,
 } from "./data.ts";
 import { decisionOf, switchOf } from "./list.ts";
-import { definitionCadence } from "./words.ts";
+import { definitionCadence, isElsewhere, type AutomationWords } from "./words.ts";
 
 type DetailTopic = (typeof automationsContract)["topics"]["detail"];
 type DetailValue = TopicValue<DetailTopic>;
@@ -39,6 +44,56 @@ type Run = DetailValue["lists"]["runs"][number];
 type Threads = ReturnType<AutomationsData["threads"]>;
 
 const runtimeModeLabel = (mode: RuntimeMode) => runtimeModeConfig[mode].label;
+
+/** What a proposed change changes: the shared rows, and what those leave out. */
+function writeChanges(
+  before: AgentControlAutomationDefinition,
+  after: AgentControlAutomationDefinition,
+  providers: ReturnType<AutomationsData["providersOf"]>,
+  nowMs: number,
+  words: AutomationWords,
+): Card["changes"][number][] {
+  const { t, own, time } = words;
+  const rows = diffScheduleDefinitions(
+    before,
+    after,
+    { nowMs, runtimeModeLabel, providers },
+    t,
+    time,
+  ).map((row) => ({ id: String(row.key), label: row.label, before: row.before, after: row.after }));
+  const changes = rows.filter((row) => row.id !== "when");
+  const from = before.schedule;
+  const to = after.schedule;
+  // Other days, another time of day or another kind of schedule; the shared row is English.
+  if (from.kind !== to.kind || (from.kind === "calendar" && to.kind === "calendar")) {
+    const cadence = (definition: AgentControlAutomationDefinition) =>
+      definitionCadence(definition, nowMs, words);
+    if (cadence(before) !== cadence(after))
+      changes.unshift({
+        id: "when",
+        label: t("words.diff.when"),
+        before: cadence(before),
+        after: cadence(after),
+      });
+    const endOf = (schedule: typeof from) =>
+      "endsAt" in schedule ? time.date(schedule.endsAt, nowMs) : null;
+    const [end, newEnd] = [endOf(from), endOf(to)];
+    if (newEnd !== null && newEnd !== end)
+      changes.push({ id: "ends", label: t("words.diff.ends"), before: end, after: newEnd });
+  }
+  const approval = (definition: AgentControlAutomationDefinition) =>
+    definition.runPolicy === "run-without-asking"
+      ? own("detail.approvalNone")
+      : own("detail.approvalEach");
+  if (approval(before) !== approval(after))
+    changes.push({
+      id: "approval",
+      label: own("detail.approval"),
+      before: approval(before),
+      after: approval(after),
+    });
+  return changes;
+}
 
 function writeCards(
   data: AutomationsSnapshot,
@@ -109,13 +164,7 @@ function writeCards(
       isError: false,
       changes:
         proposal.kind === "edit" && proposal.before && proposal.after
-          ? diffScheduleDefinitions(
-              proposal.before,
-              proposal.after,
-              { nowMs, runtimeModeLabel, providers },
-              t,
-              time,
-            ).map(({ key, label, before, after }) => ({ id: key, label, before, after }))
+          ? writeChanges(proposal.before, proposal.after, providers, nowMs, words)
           : [],
       buttons: [
         { action: "reject", label: reject, isPrimary: false, isEnabled },
@@ -220,15 +269,8 @@ export function createDetailTopic(
       const found = data.find(snapshot, reference);
       const node = nodes.find((each) => each.environmentId === reference.environmentId);
       if (found === null) {
-        const isLoading = snapshot.loading && node !== undefined && nodeConnected(node);
         return {
-          state: {
-            loading: isLoading ? own("list.loading") : null,
-            missing: isLoading
-              ? null
-              : { title: own("detail.missingTitle"), detail: own("detail.missingDetail") },
-            detail: null,
-          },
+          state: { ...data.absence(snapshot, reference), detail: null },
           lists: { runs: [] },
         };
       }
@@ -249,7 +291,9 @@ export function createDetailTopic(
       const target = execution.target ?? null;
       const line = scheduleWhenLine(row, nowMs, t, time);
       const title = row.title.trim() || t("detail.untitled");
-      const { schedule } = row.def;
+      const isWebhook = row.def.schedule.kind === "webhook";
+      const moment = (when: string) =>
+        isElsewhere(row.def.schedule) ? own("words.yourTime", { when }) : when;
       const detail: Detail = {
         title,
         place: [checkout?.projectName, node?.label].filter(Boolean).join(" · "),
@@ -265,31 +309,33 @@ export function createDetailTopic(
         readOnly: reason,
         cards: writeCards(snapshot, found, providers, row.projectId, editable),
         ...switchOf(row, snapshot.wanted.get(key), editable),
-        switchLabel:
-          schedule.kind === "webhook" ? own("detail.enabledWebhook") : own("detail.enabled"),
+        switchLabel: isWebhook ? own("detail.enabledWebhook") : own("detail.enabled"),
         when: [
-          line.kind === "quiet"
-            ? { id: "next", label: own("detail.nextRun"), value: line.text }
-            : {
-                id: "next",
-                label: line.kind === "first" ? own("detail.firstRun") : own("detail.nextRun"),
-                value:
-                  line.kind === "next"
-                    ? `${line.at} (${time.rel(line.nextRunAt, nowMs)})`
-                    : line.at,
-              },
+          isWebhook
+            ? { id: "trigger", label: own("detail.trigger"), value: own("detail.triggerWebhook") }
+            : line.kind === "quiet"
+              ? { id: "next", label: own("detail.nextRun"), value: line.text }
+              : line.kind === "first"
+                ? { id: "next", label: own("detail.firstRun"), value: moment(line.at) }
+                : {
+                    id: "next",
+                    label: own("detail.nextRun"),
+                    value: `${moment(line.at)} (${time.rel(line.nextRunAt, nowMs)})`,
+                  },
           ...(line.kind !== "quiet" && line.tail !== null
             ? [{ id: "rest", label: own("detail.ends"), value: line.tail }]
             : []),
-          ...(row.lastRun === null
-            ? []
-            : [
+          ...(row.lastRun !== null
+            ? [
                 {
                   id: "last",
-                  label: own("detail.lastRun"),
+                  label: isWebhook ? own("detail.lastCall") : own("detail.lastRun"),
                   value: `${runStatusLabel(row.lastRun.run.status, t)}, ${time.when(toMs(row.lastRun.run.scheduledFor), nowMs)}`,
                 },
-              ]),
+              ]
+            : isWebhook && row.automation !== null
+              ? [{ id: "last", label: own("detail.lastCall"), value: own("detail.noCalls") }]
+              : []),
         ],
         eachRun: own("detail.eachRun"),
         prompt: execution.prompt,

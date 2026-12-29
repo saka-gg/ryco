@@ -491,9 +491,22 @@ public struct AutomationsSaveCommand: BridgeCommand, Codable, Hashable {
 
   public struct Result: Codable, Hashable, Sendable {
     public var saved: Bool
+    public var problem: AutomationsSaveProblem?
 
-    public init(saved: Bool) {
+    public init(saved: Bool, problem: AutomationsSaveProblem?) {
       self.saved = saved
+      self.problem = problem
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case saved
+      case problem
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.saved, forKey: .saved)
+      try container.encode(self.problem, forKey: .problem)
     }
   }
 
@@ -1426,6 +1439,28 @@ public struct AutomationsProblem: Codable, Hashable, Sendable {
   }
 }
 
+public struct AutomationsDiscardWords: Codable, Hashable, Sendable {
+  public var title: String
+  public var message: String
+  public var confirm: String
+  public var keep: String
+
+  public init(title: String, message: String, confirm: String, keep: String) {
+    self.title = title
+    self.message = message
+    self.confirm = confirm
+    self.keep = keep
+  }
+
+  public static func == (left: AutomationsDiscardWords, right: AutomationsDiscardWords) -> Bool {
+    guard ExactText.equal(left.title, right.title) else { return false }
+    guard ExactText.equal(left.message, right.message) else { return false }
+    guard ExactText.equal(left.confirm, right.confirm) else { return false }
+    guard ExactText.equal(left.keep, right.keep) else { return false }
+    return true
+  }
+}
+
 public struct AutomationsForm: Codable, Hashable, Sendable {
   public var words: AutomationsEditorWords
   public var title: String
@@ -1456,10 +1491,11 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
   public var refused: String?
   public var note: String
   public var isDirty: Bool
+  public var `discard`: AutomationsDiscardWords
   public var isSaving: Bool
   public var canSave: Bool
 
-  public init(words: AutomationsEditorWords, title: String, prompt: String, projectLabel: String, canChangeProject: Bool, `repeat`: AutomationsRepeat?, repeats: [AutomationsRepeatChoice], weekdays: [AutomationsWeekday], interval: AutomationsInterval, startsAt: Double, endsAt: Double, latest: Double, timeZone: String, zoneNote: String?, ends: [AutomationsChoice], summary: String, places: [AutomationsChoice], placeLabel: String, chatLabel: String?, modelLabel: String, driver: String?, hasModel: Bool, options: [AutomationsModelOption], permission: String, permissions: [AutomationsChoice], problems: [AutomationsProblem], refused: String?, note: String, isDirty: Bool, isSaving: Bool, canSave: Bool) {
+  public init(words: AutomationsEditorWords, title: String, prompt: String, projectLabel: String, canChangeProject: Bool, `repeat`: AutomationsRepeat?, repeats: [AutomationsRepeatChoice], weekdays: [AutomationsWeekday], interval: AutomationsInterval, startsAt: Double, endsAt: Double, latest: Double, timeZone: String, zoneNote: String?, ends: [AutomationsChoice], summary: String, places: [AutomationsChoice], placeLabel: String, chatLabel: String?, modelLabel: String, driver: String?, hasModel: Bool, options: [AutomationsModelOption], permission: String, permissions: [AutomationsChoice], problems: [AutomationsProblem], refused: String?, note: String, isDirty: Bool, `discard`: AutomationsDiscardWords, isSaving: Bool, canSave: Bool) {
     self.words = words
     self.title = title
     self.prompt = prompt
@@ -1489,6 +1525,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     self.refused = refused
     self.note = note
     self.isDirty = isDirty
+    self.`discard` = `discard`
     self.isSaving = isSaving
     self.canSave = canSave
   }
@@ -1523,6 +1560,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     case refused
     case note
     case isDirty
+    case `discard`
     case isSaving
     case canSave
   }
@@ -1558,6 +1596,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     try container.encode(self.refused, forKey: .refused)
     try container.encode(self.note, forKey: .note)
     try container.encode(self.isDirty, forKey: .isDirty)
+    try container.encode(self.`discard`, forKey: .`discard`)
     try container.encode(self.isSaving, forKey: .isSaving)
     try container.encode(self.canSave, forKey: .canSave)
   }
@@ -1592,6 +1631,7 @@ public struct AutomationsForm: Codable, Hashable, Sendable {
     guard ExactText.equal(left.refused, right.refused) else { return false }
     guard ExactText.equal(left.note, right.note) else { return false }
     guard left.isDirty == right.isDirty else { return false }
+    guard left.`discard` == right.`discard` else { return false }
     guard left.isSaving == right.isSaving else { return false }
     guard left.canSave == right.canSave else { return false }
     return true
@@ -1886,6 +1926,33 @@ public enum AutomationsEdit: Codable, Hashable, Sendable {
   }
 }
 
+public struct AutomationsSaveProblem: Codable, Hashable, Sendable {
+  public var field: AutomationsField?
+  public var text: String
+
+  public init(field: AutomationsField?, text: String) {
+    self.field = field
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case field
+    case text
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.field, forKey: .field)
+    try container.encode(self.text, forKey: .text)
+  }
+
+  public static func == (left: AutomationsSaveProblem, right: AutomationsSaveProblem) -> Bool {
+    guard left.field == right.field else { return false }
+    guard ExactText.equal(left.text, right.text) else { return false }
+    return true
+  }
+}
+
 public enum AutomationsContract {
-  public static let fingerprint = "82a80a9623e22a0d"
+  public static let fingerprint = "77bb7c7224cf4ddf"
 }

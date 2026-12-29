@@ -72,25 +72,27 @@ const run = (id: string, status: string, fields: Record<string, unknown> = {}) =
   ...fields,
 });
 
+const automation = (fields: Record<string, unknown> = {}) => ({
+  automationId: "morning",
+  projectId: "ryco",
+  definition: definition(),
+  revision: 3,
+  enabled: true,
+  cancelled: false,
+  cancelledAt: null,
+  nextRunAt: inMinutes(60) as string | null,
+  createdAt: minutesAgo(600),
+  updatedAt: minutesAgo(600),
+  ...fields,
+});
+
 async function start() {
   const machine = {
+    automations: [automation()] as unknown[],
     runs: [] as unknown[],
     proposals: [] as unknown[],
     snapshot: vi.fn(async (): Promise<unknown> => ({
-      automations: [
-        {
-          automationId: "morning",
-          projectId: "ryco",
-          definition: definition(),
-          revision: 3,
-          enabled: true,
-          cancelled: false,
-          cancelledAt: null,
-          nextRunAt: inMinutes(60),
-          createdAt: minutesAgo(600),
-          updatedAt: minutesAgo(600),
-        },
-      ],
+      automations: machine.automations,
       runs: machine.runs,
       proposals: machine.proposals,
       unavailableRecords: 0,
@@ -215,6 +217,73 @@ describe("the list", () => {
     expect(list.read().lists.rows).toMatchObject([{ canSwitch: false }]);
     const { error } = await host.run("setOn", { reference: morning, isOn: false });
     expect(error?.code).toBe("refused");
+  });
+});
+
+describe("what a row says", () => {
+  const rowOf = async (fields: Record<string, unknown>, runs: unknown[] = []) => {
+    const { host, machine, add } = current;
+    machine.automations = [automation(fields)];
+    machine.runs = runs;
+    add(STUDIO, "Studio");
+    const list = host.open("list", everywhere);
+    await settle();
+    return list.read().lists.rows[0];
+  };
+
+  it("has a run that failed in red", async () => {
+    expect(await rowOf({}, [run("r1", "failed")])).toMatchObject({
+      last: "Last run 5m ago: Failed",
+      lastTone: "danger",
+    });
+  });
+
+  it("says so where there was none yet", async () => {
+    expect(await rowOf({})).toMatchObject({ last: "Has not run yet", lastTone: "quiet" });
+  });
+
+  it("has nothing to turn on once it ended", async () => {
+    const past = { ...definition(), schedule: { kind: "once", runAt: minutesAgo(3 * 24 * 60) } };
+    expect(await rowOf({ definition: past, nextRunAt: null })).toMatchObject({
+      hasSwitch: false,
+      next: "No runs left. It ended Jan 11.",
+      nextTone: "quiet",
+    });
+  });
+
+  it("knows one that a webhook starts, on and off", async () => {
+    const webhook = { ...definition(), schedule: { kind: "webhook" } };
+    expect(await rowOf({ definition: webhook, nextRunAt: null })).toMatchObject({
+      cadence: "When its webhook is called",
+      next: "Waiting for the next call",
+      hasSwitch: true,
+      isOn: true,
+    });
+    const topic = current.host.open("detail", morning);
+    await settle();
+    expect(topic.read().state.detail).toMatchObject({
+      switchLabel: "Answers its webhook",
+      when: [
+        { label: "Runs when", value: "Its webhook is called" },
+        { label: "Last call", value: "Not called yet" },
+      ],
+    });
+    current.machine.automations = [
+      automation({
+        definition: { ...webhook, enabled: false },
+        enabled: false,
+        nextRunAt: null,
+      }),
+    ];
+    current.machine.runs = [run("r1", "completed")];
+    await current.host.run("refresh", {});
+    await settle();
+    const { detail } = topic.read().state;
+    expect(detail).toMatchObject({ isOn: false, state: "Paused" });
+    expect(detail?.when[1]).toMatchObject({
+      label: "Last call",
+      value: expect.stringMatching(/^Thread started|^Dispatched|^Completed|^Started/),
+    });
   });
 });
 
@@ -350,6 +419,78 @@ describe("the detail", () => {
     expect(machine.command.mock.calls[0]?.[0]).toMatchObject({ kind: "read", unread: false });
   });
 
+  it("waits for the first answer, and says that a machine is away", async () => {
+    const { host, machine, add } = current;
+    machine.snapshot.mockReturnValue(new Promise(() => {}));
+    add(STUDIO, "Studio");
+    const topic = host.open("detail", morning);
+    expect(topic.read().state).toMatchObject({ missing: null, loading: "Loading automation…" });
+    await settle();
+    expect(topic.read().state).toMatchObject({ missing: null, loading: "Loading automation…" });
+    host.goOffline(STUDIO);
+    await settle();
+    expect(topic.read().state.missing?.title).toBe("Studio is not connected");
+  });
+
+  it("shows other days, another end and another approval in a change that waits", async () => {
+    const { host, machine, add } = current;
+    const days = (weekdays: number[], end: number) => ({
+      ...definition(),
+      schedule: {
+        kind: "calendar",
+        startsAt: inMinutes(60),
+        endsAt: new Date(NOW + end * DAY).toISOString(),
+        timeZone: "UTC",
+        localTime: "11:00",
+        weekdays,
+      },
+    });
+    machine.automations = [automation({ definition: days([1, 2, 3, 4, 5], 20) })];
+    machine.proposals = [
+      {
+        proposalId: "edit-1",
+        requestId: "request-1",
+        status: "pending-user-approval",
+        createdAt: minutesAgo(1),
+        updatedAt: minutesAgo(1),
+        expiresAt: inMinutes(10),
+        plan: {
+          kind: "updateAutomation",
+          automationId: "morning",
+          before: { definition: days([1, 2, 3, 4, 5], 20), revision: 3 },
+          after: { ...days([0, 6], 30), runPolicy: "run-without-asking" },
+        },
+      },
+    ];
+    add(STUDIO, "Studio");
+    const topic = host.open("detail", morning);
+    await settle();
+    expect(topic.read().state.detail?.cards[0]?.changes).toMatchObject([
+      {
+        id: "when",
+        before: expect.stringContaining("Every weekday at 11:00"),
+        after: expect.stringContaining("Every weekend day at 11:00"),
+      },
+      { id: "ends", before: "Feb 3", after: "Feb 13" },
+      { id: "approval", before: "You approve each run", after: "Runs without asking" },
+    ]);
+  });
+
+  it("reads a machine again as soon as it is back", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("detail", morning);
+    await settle();
+    host.goOffline(STUDIO);
+    await settle();
+    machine.automations = [];
+    machine.snapshot.mockClear();
+    add(STUDIO, "Studio");
+    await settle();
+    expect(machine.snapshot).toHaveBeenCalled();
+    expect(topic.read().state.missing?.title).toBe("Automation not found");
+  });
+
   it("says that it is gone where there is none", async () => {
     const { host, add } = current;
     add(STUDIO, "Studio");
@@ -388,11 +529,15 @@ describe("the form", () => {
     const topic = host.open("editor", formOf("new"));
     await settle();
     expect(topic.read().state.form).toMatchObject({ repeat: "days", isDirty: false });
-    expect((await host.run("save", { formId: "form" })).value).toEqual({ saved: false });
+    expect((await host.run("save", { formId: "form" })).value).toEqual({
+      saved: false,
+      problem: { field: "title", text: "Give it a short name." },
+    });
     await settle();
-    expect(topic.read().state.form?.problems.map((problem) => problem.field)).toEqual(
-      expect.arrayContaining(["title", "prompt"]),
-    );
+    expect(topic.read().state.form?.problems.map((problem) => problem.field)).toEqual([
+      "title",
+      "prompt",
+    ]);
 
     await edit({ kind: "text", field: "title", text: "Weekly notes" });
     await edit({ kind: "text", field: "prompt", text: "Write them." });
@@ -401,7 +546,10 @@ describe("the form", () => {
     await edit({ kind: "weekday", day: 1 });
     await settle();
     expect(topic.read().state.form?.weekdays.filter((day) => day.isOn)).toHaveLength(1);
-    expect((await host.run("save", { formId: "form" })).value).toEqual({ saved: true });
+    expect((await host.run("save", { formId: "form" })).value).toEqual({
+      saved: true,
+      problem: null,
+    });
     expect(machine.command.mock.calls[0]?.[0]).toMatchObject({
       kind: "save",
       expectedRevision: null,
@@ -418,17 +566,55 @@ describe("the form", () => {
     const topic = host.open("editor", formOf("edit"));
     host.open("list", everywhere);
     await settle();
-    expect((await host.run("save", { formId: "form" })).value).toEqual({ saved: false });
+    expect((await host.run("save", { formId: "form" })).value).toMatchObject({
+      saved: false,
+      problem: { field: null, text: "Nothing was changed." },
+    });
     expect(machine.command).not.toHaveBeenCalled();
     await edit({ kind: "text", field: "title", text: "Evening review" });
     machine.command.mockRejectedValue(new Error("This automation changed on another device."));
-    expect((await host.run("save", { formId: "form" })).value).toEqual({ saved: false });
+    expect((await host.run("save", { formId: "form" })).value).toMatchObject({ saved: false });
     await settle();
     expect(topic.read().state.form).toMatchObject({
       title: "Evening review",
       refused: "This automation changed on another device.",
       isSaving: false,
     });
+  });
+
+  it("counts as written only once something is, also for one proposed again", async () => {
+    const { host, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("editor", formOf("edit"));
+    await settle();
+    expect(topic.read().state.form).toMatchObject({
+      isDirty: false,
+      interval: { value: "2 hours" },
+      discard: { title: "Discard your changes?" },
+    });
+    await edit({ kind: "interval", isLonger: true });
+    await settle();
+    expect(topic.read().state.form?.isDirty).toBe(true);
+    await edit({ kind: "interval", isLonger: false });
+    await settle();
+    expect(topic.read().state.form?.isDirty).toBe(false);
+  });
+
+  it("does not save days that never come, and says so", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    const topic = host.open("editor", formOf("new"));
+    await settle();
+    await edit({ kind: "text", field: "title", text: "Weekly notes" });
+    await edit({ kind: "text", field: "prompt", text: "Write them." });
+    // The first run is tomorrow, a Thursday; it ends a day later, before any Monday.
+    for (const day of [0, 2, 3, 4, 5, 6]) await edit({ kind: "weekday", day });
+    await edit({ kind: "end-after", id: String(DAY) });
+    await settle();
+    expect(topic.read().state.form?.problems).toMatchObject([{ field: "interval", fix: null }]);
+    const { value } = await host.run("save", { formId: "form" });
+    expect(value).toMatchObject({ saved: false, problem: { field: "interval" } });
+    expect(machine.command).not.toHaveBeenCalled();
   });
 
   it("continues an open chat of the project", async () => {

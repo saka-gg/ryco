@@ -269,7 +269,15 @@ const Form = Schema.Struct({
   /** Why the machine, or the form as a whole, did not take it. */
   refused: Schema.NullOr(Schema.String),
   note: Schema.String,
+  /** Closing it would lose something. */
   isDirty: Schema.Boolean,
+  /** The question before it does. */
+  discard: Schema.Struct({
+    title: Schema.String,
+    message: Schema.String,
+    confirm: Schema.String,
+    keep: Schema.String,
+  }).annotate({ identifier: "DiscardWords" }),
   isSaving: Schema.Boolean,
   canSave: Schema.Boolean,
 }).annotate({ identifier: "Form" });
@@ -423,7 +431,17 @@ export const automationsContract = defineFeature("automations", {
     /** False: the form says what is wrong. */
     save: command({
       payload: Schema.Struct(FormId),
-      result: Schema.Struct({ saved: Schema.Boolean }),
+      result: Schema.Struct({
+        saved: Schema.Boolean,
+        /** The first thing to put right, to lead the person to. */
+        problem: Schema.NullOr(
+          Schema.Struct({
+            /** Null: it is said at the top. */
+            field: Schema.NullOr(Field),
+            text: Schema.String,
+          }).annotate({ identifier: "SaveProblem" }),
+        ),
+      }),
     }),
   },
 });

@@ -3,7 +3,7 @@
 import {
   definitionFromDraft,
   scheduleDraftKey,
-  scheduleDraftMessages,
+  scheduleModelLabel,
   scheduleRunsIn,
   runsInChoiceWords,
   validateScheduleDraft,
@@ -13,6 +13,7 @@ import {
   applyDraftFix,
   defaultScheduleModel,
   emptyModelSelection,
+  modelMissing,
   withStart,
 } from "@ryco/client-runtime/state/automations/editor";
 import { dateFormat } from "@ryco/client-runtime/state/automations/timeWords";
@@ -61,7 +62,8 @@ import {
   withScheduleModel,
   type ScheduleEditorMode,
 } from "./model/scheduleEditorModel.ts";
-import { draftCadence, zoneName } from "./words.ts";
+import { draftProblems, type DraftProblem } from "./problems.ts";
+import { draftCadence, intervalWords, isElsewhere, momentWords, zoneName } from "./words.ts";
 
 type EditorTopic = (typeof automationsContract)["topics"]["editor"];
 type EditorValue = TopicValue<EditorTopic>;
@@ -75,10 +77,14 @@ export interface EditorParams {
   readonly automationId: string | null;
 }
 
+type SaveAnswer = (typeof automationsContract)["commands"]["save"]["result"]["Type"];
+
 interface OpenForm {
   readonly environmentId: string;
   readonly draft: ScheduleDraft;
   readonly initialKey: string;
+  /** As it opened: anything else is the person's and not to be lost. */
+  readonly openedKey: string;
   readonly isNew: boolean;
   /** "An existing chat" was picked, but not yet which. */
   readonly isChoosingChat: boolean;
@@ -91,7 +97,7 @@ interface OpenForm {
 /** A sheet that was covered or is redrawn finds its form again for this long. */
 const KEEP_MS = 60_000;
 const QUARTER_MS = 15 * MINUTE_MS;
-const LONGEST_INTERVAL_MS = 30 * DAY_MS;
+const LONGEST_INTERVAL_MS = AUTOMATION_LIMITS.horizonMs;
 const WEEK = [1, 2, 3, 4, 5, 6, 0] as const;
 /** A Sunday, to name weekdays by. */
 const SUNDAY = new Date(2024, 0, 7, 12).getTime();
@@ -165,6 +171,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       environmentId,
       draft,
       initialKey: mode === "new" ? scheduleDraftKey(draft) : opening.initialKey,
+      openedKey: scheduleDraftKey(draft),
       isNew: opening.isNew,
       isChoosingChat: false,
       attempted: false,
@@ -194,17 +201,34 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
     };
   }
 
-  const messagesOf = (
-    form: OpenForm,
-    errors: Parameters<typeof scheduleDraftMessages>[1],
-    snapshot: AutomationsSnapshot,
-  ) =>
-    scheduleDraftMessages(
-      form.draft,
+  const problemsOf = (
+    { draft, environmentId, attempted, titleTouched }: OpenForm,
+    errors: Parameters<typeof draftProblems>[1],
+    { words }: Pick<AutomationsSnapshot, "words">,
+  ): DraftProblem[] =>
+    draftProblems(
+      draft,
       errors,
-      { nowMs: Date.now(), attempted: form.attempted, titleTouched: form.titleTouched },
-      snapshot.words.t,
+      {
+        nowMs: Date.now(),
+        attempted,
+        titleTouched,
+        modelLabel: scheduleModelLabel(draft.modelSelection, data.providersOf(environmentId)),
+      },
+      words,
     );
+
+  const limitWords = (
+    { draft, environmentId }: OpenForm,
+    { words, checkouts }: Pick<AutomationsSnapshot, "words" | "checkouts">,
+  ) =>
+    words.own("problem.limit", {
+      project:
+        checkouts.find(
+          (each) => each.environmentId === environmentId && each.projectId === draft.projectId,
+        )?.projectName ?? words.own("problem.limitProject"),
+      max: AUTOMATION_LIMITS.perProject,
+    });
 
   function changed(form: OpenForm, edit: AutomationEdit): OpenForm {
     const { draft } = form;
@@ -332,11 +356,12 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       }
       case "fix": {
         const snapshot = data.read();
-        const message = messagesOf(form, validate(form, snapshot).errors, snapshot).find(
-          (each) => each.key === edit.field,
-        );
-        return message?.fix
-          ? withDraft(applyDraftFix(draft, message.key, message.fix.value))
+        const { field, fix } =
+          problemsOf(form, validate(form, snapshot).errors, snapshot).find(
+            (each) => each.field === edit.field,
+          ) ?? {};
+        return fix && (field === "start" || field === "interval" || field === "end")
+          ? withDraft(applyDraftFix(draft, field, fix.value))
           : form;
       }
     }
@@ -348,12 +373,14 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       threads,
       mode,
       home,
+      projectId,
       ...snapshot
     }: AutomationsSnapshot & {
       readonly form: OpenForm | null;
       readonly threads: ReturnType<AutomationsData["threads"]>;
       readonly mode: ScheduleEditorMode;
       readonly home: string;
+      readonly projectId: string;
     }): EditorValue => {
       const { own, t, time } = snapshot.words;
       const title = mode === "new" || form?.isNew ? own("title.new") : own("title.edit");
@@ -363,10 +390,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
           state: {
             title,
             saveLabel,
-            loading: snapshot.loading ? own("editor.loading") : null,
-            missing: snapshot.loading
-              ? null
-              : { title: own("detail.missingTitle"), detail: own("detail.missingDetail") },
+            ...data.absence(snapshot, { environmentId: home, projectId }),
             form: null,
           },
           lists: { projects: [], chats: [], models: [] },
@@ -375,8 +399,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       const nowMs = Date.now();
       const { draft, environmentId } = form;
       const providers = data.providersOf(environmentId);
-      const { errors, ok } = validate(form, snapshot);
-      const messages = messagesOf(form, errors, snapshot);
+      const { errors } = validate(form, snapshot);
       const repeat = scheduleRepeatOf(draft);
       const picker = scheduleModelPicker(providers, draft.modelSelection);
       const policy = schedulePolicyModel(draft, providers);
@@ -384,6 +407,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       const isChats = isChatsAutomationScope(draft.projectId);
       const target = draft.target;
       const isChat = form.isChoosingChat || target !== null;
+      const hasModel = !form.isChoosingChat && scheduleShowsModelPicker(draft, errors.model);
       const placeId = isChat
         ? "chat"
         : scheduleRunsIn({ projectId: draft.projectId, envMode: draft.envMode });
@@ -401,9 +425,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       const isTimeValid = !errors.start && !errors.interval && !errors.end;
       const { schedule } = definitionFromDraft(draft);
       const until = detectUntilMode(draft.start, draft.endsAt, nowMs);
-      const isDirty = form.initialKey === "" || scheduleDraftKey(draft) !== form.initialKey;
-      const attemptedError = (field: "prompt" | "model") =>
-        form.attempted && errors[field] ? [{ field, text: errors[field], fix: null }] : [];
+      const isDirty = form.isChoosingChat || scheduleDraftKey(draft) !== form.openedKey;
       const checkout = snapshot.checkouts.find(
         (each) => each.environmentId === environmentId && each.projectId === draft.projectId,
       );
@@ -450,7 +472,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
           };
         }),
         interval: {
-          value: time.duration(draft.intervalMs),
+          value: intervalWords(draft.intervalMs, snapshot.words),
           unit: unitOf(draft.intervalMs),
           units: UNITS.map((id) => ({ id, label: own(`editor.unit.${id}`) })),
           canShorten: draft.intervalMs > AUTOMATION_LIMITS.minIntervalMs,
@@ -484,7 +506,12 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
             : own("editor.summary", {
                 cadence,
                 count: countRuns(schedule, nowMs),
-                first: time.when(firstRun(schedule), nowMs),
+                first: momentWords(
+                  firstRun(schedule),
+                  nowMs,
+                  snapshot.words,
+                  isElsewhere(schedule),
+                ),
               }),
         places,
         placeLabel: runsInChoiceWords(placeId, t),
@@ -495,9 +522,13 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
             : threads
                 .find((each) => each.id === target.threadId && each.environmentId === environmentId)
                 ?.title.trim() || t("chat.unavailable"),
-        modelLabel: isChat ? own("detail.chatModel") : picker.pillLabel,
-        driver: isChat ? null : picker.pillProviderDriver,
-        hasModel: !form.isChoosingChat && scheduleShowsModelPicker(draft, errors.model),
+        modelLabel: !hasModel
+          ? own("detail.chatModel")
+          : modelMissing(draft.modelSelection)
+            ? t("agent.pickModel")
+            : picker.pillLabel,
+        driver: !hasModel ? null : picker.pillProviderDriver,
+        hasModel,
         options: picker.options.map((option) => {
           const choices =
             option.kind === "boolean"
@@ -533,19 +564,23 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
             detail: segment.description,
             isSelected: segment.selected,
           })),
-        problems: [
-          ...messages.map(({ key, text, fix }) => ({
-            field: key,
-            text,
-            fix: fix?.label ?? null,
-          })),
-          ...attemptedError("prompt"),
-          ...attemptedError("model"),
-        ],
+        problems: problemsOf(form, errors, snapshot).map(({ field, text, fix }) => ({
+          field,
+          text,
+          fix: fix?.label ?? null,
+        })),
         refused:
-          form.refused ?? reason ?? (form.attempted && !ok && errors.limit ? errors.limit : null),
+          form.refused ??
+          reason ??
+          (form.attempted && errors.limit ? limitWords(form, snapshot) : null),
         note: form.isNew ? own("editor.approvalNote") : own("editor.changeNote"),
         isDirty,
+        discard: {
+          title: form.isNew ? own("editor.discardTitle") : own("editor.discardTitleChanges"),
+          message: own("editor.discardMessage"),
+          confirm: own("editor.discard"),
+          keep: own("editor.keepEditing"),
+        },
         isSaving: form.saving,
         canSave: editable && !form.saving,
       };
@@ -595,6 +630,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
             threads: data.threads(),
             mode: params.mode,
             home: params.environmentId,
+            projectId: params.projectId,
           });
         },
         subscribe: (listener) => {
@@ -621,22 +657,33 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       cell.write({ ...changed(form, edit), refused: null });
     },
     /** Whether the machine has it, waiting for the person's approval. */
-    async save(formId: string): Promise<boolean> {
+    async save(formId: string): Promise<SaveAnswer> {
       const cell = forms.get(formId)?.cell;
       const form = cell?.read();
-      if (!cell || !form || form.saving) return false;
+      if (!cell || !form || form.saving) return { saved: false, problem: null };
       const snapshot = data.read();
       const { own, t } = snapshot.words;
       const { reason } = data.access(snapshot, form.environmentId);
-      const { ok, snapshot: saved } = validate(form, snapshot);
+      const { ok, errors, snapshot: saved } = validate(form, snapshot);
       const { draft } = form;
-      const refuse = (refused: string | null) => {
-        cell.write({ ...form, attempted: true, refused });
-        return false;
+      const refuse = (refused: string): SaveAnswer => {
+        cell.write({ ...form, attempted: true, saving: false, refused });
+        return { saved: false, problem: { field: null, text: refused } };
       };
       if (reason !== null) return refuse(reason);
       if (form.isChoosingChat) return refuse(own("editor.needsChat"));
-      if (!ok) return refuse(null);
+      if (!ok) {
+        const attempted = { ...form, attempted: true, refused: null };
+        cell.write(attempted);
+        const [first] = problemsOf(attempted, errors, snapshot);
+        return {
+          saved: false,
+          problem:
+            first === undefined
+              ? { field: null, text: limitWords(form, snapshot) }
+              : { field: first.field, text: first.text },
+        };
+      }
       if (!form.isNew && scheduleDraftKey(draft) === form.initialKey)
         return refuse(own("editor.unchanged"));
       cell.write({ ...form, saving: true, refused: null });
@@ -648,13 +695,9 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
           saved?.automations.find((each) => each.automationId === draft.id)?.revision ?? null,
         definition: definitionFromDraft(draft),
       });
-      cell.write({
-        ...form,
-        saving: false,
-        attempted: true,
-        refused: result.ok ? null : result.error || t("editor.saveRefused"),
-      });
-      return result.ok;
+      if (!result.ok) return refuse(result.error || t("editor.saveRefused"));
+      cell.write({ ...form, saving: false, attempted: true, refused: null });
+      return { saved: true, problem: null };
     },
   };
 }

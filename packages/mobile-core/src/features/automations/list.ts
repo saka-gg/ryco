@@ -23,7 +23,7 @@ import { nodeConnected } from "../settings/model/nodeSettingsTargets.ts";
 import type { automationsContract } from "./contract.ts";
 import type { AutomationsData, AutomationsSnapshot } from "./data.ts";
 import type { ScheduledFilter } from "./model/scheduledModel.ts";
-import { definitionCadence, nextWords, type AutomationWords } from "./words.ts";
+import { definitionCadence, isElsewhere, nextWords, type AutomationWords } from "./words.ts";
 
 type ListTopic = (typeof automationsContract)["topics"]["list"];
 type ListValue = TopicValue<ListTopic>;
@@ -78,7 +78,12 @@ function nextOf(
   if (row.state === "lapsed" && row.lapsed !== null)
     return { text: lapsedWords(row.lapsed.kind, t).title, tone: "attention" };
   if (row.state === "scheduled" && row.nextRunAt !== null)
-    return { text: nextWords(row.nextRunAt, nowMs, words), tone: "plain" };
+    return {
+      text: nextWords(row.nextRunAt, nowMs, words, isElsewhere(row.def.schedule)),
+      tone: "plain",
+    };
+  if (row.def.schedule.kind === "webhook" && !isSchedulePaused(row.automation))
+    return { text: own("list.webhookNext"), tone: "quiet" };
   const line = scheduleWhenLine(row, nowMs, t, time);
   return {
     text: line.kind === "quiet" ? line.text : own("list.next", { when: line.at }),

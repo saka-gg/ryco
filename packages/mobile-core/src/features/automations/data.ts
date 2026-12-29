@@ -1,7 +1,11 @@
 // What every Automations screen reads: the owner's machines, their projects and what each
 // project's schedules were at last. Kept up to date only while a screen is open.
 import { useAgentControlStore } from "@ryco/client-runtime/state/agentControl";
-import type { AutomationCommandDraft } from "@ryco/client-runtime/state/automations/commands";
+import {
+  AUTOMATION_COMMAND_UNCONFIRMED,
+  AUTOMATION_DECISION_UNCONFIRMED,
+  type AutomationCommandDraft,
+} from "@ryco/client-runtime/state/automations/commands";
 import {
   automationCheckoutKey,
   type AutomationCheckoutRef,
@@ -30,7 +34,11 @@ import {
   type ScheduledCheckoutRef,
   type ScheduledFilter,
 } from "./model/scheduledModel.ts";
-import { createScheduledRuntime, type ScheduleActionResult } from "./runtime.ts";
+import {
+  createScheduledRuntime,
+  SCHEDULE_RECONNECT,
+  type ScheduleActionResult,
+} from "./runtime.ts";
 import { readAutomationWords } from "./words.ts";
 
 /** One automation, as the bridge names it. */
@@ -141,6 +149,8 @@ export function createAutomationsData(core: PhoneCore) {
     let lookedUp = "";
     let asked = "";
     let askedAt = 0;
+    /** The machines that answered at the last look; null before the first. */
+    let known: ReadonlySet<EnvironmentId> | null = null;
     const retained = new Map<EnvironmentId, () => void>();
     const run = () => {
       const { nodes, checkouts } = readCheckouts();
@@ -161,6 +171,11 @@ export function createAutomationsData(core: PhoneCore) {
         if (!retained.has(id)) retained.set(id, agentControl.retain(id));
       }
       const connected = checkouts.filter((checkout) => reachable.has(checkout.environmentId));
+      // One that came back may have changed meanwhile, however young its last answer is.
+      const back = known;
+      known = reachable;
+      const returned = connected.filter((each) => back !== null && !back.has(each.environmentId));
+      if (returned.length > 0) runtime.requestScheduled(returned, { fresh: true });
       const key = keyOf(connected);
       if (key !== asked || Date.now() - askedAt >= SWEEP_MS) {
         asked = key;
@@ -256,6 +271,49 @@ export function createAutomationsData(core: PhoneCore) {
     };
   }
 
+  /** What stands in for an automation `find` has not: it may still come, or it is not there. */
+  function absence(
+    data: Data,
+    reference: Pick<AutomationReference, "environmentId" | "projectId">,
+  ): {
+    readonly loading: string | null;
+    readonly missing: { readonly title: string; readonly detail: string } | null;
+  } {
+    const { own } = data.words;
+    const missing = (title: string, detail: string) => ({
+      loading: null,
+      missing: { title, detail },
+    });
+    const gone = missing(own("detail.missingTitle"), own("detail.missingDetail"));
+    const environmentId = EnvironmentId.make(reference.environmentId);
+    const node = data.nodes.find((each) => each.environmentId === environmentId);
+    if (node === undefined) {
+      const off = data.switchedOff.find((each) => each.environmentId === environmentId);
+      return off === undefined
+        ? gone
+        : missing(own("empty.offTitle"), own("empty.offDetail", { machines: off.label }));
+    }
+    const entry = data.entries.get(
+      automationCheckoutKey(environmentId, ProjectId.make(reference.projectId)),
+    );
+    if (!nodeConnected(node))
+      return entry?.status === "ready"
+        ? gone
+        : missing(own("detail.awayTitle", { machine: node.label }), own("detail.awayDetail"));
+    const isListed = data.checkouts.some(
+      (each) => each.environmentId === environmentId && each.projectId === reference.projectId,
+    );
+    const isProjectGone =
+      !isListed && data.checkouts.some((each) => each.environmentId === environmentId);
+    if (isProjectGone) return gone;
+    // Nothing read yet, or only what was saved before.
+    if (entry === undefined || data.loading)
+      return { loading: own("editor.loading"), missing: null };
+    return entry.status === "ready"
+      ? gone
+      : missing(own("empty.unavailableTitle"), own("empty.unavailableDetail"));
+  }
+
   /** Whether the person may change this machine's automations, and why not. */
   function access(data: Pick<Data, "nodes" | "words">, environmentId: string) {
     const node = data.nodes.find((each) => each.environmentId === environmentId);
@@ -271,6 +329,17 @@ export function createAutomationsData(core: PhoneCore) {
             ? own("reason.connect")
             : own("reason.owner"),
     };
+  }
+
+  /** The app's own sentences in the person's language; the machine's stay as they are. */
+  function translated(result: ScheduleActionResult): ScheduleActionResult {
+    if (result.ok) return result;
+    const { own } = readAutomationWords();
+    if (result.error === SCHEDULE_RECONNECT) return { ok: false, error: own("reason.connect") };
+    return result.error === AUTOMATION_COMMAND_UNCONFIRMED ||
+      result.error === AUTOMATION_DECISION_UNCONFIRMED
+      ? { ok: false, error: own("error.unconfirmed") }
+      : result;
   }
 
   /** Resolves once `isDone`, or after a while: nobody waits for a machine that went away. */
@@ -294,6 +363,7 @@ export function createAutomationsData(core: PhoneCore) {
     subscribe,
     list,
     find,
+    absence,
     access,
     settled,
     dismiss: (id: string) => {
@@ -304,8 +374,11 @@ export function createAutomationsData(core: PhoneCore) {
       runtime.requestScheduled(connectedCheckouts(), { fresh: true });
       await settled(() => !runtime.entries.read().loading);
     },
-    send: (environmentId: string, draft: AutomationCommandDraft): Promise<ScheduleActionResult> =>
-      runtime.sendScheduleCommand(EnvironmentId.make(environmentId), draft),
+    send: async (
+      environmentId: string,
+      draft: AutomationCommandDraft,
+    ): Promise<ScheduleActionResult> =>
+      translated(await runtime.sendScheduleCommand(EnvironmentId.make(environmentId), draft)),
     async decide(
       reference: AutomationReference,
       proposalId: AgentControlProposalId,
@@ -315,12 +388,14 @@ export function createAutomationsData(core: PhoneCore) {
       if (deciding.read().has(proposalId)) return { ok: true };
       deciding.write(new Set([...deciding.read(), proposalId]));
       try {
-        const result = await runtime.decideScheduleProposal({
-          environmentId,
-          projectId,
-          proposalId,
-          decision: isApproved ? "accept" : "reject",
-        });
+        const result = translated(
+          await runtime.decideScheduleProposal({
+            environmentId,
+            projectId,
+            proposalId,
+            decision: isApproved ? "accept" : "reject",
+          }),
+        );
         // The buttons stay off until the card is gone, so that nobody answers twice.
         if (result.ok) {
           await settled(() => {

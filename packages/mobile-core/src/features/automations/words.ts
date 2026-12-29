@@ -18,7 +18,9 @@ import {
   calendarDayDiff,
   DAY_MS,
   formatTime,
+  HOUR_MS,
   localTimeZone,
+  MINUTE_MS,
 } from "@ryco/shared/automationSchedule";
 
 export interface AutomationWords {
@@ -51,6 +53,20 @@ export function readAutomationWords(): AutomationWords {
 export const zoneName = (timeZone: string) =>
   (timeZone.split("/").at(-1) ?? timeZone).replaceAll("_", " ");
 
+/** Whether its times are read in another zone than the phone's. An interval has no zone. */
+export const isElsewhere = (schedule: { readonly kind: string; readonly timeZone?: string }) =>
+  schedule.kind === "calendar" && schedule.timeZone !== localTimeZone();
+
+/** "2 hours" · "1 h 30 min": exact, unlike the shared duration, which rounds. */
+export function intervalWords(intervalMs: number, { t }: AutomationWords): string {
+  if (intervalMs % DAY_MS === 0) return t("interval.amount.d", { count: intervalMs / DAY_MS });
+  if (intervalMs % HOUR_MS === 0) return t("interval.amount.h", { count: intervalMs / HOUR_MS });
+  const minutes = Math.round(intervalMs / MINUTE_MS);
+  return minutes < 60
+    ? t("interval.amount.min", { count: minutes })
+    : t("editor.token.hoursMinutes", { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+}
+
 /**
  * "Every weekday at 09:00" · "Every 2 hours" · "Once, tomorrow 09:00". The zone is said when it is
  * not the phone's, and always with `saysZone`.
@@ -61,7 +77,7 @@ export function draftCadence(
   { t, own, time }: AutomationWords,
   { saysZone = false }: { readonly saysZone?: boolean } = {},
 ): string {
-  if (draft.kind === "webhook") return own("list.waitingForRequest");
+  if (draft.kind === "webhook") return own("list.webhook");
   const sentence = sentenceWords(draft, nowMs, t, undefined, time);
   const every = `${sentence.every} ${sentence.interval}`;
   const cadence =
@@ -70,9 +86,7 @@ export function draftCadence(
       : draft.kind === "fixed-interval" && draft.intervalMs % DAY_MS === 0
         ? own("words.at", { every, time: formatTime(draft.start) })
         : every;
-  // An interval is counted from its first run and has no zone of its own.
-  const isElsewhere = draft.kind === "calendar" && draft.timeZone !== localTimeZone();
-  return isElsewhere || (saysZone && draft.kind !== "fixed-interval")
+  return isElsewhere(draft) || (saysZone && draft.kind !== "fixed-interval")
     ? own("words.zone", {
         cadence,
         zone: zoneName(draft.kind === "calendar" ? draft.timeZone : localTimeZone()),
@@ -87,9 +101,26 @@ export const definitionCadence = (
   options?: { readonly saysZone?: boolean },
 ) => draftCadence(draftFromDefinition(definition, { nowMs }), nowMs, words, options);
 
-/** "today 16:00, in 2h" · "tomorrow 09:00". */
-export function nextWords(at: number, nowMs: number, { own, time }: AutomationWords): string {
+/** "tomorrow 09:00", and whose time that is beside a cadence in another zone. */
+export function momentWords(
+  at: number,
+  nowMs: number,
+  { own, time }: AutomationWords,
+  isInAnotherZone: boolean,
+): string {
   const when = time.when(at, nowMs);
+  return isInAnotherZone ? own("words.yourTime", { when }) : when;
+}
+
+/** "today 16:00, in 2h" · "tomorrow 09:00". */
+export function nextWords(
+  at: number,
+  nowMs: number,
+  words: AutomationWords,
+  isInAnotherZone: boolean,
+): string {
+  const { own, time } = words;
+  const when = momentWords(at, nowMs, words, isInAnotherZone);
   return calendarDayDiff(nowMs, at) === 0
     ? own("list.nextSoon", { when, rel: time.rel(at, nowMs) })
     : own("list.next", { when });

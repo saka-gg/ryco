@@ -9,6 +9,9 @@ import SwiftUI
   var path: [AnyRoute] = []
   /// The sheet or full screen cover above this stack.
   var modal: Stage?
+  /// Runs instead of closing when the person taps the cross: a form asks about what would be lost.
+  /// Its screen also keeps the sheet from being swiped away, with `interactiveDismissDisabled`.
+  @ObservationIgnored var asksBeforeClosing: (@MainActor () -> Void)?
   /// What the link that opened this tab asked for, by name.
   fileprivate(set) var parameters: [String: String] = [:]
   /// Counts the links that opened this tab; two in a row may ask for the same.
