@@ -41,6 +41,7 @@ struct HubMachineEnrollment: View {
       } label: {
         Text(enrollment.revokeLabel)
           .rycoFont(size: 15.5)
+          .multilineTextAlignment(.center)
           .foregroundStyle(.ryco.dangerForeground)
           .frame(maxWidth: .infinity, minHeight: 48)
           .contentShape(.rect)

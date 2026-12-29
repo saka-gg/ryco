@@ -70,6 +70,7 @@ public struct RycoPrimaryButtonStyle: ButtonStyle {
     let isDestructive = configuration.role == .destructive
     configuration.label
       .rycoFont(size == .large ? .body : .footnote, .bold)
+      .multilineTextAlignment(.center)
       .foregroundStyle(isDestructive ? .white : .ryco.primaryForeground)
       .padding(.horizontal, size == .compact ? .ryco.x4 : .ryco.x5)
       .padding(.vertical, size == .regular ? .ryco.x3 : .ryco.x2_5)
@@ -96,6 +97,7 @@ public struct RycoQuietButtonStyle: ButtonStyle {
   public func makeBody(configuration: Configuration) -> some View {
     configuration.label
       .rycoFont(.body, .bold)
+      .multilineTextAlignment(.center)
       .foregroundStyle(.ryco.foreground)
       .padding(.horizontal, .ryco.x5)
       .padding(.vertical, .ryco.x2_5)

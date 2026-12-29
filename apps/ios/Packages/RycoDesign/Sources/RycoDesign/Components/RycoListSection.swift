@@ -94,8 +94,7 @@ public struct RycoListRow<Accessory: View>: View {
       }
       layout {
         VStack(alignment: .leading, spacing: .ryco.x0_5) {
-          Text(title)
-            .rycoFont(size: 17, lineHeight: 23)
+          RycoWholeWords(title) { $0.rycoFont(size: 17, lineHeight: 23) }
             .foregroundStyle(isDestructive ? .ryco.dangerForeground : .ryco.foreground)
           if let detail {
             Text(detail)

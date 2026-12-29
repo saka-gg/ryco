@@ -67,10 +67,14 @@ private struct ModalView: View {
 private struct Detents: ViewModifier {
   let presentation: RoutePresentation
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
   func body(content: Content) -> some View {
     if case .sheet(let detents) = presentation {
       content
-        .presentationDetents(Set(detents.map { .fraction($0) }))
+        // Half a screen has room for one row of the largest text.
+        .presentationDetents(
+          Set((textSize.isAccessibilitySize ? detents.suffix(1) : detents[...]).map { .fraction($0) }))
         .presentationDragIndicator(.visible)
     } else {
       content

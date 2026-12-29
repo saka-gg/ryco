@@ -137,7 +137,7 @@ private struct SwitchRow: View {
   @State private var chosen: Bool?
 
   var body: some View {
-    RycoListRow(row.label, detail: row.detail, symbol: row.symbol) {
+    RycoListRow(row.label, detail: row.detail, symbol: row.symbol, stacksAccessory: true) {
       Toggle(
         row.label,
         isOn: Binding {

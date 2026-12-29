@@ -189,8 +189,7 @@ struct MachinePageView<Access: View, End: View>: View {
       MachineAvatar(kind: page.kind, tone: page.tone, size: 64, cutout: .ryco.screen)
         .opacity(page.dimmed ? MachineAvatar.dimmed : 1)
         .padding(.bottom, .ryco.x2_5)
-      Text(page.label)
-        .rycoFont(size: 22, .bold)
+      RycoWholeWords(page.label) { $0.rycoFont(size: 22, .bold) }
         .foregroundStyle(.ryco.foreground)
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("machine.title")

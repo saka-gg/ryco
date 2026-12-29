@@ -52,8 +52,7 @@ public struct RycoEmptyState: View {
       .rycoSurface(.ryco.card, border: .ryco.border, radius: .panel)
     case .plain:
       VStack(spacing: 0) {
-        Text(title)
-          .rycoFont(.title, .bold)
+        RycoWholeWords(title) { $0.rycoFont(.title, .bold) }
           .foregroundStyle(.ryco.foreground)
         Text(detail)
           .rycoFont(.body, leading: .normal)
