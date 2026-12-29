@@ -158,7 +158,19 @@ function createScriptRuns(core: PhoneCore) {
       run = { ...run, ...change };
       changed();
     };
-    const showText = () => update({ lines: text.read(), isCut: text.isCut() });
+    /** The lines are made when somebody reads them, not for each piece of output. */
+    let isTextStale = false;
+    const showText = () => {
+      isTextStale = true;
+      changed();
+    };
+    const read = () => {
+      if (isTextStale) {
+        isTextStale = false;
+        run = { ...run, lines: text.read(), isCut: text.isCut() };
+      }
+      return run;
+    };
     const disarm = () => {
       if (settled !== null) clearTimeout(settled);
       settled = null;
@@ -324,7 +336,7 @@ function createScriptRuns(core: PhoneCore) {
     });
 
     return {
-      read: () => run,
+      read,
       /** The machine's connection may have changed. */
       connectionChanged: (isReachable: boolean) => {
         const next = readTerminal(environmentId);
