@@ -743,6 +743,92 @@ sessionErrorLayer("CodexAdapterLive session errors", (it) => {
     }),
   );
 
+  it.effect("defers a Codex steer of a turn that can't be steered", () =>
+    Effect.gen(function* () {
+      const adapter = yield* CodexAdapter;
+      const threadId = asThreadId("sess-steer-review");
+      const expectedTurnId = asTurnId("turn-review");
+      yield* adapter.startSession({
+        runtimeSessionId: RuntimeSessionId.make("test-codexadapter-steer-review"),
+        provider: ProviderDriverKind.make("codex"),
+        threadId,
+        runtimeMode: "full-access",
+      });
+      const runtime = sessionRuntimeFactory.lastRuntime;
+      assert.ok(runtime);
+      const started = yield* Effect.promise(() => runtime.startImpl());
+      // The review still runs: only the refusal's data says the message has to wait.
+      runtime.sessionOverride = { ...started, status: "running", activeTurnId: expectedTurnId };
+      runtime.steerTurnEffect = Effect.fail(
+        new CodexErrors.CodexAppServerRequestError({
+          code: -32600,
+          errorMessage: "cannot steer a review turn",
+          data: {
+            message: "cannot steer a review turn",
+            codexErrorInfo: { activeTurnNotSteerable: { turnKind: "review" } },
+          },
+        }),
+      );
+
+      const failure = yield* Effect.flip(
+        adapter.steerTurn!({
+          threadId,
+          expectedTurnId,
+          messageId: MessageId.make("message-steer-review"),
+          input: "Check this too",
+          attachments: [],
+        }),
+      );
+      runtime.steerTurnEffect = null;
+      runtime.sessionOverride = null;
+
+      assert.equal(failure._tag, "ProviderTurnNotSteerableError");
+      if (failure._tag === "ProviderTurnNotSteerableError") {
+        assert.equal(failure.reason, "busy");
+        assert.ok(failure.detail.includes("review"));
+      }
+    }),
+  );
+
+  it.effect("does not send a steer into the compaction it started", () =>
+    Effect.gen(function* () {
+      const adapter = yield* CodexAdapter;
+      const threadId = asThreadId("sess-steer-compact");
+      yield* adapter.startSession({
+        runtimeSessionId: RuntimeSessionId.make("test-codexadapter-steer-compact"),
+        provider: ProviderDriverKind.make("codex"),
+        threadId,
+        runtimeMode: "full-access",
+      });
+      const runtime = sessionRuntimeFactory.lastRuntime;
+      assert.ok(runtime);
+      const compaction = yield* adapter.sendTurn({
+        threadId,
+        input: "/compact",
+        modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.3-codex"),
+        attachments: [],
+      });
+      runtime.steerTurnImpl.mockClear();
+
+      const failure = yield* Effect.flip(
+        adapter.steerTurn!({
+          threadId,
+          expectedTurnId: compaction.turnId,
+          messageId: MessageId.make("message-steer-compact"),
+          input: "And keep the tests",
+          attachments: [],
+        }),
+      );
+
+      assert.equal(failure._tag, "ProviderTurnNotSteerableError");
+      if (failure._tag === "ProviderTurnNotSteerableError") {
+        assert.equal(failure.reason, "busy");
+        assert.ok(failure.detail.includes("compacting"));
+      }
+      assert.equal(runtime.steerTurnImpl.mock.calls.length, 0);
+    }),
+  );
+
   it.effect("keeps a Codex steer request error while the expected turn still runs", () =>
     Effect.gen(function* () {
       const adapter = yield* CodexAdapter;

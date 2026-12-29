@@ -5308,7 +5308,6 @@ export default function ChatView(props: ChatViewProps) {
             messageId: MessageId.make(message.id),
             text,
             attachments,
-            createdAt: message.createdAt ?? requestedAt,
             requestedAt,
           }),
         );

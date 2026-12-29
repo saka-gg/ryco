@@ -71,6 +71,12 @@ export interface QueuedMessageSteerEligibilityInput {
   readonly activeTokenMode: AgentTokenMode | undefined;
 }
 
+/**
+ * The steer of a message this device queued. The message is dated when it is steered, not when
+ * it was queued: it joins the turn at that point, and a transcript ordered by time would
+ * otherwise put it above output the turn showed while the message still waited. The node's own
+ * queue dates its steers the same way.
+ */
 export function buildQueuedMessageSteerCommand(input: {
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
@@ -78,7 +84,6 @@ export function buildQueuedMessageSteerCommand(input: {
   readonly messageId: MessageId;
   readonly text: string;
   readonly attachments: ReadonlyArray<UploadChatAttachment>;
-  readonly createdAt: string;
   readonly requestedAt: string;
 }) {
   const threadReferences = extractThreadReferences(input.text, input.threadId);
@@ -94,7 +99,7 @@ export function buildQueuedMessageSteerCommand(input: {
       attachments: [...input.attachments],
     },
     ...(threadReferences.length > 0 ? { threadReferences } : {}),
-    createdAt: input.createdAt,
+    createdAt: input.requestedAt,
     requestedAt: input.requestedAt,
   };
 }
