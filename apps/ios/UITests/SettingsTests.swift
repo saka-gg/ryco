@@ -82,8 +82,13 @@ import XCTest
     let own = app.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH 'settings.app-icon.'")
     ).firstMatch
+    // iOS can still swallow the first tap: the alert is out of the tree before it is off the screen.
     own.tap()
-    try await eventually("iOS did not change the icon back.") { confirm.contains { $0.exists } }
+    try await eventually("iOS did not change the icon back.") {
+      if confirm.contains(where: { $0.waitForExistence(timeout: 2) }) { return true }
+      own.tap()
+      return false
+    }
     confirm.first { $0.exists }?.tap()
   }
 
