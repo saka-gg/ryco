@@ -43,6 +43,14 @@ import SwiftUI
     view.becomeFirstResponder()
   }
 
+  /// What is selected, or the caret, also while the field is not being written in.
+  var selection: NSRange { insertion }
+
+  /// The language of the keyboard; nil without one.
+  var keyboardLanguage: String? {
+    isFocused ? view?.textInputMode?.primaryLanguage : nil
+  }
+
   func resignFocus() { view?.resignFirstResponder() }
 
   /// An input method is at work on part of the text. Replacing it now would throw that away.

@@ -17,6 +17,7 @@ import { sourceControlFeature } from "./features/sourceControl/feature.ts";
 import { tasksFeature } from "./features/tasks/feature.ts";
 import { threadFeature } from "./features/thread/feature.ts";
 import { usageFeature } from "./features/usage/feature.ts";
+import { voiceFeature } from "./features/voice/feature.ts";
 import type { PhoneCore } from "./runtime.ts";
 
 /** Every feature with its handlers, one line each, in `contract.ts`'s order. */
@@ -39,4 +40,5 @@ export const createFeatures = (core: PhoneCore): ReadonlyArray<Feature> => [
   tasksFeature(core),
   threadFeature(core),
   usageFeature(core),
+  voiceFeature(core),
 ];

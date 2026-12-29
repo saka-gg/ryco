@@ -1,4 +1,5 @@
 import Foundation
+import RycoPlatform
 import RycoRuntime
 
 /// What a development build reads from the environment it is launched with.
@@ -24,6 +25,12 @@ struct LaunchOptions {
   /// does.
   var copyDelay: Duration?
 
+  /// What the phone hears instead of its microphone (`RYCO_DICTATION`; `ScriptedDictation` says
+  /// how it is written): a simulator has no ears.
+  var dictation: (any DictationService)?
+  /// Replies are read without a sound (`RYCO_SILENT_VOICE`).
+  var readsSilently = false
+
   func waitBeforeCopying() async throws {
     if let copyDelay { try await Task.sleep(for: copyDelay) }
   }
@@ -43,7 +50,9 @@ struct LaunchOptions {
         erasesSavedState: environment["RYCO_ERASE_SAVED_STATE"] != nil,
         pickedFiles: (environment["RYCO_PICKED_FILES"] ?? "").split(separator: "\n")
           .map { URL(filePath: String($0)) },
-        copyDelay: environment["RYCO_SLOW_COPY"].flatMap(Double.init).map { .seconds($0) })
+        copyDelay: environment["RYCO_SLOW_COPY"].flatMap(Double.init).map { .seconds($0) },
+        dictation: environment["RYCO_DICTATION"].map { ScriptedDictation($0) },
+        readsSilently: environment["RYCO_SILENT_VOICE"] != nil)
     #else
       return LaunchOptions()
     #endif

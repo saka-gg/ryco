@@ -54,6 +54,8 @@ struct ThreadFeed: UIViewRepresentable {
   let insets: EdgeInsets
 
   @Environment(\.rycoTypography) private var typography
+  @Environment(\.markdownWrapsCode) private var wrapsCode
+  @Environment(ReplyReader.self) private var reader
   @Environment(Router.self) private var router
   @Environment(RycoCore.self) private var core
 
@@ -79,7 +81,7 @@ struct ThreadFeed: UIViewRepresentable {
     let rows = store.lists.rows.rows
     let coordinator = context.coordinator
     let (actions, model, router, core, store) = (actions, model, router, core, store)
-    let typography = typography
+    let (typography, wrapsCode, reader) = (typography, wrapsCode, reader)
     list.onReachStart = { readerDragged in
       guard let older = store.state?.older, older.available, !older.loading else {
         return false
@@ -104,10 +106,13 @@ struct ThreadFeed: UIViewRepresentable {
         .environment(model)
         .environment(router)
         .environment(core)
+        .environment(reader)
+        .markdownWrapsCode(wrapsCode)
         .rycoRoot(typography: typography))
     }
-    if coordinator.typography != typography {
+    if coordinator.typography != typography || coordinator.wrapsCode != wrapsCode {
       coordinator.typography = typography
+      coordinator.wrapsCode = wrapsCode
       if !list.indexPathsForVisibleItems.isEmpty { list.reloadData() }
     }
     if state.older.failed, !coordinator.olderFailed { list.askAgain() }
@@ -150,6 +155,7 @@ struct ThreadFeed: UIViewRepresentable {
   @MainActor final class Coordinator {
     var rows: [RowID: KeyedRow<ThreadRow>] = [:]
     var typography: RycoTypography?
+    var wrapsCode = false
     var olderFailed = false
     var lastSentRow: String?
     var preparation: Task<Void, Never>?
@@ -169,8 +175,9 @@ struct ThreadFeed: UIViewRepresentable {
         .filter { $0.value.kind == .assistant && !$0.value.streaming }
         .prefix(30).map(\.value.text)
       preparation?.cancel()
-      preparation = Task {
-        await ThreadText.prepare(texts, width: width, typography: typography)
+      preparation = Task { [wrapsCode] in
+        await ThreadText.prepare(
+          texts, width: width, typography: typography, wrapsCode: wrapsCode)
       }
     }
   }

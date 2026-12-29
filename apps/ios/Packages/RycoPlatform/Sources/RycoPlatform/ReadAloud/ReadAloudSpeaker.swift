@@ -1,6 +1,20 @@
 import AVFoundation
 import Foundation
 
+/// What says a reply, one piece after the other. The app has `ReadAloudSpeaker`; a test brings one
+/// that keeps quiet.
+@MainActor public protocol ReplySpeaking: AnyObject {
+  /// A piece's end, by the id `speak` was given.
+  var onUtterance: ((_ id: String, _ outcome: ReadAloudSpeaker.UtteranceOutcome) -> Void)? {
+    get set
+  }
+  var onAudioEvent: ((ReadAloudSpeaker.AudioEvent) -> Void)? { get set }
+  func speak(id: String, text: String, rate: Float, voiceIdentifier: String?, language: String?)
+  func pause()
+  func resume()
+  func stop()
+}
+
 /// Speaks one reply segment at a time with the iOS system voices.
 ///
 /// The audio session, only while a reply is read:
@@ -19,7 +33,7 @@ import Foundation
 ///
 /// Call `stop()` before letting go of a speaker, so the session goes back.
 @MainActor
-public final class ReadAloudSpeaker {
+public final class ReadAloudSpeaker: ReplySpeaking {
   public enum UtteranceOutcome: Equatable, Sendable {
     case finished
     /// Stopped by `stop` or replaced by the next `speak`.
@@ -82,14 +96,18 @@ public final class ReadAloudSpeaker {
 
   // MARK: Commands
 
-  public func speak(id: String, text: String, rate: Float, voiceIdentifier: String? = nil) {
+  /// - Parameter language: the text's, when it is known; without a chosen voice one of that
+  ///   language reads it.
+  public func speak(
+    id: String, text: String, rate: Float, voiceIdentifier: String? = nil, language: String? = nil
+  ) {
     // Reported once the new state is in place: the handler may call back in here.
     let replaced = stopCurrent()
     defer { if let replaced { onUtterance?(replaced, .cancelled) } }
     let utterance = AVSpeechUtterance(string: text)
     utterance.rate = min(
       AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, rate))
-    utterance.voice = Self.voice(identifier: voiceIdentifier)
+    utterance.voice = Self.voice(identifier: voiceIdentifier, language: language)
     if let message = activateSession() {
       scheduleDeactivation()
       onUtterance?(id, .failed(message: message))
@@ -178,16 +196,25 @@ public final class ReadAloudSpeaker {
     }
   }
 
-  /// The chosen voice, or the system's default voice for the person's language
-  /// when none was chosen or the chosen one is not on this device (deleted, or a
-  /// setting from another phone).
-  private static func voice(identifier: String?) -> AVSpeechSynthesisVoice? {
+  /// The chosen voice, or a voice of the text's language, or the system's default when none was
+  /// chosen or the chosen one is not on this device (deleted, or a setting from another phone).
+  private static func voice(
+    identifier: String?, language: String?
+  ) -> AVSpeechSynthesisVoice? {
     if let identifier, !identifier.isEmpty,
       let chosen = AVSpeechSynthesisVoice(identifier: identifier)
     {
       return chosen
     }
-    return AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
+    let current = AVSpeechSynthesisVoice.currentLanguageCode()
+    // The person's own region of a language comes first: en-GB, not just any English.
+    if let language = language.map(SpokenLanguage.voiceLanguage),
+      current != language, !current.hasPrefix(language + "-"),
+      let voice = AVSpeechSynthesisVoice(language: language)
+    {
+      return voice
+    }
+    return AVSpeechSynthesisVoice(language: current)
   }
 
   // MARK: Audio session

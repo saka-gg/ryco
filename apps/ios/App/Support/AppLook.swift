@@ -1,4 +1,5 @@
 import RycoDesign
+import RycoMarkdown
 import RycoRuntime
 import SwiftUI
 
@@ -10,6 +11,8 @@ import SwiftUI
     var baseFontSize: Double?
     var codeFontSize: Double?
     var terminalFontSize: Double?
+    /// Optional: a copy an older version saved does not have it.
+    var wrapsCode: Bool?
 
     var typography: RycoTypography {
       RycoTypography(
@@ -36,7 +39,7 @@ import SwiftUI
     guard let state = store.state, state.isKnown else { return }
     let next = Choice(
       theme: state.theme, baseFontSize: state.baseFontSize, codeFontSize: state.codeFontSize,
-      terminalFontSize: state.terminalFontSize)
+      terminalFontSize: state.terminalFontSize, wrapsCode: state.wrapsCode)
     guard next != choice else { return }
     choice = next
     // Without the copy the next start shows the default look for a moment.
@@ -57,6 +60,7 @@ private struct AppLookModifier: ViewModifier {
   func body(content: Content) -> some View {
     content
       .rycoRoot(typography: look.choice.typography)
+      .markdownWrapsCode(look.choice.wrapsCode ?? false)
       .background { WindowTheme(theme: look.choice.theme) }
       .onChange(of: look.store.state, initial: true) { look.follow() }
   }

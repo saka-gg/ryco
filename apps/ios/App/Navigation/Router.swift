@@ -55,6 +55,18 @@ import SwiftUI
     }
   }
 
+  /// Whether a chat is open on any tab, also under other screens.
+  func holdsChat(environmentId: String, threadId: String) -> Bool {
+    stages.values.contains { tab in
+      sequence(first: tab, next: \.modal).contains { stage in
+        (stage.path + [stage.root].compactMap(\.self)).contains {
+          let chat = $0.route as? ThreadRoute
+          return chat?.environmentId == environmentId && chat?.threadId == threadId
+        }
+      }
+    }
+  }
+
   /// Shows a screen above the one on screen: pushed, or as a sheet, by the route table.
   func open(_ route: any AppRoute) {
     let isPlace = type(of: route).isPlace

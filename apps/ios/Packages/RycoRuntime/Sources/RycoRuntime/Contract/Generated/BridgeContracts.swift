@@ -24,6 +24,7 @@ public enum BridgeContracts {
     "tasks": TasksContract.fingerprint,
     "thread": ThreadContract.fingerprint,
     "usage": UsageContract.fingerprint,
+    "voice": VoiceContract.fingerprint,
     "host": HostContract.fingerprint,
   ]
 }

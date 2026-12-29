@@ -9,7 +9,7 @@ final class CodeBlock {
   private(set) var parts: [TextBlock]
   let sheet: StyleSheet
 
-  static let padding = CGSize(width: 14, height: 12)
+  nonisolated static let padding = CGSize(width: 14, height: 12)
   static let headerHeight: CGFloat = 42
 
   nonisolated init(id: Int, code: Code, parts: [TextBlock], sheet: StyleSheet) {
@@ -65,6 +65,11 @@ final class CodeComposer {
   private var coloredCount = 0
   /// Whether every line has its color.
   private(set) var isColored = false
+
+  /// The width long lines are broken at; nil lets them run on.
+  private let wrapWidth: CGFloat?
+
+  init(wrapWidth: CGFloat? = nil) { self.wrapWidth = wrapWidth }
 
   /// - Parameter deadline: when to stop coloring; nil colors nothing.
   func update(_ code: Code, _ sheet: StyleSheet, until deadline: ContinuousClock.Instant?)
@@ -152,7 +157,7 @@ final class CodeComposer {
           change.edits.append(
             (part, TextEdit(location: location, length: toEnd ? nil : text.length, text: text)))
         } else {
-          change.added.append(TextBlock(text, width: nil))
+          change.added.append(TextBlock(text, width: wrapWidth))
         }
         lengths.replaceSubrange(
           range.lowerBound..<(toEnd ? lengths.count : range.upperBound), with: newLengths)

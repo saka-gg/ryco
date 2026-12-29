@@ -45,6 +45,10 @@
 	<string>Allow Ryco to use your camera to scan pairing QR codes and to take photos you attach to a message.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Allow Ryco to connect to Ryco nodes on your local network or tailnet.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Allow Ryco to use the microphone while you dictate a message. The sound stays on this iPhone and is not saved.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Allow Ryco to turn what you dictate into text. This happens on your iPhone; nothing is sent to a server.</string>
 	<key>RycoAppGroup</key>
 	<string>$(RYCO_APP_GROUP)</string>
 	<key>RycoHubRelyingParty</key>

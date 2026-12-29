@@ -11,6 +11,7 @@ import { mobileAutomationsMessages } from "./mobileAutomations.ts";
 import { mobileGitMessages } from "./mobileGit.ts";
 import { mobileMachineMessages } from "./mobileMachine.ts";
 import { mobileSettingsMessages } from "./mobileSettings.ts";
+import { mobileVoiceMessages } from "./mobileVoice.ts";
 import { nodeRevokeMessages } from "./nodeRevoke.ts";
 import { projectSettingsDialogMessages } from "./projectSettingsDialog.ts";
 import { pullRequestsMessages } from "./pullRequests.ts";
@@ -56,6 +57,7 @@ export const SOURCE_NAMESPACES = [
   mobileGitMessages,
   mobileMachineMessages,
   mobileSettingsMessages,
+  mobileVoiceMessages,
   nodeRevokeMessages,
   projectSettingsDialogMessages,
   pullRequestsMessages,

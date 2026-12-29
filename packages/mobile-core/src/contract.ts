@@ -17,6 +17,7 @@ import { sourceControlContract } from "./features/sourceControl/contract.ts";
 import { tasksContract } from "./features/tasks/contract.ts";
 import { threadContract } from "./features/thread/contract.ts";
 import { usageContract } from "./features/usage/contract.ts";
+import { voiceContract } from "./features/voice/contract.ts";
 
 /** Every feature on the bridge, one line each; `features.ts` binds their handlers. */
 export const CONTRACTS: ReadonlyArray<FeatureContract> = [
@@ -38,4 +39,5 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   tasksContract,
   threadContract,
   usageContract,
+  voiceContract,
 ];

@@ -11,6 +11,7 @@ import SwiftUI
 /// off the main thread. The view takes the width it is given and is as tall as its text.
 public struct MarkdownView: View {
   @Environment(\.rycoTypography) private var typography
+  @Environment(\.markdownWrapsCode) private var wrapsCode
   @Environment(\.markdownLinkAction) private var linkAction
   @Environment(\.markdownImageLoader) private var imageLoader
   @Environment(\.openURL) private var openURL
@@ -34,7 +35,7 @@ public struct MarkdownView: View {
     MarkdownRepresentable(
       source: MarkdownSource(
         text: text, preservesLineBreaks: preservesLineBreaks, skills: skills,
-        typography: typography),
+        typography: typography, wrapsCode: wrapsCode),
       actions: MarkdownActions(
         open: { link in
           if let linkAction {
@@ -49,18 +50,20 @@ public struct MarkdownView: View {
   /// Lays out texts that will be shown soon, off the main thread, so that scrolling to them costs
   /// next to nothing. Call it for a thread's replies when it opens.
   ///
-  /// - Parameter width: the width the views will have.
+  /// - Parameters:
+  ///   - width: the width the views will have.
+  ///   - wrapsCode: as in the views' environment.
   @MainActor
   public static func prepare(
     _ texts: [String], width: CGFloat, typography: RycoTypography,
-    preservesLineBreaks: Bool = false, skills: [MarkdownSkill] = []
+    preservesLineBreaks: Bool = false, skills: [MarkdownSkill] = [], wrapsCode: Bool = false
   ) async {
     Highlighter.shared.warmUp()
     for text in texts {
       if Task.isCancelled { return }
       let source = MarkdownSource(
         text: text, preservesLineBreaks: preservesLineBreaks, skills: skills,
-        typography: typography)
+        typography: typography, wrapsCode: wrapsCode)
       let input = source.input(width: width)
       if DocumentCache.shared.contains(input) { continue }
       let document = MarkdownDocument()
@@ -82,11 +85,12 @@ struct MarkdownSource: Equatable {
   var preservesLineBreaks: Bool
   var skills: [MarkdownSkill]
   var typography: RycoTypography
+  var wrapsCode = false
 
   func input(width: CGFloat) -> Composer.Input {
     Composer.Input(
       text: text, preservesLineBreaks: preservesLineBreaks, skills: skills, width: width,
-      sheet: .of(typography))
+      sheet: .of(typography, wrapsCode: wrapsCode))
   }
 }
 
@@ -121,7 +125,17 @@ extension EnvironmentValues {
   @Entry fileprivate var markdownImageLoader = ImageLoader()
 }
 
+extension EnvironmentValues {
+  /// Whether long lines of code go on in the next line instead of scrolling sideways.
+  @Entry public var markdownWrapsCode = false
+}
+
 extension View {
+  /// Wraps the long lines of code blocks, or lets them scroll sideways.
+  public func markdownWrapsCode(_ wraps: Bool) -> some View {
+    environment(\.markdownWrapsCode, wraps)
+  }
+
   /// Decides what a tapped link does. Without it, web addresses open as links do elsewhere in the
   /// app and file links do nothing.
   public func markdownLinkAction(

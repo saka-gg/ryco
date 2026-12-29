@@ -20,6 +20,7 @@ private struct ThreadHeader: ViewModifier {
 
   @Environment(ThreadActions.self) private var actions
   @Environment(Router.self) private var router
+  @Environment(ReplyReader.self) private var reader
   @State private var showsDetails = false
   @State private var renames = false
   @State private var deletes = false
@@ -120,6 +121,7 @@ private struct ThreadHeader: ViewModifier {
     case .archive: leave { await actions.setArchived(true) }
     case .unarchive: Task { _ = await actions.setArchived(false) }
     case .delete: deletes = true
+    case .readAloud: reader.toggle(environmentId: actions.environmentId, threadId: actions.threadId)
     }
   }
 

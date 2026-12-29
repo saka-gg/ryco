@@ -9,29 +9,48 @@ export const READ_ALOUD_SEGMENT_MAX_CHARS = 220;
 export interface SpeakableOptions {
   /** Pass over fenced and indented code blocks instead of spelling them out. */
   readonly skipCode: boolean;
+  /**
+   * For how a reply sounds in any language: an address is only its host, emoji beside words are
+   * left out, and text indented under a list item is not taken for code. The web and the Expo app
+   * do not ask for it yet.
+   */
+  readonly isRefined?: boolean;
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
-function linkLabel(url: string): string {
+function linkLabel(url: string, isRefined: boolean): string {
   try {
     const host = new URL(url).hostname.replace(/^www\./, "");
+    if (isRefined) return host;
     return host ? `link to ${host}` : "link";
   } catch {
     return "link";
   }
 }
 
+/** Pictures with what modifies and joins them, but not the signs ©, ® and ™. */
+const EMOJI =
+  /(?:(?![©®™])\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|[#*0-9]\u{FE0F}?\u{20E3})[\p{Emoji_Modifier}\u{FE0F}\u{200D}\p{Extended_Pictographic}]*/gu;
+
 /** One line of markdown prose as spoken text. */
-function speakInline(line: string): string {
+function speakInline(line: string, isRefined: boolean): string {
+  const text = plainInline(line, isRefined);
+  if (!isRefined) return text;
+  const words = text.replace(EMOJI, "").replace(/\s+/g, " ").trim();
+  // A mark that stands alone, as in a table's cell, is what it says.
+  return /[\p{L}\p{N}]/u.test(words) ? words : text;
+}
+
+function plainInline(line: string, isRefined: boolean): string {
   return (
     line
       // Images: their description, if any.
       .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
       // Links: their text; autolinks and bare URLs: where they go.
       .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-      .replace(/<(https?:\/\/[^>\s]+)>/g, (_, url: string) => linkLabel(url))
-      .replace(/\bhttps?:\/\/[^\s)>\]]+/g, (url) => linkLabel(url))
+      .replace(/<(https?:\/\/[^>\s]+)>/g, (_, url: string) => linkLabel(url, isRefined))
+      .replace(/\bhttps?:\/\/[^\s)>\]]+/g, (url) => linkLabel(url, isRefined))
       // Inline code keeps its text.
       .replace(/`+([^`]*)`+/g, "$1")
       // HTML tags.
@@ -50,13 +69,13 @@ function speakInline(line: string): string {
 }
 
 /** A table row's cells, read as a list. */
-function speakTableRow(line: string): string | null {
+function speakTableRow(line: string, isRefined: boolean): string | null {
   const cells = line
     .trim()
     .replace(/^\|/, "")
     .replace(/\|$/, "")
     .split("|")
-    .map((cell) => speakInline(cell));
+    .map((cell) => speakInline(cell, isRefined));
   if (cells.every((cell) => /^:?-{2,}:?$/.test(cell) || cell.length === 0)) return null;
   return cells.filter((cell) => cell.length > 0).join(", ");
 }
@@ -66,7 +85,9 @@ function speakTableRow(line: string): string | null {
  * table rows each make their own paragraph so they are read with a pause.
  */
 export function speakableParagraphs(markdown: string, options: SpeakableOptions): string[] {
+  const isRefined = options.isRefined === true;
   const paragraphs: string[] = [];
+  let isInList = false;
   let current: string[] = [];
   const flush = () => {
     const text = current.join(" ").replace(/\s+/g, " ").trim();
@@ -90,7 +111,7 @@ export function speakableParagraphs(markdown: string, options: SpeakableOptions)
       }
       continue;
     }
-    const opening = FENCE.exec(raw);
+    const opening = FENCE.exec(isRefined && isInList ? raw.trimStart() : raw);
     if (opening) {
       flush();
       fence = opening[1]!.slice(0, 3);
@@ -105,30 +126,34 @@ export function speakableParagraphs(markdown: string, options: SpeakableOptions)
       flush();
       continue;
     }
-    if (/^( {4}|\t)/.test(raw) && current.length === 0) {
+    const isIndented = /^( {4}|\t)/.test(raw);
+    if (isIndented && current.length === 0 && !(isRefined && isInList)) {
       if (!options.skipCode) paragraphs.push(raw.trim());
       continue;
     }
     if (/^\s*\|.*\|\s*$/.test(raw)) {
       flush();
-      const row = speakTableRow(raw);
+      const row = speakTableRow(raw, isRefined);
       if (row) paragraphs.push(row);
       continue;
     }
     const heading = /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(raw);
     if (heading) {
       flush();
-      current.push(speakInline(heading[1]!));
+      current.push(speakInline(heading[1]!, isRefined));
       flush();
       continue;
     }
     const item = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/.exec(raw);
     if (item) {
       flush();
-      current.push(speakInline(item[1]!));
+      isInList = true;
+      current.push(speakInline(item[1]!, isRefined));
       continue;
     }
-    current.push(speakInline(raw.replace(/^\s*>+\s?/, "")));
+    // Text at the margin after a blank line is no longer part of the list.
+    if (current.length === 0 && !/^\s/.test(raw)) isInList = false;
+    current.push(speakInline(raw.replace(/^\s*>+\s?/, ""), isRefined));
   }
   if (fence !== null && !options.skipCode) {
     const text = code.join(" ").replace(/\s+/g, " ").trim();

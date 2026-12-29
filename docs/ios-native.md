@@ -731,6 +731,29 @@ tapping through a simulator. Give views an `accessibilityIdentifier` of the form
 
 CI does not build the app yet.
 
+## Voice
+
+`features/voice` in the core has three topics, and `App/Voice` and `App/Composer/ComposerDictation.swift` show them.
+
+- **Dictation** (`voice.dictation`): the core owns the phase, the language, where the words go in the draft and what a
+  failure says; Swift owns the microphone (`RycoPlatform/Dictation`). `OnDeviceSpeech.swift` is the only place that
+  makes a recognizer or a request, and it sets `requiresOnDeviceRecognition`, so a language the phone cannot recognize
+  by itself is refused rather than sent to Apple. The language is the keyboard's; only a keyboard without one (emoji)
+  falls back to the person's own languages. Sound is never written to a file. Typing, sending or leaving the app ends
+  it and keeps the words, and closes the microphone without waiting for the core.
+- **Read aloud** (`voice.reader`): the core turns the reply into speakable pieces, and Swift speaks one at a time and
+  reports how it ended. `SpokenLanguage.swift` picks the voice's language per piece, so an English paragraph in a
+  German reply sounds English. One reply is read at a time; closing its chat stops it, as sharing mode does when it hides
+  the chat, and the background or a call pauses it. The app has no background audio mode; instead `ScreenAwake.swift`
+  keeps the phone from locking itself while it reads or listens.
+- **Haptics while a reply streams** (`voice.streamTicks`): the core counts ticks, already limited in rate, and none
+  while somebody dictates; Swift plays them, but not in Low Power Mode. iOS itself mutes them with System Haptics off.
+
+Both ends are small protocols (`DictationService`, `ReplySpeaking`), because a simulator hears nothing. A Development
+build takes a script for its ears from `RYCO_DICTATION`, one step per line (`App/Voice/ScriptedVoice.swift` lists them),
+and `RYCO_SILENT_VOICE=1` lets it read without a sound. `[speech]` in the scratch node answers with a reply worth
+reading: German with an English paragraph, emoji, a table and a wide line of code.
+
 ## Open
 
 - **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
@@ -785,14 +808,12 @@ CI does not build the app yet.
   its values. A machine on the Hub that is asleep is not woken up to be asked. The names of permissions are English.
   A notification or link that opens another screen closes a form without asking.
 - **Thread**: the "Started by" line of a chat a connected app started, forks, side chats, subagents, artifacts,
-  find in chat, read aloud and pull request watches are not in the core yet. Images open in the
+  find in chat and pull request watches are not in the core yet. Images open in the
   system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why
   (`threadConnectionRetarget.ts` in `apps/mobile`).
-- **Settings**: a machine's own settings are a placeholder. The appearance page
-  offers choices nothing in this app follows yet: wrapped code in a chat (diffs do), haptics while a reply streams, and the
-  voice and speed of read aloud. The workspace page misses Expo's "Update everything".
-- **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and
+- **Settings**: a machine's own settings are a placeholder. The workspace page misses Expo's "Update everything".
+- **Composer** (`App/Composer`): a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved

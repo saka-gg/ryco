@@ -10,9 +10,13 @@ import XCTest
   ]
 
   /// Starts the app without anything an earlier test saved, paired if a link is given.
-  func launchFresh(pairingLink: String? = nil, arguments: [String] = []) {
+  func launchFresh(
+    pairingLink: String? = nil, language: String = "en", arguments: [String] = []
+  ) {
     // Whatever the simulator speaks.
-    app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
+    app.launchArguments =
+      ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : language]
+      + arguments
     app.launchEnvironment["RYCO_ERASE_SAVED_STATE"] = "1"
     app.launchEnvironment["RYCO_PAIRING_URL"] = pairingLink
     app.launch()
