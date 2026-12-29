@@ -173,7 +173,8 @@ goes on at the one named in `speed`: `fast`, `ultrafast` or `standard`. A model 
 the tier refuses it and says which it has. Without `speed`, a thread on the project's default model
 runs as that default was saved, Fast included; any other model runs at standard speed, and so does a
 thread whose model is changed. A thread that runs faster says so in its answer and wherever it is
-listed.
+listed. A project's default speed (`defaultSpeed`) is standard or fast, as in
+Ryco's own settings.
 
 **Asking for less.** `wait_for_threads` takes the `asOf` of an earlier answer as `since` and leaves
 out a last reply that has not changed, so waiting again does not repeat it. `read_thread` takes the

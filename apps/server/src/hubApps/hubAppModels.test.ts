@@ -211,6 +211,7 @@ describe("speed", () => {
       ...codex,
       options: [
         { id: "reasoningEffort", value: "high" },
+        { id: "fastMode", value: false },
         { id: "ultrafastMode", value: true },
       ],
     });
@@ -224,18 +225,28 @@ describe("speed", () => {
     });
   });
 
-  it("keeps one tier at most, and none at standard", async () => {
+  it("keeps one tier on at most, and says off for the others", async () => {
     const current = { ...codex, options: [{ id: "fastMode", value: true }] };
     expect(await resolve({ current, model: "gpt 5.6 codex" })).toEqual(current);
     expect(await resolve({ current, model: "gpt 5.6 codex", speed: "ultrafast" })).toEqual({
       ...codex,
-      options: [{ id: "ultrafastMode", value: true }],
+      options: [
+        { id: "fastMode", value: false },
+        { id: "ultrafastMode", value: true },
+      ],
     });
-    expect(await resolve({ current, model: "gpt 5.6 codex", speed: "standard" })).toEqual(codex);
+    const standard = {
+      ...codex,
+      options: [
+        { id: "fastMode", value: false },
+        { id: "ultrafastMode", value: false },
+      ],
+    };
+    expect(await resolve({ current, model: "gpt 5.6 codex", speed: "standard" })).toEqual(standard);
     // A default saved with Fast on is what a thread gets, until an app says otherwise.
     const settings = settingsWith(current);
     expect(await resolve({ settings })).toEqual(current);
-    expect(await resolve({ settings, speed: "standard" })).toEqual(codex);
+    expect(await resolve({ settings, speed: "standard" })).toEqual(standard);
   });
 
   it("says what a model has when it does not offer the tier", async () => {

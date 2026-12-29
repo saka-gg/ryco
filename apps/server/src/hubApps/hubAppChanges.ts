@@ -36,6 +36,7 @@ import type {
   HubAppThreadsStopInput,
   HubAppThreadsUpdateInput,
 } from "@ryco/contracts/hub-app-calls";
+import { INITIAL_MODEL_OPTION_IDS } from "@ryco/contracts/settings";
 import { isRuntimeModeAbove } from "@ryco/shared/runtimeMode";
 import { threadTitleFromPrompt } from "@ryco/shared/String";
 import { Effect, Option } from "effect";
@@ -561,6 +562,15 @@ export const updateThread = (context: HubAppRequestContext, input: HubAppThreads
     );
   });
 
+/** A default holds the traits Ryco's own settings keep for one (`InitialModelSelection`). */
+const asDefaultSelection = (selection: ModelSelection): ModelSelection => {
+  const { options, ...rest } = selection;
+  const kept = (options ?? []).filter((option) =>
+    (INITIAL_MODEL_OPTION_IDS as ReadonlyArray<string>).includes(option.id),
+  );
+  return kept.length === 0 ? rest : { ...rest, options: kept };
+};
+
 /** The same model at another effort level, speed tier or both. */
 const retuned = (
   providers: ReadonlyArray<ServerProvider>,
@@ -649,11 +659,17 @@ export const updateProject = (context: HubAppRequestContext, input: HubAppProjec
         "Say what to change: title, defaultModel, defaultEffort or defaultSpeed.",
       );
     }
+    if (input.defaultSpeed === "ultrafast") {
+      return yield* failCall(
+        "invalid",
+        "A project's default speed is standard or fast. Name ultrafast when you start a thread instead.",
+      );
+    }
     const project = yield* resolveProject(context, input.project);
     const settings = yield* deps.getSettings;
     const providers = yield* deps.getProviders;
     const before = settings.projectPreferences[project.id]?.initialModelSelection ?? null;
-    const after =
+    const chosen =
       input.defaultModel !== undefined
         ? yield* resolveModelSelection({
             providers,
@@ -670,6 +686,7 @@ export const updateProject = (context: HubAppRequestContext, input: HubAppProjec
               { effort: input.defaultEffort, speed: input.defaultSpeed },
             )
           : null;
+    const after = chosen === null ? null : asDefaultSelection(chosen);
     const titleChanges = input.title !== undefined && input.title !== project.title;
     const modelChanges = after !== null && JSON.stringify(after) !== JSON.stringify(before);
     if (!titleChanges && !modelChanges) {

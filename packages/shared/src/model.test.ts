@@ -380,19 +380,26 @@ describe("speed tiers", () => {
   });
 
   it("moves a selection to one tier and keeps its other options", () => {
-    const ultrafast = withModelSelectionSpeed(selection, "ultrafast");
+    const both = ["fast", "ultrafast"] as const;
+    const ultrafast = withModelSelectionSpeed(selection, "ultrafast", both);
     expect(ultrafast.options).toEqual([
       { id: "reasoningEffort", value: "high" },
+      { id: "fastMode", value: false },
       { id: "ultrafastMode", value: true },
     ]);
     expect(modelSelectionSpeed(ultrafast)).toBe("ultrafast");
-    expect(withModelSelectionSpeed(ultrafast, "standard").options).toEqual([
+    // Off is said, not left out: a provider that keeps its flag has to be told.
+    const standard = withModelSelectionSpeed(ultrafast, "standard", ["fast"]);
+    expect(standard.options).toEqual([
       { id: "reasoningEffort", value: "high" },
+      { id: "fastMode", value: false },
     ]);
+    expect(modelSelectionSpeed(standard)).toBeUndefined();
     expect(
       withModelSelectionSpeed(
         { ...selection, options: [{ id: "fastMode", value: true }] },
         "standard",
+        [],
       ),
     ).toEqual({ instanceId: "codex", model: "gpt-5.6" });
   });

@@ -471,14 +471,13 @@ export const withSpeed = (
   speed: HubAppSpeed,
 ) =>
   Effect.gen(function* () {
-    if (speed === "standard") return withModelSelectionSpeed(selection, speed);
     const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
     const model =
       provider === undefined
         ? undefined
         : findServerProviderModel(provider.models, selection.model);
     const offered = offeredFasterSpeeds(model?.capabilities?.optionDescriptors);
-    if (!offered.includes(speed)) {
+    if (speed !== "standard" && !offered.includes(speed)) {
       return yield* failCall(
         "invalid",
         `${model?.name ?? selection.model} does not run at ${speed} speed here. ${
@@ -488,7 +487,7 @@ export const withSpeed = (
         }`,
       );
     }
-    return withModelSelectionSpeed(selection, speed);
+    return withModelSelectionSpeed(selection, speed, offered);
   });
 
 /** The most `ceiling` lets this model run at: Auto needs a model that can. */

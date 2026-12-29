@@ -263,6 +263,7 @@ describe("changes that run at once", () => {
     const threadId = started.thread!.threadId;
     expect((await node.thread(threadId))?.modelSelection.options).toEqual([
       { id: "fastMode", value: true },
+      { id: "ultrafastMode", value: false },
     ]);
 
     const update = (input: object) =>
@@ -270,9 +271,16 @@ describe("changes that run at once", () => {
     expect((await update({ speed: "ultrafast", effort: "high" })).thread?.speed).toBe("ultrafast");
     expect((await node.thread(threadId))?.modelSelection.options).toEqual([
       { id: "reasoningEffort", value: "high" },
+      { id: "fastMode", value: false },
       { id: "ultrafastMode", value: true },
     ]);
     expect((await update({ speed: "standard" })).thread).not.toHaveProperty("speed");
+    // Off is written out, so a provider that keeps a session's flag is told to drop it.
+    expect((await node.thread(threadId))?.modelSelection.options).toEqual([
+      { id: "reasoningEffort", value: "high" },
+      { id: "fastMode", value: false },
+      { id: "ultrafastMode", value: false },
+    ]);
     expect(
       await node.refused("threads.start", {
         requestId: requestId(),
@@ -359,6 +367,13 @@ describe("changes that run at once", () => {
       });
     expect((await start({})).thread?.speed).toBe("fast");
     expect((await start({ speed: "standard" })).thread).not.toHaveProperty("speed");
+    expect(
+      await node.refused("projects.update", {
+        requestId: requestId(),
+        project: "Notes",
+        defaultSpeed: "ultrafast",
+      }),
+    ).toEqual(["invalid", expect.stringContaining("standard or fast")]);
     expect(
       await node.ok<HubAppRequest>("projects.update", {
         requestId: requestId(),

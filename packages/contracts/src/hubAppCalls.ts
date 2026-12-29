@@ -455,6 +455,7 @@ export const HubAppProjectsUpdateInput = Schema.Struct({
   title: Schema.optionalKey(Title),
   defaultModel: Schema.optionalKey(Spoken),
   defaultEffort: Schema.optionalKey(Spoken),
+  /** `standard` or `fast`: a default never holds `ultrafast`, and the node refuses it. */
   defaultSpeed: Schema.optionalKey(HubAppSpeed),
 });
 export type HubAppProjectsUpdateInput = typeof HubAppProjectsUpdateInput.Type;

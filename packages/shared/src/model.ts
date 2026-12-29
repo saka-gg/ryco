@@ -142,24 +142,28 @@ export function offeredFasterSpeeds(
   ];
 }
 
-/** The selection at exactly `speed`: at most one speed option stays, and only when it is on. */
+const SPEED_OPTION_IDS = {
+  fast: FAST_MODE_OPTION_ID,
+  ultrafast: ULTRAFAST_MODE_OPTION_ID,
+} as const;
+
+/**
+ * The selection at exactly `speed`, among the faster tiers its model `offered`. Each offered tier
+ * is written out, on or off, as the composer writes it: a provider that keeps a live session's
+ * flag until told otherwise (Cursor) is told to switch it off. A tier the model does not offer is
+ * dropped.
+ */
 export function withModelSelectionSpeed(
   modelSelection: ModelSelection,
   speed: "standard" | "fast" | "ultrafast",
+  offered: ReadonlyArray<"fast" | "ultrafast">,
 ): ModelSelection {
   const { options: _options, ...rest } = modelSelection;
   const options = [
     ...(modelSelection.options ?? []).filter(
       (option) => option.id !== FAST_MODE_OPTION_ID && option.id !== ULTRAFAST_MODE_OPTION_ID,
     ),
-    ...(speed === "standard"
-      ? []
-      : [
-          {
-            id: speed === "fast" ? FAST_MODE_OPTION_ID : ULTRAFAST_MODE_OPTION_ID,
-            value: true,
-          },
-        ]),
+    ...offered.map((tier) => ({ id: SPEED_OPTION_IDS[tier], value: tier === speed })),
   ];
   return options.length === 0 ? rest : { ...rest, options };
 }
