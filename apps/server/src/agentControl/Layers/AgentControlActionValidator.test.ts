@@ -721,6 +721,48 @@ it.effect("verifies an exact worktree base ref before creating a proposal", () =
   }),
 );
 
+it.effect("lets a temporary chat delegate locally but not create a worktree", () =>
+  Effect.gen(function* () {
+    const caller = thread({
+      id: callerThreadId,
+      runtimeMode: "approval-required",
+      envMode: "local",
+      running: true,
+    });
+    const snapshot = yield* Ref.make(
+      makeSnapshot({
+        ...caller,
+        temporary: { rule: { afterMinutes: 60, onClose: false, onSettle: false }, since: now },
+      }),
+    );
+    const validator = makeValidator(
+      snapshot,
+      yield* Ref.make<ReadonlyArray<typeof provider>>([provider]),
+    );
+    const submit = (envMode: "local" | "worktree") =>
+      validator.validateSubmission({
+        session,
+        authority,
+        plan: {
+          kind: "createThreads",
+          entries: [
+            {
+              projectId,
+              title: "New task",
+              prompt: "Implement it",
+              modelSelection: caller.modelSelection,
+              runtimeMode: caller.runtimeMode,
+              envMode,
+            },
+          ],
+        },
+      });
+    const refused = yield* Effect.flip(submit("worktree"));
+    assert.match(refused.detail, /Temporary chats/);
+    yield* submit("local");
+  }),
+);
+
 it.effect("blocks runtime and worktree privilege escalation before proposal creation", () =>
   Effect.gen(function* () {
     const providers = yield* Ref.make<ReadonlyArray<typeof provider>>([provider]);

@@ -105,6 +105,61 @@ describe("a temporary draft", () => {
     return useComposerDraftStore;
   };
 
+  it("drops a new worktree and its source when a draft becomes temporary", () => {
+    const { storage } = makeStorage();
+    const drafts = start(storage).getState();
+    drafts.setDraftThreadContext(draftId, {
+      temporary: null,
+      envMode: "worktree",
+      branch: "base",
+      worktreeBranchName: "feature",
+      worktreeSource: { kind: "pr", number: 42, label: "#42" },
+    });
+    drafts.setDraftThreadContext(draftId, { temporary: rule });
+    expect(drafts.getDraftSession(draftId)).toMatchObject({
+      temporary: rule,
+      envMode: "local",
+      branch: null,
+      worktreePath: null,
+      worktreeBranchName: null,
+      worktreeSource: null,
+    });
+    drafts.setLogicalProjectDraftThreadId("project", projectRef("project"), draftId, {
+      envMode: "worktree",
+    });
+    expect(drafts.getDraftSession(draftId)?.envMode).toBe("local");
+  });
+
+  it("preserves an existing worktree and its branch", () => {
+    const { storage } = makeStorage();
+    const drafts = start(storage).getState();
+    const checkout = { worktreePath: "/repo/feature", branch: "feature" };
+    drafts.setDraftThreadContext(draftId, { temporary: null, ...checkout });
+    drafts.setDraftThreadContext(draftId, { temporary: rule });
+    expect(drafts.getDraftSession(draftId)).toMatchObject({ ...checkout, temporary: rule });
+    drafts.setDraftThreadContext(draftId, { worktreePath: null, branch: "main" });
+    expect(drafts.getDraftSession(draftId)).toMatchObject({
+      worktreePath: null,
+      branch: "main",
+      envMode: "local",
+      temporary: rule,
+    });
+  });
+
+  it("restores old temporary drafts set to create a worktree at the project root instead", () => {
+    const { storage, values } = makeStorage();
+    start(storage);
+    for (const [key, value] of values) {
+      values.set(key, value.replace('"envMode":"local"', '"envMode":"worktree"'));
+    }
+    const { useComposerDraftStore } = makeStore(storage);
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)).toMatchObject({
+      temporary: rule,
+      envMode: "local",
+      worktreePath: null,
+    });
+  });
+
   it("keeps its rule over a restart and another project, until it is made ordinary", () => {
     const { storage } = makeStorage();
     start(storage);

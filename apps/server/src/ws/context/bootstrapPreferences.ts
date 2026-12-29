@@ -1,6 +1,7 @@
 import path from "node:path";
-import type { ThreadTurnStartBootstrap } from "@ryco/contracts";
+import type { ThreadId, ThreadTurnStartBootstrap } from "@ryco/contracts";
 import { isSameFilesystemPath } from "@ryco/shared/projectPaths";
+import { TEMPORARY_THREAD_WORKTREE_BLOCKED } from "@ryco/shared/temporaryThreadTitle";
 import { Effect, Option } from "effect";
 import type { ProjectionSnapshotQueryShape } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import type { ServerSettingsShape } from "../../serverSettings.ts";
@@ -12,19 +13,28 @@ import {
 
 /** Read and authorize once before bootstrap mutation; caller model choices remain explicit. */
 export const resolveBootstrapPreferences = (input: {
+  readonly threadId: ThreadId;
   readonly bootstrap: ThreadTurnStartBootstrap | undefined;
   readonly settings: Pick<ServerSettingsShape, "getSettings">;
   readonly projects: Pick<
     ProjectionSnapshotQueryShape,
-    "getProjectShellById" | "getActiveProjectByWorkspaceRoot"
+    "getProjectShellById" | "getActiveProjectByWorkspaceRoot" | "getThreadShellById"
   >;
   readonly workspaceAccess: Pick<WorkspaceAccessPolicyShape, "assertExistingPath">;
 }) =>
   Effect.gen(function* () {
-    const { bootstrap } = input;
+    const { createThread, prepareWorktree, runSetupScript } = input.bootstrap ?? {};
+    if (prepareWorktree) {
+      // Older clients can also request a checkout for a started thread when its branch
+      // no longer matches the project's. Never create it or silently run on a different branch.
+      const temporary = createThread
+        ? createThread.temporary
+        : Option.getOrNull(yield* input.projects.getThreadShellById(input.threadId))?.temporary;
+      if (temporary) return yield* Effect.fail(new Error(TEMPORARY_THREAD_WORKTREE_BLOCKED));
+    }
     const settings = yield* input.settings.getSettings;
-    const projectId = bootstrap?.createThread?.projectId;
-    const cwd = bootstrap?.prepareWorktree?.projectCwd;
+    const projectId = createThread?.projectId;
+    const cwd = prepareWorktree?.projectCwd;
     const project = projectId
       ? yield* input.projects.getProjectShellById(projectId).pipe(Effect.map(Option.getOrNull))
       : cwd
@@ -32,7 +42,7 @@ export const resolveBootstrapPreferences = (input: {
             .getActiveProjectByWorkspaceRoot(cwd)
             .pipe(Effect.map(Option.getOrNull))
         : null;
-    if ((bootstrap?.createThread || bootstrap?.prepareWorktree) && !project)
+    if ((createThread || prepareWorktree) && !project)
       return yield* Effect.fail(new Error("Project is unavailable for thread creation."));
     if (projectId && project?.id !== projectId)
       return yield* Effect.fail(new Error("Worktree must belong to the selected node project."));
@@ -52,17 +62,14 @@ export const resolveBootstrapPreferences = (input: {
     }
     const choices = resolveThreadCreationPreferences({
       effective: resolveProjectPreferences({ settings, ...(project ? { project } : {}) }),
-      ...(bootstrap?.createThread ? { modelSelection: bootstrap.createThread.modelSelection } : {}),
-      ...(bootstrap?.runSetupScript === undefined
-        ? {}
-        : { runSetupScript: bootstrap.runSetupScript }),
+      ...(createThread ? { modelSelection: createThread.modelSelection } : {}),
+      ...(runSetupScript === undefined ? {} : { runSetupScript }),
     });
     return {
       settings,
       project,
       choices,
       // Existing checkouts keep their established opt-in setup behavior.
-      runSetupScript:
-        bootstrap?.runSetupScript ?? (bootstrap?.prepareWorktree ? choices.runSetupScript : false),
+      runSetupScript: runSetupScript ?? (prepareWorktree ? choices.runSetupScript : false),
     };
   });

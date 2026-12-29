@@ -3499,13 +3499,14 @@ label:has(> select#reasoning-effort) select {
   min-width: 0;
   border-style: dashed;
 }
-.temporary-chat-pill[data-on="true"] {
-  border-color: color-mix(in oklab, var(--foreground) 45%, transparent);
-  color: var(--foreground);
-}
 .new-thread-pill[data-disabled] {
   cursor: default;
   background: var(--background);
+}
+.temporary-chat-pill[aria-pressed="true"] {
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 .new-thread-worktree-toggle {
   padding-left: 5px;

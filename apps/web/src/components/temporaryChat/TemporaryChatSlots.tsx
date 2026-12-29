@@ -37,7 +37,7 @@ export function TemporaryChatSlot({
   return temporary && ready && threadRef ? <Surface threadRef={threadRef} /> : null;
 }
 
-/** The switch over a new chat's composer, on a node that has temporary chats. */
+/** The button over a new chat's composer, on a node that has temporary chats. */
 export function TemporaryDraftSlot(props: {
   readonly draftId: DraftId;
   readonly environmentId: EnvironmentId;

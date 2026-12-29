@@ -37,6 +37,7 @@ const turnId = TurnId.make("turn-1");
 
 const gitSource: ForkSheetSource = {
   isChat: false,
+  isTemporary: false,
   isGitRepo: true,
   chatsAvailable: true,
   sourceWorktreePath: null,
@@ -118,6 +119,7 @@ describe("buildForkSheetSource", () => {
     ...overrides,
   });
   const thread = (summaries: ReadonlyArray<TurnDiffSummary>) => ({
+    isTemporary: false,
     worktreePath: "/repo/.worktrees/feature",
     branch: "feature",
     turnDiffSummaries: summaries,
@@ -136,12 +138,26 @@ describe("buildForkSheetSource", () => {
       }),
     ).toEqual({
       isChat: false,
+      isTemporary: false,
       isGitRepo: true,
       chatsAvailable: true,
       sourceWorktreePath: "/repo/.worktrees/feature",
       sourceBranch: "feature",
       checkpointAvailable: true,
     });
+  });
+
+  it("offers a temporary fork only its existing worktree even with a checkpoint", () => {
+    const source = buildForkSheetSource({
+      project: { kind: "project" },
+      repository: repo(true),
+      serverConfig: chats,
+      thread: { ...thread([summary({})]), isTemporary: true },
+      turnId,
+    });
+    const shown = sheet(attempt(), { source });
+    expect(shown.destinations.map((option) => option.kind)).toEqual(["current-checkout"]);
+    expect(shown.canSubmit).toBe(true);
   });
 
   it("keeps Git unknown until the status arrives, and never offers a provider-diff checkpoint", () => {

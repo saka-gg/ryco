@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
+  type ServerConfig,
   ThreadId,
 } from "@ryco/contracts";
 import type { TemporaryThreadRule } from "@ryco/contracts/temporary-thread";
@@ -25,8 +26,10 @@ import {
   setClientSettingsHydrated,
 } from "../../hooks/clientSettingsStore";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { useSavedEnvironmentRuntimeStore } from "../../environments/runtime";
 import { selectEnvironmentState, useStore } from "../../store";
 import { fakeEnvironmentApi } from "../../../test/fakeEnvironmentApi";
+import { NewThreadContextBar } from "../chat/NewThreadContextBar";
 import { TemporaryRuleFields } from "./TemporaryRulePanel";
 import { TemporaryChatBadge, TemporaryChatBar, TemporaryDraftPill } from "./temporaryChatSurfaces";
 
@@ -82,6 +85,7 @@ afterEach(async () => {
   await cleanup();
   __resetClientSettingsPersistenceForTests();
   __resetEnvironmentApiOverridesForTests();
+  useSavedEnvironmentRuntimeStore.getState().clear(environmentId);
   useStore.setState({ activeEnvironmentId: null, environmentStateById: {} });
   useComposerDraftStore.setState({
     draftsByThreadKey: {},
@@ -182,25 +186,41 @@ it("changes the rule of an open chat, and shows nothing on an ordinary one", asy
 it("turns a new chat temporary and back with one press each", async () => {
   const draftId = draft();
   const onClosed = vi.fn();
+  useSavedEnvironmentRuntimeStore.getState().patch(environmentId, {
+    serverConfig: {
+      environment: { environmentId, capabilities: { temporaryThreads: true } },
+      providers: [] as ServerConfig["providers"],
+    } as ServerConfig,
+  });
   await render(
-    <TemporaryDraftPill
+    <NewThreadContextBar
       draftId={draftId}
-      environmentId={environmentId}
-      disabled={false}
-      onClosed={onClosed}
+      worktreeAvailable
+      envLocked={false}
+      executionTargets={[]}
+      executionEnvironmentId={environmentId}
+      executionTargetLocked={false}
+      onExecutionTargetChange={undefined}
+      onComposerFocusRequest={onClosed}
     />,
   );
-  const pill = page.getByRole("switch", { name: "Temporary chat" });
-  await expect.element(pill).not.toBeChecked();
+  const worktree = page.getByRole("switch", { name: "New worktree" });
+  await worktree.click();
+  await expect.element(worktree).toBeChecked();
+  const pill = page.getByRole("button", { name: "Temporary chat" });
+  await expect.element(pill).toHaveAttribute("aria-pressed", "false");
   await pill.click();
-  await expect.element(pill).toBeChecked();
+  await expect.element(pill).toHaveAttribute("aria-pressed", "true");
+  await expect.element(worktree).not.toBeInTheDocument();
+  expect(useComposerDraftStore.getState().getDraftSession(draftId)?.envMode).toBe("local");
   expect(ruleOf(draftId)).toEqual(HOUR);
   // Nothing opens: the press is the whole of it.
   expect(page.getByRole("combobox").query()).toBeNull();
   await pill.click();
-  await expect.element(pill).not.toBeChecked();
+  await expect.element(pill).toHaveAttribute("aria-pressed", "false");
+  await expect.element(worktree).not.toBeChecked();
   expect(ruleOf(draftId)).toBeUndefined();
-  expect(onClosed).toHaveBeenCalledTimes(2);
+  expect(onClosed).toHaveBeenCalledTimes(3);
 });
 
 it("opens when new ones are deleted on a right-click, for this chat and the next", async () => {
@@ -208,12 +228,12 @@ it("opens when new ones are deleted on a right-click, for this chat and the next
   await render(
     <TemporaryDraftPill draftId={draftId} environmentId={environmentId} disabled={false} />,
   );
-  const pill = page.getByRole("switch", { name: "Temporary chat" });
+  const pill = page.getByRole("button", { name: "Temporary chat" });
   await pill.click({ button: "right" });
   const onClose = page.getByRole("switch", { name: /When I close it/ });
   await onClose.click();
   // Choosing when does not turn it on.
-  await expect.element(pill).not.toBeChecked();
+  await expect.element(pill).toHaveAttribute("aria-pressed", "false");
   expect(getClientSettingsSnapshot().temporaryChatRule).toEqual({ ...HOUR, onClose: true });
   await userEvent.keyboard("{Escape}");
   await expect.element(onClose).not.toBeInTheDocument();
