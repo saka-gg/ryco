@@ -739,11 +739,11 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
       command: Extract<OrchestrationCommand, { type: "thread.turn.start" }>,
     ): Effect.Effect<{ readonly sequence: number }, OrchestrationDispatchCommandError> =>
       Effect.gen(function* () {
-        const bootstrap = command.bootstrap;
-        if (bootstrap?.requireWorktree) {
-          const create = bootstrap.createThread;
-          const prepare = bootstrap.prepareWorktree;
-          if (!create || !prepare?.branch || create.worktreePath !== null) {
+        const { bootstrap, threadId } = command;
+        const { createThread, prepareWorktree, requireWorktree, createChatProject } =
+          bootstrap ?? {};
+        if (requireWorktree) {
+          if (!createThread || !prepareWorktree?.branch || createThread.worktreePath !== null) {
             return yield* Effect.fail(
               new OrchestrationDispatchCommandError({
                 message: "This launch requires a fresh thread and an isolated Git worktree.",
@@ -755,23 +755,21 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
         }
         const { bootstrap: _bootstrap, startedBy, ...finalTurnStartCommand } = command;
         let createdThread = false;
-        let targetProjectId = bootstrap?.createThread?.projectId;
-        let targetProjectCwd = bootstrap?.prepareWorktree?.projectCwd;
-        let targetWorktreePath = bootstrap?.createThread?.worktreePath ?? null;
+        let targetProjectId = createThread?.projectId;
+        let targetProjectCwd = prepareWorktree?.projectCwd;
+        let targetWorktreePath = createThread?.worktreePath ?? null;
         let shouldRunSetupScript = bootstrap?.runSetupScript ?? false;
         let targetWorktreeId: WorktreeId | null = null;
         let preparedChat: PreparedChatProject | undefined;
         // A first send that prepares a worktree publishes its stages live, so
         // the sending client can show them instead of a generic "working".
         const setupProgress =
-          bootstrap?.prepareWorktree && bootstrap.createThread
+          prepareWorktree && createThread
             ? yield* worktreeSetupTracker.begin({
-                threadId: command.threadId,
-                baseRef: bootstrap.prepareWorktree.baseBranch,
-                ...(bootstrap.prepareWorktree.branch
-                  ? { branch: bootstrap.prepareWorktree.branch }
-                  : {}),
-                fetchOrigin: bootstrap.prepareWorktree.fetchOrigin === true,
+                threadId,
+                baseRef: prepareWorktree.baseBranch,
+                ...(prepareWorktree.branch ? { branch: prepareWorktree.branch } : {}),
+                fetchOrigin: prepareWorktree.fetchOrigin === true,
               })
             : null;
         // Set once a setup-script watcher owns releasing the progress feed.
@@ -782,8 +780,8 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
         const cleanupCreatedThread = () =>
           Effect.gen(function* () {
             if (!createdThread) return;
-            if (bootstrap?.requireWorktree) {
-              const live = yield* projectionSnapshotQuery.getThreadShellById(command.threadId).pipe(
+            if (requireWorktree) {
+              const live = yield* projectionSnapshotQuery.getThreadShellById(threadId).pipe(
                 Effect.map(Option.getOrNull),
                 Effect.catchCause(() => Effect.succeed(null)),
               );
@@ -792,7 +790,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
               if (
                 !live ||
                 live.projectId !== targetProjectId ||
-                live.createdAt !== bootstrap.createThread?.createdAt ||
+                live.createdAt !== createThread?.createdAt ||
                 live.worktreeId !== targetWorktreeId
               )
                 return;
@@ -801,7 +799,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
               .dispatch({
                 type: "thread.delete",
                 commandId: serverCommandId("bootstrap-thread-delete"),
-                threadId: command.threadId,
+                threadId,
               })
               .pipe(Effect.ignoreCause({ log: true }));
           });
@@ -814,7 +812,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
           const detail =
             input.error instanceof Error ? input.error.message : "Unknown setup failure.";
           return appendSetupScriptActivity({
-            threadId: command.threadId,
+            threadId,
             kind: "setup-script.failed",
             summary: "Setup script failed to start",
             createdAt: input.requestedAt,
@@ -827,7 +825,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
             Effect.ignoreCause({ log: false }),
             Effect.flatMap(() =>
               Effect.logWarning("bootstrap turn start failed to launch setup script", {
-                threadId: command.threadId,
+                threadId,
                 worktreePath: input.worktreePath,
                 detail,
               }),
@@ -850,7 +848,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
           };
           return Effect.all([
             appendSetupScriptActivity({
-              threadId: command.threadId,
+              threadId,
               kind: "setup-script.requested",
               summary: "Starting setup script",
               createdAt: input.requestedAt,
@@ -858,7 +856,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
               tone: "info",
             }),
             appendSetupScriptActivity({
-              threadId: command.threadId,
+              threadId,
               kind: "setup-script.started",
               summary: "Setup script started",
               createdAt: new Date().toISOString(),
@@ -871,7 +869,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
               Effect.logWarning(
                 "bootstrap turn start launched setup script but failed to record setup activity",
                 {
-                  threadId: command.threadId,
+                  threadId,
                   worktreePath: input.worktreePath,
                   scriptId: input.scriptId,
                   terminalId: input.terminalId,
@@ -889,7 +887,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
                 const requestedAt = new Date().toISOString();
                 return projectSetupScriptRunner
                   .runForThread({
-                    threadId: command.threadId,
+                    threadId,
                     ...(targetProjectId ? { projectId: targetProjectId } : {}),
                     ...(targetProjectCwd ? { projectCwd: targetProjectCwd } : {}),
                     worktreePath,
@@ -935,7 +933,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
                                   yield* watchSetupScriptTerminal({
                                     handle: setupProgress,
                                     terminalManager,
-                                    threadId: command.threadId,
+                                    threadId,
                                     terminalId: setupResult.terminalId,
                                     commandWritten: setupResult.commandWritten,
                                   });
@@ -951,14 +949,14 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
 
         const bootstrapProgram = Effect.gen(function* () {
           // A chat's project must exist before preferences resolve against it.
-          if (bootstrap?.createChatProject && bootstrap.createThread) {
+          if (createChatProject && createThread) {
             preparedChat = yield* prepareChatProject(chatBootstrap, {
-              chat: bootstrap.createChatProject,
-              createThread: bootstrap.createThread,
+              chat: createChatProject,
+              createThread,
             });
           }
           const resolved = yield* resolveBootstrapPreferences({
-            threadId: command.threadId,
+            threadId,
             bootstrap,
             settings: serverSettings,
             projects: projectionSnapshotQuery,
@@ -978,7 +976,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
               setupScript ? { detail: setupScript.name } : { status: "skipped" },
             );
           }
-          if (bootstrap?.prepareWorktree && bootstrapProject) targetProjectId = bootstrapProject.id;
+          if (prepareWorktree && bootstrapProject) targetProjectId = bootstrapProject.id;
           // A thread created after its worktree starts on that worktree's branch
           // and path, with no follow-up metadata update.
           const createBootstrapThread = (checkout?: {
@@ -986,28 +984,28 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
             readonly worktreePath: string;
           }) =>
             Effect.gen(function* () {
-              if (!bootstrap?.createThread) return;
+              if (!createThread) return;
               const created = yield* orchestrationEngine.dispatch({
                 type: "thread.create",
                 commandId: serverCommandId("bootstrap-thread-create"),
-                threadId: command.threadId,
-                projectId: bootstrap.createThread.projectId,
-                title: bootstrap.createThread.title,
+                threadId,
+                projectId: createThread.projectId,
+                title: createThread.title,
                 modelSelection: choices.modelSelection,
-                runtimeMode: bootstrap.createThread.runtimeMode,
-                interactionMode: bootstrap.createThread.interactionMode,
-                ...(bootstrap.createThread.tokenMode === undefined
+                runtimeMode: createThread.runtimeMode,
+                interactionMode: createThread.interactionMode,
+                ...(createThread.tokenMode === undefined
                   ? {}
-                  : { tokenMode: bootstrap.createThread.tokenMode }),
-                ...(bootstrap.createThread.toolOverrides === undefined
+                  : { tokenMode: createThread.tokenMode }),
+                ...(createThread.toolOverrides === undefined
                   ? {}
-                  : { toolOverrides: bootstrap.createThread.toolOverrides }),
-                ...(bootstrap.createThread.temporary === undefined
+                  : { toolOverrides: createThread.toolOverrides }),
+                ...(createThread.temporary === undefined
                   ? {}
-                  : { temporary: bootstrap.createThread.temporary }),
-                branch: checkout?.branch ?? bootstrap.createThread.branch,
-                worktreePath: checkout?.worktreePath ?? bootstrap.createThread.worktreePath,
-                createdAt: bootstrap.createThread.createdAt,
+                  : { temporary: createThread.temporary }),
+                branch: checkout?.branch ?? createThread.branch,
+                worktreePath: checkout?.worktreePath ?? createThread.worktreePath,
+                createdAt: createThread.createdAt,
               });
               // The create event is an exact fence in the serialized command
               // stream. Drain every earlier deletion before setup or turn start
@@ -1020,7 +1018,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
                   .dispatch({
                     type: "thread.work-group.record",
                     commandId: serverCommandId("bootstrap-thread-started-by"),
-                    threadId: command.threadId,
+                    threadId,
                     startedBy,
                   })
                   .pipe(Effect.ignoreCause({ log: true }));
@@ -1030,9 +1028,9 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
           // Publishing a draft's thread promotes it on every connected client.
           // Finish checkout preparation first: a Git failure must leave the draft
           // intact instead of creating/deleting it and clearing the user's prompt.
-          if (!bootstrap?.prepareWorktree) yield* createBootstrapThread();
+          if (!prepareWorktree) yield* createBootstrapThread();
 
-          if (bootstrap?.prepareWorktree) {
+          if (prepareWorktree) {
             if (setupProgress && (yield* setupProgress.cancelRequested)) {
               return yield* Effect.fail(worktreeSetupCancelledError());
             }
@@ -1040,10 +1038,10 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
               ...(setupProgress ? { progress: worktreeCreationProgress(setupProgress) } : {}),
               settingsSnapshot: settings,
               projectId: targetProjectId ?? bootstrapProject?.id,
-              cwd: bootstrap.prepareWorktree.projectCwd,
-              refName: bootstrap.prepareWorktree.baseBranch,
-              fetchOrigin: bootstrap.prepareWorktree.fetchOrigin,
-              newRefName: bootstrap.prepareWorktree.branch,
+              cwd: prepareWorktree.projectCwd,
+              refName: prepareWorktree.baseBranch,
+              fetchOrigin: prepareWorktree.fetchOrigin,
+              newRefName: prepareWorktree.branch,
               path: yield* resolveWorktreeCheckoutPath({
                 location: undefined,
                 appWorktreesRoot: yield* resolveConfiguredWorktreeRoot({
@@ -1058,19 +1056,15 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
                 ),
                 projectId:
                   targetProjectId ?? bootstrapProject?.id ?? ProjectId.make("project-unknown"),
-                workspaceRoot: bootstrap.prepareWorktree.projectCwd,
+                workspaceRoot: prepareWorktree.projectCwd,
                 projectMetadataDir: bootstrapProject?.projectMetadataDir,
                 projectTitle: bootstrapProject?.title,
-                initialName: bootstrap?.createThread?.title,
+                initialName: createThread?.title,
                 fallbackName: command.message.text,
-                branchName:
-                  bootstrap.prepareWorktree.branch ?? bootstrap.prepareWorktree.baseBranch,
+                branchName: prepareWorktree.branch ?? prepareWorktree.baseBranch,
               }),
             });
-            if (
-              bootstrap.requireWorktree &&
-              worktree.worktree.path === bootstrap.prepareWorktree.projectCwd
-            ) {
+            if (requireWorktree && worktree.worktree.path === prepareWorktree.projectCwd) {
               return yield* Effect.fail(
                 new OrchestrationDispatchCommandError({
                   message:
@@ -1098,11 +1092,11 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
               // cancel is honoured only before that: the checkout is removed
               // again and the draft keeps the message.
               if (!(yield* setupProgress.markUncancellable)) {
-                const projectCwd = bootstrap.prepareWorktree.projectCwd;
+                const projectCwd = prepareWorktree.projectCwd;
                 yield* gitWorkflow
                   .removeWorktree({ cwd: projectCwd, path: worktree.worktree.path, force: true })
                   .pipe(Effect.ignoreCause({ log: true }));
-                if (bootstrap.prepareWorktree.branch) {
+                if (prepareWorktree.branch) {
                   yield* gitWorkflow
                     .deleteBranch({
                       cwd: projectCwd,
@@ -1114,7 +1108,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
                 return yield* Effect.fail(worktreeSetupCancelledError());
               }
             }
-            if (bootstrap.createThread) {
+            if (createThread) {
               yield* createBootstrapThread({
                 branch: worktree.worktree.refName,
                 worktreePath: targetWorktreePath,
@@ -1123,7 +1117,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
               yield* orchestrationEngine.dispatch({
                 type: "thread.meta.update",
                 commandId: serverCommandId("bootstrap-thread-meta-update"),
-                threadId: command.threadId,
+                threadId,
                 branch: worktree.worktree.refName,
                 worktreePath: targetWorktreePath,
               });
@@ -1150,7 +1144,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
               yield* orchestrationEngine.dispatch({
                 type: "thread.attach-to-worktree",
                 commandId: serverCommandId("bootstrap-worktree-attach"),
-                threadId: command.threadId,
+                threadId,
                 worktreeId,
                 attachedAt: createdAt,
               });
@@ -1160,31 +1154,26 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
 
           yield* runSetupProgram();
 
-          if (
-            bootstrap?.requireWorktree &&
-            (!targetWorktreePath || targetWorktreePath === targetProjectCwd)
-          ) {
+          if (requireWorktree && (!targetWorktreePath || targetWorktreePath === targetProjectCwd)) {
             return yield* Effect.fail(
               new OrchestrationDispatchCommandError({
                 message: "An isolated worktree is required before starting this model turn.",
               }),
             );
           }
-          if (bootstrap?.requireWorktree) {
-            const liveThread = yield* projectionSnapshotQuery
-              .getThreadShellById(command.threadId)
-              .pipe(
-                Effect.map(Option.getOrNull),
-                Effect.mapError((cause) =>
-                  toDispatchCommandError(cause, "Failed to verify batch thread after setup."),
-                ),
-              );
+          if (requireWorktree) {
+            const liveThread = yield* projectionSnapshotQuery.getThreadShellById(threadId).pipe(
+              Effect.map(Option.getOrNull),
+              Effect.mapError((cause) =>
+                toDispatchCommandError(cause, "Failed to verify batch thread after setup."),
+              ),
+            );
             if (
               !liveThread ||
               liveThread.projectId !== targetProjectId ||
               liveThread.worktreePath !== targetWorktreePath ||
               liveThread.worktreeId !== targetWorktreeId ||
-              liveThread.createdAt !== bootstrap.createThread?.createdAt
+              liveThread.createdAt !== createThread?.createdAt
             ) {
               return yield* Effect.fail(
                 new OrchestrationDispatchCommandError({
@@ -1224,7 +1213,7 @@ export const makeWsRpcContext = (principal: RpcPrincipal) =>
                 Effect.andThen(Effect.fail(dispatchError)),
               );
             }
-            const chatProjectId = bootstrap?.createChatProject?.projectId;
+            const chatProjectId = createChatProject?.projectId;
             return settleSetupProgress(cause, dispatchError.message).pipe(
               Effect.andThen(cleanupCreatedThread()),
               Effect.andThen(
