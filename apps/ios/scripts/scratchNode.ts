@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 
+import { writeScratchFiles } from "./scratchFiles.ts";
 import {
   FORGE_REMOTE,
   publishToScratchForge,
@@ -82,6 +83,8 @@ export interface ScratchNode {
    * and has the node read its list again.
    */
   readonly changeData: (change: (database: DatabaseSync) => void) => Promise<void>;
+  /** Adds the project of `scratchFiles.ts`, whose files the browser and the viewer are tried on. */
+  readonly startFilesProject: () => Promise<ScratchFilesProject>;
   /** Sends to a chat without waiting for the reply. */
   readonly sendMessage: (threadId: string, prompt: string) => Promise<void>;
   /** The id of the approval a chat waits for. */
@@ -95,6 +98,14 @@ export interface ScratchNode {
   /** Starts it again where it was. */
   readonly resume: () => Promise<void>;
   readonly stop: () => Promise<void>;
+}
+
+export interface ScratchFilesProject {
+  readonly projectId: string;
+  /** A chat in it. */
+  readonly threadId: string;
+  /** Where it is on this Mac. */
+  readonly folder: string;
 }
 
 /** An orange square with a white dot, to be told from the folder that stands in for no icon. */
@@ -478,6 +489,24 @@ async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode
       );
       if (row === undefined) throw new Error("The node did not add the project.");
       return { id: row, folder };
+    },
+    startFilesProject: async () => {
+      // One of its own each time: a test may rename or remove it.
+      const folder = fs.mkdtempSync(path.join(root, "files-"));
+      writeScratchFiles(folder);
+      await run("git", ["init", "--quiet", folder], { env });
+      await command("project", "add", folder, "--title", "Workspace");
+      const started = await command(
+        ...["thread", "start", "Say hello", "--project", folder, "--title", "Files chat"],
+        ...["--model", "cursor/default", "--json", "--wait", "--timeout", "60s"],
+      );
+      const { threadId } = JSON.parse(started) as { threadId: string };
+      const projectId = read(
+        "SELECT project_id AS value FROM projection_threads WHERE thread_id = ?",
+        threadId,
+      );
+      if (projectId === undefined) throw new Error("The node did not start the chat.");
+      return { projectId, threadId, folder };
     },
     sendMessage: async (threadId, prompt) => {
       await command("thread", "send", threadId, prompt);

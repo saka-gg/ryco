@@ -72,6 +72,23 @@ public struct RycoEmptyState: View {
   }
 }
 
+/// In place of a screen's content: in the middle of it, and scrolling once the text is too large for
+/// the screen.
+public struct RycoCenteredContent<Content: View>: View {
+  private let content: Content
+
+  public init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+  public var body: some View {
+    GeometryReader { screen in
+      ScrollView {
+        content.frame(maxWidth: .infinity, minHeight: screen.size.height)
+      }
+      .scrollBounceBehavior(.basedOnSize)
+    }
+  }
+}
+
 /// An error in the flow of a screen.
 public struct RycoErrorBanner: View {
   private let message: String

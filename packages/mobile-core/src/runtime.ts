@@ -39,6 +39,7 @@ import {
   type DeviceThreadPinStore,
 } from "./features/chats/model/threadPinStore.ts";
 import { createSnoozeWokeSeenStore } from "./features/chats/model/snoozeWokeSeen.ts";
+import { createCheckoutChanges, type CheckoutChanges } from "./features/files/checkoutChanges.ts";
 import { createNewTaskLaunches, type NewTaskLaunches } from "./features/newTask/launches.ts";
 import { resolveAppPairingTarget } from "./features/connection/model/pairingTarget.ts";
 import { createPhoneTasks, type PhoneTasks } from "./features/tasks/service.ts";
@@ -96,6 +97,8 @@ export interface PhoneCore {
   readonly newTaskLaunches: NewTaskLaunches;
   /** What the hosts said of pull requests, and the reviews being written here. */
   readonly pullRequests: PullRequests;
+  /** The folders whose files a turn changed. */
+  readonly checkoutChanges: CheckoutChanges;
   /** Starts connecting every saved machine once the saved records have loaded, and the Hub. */
   readonly start: () => () => void;
 }
@@ -128,6 +131,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
       if (event === wanted) listener();
     });
 
+  const checkoutChanges = createCheckoutChanges();
   const driver = createPhoneEnvironmentDriver({
     catalog,
     remoteApi,
@@ -151,7 +155,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     markPromotedDraftThread: () => undefined,
     // Review drops its turn diffs itself, as each open chat's checkpoints move (review/source.ts).
     workspaceCaches: {
-      invalidateCheckout: () => undefined,
+      invalidateCheckout: checkoutChanges.notify,
       invalidateCheckpointDiffs: () => undefined,
     },
     applyTerminalEvent: () => undefined,
@@ -207,6 +211,7 @@ export function createPhoneCore(platform: CorePlatform): PhoneCore {
     tasks,
     newTaskLaunches,
     pullRequests,
+    checkoutChanges,
     environmentActions: createEnvironmentActions({
       registry,
       resolvePairingTarget: (input) => resolveAppPairingTarget(input, origin),

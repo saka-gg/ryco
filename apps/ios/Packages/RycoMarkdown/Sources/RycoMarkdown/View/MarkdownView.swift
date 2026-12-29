@@ -16,6 +16,7 @@ public struct MarkdownView: View {
   @Environment(\.markdownImageLoader) private var imageLoader
   @Environment(\.markdownHighlight) private var highlight
   @Environment(\.markdownMatchAction) private var matchAction
+  @Environment(\.markdownIsKept) private var isKept
   @Environment(\.openURL) private var openURL
   @State private var revision = Revision()
 
@@ -45,7 +46,7 @@ public struct MarkdownView: View {
           } else if case .url(let url) = link {
             openURL(url)
           }
-        }, loadImage: imageLoader.load),
+        }, loadImage: imageLoader.load, isKept: isKept),
       highlight: highlight, showMatch: matchAction?.show,
       revision: revision, revisionNumber: revision.number)
   }
@@ -112,6 +113,8 @@ public typealias MarkdownImageLoader =
 struct MarkdownActions {
   var open: @MainActor (MarkdownLink) -> Void
   var loadImage: MarkdownImageLoader
+  /// Whether the document stays in memory once its view is gone.
+  var isKept = true
 }
 
 private struct LinkAction: Sendable {
@@ -130,6 +133,7 @@ private struct ImageLoader: Sendable {
 extension EnvironmentValues {
   @Entry fileprivate var markdownLinkAction: LinkAction?
   @Entry fileprivate var markdownImageLoader = ImageLoader()
+  @Entry fileprivate var markdownIsKept = true
   @Entry fileprivate var markdownHighlight: MarkdownHighlight?
   @Entry fileprivate var markdownMatchAction: MatchAction?
 }
@@ -169,6 +173,11 @@ extension View {
   ) -> some View {
     environment(\.markdownHighlight, highlight)
       .environment(\.markdownMatchAction, onShow.map { MatchAction(show: $0) })
+  }
+
+  /// Without it, a text that was laid out stays in memory for a while, to be shown again at once.
+  public func markdownIsKept(_ isKept: Bool) -> some View {
+    environment(\.markdownIsKept, isKept)
   }
 }
 

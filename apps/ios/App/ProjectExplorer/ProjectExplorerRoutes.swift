@@ -3,11 +3,16 @@ import SwiftUI
 
 struct ProjectExplorerRoute: AppRoute {
   static let name = NavigationRouteName.projectExplorer
-  static let title = "Explorer"
+  static let title = "Files"
 
   var environmentId: String
   var projectId: String
   var tab: String?
+
+  /// The files. The tabs for issues, workflow runs and work items are not built yet.
+  var screen: some View {
+    FileBrowserScreen(place: FilePlace(environmentId: environmentId, projectId: projectId))
+  }
 }
 
 struct ProjectNewIssueRoute: AppRoute {

@@ -107,6 +107,12 @@ import SwiftUI
     if (current.path.last ?? current.root)?.name == name { close() }
   }
 
+  /// Goes back to a screen under this one; opens it when it is not there.
+  func goBack<Route: AppRoute>(to route: Route, where isIt: (Route) -> Bool) {
+    let index = top.path.lastIndex { ($0.route as? Route).map(isIt) ?? false }
+    if let index { top.path.removeSubrange((index + 1)...) } else { open(route) }
+  }
+
   private func dismissModal(_ modal: Stage) {
     var stage = stage(of: tab)
     while let next = stage.modal {

@@ -33,6 +33,10 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * `POST /repository` with `{title, empty?}` for a project with a history or with no commit at all,
  * as `{id, folder}`,
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
+ * `POST /files-project` for a project with files of every kind and a chat in it,
+ * `POST /change-file` with `{file, text}` to write or, with null, delete one of them,
+ * `POST /files-project` for a project of its own with every kind of file, and `POST /change-file` with
+ * `{file, text}` to write or delete one of them,
  * `POST /second-node` for a link to another node with a checkout of the same repository,
  * `POST /forge-node` for a link to one whose project has pull requests (`scratchForge.ts`),
  * `POST /forge-trouble` with `{what, trouble}` to have that forge refuse something or be slow,
@@ -56,6 +60,7 @@ async function startControl(
   requests: ControlRequests,
 ) {
   let scene: ReadonlyArray<ScratchNode> = [];
+  const filesFolders: string[] = [];
   const answer = async (request: http.IncomingMessage): Promise<string> => {
     let body = "";
     for await (const chunk of request) body += String(chunk);
@@ -72,6 +77,20 @@ async function startControl(
     if (request.url === "/repository") {
       const { title, empty } = JSON.parse(body) as { title: string; empty?: boolean };
       return JSON.stringify(await node.addRepository(title, { empty }));
+    }
+    if (request.url === "/files-project") {
+      const files = await node.startFilesProject();
+      filesFolders.push(files.folder);
+      return JSON.stringify(files);
+    }
+    if (request.url === "/change-file") {
+      const { file, text } = JSON.parse(body) as { file: string; text: string | null };
+      if (!filesFolders.some((folder) => file.startsWith(`${folder}/`))) {
+        throw new Error("Not a file of this run.");
+      }
+      if (text === null) fs.rmSync(file);
+      else fs.writeFileSync(file, text);
+      return "";
     }
     if (request.url === "/second-node") return (await secondNode()).pairingUrl();
     if (request.url === "/forge-node") return (await forgeNode()).pairingUrl();

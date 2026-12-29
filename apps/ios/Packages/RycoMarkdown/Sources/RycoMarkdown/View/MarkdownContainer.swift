@@ -87,7 +87,7 @@ final class MarkdownContainer: PlatformView {
     // Another view may show the document next.
     showMatch = nil
     highlight = nil
-    if let document { DocumentCache.shared.put(document) }
+    if let document, actions?.isKept != false { DocumentCache.shared.put(document) }
     document = nil
   }
 

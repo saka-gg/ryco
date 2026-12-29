@@ -278,7 +278,11 @@ export interface WsRpcClient {
     readonly readIcon: RpcUnaryMethod<typeof WS_METHODS.projectsReadIcon>;
     readonly readFileBinary: RpcUnaryMethod<typeof WS_METHODS.projectsReadFileBinary>;
     readonly readFileChunk: RpcUnaryMethod<typeof WS_METHODS.projectsReadFileChunk>;
-    readonly searchEntries: RpcUnaryMethod<typeof WS_METHODS.projectsSearchEntries>;
+    /** Aborting `signal` withdraws the request; the node stops searching. */
+    readonly searchEntries: (
+      input: RpcInput<typeof WS_METHODS.projectsSearchEntries>,
+      options?: { readonly signal?: AbortSignal | undefined },
+    ) => ReturnType<RpcUnaryMethod<typeof WS_METHODS.projectsSearchEntries>>;
     /** Aborting `signal` withdraws the request; the node stops searching. */
     readonly searchContent: (
       input: RpcInput<typeof WS_METHODS.projectsSearchContent>,
@@ -1129,8 +1133,11 @@ export function createWsRpcClient(
         transport.request((client) => client[WS_METHODS.projectsReadFileBinary](input)),
       readFileChunk: (input) =>
         transport.request((client) => client[WS_METHODS.projectsReadFileChunk](input)),
-      searchEntries: (input) =>
-        transport.request((client) => client[WS_METHODS.projectsSearchEntries](input)),
+      searchEntries: (input, options) =>
+        transport.request(
+          (client) => client[WS_METHODS.projectsSearchEntries](input),
+          options?.signal && { signal: options.signal },
+        ),
       searchContent: (input, options) => {
         const signal = options?.signal;
         return transport.request(

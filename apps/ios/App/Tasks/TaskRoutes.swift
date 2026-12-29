@@ -20,6 +20,8 @@ struct NewTaskRoute: AppRoute {
   /// A pull request of the project to start from.
   var sourcePullRequest: String?
   var sourceTitle: String?
+  /// A form whose draft is there already. A link gains nothing by it: it cannot know one.
+  var formId: String?
 
   var screen: some View { NewTaskScreen(self) }
 }

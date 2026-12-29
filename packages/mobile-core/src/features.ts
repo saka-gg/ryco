@@ -5,10 +5,12 @@ import { chatsFeature } from "./features/chats/feature.ts";
 import { composerFeature } from "./features/composer/feature.ts";
 import { connectionFeature } from "./features/connection/feature.ts";
 import { diagnosticsFeature } from "./features/diagnostics/feature.ts";
+import { filesFeature } from "./features/files/feature.ts";
 import { hubFeature } from "./features/hub/feature.ts";
 import { navigationFeature } from "./features/navigation/feature.ts";
 import { newTaskFeature } from "./features/newTask/feature.ts";
 import { notificationsFeature } from "./features/notifications/feature.ts";
+import { projectsFeature } from "./features/projects/feature.ts";
 import { pullRequestsFeature } from "./features/pullRequests/feature.ts";
 import { reviewFeature } from "./features/review/feature.ts";
 import { searchFeature } from "./features/search/feature.ts";
@@ -28,10 +30,12 @@ export const createFeatures = (core: PhoneCore): ReadonlyArray<Feature> => [
   composerFeature(core),
   connectionFeature(core),
   diagnosticsFeature(),
+  filesFeature(core),
   hubFeature(core),
   navigationFeature(),
   newTaskFeature(core),
   notificationsFeature(core),
+  projectsFeature(core),
   pullRequestsFeature(core),
   reviewFeature(core),
   searchFeature(core),

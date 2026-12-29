@@ -485,6 +485,27 @@ The screens' own texts are in the `mobilePullRequests` catalog and come with the
 its `words`. Sentences the Expo app shares (`features/pullRequests/model/`: readiness, next steps, questions, tabs,
 empty lists) are still English in both apps.
 
+### Files and projects
+
+`App/Files/` draws the `files` feature, `App/Projects/` the `projects` feature. A folder is that of a chat or
+of a project (`FilePlace`, `places.ts` in the core). Its list, the texts that were read and the recent files
+stay in memory only; nothing of a file is saved on the phone, except in the protected temporary folder that
+the share sheet and the system's preview read from, which goes with the screen (`FileExports`), or at the
+next start when the app was ended before. A machine that is forgotten, by hand or with the account, and
+"clear cache" take the memory along (`registerEnvironmentDevicePurge`). `markdownIsKept(false)` keeps a
+rendered file out of the cache that chat replies are in.
+
+A paired machine keeps its connection object while its socket is gone, so `places.ts` also asks for the
+machine's `connectionState` before it calls one reachable. What a machine answers to a failed read is sorted
+into sentences of our own (`failureMessage`), and never shown: it can hold whole paths. Removing a project
+sends back how many chats the question named, and the core refuses when there are more by then.
+
+A text comes as parts of 500 lines. `CodeTextView` puts them into one TextKit 2 text view and colors it with
+`RycoCodeColors` of `RycoMarkdown` while it is on screen. A long text is one accessibility element: listing its
+paragraphs, as the system does, held the main thread for minutes. `BrokenLines` cuts a very long line into
+paragraphs, which the system could not draw as one, and copying leaves the cuts out. A project's file has no
+link, so `ProjectFileRoute` is not in the route table and comes up as `ThreadFileRoute` does.
+
 ### Notifications
 
 [push-alerts.md](push-alerts.md) is the protocol, and both apps follow it with the same code:
@@ -939,6 +960,11 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   the search across repositories and moving an unsent review between devices are only in `apps/mobile`. Storage does not count
   the saved pull requests.
 - **Settings**: a machine's own settings are a placeholder. The workspace page misses Expo's "Update everything".
+- **Files** (`App/Files`): editing a file, find in all files (`ThreadFileSearchRoute`), and SVG and HTML as
+  they look instead of as source. A machine reads out texts up to 512 KB; larger ones say so.
+- **Projects** (`App/Projects`): a project's settings, its scripts, cloning a repository and copying a project
+  to another machine. `ProjectExplorerRoute` shows the files; its issues, workflow runs and work items are
+  missing.
 - **Composer** (`App/Composer`): a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
