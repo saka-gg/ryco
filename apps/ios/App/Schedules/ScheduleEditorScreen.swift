@@ -90,10 +90,13 @@ private struct AutomationForm: View {
     if form.isSaving {
       ProgressView().tint(.ryco.spinner)
     } else {
-      Button(saveLabel) { save(on: page) }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .disabled(!form.canSave)
-        .accessibilityIdentifier("automation.form.save")
+      Button {
+        save(on: page)
+      } label: {
+        AutomationBarLabel(saveLabel)
+      }
+      .disabled(!form.canSave)
+      .accessibilityIdentifier("automation.form.save")
     }
   }
 
@@ -435,6 +438,8 @@ private struct AutomationPicker: View {
       RycoListRow(title, value: value) {
         RycoSymbol("chevron.up.chevron.down", size: 12).foregroundStyle(.ryco.iconSubtle)
       }
+      // One step more, and "Permissions" does not fit on a line.
+      .dynamicTypeSize(...DynamicTypeSize.accessibility4)
     }
     .buttonStyle(.rycoPress())
     .accessibilityElement(children: .ignore)

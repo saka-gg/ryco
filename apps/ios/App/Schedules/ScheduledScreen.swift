@@ -157,6 +157,17 @@ private struct AutomationFailure: View {
   }
 }
 
+/// The word of a button in the bar, which does not grow with the text around it.
+struct AutomationBarLabel: View {
+  private let text: String
+
+  init(_ text: String) { self.text = text }
+
+  var body: some View {
+    Text(text).rycoFont(.body).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+  }
+}
+
 struct AutomationHeading: View {
   private let title: String
 

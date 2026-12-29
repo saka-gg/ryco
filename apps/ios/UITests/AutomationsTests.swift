@@ -141,9 +141,11 @@ import XCTest
     app.swipeUp()
     screenshotInBothAppearances("new end")
     any("automation.form.model").tap()
-    try require(app.buttons["Composer 2"].firstMatch, "The models did not open.")
+    let composer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Composer 2'"))
+      .firstMatch
+    try require(composer, "The models did not open.")
     screenshotInBothAppearances("new models")
-    app.buttons["Composer 2"].firstMatch.tap()
+    composer.tap()
 
     app.buttons["automation.form.save"].tap()
     let approve = any("automations.approve")
@@ -189,9 +191,10 @@ import XCTest
     screenshotInBothAppearances("date picker")
     let outside = app.buttons["PopoverDismissRegion"]
     try require(outside, "The calendar did not open.")
-    outside.tap()
+    // Its middle is under the calendar.
+    outside.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.1)).tap()
     XCTAssertTrue(outside.waitForNonExistence(timeout: 5))
-    start.buttons.element(boundBy: 1).tap()
+    start.buttons.matching(NSPredicate(format: "label BEGINSWITH '9:00'")).firstMatch.tap()
     try await Task.sleep(for: .seconds(1))
     screenshotInBothAppearances("time picker")
     let hours = app.pickerWheels.element(boundBy: 0)

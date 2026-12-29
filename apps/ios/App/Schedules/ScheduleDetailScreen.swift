@@ -104,10 +104,13 @@ private struct AutomationPage: View {
     .navigationTitle(isNameGone ? detail.title : "")
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
-        Button(detail.editLabel) { edit(.edit) }
-          .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-          .disabled(!detail.canChange)
-          .accessibilityIdentifier("automation.edit")
+        Button {
+          edit(.edit)
+        } label: {
+          AutomationBarLabel(detail.editLabel)
+        }
+        .disabled(!detail.canChange)
+        .accessibilityIdentifier("automation.edit")
       }
     }
     .rycoAlert(
