@@ -1,9 +1,9 @@
 import {
   diffScheduleDefinitions,
   isSchedulePaused,
-  runsInWords,
   scheduleModelLabel,
   scheduleRetryState,
+  scheduleRunsIn,
 } from "@ryco/client-runtime/state/agentControl";
 import {
   lapsedWords,
@@ -39,6 +39,8 @@ import {
   isElsewhere,
   momentWords,
   modelOptionWords,
+  oneFullStop,
+  placeWords,
   type AutomationWords,
 } from "./words.ts";
 
@@ -66,7 +68,16 @@ function writeChanges(
     { nowMs, runtimeModeLabel, providers },
     t,
     time,
-  ).map((row) => ({ id: String(row.key), label: row.label, before: row.before, after: row.after }));
+  ).map((row) => {
+    const isPlace = row.key === "runsIn";
+    const said = ({ execution }: typeof before) => placeWords(scheduleRunsIn(execution), words);
+    return {
+      id: String(row.key),
+      label: row.label,
+      before: isPlace ? said(before) : row.before,
+      after: isPlace ? said(after) : row.after,
+    };
+  });
   // Written below: in the person's language, for every kind of schedule, and to the minute.
   const written = new Set(["when", "nextRun", "ends"]);
   const changes = rows.filter((row) => !written.has(row.id));
@@ -199,7 +210,7 @@ function writeCards(
       symbol: "questionmark.circle",
       title,
       text: [
-        proposalNote(proposal, row.automation, nowMs, t, time),
+        oneFullStop(proposalNote(proposal, row.automation, nowMs, t, time)),
         ...(left > 0 ? [own("detail.expires", { left: countdown(left) })] : []),
       ]
         .filter(Boolean)
@@ -350,7 +361,7 @@ export function createDetailTopic(
           isWebhook
             ? { id: "trigger", label: own("detail.trigger"), value: own("detail.triggerWebhook") }
             : line.kind === "quiet"
-              ? { id: "next", label: own("detail.nextRun"), value: line.text }
+              ? { id: "next", label: own("detail.nextRun"), value: oneFullStop(line.text) }
               : line.kind === "first"
                 ? { id: "next", label: own("detail.firstRun"), value: moment(line.at) }
                 : {
@@ -381,7 +392,7 @@ export function createDetailTopic(
             label: own("detail.runsIn"),
             value:
               target === null
-                ? runsInWords(execution, t)
+                ? placeWords(scheduleRunsIn(execution), words)
                 : (titleOf(target.threadId) ?? t("chat.unavailable")),
           },
           ...(target === null &&

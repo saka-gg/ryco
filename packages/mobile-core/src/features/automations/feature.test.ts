@@ -316,6 +316,21 @@ describe("the switch", () => {
     await settle();
     expect(list.read().lists.rows).toMatchObject([{ isOn: true }]);
   });
+
+  it("reads the machine again when it has another one, so that the next try works", async () => {
+    const { host, machine, add } = current;
+    add(STUDIO, "Studio");
+    host.open("list", everywhere);
+    await settle();
+    machine.automations = [automation({ revision: 4 })];
+    machine.command.mockRejectedValueOnce(new Error("Schedule changed."));
+    const setOff = () => host.run("setOn", { reference: morning, isOn: false });
+    expect((await setOff()).error?.code).toBe("refused");
+    await settle();
+    void setOff();
+    await settle();
+    expect(machine.command.mock.lastCall?.[0]).toMatchObject({ expectedRevision: 4 });
+  });
 });
 
 describe("a change that waits", () => {
@@ -585,6 +600,44 @@ describe("the detail", () => {
       kind: "cancel",
       expectedRevision: 3,
     });
+  });
+
+  it("says that it is cancelled once this phone approved that", async () => {
+    const { host, machine, add } = current;
+    machine.proposals = [
+      {
+        proposalId: "cancel-1",
+        requestId: "request-1",
+        status: "pending-user-approval",
+        createdAt: minutesAgo(1),
+        updatedAt: minutesAgo(1),
+        expiresAt: inMinutes(10),
+        plan: {
+          kind: "cancelAutomation",
+          automationId: "morning",
+          expected: { definition: definition(), revision: 3 },
+        },
+      },
+    ];
+    add(STUDIO, "Studio");
+    const topic = host.open("detail", morning);
+    await settle();
+    // A machine leaves out what was cancelled.
+    machine.acceptProposal.mockImplementation(async () => {
+      machine.automations = [];
+      machine.proposals = [];
+      return {};
+    });
+    const answer = host.run("decide", {
+      reference: morning,
+      proposalId: "cancel-1",
+      isApproved: true,
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await answer).error).toBeUndefined();
+    await host.run("refresh", {});
+    await settle();
+    expect(topic.read().state.missing?.title).toBe("Automation cancelled");
   });
 });
 

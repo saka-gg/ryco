@@ -35,6 +35,8 @@ private struct AutomationPage: View {
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
   @State private var asksToCancel = false
+  /// The name in the page has gone by: the bar takes over.
+  @State private var isNameGone = false
 
   var body: some View {
     ScrollView {
@@ -94,10 +96,16 @@ private struct AutomationPage: View {
       .padding(.vertical, .ryco.x4)
     }
     .refreshable { await core.attempt(AutomationsRefreshCommand()) }
-    .navigationTitle(detail.title)
+    .onScrollGeometryChange(for: Bool.self) {
+      $0.contentOffset.y + $0.contentInsets.top > RycoLargeTitle.collapseOffset
+    } action: { _, isGone in
+      isNameGone = isGone
+    }
+    .navigationTitle(isNameGone ? detail.title : "")
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
         Button(detail.editLabel) { edit(.edit) }
+          .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
           .disabled(!detail.canChange)
           .accessibilityIdentifier("automation.edit")
       }

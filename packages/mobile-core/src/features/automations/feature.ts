@@ -75,6 +75,9 @@ export function automationsFeature(core: PhoneCore): Feature {
                 const now = data.find(data.read(), reference)?.row;
                 return !now || now.proposal !== null || now.automation?.definition.enabled === isOn;
               });
+            } else {
+              // It may have refused because it has another one than this phone.
+              void data.refresh();
             }
             return result;
           }),

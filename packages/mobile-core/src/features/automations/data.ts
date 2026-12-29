@@ -73,6 +73,8 @@ export function createAutomationsData(core: PhoneCore) {
   const wanted = createCell<ReadonlyMap<string, boolean>>(new Map());
   /** Proposals whose answer is on its way. */
   const deciding = createCell<ReadonlySet<string>>(new Set());
+  /** Automations this phone cancelled: the machine leaves them out of what it says from then on. */
+  const cancelled = createCell<ReadonlySet<string>>(new Set());
 
   const checkoutsOf = derived(
     (input: {
@@ -139,6 +141,7 @@ export function createAutomationsData(core: PhoneCore) {
     dismissed: runtime.dismissed.read(),
     wanted: wanted.read(),
     deciding: deciding.read(),
+    cancelled: cancelled.read(),
     nowMs: clock.read(),
     words: readAutomationWords(),
   });
@@ -230,6 +233,7 @@ export function createAutomationsData(core: PhoneCore) {
         runtime.dismissed.subscribe,
         wanted.subscribe,
         deciding.subscribe,
+        cancelled.subscribe,
         i18n.subscribe,
       ],
       listener,
@@ -271,10 +275,16 @@ export function createAutomationsData(core: PhoneCore) {
     };
   }
 
+  const idOf = (
+    reference: Pick<AutomationReference, "environmentId"> & { automationId: unknown },
+  ) => JSON.stringify([reference.environmentId, reference.automationId]);
+
   /** What stands in for an automation `find` has not: it may still come, or it is not there. */
   function absence(
     data: Data,
-    reference: Pick<AutomationReference, "environmentId" | "projectId">,
+    reference: Omit<AutomationReference, "automationId"> & {
+      readonly automationId: string | null;
+    },
   ): {
     readonly loading: string | null;
     readonly missing: { readonly title: string; readonly detail: string } | null;
@@ -284,7 +294,9 @@ export function createAutomationsData(core: PhoneCore) {
       loading: null,
       missing: { title, detail },
     });
-    const gone = missing(own("detail.missingTitle"), own("detail.missingDetail"));
+    const gone = data.cancelled.has(idOf(reference))
+      ? missing(own("detail.cancelledTitle"), own("detail.cancelledDetail"))
+      : missing(own("detail.missingTitle"), own("detail.missingDetail"));
     const environmentId = EnvironmentId.make(reference.environmentId);
     const node = data.nodes.find((each) => each.environmentId === environmentId);
     if (node === undefined) {
@@ -384,6 +396,7 @@ export function createAutomationsData(core: PhoneCore) {
       isApproved: boolean,
     ): Promise<ScheduleActionResult> {
       const { environmentId, projectId } = refOf(reference);
+      const isCancel = find(read(), reference)?.row.proposal?.kind === "cancel";
       if (deciding.read().has(proposalId)) return { ok: true };
       deciding.write(new Set([...deciding.read(), proposalId]));
       try {
@@ -395,6 +408,8 @@ export function createAutomationsData(core: PhoneCore) {
             decision: isApproved ? "accept" : "reject",
           }),
         );
+        if (result.ok && isApproved && isCancel)
+          cancelled.write(new Set([...cancelled.read(), idOf(reference)]));
         // The buttons stay off until the card is gone, so that nobody answers twice.
         if (result.ok) {
           await settled(() => {

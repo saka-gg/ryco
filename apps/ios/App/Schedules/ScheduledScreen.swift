@@ -279,7 +279,7 @@ struct AutomationSwitch: View {
         }
       }
     )
-    .tint(.ryco.primary)
+    .tint(.ryco.switchActive)
     .disabled(!canSwitch || chosen != nil)
     .sensoryFeedback(.selection, trigger: chosen ?? isOn)
     .accessibilityIdentifier("automations.switch.\(reference.automationId)")

@@ -91,6 +91,7 @@ private struct AutomationForm: View {
       ProgressView().tint(.ryco.spinner)
     } else {
       Button(saveLabel) { save(on: page) }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .disabled(!form.canSave)
         .accessibilityIdentifier("automation.form.save")
     }
@@ -133,6 +134,7 @@ private struct AutomationForm: View {
     }
     .scrollDismissesKeyboard(.interactively)
     .interactiveDismissDisabled(isDirty)
+    .onChange(of: [form.startsAt, form.endsAt]) { focus = nil }
     .onChange(of: title) { edit(.text(.init(field: .title, text: title))) }
     .onChange(of: prompt) { edit(.text(.init(field: .prompt, text: prompt))) }
     .accessibilityIdentifier("automation.form")
@@ -165,7 +167,7 @@ private struct AutomationForm: View {
       .id(AutomationsField.prompt)
       if form.canChangeProject {
         AutomationPicker(
-          title: words.project, value: form.projectLabel, choices: projects,
+          focus: $focus, title: words.project, value: form.projectLabel, choices: projects,
           searchPrompt: words.searchProjects, emptyMessage: words.noProjects
         ) { edit(.project(.init(id: $0))) }
         .accessibilityIdentifier("automation.form.project")
@@ -176,7 +178,7 @@ private struct AutomationForm: View {
   }
 
   private var when: some View {
-    RycoListSection(words.when, footer: form.summary) {
+    RycoListSection(words.when, footer: form.repeat == nil ? nil : form.summary) {
       if let `repeat` = form.repeat {
         RycoSegmentedControl(
           form.repeats.map { RycoChoice($0.label, value: $0.id) },
@@ -208,6 +210,12 @@ private struct AutomationForm: View {
         .fieldPadding()
         .id(AutomationsField.start)
         if `repeat` != .once { end }
+      } else {
+        // A webhook has no times to pick.
+        Text(form.summary)
+          .rycoFont(.body)
+          .foregroundStyle(.ryco.foreground)
+          .fieldPadding()
       }
     }
   }
@@ -301,14 +309,17 @@ private struct AutomationForm: View {
   }
 
   private var howToRun: some View {
-    RycoListSection(words.where) {
-      AutomationPicker(title: words.where, value: form.placeLabel, choices: form.places) {
+    RycoListSection(words.eachRun) {
+      AutomationPicker(
+        focus: $focus, title: words.runsIn, value: form.placeLabel, choices: form.places
+      ) {
         edit(.place(.init(id: $0)))
       }
       .accessibilityIdentifier("automation.form.place")
       if let chat = form.chatLabel {
         AutomationPicker(
-          title: words.chat, value: chat, choices: chats, searchPrompt: words.searchChats,
+          focus: $focus, title: words.chat, value: chat, choices: chats,
+          searchPrompt: words.searchChats,
           emptyMessage: words.noChats
         ) { edit(.chat(.init(id: $0))) }
         .accessibilityIdentifier("automation.form.chat")
@@ -316,7 +327,7 @@ private struct AutomationForm: View {
       if form.hasModel {
         VStack(alignment: .leading, spacing: 0) {
           AutomationPicker(
-            title: words.model, value: form.modelLabel, choices: models,
+            focus: $focus, title: words.model, value: form.modelLabel, choices: models,
             searchPrompt: words.searchModels, emptyMessage: words.noModels
           ) { edit(.model(.init(id: $0))) }
           .accessibilityIdentifier("automation.form.model")
@@ -324,7 +335,9 @@ private struct AutomationForm: View {
         }
         .id(AutomationsField.model)
         ForEach(form.options, id: \.id) { option in
-          AutomationPicker(title: option.label, value: option.value, choices: option.choices) {
+          AutomationPicker(
+            focus: $focus, title: option.label, value: option.value, choices: option.choices
+          ) {
             edit(.modelOption(.init(option: option.id, choice: $0)))
           }
         }
@@ -332,7 +345,7 @@ private struct AutomationForm: View {
         RycoListRow(words.model, value: form.modelLabel)
       }
       AutomationPicker(
-        title: words.permissions, value: form.permission, choices: form.permissions
+        focus: $focus, title: words.permissions, value: form.permission, choices: form.permissions
       ) { edit(.permission(.init(id: $0))) }
       .accessibilityIdentifier("automation.form.permissions")
     }
@@ -363,6 +376,8 @@ private struct AutomationForm: View {
   }
 
   private func edit(_ edit: AutomationsEdit) {
+    // Whoever turns to another field has finished writing.
+    if case .text = edit {} else { focus = nil }
     core.send(AutomationsEditCommand(formId: formId, edit: edit))
   }
 
@@ -402,6 +417,7 @@ extension View {
 
 /// A row that opens its choices.
 private struct AutomationPicker: View {
+  @FocusState.Binding var focus: AutomationsTextField?
   let title: String
   let value: String
   let choices: [AutomationsChoice]
@@ -413,6 +429,7 @@ private struct AutomationPicker: View {
 
   var body: some View {
     Button {
+      focus = nil
       isOpen = true
     } label: {
       RycoListRow(title, value: value) {
@@ -443,6 +460,7 @@ private struct AutomationDatePicker: View {
   let edit: (Double) -> AutomationsEditCommand
 
   @Environment(RycoCore.self) private var core
+  @Environment(\.dynamicTypeSize) private var textSize
   /// Where the wheels stand until the core has followed the last of their turns.
   @State private var picked: Date?
   @State private var following: Task<Void, Never>?
@@ -453,7 +471,7 @@ private struct AutomationDatePicker: View {
 
   var body: some View {
     let now = Date.now
-    DatePicker(
+    let picker = DatePicker(
       title,
       selection: Binding {
         picked ?? Self.date(at)
@@ -465,6 +483,19 @@ private struct AutomationDatePicker: View {
     .foregroundStyle(.ryco.foreground)
     .tint(.ryco.primary)
     .environment(\.timeZone, TimeZone(identifier: timeZone) ?? .current)
+    .environment(\.locale, .shown)
+    if textSize.isAccessibilitySize {
+      // Beside the picker nothing is left for the words.
+      VStack(alignment: .leading, spacing: .ryco.x2) {
+        Text(title)
+          .rycoFont(.body)
+          .foregroundStyle(.ryco.foreground)
+          .accessibilityHidden(true)
+        picker.labelsHidden()
+      }
+    } else {
+      picker
+    }
   }
 
   private func pick(_ date: Date) {
@@ -474,5 +505,17 @@ private struct AutomationDatePicker: View {
       await core.attempt(edit((date.timeIntervalSince1970 * 1000).rounded()))
       if !Task.isCancelled { picked = nil }
     }
+  }
+}
+
+extension Locale {
+  /// The app's language with the region's habits. The system's own controls take their words from
+  /// the languages this app is built in, and its catalogs are the core's.
+  fileprivate static var shown: Locale {
+    guard let language = Locale.preferredLanguages.first else { return .current }
+    var parts = Locale.Components(locale: .current)
+    parts.languageComponents = Locale.Language.Components(identifier: language)
+    parts.languageComponents.region = Locale.current.region
+    return Locale(components: parts)
   }
 }

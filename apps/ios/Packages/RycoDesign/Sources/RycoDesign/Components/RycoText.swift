@@ -149,6 +149,7 @@ public struct RycoTextField: View {
       prompt, text: $text, prompt: Text(prompt).foregroundStyle(.ryco.placeholder), axis: axis
     )
     .textFieldStyle(.plain)
+    .tint(.ryco.primary)
     .rycoInputSurface()
   }
 }

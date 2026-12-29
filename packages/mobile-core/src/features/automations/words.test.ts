@@ -11,7 +11,14 @@ import { ProjectId } from "@ryco/contracts/base-schemas";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { draftProblems } from "./problems.ts";
-import { draftCadence, intervalWords, nextWords, readAutomationWords } from "./words.ts";
+import {
+  draftCadence,
+  intervalWords,
+  nextWords,
+  oneFullStop,
+  placeWords,
+  readAutomationWords,
+} from "./words.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -65,6 +72,7 @@ describe.each([
     missing: ["Give it a short name.", "Say what the agent should do on each run."],
     noRun: "No run falls between the first run and the end. Pick another day or a later end.",
     past: "Use",
+    places: ["New worktree", "Main checkout", "New chat", "Existing chat"],
   },
   {
     language: "de",
@@ -85,6 +93,7 @@ describe.each([
     noRun:
       "Zwischen dem ersten Lauf und dem Ende liegt kein Termin. Wähle einen anderen Tag oder ein späteres Ende.",
     past: "verwenden",
+    places: ["Neuer Worktree", "Haupt-Checkout", "Neuer Chat", "Bestehender Chat"],
   },
 ])("a schedule in words ($language)", (said) => {
   beforeAll(() => show(said.language));
@@ -121,6 +130,14 @@ describe.each([
     expect(cadence(draft({ kind: "webhook" }))).toBe(said.webhook);
   });
 
+  it("names where a run goes, by itself", () => {
+    expect(
+      (["worktree", "local", "newChat", "chat"] as const).map((place) =>
+        placeWords(place, readAutomationWords()),
+      ),
+    ).toEqual(said.places);
+  });
+
   it("asks for what is missing only once Save was tapped", () => {
     const empty = draft({ title: "", prompt: " " });
     expect(problems(empty, false)).toEqual([]);
@@ -140,6 +157,14 @@ describe.each([
     expect(problem?.fix?.label).toContain(said.past);
     expect(problem?.fix?.value).toBeGreaterThan(NOW);
   });
+});
+
+it("ends a sentence once, also after a shortened month", () => {
+  expect(oneFullStop("Keine Läufe mehr. Endete am 28. Dez..")).toBe(
+    "Keine Läufe mehr. Endete am 28. Dez.",
+  );
+  expect(oneFullStop("Wird geladen...")).toBe("Wird geladen...");
+  expect(oneFullStop("No runs left. It ended Dec 28.")).toBe("No runs left. It ended Dec 28.");
 });
 
 describe("daylight saving", () => {

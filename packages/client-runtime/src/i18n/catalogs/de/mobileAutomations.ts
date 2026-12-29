@@ -63,8 +63,15 @@ export default {
   "words.once": "Einmal, {when}",
   "words.yourTime": "{when} deiner Zeit",
 
+  "place.worktree": "Neuer Worktree",
+  "place.local": "Haupt-Checkout",
+  "place.newChat": "Neuer Chat",
+  "place.chat": "Bestehender Chat",
+
   "detail.missingTitle": "Automation nicht gefunden",
   "detail.missingDetail": "Vielleicht wurde sie auf einem anderen Gerät beendet.",
+  "detail.cancelledTitle": "Automation beendet",
+  "detail.cancelledDetail": "Sie läuft nicht mehr. Die Chats, die sie gestartet hat, bleiben.",
   "detail.awayTitle": "{machine} ist nicht verbunden",
   "detail.awayDetail": "Verbinde diesen Rechner, um die Automation zu sehen.",
   "detail.enabled": "Läuft nach Zeitplan",
@@ -129,7 +136,6 @@ export default {
   "editor.start": "Erster Lauf",
   "editor.runAt": "Läuft am",
   "editor.end": "Endet",
-  "editor.where": "Wo",
   "editor.model": "Modell",
   "editor.searchModels": "Modelle suchen",
   "editor.noModels": "Kein Modell passt zur Suche.",

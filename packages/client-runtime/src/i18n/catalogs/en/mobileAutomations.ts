@@ -54,8 +54,15 @@ export const mobileAutomationsMessages = defineMessages("mobileAutomations", {
   "words.once": "Once, {when}",
   "words.yourTime": "{when} your time",
 
+  "place.worktree": "New worktree",
+  "place.local": "Main checkout",
+  "place.newChat": "New chat",
+  "place.chat": "Existing chat",
+
   "detail.missingTitle": "Automation not found",
   "detail.missingDetail": "It may have been cancelled on another device.",
+  "detail.cancelledTitle": "Automation cancelled",
+  "detail.cancelledDetail": "It does not run again. The chats it started stay.",
   "detail.awayTitle": "{machine} is not connected",
   "detail.awayDetail": "Connect this machine to see the automation.",
   "detail.enabled": "Runs on schedule",
@@ -120,7 +127,6 @@ export const mobileAutomationsMessages = defineMessages("mobileAutomations", {
   "editor.start": "First run",
   "editor.runAt": "Runs at",
   "editor.end": "Ends",
-  "editor.where": "Where",
   "editor.model": "Model",
   "editor.searchModels": "Search models",
   "editor.noModels": "No models match that search.",

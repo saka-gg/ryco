@@ -198,7 +198,9 @@ const Form = Schema.Struct({
     every: Schema.String,
     shorter: Schema.String,
     longer: Schema.String,
-    where: Schema.String,
+    /** What the rows about each run are about, and where it goes. */
+    eachRun: Schema.String,
+    runsIn: Schema.String,
     chat: Schema.String,
     searchChats: Schema.String,
     noChats: Schema.String,

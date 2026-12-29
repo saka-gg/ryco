@@ -12,7 +12,8 @@ import XCTest
     try require(row("nightly"), "The list never came.", within: 60)
     try require(app.buttons["Run now"].firstMatch, "The due run never asked.", within: 60)
     screenshotInBothAppearances("list")
-    XCTAssertTrue(row("nightly").label.contains("Asia/Tokyo") || row("nightly").label.contains("Tokyo"))
+    XCTAssertTrue(
+      row("nightly").label.contains("Asia/Tokyo") || row("nightly").label.contains("Tokyo"))
     XCTAssertTrue(row("nightly").label.contains("Failed"), row("nightly").label)
     XCTAssertTrue(row("packages").label.contains("Has not run yet"), row("packages").label)
     scroll(to: row("webhook"))
@@ -105,7 +106,8 @@ import XCTest
 
     name.tap()
     name.typeText("Tidy up")
-    let prompt = app.textViews["automation.form.prompt"].exists
+    let prompt =
+      app.textViews["automation.form.prompt"].exists
       ? app.textViews["automation.form.prompt"] : app.textFields["automation.form.prompt"]
     prompt.tap()
     prompt.typeText("Look for dead code.\nRemove it.\nRun the tests.\nSay what you did.")
@@ -128,8 +130,11 @@ import XCTest
     scroll(to: interval)
     interval.tap()
     app.segmentedControls.buttons["Minutes"].tap()
-    try require(text(containing: "15 min"), "The shortest interval is not 15 minutes.")
     let shorter = app.buttons["Shorter interval"]
+    try require(shorter, "The interval cannot be changed.")
+    XCTAssertFalse(app.keyboards.firstMatch.exists, "The keyboard stays over the other fields.")
+    shorter.tap()
+    try require(text(containing: "15 min"), "The shortest interval is not 15 minutes.")
     XCTAssertFalse(shorter.exists && shorter.isEnabled, "It can be shorter than the machine takes.")
     app.swipeUp(velocity: .slow)
     screenshotInBothAppearances("new interval")
@@ -152,7 +157,7 @@ import XCTest
     try require(made, "The new one is not in the list.")
     made.tap()
     try require(any("automation.screen"), "Its page did not open.")
-    screenshot("new made")
+    screenshotInBothAppearances("new made")
   }
 
   func testPicksDaysAndTimes() async throws {
@@ -177,23 +182,23 @@ import XCTest
     XCTAssertTrue(sunday.isSelected, "It runs on no day.")
     app.swipeUp(velocity: .slow)
     screenshotInBothAppearances("days")
-    print(app.datePickers.debugDescription)
     let start = app.datePickers["automation.form.start"]
     try require(start, "There is no picker for the first run.")
     start.buttons.element(boundBy: 0).tap()
     try await Task.sleep(for: .seconds(1))
     screenshotInBothAppearances("date picker")
-    app.tap()
-    app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.12)).tap()
+    let outside = app.buttons["PopoverDismissRegion"]
+    try require(outside, "The calendar did not open.")
+    outside.tap()
+    XCTAssertTrue(outside.waitForNonExistence(timeout: 5))
     start.buttons.element(boundBy: 1).tap()
     try await Task.sleep(for: .seconds(1))
     screenshotInBothAppearances("time picker")
     let hours = app.pickerWheels.element(boundBy: 0)
-    if hours.exists {
-      hours.adjust(toPickerWheelValue: "3")
-      try await Task.sleep(for: .seconds(2))
-      XCTAssertTrue((hours.value as? String ?? "").hasPrefix("3"), "The wheel jumped back.")
-    }
+    try require(hours, "The time did not open.")
+    hours.adjust(toPickerWheelValue: "3")
+    try await Task.sleep(for: .seconds(2))
+    XCTAssertTrue((hours.value as? String ?? "").hasPrefix("3"), "The wheel jumped back.")
     screenshot("time picked")
   }
 
@@ -230,7 +235,8 @@ import XCTest
     try require(approve, "The cancellation does not wait.", within: 30)
     screenshot("cancel waits")
     approve.tap()
-    XCTAssertTrue(approve.waitForNonExistence(timeout: 30))
+    try require(
+      text(containing: "Automation cancelled"), "It does not say that it is gone.", within: 30)
     screenshotInBothAppearances("cancelled")
   }
 
@@ -295,6 +301,9 @@ import XCTest
     screenshot("german form")
     app.swipeUp(velocity: .slow)
     screenshot("german form end")
+    app.datePickers["automation.form.start"].buttons.element(boundBy: 0).tap()
+    try await Task.sleep(for: .seconds(1))
+    screenshot("german calendar")
   }
 
   // MARK: -

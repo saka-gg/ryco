@@ -1253,7 +1253,8 @@ public struct AutomationsEditorWords: Codable, Hashable, Sendable {
   public var every: String
   public var shorter: String
   public var longer: String
-  public var `where`: String
+  public var eachRun: String
+  public var runsIn: String
   public var chat: String
   public var searchChats: String
   public var noChats: String
@@ -1262,7 +1263,7 @@ public struct AutomationsEditorWords: Codable, Hashable, Sendable {
   public var noModels: String
   public var permissions: String
 
-  public init(name: String, namePlaceholder: String, prompt: String, promptPlaceholder: String, project: String, searchProjects: String, noProjects: String, when: String, start: String, end: String, every: String, shorter: String, longer: String, `where`: String, chat: String, searchChats: String, noChats: String, model: String, searchModels: String, noModels: String, permissions: String) {
+  public init(name: String, namePlaceholder: String, prompt: String, promptPlaceholder: String, project: String, searchProjects: String, noProjects: String, when: String, start: String, end: String, every: String, shorter: String, longer: String, eachRun: String, runsIn: String, chat: String, searchChats: String, noChats: String, model: String, searchModels: String, noModels: String, permissions: String) {
     self.name = name
     self.namePlaceholder = namePlaceholder
     self.prompt = prompt
@@ -1276,7 +1277,8 @@ public struct AutomationsEditorWords: Codable, Hashable, Sendable {
     self.every = every
     self.shorter = shorter
     self.longer = longer
-    self.`where` = `where`
+    self.eachRun = eachRun
+    self.runsIn = runsIn
     self.chat = chat
     self.searchChats = searchChats
     self.noChats = noChats
@@ -1300,7 +1302,8 @@ public struct AutomationsEditorWords: Codable, Hashable, Sendable {
     guard ExactText.equal(left.every, right.every) else { return false }
     guard ExactText.equal(left.shorter, right.shorter) else { return false }
     guard ExactText.equal(left.longer, right.longer) else { return false }
-    guard ExactText.equal(left.`where`, right.`where`) else { return false }
+    guard ExactText.equal(left.eachRun, right.eachRun) else { return false }
+    guard ExactText.equal(left.runsIn, right.runsIn) else { return false }
     guard ExactText.equal(left.chat, right.chat) else { return false }
     guard ExactText.equal(left.searchChats, right.searchChats) else { return false }
     guard ExactText.equal(left.noChats, right.noChats) else { return false }
@@ -1981,5 +1984,5 @@ public struct AutomationsSaveProblem: Codable, Hashable, Sendable {
 }
 
 public enum AutomationsContract {
-  public static let fingerprint = "1fdb598448df7258"
+  public static let fingerprint = "76cad00fa057f770"
 }

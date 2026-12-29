@@ -5,7 +5,6 @@ import {
   scheduleDraftKey,
   scheduleModelLabel,
   scheduleRunsIn,
-  runsInChoiceWords,
   validateScheduleDraft,
   type ScheduleDraft,
 } from "@ryco/client-runtime/state/agentControl";
@@ -70,6 +69,7 @@ import {
   isElsewhere,
   modelOptionWords,
   momentWords,
+  placeWords,
   zoneName,
 } from "./words.ts";
 
@@ -399,6 +399,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       mode,
       home,
       projectId,
+      automationId,
       ...snapshot
     }: AutomationsSnapshot & {
       readonly form: OpenForm | null;
@@ -406,6 +407,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
       readonly mode: ScheduleEditorMode;
       readonly home: string;
       readonly projectId: string;
+      readonly automationId: string | null;
     }): EditorValue => {
       const { own, t, time } = snapshot.words;
       const title = mode === "new" || form?.isNew ? own("title.new") : own("title.edit");
@@ -415,7 +417,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
           state: {
             title,
             saveLabel,
-            ...data.absence(snapshot, { environmentId: home, projectId }),
+            ...data.absence(snapshot, { environmentId: home, projectId, automationId }),
             form: null,
           },
           lists: { projects: [], chats: [], models: [] },
@@ -440,7 +442,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
         isChats ? (["newChat", "chat"] as const) : (["worktree", "local", "chat"] as const)
       ).map((id) => ({
         id,
-        label: runsInChoiceWords(id, t),
+        label: placeWords(id, snapshot.words),
         detail: null,
         isSelected: id === placeId,
       }));
@@ -470,7 +472,8 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
           every: own("editor.every"),
           shorter: own("editor.shorter"),
           longer: own("editor.longer"),
-          where: own("editor.where"),
+          eachRun: own("detail.eachRun"),
+          runsIn: own("detail.runsIn"),
           chat: own("editor.chat"),
           searchChats: own("editor.searchChats"),
           noChats: own("editor.noChats"),
@@ -542,7 +545,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
                 ),
               }),
         places,
-        placeLabel: runsInChoiceWords(placeId, t),
+        placeLabel: placeWords(placeId, snapshot.words),
         chatLabel: !isChat
           ? null
           : target === null
@@ -635,6 +638,7 @@ export function createEditors(core: PhoneCore, data: AutomationsData) {
             mode: params.mode,
             home: params.environmentId,
             projectId: params.projectId,
+            automationId: params.automationId,
           });
         },
         subscribe: (listener) => {

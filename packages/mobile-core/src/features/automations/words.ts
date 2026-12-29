@@ -7,6 +7,7 @@ import {
   draftFromDefinition,
   type AutomationsTranslator,
   type ScheduleDraft,
+  type ScheduleRunsIn,
 } from "@ryco/client-runtime/state/agentControl";
 import { sentenceWords } from "@ryco/client-runtime/state/automations/editor";
 import {
@@ -101,6 +102,13 @@ export const definitionCadence = (
   words: AutomationWords,
   options?: { readonly saysZone?: boolean },
 ) => draftCadence(draftFromDefinition(definition, { nowMs }), nowMs, words, options);
+
+/** Where a run goes, as a choice by itself: the shared words stand inside a sentence. */
+export const placeWords = (place: ScheduleRunsIn, { own }: AutomationWords) =>
+  own(`place.${place}`);
+
+/** A shared sentence that ends on a date: "28. Dez." has its full stop already. */
+export const oneFullStop = (sentence: string) => sentence.replace(/(?<!\.)\.\.$/u, ".");
 
 /** "tomorrow 09:00", and whose time that is beside a cadence in another zone. */
 export function momentWords(

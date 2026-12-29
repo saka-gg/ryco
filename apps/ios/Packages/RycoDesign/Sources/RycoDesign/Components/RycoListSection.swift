@@ -59,6 +59,7 @@ public struct RycoListSection<Content: View>: View {
 /// row that does something.
 public struct RycoListRow<Accessory: View>: View {
   @Environment(\.isEnabled) private var isEnabled
+  @Environment(\.dynamicTypeSize) private var textSize
   private let title: String
   private let detail: String?
   private let value: String?
@@ -85,7 +86,7 @@ public struct RycoListRow<Accessory: View>: View {
           .foregroundStyle(isDestructive ? .ryco.dangerForeground : .ryco.iconMuted)
           .frame(width: 24, height: 24)
       }
-      LabelAndValue {
+      layout {
         VStack(alignment: .leading, spacing: .ryco.x0_5) {
           Text(title)
             .rycoFont(size: 17, lineHeight: 23)
@@ -101,10 +102,11 @@ public struct RycoListRow<Accessory: View>: View {
           Text(value)
             .rycoFont(size: 15, lineHeight: 20)
             .foregroundStyle(.ryco.foregroundMuted)
-            .lineLimit(1)
+            .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
             .truncationMode(.middle)
         }
       }
+      .frame(maxWidth: textSize.isAccessibilitySize ? .infinity : nil, alignment: .leading)
       accessory
     }
     .padding(.horizontal, .ryco.x4)
@@ -112,6 +114,13 @@ public struct RycoListRow<Accessory: View>: View {
     .frame(minHeight: 52)
     .opacity(isEnabled ? 1 : 0.4)
     .contentShape(.rect)
+  }
+
+  /// The largest text leaves no room for two beside each other.
+  private var layout: AnyLayout {
+    textSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: .ryco.x0_5))
+      : AnyLayout(LabelAndValue())
   }
 }
 
