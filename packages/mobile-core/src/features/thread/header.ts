@@ -471,7 +471,8 @@ export function headerTopic(
                 reviewAvailable: model.reviewVisible,
                 scriptsAvailable: tools.scripts,
                 notesAvailable: tools.notes,
-                worktreeId: view.worktree?.id ?? null,
+                // Also one whose record is not here yet: its screens must not show the main checkout.
+                worktreeId: view.worktree?.id ?? view.chrome?.worktreeId ?? null,
                 menu,
                 copyReference: model.copyReference.value,
                 deleteConfirmation: deleteConfirmationOf(view, reader, title),

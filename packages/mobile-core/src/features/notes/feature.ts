@@ -46,13 +46,23 @@ export function notesFeature(core: PhoneCore): Feature {
       projectId: ProjectId.make(params.projectId),
       machine,
       project,
+      worktreeId: params.worktreeId,
       worktree,
     };
   }
   type Place = ReturnType<typeof placeOf>;
 
-  const addressOf = ({ environmentId, projectId, worktree }: Place, scope: NoteScope) =>
-    noteAddress(environmentId, projectId, scope, worktree ?? null);
+  /**
+   * A worktree can go while its page is open, and what was typed last arrives after that. It stays
+   * that worktree's: only parameters without a worktree mean the main checkout.
+   */
+  const addressOf = ({ environmentId, projectId, worktree, worktreeId }: Place, scope: NoteScope) =>
+    noteAddress(
+      environmentId,
+      projectId,
+      scope,
+      worktree ?? (worktreeId === null ? null : { id: worktreeId, origin: "gone" }),
+    );
 
   function missingOf({ environmentId, machine, project, worktree }: Place) {
     const t = translator();

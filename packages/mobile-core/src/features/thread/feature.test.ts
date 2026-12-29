@@ -1001,6 +1001,11 @@ describe("the header", () => {
     expect(items(header).map(({ id }) => id)).toEqual(expect.arrayContaining(["scripts", "notes"]));
   });
 
+  it("names the chat's worktree before this phone knows it", () => {
+    host.sync({ worktreeId: "not-here" });
+    expect(openHeader().read().state.worktreeId).toBe("not-here");
+  });
+
   it("says why a saved copy cannot be changed", async () => {
     host.goOffline();
     const header = openHeader();

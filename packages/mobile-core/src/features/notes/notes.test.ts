@@ -284,6 +284,20 @@ describe("a project's notes", () => {
     await eventually(() => expect(host.storage.has(STORED)).toBe(false));
   });
 
+  it("saves to the worktree's notes, not the main checkout's, once the worktree is gone", async () => {
+    const { page, document, type } = openPage();
+    await eventually(() => expect(document().text).toBe("first"));
+    const { textRevision } = document();
+    host.sync([thread("chat")], { worktrees: [] });
+    await eventually(() => expect(page.read().state.missing).not.toBeNull());
+    // The field hands over what was typed last as its page goes.
+    await type("first and more", textRevision);
+    await eventually(() => expect(machine.command).toHaveBeenCalled());
+    expect(machine.command.mock.calls.map(([input]) => input)).toMatchObject([
+      { scope: "worktree", worktreeId: "login", body: "first and more" },
+    ]);
+  });
+
   it("never shows the main checkout's notes for a worktree it does not know", () => {
     const { state } = host.open("page", { ...PAGE, worktreeId: "gone" }).read();
     expect(state).toMatchObject({ missing: { title: "Worktree not here yet" }, documents: [] });
