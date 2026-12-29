@@ -272,7 +272,12 @@ export async function runUITests(run: UITestRun): Promise<void> {
     const app = simulatorApp(simulator.udid);
     const control = await startControl(
       node,
-      () => (second ??= startNode()),
+      // With a chat, or its project would not be listed.
+      () =>
+        (second ??= startNode().then(async (machine) => {
+          await machine.startThread("Chat on the second machine", "Say hello");
+          return machine;
+        })),
       startScene,
       simulator.udid,
       app,

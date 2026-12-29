@@ -145,11 +145,15 @@ import XCTest
   func testAsksBeforeItClearsWhatThePhoneKeeps() async throws {
     let node = try ScratchNode()
     try await launch(node)
-    // Something to clear.
+    // Something to clear: a new task shows its project's picture.
     chatsTab.tap()
-    try showChatRow(node).tap()
-    try require(app.navigationBars["First chat"], "The chat did not open.")
-    app.navigationBars.buttons.firstMatch.tap()
+    _ = try showChatRow(node)
+    app.buttons["chats.new"].tap()
+    let newTask = app.navigationBars["New Task"]
+    try require(newTask, "New task did not open.")
+    try await Task.sleep(for: .seconds(2))
+    app.buttons["shell.close"].tap()
+    try requireGone(newTask, "New task did not close.")
 
     app.tabBars.buttons["Settings"].tap()
     try openPage("storage", titled: "Storage & cache")
