@@ -225,8 +225,8 @@ import XCTest
     try waitUntil(row, "did not change") { $0.value as? String == "1" }
     screenshotInBothAppearances("code setting")
     app.navigationBars.buttons.firstMatch.tap()
-    try require(app.tabBars.buttons["Chats"], "The tabs are missing.")
-    app.tabBars.buttons["Chats"].tap()
+    try require(app.tabBars.buttons["tab.Chats"], "The tabs are missing.")
+    app.tabBars.buttons["tab.Chats"].tap()
     try open(chat: chat)
     try require(code, "The code is missing.")
     screenshotInBothAppearances("code wrapped")
