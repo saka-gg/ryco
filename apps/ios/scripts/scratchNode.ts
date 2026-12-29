@@ -28,6 +28,14 @@ export interface ScratchNodeHub {
   readonly certificate?: string | undefined;
 }
 
+export interface ScratchNodeOptions {
+  readonly hub?: ScratchNodeHub;
+  /** What it says it is called and what machine it is; without it, this Mac. */
+  readonly machine?: { readonly name: string; readonly icon: string };
+  /** Codex is set up beside the test agent, and its account has used up its limit. */
+  readonly codexLimitResetsAt?: Date | undefined;
+}
+
 export interface ScratchNode {
   readonly environmentId: string;
   /** The file of its data, to be written to only where nothing else can make what a test needs. */
@@ -44,14 +52,21 @@ export interface ScratchNode {
     options?: {
       /** The agent asks before it runs anything. */
       readonly asksFirst?: boolean;
+      /** One that `addProject` added, by its title, or the folder `addRepository` gave back. */
+      readonly project?: string;
       /** Not to be waited for, such as a turn that ends only once somebody answers. */
       readonly detached?: boolean;
-      /** The folder of a project of its own, from `addRepository`. */
-      readonly project?: string;
     },
   ) => Promise<string>;
   /** Adds a project whose repository has a history and a remote; see `scratchRepository.ts`. */
   readonly addRepository: (title: string) => Promise<{ readonly id: string; folder: string }>;
+  /** Another project, with a repository of its name. */
+  readonly addProject: (title: string) => Promise<void>;
+  /**
+   * Writes into the data of the running node, for what takes days or another service to come about,
+   * and has the node read its list again.
+   */
+  readonly changeData: (change: (database: DatabaseSync) => void) => Promise<void>;
   /** Sends to a chat without waiting for the reply. */
   readonly sendMessage: (threadId: string, prompt: string) => Promise<void>;
   /** The id of the approval a chat waits for. */
@@ -68,7 +83,8 @@ export interface ScratchNode {
 /** An orange square with a white dot, to be told from the folder that stands in for no icon. */
 const PROJECT_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#f97316"/><circle cx="16" cy="16" r="7" fill="#fff"/></svg>`;
 
-const REPOSITORY = "https://git.example.invalid/demo/demo.git";
+const DEMO_PROJECT = "Demo project";
+const repositoryOf = (name: string) => `https://git.example.invalid/demo/${name}.git`;
 
 /** Without the variables of the Ryco this may itself run in, which would point the CLI at it. */
 function cleanEnvironment(): NodeJS.ProcessEnv {
@@ -99,6 +115,46 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(import.meta.
 `;
 }
 
+/** As much of Codex' app server as it takes to say who is signed in and what is left. */
+function codexScript(resetsAt: Date): string {
+  const answers = {
+    initialize: {
+      userAgent: "codex/9.9.9",
+      codexHome: "/tmp",
+      platformFamily: "unix",
+      platformOs: "macos",
+    },
+    "account/read": {
+      account: { type: "chatgpt", email: "test@example.com", planType: "pro" },
+      requiresOpenaiAuth: true,
+    },
+    "account/rateLimits/read": {
+      rateLimits: {
+        limitId: "codex",
+        primary: {
+          usedPercent: 100,
+          windowDurationMins: 300,
+          resetsAt: Math.floor(resetsAt.getTime() / 1000),
+        },
+        rateLimitReachedType: "rate_limit_reached",
+      },
+    },
+    "model/list": { data: [], nextCursor: null },
+    "skills/list": { data: [] },
+  };
+  return `#!${process.execPath}
+const answers = ${JSON.stringify(answers)};
+if (process.argv.includes("--version")) {
+  console.log("codex-cli 9.9.9");
+  process.exit(0);
+}
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method } = JSON.parse(line);
+  if (id !== undefined) console.log(JSON.stringify({ id, result: answers[method] ?? {} }));
+});
+`;
+}
+
 /** The identity of a node that never enrolled. Without the file the node asks this Mac's keychain. */
 function writeHubIdentity(file: string): void {
   const identity = {
@@ -114,13 +170,17 @@ function writeHubIdentity(file: string): void {
   fs.writeFileSync(file, JSON.stringify(identity), { mode: 0o600 });
 }
 
-function settings(agent: string) {
+function settings(agent: string, codex: string | null, icon: string | null) {
   const off = (driver: string) => [driver, { driver, enabled: false, config: {} }] as const;
   return {
     // Cards for secrets, sign-ins and proposals come from its tools.
     agentControl: { enabled: true },
+    ...(icon === null ? {} : { environmentIcon: icon }),
     providerInstances: {
       ...Object.fromEntries(["codex", "claudeAgent", "copilot", "opencode", "grok"].map(off)),
+      ...(codex === null
+        ? {}
+        : { codex: { driver: "codex", enabled: true, config: { binaryPath: codex } } }),
       cursor: { driver: "cursor", enabled: true, config: { binaryPath: agent } },
     },
   };
@@ -153,13 +213,18 @@ async function waitUntilReady(
   throw new Error(`The scratch node did not start:\n${fs.readFileSync(log, "utf8").slice(-4000)}`);
 }
 
+async function nameOf(origin: string): Promise<string> {
+  const response = await fetch(`${origin}/.well-known/ryco/environment`);
+  return ((await response.json()) as { label: string }).label;
+}
+
 /** Another process can take the free port before the server does; then the next one is tried. */
 export async function startScratchNode(
-  options: { readonly hub?: ScratchNodeHub } = {},
+  options: ScratchNodeOptions = {},
   attempts = 3,
 ): Promise<ScratchNode> {
   try {
-    return await startOnFreePort(options.hub);
+    return await startOnFreePort(options);
   } catch (error) {
     if (attempts > 1 && String(error).includes("EADDRINUSE")) {
       return startScratchNode(options, attempts - 1);
@@ -168,7 +233,21 @@ export async function startScratchNode(
   }
 }
 
-async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<ScratchNode> {
+/** A checkout with an icon, of a repository that is never contacted. */
+async function createProject(folder: string, repository: string): Promise<void> {
+  const git = (...args: ReadonlyArray<string>) => run("git", args, { env: cleanEnvironment() });
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, "README.md"), "# Demo\n");
+  await git("init", "--quiet", folder);
+  // The projects of two nodes are the same repository by it.
+  await git("-C", folder, "remote", "add", "origin", repositoryOf(repository));
+  // A secret is only written into a file Git ignores.
+  fs.writeFileSync(path.join(folder, ".gitignore"), ".env\n");
+  fs.writeFileSync(path.join(folder, "favicon.svg"), PROJECT_ICON);
+}
+
+async function startOnFreePort(options: ScratchNodeOptions): Promise<ScratchNode> {
+  const { hub, machine, codexLimitResetsAt } = options;
   fs.mkdirSync(homes, { recursive: true });
   const root = fs.mkdtempSync(path.join(homes, "e2e-"));
   const home = path.join(root, "home");
@@ -177,26 +256,35 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   const log = path.join(root, "server.log");
   const database = path.join(home, "userdata/state.sqlite");
   fs.mkdirSync(path.join(home, "userdata"), { recursive: true });
-  fs.mkdirSync(project);
-  fs.writeFileSync(path.join(project, "README.md"), "# Demo\n");
-  // A secret is only written into a file Git ignores.
-  await run("git", ["init", "--quiet", project], { env: cleanEnvironment() });
-  // Never contacted: the projects of two nodes are the same repository by it.
-  await run("git", ["-C", project, "remote", "add", "origin", REPOSITORY], {
-    env: cleanEnvironment(),
-  });
-  fs.writeFileSync(path.join(project, ".gitignore"), ".env\n");
-  fs.writeFileSync(path.join(project, "favicon.svg"), PROJECT_ICON);
+  await createProject(project, "demo");
   // Whoever commits on this node; the person at this Mac has no part in it.
   fs.writeFileSync(
     path.join(root, ".gitconfig"),
     "[user]\n\tname = Test\n\temail = test@example.com\n",
   );
   fs.writeFileSync(agent, agentScript(), { mode: 0o755 });
+  // Before the system's in the path: the node asks `scutil` what this Mac is called.
+  const tools = path.join(root, "bin");
+  fs.mkdirSync(tools);
+  if (machine !== undefined) {
+    const script = `#!/bin/sh\necho ${JSON.stringify(machine.name)}\n`;
+    fs.writeFileSync(path.join(tools, "scutil"), script, { mode: 0o755 });
+    // The node takes its path from the login shell, where the system's own tools come first.
+    for (const profile of [".zprofile", ".zshrc", ".bash_profile"]) {
+      fs.writeFileSync(path.join(root, profile), `export PATH=${JSON.stringify(tools)}:"$PATH"\n`);
+    }
+  }
+  const codex = codexLimitResetsAt === undefined ? null : path.join(tools, "codex");
+  if (codexLimitResetsAt !== undefined) {
+    fs.writeFileSync(codex!, codexScript(codexLimitResetsAt), { mode: 0o755 });
+  }
   const usageHub = await startUsageHub();
   fs.writeFileSync(
     path.join(home, "userdata/settings.json"),
-    JSON.stringify({ ...settings(agent), ...usageHub.settings }),
+    JSON.stringify({
+      ...settings(agent, codex, machine?.icon ?? null),
+      ...usageHub.settings,
+    }),
   );
   writeTranscripts(path.join(root, ".claude"));
   if (hub !== undefined) writeHubIdentity(path.join(home, "userdata/hub-identity.json"));
@@ -208,6 +296,7 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
     // These would win over it.
     CLAUDE_CONFIG_DIR: undefined,
     CODEX_HOME: undefined,
+    PATH: `${tools}${path.delimiter}${process.env["PATH"] ?? ""}`,
     ...(hub?.certificate === undefined ? {} : { NODE_EXTRA_CA_CERTS: hub.certificate }),
   };
   const port = await freePort();
@@ -248,14 +337,22 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
     running = serve();
     await waitUntilReady(origin, running.server, home, log);
   };
+  // A message to a chat at work waits for its turn, and would keep this process alive for good.
+  const commands = new AbortController();
   const stop = async () => {
+    commands.abort();
     await pause();
     usageHub.close();
     fs.rmSync(root, { recursive: true, force: true });
   };
   const command = async (...args: ReadonlyArray<string>) => {
     try {
-      return (await run(process.execPath, [cli, ...args, "--base-dir", home], { env })).stdout;
+      return (
+        await run(process.execPath, [cli, ...args, "--base-dir", home], {
+          env,
+          signal: commands.signal,
+        })
+      ).stdout;
     } catch (error) {
       // The agent asked for something before the command was done with the chat, which it prints.
       const { code, stdout } = error as { readonly code?: number; readonly stdout?: string };
@@ -278,15 +375,53 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
   let environmentId: string;
   try {
     environmentId = await waitUntilReady(origin, running.server, home, log);
-    await command("project", "add", project, "--title", "Demo project");
+    // It waits half a second for the answer and then takes this Mac's name: a busy Mac needs longer.
+    for (
+      let tries = 0;
+      machine !== undefined && (await nameOf(origin)) !== machine.name;
+      tries += 1
+    ) {
+      if (tries === 5) throw new Error(`The scratch node is not called ${machine.name}.`);
+      await pause();
+      await resume();
+    }
+    await command("project", "add", project, "--title", DEMO_PROJECT);
   } catch (error) {
     await stop();
     throw error;
   }
 
+  const folders = new Map([[DEMO_PROJECT, project]]);
+  const folderOf = (named: string) => {
+    const folder = folders.get(named) ?? (path.isAbsolute(named) ? named : undefined);
+    if (folder === undefined) throw new Error(`The node has no project ${named}.`);
+    return folder;
+  };
+
   return {
     environmentId,
     database,
+    addProject: async (title) => {
+      const folder = path.join(root, title);
+      await createProject(folder, title);
+      folders.set(title, folder);
+      await command("project", "add", folder, "--title", title);
+    },
+    changeData: async (change) => {
+      const data = new DatabaseSync(database, { timeout: 10_000 });
+      try {
+        data.exec("BEGIN IMMEDIATE");
+        change(data);
+        data.exec("COMMIT");
+      } finally {
+        data.close();
+      }
+      // The node patches the list it keeps with what its own events name; a new project has it built
+      // again.
+      const folder = fs.mkdtempSync(path.join(root, "reread-"));
+      await command("project", "add", folder, "--title", "Reread");
+      await command("project", "remove", folder);
+    },
     pairingUrl: async () => {
       const issued = await command(
         ...["auth", "pairing", "create", "--role", "owner", "--base-url", origin, "--json"],
@@ -295,7 +430,8 @@ async function startOnFreePort(hub: ScratchNodeHub | undefined): Promise<Scratch
     },
     startThread: async (title, prompt, options = {}) => {
       const started = await command(
-        ...["thread", "start", prompt, "--project", options.project ?? project, "--title", title],
+        ...["thread", "start", prompt, "--project", folderOf(options.project ?? DEMO_PROJECT)],
+        ...["--title", title],
         ...["--model", "cursor/default", "--json"],
         ...(options.asksFirst === true ? ["--runtime-mode", "approval-required"] : []),
         ...(options.detached === true ? [] : ["--wait", "--timeout", "60s"]),

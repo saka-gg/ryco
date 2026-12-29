@@ -347,26 +347,38 @@ extension Path {
 
 /// A page's search line, with a cross that empties it.
 public struct RycoSearchField: View {
+  public enum Look: Sendable {
+    /// A card among a page's cards.
+    case card
+    /// The grey capsule of a header.
+    case header
+  }
+
   private let prompt: String
   private let label: String
+  private let look: Look
   private let clearLabel: String
   @Binding private var text: String
 
   /// - Parameter label: What VoiceOver calls the field, where the prompt alone says too little.
   public init(
-    _ prompt: String, text: Binding<String>, label: String? = nil,
+    _ prompt: String, text: Binding<String>, label: String? = nil, look: Look = .card,
     clearLabel: String = "Clear text"
   ) {
     self.prompt = prompt
     self.label = label ?? prompt
+    self.look = look
     self.clearLabel = clearLabel
     _text = text
   }
 
   public var body: some View {
     HStack(spacing: .ryco.x2) {
-      RycoSymbol("magnifyingglass", size: 15).foregroundStyle(.ryco.iconSubtle)
-      TextField(label, text: $text, prompt: Text(prompt).foregroundStyle(.ryco.foregroundTertiary))
+      switch look {
+      case .card: RycoSymbol("magnifyingglass", size: 15).foregroundStyle(.ryco.iconSubtle)
+      case .header: RycoLineIcon(.search, size: 18).foregroundStyle(.ryco.foregroundSecondary)
+      }
+      TextField(label, text: $text, prompt: Text(prompt).foregroundStyle(promptColor))
         .textFieldStyle(.plain)
         .accessibilityLabel(label)
         .rycoFont(size: 16)
@@ -391,8 +403,15 @@ public struct RycoSearchField: View {
         .accessibilityLabel(clearLabel)
       }
     }
-    .padding(.horizontal, .ryco.x3)
-    .frame(minHeight: 44)
-    .background(.ryco.card, in: .ryco(.control))
+    .padding(.horizontal, look == .card ? .ryco.x3 : .ryco.x3_5)
+    // A header's line has one height; a card grows with the text.
+    .frame(minHeight: 44, maxHeight: look == .header ? 44 : nil)
+    .background(
+      look == .card ? .ryco.card : .ryco.sidebarSearch,
+      in: .ryco(look == .card ? .control : .panel))
+  }
+
+  private var promptColor: Color {
+    look == .card ? .ryco.foregroundTertiary : .ryco.foregroundSecondary
   }
 }

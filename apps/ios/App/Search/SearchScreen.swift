@@ -7,9 +7,13 @@ struct SearchScreen: View {
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
   @Environment(Stage.self) private var stage
-  @State private var question = SearchAskCommand(
-    text: "", filter: .everything, repositories: .selected)
+  @State private var question: SearchAskCommand
   @State private var search: TopicStore<SearchScreenTopic>?
+
+  init(text: String) {
+    _question = State(
+      initialValue: SearchAskCommand(text: text, filter: .everything, repositories: .selected))
+  }
 
   var body: some View {
     // One container, so that `onChange` belongs to it and not to each branch.

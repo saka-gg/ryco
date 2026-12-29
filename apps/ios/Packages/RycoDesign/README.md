@@ -57,7 +57,7 @@ A color keeps its CSS name in camel case: `--color-foreground-muted` is `.ryco.f
 test compares every value with `apps/mobile/global.css` while that file exists. These colors were
 written in component files before and have no CSS name: `merged`, `machineConnected`,
 `machineConnecting`, `machineNotice`, `machineOffline`, `machineAvatar`, `machineIcon`,
-`machineMuted`, `machineManage`, `spinner`.
+`machineManage`, `spinner`.
 
 | Old                                   | New                                                       |
 | ------------------------------------- | --------------------------------------------------------- |
@@ -71,45 +71,46 @@ written in component files before and have no CSS name: `merged`, `machineConnec
 
 ### Components
 
-| React Native                              | Swift                                                           |
-| ----------------------------------------- | --------------------------------------------------------------- |
-| `AppText`                                 | `Text` with `.rycoFont`                                         |
-| `AppTextInput`                            | `RycoTextField`, `.rycoInputSurface()`                          |
-| `AppSymbol`, `icons`                      | `RycoSymbol` (SF Symbols), `RycoGlyphIcon` (Tabler)             |
-| `GlassSurface`                            | `.rycoGlass()`                                                  |
-| `MotionReveal`                            | `.rycoReveal()`                                                 |
-| `RycoWordmark`, `HighlightedText`         | `RycoWordmark`, `RycoHighlightedText`                           |
-| `PairingQrCode`, `logo_letter_only.svg`   | `RycoQRCode`, `RycoLogo`                                        |
-| `AnchoredMenu`                            | `RycoMenu`; searchable: `RycoMenuPanel` in `.rycoPopover`       |
-| `AnchoredPopover`                         | `.rycoPopover`                                                  |
-| `BottomSheet`                             | `.rycoSheet`                                                    |
-| `SidebarUndoNoticeHost`                   | `.rycoToast`                                                    |
-| `ConfirmDialogHost`                       | `.rycoAlert`                                                    |
-| `OverlayPortal`                           | not needed                                                      |
-| `ChipBar`, `SegmentedControl`             | `RycoChipBar`, `RycoSegmentedControl`                           |
-| `OptionRow`, `FloatingActionButton`       | `RycoOptionRow`, `RycoFloatingActionButton`                     |
-| `HeaderIconButton`                        | `RycoHeaderIconButton`; as a menu's label: `RycoHeaderIcon`     |
-| `NavigationHeaderButton`                  | `RycoNavigationButton`                                          |
-| `CopyTextButton`                          | `RycoCopyButton`                                                |
-| `EmptyState`, `ErrorBanner`               | `RycoEmptyState`, `RycoErrorBanner`                             |
-| `LoadingScreen`, `LoadingStrip`           | `RycoLoadingScreen`, `RycoLoadingStrip`                         |
-| `StatusPill`, `ChangeRequestBadge`        | `RycoStatusPill`, `RycoChangeRequestBadge`                      |
-| `CheckSummaryBadge`, `FollowUpQueueMark`  | `RycoCheckSummaryBadge`, `RycoFollowUpQueueMark`                |
-| `ProjectBadge`, `ProjectFavicon`          | `RycoProjectBadge`, `RycoProjectIcon` (the app loads the image) |
-| `ProviderIcon`, `SourceControlIcon`       | `RycoProviderIcon`, `RycoSourceControlIcon`                     |
-| `MachineAvatar`, `DeviceIcon`             | `RycoMachineAvatar`, `RycoMachineIcon`                          |
-| `MachinePickerButton`                     | `RycoMachinePicker`                                             |
-| `ThreadSwipeable`                         | `RycoSwipeRow`; in a `List`, `.swipeActions`                    |
-| `TabLargeTitle`                           | `RycoLargeTitle`                                                |
-| a centered `Modal` form                   | `.rycoDialog`, `RycoChoiceRow`, `RycoStepperRow`                |
-| a pressable card row, a wrapping row      | `.buttonStyle(.rycoCard)`, `RycoFlow`                           |
-| `ThreadTitlePill`, `ThreadHeaderFade`     | `RycoTitlePill`, `RycoHeaderFade`                               |
-| `FloatingThreadControl`                   | `RycoFloatingStatus`                                            |
-| `ThreadNoticeBanners`, usage limit banner | `RycoNotice`                                                    |
-| Request cards                             | `.rycoPromptCard`, `.buttonStyle(.rycoDecision())`              |
-| Marker rows                               | `RycoDividerLabel`                                              |
-| `E2eeUnverifiedHubNotice`, unknown sends  | `RycoWarningCard`                                               |
-| `E2eeSafetyNumberCard`, its checkbox      | `RycoCodeGroups`, `RycoAffirmation`                             |
+| React Native                              | Swift                                                             |
+| ----------------------------------------- | ----------------------------------------------------------------- |
+| `AppText`                                 | `Text` with `.rycoFont`                                           |
+| `AppTextInput`                            | `RycoTextField`, `.rycoInputSurface()`                            |
+| `AppSymbol`, `icons`                      | `RycoSymbol` (SF Symbols), `RycoGlyphIcon` (Tabler)               |
+| `GlassSurface`                            | `.rycoGlass()`                                                    |
+| `MotionReveal`                            | `.rycoReveal()`                                                   |
+| `RycoWordmark`, `HighlightedText`         | `RycoWordmark`, `RycoHighlightedText`                             |
+| `PairingQrCode`, `logo_letter_only.svg`   | `RycoQRCode`, `RycoLogo`                                          |
+| `AnchoredMenu`                            | `RycoMenu`; searchable: `RycoMenuPanel` in `.rycoPopover`         |
+| `AnchoredPopover`                         | `.rycoPopover`                                                    |
+| `BottomSheet`                             | `.rycoSheet`                                                      |
+| `SidebarUndoNoticeHost`                   | `.rycoToast`                                                      |
+| `ConfirmDialogHost`                       | `.rycoAlert`                                                      |
+| `OverlayPortal`                           | not needed                                                        |
+| `ChipBar`, `SegmentedControl`             | `RycoChipBar`, `RycoSegmentedControl`                             |
+| `OptionRow`, `FloatingActionButton`       | `RycoOptionRow`, `RycoFloatingActionButton`                       |
+| `HeaderIconButton`                        | `RycoHeaderIconButton`; as a menu's label: `RycoHeaderIcon`       |
+| `NavigationHeaderButton`                  | `RycoNavigationButton`                                            |
+| `CopyTextButton`                          | `RycoCopyButton`                                                  |
+| `EmptyState`, `ErrorBanner`               | `RycoEmptyState`, `RycoErrorBanner`                               |
+| `LoadingScreen`, `LoadingStrip`           | `RycoLoadingScreen`, `RycoLoadingStrip`                           |
+| `StatusPill`, `ChangeRequestBadge`        | `RycoStatusPill`, `RycoChangeRequestBadge`                        |
+| `CheckSummaryBadge`, `FollowUpQueueMark`  | `RycoCheckSummaryBadge`, `RycoFollowUpQueueMark`                  |
+| `ProjectBadge`, `ProjectFavicon`          | `RycoProjectBadge`, `RycoProjectIcon` (the app loads the image)   |
+| `ProviderIcon`, `SourceControlIcon`       | `RycoProviderIcon`, `RycoSourceControlIcon`                       |
+| `MachineAvatar`, `DeviceIcon`             | `RycoMachineAvatar`, `RycoMachineIcon`                            |
+| `MachinePickerButton`                     | `RycoMachinePicker`: `RycoMachineControl` with `RycoMachinePanel` |
+| `ThreadSwipeable`                         | `RycoSwipeRow`; in a `List`, `.swipeActions`                      |
+| the rows of the home screen               | `RycoInboxRow`, `RycoInboxHeading`, `RycoSlimLine` and theirs     |
+| `TabLargeTitle`                           | `RycoLargeTitle`                                                  |
+| a centered `Modal` form                   | `.rycoDialog`, `RycoChoiceRow`, `RycoStepperRow`                  |
+| a pressable card row, a wrapping row      | `.buttonStyle(.rycoCard)`, `RycoFlow`                             |
+| `ThreadTitlePill`, `ThreadHeaderFade`     | `RycoTitlePill`, `RycoHeaderFade`                                 |
+| `FloatingThreadControl`                   | `RycoFloatingStatus`                                              |
+| `ThreadNoticeBanners`, usage limit banner | `RycoNotice`                                                      |
+| Request cards                             | `.rycoPromptCard`, `.buttonStyle(.rycoDecision())`                |
+| Marker rows                               | `RycoDividerLabel`                                                |
+| `E2eeUnverifiedHubNotice`, unknown sends  | `RycoWarningCard`                                                 |
+| `E2eeSafetyNumberCard`, its checkbox      | `RycoCodeGroups`, `RycoAffirmation`                               |
 
 Main buttons use `.buttonStyle(.rycoPrimary)`; custom rows and icons use `.buttonStyle(.rycoPress)`.
 
@@ -134,4 +135,5 @@ surfaces show their opaque form. Check the real ones on a device.
 ## Licenses
 
 DM Sans is under the SIL Open Font License (`Resources/Fonts/OFL.txt`). The glyphs in
-`Marks.xcassets/Glyph` are from Tabler Icons, MIT (`Resources/TablerIcons-LICENSE.txt`).
+`Marks.xcassets/Glyph` are from Tabler Icons, MIT (`Resources/TablerIcons-LICENSE.txt`). Those in
+`Marks.xcassets/Line` are Ryco's own.

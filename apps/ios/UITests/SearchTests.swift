@@ -47,18 +47,18 @@ import XCTest
     let found = result(chat: thread)
     try require(found, "The title was not found.", within: 60)
 
-    try chip("Tasks").tap()
+    try scope("Tasks").tap()
     try require(empty, "The scope did not leave out the chat.", within: 60)
     XCTAssertFalse(found.exists)
     screenshotInBothAppearances("search in tasks")
 
-    try chip("PRs").tap()
+    try scope("PRs").tap()
     try require(app.buttons["All repositories"], "There is no choice of repositories.")
     app.buttons["All repositories"].tap()
     try require(empty, "Searching every repository never ended.", within: 90)
     screenshotInBothAppearances("search in all repositories")
 
-    try chip("Everything").tap()
+    try scope("Everything").tap()
     try require(found, "Everything does not have the chat again.", within: 60)
     app.buttons["Clear text"].tap()
     field.tap()
@@ -93,6 +93,10 @@ import XCTest
     let button = app.buttons["chats.search"]
     try require(button, "The Chats screen has no search.", within: 30)
     button.tap()
+    // The Chats tab looks among chats first.
+    let everything = app.buttons["chats.search.everything"]
+    try require(everything, "The search of Chats does not lead on.")
+    everything.tap()
     try require(app.navigationBars["Search"], "Search did not open.")
     let field = app.textFields["search.field"]
     try require(field, "Search has no field.")
@@ -102,10 +106,10 @@ import XCTest
   }
 
   /// A scope's chip; "Tasks" is a tab too.
-  private func chip(_ title: String) throws -> XCUIElement {
-    let chip = app.scrollViews["search.scopes"].buttons[title]
-    try require(chip, "There is no scope \(title).")
-    return chip
+  private func scope(_ title: String) throws -> XCUIElement {
+    let scope = app.scrollViews["search.scopes"].buttons[title]
+    try require(scope, "There is no scope \(title).")
+    return scope
   }
 
   private var empty: XCUIElement {

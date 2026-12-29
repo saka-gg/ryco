@@ -67,6 +67,7 @@ const Message = Schema.Struct({
    * (`showWholeMessage`).
    */
   wholeTextLabel: Text,
+  /** Shows a copy button. Of a turn's replies only the last does, once the turn has ended. */
   canCopy: Schema.Boolean,
   /** "Edit from here": back to before this message, with its text in the composer. */
   canEdit: Schema.Boolean,
@@ -82,6 +83,8 @@ const Message = Schema.Struct({
 
 const Work = Schema.Struct({
   running: Schema.Boolean,
+  /** What the row says, longest first: the first that fits on its line. */
+  labels: Schema.Array(Schema.String),
   /** "12s", or "3 steps" when the label does not say how much it was. */
   trailingLabel: Schema.String,
   accessibilityLabel: Schema.String,

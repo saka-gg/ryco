@@ -343,6 +343,15 @@ the machine's shell live, and, through the Hub, does its session allow the comma
 (`readNodeMethodCapability`)? A session that is not ready keeps the message until it is. A viewer's message
 is refused, never kept.
 
+`contextUse` says how full the context window is, or that nobody knows it yet. Claude reports how large its
+window is only when a turn ends; until then the window on the model pill counts.
+
+A reply has a copy button only when it is the last one with text of a turn that has ended
+(`features/thread/model/copyableReplies.ts`). Any other is copied by selecting its text.
+
+The line that sums up an agent's work comes in several lengths (`foldLabelsToFit`), and the row shows the
+longest that fits. Never let a line of text the core wrote be cut where it happens to end: send shorter ones.
+
 ### A new task
 
 `App/Tasks/` draws the `newTask` feature. The form lives in the core under an id the screen makes up
@@ -356,6 +365,22 @@ of the conversation. A machine that is away takes the task once it is back: it w
 Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Waiting to start", and it is held
 while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
 machine sent its projects again.
+
+### The chats list
+
+`App/Chats/` draws the `chats` feature. `model/homeListModel.ts` puts every chat of the chosen machines into
+one section: Needs you (the longest wait first), Working (the latest start first), Recent (failures, pins,
+then the rest). A chip shows one section.
+
+- A count is the number of chats its section lists on their own; chip, heading and rows read the same
+  sections. A delegated chat folded under its parent does not count. One that waits, failed, is pinned or
+  works under a resting parent stands on its own and does.
+- A wait counts from the chat's last change.
+- A row under Working never repeats the word: it says for how long (`workOf`). A session can go on after its
+  turn is over, and work in the background outlives it, so the time then comes from the message, the session
+  or the end of the turn. What a machine that is away last said gets "5 min ago" and no running clock.
+- The words are in the `mobileHome` catalog and reach Swift with the topics.
+- In the accessibility text sizes the + stands in the header, where it covers nothing.
 
 ### Review and source control
 
@@ -427,7 +452,7 @@ while they answer again. Coming back to Limits asks again after a while (`usage.
 ### Automations
 
 `App/Schedules/` draws the `automations` feature: the list over all machines, one automation with its runs,
-and the form. They are reached from Settings and from the menu of the "+" on Chats. The reads, the saved copies and
+and the form. They are reached from Settings and by holding the "+" on Chats. The reads, the saved copies and
 the commands are one runtime (`features/automations/runtime.ts`) that `apps/mobile` uses too; `data.ts` keeps it
 up to date only while a screen is open. The form lives in the core (`editor.ts`) under the id the screen
 makes: Swift sends each edit and draws what comes back. Every change is a proposal the machine applies once the
@@ -441,7 +466,8 @@ on the machine: the only call that names them carries the secret.
 
 ### Search
 
-`App/Search/` draws the `search` feature, one search across chats, messages, pull requests and tasks. The
+`App/Search/` draws the `search` feature, one search across chats, messages, pull requests and tasks. The search of
+the Chats tab finds chats by title, project and branch at once, and its first line leads here with what was typed. The
 screen sends the whole question (`search.ask`) whenever it changes, and the core answers with sections.
 A scope is a source with `ask`, `read` and `close` (`features/search/source.ts`). None is opened, and no machine
 asked, before something is searched; each then answers when it can, at most 20 results (of messages, 20 from
@@ -712,6 +738,8 @@ words the agent understands (`[steps]`, `[long 300]`, `[approve]`, `[ask]`, …)
 it before the app starts, and take them away again after the test.
 `ScratchNode.addRepository` adds a project with a history and a remote on disk (`scripts/scratchRepository.ts`),
 where `[change]` changes files of every kind.
+`ScratchNode.startScene` brings about a whole day on up to three machines (`scripts/busyDay.ts`: `busy`,
+`quiet`, `one`, `empty`, and `many` with hundreds of chats); `HomeTests` runs on them.
 
 `e2e-hub.ts` does the same against a Hub you started for it: it enrolls the scratch node there, signs in on
 the Hub's page, verifies the machine both ways and chats over the encrypted relay. It wants the Hub's
@@ -756,6 +784,8 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 
 ## Open
 
+- **How full the context window is** comes from an activity of the chat. After a long stretch of subagent work it
+  can lie outside the activities the phone holds, and the ring is empty until the agent reports again.
 - **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
   account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
@@ -786,13 +816,15 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 - **Notifications**: whether an alert that arrives in front shows is asked of the running core; while it still
   starts, every one shows. Approve needs previews to be shown always, and iPhones with Face ID come set to
   "When Unlocked"; most people therefore get Open and Deny.
-- **Chats list**: the rows last seen are not kept for the next start, so after a start without a connection
+- **Chats list**: the rows last seen are not kept for the next start (`environmentSnapshotPersistence.ts` is only
+  in `apps/mobile`): every start begins empty until the machines answer, a machine that is off lists nothing,
+  and after a start without a connection
   a new task has no project to choose. The undo notice belongs to the Chats tab and
   the archive; other screens that archive or pin should share it. Command-1 to 9 on a hardware keyboard do not
   open the first chats, as in the Expo app.
 - **Work groups** ([work-groups.md](work-groups.md)): the list folds delegated chats under their parent and shows no
-  groups. `features/chats/model/inboxWorkGroupModel.ts` holds them; `features/chats/list.ts` leaves them out and
-  `rows.ts` throws on their two row kinds.
+  groups. `features/chats/model/inboxWorkGroupModel.ts` holds them; `model/homeListModel.ts` lists every chat of a group
+  on its own or under its parent.
 - **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the list only tells VoiceOver. The banner with the
   time left, "Keep this chat" (`features/thread/header.ts` does not pass `temporary`) and the timer mark are missing.
   A saved copy of chats must leave them out, as `environmentSnapshotCodec.ts` in `apps/mobile` does.
@@ -835,25 +867,23 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
   `AddMachineScreen.swift`, `MachineScreen.swift` and `PairingScanner.swift`, `App/Hub/HubMachineScreen.swift` (a machine
   nobody lists), `App/NodeSecurity/NodeVerificationScreen.swift` (no camera),
   `App/Support/TopicReader.swift`,
-  `App/RootView.swift`, `App/AppModel.swift`, `App/Navigation/StageView.swift`, `App/Chats/ChatsScreen.swift`,
+  `App/RootView.swift`, `App/AppModel.swift`, `App/Navigation/StageView.swift`,
   `App/Tasks/NewTaskScreen.swift` and `NewTaskPickers.swift` (no machine),
   `App/Settings/ProviderSignInView.swift`. They stay English when the
   person chooses another language. So do labels and buttons, on the newest screens these: the new task's form, its
   pickers and its Workspace sheet (`App/Tasks/NewTaskScreen.swift`, `NewTaskPickers.swift`, `NewTaskWorkspace.swift`), "Retry", "Edit
-  task", "Remove" and "Waiting to start" (`TaskLaunchCard.swift`), and "Try again" beside the connection line
-  (`App/Chats/ChatsList.swift`).
+  task", "Remove" and "Waiting to start" (`TaskLaunchCard.swift`).
 - **Touch areas under 44 pt**, or running into a neighbour's: the clip and the model in the composer's footer, whose
   neighbours leave no more width, the model picker's tabs and stars, the buttons of its dial, and the copy and edit
   buttons under a message. More needs more room between them.
 - **Bytes from a machine cross the bridge as base64.** Uploads go from the file, but an attachment that is
   opened and an image in the workspace are read through JavaScript whole; the host has no file for them yet.
-- **Languages**: only Settings, Automations, Review, source control, read aloud and dictation have text catalogs, so
-  with the phone in German the rest is English, and a chat's menu mixes both: the tabs and
-  their names for VoiceOver, Chats and a chat, Tasks, Pull requests, Statistics, Machines, the Hub account, pairing and
-  access, archived chats, a machine's own page, node verification and the title of the licenses. In Settings the
+- **Languages**: only Settings, the chats list, Automations, Review, source control, read aloud and dictation have text
+  catalogs, so with the phone in German the rest is English, and a chat's menu mixes both: the tabs and
+  their names for VoiceOver, a chat, Tasks, Pull requests, Statistics, Search, Machines, the Hub account, pairing and
+  access, a machine's own page, node verification and the title of the licenses. In Settings the
   defaults for new tasks (`newTaskDefaults.ts`), the provider sign-in sheet and what a machine itself says about its
   storage (what an entry is and why it stays, a refused or failed cleanup) are English too.
 - **Review and source control**: comments on lines, staging single files, comparing branches, publishing a repository
   and notes have no screen yet. Whitespace changes cannot be hidden, and a diff has no search.
-- **Largest text sizes**: the title "Chats" is cut once the list is scrolled, and a chat row cuts the names of its
-  machine and project.
+- **Largest text sizes**: the machine picker lists about three machines before it has to be scrolled.

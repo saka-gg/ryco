@@ -5,6 +5,7 @@ import SwiftUI
 /// Asks when a snoozed chat comes back: a day and a time, or a duration. The core moves the
 /// draft and reads it.
 struct CustomSnoozeForm: View {
+  let words: ChatsActionWords
   let onCancel: () -> Void
   let onSnooze: (_ until: String) -> Void
 
@@ -16,14 +17,14 @@ struct CustomSnoozeForm: View {
 
   var body: some View {
     Group {
-      Text("Custom snooze")
+      Text(words.snoozeTitle)
         .rycoFont(.headline, .medium)
         .foregroundStyle(.ryco.foreground)
         .accessibilityAddTraits(.isHeader)
         // On one view: the group would hand it to each of its children.
         .task { if form == nil { await edit(nil, nil) } }
         .onDisappear { submitting?.cancel() }
-      Text("Choose when snoozed threads return to your inbox.")
+      Text(words.snoozeDetail)
         .rycoFont(.footnote)
         .foregroundStyle(.ryco.foregroundSecondary)
       if let form { fields(form) }
@@ -40,16 +41,16 @@ struct CustomSnoozeForm: View {
   @ViewBuilder private func fields(_ form: ChatsEditSnoozeCommand.Result) -> some View {
     RycoChoiceRow(
       [
-        RycoChoice("Date and time", value: ChatsSnoozeMode.date),
-        RycoChoice("Duration", value: .duration),
+        RycoChoice(words.date, value: ChatsSnoozeMode.date),
+        RycoChoice(words.duration, value: .duration),
       ], selection: draft(form, \.mode))
     switch form.draft.mode {
     case .date:
       VStack(spacing: .ryco.x2) {
-        RycoStepperRow("Day", value: form.dayLabel, canStepBack: form.canStepDayBack) {
+        RycoStepperRow(words.day, value: form.dayLabel, canStepBack: form.canStepDayBack) {
           step($0 ? .laterDay : .earlierDay)
         }
-        RycoStepperRow("Time", value: form.draft.time) { step($0 ? .laterTime : .earlierTime) }
+        RycoStepperRow(words.time, value: form.timeLabel) { step($0 ? .laterTime : .earlierTime) }
       }
     case .duration:
       VStack(spacing: .ryco.x2) {
@@ -60,12 +61,12 @@ struct CustomSnoozeForm: View {
           .padding(.horizontal, .ryco.x3)
           .frame(minHeight: 48)
           .background(.ryco.subtle, in: .ryco(.control))
-          .accessibilityLabel("Snooze for")
+          .accessibilityLabel(words.snoozeFor)
           .accessibilityIdentifier("chats.snooze.amount")
         RycoChoiceRow(
           [
-            RycoChoice("Minutes", value: ChatsSnoozeUnit.minutes),
-            RycoChoice("Hours", value: .hours), RycoChoice("Days", value: .days),
+            RycoChoice(words.minutes, value: ChatsSnoozeUnit.minutes),
+            RycoChoice(words.hours, value: .hours), RycoChoice(words.days, value: .days),
           ], selection: draft(form, \.unit))
       }
     }
@@ -75,7 +76,7 @@ struct CustomSnoozeForm: View {
     HStack(spacing: .ryco.x1) {
       Spacer(minLength: 0)
       Button(action: onCancel) {
-        Text("Cancel")
+        Text(words.cancel)
           .rycoFont(.body, .medium)
           .foregroundStyle(.ryco.foreground)
           .padding(.horizontal, .ryco.x4)
@@ -83,7 +84,7 @@ struct CustomSnoozeForm: View {
           .contentShape(.rect)
       }
       Button(action: submit) {
-        Text("Snooze")
+        Text(words.snooze)
           .rycoFont(.body, .medium)
           .foregroundStyle(.ryco.primaryForeground)
           .padding(.horizontal, .ryco.x5)

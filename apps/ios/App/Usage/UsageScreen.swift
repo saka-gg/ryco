@@ -33,7 +33,7 @@ private struct UsageToolbar: ToolbarContent {
 
   var body: some ToolbarContent {
     if #available(iOS 26, *) {
-      // The picker draws its own avatar and pill.
+      // The picker draws its own glass.
       ToolbarItem(placement: .topBarLeading) { machinePicker }
         .sharedBackgroundVisibility(.hidden)
     } else {
@@ -209,13 +209,13 @@ private struct UsageMachineNotice: View {
   }
 }
 
-extension RycoMachine where ID == String {
+extension RycoMachine {
   fileprivate init(_ machine: UsageMachine) {
     self.init(
       id: machine.id, name: machine.label,
       // Both carry the names of the contract, which `ChatsTests` checks.
       kind: RycoMachineKind(rawValue: machine.kind.rawValue) ?? .desktop,
-      tone: RycoMachineTone(machine.tone), status: machine.status, detail: machine.detail)
+      kindName: machine.detail, tone: RycoMachineTone(machine.tone), state: machine.status)
   }
 }
 

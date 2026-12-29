@@ -9,14 +9,12 @@ import XCTest
     let failed = try await node.start("Rename the flags", agent: .fails)
     try await launch(node)
 
-    for (thread, status) in [(asking, "Needs input"), (working, "Working"), (failed, "")] {
-      try require(row(thread), "The chat is missing: \(status)")
-      let says = NSPredicate(format: "label CONTAINS[c] %@", status)
-      if !status.isEmpty {
-        await fulfillment(of: [expectation(for: says, evaluatedWith: row(thread))], timeout: 20)
-      }
+    for (thread, status) in [(asking, "Question"), (working, "Working"), (failed, "Failed")] {
+      try reachRow(row(thread))
+      try waitUntil(row(thread), "does not say \(status)") { $0.label.contains(status) }
     }
     screenshotInBothAppearances("list")
+    chatsTab.tap()
 
     chip("Needs you").tap()
     try requireGone(row(working), "A working chat is listed under Needs you.")
@@ -60,7 +58,7 @@ import XCTest
     relaunch()
     try require(project.firstMatch, "The projects chosen before are not shown.", within: 30)
     XCTAssertTrue(chip("By project").isSelected)
-    XCTAssertFalse(chats.firstMatch.exists)
+    XCTAssertFalse(chip("All").isSelected)
     screenshot("projects after the relaunch")
 
     chip("All").tap()
@@ -75,13 +73,13 @@ import XCTest
     let thread = try await node.start("Archive me")
     try await launch(node)
     let row = row(thread)
-    try reach(row)
+    try reachRow(row)
 
     // Part of the way shows what there is, and a tap on the row closes it again.
     drag(row, by: -130)
     let archive = app.buttons["Archive Archive me"]
     try require(archive, "The swipe showed no Archive.")
-    XCTAssertTrue(app.buttons["Choose when to snooze Archive me"].exists)
+    XCTAssertTrue(app.buttons["Snooze until tomorrow Archive me"].exists)
     screenshotInBothAppearances("swiped left")
     row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     try requireGone(archive, "The row did not close.")
@@ -94,7 +92,7 @@ import XCTest
     let archived = app.buttons["chats.archived"]
     for _ in 0..<8 where !archived.isHittable { app.swipeUp() }
     archived.tap()
-    try require(app.navigationBars["Archived tasks"], "The archive did not open.")
+    try require(app.navigationBars["Archived chats"], "The archive did not open.")
     let archivedRow = app.buttons["chats.archived.row.\(thread)"]
     try require(archivedRow, "The archive does not have the chat.")
     screenshotInBothAppearances("archive")
@@ -109,12 +107,12 @@ import XCTest
     drag(archivedRow, by: -330)
     try requireGone(archivedRow, "The chat was not restored.")
     app.navigationBars.buttons.firstMatch.tap()
-    try reach(row)
+    try reachRow(row)
 
     // All the way does the same at once. This comes second because the first time ends the agent's
     // session, and a node takes no archiving back that did.
     drag(row, by: -330)
-    let undo = app.buttons["Undo archive Archive me"]
+    let undo = app.buttons["Undo. Archived: Archive me"]
     try require(undo, "There is no way back.")
     // At once: the notice goes after five seconds, and pictures take most of them.
     undo.tap()
@@ -132,7 +130,7 @@ import XCTest
     let thread = try await node.start("Archived with a rather long title")
     try await launch(node)
     let row = row(thread)
-    try reach(row)
+    try reachRow(row)
     drag(row, by: -330)
     try requireGone(row, "The swipe did not archive.")
     useLargestText()
@@ -151,25 +149,25 @@ import XCTest
     let thread = try await node.start("Keep me on top")
     try await launch(node)
     let row = row(thread)
-    try reach(row)
+    try reachRow(row)
 
     drag(row, by: 90)
     try require(app.buttons["Pin Keep me on top"], "The swipe showed no Pin.")
     screenshotInBothAppearances("swiped right")
     app.buttons["Pin Keep me on top"].tap()
-    let pinned = app.staticTexts["Pinned · 1"]
-    try require(pinned, "The chat was not pinned.")
+    try waitUntil(row, "was not pinned") { $0.label.contains("Pinned") }
     XCTAssertFalse(app.navigationBars["Keep me on top"].exists)
     screenshot("pinned")
 
+    try reachRow(row)
     row.press(forDuration: 1)
-    try require(app.buttons["Unpin task"], "The menu did not open.")
-    for entry in ["Settle task", "Custom…", "Hide task", "Archive task", "Copy task ID"] {
+    try require(app.buttons["Unpin"], "The menu did not open.")
+    for entry in ["Settle", "Snooze until tomorrow", "Hide", "Archive", "Copy chat ID"] {
       XCTAssertTrue(app.buttons[entry].exists, "The menu lacks \(entry).")
     }
     screenshotInBothAppearances("menu")
-    app.buttons["Unpin task"].tap()
-    try requireGone(pinned, "The chat is still pinned.")
+    app.buttons["Unpin"].tap()
+    try waitUntil(row, "is still pinned") { !$0.label.contains("Pinned") }
   }
 
   func testSnoozesUntilATimeOfItsOwn() async throws {
@@ -177,10 +175,10 @@ import XCTest
     let thread = try await node.start("Snooze me")
     try await launch(node)
     let row = row(thread)
-    try reach(row)
+    try reachRow(row)
 
     drag(row, by: -130)
-    app.buttons["Choose when to snooze Snooze me"].tap()
+    app.buttons["Snooze until tomorrow Snooze me"].press(forDuration: 1)
     try require(app.buttons["Custom…"], "The snooze menu did not open.")
     screenshot("snooze menu")
     app.buttons["Custom…"].tap()
@@ -202,9 +200,9 @@ import XCTest
     try requireGone(row, "The snoozed chat is still listed.")
 
     let shelf = app.buttons["chats.shelf.snoozed"]
-    try reach(shelf)
+    try reachRow(shelf)
     shelf.tap()
-    try reach(row)
+    try reachRow(row)
     screenshot("snoozed")
     row.press(forDuration: 1)
     try require(app.buttons["Unsnooze"], "A snoozed chat cannot wake.")
@@ -217,24 +215,23 @@ import XCTest
     for number in 1...4 { _ = try await node.start("Filler \(number)") }
     try await launch(node)
 
-    // The title moves into the bar once it has scrolled away.
-    XCTAssertFalse(app.navigationBars["Chats"].exists)
     app.swipeUp()
-    try require(app.navigationBars["Chats"], "The bar has no title.")
-    screenshotInBothAppearances("scrolled")
-    app.tabBars.buttons["Chats"].tap()
-    try requireGone(app.navigationBars["Chats"], "A tap on the tab did not scroll up.")
+    chatsTab.tap()
+    try waitUntil(chip("All"), "did not come back with a tap on the tab") {
+      $0.exists && $0.isHittable
+    }
 
     let chat = chatRow(node)
-    try reach(chat)
+    try reachRow(chat)
     chat.tap()
     try require(app.navigationBars["First chat"], "The chat did not open.")
     app.navigationBars.buttons.firstMatch.tap()
 
     app.buttons["chats.machines"].tap()
-    try require(app.staticTexts["Show work from"], "The machine picker did not open.")
+    let manage = app.buttons["machines.manage"]
+    try require(manage, "The machine picker did not open.")
     screenshotInBothAppearances("machines")
-    app.buttons.matching(NSPredicate(format: "label CONTAINS 'Manage machines'")).firstMatch.tap()
+    manage.tap()
     try require(app.navigationBars["Machines"], "Manage machines leads nowhere.")
     try require(
       app.buttons["machines.row.\(node.environmentID)"], "Manage machines does not list the machine.")
@@ -243,24 +240,29 @@ import XCTest
 
     try require(app.buttons["chats.filter-project"], "The project filter is missing.")
     app.buttons["chats.filter-project"].tap()
-    try require(app.buttons["Demo project"], "The project filter has no project.")
+    let project = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Demo project'"))
+    try require(project.firstMatch, "The project filter has no project.")
     screenshot("project filter")
-    app.buttons["Demo project"].tap()
-    try require(app.buttons["Filter, one project"], "The filter does not say it is on.")
+    project.firstMatch.tap()
+    try require(app.buttons["chips.removal"], "Nothing says that the filter is on.")
+    XCTAssertTrue(app.buttons["chats.filter-project"].label.contains("Demo project"))
     screenshotInBothAppearances("one project")
     app.buttons["chats.filter-project"].tap()
-    app.buttons["All projects"].tap()
+    app.buttons["panel.all"].tap()
+    try requireGone(app.buttons["chips.removal"], "The filter stayed.")
 
     app.buttons["chats.search"].tap()
-    try require(app.navigationBars["Search"], "Search did not open.")
-    app.navigationBars.buttons.firstMatch.tap()
+    try require(app.textFields["chats.search.field"], "Search did not open.")
+    // XCTest never sees the end of a keyboard's animation that is cut short.
+    try require(app.keyboards.firstMatch, "The keyboard did not come up.")
+    app.buttons["chats.search.cancel"].tap()
 
     try require(app.buttons["chats.new"], "The New task button is missing.")
     app.buttons["chats.new"].press(forDuration: 1)
-    let newChat = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New chat'"))
-    try require(newChat.firstMatch, "New task has no menu.")
+    let newChat = app.buttons["panel.new-chat"]
+    try require(newChat, "New task has no menu.")
     screenshotInBothAppearances("new task menu")
-    newChat.firstMatch.tap()
+    newChat.tap()
     try require(app.navigationBars["New Chat"], "New chat did not open.")
   }
 
@@ -269,13 +271,13 @@ import XCTest
     let thread = try await node.start("Still here")
     try await launch(node)
     let row = row(thread)
-    try reach(row)
+    try reachRow(row)
 
     try await node.setOnline(false)
     do {
-      let offline = NSPredicate(format: "label CONTAINS 'Offline' OR label CONTAINS 'Reconnecting'")
+      let offline = NSPredicate(format: "label CONTAINS[c] 'offline' OR label CONTAINS[c] 'reconnecting'")
       await fulfillment(of: [expectation(for: offline, evaluatedWith: row)], timeout: 60)
-      app.tabBars.buttons["Chats"].tap()
+      chatsTab.tap()
       screenshotInBothAppearances("offline")
       // Nothing that would need the machine is offered; a pin is this phone's own.
       drag(row, by: 90)
@@ -303,7 +305,7 @@ import XCTest
   func testComesBackAfterTheSystemFrozeIt() async throws {
     let node = try ScratchNode()
     try await launch(node)
-    try reach(chatRow(node))
+    try reachRow(chatRow(node))
     try await leaveAndComeBack(node) { away in
       // Told to this phone over the new connection.
       let row = row(try await node.start("After \(away)"))
@@ -319,37 +321,4 @@ import XCTest
   }
 
   private func row(_ thread: String) -> XCUIElement { app.buttons["chats.row.\(thread)"] }
-
-  private func chip(_ title: String) -> XCUIElement {
-    app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title + ","))
-      .firstMatch
-  }
-
-  /// Scrolls until the element can be used, clear of the floating button.
-  private func reach(_ element: XCUIElement) throws {
-    _ = element.waitForExistence(timeout: 10)
-    for _ in 0..<8 {
-      if element.exists, element.isHittable, element.frame.maxY < app.frame.maxY - 190 { return }
-      let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.6))
-      start.press(
-        forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -200)),
-        withVelocity: .default, thenHoldForDuration: 0.2)
-    }
-    try require(element, "\(element) cannot be reached.", within: 1)
-  }
-
-  /// A finger that goes sideways and lifts at rest.
-  private func drag(_ row: XCUIElement, by distance: CGFloat) {
-    let start = row.coordinate(
-      withNormalizedOffset: CGVector(dx: distance < 0 ? 0.95 : 0.05, dy: 0.5))
-    start.press(
-      forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)),
-      withVelocity: .default, thenHoldForDuration: 0.3)
-  }
-
-  private func requireGone(_ element: XCUIElement, _ message: String) throws {
-    if element.waitForNonExistence(timeout: 10) { return }
-    screenshot("failure")
-    throw Missing(errorDescription: message)
-  }
 }

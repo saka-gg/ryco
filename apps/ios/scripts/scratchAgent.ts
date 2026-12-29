@@ -5,6 +5,10 @@
  *
  *   [steps]        a thought, commands and a changed file, then a reply
  *   [long 200]     a turn of 200 replies of different heights, with steps between them
+ *   [notes 3]      3 short notes between steps, four seconds apart, then the final reply
+ *   [recap]        steps of many kinds, whose summary is too long for a line, then a reply
+ *   [script]       one long command, then a reply
+ *   [usage 35]     a reply, and 35% of the context window used
  *   [stream 60]    a markdown reply in 60 pieces, about ten a second
  *   [change]       changes files of every kind; for a project of `scratchRepository.ts`
  *   [change 2]     changes one of them again
@@ -20,6 +24,7 @@
  *   [propose]      asks to change Ryco
  *   [fail]         the turn fails
  *
+ * What it asks for can be named: `[approve: npm test]`, `[ask: Which one?]` and `[plan: First this]`.
  * Anything else gets {@link AGENT_REPLY} and a stream of chunks.
  */
 import * as readline from "node:readline";
@@ -243,8 +248,9 @@ const short = 1;
 The build failed because the file could not be found on this machine, so I restored it from the last commit and ran everything again from the beginning.`;
 
 async function answerPrompt(prompt: string): Promise<string> {
-  const word = /\[(\w+)(?: (\d+))?\]/.exec(prompt);
+  const word = /\[(\w+)(?: (\d+))?(?:: ([^\]]+))?\]/.exec(prompt);
   const count = Number(word?.[2] ?? 0);
+  const named = word?.[3];
   switch (word?.[1]) {
     case "steps":
       update({
@@ -263,6 +269,37 @@ async function answerPrompt(prompt: string): Promise<string> {
         if (index < count) await command(`echo ${index}`, String(index));
       }
       break;
+    case "notes":
+      for (let index = 1; index <= count && !cancelled; index += 1) {
+        say(`Note ${index}. Looking at the next part before I go on.`);
+        await command(`echo ${index}`, String(index));
+        await sleep(4000);
+      }
+      say("All of it is **done**, and the tests pass.");
+      break;
+    case "recap":
+      await command("npm test", "13 passing");
+      await command("cat README.md", "# Demo");
+      await command("grep -rn setting src", "src/a.ts:1: setting");
+      for (const kind of ["edit", "think"]) {
+        const call = { toolCallId: `call-${++toolCalls}`, title: `A step to ${kind}`, kind };
+        update({ ...call, sessionUpdate: "tool_call", status: "in_progress", rawInput: {} });
+        update({ ...call, sessionUpdate: "tool_call_update", status: "completed" });
+        await sleep(3);
+      }
+      say("I looked at everything.");
+      break;
+    case "script":
+      await command(
+        "cd launcher && python3 - <<'EOF'\np='src-tauri/src/main.rs'\nprint(p)\nEOF",
+        "ok",
+      );
+      say("The script ran.");
+      break;
+    case "usage":
+      say(AGENT_REPLY);
+      update({ sessionUpdate: "usage_update", used: count * 2000, size: 200_000 });
+      break;
     case "stream":
       for (let index = 0; index < count && !cancelled; index += 1) {
         // The node passes text on a paragraph at a time.
@@ -274,7 +311,7 @@ async function answerPrompt(prompt: string): Promise<string> {
       break;
     case "approve": {
       const toolCallId = `call-${++toolCalls}`;
-      const line = count === 1 ? LONG_COMMAND : "rm -rf build && npm run build";
+      const line = named ?? (count === 1 ? LONG_COMMAND : "rm -rf build && npm run build");
       const call = { toolCallId, title: `\`${line}\``, kind: "execute" };
       update({
         ...call,
@@ -313,7 +350,7 @@ async function answerPrompt(prompt: string): Promise<string> {
         questions: [
           {
             id: "scope",
-            prompt: "Where should the setting live?",
+            prompt: named ?? "Where should the setting live?",
             options: [
               { id: "workspace", label: "Workspace" },
               { id: "session", label: "Session" },
@@ -327,7 +364,7 @@ async function answerPrompt(prompt: string): Promise<string> {
     case "plan":
       await ask("cursor/create_plan", {
         toolCallId: `call-${++toolCalls}`,
-        plan: `# Move the setting\n\n${Array.from({ length: 24 }, (_, index) => `${index + 1}. Step ${index + 1} of the plan, with \`file-${index}.ts\`.`).join("\n")}\n`,
+        plan: `# Move the setting\n\n${named === undefined ? "" : `${named}\n\n`}${Array.from({ length: 24 }, (_, index) => `${index + 1}. Step ${index + 1} of the plan, with \`file-${index}.ts\`.`).join("\n")}\n`,
         todos: [],
       });
       break;

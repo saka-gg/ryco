@@ -157,6 +157,12 @@ struct GalleryIcons: View {
           }
         }
       }
+      GalleryItem("RycoLineIcon") {
+        GalleryFlow(spacing: 14) {
+          ForEach(RycoLineGlyph.allCases, id: \.self) { RycoLineIcon($0, size: 22) }
+        }
+        .foregroundStyle(.ryco.foreground)
+      }
       GalleryItem("RycoGlyphIcon") {
         GalleryFlow(spacing: 14) {
           ForEach(RycoGlyph.allCases, id: \.self) { RycoGlyphIcon($0, size: 22) }

@@ -5,14 +5,14 @@ public struct RycoToast: Identifiable, Equatable, Sendable {
   public var id: Int
   public var message: String
   public var detail: String?
-  /// "Undo", or "Undoing…" while it runs.
-  public var actionTitle: String
+  /// "Undo", or "Undoing…" while it runs. Nil for a notice that only says something.
+  public var actionTitle: String?
   /// What VoiceOver reads for the action: "Undo archive Fix login".
   public var actionAccessibilityLabel: String?
   public var isActionDisabled: Bool
 
   public init(
-    id: Int, message: String, detail: String? = nil, actionTitle: String = "Undo",
+    id: Int, message: String, detail: String? = nil, actionTitle: String? = nil,
     actionAccessibilityLabel: String? = nil, isActionDisabled: Bool = false
   ) {
     self.id = id
@@ -33,14 +33,17 @@ extension View {
   /// Shows a toast above the bottom chrome. A new toast replaces the one on screen, and a sideways
   /// swipe dismisses it. The owner of the notice decides when it lapses.
   ///
-  /// - Parameter bottomInset: distance from the safe area; the default clears a 56 pt toolbar.
+  /// - Parameters:
+  ///   - bottomInset: distance from the safe area; the default clears a 56 pt toolbar.
+  ///   - trailingInset: room at the right, for a floating button beside the toast.
   public func rycoToast(
-    _ toast: RycoToast?, bottomInset: CGFloat = 76, onAction: @escaping (RycoToast) -> Void,
+    _ toast: RycoToast?, bottomInset: CGFloat = 76, trailingInset: CGFloat = 21, onAction: @escaping (RycoToast) -> Void,
     onDismiss: @escaping (RycoToast) -> Void
   ) -> some View {
     overlay(alignment: .bottom) {
       RycoToastHost(toast: toast, onAction: onAction, onDismiss: onDismiss)
-        .padding(.horizontal, .ryco.x4)
+        .padding(.leading, 21)
+        .padding(.trailing, trailingInset)
         .padding(.bottom, bottomInset)
     }
   }
@@ -67,15 +70,15 @@ private struct RycoToastHost: View {
       // Announced once its action can run.
       guard let new, !new.isActionDisabled, old != new || old == nil else { return }
       let text = [new.message, new.detail].compactMap(\.self).joined(separator: ": ")
-      AccessibilityNotification.Announcement("\(text). \(new.actionTitle) available.").post()
+      let action = new.actionTitle.map { " \($0)." } ?? ""
+      AccessibilityNotification.Announcement("\(text).\(action)").post()
     }
   }
 
   private var transition: AnyTransition {
     if reduceMotion { return .identity }
     return .asymmetric(
-      insertion: .offset(y: 72).combined(with: .opacity)
-        .animation(.timingCurve(0.215, 0.61, 0.355, 1, duration: 0.22)),
+      insertion: .scale(scale: 0.96).combined(with: .opacity).animation(.ryco(.enter)),
       removal: .opacity.animation(.ryco(.exit)))
   }
 }
@@ -122,36 +125,43 @@ public struct RycoToastView: View {
 
   public var body: some View {
     HStack(spacing: .ryco.x3) {
-      RycoSymbol("checkmark.circle", size: 20)
-        .foregroundStyle(.ryco.icon)
       VStack(alignment: .leading, spacing: 0) {
         Text(toast.message)
-          .rycoFont(.footnote, .medium)
+          .rycoFont(size: 14, lineHeight: 19)
           .foregroundStyle(.ryco.foreground)
         if let detail = toast.detail {
           Text(detail)
-            .rycoFont(.label)
-            .foregroundStyle(.ryco.foregroundMuted)
+            .rycoFont(size: 12, lineHeight: 16)
+            .foregroundStyle(.ryco.foregroundSecondary)
+            .lineLimit(1)
         }
       }
-      .lineLimit(1)
+      .multilineTextAlignment(.leading)
       .frame(maxWidth: .infinity, alignment: .leading)
-      Button(action: action) {
-        Text(toast.actionTitle)
-          .rycoFont(.footnote, .medium)
-          .foregroundStyle(.ryco.foreground)
-          .padding(.horizontal, .ryco.x4)
-          .frame(minWidth: 64, minHeight: .ryco.touchTarget)
-          .background(.ryco.subtleStrong, in: .capsule)
-          .contentShape(.capsule)
+      if let actionTitle = toast.actionTitle {
+        Button(action: action) {
+          Text(actionTitle)
+            .rycoFont(size: 14, lineHeight: 19, .medium)
+            .foregroundStyle(.ryco.accentStrong)
+            .fixedSize()
+            .padding(.horizontal, .ryco.x3)
+            .frame(minHeight: .ryco.touchTarget)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.rycoPress)
+        .disabled(toast.isActionDisabled)
+        .accessibilityLabel(toast.actionAccessibilityLabel ?? actionTitle)
       }
-      .buttonStyle(.rycoPress)
-      .disabled(toast.isActionDisabled)
-      .accessibilityLabel(toast.actionAccessibilityLabel ?? toast.actionTitle)
     }
-    .padding(.leading, .ryco.x4)
-    .padding([.vertical, .trailing], .ryco.x1_5)
-    .frame(minHeight: 48)
-    .rycoGlass(radius: .sheet)
+    .padding(.leading, 18)
+    .padding(.trailing, .ryco.x2)
+    .padding(.vertical, .ryco.x1)
+    .frame(minHeight: 52)
+    .background {
+      RoundedRectangle(cornerRadius: 26, style: .circular)
+        .fill(.ryco.popover)
+        .strokeBorder(.ryco.border, lineWidth: 1)
+        .shadow(color: RycoPanelColor.shadow, radius: 12, y: 6)
+    }
   }
 }

@@ -88,12 +88,12 @@ describe("the Hub plane in the phone core", () => {
     const { machine, signedIn } = await world(2);
     const phone = await signedIn();
     await vi.waitFor(() => {
-      expect(phone.list().state).toMatchObject({ loading: false, connection: null });
-      expect(phone.list().state.machines).toHaveLength(2);
-      expect(phone.list().state.machines.find(({ id }) => id === machine)).toMatchObject({
-        tone: "connected",
-        status: "Connected",
-        detail: "Hub",
+      const { loading, line, machineControl, machinePicker } = phone.list().state;
+      expect({ loading, line }).toEqual({ loading: false, line: null });
+      expect(machineControl).toMatchObject({ title: "2 machines", detail: "All online" });
+      expect(machinePicker.machines).toHaveLength(2);
+      expect(machinePicker.machines.find(({ id }) => id === machine)).toMatchObject({
+        state: "online",
         // Nothing but the Hub's directory says what this machine is.
         kind: "linux",
       });
@@ -133,7 +133,7 @@ describe("the Hub plane in the phone core", () => {
       expect(phone.list().state).toMatchObject({
         loading: true,
         emptyState: null,
-        connection: { label: "Loading machines...", busy: true },
+        line: { text: "Loading machines…", action: null },
       });
     }, WAIT);
     // Without a network nothing is on its way, so nothing says it is.
@@ -150,7 +150,7 @@ describe("the Hub plane in the phone core", () => {
     expect(await signedIn).toMatchObject({ value: {} });
     await vi.waitFor(() => {
       expect(phone.chatsOf(machine)).toEqual(CHATS);
-      expect(phone.list().state).toMatchObject({ loading: false, connection: null });
+      expect(phone.list().state).toMatchObject({ loading: false, line: null });
     }, WAIT);
     expect(seen).not.toContain("connect-node");
   });
@@ -164,20 +164,21 @@ describe("the Hub plane in the phone core", () => {
       expect(phone.account()).toBe("authenticated");
       expect(phone.list().state).toMatchObject({
         loading: false,
-        connection: null,
+        line: null,
         emptyState: { action: "connect-node" },
       });
     }, WAIT);
   });
 
-  it("says when the Hub last saw a machine that is offline", async () => {
+  it("says that a machine is offline", async () => {
     const { hub, signedIn } = await world(2);
     hub.setOnline(1, false);
     const phone = await signedIn();
     await vi.waitFor(() => {
       expect(
-        phone.list().state.machines.find(({ id }) => id === hub.environmentIds[1]),
-      ).toMatchObject({ tone: "offline", detail: "Offline · seen just now" });
+        phone.list().state.machinePicker.machines.find(({ id }) => id === hub.environmentIds[1]),
+      ).toMatchObject({ state: "offline", stateLabel: "Offline" });
+      expect(phone.list().state.line).toMatchObject({ text: "offline", action: "retry" });
     }, WAIT);
   });
 
@@ -243,16 +244,15 @@ describe("the Hub plane in the phone core", () => {
       await phone.run("chats.runAction", { rowId: row.id, actionId: "archive" }),
     ).toMatchObject({ value: { outcome: { kind: "failed" } } });
     expect(archiveItem()?.enabled ?? false).toBe(false);
-    expect(phone.list().state.connection).toEqual({
-      label: "Reconnecting…",
-      busy: true,
-      canRetry: false,
-    });
+    expect(phone.list().state.machineControl).toMatchObject({ detail: "Reconnecting" });
 
     releaseShells();
     await vi.waitFor(() => {
       expect(archiveItem()).toMatchObject({ enabled: true });
-      expect(phone.list().state.connection).toBeNull();
+      expect(phone.list().state).toMatchObject({
+        line: null,
+        machineControl: { detail: "Online" },
+      });
     }, WAIT);
   });
 
@@ -1206,7 +1206,7 @@ describe("the Hub on the bridge", () => {
     await vi.waitFor(() => {
       expect(phone.list().state).toMatchObject({
         loading: false,
-        machines: [],
+        machineControl: null,
         needsVerification: {
           title: "Needs verification",
           machines: [

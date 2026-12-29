@@ -2,28 +2,47 @@ import RycoDesign
 import RycoRuntime
 import SwiftUI
 
-/// One filter's list, under the large title and the filters.
+/// One filter's list, under the header and the chips.
 struct ChatsList: View {
+  /// The room below the last row, above the tab bar: it scrolls clear of the button over the list.
+  private static let bottomInset: CGFloat = 90
+  /// How far the list is pulled down before letting go asks for the machines.
+  private static let pullDistance: CGFloat = 70
+
+  private struct Place: Equatable {
+    var offset: CGFloat
+    var end: CGFloat
+
+    init(_ geometry: ScrollGeometry) {
+      let insets = geometry.contentInsets
+      offset = geometry.contentOffset.y + insets.top
+      end = geometry.contentSize.height + insets.top + insets.bottom - geometry.containerSize.height
+    }
+  }
+
   let chats: TopicStore<ChatsListTopic>
   let state: ChatsListTopic.State
   let memory: ChatsScrollMemory
-
-  /// The room the last row keeps for the button over the list, as in the Expo app.
-  static let buttonClearance: CGFloat = 76
+  let reveal: ChipsReveal
+  /// The chips lie over the list and leave with it.
+  let chipsHeight: CGFloat
 
   @Environment(RycoCore.self) private var core
-  @Environment(Router.self) private var router
   @Environment(Stage.self) private var stage
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var position: ScrollPosition
-  @State private var isTitleCollapsed = false
+  @State private var slides = RowSlides()
 
   init(
-    chats: TopicStore<ChatsListTopic>, state: ChatsListTopic.State, memory: ChatsScrollMemory
+    chats: TopicStore<ChatsListTopic>, state: ChatsListTopic.State, memory: ChatsScrollMemory,
+    reveal: ChipsReveal, chipsHeight: CGFloat
   ) {
     self.chats = chats
     self.state = state
     self.memory = memory
+    self.reveal = reveal
+    self.chipsHeight = chipsHeight
     let offset = memory.offset(of: state.filter, listKey: state.listKey)
     _position = State(
       initialValue: offset > 0
@@ -31,177 +50,144 @@ struct ChatsList: View {
   }
 
   var body: some View {
+    let rows = chats.lists.rows.rows
+    let ids = rows.map(\.id)
     ScrollView {
       LazyVStack(spacing: 0) {
-        header
-        if state.filter == .byProject { projects } else { rows }
+        top
+        if let empty = state.emptyState {
+          EmptyChats(state: empty)
+        } else if rows.isEmpty, state.loading {
+          ProgressView().tint(.ryco.spinner).padding(.vertical, 48)
+        }
+        ChatsRows(
+          rows: rows, actionSets: state.actionSets, words: state.words, isBelowLine: state.line != nil)
       }
       // Rows that come in above do not move what is being read.
       .scrollTargetLayout()
-      .padding(.bottom, Self.buttonClearance)
+      // A chat that changes its section goes there, so that the eye can follow it.
+      .animation(
+        slides.slide(to: ids, isLoading: state.loading)
+          ? RycoMotion.resize.animation(reduceMotion: reduceMotion) : nil,
+        value: ids)
     }
+    .contentMargins(.top, chipsHeight, for: .scrollContent)
+    .contentMargins(
+      .bottom, dynamicTypeSize.isAccessibilitySize ? .ryco.x6 : Self.bottomInset, for: .scrollContent)
     .scrollPosition($position)
-    .scrollDismissesKeyboard(.immediately)
-    .onScrollGeometryChange(for: CGFloat.self) {
-      $0.contentOffset.y + $0.contentInsets.top
-    } action: { _, offset in
-      memory.record(offset, of: state.filter, listKey: state.listKey)
-      let collapsed = offset > RycoLargeTitle.collapseOffset
-      if collapsed != isTitleCollapsed { isTitleCollapsed = collapsed }
+    .onScrollGeometryChange(for: Place.self, of: Place.init) { _, place in
+      memory.record(place.offset, of: state.filter, listKey: state.listKey)
+      reveal.scrolled(to: place.offset, end: place.end)
     }
-    .navigationTitle(isTitleCollapsed ? "Chats" : "")
-    .onChange(of: stage.scrollsToTop) { scrollToTop() }
-    .onChange(of: state.pinnedCount) { old, new in
-      // A pinned chat lands above the rows in view; from the top of the list, show it.
-      let offset = memory.offset(of: state.filter, listKey: state.listKey)
-      if new > old, offset < 160 { scrollToTop() }
+    .onScrollPhaseChange { old, new, context in
+      guard old == .interacting, new != .interacting else { return }
+      if Place(context.geometry).offset < -Self.pullDistance {
+        core.send(ChatsCheckMachinesCommand())
+      }
+    }
+    .onChange(of: stage.scrollsToTop) {
+      withAnimation(RycoMotion.resize.animation(reduceMotion: reduceMotion)) {
+        position.scrollTo(edge: .top)
+      }
     }
     .accessibilityIdentifier("chats.list")
   }
 
-  private func scrollToTop() {
-    withAnimation(RycoMotion.resize.animation(reduceMotion: reduceMotion)) {
-      position.scrollTo(edge: .top)
-    }
-  }
-
-  private var header: some View {
-    VStack(spacing: 0) {
-      RycoLargeTitle("Chats")
-      RycoChipBar(
-        state.chips.map { chip in
-          RycoChoice(
-            chip.label, value: chip.filter, count: chip.count,
-            accessibilityLabel: chip.accessibilityLabel)
-        },
-        selection: Binding {
-          state.filter
-        } set: {
-          core.send(ChatsSelectFilterCommand(filter: $0))
-        }
-      )
-      .padding(.bottom, .ryco.x2)
-      .accessibilityElement(children: .contain)
-      .accessibilityLabel("Show chats")
-      if let waiting = state.needsVerification { NeedsVerificationCard(waiting: waiting) }
-      WaitingTasks()
-      if let connection = state.connection, state.filter != .byProject || connection.canRetry {
-        ConnectionNotice(notice: connection)
-      }
-    }
-  }
-
-  // MARK: Chats
-
-  @ViewBuilder private var rows: some View {
-    let rows = chats.lists.rows.rows
-    let actionSets = Dictionary(uniqueKeysWithValues: state.actionSets.map { ($0.id, $0) })
-    ForEach(rows) { ChatsRowView(row: $0, actionSets: actionSets) }
-    if let empty = state.emptyState {
-      EmptyChats(state: empty).padding(.vertical, 48)
-    } else if rows.isEmpty {
-      if state.loading { ProgressView().tint(.ryco.spinner).padding(.vertical, 48) }
-    } else if state.archivedCount > 0 {
-      ArchivedLink(count: state.archivedCount)
-    }
-  }
-
-  // MARK: Projects
-
-  @ViewBuilder private var projects: some View {
-    let projects = chats.lists.projects.rows
-    if let empty = state.emptyState {
-      EmptyChats(state: empty).padding(.vertical, 56)
-    } else if projects.isEmpty {
-      if state.loading { ProgressView().tint(.ryco.spinner).padding(.vertical, 56) }
-    } else {
-      if !state.machines.isEmpty {
-        AddProjectButton { router.open(AddProjectRoute()) }
-      }
-      ForEach(projects) { ChatsProjectCard(row: $0) }
-    }
+  /// What stands over the rows, whatever they are.
+  @ViewBuilder private var top: some View {
+    if let line = state.line { ChatsSlimLine(line: line).transition(.identity) }
+    if let waiting = state.needsVerification { NeedsVerificationCard(waiting: waiting) }
+    WaitingTasks()
+    // Without a heading the card keeps a little off the chips.
+    if state.filter == .needsYou { Color.clear.frame(height: 4) }
   }
 }
 
-/// The workspace is not live, and why.
-private struct ConnectionNotice: View {
-  let notice: ChatsConnectionNotice
+/// Whether rows slide to their new places. They do when a chat changes its section or something
+/// folds. When a machine's whole list comes in, rows would run over each other: they just appear.
+@MainActor private final class RowSlides {
+  private var rows: [RowID] = []
+  private var wasLoading = true
+  private var slides = false
 
-  @Environment(RycoCore.self) private var core
+  /// The same answer for the same rows, however often the view is read.
+  func slide(to rows: [RowID], isLoading: Bool) -> Bool {
+    if rows != self.rows {
+      slides = !wasLoading && !isLoading
+      self.rows = rows
+    }
+    wasLoading = isLoading
+    return slides
+  }
+}
+
+/// The one thing that needs saying over the list: a lost machine, or a limit that was reached.
+private struct ChatsSlimLine: View {
+  let line: ChatsLine
+
+  @Environment(Router.self) private var router
+  @Environment(ChatActions.self) private var actions
 
   var body: some View {
-    HStack(spacing: .ryco.x3) {
-      if notice.busy { ProgressView().controlSize(.small).tint(.ryco.spinner) }
-      Text(notice.label)
-        .rycoFont(.footnote)
-        .foregroundStyle(.ryco.foregroundMuted)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("chats.connection")
-      if notice.canRetry {
-        Button("Try again") { core.send(ChatsRetryConnectionsCommand()) }
-          .buttonStyle(.rycoRowAction)
-          .accessibilityIdentifier("chats.connection.retry")
-      }
+    RycoSlimLine(
+      strong: line.strong, line.text, glyph: line.icon.map(RycoLineGlyph.init),
+      actionTitle: line.actionLabel, action: action
+    )
+    .accessibilityIdentifier("chats.line")
+  }
+
+  private var action: (() -> Void)? {
+    switch line.action {
+    case .none: nil
+    case .retry: { actions.retryConnections() }
+    case .openUsage: { router.openTab(.usage, parameters: [:]) }
     }
-    .padding(.horizontal, .ryco.x4)
-    .padding(.vertical, .ryco.x3)
-    .rycoSurface(.ryco.card, border: .ryco.border, radius: .card)
-    .padding(.horizontal, .ryco.listInset)
-    .padding(.vertical, .ryco.x2)
   }
 }
 
+/// No chat anywhere yet, and the way to the first one.
 private struct EmptyChats: View {
   let state: ChatsEmptyState
 
-  @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
+  @Environment(ChatActions.self) private var actions
 
   var body: some View {
-    RycoEmptyState(
-      state.title, detail: state.detail, variant: .plain, actionTitle: state.actionLabel
-    ) {
-      switch state.action {
-      case .connectNode: router.open(ConnectionsRoute())
-      case .addProject: router.open(AddProjectRoute())
-      case .showProjects: core.send(ChatsSelectFilterCommand(filter: .byProject))
-      case .clearFilter: core.send(ChatsClearFiltersCommand())
+    VStack(spacing: .ryco.x2) {
+      Text(state.title)
+        .rycoFont(size: 21, lineHeight: 28, .bold)
+        .foregroundStyle(.ryco.foreground)
+        .accessibilityAddTraits(.isHeader)
+      Text(state.detail)
+        .rycoFont(size: 14, lineHeight: 20)
+        .foregroundStyle(.ryco.foregroundSecondary)
+      Button(action: act) {
+        Text(state.actionLabel)
+          .rycoFont(size: 16, lineHeight: 20, .medium)
+          .foregroundStyle(.ryco.foreground)
+          .padding(.horizontal, .ryco.x5)
+          .padding(.vertical, .ryco.x3)
+          .frame(minWidth: 230, minHeight: 48)
+          .background(.ryco.subtleStrong, in: RoundedRectangle(cornerRadius: 24, style: .circular))
+          .contentShape(.rect)
       }
+      .buttonStyle(.rycoPress)
+      .padding(.top, .ryco.x3)
+      .accessibilityIdentifier("chats.empty.action")
     }
-    .padding(.horizontal, .ryco.x2)
+    .multilineTextAlignment(.center)
+    .padding(.horizontal, 48)
+    .frame(maxWidth: .infinity, minHeight: 560)
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("chats.empty")
   }
-}
 
-/// The list's last line leads to the archived chats.
-private struct ArchivedLink: View {
-  let count: Int
-
-  var body: some View {
-    RouteLink(SettingsArchivedRoute()) {
-      HStack(spacing: .ryco.x2) {
-        RycoSymbol("archivebox", size: 13).foregroundStyle(.ryco.iconMuted)
-        Text("Archived")
-          .rycoFont(.footnote, .medium)
-          .foregroundStyle(.ryco.foregroundMuted)
-        Spacer(minLength: 0)
-        RycoCount(count)
-      }
-      .shelfRow()
+  private func act() {
+    switch state.action {
+    case .connectNode: router.open(ConnectionsRoute())
+    case .addProject: router.open(AddProjectRoute())
+    case .newChat: router.open(NewTaskRoute(chat: "1"))
+    case .retry: actions.retryConnections()
     }
-    .buttonStyle(.rycoPress(opacity: 0.7))
-    .accessibilityLabel("Archived, \(count) tasks")
-    .accessibilityIdentifier("chats.archived")
-  }
-}
-
-extension View {
-  /// The line of a fold, or of the archived chats.
-  func shelfRow() -> some View {
-    padding(.horizontal, .ryco.x5)
-      .padding(.top, .ryco.x4)
-      .padding(.bottom, .ryco.x2)
-      .frame(minHeight: .ryco.touchTarget)
-      .contentShape(.rect)
   }
 }

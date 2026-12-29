@@ -5,6 +5,16 @@ import SwiftUI
 /// The workspace: the native tab bar with a navigation stack in each tab.
 struct RootTabs: View {
   @Environment(Router.self) private var router
+  @Environment(RycoCore.self) private var core
+  /// The chats that wait for the person: the number on the tab while another one is open.
+  @State private var waiting: TopicStore<ChatsWaitingTopic>?
+
+  init() {
+    let badge = UITabBarItem.appearance()
+    badge.badgeColor = UIColor(.ryco.primary)
+    badge.setBadgeTextAttributes(
+      [.foregroundColor: UIColor(.ryco.primaryForeground)], for: .normal)
+  }
 
   var body: some View {
     TabView(selection: Binding { router.tab } set: { router.select($0) }) {
@@ -14,7 +24,8 @@ struct RootTabs: View {
             tab.screen
               .navigationTitle(tab.title)
               .navigationBarTitleDisplayMode(.inline)
-              .tabBarFade()
+              // The rows of Chats go under the bar's glass as they are.
+              .tabBarFade(isShown: tab != .chats)
               .screenBackground()
           }
           // The bar's tint is not the content's.
@@ -23,11 +34,18 @@ struct RootTabs: View {
           tab.icon(isSelected: router.tab == tab)
             .environment(\.symbolVariants, .none)
         }
-        .accessibilityLabel(tab.title)
+        .badge(tab == .chats && router.tab != .chats ? waiting?.state?.count ?? 0 : 0)
+        .accessibilityLabel(label(of: tab))
         .accessibilityIdentifier("tab.\(tab.rawValue)")
       }
     }
     .tint(.ryco.primary)
+    .onAppear { waiting = waiting ?? core.subscribe(to: ChatsWaitingTopic()) }
+  }
+
+  private func label(of tab: NavigationTab) -> String {
+    guard tab == .chats, let waiting = waiting?.state, waiting.count > 0 else { return tab.title }
+    return "\(tab.title), \(waiting.accessibilityLabel)"
   }
 }
 

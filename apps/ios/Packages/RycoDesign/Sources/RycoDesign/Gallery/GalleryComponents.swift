@@ -42,10 +42,8 @@ struct GalleryControls: View {
       }
       GalleryItem("RycoFloatingActionButton") {
         HStack(spacing: .ryco.x6) {
-          RycoFloatingActionButton("New task", systemImage: "plus") {}
-          RycoFloatingActionButton("New task", systemImage: "square.and.pencil", action: {}) {
-            Button("New chat", systemImage: "text.bubble") {}
-          }
+          RycoFloatingActionButton("New task", glyph: .plus, action: {})
+          RycoFloatingActionButton("New chat", glyph: .chat, action: {}, onHold: {})
         }
         .padding(.ryco.x2)
       }
@@ -201,11 +199,12 @@ struct GalleryOverlays: View {
           .rycoSurface(.ryco.screen, border: .ryco.border, radius: .sheet)
       }
       GalleryItem("RycoToastView") {
-        RycoToastView(RycoToast(id: 1, message: "Task archived", detail: "Fix the login")) {}
+        RycoToastView(RycoToast(id: 1, message: "Task archived", detail: "Fix the login", actionTitle: "Undo")) {}
         RycoToastView(
           RycoToast(
             id: 2, message: "Updating task…", actionTitle: "Undoing…", isActionDisabled: true)
         ) {}
+        RycoToastView(RycoToast(id: 3, message: "Connecting again")) {}
       }
     }
   }
@@ -225,7 +224,7 @@ struct GalleryOverlays: View {
       Button("rycoSheet") { showsSheet = true }
         .rycoSheet(isPresented: $showsSheet, label: "Context") { sheetContent }
       Button("rycoToast") {
-        toast = RycoToast(id: (toast?.id ?? 0) + 1, message: "Task archived", detail: "Fix login")
+        toast = RycoToast(id: (toast?.id ?? 0) + 1, message: "Task archived", detail: "Fix login", actionTitle: "Undo")
       }
       Color.clear
         .frame(height: 72)
@@ -334,17 +333,29 @@ struct GalleryBadges: View {
 }
 
 struct GalleryMachines: View {
-  @State private var selection: String? = "studio"
+  @State private var selection: String?
   private static let machines = [
     RycoMachine(
-      id: "studio", name: "Studio", kind: .workstation, tone: .connected, status: "Connected",
-      detail: "Direct"),
+      id: "m5", name: "MacBook M5", kind: .laptop, kindName: "Laptop", tone: .connected,
+      state: "Online"),
     RycoMachine(
-      id: "laptop", name: "MacBook Pro", kind: .laptop, tone: .connecting,
-      status: "Connecting…", detail: "Hub · connecting"),
+      id: "m4", name: "MacBook Pro M4", kind: .laptop, kindName: "Laptop", tone: .connected,
+      state: "Online"),
     RycoMachine(
-      id: "box", name: "A build box with a long name", kind: .linux, tone: .offline,
-      status: "Offline", detail: "Offline · seen 2h ago"),
+      id: "pc", name: "Desktop", kind: .windows, kindName: "Windows PC", tone: .connected,
+      state: "Online"),
+    RycoMachine(
+      id: "mini", name: "Mac mini", kind: .miniPC, kindName: "Mini PC", tone: .connected,
+      state: "Online"),
+    RycoMachine(
+      id: "build", name: "build-server", kind: .server, kindName: "Server", tone: .connecting,
+      state: "Reconnecting"),
+    RycoMachine(
+      id: "studio", name: "Studio", kind: .desktop, kindName: "Desktop", tone: .offline,
+      state: "Offline"),
+    RycoMachine(
+      id: "cloud", name: "A cloud box with a long name", kind: .cloud, kindName: "Cloud",
+      tone: .offline, state: "Offline"),
   ]
 
   var body: some View {
@@ -364,24 +375,32 @@ struct GalleryMachines: View {
           ForEach(RycoMachineKind.allCases, id: \.self) { RycoMachineIcon($0) }
         }
       }
-      GalleryItem("RycoMachinePicker") {
-        RycoMachinePicker(
-          Self.machines, selection: $selection, allStatus: "2 online", allDetail: "2 of 3 online",
-          onManage: {})
-        ForEach([nil, "laptop", "box"], id: \.self) { selected in
-          RycoMachinePickerLabel(
-            face: RycoMachinePickerFace(
-              machines: Self.machines, selection: selected, allowsAll: true,
-              allStatus: "2 online"))
+      GalleryItem("RycoMachineControl: all, some away, one, one away") {
+        HStack(spacing: .ryco.x3) {
+          RycoMachineControl("3 machines", detail: "All online", kind: nil, warns: false) {}
+          RycoMachineControl("7 machines", detail: "4 of 7 online", kind: nil, warns: true) {}
+        }
+        HStack(spacing: .ryco.x3) {
+          RycoMachineControl("MacBook M5", detail: "Online", kind: .laptop, warns: false) {}
+          RycoMachineControl(
+            "A cloud box with a long name", detail: "Offline", kind: .cloud, warns: true
+          ) {}
         }
       }
-      GalleryItem("RycoMachinePicker, its list") {
-        RycoMachinePickerList(
-          machines: Self.machines, selected: "studio", title: "Show work from", allowsAll: true,
-          allDetail: "2 of 3 online", animates: false, onSelect: { _ in }, onManage: {}
+      GalleryItem("RycoMachinePanel: seven machines") {
+        RycoMachinePanel(
+          all: ("All machines", "4 of 7 online"), machines: Self.machines, selection: selection,
+          retryTitle: "Try again", manageTitle: "Manage machines", onSelect: { selection = $0 },
+          onRetry: {}, onManage: {}
         )
-        .frame(width: 290)
-        .background(.ryco.popover, in: .ryco(.picker))
+        .padding(6).frame(width: 316).rycoPanelSurface()
+      }
+      GalleryItem("RycoMachinePanel: one machine") {
+        RycoMachinePanel(
+          all: nil, machines: [Self.machines[0]], selection: nil, retryTitle: nil,
+          manageTitle: "Manage machines", onSelect: { _ in }, onRetry: {}, onManage: {}
+        )
+        .padding(6).frame(width: 316).rycoPanelSurface()
       }
     }
   }

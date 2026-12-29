@@ -92,35 +92,24 @@ import Testing
 }
 
 @Suite struct MachineTests {
-  private func machine(_ id: String, _ tone: RycoMachineTone) -> RycoMachine<String> {
-    RycoMachine(id: id, name: id, kind: .laptop, tone: tone, status: "", detail: "")
-  }
-
-  @Test func stacksTheOnlineMachines() {
-    let machines = [
-      machine("a", .offline), machine("b", .connected), machine("c", .connecting),
-      machine("d", .connected), machine("e", .connected),
-    ]
-    let face = RycoMachinePickerFace(machines: machines, selection: nil, allowsAll: true, allStatus: "Reconnecting…")
-    #expect(
-      face == .all(stack: [machines[1], machines[2], machines[3]], status: "Reconnecting…"))
-    #expect(face.status == "Reconnecting…")
-  }
-
-  @Test func showsOneMachineWhenItMust() {
-    let machines = [machine("a", .offline), machine("b", .connected)]
-    func face(_ machines: [RycoMachine<String>], _ selection: String?) -> String? {
-      RycoMachinePickerFace(machines: machines, selection: selection, allowsAll: false, allStatus: "").key
-    }
-    #expect(face(machines, "a") == "a")
-    #expect(face(machines, nil) == "b")
-    #expect(face([machines[0]], "gone") == "a")
-    #expect(face([], nil) == nil)
-  }
-
   @Test(arguments: RycoMachineKind.allCases)
   func drawsEveryKind(kind: RycoMachineKind) {
     #expect(NSImage(systemSymbolName: kind.systemImage, accessibilityDescription: nil) != nil)
+  }
+
+  @Test func namesOneMachineWhereItMust() {
+    func machine(_ id: String, _ tone: RycoMachineTone) -> RycoMachine {
+      RycoMachine(id: id, name: id, kind: .laptop, kindName: "", tone: tone, state: "")
+    }
+    let machines = [machine("a", .offline), machine("b", .connected)]
+    func shown(_ machines: [RycoMachine], _ selection: String?, allowsAll: Bool) -> String? {
+      RycoMachinePicker.shown(of: machines, selection: selection, allowsAll: allowsAll)?.id
+    }
+    #expect(shown(machines, "a", allowsAll: true) == "a")
+    #expect(shown(machines, "gone", allowsAll: true) == nil)
+    #expect(shown(machines, nil, allowsAll: false) == "b")
+    #expect(shown([machines[0]], nil, allowsAll: true) == "a")
+    #expect(shown([], nil, allowsAll: false) == nil)
   }
 }
 
@@ -139,6 +128,7 @@ import Testing
   @Test func shipsEveryMark() {
     let names =
       RycoGlyph.allCases.map { "Glyph/\($0.rawValue)" }
+      + RycoLineGlyph.allCases.map { "Line/\($0.rawValue)" }
       + RycoProviderIcon.Provider.allCases.map { "Provider/\($0.rawValue)" }
       + RycoSourceControlIcon.Forge.allCases.map { "SourceControl/\($0.rawValue)" }
       + ["Provider/unknown"]
@@ -249,5 +239,86 @@ import Testing
     #expect(size(Button("Go") {}.buttonStyle(.rycoPrimary), .large).height == 43)
     #expect(size(Button("Go") {}.buttonStyle(.rycoPrimary(.compact)), .large).height == 39)
     #expect(size(Button("Go") {}.buttonStyle(.rycoPrimary), .xSmall).height < 43)
+  }
+}
+
+@Suite struct RunningTimeTests {
+  private let start = Date(timeIntervalSinceReferenceDate: 1_000)
+
+  /// The words of the core's `durationLabel`.
+  @Test(arguments: [
+    (-3, "0 s"), (42.9, "42 s"), (60, "1 min"), (840, "14 min"), (3_600, "1 h 0 min"),
+    (7_530, "2 h 5 min"),
+  ])
+  func reads(seconds: TimeInterval, label: String) {
+    #expect(RycoRunningTime.label(from: start, to: start.addingTimeInterval(seconds)) == label)
+  }
+
+  @Test func ticksOnlyWhenItReadsDifferently() {
+    func ticks(at elapsed: TimeInterval) -> [TimeInterval] {
+      RycoRunningTime.Schedule(start: start)
+        .entries(from: start.addingTimeInterval(elapsed), mode: .normal)
+        .prefix(3).map { $0.timeIntervalSince(start) }
+    }
+    #expect(ticks(at: 57.4) == [57, 58, 59])
+    #expect(ticks(at: 59) == [59, 60, 120])
+    #expect(ticks(at: 200) == [180, 240, 300])
+  }
+}
+
+/// The heights of the approved design, in points.
+@MainActor @Suite struct InboxTests {
+  private func height(_ view: some View, _ size: DynamicTypeSize = .large) -> CGFloat {
+    NSHostingView(rootView: view.frame(width: 440).rycoRoot().dynamicTypeSize(size))
+      .fittingSize.height
+  }
+
+  private func row(_ kind: RycoInboxRowStyle.Kind) -> some View {
+    Button {
+    } label: {
+      RycoInboxRow(
+        "Port the importer to streams", now: .init("Approval", tone: .warning, glyph: .approval),
+        parts: [.init("data-tools"), .init("#660 merged", glyph: .merge), .init("", isLoading: true)])
+    }
+    .buttonStyle(.rycoInboxRow(kind))
+  }
+
+  @Test func rowsHaveTheirHeights() {
+    #expect(height(row(.card)) == 56)
+    #expect(height(row(.compact)) == 50)
+    #expect(height(row(.regular)) == 52)
+    #expect(height(RycoInboxHeading("Recent")) == 34)
+    #expect(height(RycoInboxHeading("Needs you", isTop: true)) == 30)
+    #expect(height(RycoInboxHeading("2 chats", isQuiet: true)) == 34)
+    #expect(height(RycoInboxGroup("3 delegated", isExpanded: false)) == 24)
+    #expect(
+      height(RycoInboxFold("Working", count: 1, isExpanded: true, detail: "", detailStart: nil) {})
+        == 38)
+    #expect(height(RycoInboxFoot("Archived 3", glyph: .archive, trailing: .opens)) == 44)
+    #expect(height(RycoSlimLine("Checking 3 machines")) == 28)
+  }
+
+  @Test(arguments: DynamicTypeSize.allCases) func growsWithTheText(size: DynamicTypeSize) {
+    for kind in RycoInboxRowStyle.Kind.allCases {
+      #expect(height(row(kind), size) >= kind.minHeight)
+    }
+    if size.isAccessibilitySize { #expect(height(row(.regular), size) > 100) }
+  }
+
+  @Test func theMachineControlGrowsOnlyForALongName() {
+    func size(_ title: String, _ size: DynamicTypeSize, in room: CGFloat? = nil) -> CGSize {
+      let control = RycoMachineControl(title, detail: "Online", kind: nil, warns: true) {}
+      return NSHostingView(
+        rootView: HStack(spacing: 0) { control }.frame(maxWidth: room).rycoRoot()
+          .dynamicTypeSize(size)
+      ).fittingSize
+    }
+    #expect(size("3 machines", .large) == CGSize(width: 164, height: 44))
+    let long = size("A machine with a very long name", .large)
+    #expect(long.width > 200)
+    #expect(long.height == 44)
+    let narrow = size("A machine with a very long name", .xxxLarge, in: 200)
+    #expect(narrow.width <= 200)
+    #expect(narrow.height == 44)
   }
 }

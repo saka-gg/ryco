@@ -17,7 +17,7 @@ import UIKit
       state: {
         phase: "ready", placeholder: "", buttons: { empty: can(false), message: can(true), goal: can(true) },
         notices: [], delivery: "now", sending: false, running: false, editingQueued: false,
-        handoff: null, model: null, access: null, contextPercent: 0, controlsEnabled: true,
+        handoff: null, model: null, access: null, contextUse: { percent: null, accessibilityLabel: "" }, controlsEnabled: true,
         usageLimit: null,
       },
       lists: {},

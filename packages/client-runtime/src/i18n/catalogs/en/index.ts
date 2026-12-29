@@ -9,6 +9,7 @@ import { hubEnrollmentMessages } from "./hubEnrollment.ts";
 import { hubNearbyMessages } from "./hubNearby.ts";
 import { mobileAutomationsMessages } from "./mobileAutomations.ts";
 import { mobileGitMessages } from "./mobileGit.ts";
+import { mobileHomeMessages } from "./mobileHome.ts";
 import { mobileMachineMessages } from "./mobileMachine.ts";
 import { mobileSettingsMessages } from "./mobileSettings.ts";
 import { mobileVoiceMessages } from "./mobileVoice.ts";
@@ -55,6 +56,7 @@ export const SOURCE_NAMESPACES = [
   hubNearbyMessages,
   mobileAutomationsMessages,
   mobileGitMessages,
+  mobileHomeMessages,
   mobileMachineMessages,
   mobileSettingsMessages,
   mobileVoiceMessages,

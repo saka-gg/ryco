@@ -1682,12 +1682,14 @@ public struct ThreadWorkThought: Codable, Hashable, Sendable {
 
 public struct ThreadWork: Codable, Hashable, Sendable {
   public var running: Bool
+  public var labels: [String]
   public var trailingLabel: String
   public var accessibilityLabel: String
   public var thought: ThreadWorkThought?
 
-  public init(running: Bool, trailingLabel: String, accessibilityLabel: String, thought: ThreadWorkThought?) {
+  public init(running: Bool, labels: [String], trailingLabel: String, accessibilityLabel: String, thought: ThreadWorkThought?) {
     self.running = running
+    self.labels = labels
     self.trailingLabel = trailingLabel
     self.accessibilityLabel = accessibilityLabel
     self.thought = thought
@@ -1695,6 +1697,7 @@ public struct ThreadWork: Codable, Hashable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case running
+    case labels
     case trailingLabel
     case accessibilityLabel
     case thought
@@ -1703,6 +1706,7 @@ public struct ThreadWork: Codable, Hashable, Sendable {
   public func encode(to encoder: any Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.running, forKey: .running)
+    try container.encode(self.labels, forKey: .labels)
     try container.encode(self.trailingLabel, forKey: .trailingLabel)
     try container.encode(self.accessibilityLabel, forKey: .accessibilityLabel)
     try container.encode(self.thought, forKey: .thought)
@@ -1710,6 +1714,7 @@ public struct ThreadWork: Codable, Hashable, Sendable {
 
   public static func == (left: ThreadWork, right: ThreadWork) -> Bool {
     guard left.running == right.running else { return false }
+    guard ExactText.equal(left.labels, right.labels) else { return false }
     guard ExactText.equal(left.trailingLabel, right.trailingLabel) else { return false }
     guard ExactText.equal(left.accessibilityLabel, right.accessibilityLabel) else { return false }
     guard left.thought == right.thought else { return false }
@@ -3221,5 +3226,5 @@ public struct ThreadRevertNotice: Codable, Hashable, Sendable {
 }
 
 public enum ThreadContract {
-  public static let fingerprint = "001c1b68ac00b82d"
+  public static let fingerprint = "c4768904abadf39f"
 }

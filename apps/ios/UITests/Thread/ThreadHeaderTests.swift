@@ -66,7 +66,7 @@ import XCTest
     launchFresh(pairingLink: try await node.pairingLink())
     let machines = app.buttons["chats.machines"].firstMatch
     try require(machines, "The machine picker is missing.", within: 30)
-    let manage = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Manage'")).firstMatch
+    let manage = app.buttons["machines.manage"].firstMatch
     try tapEdges(of: machines, opens: manage)
 
     try open(chat: chat)

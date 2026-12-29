@@ -30,7 +30,8 @@ describe("the translated UI file list", () => {
   // here from an app cannot leave the list on its way.
   it("has every file of the phone core that reads a message catalog", () => {
     const readers = globSync("packages/mobile-core/src/**/*.ts", { cwd: repoRoot })
-      .filter((file) => !file.endsWith(".test.ts"))
+      // Nobody sees the words of a test.
+      .filter((file) => !/(?:\.test|Fixture)\.ts$/u.test(file))
       .filter((file) => readFileSync(`${repoRoot}${file}`, "utf8").includes("runtime/i18n"));
     expect(readers).not.toEqual([]);
     const listed = new Set([...TRANSLATED_UI_FILES, ...PARTLY_TRANSLATED]);

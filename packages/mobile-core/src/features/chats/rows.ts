@@ -1,213 +1,261 @@
 import type { TopicValue } from "../../bridge/implement.ts";
-import { relativeTime } from "../../model/relativeTime.ts";
 import type { chatsContract } from "./contract.ts";
-import { type InboxListItem, showMoreLabel } from "./model/inboxListModel.ts";
 import type { InboxThreadRow } from "./model/inboxModel.ts";
 import {
   ARCHIVE_TASK_ACTION_ID,
-  buildInboxRowMenuActions,
   buildInboxSnoozeMenuActions,
+  COPY_TASK_ID_ACTION_ID,
   inboxRowResetKey,
-  type InboxRowMenuAction,
-  inboxRowSwipes,
   type InboxSnoozeMenuPreset,
+  snoozeMenuPresetsKey,
   PIN_TASK_ACTION_ID,
   UNPIN_TASK_ACTION_ID,
 } from "./model/inboxRowActions.ts";
 import { inboxRowDismisses } from "./model/inboxRowCommand.ts";
-import { inboxRowText } from "./model/inboxRowText.ts";
-import {
-  type ProjectListRow,
-  projectMachineShowsStatus,
-  projectMachineStatusLabel,
-  projectRowAccessibilityLabel,
-  projectRowCounts,
-} from "./model/projectsModel.ts";
-import type { MachineFactsOf } from "./sources.ts";
+import { delegatedLine, hitIn, type HomeChat, type HomeItem } from "./model/homeListModel.ts";
+import { snoozeTimeText } from "./model/homeSnooze.ts";
+import type { HomeTexts } from "./model/homeWords.ts";
+import { rowNow, rowParts, rowSentence, type HomeRowFacts } from "./model/homeRowModel.ts";
 
 type ListTopic = (typeof chatsContract)["topics"]["list"];
 type ListValue = TopicValue<ListTopic>;
 export type WireRow = ListValue["lists"]["rows"][number];
-export type WireProject = ListValue["lists"]["projects"][number];
 export type WireActions = ListValue["state"]["actionSets"][number];
+type WireAction = WireActions["menu"][number];
 
-const wireAction = ({ id, title, attributes }: InboxRowMenuAction) => ({
-  id,
-  title,
-  enabled: !attributes.disabled,
-  dismisses: inboxRowDismisses(id),
-});
+/** The preset behind "Snooze until tomorrow". */
+const TOMORROW = "tomorrow";
 
-/** The menu and swipes a row offers now, named by what they hold so rows can share them. */
+/** The long press and the swipes a chat offers now, named by what they hold so rows share them. */
 export function rowActions(
   row: InboxThreadRow,
   presets: ReadonlyArray<InboxSnoozeMenuPreset>,
+  t: HomeTexts,
 ): WireActions {
-  const menu = buildInboxRowMenuActions(row, presets).map(wireAction);
-  const swipes = inboxRowSwipes(row);
-  const find = (id: string) => menu.find((action) => action.id === id)!;
+  const action = (
+    id: string,
+    title: string,
+    icon: WireAction["icon"],
+    enabled = true,
+    shortTitle = title,
+  ): WireAction => ({ id, title, shortTitle, icon, enabled, dismisses: inboxRowDismisses(id) });
+  const canSettle = row.mutationEnabled && row.canSettle;
+  // Pins live on this phone, so they work offline too.
+  const pin = row.pinned
+    ? action(UNPIN_TASK_ACTION_ID, t("action.unpin"), "pin")
+    : action(PIN_TASK_ACTION_ID, t("action.pin"), "pin");
+  const snooze = row.snoozedUntil
+    ? action("unsnooze", t("action.unsnooze"), "clock", row.canUnsnooze === true)
+    : action(
+        TOMORROW,
+        t("action.snoozeTomorrow"),
+        "clock",
+        row.canSnooze === true,
+        t("action.snooze"),
+      );
+  const archive = action(ARCHIVE_TASK_ACTION_ID, t("action.archive"), "archive", row.canArchive);
+  const menu = [
+    pin,
+    snooze,
+    row.attentionState === "settled"
+      ? action("unsettle", t("action.unsettle"), "check", canSettle)
+      : action("settle", t("action.settle"), "check", canSettle),
+    row.hiddenByUser === true
+      ? action("unhide", t("action.unhide"), "eye", row.hideActionEnabled === true)
+      : action("hide", t("action.hide"), "eye", row.hideActionEnabled === true),
+    archive,
+    // Reads nothing from the machine, so it works offline too.
+    action(COPY_TASK_ID_ACTION_ID, t("action.copyId"), "copy"),
+  ];
+  const snoozes = snooze.id === TOMORROW && snooze.enabled;
+  const snoozeTimes = snoozes
+    ? buildInboxSnoozeMenuActions(row, presets).map(({ id, title }) =>
+        action(id, snoozeTimeText(id, title, t), "clock"),
+      )
+    : [];
   return {
-    id: menu.map(({ id, enabled }) => `${id}${enabled ? "" : "-"}`).join(" "),
+    id: [...menu, ...snoozeTimes].map(({ id, enabled }) => `${id}${enabled ? "" : "-"}`).join(" "),
     menu,
-    snooze: swipes.snooze ? buildInboxSnoozeMenuActions(row, presets).map(wireAction) : [],
-    archive: swipes.archive ? find(ARCHIVE_TASK_ACTION_ID) : null,
-    pin: find(row.pinned ? UNPIN_TASK_ACTION_ID : PIN_TASK_ACTION_ID),
-    pinned: row.pinned,
+    pin,
+    snooze: snoozes ? snooze : null,
+    snoozeTimes,
+    archive: archive.enabled ? archive : null,
   };
 }
 
-type MachineKind = ReturnType<MachineFactsOf>["kind"];
+/** What a list knows of a row whatever the row stands next to. */
+export type RowFacts = Omit<HomeRowFacts, "layout" | "nested" | "t">;
 
 export interface RowContext {
+  readonly t: HomeTexts;
   readonly presets: ReadonlyArray<InboxSnoozeMenuPreset>;
-  readonly factsOf: MachineFactsOf;
+  readonly factsOf: (chat: HomeChat) => RowFacts;
   /** Whether the machine answers `projectIcon` now. */
   readonly readsIcons: (environmentId: string) => boolean;
 }
 
-/** What a chat's row shows beyond the inbox row itself. */
-interface ChatFacts {
-  readonly nested: boolean;
-  readonly actionsId: string;
-  readonly timeLabel: string;
-  readonly machineKind: MachineKind;
-  readonly iconReadable: boolean;
+/** Since when the longest work runs, of what is known to run: nobody knows it of a machine that is away. */
+function longestStart(chats: ReadonlyArray<HomeChat>, context: RowContext): string | null {
+  return chats.reduce<string | null>((longest, chat) => {
+    const { startedAt } = chat;
+    if (startedAt === null || context.factsOf(chat).away !== null) return longest;
+    return longest === null || Date.parse(startedAt) < Date.parse(longest) ? startedAt : longest;
+  }, null);
 }
 
-function wireChat(
-  row: InboxThreadRow,
-  { nested, actionsId, timeLabel, machineKind, iconReadable }: ChatFacts,
-): WireRow {
-  const text = inboxRowText(row, { showParent: !nested });
+function wireChat(chat: HomeChat, facts: HomeRowFacts, actionsId: string, titleHit: string | null) {
+  const { row, status } = chat;
   return {
-    id: row.key,
-    content: {
-      kind: "chat",
-      environmentId: row.environmentId,
-      threadId: row.threadId,
-      nested,
-      actionsId,
-      resetKey: inboxRowResetKey(row),
-      title: row.title,
-      timeLabel,
-      state: row.state,
-      status: text.status,
-      woke: row.woke === true,
-      parentTitle: text.parentTitle,
-      roleLabel: row.roleLabel,
-      queue:
-        row.followUpQueue === null
-          ? null
-          : { label: row.followUpQueue.label, held: row.followUpQueue.held },
-      snoozed: text.snoozed,
-      projectLabel: row.projectLabel,
-      projectIcon:
-        row.isChat || row.project === null
-          ? null
-          : {
-              environmentId: row.environmentId,
-              projectId: row.project.id,
-              revision: row.project.customAvatarContentHash ?? null,
-              readable: iconReadable,
-            },
-      changeRequest: row.changeRequest,
-      providerDriver: row.providerDriver,
-      workspace: row.isChat ? "folder" : row.isWorktree ? "worktree" : "original",
-      workspaceLabel: row.worktreeLabel,
-      machineKind,
-      machineLabel: row.nodeLabel,
-      accessibilityLabel: text.accessibilityLabel,
-    },
+    kind: "chat" as const,
+    environmentId: row.environmentId,
+    threadId: row.threadId,
+    nested: facts.nested,
+    compact: facts.layout === "section" && (status === "working" || status === "connecting"),
+    actionsId,
+    resetKey: inboxRowResetKey(row),
+    title: row.title,
+    titleHit,
+    now: rowNow(chat, facts),
+    parts: rowParts(chat, facts),
+    accessibilityLabel: rowSentence(chat, facts),
   };
 }
 
+const SHELF_TITLE = {
+  snoozed: "shelf.snoozed",
+  settled: "shelf.settled",
+  hidden: "shelf.hidden",
+} as const;
+
+interface Written {
+  readonly chat: HomeChat | null;
+  readonly key: string;
+  readonly row: WireRow;
+  readonly actions: WireActions | null;
+}
+
 /**
- * Writes the list's items as rows, with the action sets they name. A chat keeps
- * its row object while nothing it shows changed, so a live event costs only the
- * rows it touched.
+ * Writes the list's items as rows, with the action sets they name. A row keeps its object while
+ * nothing it shows changed, so a live event costs only the rows it touched.
  */
 export function createRowWriter() {
-  let written = new Map<string, { row: InboxThreadRow; facts: string; wire: WireRow }>();
+  let written = new Map<string, Written>();
 
   return (
-    items: ReadonlyArray<InboxListItem>,
+    items: ReadonlyArray<HomeItem>,
     context: RowContext,
   ): { readonly rows: ReadonlyArray<WireRow>; readonly actionSets: ReadonlyArray<WireActions> } => {
     const next: typeof written = new Map();
     const actionSets = new Map<string, WireActions>();
-    const chat = (row: InboxThreadRow, nested: boolean): WireRow => {
-      const actions = rowActions(row, context.presets);
-      actionSets.set(actions.id, actions);
-      const facts: ChatFacts = {
-        nested,
-        actionsId: actions.id,
-        timeLabel: relativeTime(row.updatedAt),
-        machineKind: context.factsOf(row.environmentId, row.nodeLabel).kind,
-        iconReadable: context.readsIcons(row.environmentId),
+    const presetsKey = snoozeMenuPresetsKey(context.presets);
+
+    const chatRow = (item: Extract<HomeItem, { kind: "chat" }>): Written => {
+      const { chat, layout, nested, place } = item;
+      const facts = { ...context.factsOf(chat), t: context.t, layout, nested };
+      // The texts are a function: their language stands for them.
+      const key = JSON.stringify([facts, context.t.locale, place, presetsKey]);
+      const known = written.get(item.key);
+      if (known?.chat === chat && known.key === key) return known;
+      const actions = rowActions(chat.row, context.presets, context.t);
+      const row = {
+        id: item.key,
+        ...place,
+        content: wireChat(chat, facts, actions.id, hitIn(chat.row.title, facts.query)),
       };
-      const key = JSON.stringify(facts);
-      const known = written.get(row.key);
-      const wire = known?.row === row && known.facts === key ? known.wire : wireChat(row, facts);
-      next.set(row.key, { row, facts: key, wire });
-      return wire;
+      // Time passed, and nothing the row says is another.
+      const same = known !== undefined && JSON.stringify(known.row) === JSON.stringify(row);
+      return { chat, key, actions, row: same ? known.row : row };
     };
+    const otherRow = (item: Exclude<HomeItem, { kind: "chat" }>): Written => {
+      const place = "place" in item ? item.place : { card: false, first: true, last: true };
+      const row = { id: item.key, ...place, content: otherContent(item, context) };
+      const key = JSON.stringify(row);
+      const known = written.get(item.key);
+      return known?.key === key ? known : { chat: null, key, actions: null, row };
+    };
+
     const rows = items.map((item): WireRow => {
-      const id = item.key;
-      switch (item.kind) {
-        case "section": {
-          const { sectionKey, title, count, expanded } = item;
-          return sectionKey === "snoozed" || sectionKey === "settled" || sectionKey === "hidden"
-            ? { id, content: { kind: "shelf", shelf: sectionKey, title, count, expanded } }
-            : { id, content: { kind: "section", title, count, pinned: sectionKey === "pinned" } };
-        }
-        case "delegated-group":
-          return {
-            id,
-            content: {
-              kind: "delegated",
-              hostId: item.hostKey,
-              summary: item.summary,
-              accessibilityLabel: `${item.summary}, from ${item.hostTitle}`,
-              expanded: item.expanded,
-            },
-          };
-        case "show-more":
-          return { id, content: { kind: "show-more", label: showMoreLabel(item.remaining) } };
-        case "thread":
-          return chat(item.row, item.nested === true);
-        case "work-group":
-        case "work-group-more":
-          // `list.ts` asks for no groups.
-          throw new Error("This list shows no work groups.");
-      }
+      const entry = item.kind === "chat" ? chatRow(item) : otherRow(item);
+      next.set(item.key, entry);
+      if (entry.actions !== null) actionSets.set(entry.actions.id, entry.actions);
+      return entry.row;
     });
     written = next;
     return { rows, actionSets: [...actionSets.values()] };
   };
 }
 
-export function wireProject(row: ProjectListRow, context: RowContext): WireProject {
-  const { environmentId, projectId } = row.open;
-  return {
-    id: row.key,
-    icon: {
-      environmentId,
-      projectId,
-      revision: row.customAvatarContentHash,
-      readable: context.readsIcons(environmentId),
-    },
-    title: row.title,
-    path: row.path,
-    ...projectRowCounts(row),
-    machines: row.machines.map((machine) => ({
-      id: machine.environmentId,
-      label: machine.label,
-      kind: context.factsOf(machine.environmentId, machine.label).kind,
-      notes: [
-        ...(projectMachineShowsStatus(machine) ? [projectMachineStatusLabel(machine)] : []),
-        ...(machine.role === "viewer" ? ["Viewer"] : []),
-      ],
-    })),
-    accessibilityLabel: projectRowAccessibilityLabel(row),
-  };
+function otherContent(
+  item: Exclude<HomeItem, { kind: "chat" }>,
+  context: RowContext,
+): WireRow["content"] {
+  const { t } = context;
+  const chats = (count: number) => t("chats", { count });
+  switch (item.kind) {
+    case "heading": {
+      const project = item.project?.row.project ?? null;
+      return {
+        kind: "section",
+        title: item.title,
+        count: item.count,
+        project:
+          project === null
+            ? null
+            : {
+                environmentId: project.environmentId,
+                projectId: project.id,
+                revision: project.customAvatarContentHash ?? null,
+                readable: context.readsIcons(project.environmentId),
+              },
+      };
+    }
+    case "working":
+      return {
+        kind: "working",
+        title: t("section.working"),
+        count: item.count,
+        expanded: item.expanded,
+        longestLabel: t("longest"),
+        longestStartedAt: longestStart(item.chats, context),
+        accessibilityLabel: t("section.workingLabel", { chats: chats(item.count) }),
+      };
+    case "delegated": {
+      const summary = delegatedLine(item.host.children, t);
+      return {
+        kind: "delegated",
+        hostId: item.host.key,
+        summary,
+        accessibilityLabel: t("delegated.label", { summary, title: item.host.row.title }),
+        expanded: item.expanded,
+      };
+    }
+    case "outside":
+      return {
+        kind: "outside",
+        label: t("outside", { count: item.count }),
+        actionLabel: t("outside.show"),
+      };
+    case "note":
+      return { kind: "note", text: item.text };
+    case "shelf": {
+      const shelf = t(SHELF_TITLE[item.shelf]);
+      return {
+        kind: "shelf",
+        shelf: item.shelf,
+        label: t("shelf.counted", { shelf, count: item.count }),
+        accessibilityLabel: t("shelf.label", { shelf, chats: chats(item.count) }),
+        expanded: item.expanded,
+      };
+    }
+    case "show-more":
+      return { kind: "show-more", label: t("showMore", { count: item.remaining }) };
+    case "archived":
+      return {
+        kind: "archived",
+        label: t("shelf.counted", { shelf: t("archived"), count: item.count }),
+        accessibilityLabel: t("shelf.label", { shelf: t("archived"), chats: chats(item.count) }),
+      };
+    case "add-project":
+      return { kind: "add-project", label: t("addProject") };
+  }
 }

@@ -73,7 +73,8 @@ struct ScheduledScreen: View {
           RycoMachinePicker(
             state.machines.map(RycoMachine.init), selection: $environmentId,
             title: state.machinesTitle,
-            allStatus: state.machinesStatus, allDetail: state.machinesDetail
+            allStatus: state.machinesStatus, allDetail: state.machinesDetail,
+            edge: .trailing
           ) {
             router.open(ConnectionsRoute())
           }
@@ -352,12 +353,12 @@ extension AutomationsTone {
   }
 }
 
-extension RycoMachine where ID == String {
+extension RycoMachine {
   fileprivate init(_ machine: AutomationsMachine) {
     self.init(
       id: machine.id, name: machine.label,
       kind: RycoMachineKind(rawValue: machine.kind.rawValue) ?? .desktop,
-      tone: RycoMachineTone(machine.tone), status: machine.status, detail: machine.detail)
+      kindName: machine.detail, tone: RycoMachineTone(machine.tone), state: machine.status)
   }
 }
 

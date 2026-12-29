@@ -660,6 +660,92 @@ describe("model and access", () => {
   });
 });
 
+describe("the context ring", () => {
+  const UNKNOWN = { percent: null, accessibilityLabel: "Context window use not known yet" };
+  const gauge = (payload: Record<string, unknown>, turnId = "turn-1") => ({
+    id: "gauge",
+    kind: "context-window.updated",
+    tone: "info",
+    summary: "Context window updated",
+    turnId,
+    createdAt: "2026-08-19T10:00:05.000Z",
+    payload,
+  });
+  const claude = (options?: ReadonlyArray<{ id: string; value: string }>) => ({
+    modelSelection: { instanceId: "claude-1", model: "opus", ...(options ? { options } : {}) },
+  });
+
+  it("shows what the provider reported, also while the next turn runs", async () => {
+    chat.update({ activities: [gauge({ usedTokens: 70_000, maxTokens: 200_000 })] });
+    const view = await open();
+    const known = { percent: 35, accessibilityLabel: "Context window 35% used" };
+    expect(view.chat().contextUse).toEqual(known);
+    chat.startTurn();
+    await eventually(() => expect(view.chat().running).toBe(true));
+    expect(view.chat().contextUse).toEqual(known);
+  });
+
+  it("does not know it before the provider said anything", async () => {
+    chat.startTurn();
+    const view = await open();
+    expect(view.chat()).toMatchObject({ running: true, contextUse: UNKNOWN });
+    // A request always takes some: 0 is a provider that has not counted yet.
+    chat.update({ activities: [gauge({ usedTokens: 0, maxTokens: 200_000 })] });
+    await eventually(() => expect(view.chat().contextUse).toEqual(UNKNOWN));
+  });
+
+  it("does not know it of a chat that is not loaded", async () => {
+    const id = host.subscribe("composer.chat", { ...chat.params, threadId: "not-loaded" });
+    expect(host.value<Topics["chat"]>(id).state).toMatchObject({
+      phase: expect.not.stringContaining("ready"),
+      contextUse: UNKNOWN,
+    });
+  });
+
+  it("measures Claude's first turn, which names no limit, against the window on the model pill", async () => {
+    chat.update({ ...claude(), activities: [gauge({ usedTokens: 350_000 })] });
+    chat.startTurn();
+    const view = await open();
+    expect(view.chat()).toMatchObject({
+      running: true,
+      model: { contextWindow: "1M" },
+      contextUse: { percent: 35 },
+    });
+    chat.update(claude([{ id: "contextWindow", value: "200k" }]));
+    chat.update({ activities: [gauge({ usedTokens: 50_000 })] });
+    await eventually(() =>
+      expect(view.chat()).toMatchObject({
+        model: { contextWindow: "200K" },
+        contextUse: { percent: 25 },
+      }),
+    );
+  });
+
+  it("keeps measuring when a running turn's report replaces one that named the limit", async () => {
+    // Claude has one gauge for the chat; a session that was started again forgot the limit.
+    chat.update({
+      ...claude(),
+      activities: [gauge({ usedTokens: 350_000, maxTokens: 1_000_000 }, "turn-0")],
+    });
+    const view = await open();
+    expect(view.chat().contextUse.percent).toBe(35);
+    chat.startTurn();
+    chat.update({ activities: [gauge({ usedTokens: 420_000 })] });
+    await eventually(() =>
+      expect(view.chat()).toMatchObject({ running: true, contextUse: { percent: 42 } }),
+    );
+  });
+
+  it("names the tokens when nobody knows how many fit", async () => {
+    chat.update({ activities: [gauge({ usedTokens: 12_300 })] });
+    const view = await open();
+    expect(view.chat().contextUse).toEqual({
+      percent: null,
+      accessibilityLabel: "Context window 12k tokens used",
+    });
+  });
+});
+
 describe("suggestions", () => {
   const type = (text: string, cursor: number | null = text.length) =>
     run("suggest", { text, cursor });

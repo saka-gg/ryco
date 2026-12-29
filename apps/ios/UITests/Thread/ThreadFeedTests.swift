@@ -26,6 +26,102 @@ import XCTest
     try require(app.staticTexts["Not built yet"], "The file link led nowhere.")
   }
 
+  func testOffersToCopyOnlyTheLastReplyOfATurn() async throws {
+    let node = try ScratchNode()
+    let chat = try await node.startChat("Notes", "Say hello")
+    launchFresh(pairingLink: try await node.pairingLink())
+    try open(chat: chat)
+    // One on the message that was sent, one on its reply.
+    let copies = app.buttons.matching(identifier: "thread.copy")
+    try waitUntil(copies.firstMatch, "is not on both messages") { _ in copies.count == 2 }
+
+    try await node.send("[notes 3]", to: chat)
+    try require(replies(containing: "Note 2.").firstMatch, "The notes never came.")
+    let list = app.collectionViews["thread.timeline"]
+    let note = replies(containing: "Note 1.").firstMatch
+    /// From one snapshot, as the list moves while the agent works.
+    func copiesAfterTheNote() throws -> Int {
+      var elements = [try list.snapshot()]
+      var copies: [CGFloat] = []
+      var noteTop = CGFloat.infinity
+      while let element = elements.popLast() {
+        elements += element.children
+        if element.identifier == "thread.copy" { copies.append(element.frame.minY) }
+        if (element.value as? String ?? element.label).contains("Note 1.") {
+          noteTop = min(noteTop, element.frame.minY)
+        }
+      }
+      XCTAssertNotEqual(noteTop, .infinity, "The first note is not on the screen.")
+      return copies.filter { $0 > noteTop }.count
+    }
+    // The note is finished, and so is its step: the agent works on without a word.
+    for _ in 1...3 {
+      XCTAssertEqual(try copiesAfterTheNote(), 0, "A turn that runs offers to copy a note.")
+    }
+    XCTAssertTrue(app.buttons["composer.stop"].exists, "The turn was over before it was looked at.")
+    screenshotInBothAppearances("thread notes while working")
+
+    let final = replies(containing: "All of it is done").firstMatch
+    try require(final, "The final reply is missing.")
+    XCTAssertTrue(app.buttons["composer.stop"].waitForNonExistence(timeout: 20))
+    try waitUntil(final, "cannot be copied") { _ in
+      (try? copiesAfterTheNote()) == 1
+    }
+    screenshotInBothAppearances("thread notes")
+    let copy = try XCTUnwrap(copies.allElementsBoundByIndex.last)
+    XCTAssertGreaterThan(copy.frame.minY, final.frame.minY, "The button is on another reply.")
+    copy.tap()
+    try paste(expecting: "All of it is **done**, and the tests pass.")
+
+    // A note is copied by selecting its text: a long press takes the word under it.
+    if !note.isHittable { list.swipeDown() }
+    note.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).press(forDuration: 1.2)
+    let copyItem = app.menuItems["Copy"]
+    try require(copyItem, "A note cannot be copied.")
+    screenshot("thread note selected")
+    copyItem.tap()
+    try paste(expecting: "Note")
+  }
+
+  func testShortensTheSummaryOfWorkByWholeParts() async throws {
+    let node = try ScratchNode()
+    let chat = try await node.startChat("Recap", "[recap]")
+    launchFresh(pairingLink: try await node.pairingLink())
+    try open(chat: chat)
+    let work = app.buttons["thread.work"].firstMatch
+    try require(work, "The work row is missing.")
+    // The row reads out all of it, whatever fits.
+    XCTAssertTrue(work.label.hasPrefix("Ran 1 command · edited 1 file · read 1 file"), work.label)
+    screenshotInBothAppearances("thread work recap")
+    // A single step is named by its command.
+    try await node.send("[script]", to: chat)
+    try require(replies(containing: "The script ran.").firstMatch, "The script never ran.")
+    screenshotInBothAppearances("thread work summary")
+    app.terminate()
+    app.launchArguments += [
+      "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+    ]
+    app.launch()
+    try open(chat: chat)
+    try require(work, "The work row is missing at the largest text size.")
+    screenshotInBothAppearances("thread work summary largest text")
+  }
+
+  /// Pastes into the empty composer, as the runner may not read the pasteboard, and empties it.
+  private func paste(expecting text: String) throws {
+    let field = app.textViews["composer.text"]
+    if !field.isHittable { app.buttons["composer.bubble"].tap() }
+    field.tap()
+    field.press(forDuration: 1.2)
+    let item = app.menuItems["Paste"]
+    try require(item, "Nothing can be pasted.")
+    item.tap()
+    try waitUntil(field, "does not hold “\(text)”") { self.text(of: $0).contains(text) }
+    let count = self.text(of: field).count
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count))
+    XCTAssertEqual(self.text(of: field), "")
+  }
+
   func testShowsAPlan() async throws {
     let node = try ScratchNode()
     let chat = try await node.startChat("A plan", "[plan]")

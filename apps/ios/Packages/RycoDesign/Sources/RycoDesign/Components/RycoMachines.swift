@@ -155,93 +155,242 @@ public struct RycoMachineAvatar: View {
   }
 }
 
-/// A machine as the picker lists it.
-public struct RycoMachine<ID: Hashable>: Identifiable {
-  public var id: ID
+/// A machine as ``RycoMachinePanel`` lists it.
+public struct RycoMachine: Identifiable, Equatable, Sendable {
+  public var id: String
   public var name: String
   public var kind: RycoMachineKind
+  /// Under its name: "Laptop", or how it is reached.
+  public var kindName: String
   public var tone: RycoMachineTone
-  /// Under the name on the button: "Connected", "View only", "Connecting…", "Offline".
-  public var status: String
-  /// In the list: how it is reached, or when it was last seen.
-  public var detail: String
+  /// "Online", "Reconnecting", "Offline".
+  public var state: String
 
   public init(
-    id: ID, name: String, kind: RycoMachineKind, tone: RycoMachineTone, status: String,
-    detail: String
+    id: String, name: String, kind: RycoMachineKind, kindName: String, tone: RycoMachineTone,
+    state: String
   ) {
     self.id = id
     self.name = name
     self.kind = kind
+    self.kindName = kindName
     self.tone = tone
-    self.status = status
+    self.state = state
+  }
+}
+
+/// The control at a tab's top left: which machines the tab shows, and how they are reached. It
+/// keeps its size, whatever it says.
+public struct RycoMachineControl: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  private let title: String
+  private let detail: String
+  private let kind: RycoMachineKind?
+  private let warns: Bool
+  private let action: () -> Void
+
+  /// - Parameters:
+  ///   - kind: nil for several machines.
+  ///   - warns: some machine it speaks for is not online.
+  public init(
+    _ title: String, detail: String, kind: RycoMachineKind?, warns: Bool,
+    action: @escaping () -> Void
+  ) {
+    self.title = title
     self.detail = detail
+    self.kind = kind
+    self.warns = warns
+    self.action = action
+  }
+
+  public var body: some View {
+    Button(action: action) {
+      HStack(spacing: .ryco.x2) {
+        RycoLineIcon(kind?.lineGlyph ?? .machines, size: 20)
+          .overlay(alignment: .bottomTrailing) {
+            if warns {
+              RycoLineIcon(.warning, size: 12)
+                .foregroundStyle(.ryco.warning)
+                .padding(1)
+                .background(.ryco.screen, in: RoundedRectangle(cornerRadius: 5))
+                .offset(x: 6, y: 5)
+            }
+          }
+        VStack(alignment: .leading, spacing: 0) {
+          Text(title).rycoFont(size: 13, lineHeight: 17, .bold)
+          Text(detail)
+            .rycoFont(size: 11, lineHeight: 14)
+            .foregroundStyle(.ryco.foregroundSecondary)
+        }
+        .lineLimit(1)
+      }
+      .foregroundStyle(.ryco.foreground)
+      // As a bar's text, it stops growing where it would no longer fit.
+      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+      .padding(.horizontal, 11)
+      // Wider only for a long name, as far as the bar has room.
+      .frame(minWidth: dynamicTypeSize.isAccessibilitySize ? 170 : 162, alignment: .leading)
+      .frame(height: 42)
+      .rycoGlass(in: .capsule)
+      .contentShape(RycoTouchShape(.capsule))
+    }
+    .buttonStyle(.rycoPress)
   }
 }
 
-extension RycoMachine: Equatable {}
-extension RycoMachine: Sendable where ID: Sendable {}
+/// What opens under ``RycoMachineControl``: all machines, or one of them.
+public struct RycoMachinePanel: View {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  private let all: (title: String, detail: String)?
+  private let machines: [RycoMachine]
+  private let selection: String?
+  private let retryTitle: String?
+  private let manageTitle: String
+  private let onSelect: (String?) -> Void
+  private let onRetry: () -> Void
+  private let onManage: () -> Void
 
-/// What the picker's button shows.
-enum RycoMachinePickerFace<ID: Hashable>: Equatable {
-  case machine(RycoMachine<ID>)
-  /// Every machine: the reachable ones stacked, at most three.
-  case all(stack: [RycoMachine<ID>], status: String)
+  /// - Parameters:
+  ///   - all: the line for every machine and how many are online; nil while there is only one, or
+  ///     where one is read at a time.
+  ///   - selection: nil is every machine.
+  ///   - retryTitle: nil while every machine is online.
+  public init(
+    all: (title: String, detail: String)?, machines: [RycoMachine], selection: String?,
+    retryTitle: String?, manageTitle: String, onSelect: @escaping (String?) -> Void,
+    onRetry: @escaping () -> Void, onManage: @escaping () -> Void
+  ) {
+    self.all = all
+    self.machines = machines
+    self.selection = selection
+    self.retryTitle = retryTitle
+    self.manageTitle = manageTitle
+    self.onSelect = onSelect
+    self.onRetry = onRetry
+    self.onManage = onManage
+  }
 
-  /// With `allowsAll` off the button always shows one machine: the selected one, else the first
-  /// online one, else the first.
-  init(machines: [RycoMachine<ID>], selection: ID?, allowsAll: Bool, allStatus: String) {
-    let online = machines.filter { $0.tone != .offline }
-    if let selected = machines.first(where: { $0.id == selection }) {
-      self = .machine(selected)
-    } else if !allowsAll, let fallback = online.first ?? machines.first {
-      self = .machine(fallback)
-    } else {
-      self = .all(stack: Array(online.prefix(3)), status: allStatus)
+  public var body: some View {
+    VStack(spacing: 0) {
+      if let all {
+        RycoPanelRow(isSelected: selection == nil, minHeight: 48) {
+          onSelect(nil)
+        } label: {
+          if !isLarge { RycoLineIcon(.machines).foregroundStyle(.ryco.foregroundSecondary) }
+          pair {
+            Text(all.title).rycoFont(size: 15, lineHeight: 20, .medium)
+          } end: {
+            Text(all.detail)
+              .rycoFont(size: 13, lineHeight: 17)
+              .foregroundStyle(.ryco.foregroundSecondary)
+          }
+        }
+        .accessibilityIdentifier("machines.all")
+        line
+      }
+      ForEach(machines) { machine in
+        RycoPanelRow(
+          isSelected: selection == machine.id || machines.count == 1, minHeight: 48
+        ) {
+          onSelect(machine.id)
+        } label: {
+          if !isLarge {
+            RycoLineIcon(machine.kind.lineGlyph).foregroundStyle(.ryco.foregroundSecondary)
+          }
+          pair {
+            VStack(alignment: .leading, spacing: 0) {
+              Text(machine.name)
+                .rycoFont(size: 15, lineHeight: 20)
+                .lineLimit(2)
+              // The largest text has room for what tells the machines apart, and how they are.
+              if !isLarge {
+                Text(machine.kindName)
+                  .rycoFont(size: 12, lineHeight: 16)
+                  .foregroundStyle(.ryco.foregroundSecondary)
+              }
+            }
+          } end: {
+            state(of: machine)
+          }
+        }
+        .accessibilityIdentifier("machines.\(machine.id)")
+      }
+      line
+      if let retryTitle {
+        RycoPanelRow(action: onRetry) {
+          if !isLarge { RycoLineIcon(.retry, size: 18).foregroundStyle(.ryco.foregroundSecondary) }
+          Text(retryTitle).rycoFont(size: 15, lineHeight: 20)
+        }
+        .accessibilityIdentifier("machines.retry")
+      }
+      RycoPanelRow(action: onManage) {
+        if !isLarge { RycoLineIcon(.gear, size: 18).foregroundStyle(.ryco.foregroundSecondary) }
+        Text(manageTitle).rycoFont(size: 15, lineHeight: 20)
+      }
+      .accessibilityIdentifier("machines.manage")
     }
   }
 
-  /// Changes when the button shows another machine.
-  var key: ID? {
-    if case .machine(let machine) = self { machine.id } else { nil }
+  private var isLarge: Bool { dynamicTypeSize.isAccessibilitySize }
+
+  private var line: some View {
+    RycoInboxLine().padding(.vertical, 5)
   }
 
-  var name: String {
-    if case .machine(let machine) = self { machine.name } else { "All machines" }
-  }
-
-  var status: String {
-    switch self {
-    case .machine(let machine): machine.status
-    case .all(_, let status): status
+  /// Side by side, or in the accessibility sizes one under the other.
+  private func pair(
+    @ViewBuilder _ start: () -> some View, @ViewBuilder end: () -> some View
+  ) -> some View {
+    let layout =
+      isLarge
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: .ryco.x2))
+    return layout {
+      start().frame(maxWidth: .infinity, alignment: .leading)
+      end()
     }
+  }
+
+  private func state(of machine: RycoMachine) -> some View {
+    let isOnline = machine.tone == .connected
+    return HStack(spacing: 5) {
+      if !isOnline { RycoLineIcon(machine.tone == .offline ? .offline : .retry, size: 14) }
+      Text(machine.state).rycoFont(size: 13, lineHeight: 17, isOnline ? .regular : .medium)
+    }
+    .foregroundStyle(isOnline ? .ryco.foregroundSecondary : .ryco.warning)
   }
 }
 
-/// The machine picker at a tab's top left. It narrows the tab to one machine, or opens Machines.
-public struct RycoMachinePicker<ID: Hashable>: View {
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var isPresented = false
+/// ``RycoMachineControl`` with the panel it opens, for a tab that needs nothing else in either. It
+/// narrows the tab to one machine, or opens Machines.
+public struct RycoMachinePicker: View {
+  @State private var panel: Panel?
   @State private var picks = 0
-  @State private var opensManage = false
-  @Binding private var selection: ID?
-  private let machines: [RycoMachine<ID>]
+  @Binding private var selection: String?
+  private let machines: [RycoMachine]
   private let title: String
   private let allowsAll: Bool
   private let allStatus: String
   private let allDetail: String
+  private let edge: HorizontalAlignment
   private let onManage: () -> Void
+
+  private enum Panel: Identifiable {
+    case machines
+    var id: Self { self }
+  }
 
   /// - Parameters:
   ///   - selection: nil is every machine.
-  ///   - title: the list's heading, naming what the tab shows.
+  ///   - title: what the tab shows, for whoever listens to the screen.
   ///   - allowsAll: offers "All machines"; off for a tab that reads one machine at a time.
-  ///   - allStatus: what the button says under "All machines", such as "2 online".
-  ///   - allDetail: what the list says under "All machines", such as "2 of 3 online".
+  ///   - allStatus: what the control says under "All machines", such as "2 online".
+  ///   - allDetail: what the panel says beside "All machines", such as "2 of 3 online".
+  ///   - edge: the side of the bar it stands at.
   public init(
-    _ machines: [RycoMachine<ID>], selection: Binding<ID?>, title: String = "Show work from",
+    _ machines: [RycoMachine], selection: Binding<String?>, title: String = "Show work from",
     allowsAll: Bool = true, allStatus: String, allDetail: String,
-    onManage: @escaping () -> Void
+    edge: HorizontalAlignment = .leading, onManage: @escaping () -> Void
   ) {
     self.machines = machines
     _selection = selection
@@ -249,239 +398,49 @@ public struct RycoMachinePicker<ID: Hashable>: View {
     self.allowsAll = allowsAll
     self.allStatus = allStatus
     self.allDetail = allDetail
+    self.edge = edge
     self.onManage = onManage
   }
 
-  private var face: RycoMachinePickerFace<ID> {
-    RycoMachinePickerFace(
-      machines: machines, selection: selection, allowsAll: allowsAll, allStatus: allStatus)
+  private var shown: RycoMachine? {
+    Self.shown(of: machines, selection: selection, allowsAll: allowsAll)
+  }
+
+  /// The machine the control names, nil for all: the selected one, or where one is read at a time
+  /// the first that is not away, else the first.
+  nonisolated static func shown(
+    of machines: [RycoMachine], selection: String?, allowsAll: Bool
+  ) -> RycoMachine? {
+    if let selected = machines.first(where: { $0.id == selection }) { return selected }
+    if machines.count == 1 { return machines[0] }
+    return allowsAll ? nil : machines.first { $0.tone != .offline } ?? machines.first
   }
 
   public var body: some View {
-    Button {
-      isPresented = true
-    } label: {
-      RycoMachinePickerLabel(face: face)
-        .animation(RycoMotion.fade.animation(reduceMotion: reduceMotion), value: face.key)
-    }
-    .buttonStyle(PickerButtonStyle(isOpen: isPresented))
-    .accessibilityLabel("Machine: \(face.name), \(face.status). \(title)")
+    let shown = shown
+    let name = shown?.name ?? "All machines"
+    let state = shown?.state ?? allStatus
+    RycoMachineControl(
+      name, detail: state, kind: shown?.kind,
+      warns: (shown.map { [$0] } ?? machines).contains { $0.tone != .connected }
+    ) { panel = .machines }
+    .accessibilityLabel("Machine: \(name), \(state). \(title)")
     .sensoryFeedback(.selection, trigger: picks)
-    .rycoPopover(isPresented: $isPresented, width: 290) {
-      ScrollView {
-        RycoMachinePickerList(
-          machines: machines, selected: face.key, title: title, allowsAll: allowsAll,
-          allDetail: allDetail,
-          onSelect: { id in
-            picks += 1
-            isPresented = false
-            selection = id
-          },
-          onManage: {
-            opensManage = true
-            isPresented = false
-          })
-      }
-      .scrollBounceBehavior(.basedOnSize)
-      // Nothing can be presented before the popover has left.
-      .onDisappear {
-        if opensManage { onManage() }
-        opensManage = false
+    .rycoPanel(item: $panel, place: { _ in .header(edge, width: 316) }) { _ in
+      RycoMachinePanel(
+        all: allowsAll && machines.count > 1 ? ("All machines", allDetail) : nil,
+        machines: machines, selection: shown?.id, retryTitle: nil, manageTitle: "Manage machines…"
+      ) { id in
+        panel = nil
+        // With one machine there is nothing to choose.
+        guard machines.count > 1 else { return }
+        picks += 1
+        selection = id
+      } onRetry: {
+      } onManage: {
+        panel = nil
+        onManage()
       }
     }
-  }
-}
-
-private struct PickerButtonStyle: ButtonStyle {
-  let isOpen: Bool
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .background {
-        if isOpen || configuration.isPressed { Capsule().fill(MachinePickerColor.pressed) }
-      }
-      .contentShape(RycoTouchShape(.capsule))
-  }
-}
-
-/// Fills that only the picker uses.
-private enum MachinePickerColor {
-  static let pressed = Color(light: "rgba(0,0,0,0.05)", dark: "rgba(255,255,255,0.06)")
-  static let rowPressed = Color(light: "rgba(0,0,0,0.05)", dark: "rgba(255,255,255,0.07)")
-  static let chevron = Color(light: "#8e8e93", dark: "#999999")
-  static let check = Color(light: "#262626", dark: "#ffffff")
-}
-
-struct RycoMachinePickerLabel<ID: Hashable>: View {
-  let face: RycoMachinePickerFace<ID>
-
-  var body: some View {
-    HStack(spacing: .ryco.x2) {
-      avatar
-        .id(face.key)
-        .transition(.opacity)
-      VStack(alignment: .leading, spacing: 0) {
-        Text(face.name)
-          .rycoFont(size: 15, lineHeight: 18, .bold)
-          .foregroundStyle(.ryco.foreground)
-          .truncated(toWidth: 130)
-        Text(face.status)
-          .rycoFont(size: 11, lineHeight: 13)
-          .foregroundStyle(statusColor)
-          .fixedSize()
-      }
-      .lineLimit(1)
-      .id(face.key)
-      .transition(
-        .asymmetric(
-          insertion: .offset(y: -4).combined(with: .opacity), removal: .identity))
-      RycoSymbol("chevron.down", size: 10, weight: .bold)
-        .foregroundStyle(MachinePickerColor.chevron)
-    }
-    .padding(.leading, .ryco.x1)
-    .padding(.trailing, .ryco.x2_5)
-    .frame(minHeight: 38)
-  }
-
-  @ViewBuilder private var avatar: some View {
-    switch face {
-    case .machine(let machine):
-      RycoMachineAvatar(machine.kind, tone: machine.tone, size: 30, iconSize: 17, showsDot: true)
-    case .all(let stack, _) where stack.isEmpty:
-      RycoMachineAvatar(systemImage: "square.grid.2x2", tone: .offline, size: 30, iconSize: 17)
-    case .all(let stack, _):
-      HStack(spacing: -8) {
-        ForEach(stack) { machine in
-          RycoMachineAvatar(machine.kind, tone: machine.tone, size: 24, iconSize: 13, hasRim: true)
-        }
-      }
-    }
-  }
-
-  private var statusColor: Color {
-    if case .machine(let machine) = face, machine.tone != .connected { return machine.tone.color }
-    return .ryco.machineMuted
-  }
-}
-
-/// The picker's list.
-struct RycoMachinePickerList<ID: Hashable>: View {
-  let machines: [RycoMachine<ID>]
-  let selected: ID?
-  let title: String
-  let allowsAll: Bool
-  let allDetail: String
-  var animates = true
-  let onSelect: (ID?) -> Void
-  let onManage: () -> Void
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Text(title)
-        .rycoFont(size: 12, lineHeight: 16)
-        .foregroundStyle(.ryco.machineMuted)
-        .padding(EdgeInsets(top: 6, leading: 10, bottom: 4, trailing: 10))
-        .accessibilityAddTraits(.isHeader)
-      if allowsAll {
-        row(
-          "All machines", detail: allDetail, tone: nil,
-          isSelected: selected == nil, index: 0, action: { onSelect(nil) }
-        ) {
-          RycoMachineAvatar(systemImage: "square.grid.2x2", tone: nil, size: 30, iconSize: 17)
-        }
-      }
-      ForEach(Array(machines.enumerated()), id: \.element.id) { index, machine in
-        row(
-          machine.name, detail: machine.detail, tone: machine.tone,
-          isSelected: machine.id == selected, index: index + (allowsAll ? 1 : 0),
-          action: { onSelect(machine.id) }
-        ) {
-          RycoMachineAvatar(
-            machine.kind, tone: machine.tone, size: 34, iconSize: 17, showsDot: true)
-        }
-      }
-      Rectangle()
-        .fill(.ryco.subtleStrong)
-        .frame(height: 1)
-        .padding(.vertical, .ryco.x1_5)
-        .padding(.horizontal, .ryco.x2)
-      row(
-        "Manage machines…", detail: nil, tone: nil, isSelected: false,
-        index: machines.count + (allowsAll ? 1 : 0), isManage: true, action: onManage
-      ) {
-        RycoSymbol("gearshape", size: 15).foregroundStyle(.ryco.machineManage)
-      }
-    }
-    .padding(.ryco.x2)
-  }
-
-  private func row(
-    _ title: String, detail: String?, tone: RycoMachineTone?, isSelected: Bool, index: Int,
-    isManage: Bool = false, action: @escaping () -> Void, @ViewBuilder avatar: () -> some View
-  ) -> some View {
-    Button(action: action) {
-      HStack(spacing: 11) {
-        avatar().frame(width: 34)
-        VStack(alignment: .leading, spacing: 0) {
-          Text(title)
-            .rycoFont(size: 14.5, lineHeight: 19, isManage ? .medium : .bold)
-            .foregroundStyle(isManage ? .ryco.machineManage : .ryco.foreground)
-          if let detail {
-            HStack(spacing: 5) {
-              if let tone { Circle().fill(tone.color).frame(width: 6, height: 6) }
-              Text(detail)
-                .rycoFont(size: 12, lineHeight: 16)
-                .foregroundStyle(.ryco.machineMuted)
-            }
-          }
-        }
-        .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        if isSelected {
-          RycoSymbol("checkmark", size: 15, weight: .semibold)
-            .foregroundStyle(MachinePickerColor.check)
-        }
-      }
-      .padding(.vertical, 9)
-      .padding(.horizontal, .ryco.x2_5)
-      .contentShape(.rect)
-    }
-    .buttonStyle(.rycoPress(opacity: 1, fill: MachinePickerColor.rowPressed, in: .ryco(.control)))
-    .accessibilityAddTraits(isSelected ? .isSelected : [])
-    .modifier(DropIn(index: index, isEnabled: animates))
-  }
-}
-
-/// Rows fade in one after another while they drop 4 pt into place.
-private struct DropIn: ViewModifier {
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var isShown = false
-  let index: Int
-  let isEnabled: Bool
-
-  func body(content: Content) -> some View {
-    let isVisible = isShown || reduceMotion || !isEnabled
-    content
-      .opacity(isVisible ? 1 : 0)
-      .offset(y: isVisible ? 0 : -4)
-      .animation(.ryco(.fade).delay(Double(index) * 0.035), value: isShown)
-      .onAppear { isShown = true }
-  }
-}
-
-extension Color {
-  /// A color with a light and a dark value, in CSS notation, for the rare one that is no token.
-  fileprivate init(light: String, dark: String) {
-    guard let light = RycoRGBA(css: light), let dark = RycoRGBA(css: dark) else {
-      preconditionFailure("Not a color")
-    }
-    self.init(RycoRGBA.dynamicColor(light: light, dark: dark))
-  }
-}
-
-extension View {
-  /// As wide as its content, up to a width.
-  fileprivate func truncated(toWidth width: CGFloat) -> some View {
-    frame(maxWidth: width, alignment: .leading).fixedSize(horizontal: true, vertical: false)
   }
 }

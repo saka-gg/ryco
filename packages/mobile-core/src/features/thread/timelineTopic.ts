@@ -21,6 +21,7 @@ import {
   type OptimisticUserMessage,
 } from "../composer/model/optimisticUserMessagesModel.ts";
 import type { threadContract, ThreadParams, WireRow } from "./contract.ts";
+import { copyableReplyIds } from "./model/copyableReplies.ts";
 import { buildForkOriginRowModel } from "./model/forkOriginRowModel.ts";
 import {
   buildThreadTimelineRows,
@@ -44,6 +45,7 @@ const words = () => i18n.translator(i18n.getSnapshot(), mobileGitMessages);
 
 const NO_ENTRIES: ReadonlyArray<TimelineEntry> = [];
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
+const NO_THREAD_MESSAGES: Thread["messages"] = [];
 const NO_MESSAGES: ReadonlySet<MessageId> = new Set();
 /** Which folds are open is the app's state; the rows carry every step either way. */
 const NO_FOLDS: ReadonlySet<string> = new Set();
@@ -130,6 +132,10 @@ export function timelineTopic(
       ),
   );
 
+  const copyable = derived((input: Parameters<typeof copyableReplyIds>[0]) =>
+    copyableReplyIds(input),
+  );
+
   const forkOrigin = (marker: ForkOriginTimelineEntry) =>
     buildForkOriginRowModel({
       marker,
@@ -178,6 +184,11 @@ export function timelineTopic(
         {
           isSending: (messageId) => composer?.isSending(reader.key, messageId) === true,
           changesOf: (messageId) => changes.get(messageId) ?? null,
+          copyableReplies: copyable({
+            messages: thread?.messages ?? NO_THREAD_MESSAGES,
+            latestTurn: thread?.latestTurn ?? null,
+            session: thread?.session ?? null,
+          }),
           providers: view.config?.providers ?? NO_PROVIDERS,
           forkOrigin,
         },

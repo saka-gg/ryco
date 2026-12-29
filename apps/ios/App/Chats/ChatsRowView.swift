@@ -2,133 +2,145 @@ import RycoDesign
 import RycoRuntime
 import SwiftUI
 
-/// One line of the list: a heading, a chat, or what folds others.
-struct ChatsRowView: View {
-  let row: KeyedRow<ChatsRow>
-  let actionSets: [String: ChatsRowActions]
-
-  @Environment(RycoCore.self) private var core
-
-  var body: some View {
-    switch row.value.content {
-    case .section(let section): SectionHeading(section: section)
-    case .shelf(let shelf): ShelfHeading(shelf: shelf)
-    case .chat(let chat):
-      ChatRow(rowId: row.value.id, chat: chat, actions: actionSets[chat.actionsId])
-    case .delegated(let group): DelegatedGroup(group: group)
-    case .showMore(let more):
-      Button(more.label) { core.send(ChatsShowMoreCommand()) }
-        .buttonStyle(ShowMoreStyle())
-        .accessibilityIdentifier("chats.show-more")
-    }
-  }
-}
-
-private struct SectionHeading: View {
-  let section: ChatsRowContentSection
+/// The rows of the list, or those a search found, for a lazy stack.
+struct ChatsRows: View {
+  let rows: [KeyedRow<ChatsRow>]
+  let actionSets: [ChatsRowActions]
+  let words: ChatsWords
+  /// Something stands over the first row.
+  var isBelowLine = false
 
   var body: some View {
-    HStack(spacing: .ryco.x1_5) {
-      if section.pinned {
-        RycoSymbol("pin.fill", size: 11).foregroundStyle(.ryco.iconMuted)
-      }
-      Text("\(section.title) · \(section.count.formatted(.number.grouping(.never)))")
-        .rycoFont(.footnote, .medium)
-        .foregroundStyle(.ryco.foregroundMuted)
-      Spacer(minLength: 0)
-    }
-    .padding(.horizontal, .ryco.x5)
-    .padding(.top, .ryco.x5)
-    .padding(.bottom, .ryco.x2)
-  }
-}
-
-private struct ShelfHeading: View {
-  let shelf: ChatsRowContentShelf
-
-  @Environment(RycoCore.self) private var core
-
-  var body: some View {
-    Button {
-      core.send(ChatsToggleShelfCommand(shelf: shelf.shelf))
-    } label: {
-      HStack(spacing: .ryco.x2) {
-        RycoSymbol(shelf.expanded ? "chevron.down" : "chevron.right", size: 13)
-          .foregroundStyle(.ryco.icon)
-        Text(shelf.title)
-          .rycoFont(.footnote, .medium)
-          .foregroundStyle(.ryco.foregroundMuted)
-        Spacer(minLength: 0)
-        RycoCount(shelf.count)
-      }
-      .shelfRow()
-    }
-    .buttonStyle(.rycoPress(opacity: 0.7))
-    .accessibilityLabel("\(shelf.title), \(shelf.count) tasks")
-    .accessibilityValue(shelf.expanded ? "Expanded" : "Collapsed")
-    .accessibilityIdentifier("chats.shelf.\(shelf.shelf.rawValue)")
-  }
-}
-
-/// The line under a chat that folds the ones it delegated.
-private struct DelegatedGroup: View {
-  let group: ChatsRowContentDelegated
-
-  @Environment(RycoCore.self) private var core
-
-  var body: some View {
-    Button {
-      core.send(ChatsToggleGroupCommand(hostId: group.hostId))
-    } label: {
-      HStack(spacing: .ryco.x1_5) {
-        RycoSymbol(group.expanded ? "chevron.down" : "chevron.right", size: 11)
-        RycoSymbol("arrow.triangle.branch", size: 12)
-        Text(group.summary)
-          .rycoFont(.label)
-          .foregroundStyle(.ryco.foregroundMuted)
-          .lineLimit(1)
-        Spacer(minLength: 0)
-      }
-      .foregroundStyle(.ryco.iconMuted)
-      .padding(.horizontal, .ryco.x2)
-      .frame(minHeight: 36)
-      .contentShape(.rect)
-    }
-    .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .ryco(.control)))
-    .padding(.leading, ChatRow.nestedInset)
-    .padding(.trailing, .ryco.listInset)
-    .padding(.top, -.ryco.x1)
-    .padding(.bottom, .ryco.x2)
-    .accessibilityLabel(group.accessibilityLabel)
-    .accessibilityHint(group.expanded ? "Hides them" : "Shows them")
-    .accessibilityValue(group.expanded ? "Expanded" : "Collapsed")
-  }
-}
-
-private struct ShowMoreStyle: ButtonStyle {
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .rycoFont(.footnote, .medium)
-      .foregroundStyle(.ryco.foregroundMuted)
-      .frame(maxWidth: .infinity, minHeight: .ryco.touchTarget)
-      .background(
-        configuration.isPressed ? .ryco.subtleStrong : .ryco.subtle, in: .ryco(.card)
+    let actionSets = Dictionary(uniqueKeysWithValues: actionSets.map { ($0.id, $0) })
+    let first = isBelowLine ? nil : rows.first?.id
+    ForEach(rows) { row in
+      ChatsRowView(
+        row: row.value, actions: row.value.actionsId.flatMap { actionSets[$0] }, words: words,
+        isTop: row.id == first
       )
-      .contentShape(.ryco(.card))
-      .padding(.horizontal, .ryco.listInset)
-      .padding(.bottom, .ryco.x2)
+      // Rows come and go at once; what stays slides to its new place.
+      .transition(.identity)
+    }
   }
+}
+
+extension ChatsRow {
+  fileprivate var actionsId: String? {
+    if case .chat(let chat) = content { chat.actionsId } else { nil }
+  }
+}
+
+/// One line of the list: a heading, a chat, or what folds others.
+private struct ChatsRowView: View {
+  let row: ChatsRow
+  let actions: ChatsRowActions?
+  let words: ChatsWords
+  let isTop: Bool
+
+  @Environment(RycoCore.self) private var core
+  @Environment(Router.self) private var router
+
+  var body: some View {
+    switch row.content {
+    case .section(let section): heading(section)
+    case .working(let working):
+      RycoInboxFold(
+        working.title, count: working.count, isExpanded: working.expanded,
+        detail: working.longestLabel, detailStart: working.longestStartedAt.flatMap(ThreadDate.parse)
+      ) { core.send(ChatsToggleWorkingCommand()) }
+      .accessibilityLabel(working.accessibilityLabel)
+      .accessibilityValue(folded(working.expanded))
+      .accessibilityAddTraits(.isHeader)
+      .accessibilityIdentifier("chats.working")
+    case .chat(let chat): ChatRow(row: row, chat: chat, actions: actions, words: words)
+    case .delegated(let group):
+      let button = Button {
+        core.send(ChatsToggleGroupCommand(hostId: group.hostId))
+      } label: {
+        RycoInboxGroup(group.summary, isExpanded: group.expanded, isInCard: row.card)
+      }
+      .buttonStyle(.rycoPress)
+      .accessibilityLabel(group.accessibilityLabel)
+      .accessibilityValue(folded(group.expanded))
+      .accessibilityIdentifier("chats.delegated")
+      if row.card {
+        button.rycoInboxCard(isFirst: row.first, isLast: row.last)
+      } else {
+        button
+      }
+    case .outside(let outside):
+      Button {
+        core.send(ChatsClearScopeCommand())
+      } label: {
+        RycoInboxMore(outside.label, actionTitle: outside.actionLabel, hasLine: !row.first)
+      }
+      .buttonStyle(.rycoPress)
+      .rycoInboxCard(isFirst: row.first, isLast: row.last)
+      .accessibilityIdentifier("chats.outside")
+    case .note(let note): RycoInboxNote(note.text).accessibilityIdentifier("chats.note")
+    case .shelf(let shelf):
+      foot(shelf.label, glyph: .init(shelf.shelf), trailing: .folds(isExpanded: shelf.expanded)) {
+        core.send(ChatsToggleShelfCommand(shelf: shelf.shelf))
+      }
+      .accessibilityLabel(shelf.accessibilityLabel)
+      .accessibilityValue(folded(shelf.expanded))
+      .accessibilityIdentifier("chats.shelf.\(shelf.shelf.rawValue)")
+    case .showMore(let more):
+      foot(more.label, glyph: .chevronDown, trailing: .none) { core.send(ChatsShowMoreCommand()) }
+        .accessibilityIdentifier("chats.show-more")
+    case .archived(let archived):
+      foot(archived.label, glyph: .archive, trailing: .opens) {
+        router.open(SettingsArchivedRoute())
+      }
+      .accessibilityLabel(archived.accessibilityLabel)
+      .accessibilityIdentifier("chats.archived")
+    case .addProject(let add):
+      foot(add.label, glyph: .plus, trailing: .none) { router.open(AddProjectRoute()) }
+        .accessibilityIdentifier("chats.add-project")
+    }
+  }
+
+  private func folded(_ isExpanded: Bool) -> String {
+    isExpanded ? words.expanded : words.collapsed
+  }
+
+  private func foot(
+    _ label: String, glyph: RycoLineGlyph, trailing: RycoInboxFoot.Trailing,
+    action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) { RycoInboxFoot(label, glyph: glyph, trailing: trailing) }
+      .buttonStyle(.rycoPress)
+  }
+
+  @ViewBuilder private func heading(_ section: ChatsRowContentSection) -> some View {
+    let heading = RycoInboxHeading(section.title, count: section.count, isTop: isTop || startsCard)
+    if let project = section.project {
+      RouteLink(ProjectRoute(environmentId: project.environmentId, projectId: project.projectId)) {
+        heading.contentShape(Rectangle().inset(by: -5))
+      }
+      .buttonStyle(.rycoPress)
+      .accessibilityAddTraits(.isHeader)
+      .accessibilityIdentifier("chats.project.\(project.projectId)")
+    } else {
+      heading
+    }
+  }
+
+  /// "Needs you" keeps close to what is over it.
+  private var startsCard: Bool { row.id == "section:needs-you" }
 }
 
 // MARK: - A chat
 
-/// A chat with its swipes and its touch-and-hold menu.
+/// A chat with its swipes, and what a long press shows of it.
 private struct ChatRow: View {
-  static let nestedInset: CGFloat = 36
+  /// A chat inside the open group of the one that delegated it.
+  private static let nestedIndent: CGFloat = 16
 
-  let rowId: String
+  let row: ChatsRow
   let chat: ChatsRowContentChat
   let actions: ChatsRowActions?
+  let words: ChatsWords
 
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
@@ -136,246 +148,65 @@ private struct ChatRow: View {
   @State private var swipe = RycoSwipeRowState()
 
   var body: some View {
-    RycoSwipeRow(
-      swipe, resetKey: chat.resetKey, leading: pin, primary: archive, secondary: snooze,
-      margins: EdgeInsets(
-        top: 0, leading: chat.nested ? Self.nestedInset : .ryco.listInset, bottom: .ryco.x2,
-        trailing: .ryco.listInset)
+    let swiping = RycoSwipeRow(
+      swipe, resetKey: chat.resetKey, leading: actions.map { block($0.pin, tone: .secondary) },
+      primary: actions?.archive.map { block($0, tone: .primary) },
+      secondary: actions?.snooze.map { block($0, tone: .secondary, menu: actions?.snoozeTimes ?? []) },
+      style: .blocks
     ) {
-      Button(action: open) { ChatCard(chat: chat) }
-        .buttonStyle(.rycoCard { core.send(ChatsPressInCommand(rowId: rowId)) })
-        .accessibilityLabel(chat.accessibilityLabel)
-        .accessibilityIdentifier("chats.row.\(chat.threadId)")
-        .contentShape(.contextMenuPreview, .ryco(.card))
-        .contextMenu {
-          if let menu = actions?.menu {
-            RycoMenuItems(menu.map(RycoMenuAction.init), onSelect: run)
-          }
+      RycoHoldButton(action: open, onHold: showDetails) {
+        RycoInboxRow(
+          chat.title, titleHit: chat.titleHit, isProminent: row.card,
+          now: chat.now.map(RycoInboxRow.Now.init), parts: chat.parts.map(RycoInboxRow.Part.init))
+      }
+      .buttonStyle(
+        .rycoInboxRow(kind, indent: chat.nested ? Self.nestedIndent : 0, hasLine: !row.first) {
+          core.send(ChatsPressInCommand(rowId: row.id))
         }
+      )
+      .accessibilityLabel(chat.accessibilityLabel)
+      .accessibilityIdentifier("chats.row.\(chat.threadId)")
+      .accessibilityActions {
+        // The swipes and the long press for whoever can do neither.
+        ForEach(actions?.menu.filter(\.enabled) ?? [], id: \.id) { action in
+          Button(action.title) { run(action) }
+        }
+        Button(words.showDetails, action: showDetails)
+      }
     }
+    if row.card {
+      swiping.rycoInboxCard(isFirst: row.first, isLast: row.last)
+    } else {
+      swiping
+    }
+  }
+
+  private var kind: RycoInboxRowStyle.Kind {
+    row.card ? .card : chat.compact ? .compact : .regular
   }
 
   private func open() {
-    core.send(ChatsOpenedCommand(rowId: rowId))
+    core.send(ChatsOpenedCommand(rowId: row.id))
     router.open(ThreadRoute(environmentId: chat.environmentId, threadId: chat.threadId))
   }
 
-  /// Runs an entry of the menu or of the swipe's Snooze.
-  private func run(_ id: String) {
-    guard let action = ((actions?.menu ?? []) + (actions?.snooze ?? [])).first(where: { $0.id == id })
-    else { return }
-    runner.run(action, on: rowId, swipe: swipe)
-  }
+  private func showDetails() { runner.showDetails(of: row.id, swipe: swipe) }
 
-  private var pin: RycoSwipeAction? {
-    actions.map { actions in
-      let title = actions.pinned ? "Unpin" : "Pin"
-      return RycoSwipeAction(
-        title, systemImage: actions.pinned ? "pin.slash" : "pin", tone: .accent,
-        accessibilityLabel: "\(title) \(chat.title)"
-      ) { runner.run(actions.pin, on: rowId, swipe: swipe) }
-    }
-  }
+  private func run(_ action: ChatsRowAction) { runner.run(action, on: row.id, swipe: swipe) }
 
-  private var archive: RycoSwipeAction? {
-    actions?.archive.map { action in
-      RycoSwipeAction(
-        "Archive", systemImage: "archivebox", tone: .primary,
-        accessibilityLabel: "Archive \(chat.title)", dismissesRow: action.dismisses
-      ) { runner.run(action, on: rowId, swipe: swipe) }
-    }
-  }
-
-  private var snooze: RycoSwipeAction? {
-    guard let entries = actions?.snooze, !entries.isEmpty else { return nil }
-    return RycoSwipeAction(
-      "Snooze", systemImage: "clock", tone: .secondary,
-      accessibilityLabel: "Choose when to snooze \(chat.title)",
-      menu: entries.map(RycoMenuAction.init), menuTitle: "Snooze until", onSelect: run)
-  }
-}
-
-extension RycoMenuAction {
-  init(_ action: ChatsRowAction) {
-    self.init(id: action.id, title: action.title, isDisabled: !action.enabled)
-  }
-}
-
-/// What a chat's card says.
-private struct ChatCard: View {
-  let chat: ChatsRowContentChat
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: .ryco.x2) {
-      titleLine
-      if let parent = chat.parentTitle {
-        HStack(spacing: .ryco.x1) {
-          RycoSymbol("arrow.turn.left.up", size: 10).foregroundStyle(.ryco.iconSubtle)
-          Text("from \(parent)")
-            .rycoFont(.caption)
-            .foregroundStyle(.ryco.foregroundTertiary)
-            .lineLimit(1)
-        }
-        .padding(.leading, .ryco.x4)
-        .padding(.top, -.ryco.x1)
-      }
-      projectLine
-      workspaceLine
-      if chat.status != nil || chat.woke || chat.roleLabel != nil || chat.queue != nil
-        || chat.snoozed != nil
-      {
-        statusLine
-      }
-    }
-  }
-
-  private var titleLine: some View {
-    HStack(alignment: .top, spacing: .ryco.x2) {
-      StatusDot(state: chat.state, woke: chat.woke).padding(.top, .ryco.x1_5)
-      Text(chat.title)
-        .rycoFont(size: 15, lineHeight: 20, .medium)
-        .foregroundStyle(.ryco.foreground)
-        .multilineTextAlignment(.leading)
-        .lineLimit(2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      Text(chat.timeLabel)
-        .rycoFont(.caption)
-        .monospacedDigit()
-        .foregroundStyle(.ryco.foregroundTertiary)
-        .padding(.top, .ryco.x0_5)
-        .fixedSize()
-    }
-  }
-
-  private var projectLine: some View {
-    HStack(spacing: .ryco.x1_5) {
-      if let icon = chat.projectIcon {
-        ProjectIconView(icon: icon, size: 16)
-      } else {
-        RycoGlyphIcon(.message, size: 13)
-          .foregroundStyle(.ryco.iconSubtle)
-          .frame(width: 16, height: 16)
-      }
-      Text(chat.projectLabel)
-        .rycoFont(.label, .medium)
-        .foregroundStyle(.ryco.foregroundMuted)
-        .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      if let request = chat.changeRequest {
-        RycoChangeRequestBadge(
-          request.label, kind: .init(request.kind), tone: .init(request.tone),
-          accessibilityLabel: request.accessibilityLabel)
-      }
-      RycoProviderIcon(driver: chat.providerDriver, size: 15)
-        .padding(.leading, .ryco.x1)
-        .accessibilityHidden(true)
-    }
-  }
-
-  private var workspaceLine: some View {
-    HStack(spacing: .ryco.x1_5) {
-      RycoGlyphIcon(workspaceGlyph, size: 13).foregroundStyle(.ryco.iconSubtle)
-      Text(chat.workspaceLabel)
-        .lineLimit(1)
-        .truncationMode(.middle)
-        .frame(maxWidth: .infinity, alignment: .leading)
-      HStack(spacing: .ryco.x1) {
-        RycoMachineIcon(.init(chat.machineKind), size: 12)
-        Text(chat.machineLabel).lineLimit(1)
-      }
-      .atMost(width: 120)
-    }
-    .rycoFont(.caption)
-    .foregroundStyle(.ryco.foregroundTertiary)
-  }
-
-  /// A chat works in one plain folder: no branch glyph to imply Git.
-  private var workspaceGlyph: RycoGlyph {
-    switch chat.workspace {
-    case .folder: .folder
-    case .worktree: .gitFork
-    case .original: .gitBranch
-    }
-  }
-
-  private var statusLine: some View {
-    RycoFlow(spacing: .ryco.x2) {
-      if chat.woke {
-        Text("Woke").rycoFont(.label, .medium).foregroundStyle(.ryco.warning)
-      }
-      if let status = chat.status {
-        Text(status).rycoFont(.label, .medium).foregroundStyle(chat.state.textColor)
-      }
-      if let role = chat.roleLabel { note(role) }
-      if let queue = chat.queue { RycoFollowUpQueueMark(queue.label, isHeld: queue.held) }
-      if let snoozed = chat.snoozed { note(snoozed) }
-    }
-  }
-
-  private func note(_ text: String) -> some View {
-    Text(text).rycoFont(.label).foregroundStyle(.ryco.foregroundTertiary)
-  }
-}
-
-extension View {
-  /// As wide as the content, up to a limit.
-  func atMost(width: CGFloat) -> some View {
-    frame(maxWidth: width, alignment: .leading).fixedSize(horizontal: true, vertical: false)
-  }
-}
-
-private struct StatusDot: View {
-  let state: ChatsRowState
-  let woke: Bool
-
-  var body: some View {
-    Group {
-      if woke {
-        Circle().fill(.ryco.warning)
-      } else {
-        switch state {
-        case .needsInput, .limited: Circle().fill(.ryco.warning)
-        case .deliveryUnknown, .error: Circle().fill(.ryco.dangerForeground)
-        case .working, .connecting: Circle().fill(.ryco.accent)
-        case .reconnecting: Circle().strokeBorder(.ryco.warning, lineWidth: 2)
-        case .offline, .idle: Circle().strokeBorder(.ryco.foregroundTertiary, lineWidth: 1)
-        case .settled: Circle().fill(.ryco.foregroundTertiary)
-        }
-      }
-    }
-    .frame(width: 8, height: 8)
-  }
-}
-
-extension ChatsRowState {
-  fileprivate var textColor: Color {
-    switch self {
-    case .needsInput, .reconnecting, .limited: .ryco.warning
-    case .deliveryUnknown, .error: .ryco.dangerForeground
-    case .working, .connecting: .ryco.accentStrong
-    case .offline, .idle, .settled: .ryco.foregroundTertiary
-    }
-  }
-}
-
-extension RycoChangeRequestBadge.Kind {
-  fileprivate init(_ kind: ChatsChangeRequestKind) {
-    switch kind {
-    case .pullRequest: self = .pullRequest
-    case .issue: self = .issue
-    case .workItem: self = .workItem
-    }
-  }
-}
-
-extension RycoChangeRequestBadge.Tone {
-  fileprivate init(_ tone: ChatsChangeRequestTone) {
-    switch tone {
-    case .open: self = .open
-    case .draft: self = .draft
-    case .merged: self = .merged
-    case .closed: self = .closed
-    case .neutral: self = .neutral
+  /// - Parameter menu: what holding the button offers.
+  private func block(
+    _ action: ChatsRowAction, tone: RycoSwipeAction.Tone, menu: [ChatsRowAction] = []
+  ) -> RycoSwipeAction {
+    RycoSwipeAction(
+      action.shortTitle, glyph: .init(action.icon), tone: tone,
+      accessibilityLabel: "\(action.title) \(chat.title)", dismissesRow: action.dismisses,
+      menu: menu.map(RycoMenuAction.init), menuTitle: words.snoozeUntil,
+      menuHint: words.holdForMore
+    ) { id in
+      if let time = menu.first(where: { $0.id == id }) { run(time) }
+    } action: {
+      run(action)
     }
   }
 }

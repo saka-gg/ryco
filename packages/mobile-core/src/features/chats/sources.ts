@@ -41,7 +41,10 @@ import {
   type MachinePickerFacts,
   type MachinePickerFactSources,
 } from "./model/machinePickerModel.ts";
-import { workspaceConnectionNotice } from "./model/workspaceConnectionStatus.ts";
+import {
+  workspaceConnectionNotice,
+  workspaceConnectionStateOf,
+} from "./model/workspaceConnectionStatus.ts";
 import {
   deriveWorkspaceShellSummary,
   directWorkspaceEnvironment,
@@ -190,7 +193,7 @@ export function reconnectingMachines(
   );
 }
 
-/** How the workspace is connected: which machines come back, and the line over the list. */
+/** How the workspace is connected: which machines come back, and what to say of it. */
 export function connectionSource(core: Pick<PhoneCore, "hub" | "registry">) {
   const { catalog } = core.registry;
   const rows = connectionRowsSource(core);
@@ -231,7 +234,17 @@ export function connectionSource(core: Pick<PhoneCore, "hub" | "registry">) {
         failing: recovery.failing,
         stopped: recovery.stopped,
       });
-      return { reconnecting, notice };
+      return {
+        reconnecting,
+        // Machines on their way back, and why none comes, are said by `reconnecting` and `stopped`.
+        notice:
+          notice === null
+            ? null
+            : { state: workspaceConnectionStateOf(workspace), canRetry: notice.canRetry },
+        phoneOffline: workspace.networkStatus === "offline",
+        /** Only once nothing is on its way: a machine that answers needs no advice. */
+        stopped: workspace.hasReadyEnvironment || reconnecting.size > 0 ? null : recovery.stopped,
+      };
     },
     subscribe: (listener: () => void) =>
       subscribeAll(

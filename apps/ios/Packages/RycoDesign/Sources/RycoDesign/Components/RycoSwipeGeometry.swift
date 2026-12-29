@@ -95,3 +95,35 @@ struct RycoSwipeGeometry: Equatable {
     return min(max((value - range.lowerBound) / length, 0), 1)
   }
 }
+
+/// The same for ``RycoSwipeStyle/blocks``: the row uncovers blocks that stand still.
+struct RycoSwipeBlocks: Equatable {
+  static let width: CGFloat = 72
+  /// The row stays open past these, and past the last a release runs the full-swipe action.
+  private static let opensLeading: CGFloat = 40
+  private static let opensTrailing: CGFloat = 60
+  private static let fullSwipe: CGFloat = 250
+  private static let mostLeading: CGFloat = 100
+
+  let leading: Int
+  let trailing: Int
+  let hasFullSwipe: Bool
+
+  /// A row open to one side only closes; it opens to the other with the next swipe.
+  func offset(start: CGFloat, wanted: CGFloat) -> CGFloat {
+    if wanted < 0 {
+      if start > 0 || trailing == 0 { return 0 }
+      return hasFullSwipe ? wanted : max(wanted, -Self.width * CGFloat(trailing))
+    }
+    return start < 0 || leading == 0 ? 0 : min(wanted, Self.mostLeading)
+  }
+
+  func isArmed(_ offset: CGFloat) -> Bool { hasFullSwipe && offset < -Self.fullSwipe }
+
+  /// Where the row settles once the finger is up.
+  func rest(start: CGFloat, moved: CGFloat) -> CGFloat {
+    let end = offset(start: start, wanted: start + moved)
+    if end < -Self.opensTrailing { return -Self.width * CGFloat(trailing) }
+    return end > Self.opensLeading ? Self.width * CGFloat(leading) : 0
+  }
+}

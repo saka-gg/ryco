@@ -91,6 +91,19 @@ struct ScratchNode {
     try await post("second-node", [String: String]())
   }
 
+  /// The days `scripts/busyDay.ts` can bring about.
+  enum Scene: String { case busy, quiet, one, empty, many }
+
+  /// Starts the machines of a day. A link to each: the MacBook M5, the MacBook Pro M4, the Desktop.
+  func startScene(_ scene: Scene) async throws -> [String] {
+    try await post("scene", ["scene": scene.rawValue]).split(separator: "\n").map(String.init)
+  }
+
+  /// Stops one of the scene's machines, or starts it again.
+  func setSceneMachine(_ machine: Int, online: Bool) async throws {
+    _ = try await post(online ? "scene-online" : "scene-offline", ["machine": machine])
+  }
+
   /// Stops the node, and starts it again as it was. Every test shares it, so bring it back.
   func setOnline(_ isOnline: Bool) async throws {
     _ = try await post(isOnline ? "online" : "offline", [String: String]())
@@ -144,8 +157,8 @@ struct ScratchNode {
   private func post(_ path: String, body: Data) async throws -> String {
     var request = URLRequest(url: control.appending(path: path))
     request.httpMethod = "POST"
-    // Starting a second node takes a while.
-    request.timeoutInterval = 180
+    // Starting other nodes takes a while.
+    request.timeoutInterval = 300
     request.httpBody = body
     let (data, response) = try await URLSession.shared.data(for: request)
     let text = String(decoding: data, as: UTF8.self)

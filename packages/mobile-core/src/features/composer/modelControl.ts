@@ -35,6 +35,7 @@ import {
   summarizeComposerTuning,
   type ComposerTuningChange,
 } from "./model/composerFooterModel.ts";
+import { contextWindowOptionOf } from "./model/contextWindowSummary.ts";
 import {
   liveThreadModelSelectionSupported,
   mobileThreadModelSelectionSync,
@@ -72,6 +73,16 @@ const tuningOf = ({ modelPicker, selectedModel, draft }: ChatFacts) =>
   modelPicker && selectedModel
     ? resolveComposerTuning({ model: modelPicker, selection: selectedModel, prompt: draft.text })
     : null;
+
+/** The selected model's context window ("1m"): what was chosen, else the model's default. */
+export function contextWindowSizeOf(chat: ChatFacts): string | null {
+  const { selectedModel } = chat;
+  const descriptor = getModelSelectionOptionDescriptors(selectedModel, capabilitiesOf(chat)).find(
+    ({ id }) => id === "contextWindow",
+  );
+  const value = getProviderOptionCurrentValue(descriptor) ?? contextWindowOptionOf(selectedModel);
+  return typeof value === "string" ? value : null;
+}
 
 /** The dial: effort (or thinking) stops, the speed button, the context window. */
 function dialOf(chat: ChatFacts) {

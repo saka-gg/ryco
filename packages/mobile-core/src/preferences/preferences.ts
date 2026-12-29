@@ -100,6 +100,8 @@ const PREFERENCES = {
   ]),
   /** The chip chosen over the Chats list. Unset means all. The Expo app does not remember it. */
   chatsFilter: oneOf<ChatsFilter>(CHATS_FILTERS),
+  /** The chats that work are folded to one line. Unset means no. The Expo app has no such fold. */
+  chatsWorkingFolded: flag,
   /**
    * Keep bounded recent conversation text on this device so a thread opens with
    * its last messages before any connection is ready. Unset means on.

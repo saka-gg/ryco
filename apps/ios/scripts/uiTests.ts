@@ -7,6 +7,7 @@ import * as http from "node:http";
 import * as net from "node:net";
 import * as path from "node:path";
 
+import { startBusyDay, type Scene } from "./busyDay.ts";
 import { onlyTestingArguments } from "./onlyTests.ts";
 import { AGENT_REPLY, AGENT_REPLY_END } from "./scratchAgent.ts";
 import type { ScratchNode } from "./scratchNode.ts";
@@ -31,6 +32,8 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * `POST /repository` with `{title}` for a project with a history, as `{id, folder}`,
  * `POST /send` with `{threadId, text}` to have a message arrive from elsewhere,
  * `POST /second-node` for a link to another node with a checkout of the same repository,
+ * `POST /scene` with `{scene}` for a link to each machine of `busyDay.ts`, and `POST /scene-offline`
+ * and `POST /scene-online` with `{machine}` to stop one of them and start it again,
  * `POST /push` with an APNs payload to have the simulator get a notification,
  * `POST /pending-approval` with `{threadId}` for the id of what a chat waits for,
  * `POST /offline` and `POST /online` to stop the node and start it again, and
@@ -41,10 +44,12 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
 async function startControl(
   node: ScratchNode,
   secondNode: () => Promise<ScratchNode>,
+  startScene: (scene: Scene) => Promise<ReadonlyArray<ScratchNode>>,
   simulator: string,
   app: SimulatorApp,
   requests: ControlRequests,
 ) {
+  let scene: ReadonlyArray<ScratchNode> = [];
   const answer = async (request: http.IncomingMessage): Promise<string> => {
     let body = "";
     for await (const chunk of request) body += String(chunk);
@@ -63,6 +68,16 @@ async function startControl(
       return JSON.stringify(await node.addRepository(title));
     }
     if (request.url === "/second-node") return (await secondNode()).pairingUrl();
+    if (request.url === "/scene") {
+      scene = await startScene((JSON.parse(body) as { scene: Scene }).scene);
+      return (await Promise.all(scene.map((machine) => machine.pairingUrl()))).join("\n");
+    }
+    if (request.url === "/scene-offline" || request.url === "/scene-online") {
+      const machine = scene[(JSON.parse(body) as { machine: number }).machine];
+      if (machine === undefined) throw new Error("The scene has no such machine.");
+      await (request.url === "/scene-online" ? machine.resume() : machine.pause());
+      return "";
+    }
     if (request.url === "/push") {
       execFileSync("xcrun", ["simctl", "push", simulator, APP, "-"], { input: body });
       return "";
@@ -205,6 +220,16 @@ export async function runUITests(run: UITestRun): Promise<void> {
   const onlyTesting = onlyTestingArguments(run.only);
   execFileSync(path.join(ios, "scripts/generate.sh"), { stdio: "inherit" });
   const nodes: Array<Promise<ScratchNode>> = [];
+  const scenes: Array<ReturnType<typeof startBusyDay>> = [];
+  const stopScene = (scene: ReturnType<typeof startBusyDay>) =>
+    scene.then((machines) => Promise.all(machines.map((machine) => machine.stop())));
+  /** One at a time: a scene is up to three nodes. */
+  const startScene = async (scene: Scene) => {
+    await Promise.allSettled(scenes.splice(0).map(stopScene));
+    const starting = startBusyDay(scene);
+    scenes.push(starting);
+    return starting;
+  };
   const startNode = () => {
     const starting = run.startNode();
     nodes.push(starting);
@@ -212,7 +237,10 @@ export async function runUITests(run: UITestRun): Promise<void> {
   };
   /** After a failure as well: a node that is still starting can only be stopped once it has. */
   const stopNodes = () =>
-    Promise.allSettled(nodes.map((starting) => starting.then((node) => node.stop())));
+    Promise.allSettled([
+      ...nodes.map((starting) => starting.then((node) => node.stop())),
+      ...scenes.map(stopScene),
+    ]);
   let held: string | undefined;
   let stopping = false;
   const stopOnSignal = () => {
@@ -249,7 +277,13 @@ export async function runUITests(run: UITestRun): Promise<void> {
     const app = simulatorApp(simulator.udid);
     const control = await startControl(
       node,
-      () => (second ??= startNode()),
+      // With a chat, or its project would not be listed.
+      () =>
+        (second ??= startNode().then(async (machine) => {
+          await machine.startThread("Chat on the second machine", "Say hello");
+          return machine;
+        })),
+      startScene,
       simulator.udid,
       app,
       prepared?.requests ?? {},

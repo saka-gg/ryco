@@ -148,7 +148,6 @@ public enum RycoColorToken: String, CaseIterable, Sendable {
   case machineOffline
   case machineAvatar
   case machineIcon
-  case machineMuted
   case machineManage
   case spinner
 
@@ -258,7 +257,6 @@ public enum RycoColorToken: String, CaseIterable, Sendable {
     case .machineOffline: ("#6e6e78", "#6e6e78")
     case .machineAvatar: ("rgba(0,0,0,0.06)", "rgba(255,255,255,0.08)")
     case .machineIcon: ("#262626", "#f2f2f4")
-    case .machineMuted: ("#8e8e93", "#8e8e98")
     case .machineManage: ("#1567a0", "#8ab4ff")
     case .spinner: ("#999999", "#999999")
     }
@@ -275,7 +273,6 @@ public enum RycoColorToken: String, CaseIterable, Sendable {
       .machineOffline,
       .machineAvatar,
       .machineIcon,
-      .machineMuted,
       .machineManage,
       .spinner:
       nil

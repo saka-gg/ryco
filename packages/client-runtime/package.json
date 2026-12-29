@@ -747,6 +747,10 @@
       "types": "./src/i18n/catalogs/en/mobileGit.ts",
       "import": "./src/i18n/catalogs/en/mobileGit.ts"
     },
+    "./i18n/messages/mobileHome": {
+      "types": "./src/i18n/catalogs/en/mobileHome.ts",
+      "import": "./src/i18n/catalogs/en/mobileHome.ts"
+    },
     "./i18n/messages/mobileMachine": {
       "types": "./src/i18n/catalogs/en/mobileMachine.ts",
       "import": "./src/i18n/catalogs/en/mobileMachine.ts"

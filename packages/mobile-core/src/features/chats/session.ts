@@ -25,15 +25,13 @@ import {
   type ChatsAction,
   type ChatsState,
 } from "./model/chatsState.ts";
+import { epochOf, untilLabel, type HomeTexts } from "./model/homeWords.ts";
 import { createHomeThreadPrefetch } from "./model/homeThreadPrefetchModel.ts";
 import { MOBILE_SETTLED_PAGE_SIZE } from "./model/inboxListModel.ts";
 import type { InboxThreadRow } from "./model/inboxModel.ts";
 import type { InboxRowCommand } from "./model/inboxRowCommand.ts";
-import {
-  mayDispatchThreadCommands,
-  readThreadUndoContext,
-  undoFailureAlert,
-} from "./model/undoContext.ts";
+import { mayDispatchThreadCommands, readThreadUndoContext } from "./model/undoContext.ts";
+import { homeTexts } from "./texts.ts";
 
 /** The host installs it (`host/polyfills/crypto.ts`); this package compiles without DOM types. */
 declare const crypto: { readonly randomUUID: () => string };
@@ -66,6 +64,29 @@ function toggled<Value>(values: ReadonlySet<Value>, value: Value): ReadonlySet<V
   return next;
 }
 
+const DONE_WORD = {
+  archive: "undo.archived",
+  settle: "undo.settled",
+  snooze: "undo.snoozed",
+  hide: "undo.hidden",
+  unpin: "undo.unpinned",
+} as const satisfies Record<SidebarUndoNotice["action"], string>;
+
+const FAILURE_TITLE = {
+  "thread.archive": "failure.archive",
+  "thread.unarchive": "failure.restore",
+  "thread.snooze": "failure.snooze",
+  "thread.unsnooze": "failure.snooze",
+} as const;
+
+/** What failed, by the command that did. */
+const failureTitle = (type: InboxRowCommand["command"]["type"], t: HomeTexts) =>
+  t(
+    Object.hasOwn(FAILURE_TITLE, type)
+      ? FAILURE_TITLE[type as keyof typeof FAILURE_TITLE]
+      : "failure.update",
+  );
+
 export interface AlertCopy {
   readonly title: string;
   readonly message: string;
@@ -81,6 +102,12 @@ export function createChatsSession(core: PhoneCore) {
   const focused = createCell(true);
   const { threadPins: pins, wokeSeen } = core;
   const notices = createCell<readonly SidebarUndoNotice[]>([]);
+  /** How often the list was pulled down for which the machines are still asked. */
+  const checking = createCell(0);
+  /** Waiting chats. A conversation that is no longer followed may hold what was asked before. */
+  const waits = new Set<string>();
+  /** Until when each chat was last snoozed here, for the notice that says so. */
+  const snoozedUntil = new Map<string, string>();
   const apis = createEnvironmentApiLookup({
     canReadConnections: () => true,
     readClient: (environmentId) => supervisor.read(environmentId)?.client ?? null,
@@ -115,7 +142,11 @@ export function createChatsSession(core: PhoneCore) {
     newCommandId,
     changed: notices.write,
     failed: (error) => {
-      undoFailure = undoFailureAlert(error);
+      const t = homeTexts.read();
+      undoFailure = {
+        title: t("failure.undo"),
+        message: error instanceof Error ? error.message : t("failure.undoRequest"),
+      };
     },
   });
 
@@ -124,15 +155,16 @@ export function createChatsSession(core: PhoneCore) {
       supervisor.retainThreadDetailSubscription(ref.environmentId, ref.threadId, {
         speculative: true,
       }),
-    isDetailLoaded: (ref) => selectThreadLiveDetailLoaded(useStore.getState(), ref),
+    isDetailLoaded: (ref) =>
+      !waits.has(scopedThreadKey(ref)) && selectThreadLiveDetailLoaded(useStore.getState(), ref),
     // Only a machine that is live already: a prefetch never asks for a connection.
     canRetain: (ref) => readEnvironmentMutationReady(ref.environmentId),
     keyOf: scopedThreadKey,
   });
 
-  const change = (action: ChatsAction) => {
+  const change = (...actions: ReadonlyArray<ChatsAction>) => {
     const before = view.read();
-    const chats = reduceChatsState(before.chats, action);
+    const chats = actions.reduce(reduceChatsState, before.chats);
     if (chatsListKey(chats) !== chatsListKey(before.chats)) view.write(openView(chats));
   };
 
@@ -153,19 +185,32 @@ export function createChatsSession(core: PhoneCore) {
     pins,
     wokeSeen,
     notices,
+    checking,
+    waits,
     prefetch,
     readApi: apis.read,
     selectFilter: (filter: ChatsFilter) => preferences.updatePreferences({ chatsFilter: filter }),
-    selectMachine: (machineId: string | null) =>
-      change({
-        type: "set-node-scope",
-        environmentId: machineId === null ? null : EnvironmentId.make(machineId),
-      }),
-    selectProject: (projectKey: string | null) => change({ type: "set-project-scope", projectKey }),
-    clearFilters: () => {
-      change({ type: "clear-filters" });
-      preferences.updatePreferences({ chatsFilter: "all" });
+    /** The project stays: it may live on several machines, and its chip says what is shown. */
+    selectMachine: (machineId: string | null) => {
+      const projectKey = view.read().chats.projectScope;
+      change(
+        {
+          type: "set-node-scope",
+          environmentId: machineId === null ? null : EnvironmentId.make(machineId),
+        },
+        { type: "set-project-scope", projectKey },
+      );
     },
+    selectProject: (projectKey: string | null) => change({ type: "set-project-scope", projectKey }),
+    clearScope: () =>
+      change(
+        { type: "set-node-scope", environmentId: null },
+        { type: "set-project-scope", projectKey: null },
+      ),
+    toggleWorking: () =>
+      preferences.updatePreferences({
+        chatsWorkingFolded: preferences.getPreferencesSnapshot().chatsWorkingFolded !== true,
+      }),
     toggleShelf: (shelf: ChatsShelf) => {
       const current = view.read();
       view.write({ ...current, openShelves: toggled(current.openShelves, shelf) });
@@ -186,13 +231,19 @@ export function createChatsSession(core: PhoneCore) {
       row: Pick<InboxThreadRow, "environmentId" | "threadId">,
       request: InboxRowCommand,
     ): Promise<AlertCopy | null> => {
+      const { command } = request;
+      const ref = scopeThreadRef(row.environmentId, row.threadId);
+      if (command.type === "thread.snooze") {
+        snoozedUntil.set(scopedThreadKey(ref), command.snoozedUntil);
+      }
       try {
-        await history.dispatch(scopeThreadRef(row.environmentId, row.threadId), request.command);
+        await history.dispatch(ref, command);
         return null;
       } catch (error) {
+        const t = homeTexts.read();
         return {
-          title: request.failureTitle,
-          message: error instanceof Error ? error.message : "The request failed.",
+          title: failureTitle(command.type, t),
+          message: error instanceof Error ? error.message : t("failure.request"),
         };
       }
     },
@@ -202,6 +253,30 @@ export function createChatsSession(core: PhoneCore) {
       const target = scopeThreadRef(row.environmentId, row.threadId);
       applyThreadPin({ target, threadKey: row.key, pinned }, pins, history);
       return true;
+    },
+    /** The newest action that can be undone, in the words of the list. */
+    notice: (t: HomeTexts) => {
+      const notice = notices.read().at(-1);
+      if (!notice) return null;
+      const until = epochOf(snoozedUntil.get(scopedThreadKey(notice.target)));
+      const done = t(DONE_WORD[notice.action]);
+      return {
+        id: notice.id,
+        message: notice.applying
+          ? t("undo.updating")
+          : (notice.copy?.title ??
+            (notice.action === "snooze" && until !== null
+              ? t("row.snoozedUntil", { time: untilLabel(until, Date.now(), t) })
+              : done)),
+        detail: notice.copy?.description ?? null,
+        actionLabel: t(notice.pending ? "undo.running" : "undo.action"),
+        undoLabel:
+          notice.copy?.undoLabel ??
+          (notice.threadTitle
+            ? t("undo.label", { action: done, title: notice.threadTitle })
+            : t("undo.action")),
+        undoDisabled: notice.pending,
+      };
     },
     undo: async (noticeId: number): Promise<AlertCopy | null> => {
       await history.undo(noticeId);
