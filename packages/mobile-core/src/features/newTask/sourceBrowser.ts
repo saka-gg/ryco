@@ -2,6 +2,8 @@ import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileTaskSourceMessages } from "@ryco/client-runtime/i18n/messages/mobileTaskSource";
 import { PULL_REQUESTS_LIST_LIMIT } from "@ryco/client-runtime/state/pull-request-review";
 import type { DraftWorktreeSource } from "@ryco/client-runtime/state/composer";
+import { WorkItemProviderError } from "@ryco/contracts/work-items";
+import * as Schema from "effect/Schema";
 
 import type { TopicValue } from "../../bridge/implement.ts";
 import { createCell, derived, subscribeAll } from "../../bridge/source.ts";
@@ -25,6 +27,7 @@ import type { TaskSourceReads } from "./sourceReads.ts";
 
 type SourcesValue = TopicValue<(typeof newTaskContract)["topics"]["sources"]>;
 
+const isWorkItemError = Schema.is(WorkItemProviderError);
 const SEARCH_LIMIT = 50;
 const SEARCH_DELAY_MS = 250;
 /** A search the page has nothing for asks the host from here on. */
@@ -205,10 +208,13 @@ export function openTaskSourceBrowser(
     followSearch();
   }
 
-  const reasonOf = (cause: unknown) =>
-    cause instanceof Error && cause.message.trim() !== ""
-      ? hostReason(cause.message)
+  const reasonOf = (cause: unknown) => {
+    // Jira's errors carry their sentence in `detail` and have no message.
+    const said = isWorkItemError(cause) ? cause.detail : (cause as Error)?.message;
+    return typeof said === "string" && said.trim() !== ""
+      ? hostReason(said)
       : taskSourceText()("failedDetail");
+  };
 
   /** The rows on screen now: the page's, or what the host found. */
   function visible() {

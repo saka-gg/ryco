@@ -184,14 +184,27 @@ import XCTest
     app.buttons["newtask.location.source"].tap()
     try require(source("pr:51"), "The known list does not show at once.", within: 3)
     screenshotInBothAppearances("source reading again")
-    try await node.setForge("pulls", .refused)
-    element("newtask.source.list").swipeDown()
     let note = app.staticTexts["newtask.source.note"]
+    // A pull while it still reads would join that read, which succeeds.
+    try waitUntil(note, "stays after the list was read", within: 60) { !$0.exists }
+    try await node.setForge("pulls", .refused)
+    let list = element("newtask.source.list")
+    list.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.1))
+      .press(
+        forDuration: 0.1,
+        thenDragTo: list.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.9)))
     let said = note.waitForExistence(timeout: 40)
     screenshotInBothAppearances("source refused")
     XCTAssertTrue(said, "Nothing says that the list is an old one.")
     XCTAssertTrue(source("pr:51").exists, "The known list went away.")
     try await node.setForge("pulls", nil)
+
+    kind("Jira").tap()
+    try require(
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'link'")).firstMatch,
+      "Nothing says that the project has no Jira.", within: 60)
+    screenshotInBothAppearances("source without jira")
+    kind("Pull request").tap()
 
     try await setForgeOnline(false)
     try waitUntil(note, "does not say that the machine is away", within: 60) {
@@ -214,13 +227,10 @@ import XCTest
   }
 
   func testSaysThatFilesComeLater() async throws {
-    let picture = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
-    let image = UIGraphicsImageRenderer(size: .init(width: 40, height: 40)).image {
-      UIColor.systemOrange.setFill()
-      $0.fill(.init(x: 0, y: 0, width: 40, height: 40))
-    }
-    try XCTUnwrap(image.pngData()).write(to: picture)
-    app.launchEnvironment["RYCO_PICKED_FILES"] = picture.path
+    // Pictures go along with the first message; other files need a chat to be put into.
+    let notes = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).txt")
+    try "Look at the login first.".write(to: notes, atomically: true, encoding: .utf8)
+    app.launchEnvironment["RYCO_PICKED_FILES"] = notes.path
     try await openTask()
     try openPicker()
     try choose("pr:51")
@@ -229,7 +239,7 @@ import XCTest
     let files = app.buttons["Choose Files"]
     try require(files, "The attach menu did not open.")
     files.tap()
-    try require(app.buttons["composer.attachment.remove"].firstMatch, "The picture is missing.")
+    try require(app.buttons["composer.attachment.remove"].firstMatch, "The file is missing.")
     let why = app.staticTexts["composer.note"]
     let blocked = why.waitForExistence(timeout: 20)
     screenshotInBothAppearances("task blocked by a file")

@@ -19,7 +19,7 @@ struct NewTaskLocationButton: View {
     Button {
       choosesSource = false
       // The names of a new worktree need the room of the whole sheet.
-      detent = location.kind == .newWorktree ? .large : .medium
+      detent = location.kind == .newWorktree || textSize.isAccessibilitySize ? .large : .medium
       isOpen = true
     } label: {
       VStack(spacing: .ryco.x0_5) {

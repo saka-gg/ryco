@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { useStore } from "@ryco/client-runtime/state/threads";
+import { WorkItemProviderError } from "@ryco/contracts/work-items";
 import { ThreadId } from "@ryco/contracts/base-schemas";
 
 import {
@@ -56,6 +57,7 @@ const issue = (number: number, title: string) => ({
   labels: [],
 });
 const listIssues = vi.fn();
+const listWorkItems = vi.fn();
 const searchIssues = vi.fn();
 const createWorktree = vi.fn();
 let host: Host;
@@ -98,6 +100,7 @@ const boot = (storage?: Map<string, string>) =>
         }),
       },
       sourceControl: { listIssues, searchIssues },
+      workItems: { list: listWorkItems },
       git: { createWorktreeForProject: createWorktree },
     },
   });
@@ -722,6 +725,23 @@ describe("a task from a branch, pull request or issue", () => {
     listIssues.mockResolvedValue([issue(42, "Fix the login")]);
     await screen.run("refreshSources");
     await eventually(() => expect(titles(sources)).toEqual(["#42 Fix the login"]));
+    sources.close();
+  });
+
+  it("says why a project has no Jira items", async () => {
+    listWorkItems.mockRejectedValue(
+      new WorkItemProviderError({
+        provider: "jira",
+        operation: "workItems.resolveProject",
+        detail: "This project is not linked to Jira yet.",
+      }),
+    );
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    const sources = await sourcesOf(screen, "workItem");
+    await eventually(() =>
+      expect(sources.read().state.empty?.detail).toBe("This project is not linked to Jira yet."),
+    );
     sources.close();
   });
 
