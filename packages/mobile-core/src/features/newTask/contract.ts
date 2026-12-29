@@ -251,7 +251,7 @@ export const newTaskContract = defineFeature("newTask", {
               Schema.Struct({
                 name: Schema.String,
                 isImage: Schema.Boolean,
-                /** The app's copy; null when it could not be read. */
+                /** The app's copy; null when the other app did not hand it over. */
                 copy: Schema.NullOr(
                   Schema.Struct({
                     reference: Schema.String,
@@ -260,14 +260,12 @@ export const newTaskContract = defineFeature("newTask", {
                     sizeBytes: Schema.Int,
                   }).annotate({ identifier: "SharedCopy" }),
                 ),
-                /** Why there is none. */
-                problem: Schema.NullOr(Schema.String),
               }).annotate({ identifier: "SharedFile" }),
             ),
           }).annotate({ identifier: "Share" }),
         ),
       }),
-      /** False: the form is gone, and the share is still to be taken. */
+      /** False: the form is gone, sends already, or has no room. The share is still to be taken. */
       result: Done,
     }),
     /** Again from the step that failed, or once the machine is back. */

@@ -2,7 +2,7 @@ import { i18n } from "@ryco/client-runtime/i18n";
 import { mobileShortcutsMessages } from "@ryco/client-runtime/i18n/messages/mobileShortcuts";
 
 import { implementFeature, type Feature } from "../../bridge/implement.ts";
-import { derived, subscribeAll } from "../../bridge/source.ts";
+import { createCell, derived, subscribeAll } from "../../bridge/source.ts";
 import type { PhoneCore } from "../../runtime.ts";
 import { appAccessSource } from "../access/source.ts";
 import { buildInboxSections } from "../chats/model/inboxModel.ts";
@@ -17,6 +17,8 @@ export function shortcutsFeature(core: PhoneCore): Feature {
   const access = appAccessSource(core);
   const workspace = workspaceSource(core);
   const { preferences } = core;
+  /** Until the app says so, a title stays inside. */
+  const previews = createCell({ shown: false });
   /** Once this run knew the chats, none left means none: their machine was removed. */
   let wasKnown = false;
   const chatsOf = derived(
@@ -43,9 +45,21 @@ export function shortcutsFeature(core: PhoneCore): Feature {
         read: () => {
           const gate = access.read();
           const current = workspace.read();
-          if (gate !== "unlocked" || (!wasKnown && isWorkspaceUnknown(current))) {
-            const status = gate === "locked" ? ("locked" as const) : ("starting" as const);
-            return { state: { status, needsYou: null }, lists: { chats: [] } };
+          const nothing = (status: "locked" | "starting", machines: string[] | null = null) => ({
+            state: { status, machines, needsYou: null },
+            lists: { chats: [] },
+          });
+          if (gate === "locked") return nothing("locked");
+          // Whether titles may be kept is not known either while the preferences cannot be read.
+          const mayKeep =
+            preferences.isPreferencesHydrated() && !preferences.arePreferencesUnreadable();
+          if (gate !== "unlocked" || !mayKeep) return nothing("starting");
+          const keepsTitles = !preferences.isThreadContentTurnedOff();
+          if (!wasKnown && isWorkspaceUnknown(current)) {
+            return nothing(
+              "starting",
+              keepsTitles ? current.environments.map(({ environmentId }) => environmentId) : [],
+            );
           }
           wasKnown = true;
           const { chats, waiting } = chatsOf({
@@ -56,14 +70,23 @@ export function shortcutsFeature(core: PhoneCore): Feature {
           return {
             state: {
               status: "open" as const,
+              machines: null,
               needsYou: waiting && {
                 id: waiting.id,
-                title: waiting.title,
+                environmentId: waiting.environmentId,
                 path: waiting.path,
-                reason: t(waiting.failed ? "chat.failed" : "chat.needsYou"),
+                ...(keepsTitles && previews.read().shown
+                  ? {
+                      title: waiting.title,
+                      reason: t(waiting.failed ? "chat.failed" : "chat.needsYou"),
+                    }
+                  : {
+                      title: t(waiting.failed ? "chat.unnamedFailed" : "chat.unnamed"),
+                      reason: null,
+                    }),
               },
             },
-            lists: { chats },
+            lists: { chats: keepsTitles ? chats : [] },
           };
         },
         subscribe: (onChange) => {
@@ -74,6 +97,8 @@ export function shortcutsFeature(core: PhoneCore): Feature {
               access.subscribe,
               (changed) => core.settings.sharingMode.subscribe(changed),
               i18n.subscribe,
+              previews.subscribe,
+              preferences.subscribePreferences,
             ],
             onChange,
           );
@@ -91,6 +116,11 @@ export function shortcutsFeature(core: PhoneCore): Feature {
         },
       }),
     },
-    commands: {},
+    commands: {
+      reportPreviews: async ({ shown }) => {
+        previews.write({ shown });
+        return {};
+      },
+    },
   });
 }

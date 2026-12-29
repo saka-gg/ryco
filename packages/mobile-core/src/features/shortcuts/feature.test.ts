@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  LAPTOP,
   minutesAgo,
   project,
   startMachinesHost,
@@ -53,12 +54,17 @@ describe("what iOS shows outside the app", () => {
       const { state, lists } = outside.read();
       expect(state).toMatchObject({
         status: "open",
-        needsYou: { title: "Chat ask", path: "threads/studio/ask", reason: "Needs you" },
+        needsYou: { environmentId: STUDIO, path: "threads/studio/ask" },
       });
       expect(lists.chats.map(({ title }) => title)).toContain("Chat new");
       expect(lists.chats).toHaveLength(3);
       // Titles and where they lead, nothing else.
-      expect(Object.keys(lists.chats[0]!).toSorted()).toEqual(["id", "path", "title"]);
+      expect(Object.keys(lists.chats[0]!).toSorted()).toEqual([
+        "environmentId",
+        "id",
+        "path",
+        "title",
+      ]);
     });
 
     gate.status = "locked";
@@ -69,6 +75,45 @@ describe("what iOS shows outside the app", () => {
         lists: { chats: [] },
       }),
     );
+  });
+
+  it("names the waiting chat only where alerts show their text", async () => {
+    const outside = host.open("outside", {});
+    host.addMachine(STUDIO, "Mac Studio", "owner");
+    host.sync([thread("ask", { hasPendingUserInput: true })], {
+      projects: [project("ryco", "ryco")],
+    });
+    const unnamed = { title: "A chat needs you", reason: null, path: "threads/studio/ask" };
+    await eventually(() => expect(outside.read().state.needsYou).toMatchObject(unnamed));
+    await host.run("reportPreviews", { shown: true });
+    await eventually(() =>
+      expect(outside.read().state.needsYou).toMatchObject({
+        title: "Chat ask",
+        reason: "Needs you",
+      }),
+    );
+
+    // Titles are content this phone was told not to keep.
+    host.core.preferences.updatePreferences({ rememberThreadContent: false });
+    await eventually(() =>
+      expect(outside.read()).toMatchObject({
+        state: { status: "open", needsYou: unnamed },
+        lists: { chats: [] },
+      }),
+    );
+    host.core.preferences.updatePreferences({ rememberThreadContent: true });
+    await eventually(() => expect(outside.read().lists.chats).toHaveLength(1));
+  });
+
+  it("lets go of what was saved for a machine that is not listed any more", async () => {
+    const outside = host.open("outside", {});
+    host.addMachine(STUDIO, "Mac Studio", "owner");
+    host.addMachine(LAPTOP, "MacBook", "owner");
+    const machines = () => outside.read().state.machines?.toSorted();
+    await eventually(() => expect(machines()).toEqual([LAPTOP, STUDIO]));
+    expect(outside.read().state.status).toBe("starting");
+    host.core.registry.catalog.registryStore.getState().remove(LAPTOP);
+    await eventually(() => expect(machines()).toEqual([STUDIO]));
   });
 
   it("has nobody waiting without chats", () => {

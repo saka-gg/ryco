@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileShortcutsMessages } from "@ryco/client-runtime/i18n/messages/mobileShortcuts";
 import { PROMPT_LINK_LOOKUP_WAIT_MS } from "@ryco/client-runtime/promptLinks";
 import {
   getEnvironmentServerConfigsSnapshot,
@@ -100,8 +102,8 @@ interface FormState extends NewTaskChoices {
   readonly preferences: "waiting" | "loading" | "ready" | "failed";
   readonly usageFallback: NewTaskUsageFallback | null;
   readonly linkNotice: string | null;
-  /** What the screen was opened for was not on this phone any more. */
-  readonly shareGone: boolean;
+  /** What the share sheet left is no longer on this phone, or its files do not fit beside others. */
+  readonly shareNotice: "gone" | "waits" | null;
   /** The task on the Tasks page this starts a chat for; only an edited one has it. */
   readonly task: NewTaskTaskLink | null;
   readonly started: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null;
@@ -115,7 +117,6 @@ export interface IncomingShare {
     readonly name: string;
     readonly isImage: boolean;
     readonly copy: PickedFile | null;
-    readonly problem: string | null;
   }>;
 }
 
@@ -170,7 +171,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     preferences: "waiting",
     usageFallback: null,
     linkNotice: null,
-    shareGone: false,
+    shareNotice: null,
     task: editedDraft?.task ?? null,
     started: null,
   };
@@ -623,27 +624,40 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
   /** Shared files the draft shows as arriving, until the machine says which files it takes. */
   let sharedFiles: ReadonlyArray<{ readonly id: string; readonly file: PickedFile }> = [];
 
-  function receiveShare(share: IncomingShare | null): void {
+  const unreadable = (name: string) =>
+    i18n.translator(i18n.getSnapshot(), mobileShortcutsMessages)("share.unreadable", { name });
+
+  /** False leaves it where it is, for the next form. */
+  function receiveShare(share: IncomingShare | null): boolean {
     if (share === null) {
-      update({ shareGone: true });
-      return;
+      update({ shareNotice: "gone" });
+      return true;
+    }
+    // The task is on its way, and what joins now would not go with it.
+    if (state.started !== null || composer.attachments.isSending(ref)) return false;
+    const { files } = share;
+    const sizes = files.map(({ copy }) => copy?.sizeBytes ?? 0);
+    // One that is too large for any message is taken by an empty one, which says so.
+    if (!composer.attachments.isEmpty(ref) && !composer.attachments.hasRoom(ref, sizes)) {
+      update({ shareNotice: "waits" });
+      return false;
     }
     const text = joinSharedTexts([share.note, ...share.texts]);
     if (text !== "") drafts.replaceText(key, (current) => mergeIncomingShareText(current, text));
-    const { files } = share;
-    if (files.length === 0) return;
+    if (files.length === 0) return true;
     const ids = composer.attachments.begin(
       ref,
       files.map(({ name, isImage }) => ({ name, kind: isImage ? "image" : "file" })),
     );
     const arrived: Array<{ readonly id: string; readonly file: PickedFile }> = [];
-    for (const [index, { name, copy, problem }] of files.entries()) {
+    for (const [index, { name, copy }] of files.entries()) {
       const id = ids[index]!;
       if (copy) arrived.push({ id, file: copy });
-      else composer.attachments.fail(ref, id, problem ?? `Could not read '${name}'.`);
+      else composer.attachments.fail(ref, id, unreadable(name));
     }
     sharedFiles = [...sharedFiles, ...arrived];
     attachShared(read());
+    return true;
   }
 
   /** An image a message carries itself fits every machine; any other file waits for its settings. */
@@ -815,7 +829,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     },
     dismissLinkNotice: () => update({ linkNotice: null }),
     receiveShare,
-    dismissShareNotice: () => update({ shareGone: false }),
+    dismissShareNotice: () => update({ shareNotice: null }),
     /** Takes the model the notice offers, or leaves everything as it is. */
     answerUsageFallback: (take: boolean) => {
       const { usageFallback } = state;

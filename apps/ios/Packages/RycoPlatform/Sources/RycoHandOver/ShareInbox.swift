@@ -33,9 +33,9 @@ public struct SharedContent: Codable, Equatable, Sendable {
 /// nobody opened. Nothing of it is ever logged.
 public struct ShareInbox: Sendable {
   public static let lifetime: TimeInterval = 24 * 60 * 60
+  /// For what an extension that was closed left unfinished.
+  private static let unfinishedLifetime: TimeInterval = 60 * 60
   private static let manifest = "share.json"
-  /// Names the share the extension could not open the app for.
-  private static let unopened = "unopened"
 
   let directory: URL
 
@@ -70,6 +70,7 @@ public struct ShareInbox: Sendable {
   }
 
   public func begin() throws -> Draft {
+    removeStale()
     let id = UUID().uuidString.lowercased()
     let folder = directory.appending(path: id, directoryHint: .isDirectory)
     try HandOverFolder.make(directory)
@@ -77,21 +78,38 @@ public struct ShareInbox: Sendable {
     return Draft(id: id, folder: folder)
   }
 
-  /// The app opens it when it comes to the front the next time.
-  public func leaveForLater(_ id: String) {
-    try? HandOverFolder.write(Data(id.utf8), to: directory.appending(path: Self.unopened))
-  }
-
   // MARK: The app
 
   /// The path that opens a share, without the app's scheme.
   public static func path(of id: String) -> String { "tasks/new?share=\(id)" }
 
-  public func takeUnopened() -> String? {
-    let file = directory.appending(path: Self.unopened)
-    guard let id = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-    try? FileManager.default.removeItem(at: file)
-    return folder(of: id) == nil ? nil : id
+  /// The share a link names, if it is one of `path(of:)`.
+  public static func id(in url: URL) -> String? {
+    guard let link = URLComponents(url: url, resolvingAgainstBaseURL: false), link.host == "tasks",
+      link.path == "/new"
+    else { return nil }
+    return link.queryItems?.first { $0.name == "share" }?.value.flatMap { $0.isEmpty ? nil : $0 }
+  }
+
+  /// Every finished share nobody took yet, the oldest first. The app offers them whether or not
+  /// iOS opened it for them, so none is lost.
+  public func waiting(now: Date = .now) -> [String] {
+    entries().filter { $0.isFinished && now.timeIntervalSince($0.made) <= Self.lifetime }
+      .sorted { $0.made < $1.made }.map(\.folder.lastPathComponent)
+  }
+
+  private func entries() -> [(folder: URL, made: Date, isFinished: Bool)] {
+    let files = FileManager.default
+    let found =
+      (try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]))
+      ?? []
+    return found.map { folder in
+      let made = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate
+      return (
+        folder, made ?? .distantPast,
+        files.fileExists(atPath: folder.appending(path: Self.manifest).path)
+      )
+    }
   }
 
   /// Nil for one that was taken before or that never was: links can name anything.
@@ -114,14 +132,10 @@ public struct ShareInbox: Sendable {
 
   /// Deletes what nobody opened, also what an extension that was closed never finished.
   public func removeStale(now: Date = .now) {
-    let files = FileManager.default
-    let entries =
-      (try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]))
-      ?? []
-    for entry in entries {
-      let made = try? entry.resourceValues(forKeys: [.creationDateKey]).creationDate
-      if now.timeIntervalSince(made ?? .distantPast) > Self.lifetime {
-        try? files.removeItem(at: entry)
+    for entry in entries() {
+      let lifetime = entry.isFinished ? Self.lifetime : Self.unfinishedLifetime
+      if now.timeIntervalSince(entry.made) > lifetime {
+        try? FileManager.default.removeItem(at: entry.folder)
       }
     }
   }

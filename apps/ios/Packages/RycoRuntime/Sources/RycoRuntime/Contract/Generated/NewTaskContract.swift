@@ -1048,20 +1048,17 @@ public struct NewTaskSharedFile: Codable, Hashable, Sendable {
   public var name: String
   public var isImage: Bool
   public var `copy`: NewTaskSharedCopy?
-  public var problem: String?
 
-  public init(name: String, isImage: Bool, `copy`: NewTaskSharedCopy?, problem: String?) {
+  public init(name: String, isImage: Bool, `copy`: NewTaskSharedCopy?) {
     self.name = name
     self.isImage = isImage
     self.`copy` = `copy`
-    self.problem = problem
   }
 
   private enum CodingKeys: String, CodingKey {
     case name
     case isImage
     case `copy`
-    case problem
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -1069,14 +1066,12 @@ public struct NewTaskSharedFile: Codable, Hashable, Sendable {
     try container.encode(self.name, forKey: .name)
     try container.encode(self.isImage, forKey: .isImage)
     try container.encode(self.`copy`, forKey: .`copy`)
-    try container.encode(self.problem, forKey: .problem)
   }
 
   public static func == (left: NewTaskSharedFile, right: NewTaskSharedFile) -> Bool {
     guard ExactText.equal(left.name, right.name) else { return false }
     guard left.isImage == right.isImage else { return false }
     guard left.`copy` == right.`copy` else { return false }
-    guard ExactText.equal(left.problem, right.problem) else { return false }
     return true
   }
 }
@@ -1101,5 +1096,5 @@ public struct NewTaskShare: Codable, Hashable, Sendable {
 }
 
 public enum NewTaskContract {
-  public static let fingerprint = "814f8e6ed12b7351"
+  public static let fingerprint = "2d2c24eb8a8e4298"
 }

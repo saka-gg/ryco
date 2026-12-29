@@ -403,19 +403,25 @@ nothing from the Hub. For a phone:
 Everything below opens the app with a path of the route table, so the core decides where it leads and
 what happens while the workspace is locked (see "Links").
 
-- **The share sheet.** `RycoShare/` takes text, links, images and files (HEIC becomes JPEG), shows them with a
-  field for a note, and writes them into a folder of their own in the App Group (`ShareInbox` in RycoHandOver).
-  It then opens `tasks/new?share=<id>`. It has no keychain group, no account and no network code.
-  `NewTaskScreen` hands the share to its form (`newTask.receiveShare`): text joins the prompt, files become
-  attachments, nothing is sent. The folder goes once the form has it, and after a day in any case. A file that
-  is no inline image shows as arriving until the machine has said which files it takes. If iOS does not open
-  the app, the sheet says so and the app opens the share when it comes to the front.
+- **The share sheet.** `RycoShare/` takes text, links, images, videos and files (HEIC becomes JPEG), shows them
+  with a field for a note, and writes them into a folder of their own in the App Group (`ShareInbox` in
+  RycoHandOver), files by copy and never through memory. It then opens `tasks/new?share=<id>`, through the
+  application object among its responders, because iOS gives a share extension no other way. It has no keychain
+  group, no account and no network code.
+- **A share is never lost on the way.** Every finished folder waits until a form has it, whether or not iOS opened
+  the app: `IncomingShares` offers the oldest one when the app comes to the front and when the gate opens, one after
+  the other. It opens New Task, or joins the one that is being written. The form gets it by `newTask.receiveShare`:
+  text joins the prompt, files become attachments, nothing is sent. The core answers whether it took it; one that has
+  no room stays for the next form. The folder goes once a form has it, and after a day in any case; what the sheet
+  never finished goes after an hour. If iOS does not open the app, the sheet says that the share waits.
 - **Quick actions.** New chat and Search stand in `App/Info.plist` and work before the first start. The core adds
-  the chat that needs the person most (`shortcuts.outside`): one with a question before one that failed.
+  the chat that needs the person most (`shortcuts.outside`): one with a question before one that failed. It is named
+  unless iOS shows no notification previews or thread content is not remembered; then it says "A chat needs you".
 - **Shortcuts and Siri.** `App/Outside/ChatIntents.swift` has "Start a chat", which hands its prompt over as a
   share, so it stands in no link, and "Open chat", which picks from the titles the app saved in the App Group
   (`KnownChats`). Both files are readable only while the phone is unlocked. The titles and the quick action are
-  removed when the gate locks, and leave out what sharing mode hides. No phrase and no donation names a chat.
+  removed when the gate locks, those of a machine that was removed before it answered go at the next start, and
+  they leave out what sharing mode hides. No phrase and no donation names a chat.
 
 The texts iOS shows without the core running (the share sheet, the names of actions) are in string catalogs beside
 the Swift files, in English and German. They follow the phone's language, not the one chosen in Settings.
@@ -738,12 +744,10 @@ CI does not build the app yet.
   `apps/mobile`), the device menu (`NewTaskDeviceMenu`) and a task of the Tasks page (`localTaskId`), which the
   route parses and nothing reads. A default model whose agent is turned off on the machine is
   offered all the same, as in the Expo app.
-- **From outside the app**: nothing of it has run on a phone or a simulator yet. For a phone, `<id>.share` needs the App
-  Group `group.<id>`. Whether iOS lets the share sheet open the app is up to it; there is a way on when it does not.
-  A form closed before the machine answered loses the files it still showed as arriving. The app is now also
-  declared in German, so the system's own buttons and dates are German on a German phone. The titles
-  saved for Shortcuts stay as they are until a machine has answered once since the app started, also when a machine
-  is removed before that.
+- **From outside the app**: a phone build needs the App Group `group.<id>` on `<id>.share`. A form closed after it
+  took a share loses it as it loses any task that was not sent, with the files it still showed as arriving. The app
+  is also declared in German, so the system's own buttons and dates are German on a German phone while much of
+  the app is still English.
 - **Thread**: forks, side chats, subagents, artifacts, find in chat, read aloud and pull request watches are
   not in the core yet. Images open in the system's preview instead of the Expo app's gallery.
   A saved chat on a Hub machine that cannot be connected says "cached", not why

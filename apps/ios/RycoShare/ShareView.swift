@@ -14,6 +14,8 @@ struct ShareView: View {
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
             Button(model.phase == .saved ? "Done" : "Cancel") { model.cancel() }
+              // The app has it already.
+              .disabled(model.isOpening)
               .accessibilityIdentifier("share.close")
           }
         }
@@ -167,7 +169,7 @@ private struct ShareRow: View {
     case .text: "text.quote"
     case .link: "link"
     case .image: "photo"
-    case .file: "doc"
+    case .file(_, _, _, let isVideo): isVideo ? "film" : "doc"
     }
   }
 
@@ -175,14 +177,14 @@ private struct ShareRow: View {
     switch item {
     case .text(_, let text): text
     case .link(_, let url): url.host() ?? url.absoluteString
-    case .image(_, let name, _), .file(_, let name, _): name
+    case .image(_, let name, _), .file(_, let name, _, _): name
     }
   }
 
   private var detail: String? {
     switch item {
     case .link(_, let url): url.absoluteString
-    case .file(_, _, let detail): detail
+    case .file(_, _, let detail, _): detail
     case .text, .image: nil
     }
   }

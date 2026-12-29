@@ -27,6 +27,17 @@ private let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0])
     #expect(AttachmentStore(library: library).url(for: stored.reference) != nil)
   }
 
+  @Test func aCopyNothingTookIsDeleted() async throws {
+    let store = AttachmentStore(library: library)
+    let left = try await store.add(png, name: "left.png")
+    let kept = try await store.add(png, name: "kept.png")
+    await store.remove([left.reference, "Application Support/../elsewhere/file"])
+    await #expect(throws: AttachmentStoreError.unknownReference) {
+      try await store.read(left.reference)
+    }
+    #expect(try await store.read(kept.reference).data == png)
+  }
+
   @Test func aSlowCopyDoesNotHoldUpWhatTheCoreAsksFor() async throws {
     let isCopying = DispatchSemaphore(value: 0)
     let mayEnd = DispatchSemaphore(value: 0)

@@ -665,8 +665,9 @@ describe("what the share sheet left", () => {
     const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
     await screen.ready();
     const files = [
-      { name: "shot.png", isImage: true, copy: png, problem: null },
-      { name: "gone.pdf", isImage: false, copy: null, problem: "Failed to read 'gone.pdf'." },
+      { name: "shot.png", isImage: true, copy: png },
+      { name: "gone.pdf", isImage: false, copy: null },
+      { name: "gone.txt", isImage: false, copy: null },
     ];
     expect(await screen.run("receiveShare", { share: shared(files) })).toEqual({ done: true });
     await eventually(() => expect(screen.draft().text).toBe("Look at this\n\nhttps://ryco.dev"));
@@ -675,7 +676,7 @@ describe("what the share sheet left", () => {
     );
     expect(screen.composer().notices).toContainEqual({
       kind: "error",
-      text: "Failed to read 'gone.pdf'.",
+      text: "“gone.pdf” could not be read.\n“gone.txt” could not be read.",
     });
     expect(types()).toEqual([]);
   });
@@ -686,6 +687,48 @@ describe("what the share sheet left", () => {
     await eventually(() => expect(screen.form().notices).toMatchObject([{ id: "share" }]));
     await screen.run("answerNotice", { notice: "share", accept: false });
     await eventually(() => expect(screen.form().notices).toEqual([]));
+  });
+
+  it("stays where it is when its files do not fit beside those of the message", async () => {
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    const image = { name: "shot.png", isImage: true, copy: png };
+    const many = Array.from({ length: 11 }, () => image);
+    expect(await screen.run("receiveShare", { share: shared(many) })).toEqual({ done: true });
+    const second = { note: "", texts: ["Second"], files: many };
+    expect(await screen.run("receiveShare", { share: second })).toEqual({ done: false });
+    await eventually(() =>
+      expect(screen.form().notices).toMatchObject([{ id: "share", title: "Not added yet" }]),
+    );
+    expect(screen.attachments()).toHaveLength(11);
+    expect(screen.draft().text).not.toContain("Second");
+    // Text alone always fits.
+    const text = { note: "", texts: ["Third"], files: [] };
+    expect(await screen.run("receiveShare", { share: text })).toEqual({ done: true });
+    await eventually(() => expect(screen.draft().text).toContain("Third"));
+  });
+
+  it("stays where it is when its files are too large beside those of the message", async () => {
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    const image = (megabytes: number) => ({
+      name: "shot.png",
+      isImage: true,
+      copy: { ...png, sizeBytes: megabytes * 1024 * 1024 },
+    });
+    const large = Array.from({ length: 4 }, () => image(9));
+    expect(await screen.run("receiveShare", { share: shared(large) })).toEqual({ done: true });
+    const more = { note: "", texts: [], files: [image(9), image(9)] };
+    expect(await screen.run("receiveShare", { share: more })).toEqual({ done: false });
+    const less = { note: "", texts: [], files: [image(9)] };
+    expect(await screen.run("receiveShare", { share: less })).toEqual({ done: true });
+  });
+
+  it("is not taken by a form whose screen has gone", async () => {
+    const screen = await open({ environmentId: STUDIO });
+    await screen.ready();
+    screen.close();
+    expect(await screen.run("receiveShare", { share: shared() })).toEqual({ done: false });
   });
 
   it("is not taken by a form that is gone", async () => {

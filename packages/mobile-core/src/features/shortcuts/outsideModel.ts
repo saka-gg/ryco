@@ -7,6 +7,7 @@ export const MAX_OUTSIDE_CHATS = 200;
 
 const chatOf = ({ key, title, environmentId, threadId }: InboxThreadRow) => ({
   id: key,
+  environmentId,
   title: title.trim(),
   path: threadAlertLinkPath({ environmentId, threadId }),
 });

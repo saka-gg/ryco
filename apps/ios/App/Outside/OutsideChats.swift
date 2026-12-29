@@ -1,62 +1,78 @@
 import RycoHandOver
 import RycoRuntime
 import SwiftUI
+import UserNotifications
 
 /// Puts what the core says may be seen outside the app there: the chat that waits for the person
 /// among the quick actions, and the titles Shortcuts offers.
 @MainActor final class OutsideChats {
   fileprivate let store: TopicStore<ShortcutsOutsideTopic>
+  private let core: RycoCore
   private let known = KnownChats.fromMainBundle()
-  private let shares = ShareInbox.fromMainBundle()
   /// One after the other, so an older list never replaces a newer one.
   private var writing: Task<Void, Never>?
 
-  init(core: RycoCore) { store = core.subscribe(to: ShortcutsOutsideTopic()) }
+  init(core: RycoCore) {
+    self.core = core
+    store = core.subscribe(to: ShortcutsOutsideTopic())
+  }
+
+  /// The icon's menu shows a title only where a notification may show one.
+  fileprivate func reportPreviews() async {
+    let settings = await UNUserNotificationCenter.current().notificationSettings()
+    core.keep(ShortcutsReportPreviewsCommand(shown: settings.showPreviewsSetting != .never))
+  }
 
   fileprivate func showWaitingChat() {
     guard let state = store.state else { return }
+    let application = UIApplication.shared
     switch state.status {
-    // The last run's stay until the core knows better.
-    case .starting: return
+    case .starting:
+      // The last run's stays until the core knows better, unless its machine is gone.
+      guard let machines = state.machines else { return }
+      application.shortcutItems?.removeAll { item in
+        guard let machine = item.userInfo?["environmentId"] as? String else { return true }
+        return !machines.contains(machine)
+      }
     case .locked, .open:
-      UIApplication.shared.shortcutItems = state.needsYou.map { chat in
+      application.shortcutItems = state.needsYou.map { chat in
         [
           UIApplicationShortcutItem(
             type: "chat", localizedTitle: chat.title, localizedSubtitle: chat.reason,
-            icon: UIApplicationShortcutIcon(systemImageName: "bubble.left.and.exclamationmark.bubble.right"),
-            userInfo: ["path": chat.path as NSString])
+            icon: UIApplicationShortcutIcon(
+              systemImageName: "bubble.left.and.exclamationmark.bubble.right"),
+            userInfo: [
+              "path": chat.path as NSString, "environmentId": chat.environmentId as NSString,
+            ])
         ]
       } ?? []
     }
   }
 
   fileprivate func saveChats() {
-    guard let known, let status = store.state?.status, status != .starting else { return }
+    guard let known, let state = store.state else { return }
     let chats = store.lists.chats.rows.map {
-      KnownChat(id: $0.value.id, title: $0.value.title, path: $0.value.path)
+      KnownChat(
+        id: $0.value.id, environmentId: $0.value.environmentId, title: $0.value.title,
+        path: $0.value.path)
     }
     let previous = writing
     writing = Task.detached(priority: .utility) {
       await previous?.value
-      if status == .locked {
-        known.removeAll()
-      } else {
-        // Fails while the phone is locked; the next change writes it.
-        try? known.write(chats)
+      switch state.status {
+      case .starting: if let machines = state.machines { known.keepOnly(Set(machines)) }
+      case .locked: known.removeAll()
+      // Fails while the phone is locked; the next change writes it.
+      case .open: try? known.write(chats)
       }
     }
-  }
-
-  /// A share whose sheet could not open the app, and shares nobody came back for.
-  fileprivate func lookForShares() {
-    guard let shares else { return }
-    if let id = shares.takeUnopened() { OutsideLinks.shared.open(ShareInbox.path(of: id)) }
-    Task.detached(priority: .utility) { shares.removeStale() }
   }
 }
 
 struct OutsideFollower: ViewModifier {
   let chats: OutsideChats
+  let shares: IncomingShares
+  let router: Router
 
   @Environment(\.scenePhase) private var scenePhase
 
@@ -68,7 +84,11 @@ struct OutsideFollower: ViewModifier {
       }
       .onChange(of: chats.store.lists.chats.rows.map(\.value)) { chats.saveChats() }
       .onChange(of: scenePhase, initial: true) {
-        if scenePhase == .active { chats.lookForShares() }
+        guard scenePhase == .active else { return }
+        shares.appDidBecomeActive()
+        Task { await chats.reportPreviews() }
       }
+      .onChange(of: router.hasNewTask) { _, isOpen in if !isOpen { shares.formDidClose() } }
+      .onChange(of: router.hasSheet) { _, isOpen in if !isOpen { shares.offer() } }
   }
 }

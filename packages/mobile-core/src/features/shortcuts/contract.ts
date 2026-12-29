@@ -1,9 +1,14 @@
 import * as Schema from "effect/Schema";
 
-import { defineFeature, Empty, list, topic } from "../../bridge/define.ts";
+import { command, defineFeature, Empty, list, topic } from "../../bridge/define.ts";
 
 /** A chat and the path that opens it, without the app's scheme. */
-const Chat = Schema.Struct({ id: Schema.String, title: Schema.String, path: Schema.String });
+const Chat = Schema.Struct({
+  id: Schema.String,
+  environmentId: Schema.String,
+  title: Schema.String,
+  path: Schema.String,
+});
 
 /**
  * What iOS may show of the workspace outside the app: the quick actions on its icon and the chats
@@ -16,9 +21,14 @@ export const shortcutsContract = defineFeature("shortcuts", {
       state: Schema.Struct({
         /** `starting`: leave what the last run saved. `locked`: remove it. */
         status: Schema.Literals(["starting", "open", "locked"]).annotate({ identifier: "Status" }),
-        /** The chat that waits for the person most. */
+        /**
+         * While `starting`: the machines whose saved chats may stay, or null while nobody knows. One
+         * that was removed, or belonged to an account that signed out, is not among them.
+         */
+        machines: Schema.NullOr(Schema.Array(Schema.String)),
+        /** The chat that waits for the person most; it has its title only where alerts show theirs. */
         needsYou: Schema.NullOr(
-          Schema.Struct({ ...Chat.fields, reason: Schema.String }).annotate({
+          Schema.Struct({ ...Chat.fields, reason: Schema.NullOr(Schema.String) }).annotate({
             identifier: "WaitingChat",
           }),
         ),
@@ -26,5 +36,8 @@ export const shortcutsContract = defineFeature("shortcuts", {
       lists: { chats: list(Chat.annotate({ identifier: "Chat" })) },
     }),
   },
-  commands: {},
+  commands: {
+    /** Whether iOS ever shows what a notification says ("Show Previews"), as far as the app knows. */
+    reportPreviews: command({ payload: Schema.Struct({ shown: Schema.Boolean }), result: Empty }),
+  },
 });

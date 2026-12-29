@@ -75,7 +75,7 @@
 			<key>UIApplicationShortcutItemUserInfo</key>
 			<dict>
 				<key>path</key>
-				<string>tasks/new</string>
+				<string>tasks/new?chat=1</string>
 			</dict>
 		</dict>
 		<dict>

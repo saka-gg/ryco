@@ -16,6 +16,8 @@ import SwiftUI
   let reports: PhoneReports
   /// What iOS shows of the workspace outside the app.
   let outside: OutsideChats
+  /// What was shared into the app and waits for a New Task form.
+  let shares: IncomingShares
   #if DEBUG
     var showsDesignGallery = false
   #endif
@@ -48,11 +50,13 @@ import SwiftUI
           script: launch.coreURL.map { .remote($0) } ?? .file(embedded), hub: launch.hub),
         services: .system())
     self.core = core
-    gate = core.subscribe(to: AccessGateTopic())
+    let gate = core.subscribe(to: AccessGateTopic())
+    self.gate = gate
     self.launch = launch
     look = AppLook(core: core)
     reports = PhoneReports(core: core)
     outside = OutsideChats(core: core)
+    shares = IncomingShares(core: core, router: router) { gate.state?.status == .unlocked }
     let inbox = NotificationInbox.shared
     inbox.shows = { [weak core] question in
       // iOS waits for the answer, so not for a core that is still starting.
@@ -84,6 +88,7 @@ import SwiftUI
         return
       }
     #endif
+    if shares.take(url) { return }
     unreadLinks.append(.link(url.absoluteString))
     await readLinks()
   }
@@ -128,6 +133,7 @@ import SwiftUI
   /// Follows the links the gate held back, or drops them, as the core said to.
   func gateDidChange() {
     let status = gate.state?.status
+    let opens = status == .unlocked && gateStatus != .unlocked
     // The first run and the workspace share a stack: neither starts with the other's screens.
     if let status, status != .hydrating, status != gateStatus {
       gateStatus = status
@@ -143,6 +149,7 @@ import SwiftUI
       let links = waitingLinks
       waitingLinks = []
       for link in links { follow(link.target) }
+      if opens { shares.offer() }
     }
   }
 

@@ -6,13 +6,14 @@ import SwiftUI
 struct NewTaskScreen: View {
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
+  @Environment(AppModel.self) private var model
   /// The form is this screen's for as long as it is open, also after another one covered it.
   @State private var topic: NewTaskFormTopic
-  /// What the share sheet or Shortcuts left for it, until the form has it.
-  @State private var share: String?
+  /// A link to a share that is not on this phone any more; the form says so.
+  @State private var lostShare: String?
 
   init(_ route: NewTaskRoute) {
-    _share = State(initialValue: route.share)
+    _lostShare = State(initialValue: route.share)
     _topic = State(
       initialValue: NewTaskFormTopic(
         formId: UUID().uuidString.lowercased(), environmentId: route.environmentId,
@@ -38,10 +39,13 @@ struct NewTaskScreen: View {
         }
       }
       .navigationTitle(form.title)
-      .task {
-        guard let share else { return }
-        self.share = nil
-        await IncomingShare(id: share).hand(to: topic.formId, core: core)
+      .onChange(of: form.hasMachines, initial: true) { _, canTake in
+        if canTake { model.shares.formIsReady(topic.formId) }
+      }
+      .onAppear {
+        guard lostShare != nil else { return }
+        lostShare = nil
+        core.send(NewTaskReceiveShareCommand(formId: topic.formId, share: nil))
       }
       .onChange(of: form.started, initial: true) {
         guard let chat = form.started else { return }

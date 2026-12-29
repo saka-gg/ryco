@@ -156,12 +156,12 @@ function noticesOf({ state, usageFallback }: Reading): FormState["notices"] {
       dismissable: true,
     });
   }
-  if (state.shareGone) {
+  if (state.shareNotice) {
     const t = i18n.translator(i18n.getSnapshot(), mobileShortcutsMessages);
     notices.push({
       id: "share",
-      title: t("share.goneTitle"),
-      text: t("share.gone"),
+      title: t(state.shareNotice === "gone" ? "share.goneTitle" : "share.waitsTitle"),
+      text: t(state.shareNotice === "gone" ? "share.gone" : "share.waits"),
       isError: false,
       action: null,
       dismissable: true,
@@ -364,11 +364,11 @@ export function newTaskFeature(core: PhoneCore): Feature {
         });
         return {};
       },
+      // A form whose screen has gone would take the share with it.
       receiveShare: async ({ formId, share }) =>
-        onForm(formId, (form) => {
-          form.receiveShare(share);
-          return true;
-        }),
+        (forms.get(formId)?.views ?? 0) > 0
+          ? onForm(formId, (form) => form.receiveShare(share))
+          : { done: false },
       retryLaunch: async (payload) => ({
         done: launches.retry(newTaskLaunchKey(...refOf(payload))),
       }),

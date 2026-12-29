@@ -69,19 +69,19 @@
         }
       }
     },
-    "Start a chat with %@": {
+    "Start a chat with ${prompt}": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chat mit %@ starten"
+            "value": "Chat mit ${prompt} starten"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start a chat with %@"
+            "value": "Start a chat with ${prompt}"
           }
         }
       }
@@ -137,19 +137,19 @@
         }
       }
     },
-    "Open %@": {
+    "Open ${target}": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ öffnen"
+            "value": "${target} öffnen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open %@"
+            "value": "Open ${target}"
           }
         }
       }
@@ -167,6 +167,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open Ryco once, so that this can be handed over."
+          }
+        }
+      }
+    },
+    "Could not add what you shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der geteilte Inhalt konnte nicht hinzugefügt werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not add what you shared"
           }
         }
       }

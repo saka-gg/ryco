@@ -8,22 +8,33 @@ public struct ShortcutsOutsideTopic: BridgeTopic, Codable, Hashable {
 
   public struct State: Codable, Hashable, Sendable {
     public var status: ShortcutsStatus
+    public var machines: [String]?
     public var needsYou: ShortcutsWaitingChat?
 
-    public init(status: ShortcutsStatus, needsYou: ShortcutsWaitingChat?) {
+    public init(status: ShortcutsStatus, machines: [String]?, needsYou: ShortcutsWaitingChat?) {
       self.status = status
+      self.machines = machines
       self.needsYou = needsYou
     }
 
     private enum CodingKeys: String, CodingKey {
       case status
+      case machines
       case needsYou
     }
 
     public func encode(to encoder: any Encoder) throws {
       var container = encoder.container(keyedBy: CodingKeys.self)
       try container.encode(self.status, forKey: .status)
+      try container.encode(self.machines, forKey: .machines)
       try container.encode(self.needsYou, forKey: .needsYou)
+    }
+
+    public static func == (left: State, right: State) -> Bool {
+      guard left.status == right.status else { return false }
+      guard ExactText.equal(left.machines, right.machines) else { return false }
+      guard left.needsYou == right.needsYou else { return false }
+      return true
     }
   }
 
@@ -50,19 +61,36 @@ public struct ShortcutsOutsideTopic: BridgeTopic, Codable, Hashable {
   }
 }
 
+public struct ShortcutsReportPreviewsCommand: BridgeCommand, Codable, Hashable {
+  public var shown: Bool
+
+  public init(shown: Bool) {
+    self.shown = shown
+  }
+
+  public static let name = "shortcuts.reportPreviews"
+
+  public typealias Result = EmptyResult
+
+  public typealias Failure = NoFailure
+}
+
 public struct ShortcutsChat: Codable, Hashable, Sendable {
   public var id: String
+  public var environmentId: String
   public var title: String
   public var path: String
 
-  public init(id: String, title: String, path: String) {
+  public init(id: String, environmentId: String, title: String, path: String) {
     self.id = id
+    self.environmentId = environmentId
     self.title = title
     self.path = path
   }
 
   public static func == (left: ShortcutsChat, right: ShortcutsChat) -> Bool {
     guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
     guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.path, right.path) else { return false }
     return true
@@ -79,19 +107,39 @@ public enum ShortcutsStatus: String, Codable, Hashable, Sendable, CaseIterable {
 
 public struct ShortcutsWaitingChat: Codable, Hashable, Sendable {
   public var id: String
+  public var environmentId: String
   public var title: String
   public var path: String
-  public var reason: String
+  public var reason: String?
 
-  public init(id: String, title: String, path: String, reason: String) {
+  public init(id: String, environmentId: String, title: String, path: String, reason: String?) {
     self.id = id
+    self.environmentId = environmentId
     self.title = title
     self.path = path
     self.reason = reason
   }
 
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case environmentId
+    case title
+    case path
+    case reason
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.environmentId, forKey: .environmentId)
+    try container.encode(self.title, forKey: .title)
+    try container.encode(self.path, forKey: .path)
+    try container.encode(self.reason, forKey: .reason)
+  }
+
   public static func == (left: ShortcutsWaitingChat, right: ShortcutsWaitingChat) -> Bool {
     guard ExactText.equal(left.id, right.id) else { return false }
+    guard ExactText.equal(left.environmentId, right.environmentId) else { return false }
     guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.path, right.path) else { return false }
     guard ExactText.equal(left.reason, right.reason) else { return false }
@@ -100,5 +148,5 @@ public struct ShortcutsWaitingChat: Codable, Hashable, Sendable {
 }
 
 public enum ShortcutsContract {
-  public static let fingerprint = "04b778046db2021e"
+  public static let fingerprint = "86017a3b7779a644"
 }

@@ -58,6 +58,17 @@ import Testing
     #expect(chats.path.count == 1)
   }
 
+  /// A share joins the task that is being written, also below another sheet.
+  @Test func aTaskThatIsBeingWrittenIsKnown() {
+    #expect(!router.hasNewTask)
+    router.open(NewTaskRoute())
+    #expect(router.hasNewTask)
+    router.open(ConnectionsRoute())
+    #expect(router.hasNewTask)
+    router.openOverSheets(SettingsMachinesRoute())
+    #expect(!router.hasNewTask)
+  }
+
   @Test func aPlaceReplacesItsKindAndClosesTheSheets() {
     router.open(thread("a"))
     router.open(NewTaskRoute())

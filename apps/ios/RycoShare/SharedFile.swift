@@ -11,6 +11,8 @@ enum SharedFile {
     let stored: String
     /// As the other app calls it.
     let name: String?
+    /// False for an image no agent can look at, which goes as a file.
+    var isImage = false
   }
 
   /// What agents can look at, the best first.
@@ -33,7 +35,7 @@ enum SharedFile {
     if let type = images.first(where: { provider.registeredTypes.contains($0) }) {
       let target = place(type.preferredFilenameExtension ?? "")
       if let name = await provider.copyFile(as: type, to: target.url) {
-        return Copy(url: target.url, stored: target.stored, name: name)
+        return Copy(url: target.url, stored: target.stored, name: name, isImage: true)
       }
     }
     // A HEIC photo or a raw image: agents get a JPEG.
@@ -41,18 +43,25 @@ enum SharedFile {
     defer { try? FileManager.default.removeItem(at: original.url) }
     let target = place("jpg")
     if let type = provider.registeredTypes.first(where: { $0.conforms(to: .image) }),
-      let name = await provider.copyFile(as: type, to: original.url),
-      await writeJPEG(of: original.url, to: target.url)
+      let name = await provider.copyFile(as: type, to: original.url)
     {
-      let base = (name as NSString).deletingPathExtension
-      return Copy(url: target.url, stored: target.stored, name: "\(base).jpg")
+      if await writeJPEG(of: original.url, to: target.url) {
+        let base = (name as NSString).deletingPathExtension
+        return Copy(url: target.url, stored: target.stored, name: "\(base).jpg", isImage: true)
+      }
+      // A drawing, such as an SVG.
+      let file = place(suffix(of: provider, type))
+      guard (try? FileManager.default.moveItem(at: original.url, to: file.url)) != nil else {
+        return nil
+      }
+      return Copy(url: file.url, stored: file.stored, name: name)
     }
     // An image without a file, such as a screenshot that was not saved.
     if let image = await provider.sharedImage(),
       let data = image.jpegData(compressionQuality: 0.9),
       (try? data.write(to: target.url, options: .completeFileProtection)) != nil
     {
-      return Copy(url: target.url, stored: target.stored, name: nil)
+      return Copy(url: target.url, stored: target.stored, name: nil, isImage: true)
     }
     return nil
   }

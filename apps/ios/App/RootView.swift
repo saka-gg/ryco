@@ -14,7 +14,7 @@ struct RootView: View {
       .onChange(of: model.router.chatInFront, initial: true) { _, chat in
         core.keep(NotificationsShowChatCommand(chat: chat))
       }
-      .modifier(OutsideFollower(chats: model.outside))
+      .modifier(OutsideFollower(chats: model.outside, shares: model.shares, router: model.router))
       #if DEBUG
         .modifier(DesignGalleryCover(model: model))
       #endif

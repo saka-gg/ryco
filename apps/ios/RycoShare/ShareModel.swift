@@ -20,11 +20,11 @@ import UniformTypeIdentifiers
     case text(Int, String)
     case link(Int, URL)
     case image(Int, name: String, preview: UIImage?)
-    case file(Int, name: String, detail: String?)
+    case file(Int, name: String, detail: String?, isVideo: Bool)
 
     var id: Int {
       switch self {
-      case .text(let id, _), .link(let id, _), .image(let id, _, _), .file(let id, _, _): id
+      case .text(let id, _), .link(let id, _), .image(let id, _, _), .file(let id, _, _, _): id
       }
     }
   }
@@ -63,7 +63,8 @@ import UniformTypeIdentifiers
       draft.discard()
       return
     }
-    phase = items.isEmpty ? .empty : .ready
+    let isReadable = !content.texts.isEmpty || content.files.contains { $0.stored != nil }
+    phase = isReadable ? .ready : .empty
   }
 
   private func load(_ provider: NSItemProvider, into draft: ShareInbox.Draft) async {
@@ -106,6 +107,7 @@ import UniformTypeIdentifiers
   private func loadFile(_ provider: NSItemProvider, into draft: ShareInbox.Draft) async {
     let index = content.files.count
     let isImage = provider.registeredTypes.contains { $0.conforms(to: .image) }
+    let isVideo = provider.registeredTypes.contains { $0.conforms(to: .movie) }
     let fallback =
       provider.suggestedName ?? (isImage ? String(localized: "Image") : "\(index + 1)")
     let place = { draft.place(for: index, extension: $0) }
@@ -113,12 +115,14 @@ import UniformTypeIdentifiers
       // The app says in the chat which one is missing; here it is among the others.
       content.files.append(.init(name: fallback, stored: nil, isImage: isImage))
       items.append(
-        .file(items.count, name: fallback, detail: String(localized: "Could not be read")))
+        .file(
+          items.count, name: fallback, detail: String(localized: "Could not be read"),
+          isVideo: isVideo))
       return
     }
     let name = copy.name ?? fallback
-    content.files.append(.init(name: name, stored: copy.stored, isImage: isImage))
-    if isImage {
+    content.files.append(.init(name: name, stored: copy.stored, isImage: copy.isImage))
+    if copy.isImage {
       let preview = await SharedFile.preview(of: copy.url)
       items.append(.image(items.count, name: name, preview: preview))
     } else {
@@ -126,7 +130,7 @@ import UniformTypeIdentifiers
       items.append(
         .file(
           items.count, name: name,
-          detail: size.map { Int64($0).formatted(.byteCount(style: .file)) }))
+          detail: size.map { Int64($0).formatted(.byteCount(style: .file)) }, isVideo: isVideo))
     }
   }
 
@@ -141,17 +145,24 @@ import UniformTypeIdentifiers
       phase = .notSaved
       return
     }
-    // From here on it is the app's.
+    // From here on it is the app's, which finds it whether or not iOS opens it now.
     self.draft = nil
     Task {
-      if await openApp(ShareInbox.path(of: draft.id)) {
+      if await opens(ShareInbox.path(of: draft.id)) {
         close(false)
       } else {
-        inbox?.leaveForLater(draft.id)
         isOpening = false
         phase = .saved
       }
     }
+  }
+
+  private func opens(_ path: String) async -> Bool {
+    #if DEBUG
+      // The UI tests see with this note what happens when iOS does not open the app.
+      if content.note == "[stay]" { return false }
+    #endif
+    return await openApp(path)
   }
 
   func cancel() {
