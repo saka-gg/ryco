@@ -176,10 +176,7 @@ private struct TasksToolbar: ToolbarContent {
         ForEach(state.projects, id: \.id) { choice($0.title, detail: $0.machine, id: $0.id) }
       }
     } label: {
-      RycoHeaderIcon(
-        isActive
-          ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle",
-        isActive: isActive)
+      RycoHeaderIcon("line.3.horizontal.decrease", isActive: isActive)
     }
     .accessibilityLabel(state.projectFilterLabel)
     .accessibilityIdentifier("tasks.filter-project")

@@ -454,7 +454,8 @@ public struct RycoHeaderIcon: View {
   }
 
   public var body: some View {
-    RycoSymbol(systemImage, size: 26)
+    // As large as home draws its search and its filter.
+    RycoSymbol(systemImage, size: 18)
       .foregroundStyle(isActive ? .ryco.accentStrong : .ryco.icon)
       .frame(width: .ryco.touchTarget, height: .ryco.touchTarget)
       .background { if isFilled { Circle().fill(.ryco.subtle) } }
