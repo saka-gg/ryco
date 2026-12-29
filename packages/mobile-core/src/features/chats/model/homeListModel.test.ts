@@ -1,53 +1,24 @@
-import { ThreadId, TurnId } from "@ryco/contracts/base-schemas";
+import { TurnId } from "@ryco/contracts/base-schemas";
 import { describe, expect, it } from "vite-plus/test";
 
-import { homeChat, homeChatKey, t } from "./homeChatFixture.ts";
+import { homeChat, homeChatKey, homeList as list, startedBy, t } from "./homeChatFixture.ts";
 import {
   buildHomeSections,
   delegatedLine,
-  homeItems,
   listedChats,
-  nestHomeChats,
   oneLine,
   searchHomeChats,
   workOf,
   type HomeChat,
-  type HomeItemsInput,
 } from "./homeListModel.ts";
-import type { InboxThreadRow } from "./inboxModel.ts";
 
 const keyOf = homeChatKey;
 const chat = homeChat;
-const delegated = (
-  key: string,
-  parent: string,
-  fields: Partial<HomeChat> = {},
-  row: Partial<InboxThreadRow> = {},
-) =>
-  chat(key, fields, {
-    lineage: {
-      parentThreadId: ThreadId.make(parent),
-      rootThreadId: ThreadId.make(parent),
-      relationship: "delegated",
-    },
-    ...row,
-  });
+const delegated = (id: string, parent: string, fields: Partial<HomeChat> = {}) =>
+  chat(id, fields, startedBy(parent));
 const keys = (chats: ReadonlyArray<HomeChat>) => chats.map(({ row }) => row.title);
 const sectionsOf = (chats: ReadonlyArray<HomeChat>) =>
-  buildHomeSections(nestHomeChats(chats, new Map(chats.map(({ key, row }) => [key, row.lineage]))));
-const list = (chats: ReadonlyArray<HomeChat>, input: Partial<HomeItemsInput> = {}) =>
-  homeItems({
-    sections: sectionsOf(chats),
-    filter: "all",
-    outside: 0,
-    workingFolded: false,
-    openShelves: new Set(),
-    openHosts: new Set(),
-    settledVisibleCount: 20,
-    archivedCount: 0,
-    t,
-    ...input,
-  });
+  buildHomeSections(chats, new Map(chats.map(({ key, row }) => [key, row.lineage])));
 
 describe("the order of the sections", () => {
   it("puts the longest wait first and plans last", () => {
@@ -143,31 +114,31 @@ describe("when the work of a chat began", () => {
 });
 
 describe("delegated chats", () => {
-  it("fold where that hides nothing, and stand alone where it would", () => {
-    const sections = sectionsOf([
+  it("fold under their parent on the shelves whose chats are in no group", () => {
+    const put = { shelf: "snoozed" } as const;
+    const chats = [
+      chat("host", put),
+      delegated("one", "host", { ...put, status: "working" }),
+      delegated("two", "host", put),
+      delegated("elsewhere", "host"),
+    ];
+    const { snoozed, recent } = sectionsOf(chats);
+    expect(keys(snoozed)).toEqual(["host"]);
+    expect(keys(recent)).toEqual(["elsewhere"]);
+    expect(delegatedLine(snoozed[0]!.children, t)).toBe("2 delegated · 1 working · 1 done");
+    // The line counts every chat behind it.
+    const shelf = list(chats).find((item) => item.kind === "shelf");
+    expect(shelf).toMatchObject({ shelf: "snoozed", count: 3 });
+  });
+
+  it("stand on their own in the sections, which count them", () => {
+    const { working, recent } = sectionsOf([
       chat("host", { status: "working" }),
       delegated("works", "host", { status: "working" }),
       delegated("done", "host"),
-      delegated("asks", "host", { status: "question" }),
-      delegated("failed", "host", { status: "failed" }),
-      delegated("pinned", "host", {}, { pinned: true }),
-      delegated("woke", "host", {}, { woke: true }),
-      chat("rests"),
-      delegated("busy", "rests", { status: "working" }),
     ]);
-    expect(keys(sections.needsYou)).toEqual(["asks"]);
-    expect(keys(sections.working).toSorted()).toEqual(["busy", "host"]);
-    expect(keys(sections.recent)).toEqual(["failed", "pinned", "rests", "woke"]);
-    const { children } = sections.working.find(({ row }) => row.title === "host")!;
-    expect(keys(children).toSorted()).toEqual(["done", "works"]);
-    expect(delegatedLine(children, t)).toBe("2 delegated · 1 working · 1 done");
-  });
-
-  it("fold with a parent that works only while it works", () => {
-    const child = delegated("child", "host", { status: "working" });
-    expect(sectionsOf([chat("host", { status: "working" }), child]).working).toHaveLength(1);
-    expect(sectionsOf([chat("host"), child]).working).toHaveLength(1);
-    expect(keys(sectionsOf([chat("host"), child]).working)).toEqual(["child"]);
+    expect(keys(working).toSorted()).toEqual(["host", "works"]);
+    expect(keys(recent)).toEqual(["done"]);
   });
 });
 

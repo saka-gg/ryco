@@ -3,7 +3,15 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ChangeRequestTone } from "./changeRequestBadge.ts";
 import { homeChat, t } from "./homeChatFixture.ts";
 import type { HomeChat } from "./homeListModel.ts";
-import { chatFacts, rowNow, rowParts, rowSentence, type HomeRowFacts } from "./homeRowModel.ts";
+import {
+  chatFacts,
+  rowNow,
+  rowParts,
+  rowSentence,
+  rowTitle,
+  type HomeRowFacts,
+  type RowGroup,
+} from "./homeRowModel.ts";
 import type { InboxThreadRow } from "./inboxModel.ts";
 
 const MINUTE = 60_000;
@@ -28,6 +36,7 @@ const facts = (fields: Partial<HomeRowFacts> = {}): HomeRowFacts => ({
   layout: "section",
   query: "",
   nested: false,
+  group: null,
   away: null,
   namesMachine: true,
   request: { text: null, loading: false },
@@ -175,4 +184,81 @@ it("lists under a long press what a chat has, and nothing else", () => {
     { label: "Pull request", value: "#662 open" },
     { label: "Queued", value: "2 follow-ups" },
   ]);
+});
+
+describe("a chat of a work group", () => {
+  const group = (fields: Partial<RowGroup> = {}): RowGroup => ({
+    title: "Native app",
+    named: false,
+    isCoordinator: false,
+    spansProjects: false,
+    spansMachines: false,
+    ...fields,
+  });
+  const member = (fields: Partial<HomeRowFacts> = {}) =>
+    facts({ layout: "member", nested: true, group: group(), ...fields });
+
+  it("needs one line in its open group: what it does, or when it last did", () => {
+    const rests = chat();
+    expect(line(rests, member())).toBe("");
+    expect(rowNow(rests, member())).toMatchObject({ label: "3 min ago", tone: "plain" });
+    expect(rowNow(chat({ status: "approval" }), member())).toMatchObject({
+      label: "Approval",
+      waited: "3 min",
+    });
+    const startedAt = new Date(ago(14)).toISOString();
+    expect(rowNow(chat({ status: "working", startedAt }), member())).toMatchObject({ startedAt });
+  });
+
+  it("has a second line only for what sets it apart", () => {
+    expect(line(chat({ status: "failed", failure: "No space" }), member())).toBe(
+      "Failed · No space",
+    );
+    expect(line(chat({}, { temporary: true }), member())).toBe("Temporary");
+    expect(line(chat({ status: "working" }), member({ away: "offline" }))).toBe("Studio offline");
+    const spread = group({ spansProjects: true, spansMachines: true });
+    expect(line(chat(), member({ group: spread }))).toBe("ryco · Studio");
+    // The machine once, not twice.
+    expect(line(chat(), member({ group: spread, away: "offline" }))).toBe("Studio offline · ryco");
+  });
+
+  it("is called Coordinator rather than by its group's title a second time", () => {
+    const lead = group({ isCoordinator: true });
+    expect(rowTitle(chat(), member({ group: lead }))).toBe("Fix login");
+    expect(line(chat(), member({ group: lead }))).toBe("Coordinator");
+    const same = member({ group: { ...lead, title: "Fix login" } });
+    expect(rowTitle(chat(), same)).toBe("Coordinator");
+    expect(line(chat(), same)).toBe("");
+    expect(rowSentence(chat(), same)).toMatch(/^Fix login\. Coordinator\. /u);
+  });
+
+  it("marks its group next to it, and names it where the group is not listed", () => {
+    const asks = chat({ status: "approval" }, { parentTitle: "Ship it" });
+    expect(rowParts(asks, facts({ group: group() }))).toMatchObject([
+      { text: "ryco", icon: "group" },
+    ]);
+    expect(line(asks, facts({ group: group({ named: true }) }))).toBe("ryco · Native app");
+  });
+
+  it("says its group to VoiceOver, and in its open group no more than the row", () => {
+    const asks = chat({ status: "approval" }, { parentTitle: "Ship it" });
+    expect(rowSentence(asks, member())).toBe(
+      "Fix login. Approval, waiting 3 minutes. In group Native app",
+    );
+    expect(rowSentence(asks, facts({ group: group() }))).toContain("Project: ryco");
+  });
+
+  it("says under a long press who started it and with whom it wrote", () => {
+    const labels = chatFacts(chat({}, { parentTitle: "Ship it" }), facts({ group: group() }), [
+      "Icons",
+      "Docs",
+    ]);
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        { label: "Group", value: "Native app" },
+        { label: "Started by", value: "Ship it" },
+        { label: "Messages", value: "Icons, Docs" },
+      ]),
+    );
+  });
 });

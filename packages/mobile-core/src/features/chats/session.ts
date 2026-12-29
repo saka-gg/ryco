@@ -10,8 +10,13 @@ import {
   useStore,
   type SidebarUndoNotice,
 } from "@ryco/client-runtime/state/threads";
+import {
+  dispatchSidebarUndoBatch,
+  type SidebarBatchCommand,
+} from "@ryco/client-runtime/state/threads/sidebarUndoBatch";
 import { applyThreadPin } from "@ryco/client-runtime/state/threads/threadPins";
 import { CommandId, EnvironmentId } from "@ryco/contracts/base-schemas";
+import type { ScopedThreadRef } from "@ryco/contracts";
 
 import { createCell } from "../../bridge/source.ts";
 import { readEnvironmentMutationReady } from "../../connection/environmentMutationReady.ts";
@@ -25,12 +30,20 @@ import {
   type ChatsAction,
   type ChatsState,
 } from "./model/chatsState.ts";
+import {
+  isGroupDone,
+  isGroupOpen,
+  type HomeGroup,
+  type HomeGroupChoice,
+} from "./model/homeGroupModel.ts";
+import type { HomeChat } from "./model/homeListModel.ts";
 import { epochOf, untilLabel, type HomeTexts } from "./model/homeWords.ts";
 import { createHomeThreadPrefetch } from "./model/homeThreadPrefetchModel.ts";
 import { MOBILE_SETTLED_PAGE_SIZE } from "./model/inboxListModel.ts";
 import type { InboxThreadRow } from "./model/inboxModel.ts";
 import type { InboxRowCommand } from "./model/inboxRowCommand.ts";
 import { mayDispatchThreadCommands, readThreadUndoContext } from "./model/undoContext.ts";
+import { createThreadSessionActions } from "../thread/model/sessionActions.ts";
 import { homeTexts } from "./texts.ts";
 
 /** The host installs it (`host/polyfills/crypto.ts`); this package compiles without DOM types. */
@@ -87,6 +100,12 @@ const failureTitle = (type: InboxRowCommand["command"]["type"], t: HomeTexts) =>
       : "failure.update",
   );
 
+/** The words for what is done to several chats of a group at once. */
+const TOGETHER = {
+  "thread.settle": { done: "group.settled", failed: "group.settleFailed" },
+  "thread.archive": { done: "group.archived", failed: "group.archiveFailed" },
+} as const satisfies Partial<Record<SidebarBatchCommand["type"], unknown>>;
+
 export interface AlertCopy {
   readonly title: string;
   readonly message: string;
@@ -98,6 +117,15 @@ export function createChatsSession(core: PhoneCore) {
   const { supervisor } = driver;
   const { preferences } = core;
   const view = createCell(openView(createChatsState()));
+  /**
+   * The work groups opened or closed here, by the id of their row. They outlive a change of the
+   * chip or the machine, and are not saved.
+   */
+  const groupChoices = createCell<ReadonlyMap<string, HomeGroupChoice>>(new Map());
+  const { renameWorkGroup } = createThreadSessionActions({
+    newCommandId,
+    newId: () => crypto.randomUUID(),
+  });
   // In front until the host says otherwise.
   const focused = createCell(true);
   const { threadPins: pins, wokeSeen } = core;
@@ -120,24 +148,25 @@ export function createChatsSession(core: PhoneCore) {
     selectProject: selectProjectByRef,
   });
   let undoFailure: AlertCopy | null = null;
+  const readContext = (target: ScopedThreadRef) => {
+    const connection = supervisor.read(target.environmentId);
+    return readThreadUndoContext(target, {
+      connection,
+      api: apis.read(target.environmentId),
+      readLocalContext,
+      mayDispatch: () =>
+        mayDispatchThreadCommands(
+          connection,
+          target.environmentId,
+          () => catalog.getRuntime(target.environmentId).role,
+        ),
+      supported:
+        readEnvironmentServerConfig(target.environmentId)?.environment.capabilities
+          .threadSidebarUndo === true,
+    });
+  };
   const history = createSidebarUndoHistory({
-    readContext: (target) => {
-      const connection = supervisor.read(target.environmentId);
-      return readThreadUndoContext(target, {
-        connection,
-        api: apis.read(target.environmentId),
-        readLocalContext,
-        mayDispatch: () =>
-          mayDispatchThreadCommands(
-            connection,
-            target.environmentId,
-            () => catalog.getRuntime(target.environmentId).role,
-          ),
-        supported:
-          readEnvironmentServerConfig(target.environmentId)?.environment.capabilities
-            .threadSidebarUndo === true,
-      });
-    },
+    readContext,
     readLocalContext,
     newCommandId,
     changed: notices.write,
@@ -181,6 +210,7 @@ export function createChatsSession(core: PhoneCore) {
   return {
     core,
     view,
+    groupChoices,
     focused,
     pins,
     wokeSeen,
@@ -219,6 +249,21 @@ export function createChatsSession(core: PhoneCore) {
       const current = view.read();
       view.write({ ...current, openHosts: toggled(current.openHosts, hostId) });
     },
+    toggleGroup: (rowId: string, group: HomeGroup) => {
+      const known = groupChoices.read();
+      const open = !isGroupOpen(group, known.get(rowId));
+      groupChoices.write(
+        new Map(known).set(rowId, { open, done: isGroupDone(group), showsAll: false }),
+      );
+    },
+    showWholeGroup: (rowId: string, group: HomeGroup) =>
+      groupChoices.write(
+        new Map(groupChoices.read()).set(rowId, {
+          open: true,
+          done: isGroupDone(group),
+          showsAll: true,
+        }),
+      ),
     showMore: () => {
       const current = view.read();
       view.write({
@@ -245,6 +290,59 @@ export function createChatsSession(core: PhoneCore) {
           title: failureTitle(command.type, t),
           message: error instanceof Error ? error.message : t("failure.request"),
         };
+      }
+    },
+    /**
+     * Settles or archives several chats of a group, with one way back for all; the alert when it
+     * did not reach every one.
+     */
+    sendTogether: async (
+      type: keyof typeof TOGETHER,
+      chats: ReadonlyArray<HomeChat>,
+    ): Promise<AlertCopy | null> => {
+      const { failed, skipped } = await dispatchSidebarUndoBatch({
+        history,
+        readContext,
+        newCommandId,
+        targets: chats.map(({ row }) => scopeThreadRef(row.environmentId, row.threadId)),
+        command: ({ threadId }) => ({ type, commandId: newCommandId(), threadId }),
+        describe: ({ count }) => {
+          const t = homeTexts.read();
+          const title = t(TOGETHER[type].done, { count });
+          return { title, undoLabel: t("group.undoLabel", { action: title }) };
+        },
+      });
+      const missed = failed.length + skipped.length;
+      if (missed === 0) return null;
+      const t = homeTexts.read();
+      const error = failed[0]?.error;
+      return {
+        title: t(TOGETHER[type].failed, { count: missed }),
+        message: error instanceof Error ? error.message : t("group.notReady"),
+      };
+    },
+    /**
+     * Names a group for every device, by the chats that keep its name; null forgets it.
+     *
+     * @param chats - null when a machine of theirs does not take a name now.
+     */
+    renameGroup: async (
+      chats: ReadonlyArray<HomeChat> | null,
+      name: string | null,
+    ): Promise<AlertCopy | null> => {
+      const t = homeTexts.read();
+      const failure = (message: string) => ({ title: t("group.renameFailed"), message });
+      if (chats === null) return failure(t("group.notReady"));
+      const targets = chats.flatMap(({ row }) => {
+        const api = apis.read(row.environmentId);
+        return api === undefined ? [] : [{ api, threadId: row.threadId }];
+      });
+      if (targets.length < chats.length) return failure(t("group.notReady"));
+      try {
+        await Promise.all(targets.map(({ api, threadId }) => renameWorkGroup(api, threadId, name)));
+        return null;
+      } catch (error) {
+        return failure(error instanceof Error ? error.message : t("failure.request"));
       }
     },
     /** Whether that changed anything. */

@@ -16,11 +16,18 @@ import {
   initialCustomSnoozeDraft,
   resolveCustomSnoozeDraft,
 } from "./model/customSnoozeDraft.ts";
+import {
+  archivableChats,
+  isGroupId,
+  renameTargets,
+  settleableChats,
+} from "./model/homeGroupModel.ts";
+import { archiveQuestion, groupActions, groupNameForm, groupNameOf } from "./model/homeGroupRow.ts";
 import { snoozeDayText, snoozeClockText } from "./model/homeSnooze.ts";
 import type { HomeTexts } from "./model/homeWords.ts";
 import { inboxRowRequest, snoozeRowCommand } from "./model/inboxRowCommand.ts";
 import { connectionLog } from "../../diagnostics/connectionLog.ts";
-import { createChatsSession, newCommandId } from "./session.ts";
+import { createChatsSession, newCommandId, type AlertCopy } from "./session.ts";
 import { retryConnections } from "./sources.ts";
 import { homeTexts } from "./texts.ts";
 
@@ -56,7 +63,51 @@ export function chatsFeature(core: PhoneCore): Feature {
   const chats = createChatsList(session);
   const archive = createArchive(session);
 
+  const outcome = (failure: AlertCopy | null): ActionOutcome =>
+    failure === null ? { kind: "done" } : { kind: "failed", failure };
+  const changed = (): AlertCopy => {
+    const t = homeTexts.read();
+    return { title: t("failure.update"), message: t("group.changed") };
+  };
+
+  const runGroupAction = async (rowId: string, actionId: string): Promise<ActionOutcome> => {
+    const t = homeTexts.read();
+    const group = chats.group(rowId);
+    const offered =
+      group && groupActions(group, { t, nowMs: Date.now(), takesTitle: chats.takesTitle });
+    const action = offered?.find(({ id, enabled }) => id === actionId && enabled);
+    if (group === undefined || action === undefined) return outcome(changed());
+    switch (action.id) {
+      case "open-waiting": {
+        const { key, row } = group.waiting[0]!;
+        return {
+          kind: "open-chat",
+          environmentId: row.environmentId,
+          threadId: row.threadId,
+          rowId: key,
+        };
+      }
+      case "rename":
+        return { kind: "ask-group-name", form: groupNameForm(group, t) };
+      case "default-title":
+        return outcome(await session.renameGroup(renameTargets(group).restore, null));
+      case "pin-group":
+      case "unpin-group":
+        session.setPinned(group.chats[0]!.row, action.id === "pin-group");
+        return { kind: "done" };
+      case "settle-finished":
+        return outcome(await session.sendTogether("thread.settle", settleableChats(group)));
+      case "archive-finished": {
+        const question = archiveQuestion(group, t);
+        if (question === null) return outcome(changed());
+        const { keys, ...words } = question;
+        return { kind: "ask-archive", question: { ...words, chatIds: keys } };
+      }
+    }
+  };
+
   const runAction = async (rowId: string, actionId: string): Promise<ActionOutcome> => {
+    if (isGroupId(rowId)) return runGroupAction(rowId, actionId);
     const row = chats.row(rowId);
     const request = row && inboxRowRequest(row, actionId, { now: new Date(), newCommandId });
     if (!row || !request) return { kind: "failed", failure: gone(homeTexts.read()) };
@@ -69,8 +120,7 @@ export function chatsFeature(core: PhoneCore): Feature {
       case "custom-snooze":
         return { kind: "ask-snooze-time" };
       case "send": {
-        const failure = await session.send(row, request);
-        return failure === null ? { kind: "done" } : { kind: "failed", failure };
+        return outcome(await session.send(row, request));
       }
     }
   };
@@ -118,6 +168,43 @@ export function chatsFeature(core: PhoneCore): Feature {
       toggleGroup: ({ hostId }) => {
         session.toggleHost(hostId);
         return {};
+      },
+      toggleWorkGroup: ({ rowId }) => {
+        const group = chats.group(rowId);
+        if (group) session.toggleGroup(rowId, group);
+        return {};
+      },
+      showWholeGroup: ({ rowId }) => {
+        const group = chats.group(rowId);
+        if (group) session.showWholeGroup(rowId, group);
+        return {};
+      },
+      renameGroup: async ({ rowId, name }) => {
+        const group = chats.group(rowId);
+        if (group === undefined) return { failure: changed() };
+        const { rename, restore } = renameTargets(group);
+        const title = name && groupNameOf(name);
+        // Nothing typed is no name, and the same one is not a new one.
+        if (title === "" || title === group.summary.title) return { failure: null };
+        const targets = title === null ? restore : [rename];
+        // Its machine may have left while the name was typed.
+        return {
+          failure: await session.renameGroup(
+            targets.every(chats.takesTitle) ? targets : null,
+            title,
+          ),
+        };
+      },
+      archiveGroup: async ({ rowId, chatIds }) => {
+        const group = chats.group(rowId);
+        // Only what was asked about, and only what is still finished.
+        const going = group
+          ? archivableChats(group).filter(({ key }) => chatIds.includes(key))
+          : [];
+        return {
+          failure:
+            going.length === 0 ? changed() : await session.sendTogether("thread.archive", going),
+        };
       },
       showMore: () => {
         session.showMore();
