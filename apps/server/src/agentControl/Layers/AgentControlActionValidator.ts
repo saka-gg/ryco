@@ -567,9 +567,9 @@ const validatePlanAgainstSnapshot = (input: {
 
     if (input.plan.kind === "createThreads") {
       // Delegated chats inherit their parent's temporary rule.
-      const temporary =
-        input.originThreadId !== undefined &&
-        input.snapshot.threads.find((thread) => thread.id === input.originThreadId)?.temporary;
+      const temporary = input.snapshot.threads.find(
+        (thread) => thread.id === input.originThreadId,
+      )?.temporary;
       for (const entry of input.plan.entries) {
         if (entry.projectId !== input.originProjectId) {
           return yield* fail("project-scope", "The requested project is outside caller scope.");
