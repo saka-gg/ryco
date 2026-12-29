@@ -42,11 +42,7 @@ import XCTest
     try require(run, "The run is not listed.")
     let field = app.textFields["scripts.command"]
     field.tap()
-    field.typeText("echo typed here")
-    // The sheet makes way for the keyboard first.
-    let typed = app.buttons["scripts.command.run"]
-    try waitUntil(typed, "cannot be tapped") { $0.isEnabled }
-    typed.tap()
+    field.typeText("echo typed here\n")
     try require(line("typed here"), "The typed command printed nothing.")
     app.buttons["Close"].firstMatch.tap()
     screenshot("scripts with runs")
@@ -83,7 +79,7 @@ import XCTest
 
   func testHardwareKeyboardGoesPlaces() async throws {
     let node = try ScratchNode()
-    let chat = try await node.startChat("Keys", "Say hello")
+    _ = try await node.startChat("Keys", "Say hello")
     launchFresh(pairingLink: try await node.pairingLink())
     try require(chatRow(titled: "Keys"), "The chat is not listed.")
 
@@ -94,6 +90,8 @@ import XCTest
     let menu = app.buttons["thread.menu"].firstMatch
     try require(menu, "Command-1 opened no chat.")
     app.typeKey("[", modifierFlags: .command)
+    // A German keyboard has no such key: iOS moves the shortcut to the one in its place.
+    if menu.exists { app.typeKey("ö", modifierFlags: .command) }
     try waitUntil(menu, "is still there after Command-[") { !$0.exists }
   }
 
@@ -108,7 +106,9 @@ import XCTest
     start.tap()
     screenshot("moving")
     try waitUntil(start, "is still there", within: 90) { !$0.exists }
-    XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "The move did not end well.")
+    let failure = app.alerts.firstMatch
+    XCTAssertFalse(
+      failure.waitForExistence(timeout: 2), "The move did not end well: \(failure.label)")
     try require(
       sent(containing: "Say hello before the move").firstMatch,
       "The chat did not open on the other machine.", within: 60)
@@ -133,7 +133,7 @@ import XCTest
     app.buttons["copy.folder.change"].tap()
     let parent = app.textFields["copy.folder.parent"]
     try require(parent, "The folder cannot be changed.")
-    parent.tap()
+    // The field has the focus and its caret at the end; a tap would move it.
     parent.typeText("/copies")
     app.buttons["copy.folder.use"].tap()
     let path = app.staticTexts["copy.folder.path"]

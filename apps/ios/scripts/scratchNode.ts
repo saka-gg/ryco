@@ -200,8 +200,12 @@ async function startOnFreePort({ hub, isEmpty }: ScratchNodeOptions): Promise<Sc
   fs.mkdirSync(path.join(home, "userdata"), { recursive: true });
   fs.mkdirSync(project);
   fs.writeFileSync(path.join(project, "README.md"), "# Demo\n");
-  // Without one zsh greets a new person with questions, and a terminal runs nothing.
-  fs.writeFileSync(path.join(root, ".zshrc"), "PS1='$ '\n");
+  // Without one zsh greets a new person with questions, and a terminal runs nothing. The server
+  // takes its PATH from this shell too, and must find the same Git as everybody else on this Mac.
+  fs.writeFileSync(
+    path.join(root, ".zshrc"),
+    `PS1='$ '\nexport PATH=${JSON.stringify(process.env["PATH"] ?? "")}\n`,
+  );
   // A secret is only written into a file Git ignores.
   await run("git", ["init", "--quiet", project], { env: cleanEnvironment() });
   // Never contacted: the projects of two nodes are the same repository by it.
@@ -210,6 +214,11 @@ async function startOnFreePort({ hub, isEmpty }: ScratchNodeOptions): Promise<Sc
   });
   fs.writeFileSync(path.join(project, ".gitignore"), ".env\n");
   fs.writeFileSync(path.join(project, "favicon.svg"), PROJECT_ICON);
+  // Whoever commits on this node; the person at this Mac has no part in it.
+  fs.writeFileSync(
+    path.join(root, ".gitconfig"),
+    "[user]\n\tname = Test\n\temail = test@example.com\n",
+  );
   // A worktree needs a commit to start from.
   await run("git", ["-C", project, "add", "--all"], { env: cleanEnvironment() });
   const author = ["-c", "user.name=Demo", "-c", "user.email=demo@example.invalid"];
@@ -281,7 +290,10 @@ async function startOnFreePort({ hub, isEmpty }: ScratchNodeOptions): Promise<Sc
   let environmentId: string;
   try {
     environmentId = await waitUntilReady(origin, running.server, home, log);
-    if (isEmpty !== true) {
+    if (isEmpty === true) {
+      fs.rmSync(project, { recursive: true });
+      fs.mkdirSync(path.join(root, "copies"));
+    } else {
       await command("project", "add", project, "--title", "Demo project");
       await addScripts(origin, (await command("auth", "session", "issue", "--token-only")).trim());
     }

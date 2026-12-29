@@ -992,6 +992,24 @@ describe("startProjectCopy", () => {
     }
   });
 
+  it("does not warn about changes and commits the source does not have", async () => {
+    const { source, io } = setup();
+    const exportStart = source.api.projects.exportStart!;
+    (source.api.projects as { exportStart: typeof exportStart }).exportStart = async (input) => ({
+      ...(await exportStart(input)),
+      artifacts: [],
+      skipped: [
+        { kind: "commits-bundle", reason: "nothing unpushed" },
+        { kind: "changes-patch", reason: "no changes" },
+      ],
+    });
+    const outcome = await startProjectCopy({ io, plan: plan() }).done;
+
+    expect(outcome.progress).toMatchObject({ phase: "done", error: null });
+    expect(outcome.project?.warnings.join("\n")).not.toContain("not copied");
+    expectReleased(io);
+  });
+
   it("says only the ignored files stayed behind when the source left them out of the patch (A33)", async () => {
     const { source, target, io } = setup();
     // A source on a plaintext channel builds the patch without them and says so in `skipped`.
