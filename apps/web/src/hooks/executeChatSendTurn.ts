@@ -16,6 +16,7 @@ import {
   type ClaudeCacheReviewPresentation,
 } from "@ryco/client-runtime/state/composer";
 import { rejectRetiredProjectMemory } from "@ryco/shared/retiredFeatures";
+import { TEMPORARY_THREAD_WORKTREE_BLOCKED } from "@ryco/shared/temporaryThreadTitle";
 import {
   type AgentTokenMode,
   type AgentToolOverrides,
@@ -116,8 +117,8 @@ export interface SendTurnThreadContext {
   projectId: ProjectId;
   /** A draft's tool switches, written with the thread its first send creates. */
   toolOverrides?: AgentToolOverrides;
-  /** A temporary draft's rule: the thread its first send creates is deleted by it. */
-  temporary?: TemporaryThreadRule;
+  /** A temporary chat's rule, also used to prevent new checkouts on later turns. */
+  temporary?: TemporaryThreadRule | undefined;
   /**
    * Set on the first send of a "No project" chat draft: the bootstrap asks the
    * server to create this chat project (titled from the message) first.
@@ -587,6 +588,18 @@ export async function executeChatSendTurn(input: ExecuteChatSendTurnInput): Prom
   } = input;
 
   const { api, beginLocalDispatch, resetLocalDispatch, setThreadError } = dispatch;
+  // A PR, issue or work item creates a checkout in prepareForDispatch, before bootstrap.
+  if (
+    thread.temporary &&
+    (worktree.shouldCreateWorktree || worktree.baseBranchForWorktree || input.prepareForDispatch)
+  ) {
+    const reason = worktree.shouldMaterializeLegacyBranchWorktree
+      ? "The project's branch changed. Switch back to this chat's branch or keep the chat before sending."
+      : TEMPORARY_THREAD_WORKTREE_BLOCKED;
+    input.onSendError?.(new Error(reason));
+    setThreadError(thread.threadId, reason);
+    return false;
+  }
   const showsSendThread = composerHandle.showsSendThread ?? (() => true);
   // The timeline the optimistic message goes into is the view's; it is reset
   // when the view moves to another thread.
@@ -807,8 +820,9 @@ export async function executeChatSendTurn(input: ExecuteChatSendTurnInput): Prom
       !hasRememberedProjectPreferences(draft.environmentId, project.projectId)
         ? readSettingsFallback()
         : undefined;
+    const temporaryDraft = thread.isLocalDraftThread ? thread.temporary : undefined;
     const config =
-      worktree.baseBranchForWorktree || thread.temporary !== undefined
+      worktree.baseBranchForWorktree || temporaryDraft !== undefined
         ? await readNodeConfig(
             resolveNodeConfigSource(draft.environmentId, { currentOnly: isHostedHubMode() }),
             api,
@@ -820,7 +834,7 @@ export async function executeChatSendTurn(input: ExecuteChatSendTurnInput): Prom
     const supportsPreferences = config?.environment.capabilities.projectPreferences === true;
     // Never an ordinary chat in its place: that one would be kept.
     if (
-      thread.temporary !== undefined &&
+      temporaryDraft !== undefined &&
       config?.environment.capabilities.temporaryThreads !== true
     ) {
       throw new Error(
@@ -863,7 +877,7 @@ export async function executeChatSendTurn(input: ExecuteChatSendTurnInput): Prom
       interactionMode: settings.interactionMode,
       tokenMode: settings.tokenMode,
       toolOverrides: thread.toolOverrides,
-      temporary: thread.temporary,
+      temporary: temporaryDraft,
       activeThreadBranch: thread.activeThreadBranch,
       worktreePath: thread.worktreePath,
       threadCreatedAt: thread.createdAt,
@@ -893,16 +907,6 @@ export async function executeChatSendTurn(input: ExecuteChatSendTurnInput): Prom
           createdAt: new Date().toISOString(),
         }),
       );
-    }
-
-    // Nor was it marked temporary, which only an unused thread can still become.
-    if (prepared && thread.temporary !== undefined) {
-      await api.orchestration.dispatchCommand({
-        type: "thread.temporary.set",
-        commandId: newCommandId(),
-        threadId: prepared.threadId,
-        rule: thread.temporary,
-      });
     }
 
     // Provider-independent dispatch assembly (title update, next-turn settings,

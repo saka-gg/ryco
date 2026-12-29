@@ -118,7 +118,7 @@ function RulePanel({
 }
 
 /**
- * The switch above a new chat's composer: on or off, by the rule for new temporary chats. That rule
+ * The button above a new chat's composer toggles the rule for new temporary chats. That rule
  * is behind a right-click (or the keyboard's menu key), and the same as in the settings.
  */
 export function TemporaryDraftPill({
@@ -150,14 +150,12 @@ export function TemporaryDraftPill({
       <button
         ref={pillRef}
         type="button"
-        role="switch"
-        aria-checked={on}
+        aria-pressed={on}
         aria-label={t("title")}
         title={t("pill.hint", { status: on ? ruleText(t, rule) : t("pill.offHint") })}
         disabled={disabled}
         data-disabled={disabled ? "" : undefined}
-        data-on={on}
-        className="new-thread-pill new-thread-worktree-toggle temporary-chat-pill"
+        className="new-thread-pill temporary-chat-pill"
         onClick={() => {
           setRule(on ? null : defaultRule);
           onClosed?.();
@@ -167,7 +165,6 @@ export function TemporaryDraftPill({
           setOpen(true);
         }}
       >
-        <span aria-hidden className="new-thread-worktree-switch" />
         <HatGlassesIcon aria-hidden className="size-3.5 shrink-0" />
         <span className="truncate">{t("pill.off")}</span>
       </button>

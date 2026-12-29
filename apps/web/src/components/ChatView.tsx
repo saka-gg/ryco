@@ -5538,9 +5538,7 @@ export default function ChatView(props: ChatViewProps) {
           ...(isLocalDraftThread && draftThread?.toolOverrides
             ? { toolOverrides: draftThread.toolOverrides }
             : {}),
-          ...(isLocalDraftThread && draftThread?.temporary
-            ? { temporary: draftThread.temporary }
-            : {}),
+          temporary: isLocalDraftThread ? draftThread?.temporary : activeThread.temporary?.rule,
           // Every send of an unsent chat draft: the server allocates its folder
           // and creates the chat project with this id. The project can already
           // be here when an earlier first send failed after creating it; only
@@ -8427,6 +8425,7 @@ export default function ChatView(props: ChatViewProps) {
             <LazyPullRequestThreadDialog
               key={pullRequestDialogState.key}
               open
+              allowWorktree={!draftThread?.temporary}
               environmentId={activeThread.environmentId}
               projectId={activeProject?.id ?? null}
               threadId={activeThread.id}
