@@ -242,7 +242,7 @@ export const mobileSettingsMessages = defineMessages("mobileSettings", {
     "Turns on by itself while this iPhone's screen is recorded, mirrored or shared. Turn it on here to hide threads at other times.",
   "sharing.hideTag": "Hide “{tag}”",
   "sharing.hiddenTitle": "Hidden while sharing",
-  "sharing.hiddenDetail": "This chat has a tag you hide while your screen is shared or recorded.",
+  "sharing.hiddenDetail": "This chat stays hidden while your screen is shared or recorded.",
   "sharing.showAnyway": "Show anyway",
   "nodeStorage.title": "Node storage · {machine}",
   "nodeStorage.scan": "Scan storage",

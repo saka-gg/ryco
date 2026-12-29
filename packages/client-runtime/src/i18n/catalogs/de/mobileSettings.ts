@@ -258,7 +258,7 @@ export default {
   "sharing.hideTag": "„{tag}“ verbergen",
   "sharing.hiddenTitle": "Beim Teilen verborgen",
   "sharing.hiddenDetail":
-    "Dieser Chat hat ein Tag, das du verbirgst, während dein Bildschirm geteilt oder aufgenommen wird.",
+    "Dieser Chat bleibt verborgen, solange dein Bildschirm geteilt oder aufgenommen wird.",
   "sharing.showAnyway": "Trotzdem anzeigen",
   "nodeStorage.title": "Speicher des Rechners · {machine}",
   "nodeStorage.scan": "Speicher scannen",
