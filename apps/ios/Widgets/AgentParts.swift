@@ -84,7 +84,15 @@ extension AgentActivityState {
   }
 
   /// "1 needs you · 2 running"; the results once nothing runs or waits.
-  var headline: String {
+  var headline: String { headlineParts.joined(separator: " · ") }
+
+  /// The most urgent part alone, where there is no room for the rest.
+  var shortHeadline: String { headlineParts[0] }
+
+  /// What `shortHeadline` leaves out.
+  var headlineRest: String? { headlineParts.count > 1 ? headlineParts[1] : nil }
+
+  private var headlineParts: [String] {
     var parts: [String] = []
     if counts.needsYou > 0 { parts.append(String(localized: "\(counts.needsYou) need you")) }
     if counts.running > 0 { parts.append(String(localized: "\(counts.running) running")) }
@@ -92,7 +100,7 @@ extension AgentActivityState {
       if counts.failed > 0 { parts.append(String(localized: "\(counts.failed) failed")) }
       if counts.done > 0 { parts.append(String(localized: "\(counts.done) done")) }
     }
-    return parts.isEmpty ? String(localized: "All quiet") : parts.joined(separator: " · ")
+    return parts.isEmpty ? [String(localized: "All quiet")] : parts
   }
 
   /// Exactly the chat the view shows, else the chats list.
@@ -100,6 +108,12 @@ extension AgentActivityState {
 }
 
 extension AgentActivityState.Row {
+  /// The core leaves the title out where iOS never shows previews of Ryco's alerts.
+  var name: String { title.isEmpty ? String(localized: "Task") : title }
+
+  /// Where it is from, for a line that has the elapsed time beside it.
+  var origin: String { [project, model].compactMap { $0 }.first { !$0.isEmpty } ?? "" }
+
   var detail: String? {
     let parts = [project, model].compactMap { $0 }.filter { !$0.isEmpty }
     return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -107,6 +121,7 @@ extension AgentActivityState.Row {
 }
 
 /// A phase's mark. In the tinted and clear looks it takes the accent group instead of its color.
+/// It says its phase to VoiceOver; hide it beside the same words.
 struct AgentMark: View {
   let phase: AgentPhase
   var stale = false
@@ -120,6 +135,7 @@ struct AgentMark: View {
     )
     .foregroundStyle(isOutdated ? Color.ryco.foregroundMuted : phase.tint)
     .widgetAccentable()
+    .accessibilityLabel(Text(isOutdated ? "Out of date" : phase.label))
   }
 }
 
@@ -171,9 +187,9 @@ struct AgentRow: View {
     let phase = AgentPhase(row)
     let waits = phase.needsYou && !stale
     return HStack(spacing: 8) {
-      AgentMark(phase: phase, stale: stale)
+      AgentMark(phase: phase, stale: stale).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 0) {
-        Text(row.title)
+        Text(row.name)
           .rycoFont(size: 13, lineHeight: 16, .medium)
           .foregroundStyle(.ryco.foreground)
           .lineLimit(1)
@@ -210,17 +226,20 @@ struct AgentRow: View {
 struct AgentHeadline: View {
   let state: AgentActivityState
   let stale: Bool
+  var isShort = false
 
   var body: some View {
     HStack(spacing: 6) {
-      AgentMark(phase: state.leadPhase, stale: stale)
-      Text(stale ? String(localized: "Out of date") : state.headline)
-        .rycoFont(size: 13, lineHeight: 16, .bold)
-        .foregroundStyle(
-          state.counts.needsYou > 0 && !stale ? state.leadPhase.tint : .ryco.foreground
-        )
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
+      AgentMark(phase: state.leadPhase, stale: stale).accessibilityHidden(true)
+      Text(
+        stale
+          ? String(localized: "Out of date") : isShort ? state.shortHeadline : state.headline
+      )
+      .rycoFont(size: 13, lineHeight: 16, .bold)
+      .foregroundStyle(
+        state.counts.needsYou > 0 && !stale ? state.leadPhase.tint : .ryco.foreground
+      )
+      .lineLimit(1)
     }
   }
 }

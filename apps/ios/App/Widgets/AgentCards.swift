@@ -45,7 +45,10 @@ struct AgentCards: LiveActivities {
   }
 
   func update(_ card: HostLiveActivityUpdateCall) async throws {
-    guard let activity = Self.activity(card.activityId) else { throw Failure.gone }
+    // iOS takes an update for an ended card and shows nothing.
+    guard let activity = Self.activity(card.activityId), Self.showsWork(activity) else {
+      throw Failure.gone
+    }
     // The time orders it among the Hub's updates.
     await activity.update(
       ActivityContent(state: try Self.state(card.state), staleDate: Self.date(card.staleAt)),

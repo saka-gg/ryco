@@ -82,6 +82,7 @@ function createWidgetService(core: PhoneCore) {
       links: LINKS,
       appState,
       pushUpdates: () => pushUpdates,
+      relistsOnReturn: true,
       onError: report("The Live Activity was not updated."),
     });
     const stopPush = startLiveActivityPush({
@@ -123,6 +124,8 @@ function createWidgetService(core: PhoneCore) {
       },
       appState,
       url: LIMITS_LINK,
+      writesEmpty: true,
+      keepsOffline: true,
       onError: report("The limits widget was not updated."),
     });
     const follow = () => runtime.setEnvironments(environments.read());
@@ -134,8 +137,28 @@ function createWidgetService(core: PhoneCore) {
     };
   };
 
+  /** Kinds without a file: one that left every screen leaves no names for its next time there. */
+  const withoutFile = new Set<string>();
+  const deleteFile = (kind: string, stopping: Promise<void> | undefined) => {
+    if (withoutFile.has(kind)) return;
+    withoutFile.add(kind);
+    // After the last write that was on its way.
+    void Promise.resolve(stopping)
+      .then(() => device.clear(kind))
+      .catch((error: unknown) => {
+        withoutFile.delete(kind);
+        report("A widget was not emptied.")(error);
+      });
+  };
+
   // --- What runs -------------------------------------------------------------
 
+  /** Whose tasks were last handed over, and whether by their names. */
+  let shown: {
+    readonly account: string | null;
+    readonly named: boolean;
+    readonly machines: ReadonlyArray<EnvironmentId>;
+  } | null = null;
   let feed: { readonly key: string; readonly stop: () => void } | null = null;
   /** Follows the tasks for whoever shows them now; each of them starts with what is known. */
   const feedGlance = (readers: {
@@ -150,13 +173,25 @@ function createWidgetService(core: PhoneCore) {
     if (!readers.card && !readers.widget) return;
     feed = {
       key,
-      stop: glance.follow(({ summary: named, known, account }) => {
+      stop: glance.follow(({ summary: named, known, account, machines }) => {
         const summary = readers.named ? named : withoutNames(named);
-        if (readers.card) card?.runtime.setSummary(summary, known, account);
-        // While nobody can say what runs, the last timeline goes out of date on its own.
-        if (readers.widget && known) {
-          agentWidget?.setState(agentActivityContentState(summary, LINKS, Date.now()));
+        // While nobody can say what runs, what is shown goes out of date on its own, but not with
+        // the names of another account, of a machine that left, or those iOS is not to show any
+        // more. At a launch there may still be names that an earlier one wrote.
+        const mustForget =
+          shown === null
+            ? !readers.named
+            : (shown.named && !readers.named) ||
+              (shown.account !== null && shown.account !== account) ||
+              shown.machines.some((id) => !machines.includes(id));
+        shown = { account, named: readers.named, machines };
+        if (readers.card) {
+          card?.runtime.setSummary(summary, known, account);
+          if (mustForget) card?.runtime.forget();
         }
+        if (!readers.widget) return;
+        if (known) agentWidget?.setState(agentActivityContentState(summary, LINKS, Date.now()));
+        else if (mustForget) agentWidget?.clear();
       }),
     };
   };
@@ -207,23 +242,29 @@ function createWidgetService(core: PhoneCore) {
     const isCardOn = liveActivitiesEnabled === true && isAllowed === true;
     // Turned off, it keeps running and ends its card. Until the permission is known it would end
     // one that an earlier launch left.
-    if (liveActivitiesEnabled !== undefined && isAllowed !== null) card ??= startCard();
+    if (card === null && liveActivitiesEnabled !== undefined && isAllowed !== null) {
+      card = startCard();
+      // One that an earlier launch left may still show names.
+      if (surfaces.hidesPreviews) card.runtime.forget();
+    }
     card?.runtime.setEnabled(isCardOn);
 
     const hasAgentWidget = surfaces.kinds.has(AGENT_WIDGET_KIND);
     if (hasAgentWidget) {
+      withoutFile.delete(AGENT_WIDGET_KIND);
       agentWidget ??= startAgentWidgetRuntime({
         native: device,
         onError: report("The tasks widget was not updated."),
       });
     } else {
-      void agentWidget?.stop();
+      deleteFile(AGENT_WIDGET_KIND, agentWidget?.stop());
       agentWidget = null;
     }
     if (surfaces.kinds.has(SUBSCRIPTION_USAGE_WIDGET_KIND)) {
+      withoutFile.delete(SUBSCRIPTION_USAGE_WIDGET_KIND);
       stopUsage ??= startUsage();
     } else {
-      void stopUsage?.();
+      deleteFile(SUBSCRIPTION_USAGE_WIDGET_KIND, stopUsage?.());
       stopUsage = null;
     }
     feedGlance({ card: isCardOn, widget: hasAgentWidget, named: !surfaces.hidesPreviews });
@@ -235,7 +276,14 @@ function createWidgetService(core: PhoneCore) {
       .readSurfaces()
       .then(({ kinds, hidesPreviews }) => {
         if (over) return;
-        surfaces = { kinds: new Set(kinds), hidesPreviews };
+        surfaces = {
+          // Unknown is not "none", whose files are deleted: what was known stays, else every kind.
+          kinds:
+            kinds === null
+              ? (surfaces?.kinds ?? new Set([AGENT_WIDGET_KIND, SUBSCRIPTION_USAGE_WIDGET_KIND]))
+              : new Set(kinds),
+          hidesPreviews,
+        };
         follow();
       })
       .catch(report("The widgets on this phone could not be read."));

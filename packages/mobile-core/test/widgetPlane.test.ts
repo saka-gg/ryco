@@ -94,6 +94,68 @@ describe("what the Lock Screen shows", () => {
     }
   });
 
+  it("takes the names away when previews go while no machine is connected", async () => {
+    const { hub, phone, widgets, card, timeline } = await world({});
+    await eventually(() => {
+      expect(card()).toBeDefined();
+      expect(timeline()).toBeDefined();
+    });
+    hub.setReachable(false);
+    await eventually(() =>
+      expect(phone.list().state.machines.every(({ tone }) => tone !== "connected")).toBe(true),
+    );
+    // Being out of reach alone takes nothing away.
+    expect(card()?.rows[0]?.title).toMatch(/\S/u);
+    expect(timeline()?.entries[0]?.content.state.rows[0]?.title).toMatch(/\S/u);
+    phone.signal("app-phase", { phase: "background" });
+    widgets.hidesPreviews = true;
+    phone.signal("app-phase", { phase: "active" });
+    await eventually(() => {
+      expect(card()).toBeUndefined();
+      expect(timeline()).toBeUndefined();
+    });
+
+    hub.setReachable(true);
+    await eventually(() => {
+      expect(card()?.counts.running).toBe(2);
+      expect(timeline()).toBeDefined();
+    });
+    expect(card()!.rows.map(({ title }) => title)).toEqual(["", ""]);
+  });
+
+  it("keeps nothing of a widget that left the screen", async () => {
+    const { hub, phone, widgets, timeline } = await world({});
+    await eventually(() => expect(timeline()).toBeDefined());
+    hub.setReachable(false);
+    const comeBack = () => {
+      phone.signal("app-phase", { phase: "background" });
+      phone.signal("app-phase", { phase: "active" });
+    };
+    widgets.installed.clear();
+    // iOS did not say what is on a screen: nothing is deleted for that.
+    widgets.answers = false;
+    comeBack();
+    await settle();
+    expect(timeline()).toBeDefined();
+    widgets.answers = true;
+    comeBack();
+    await eventually(() => expect(timeline()).toBeUndefined());
+  });
+
+  it("forgets the chats of a machine that left the list", async () => {
+    const { hub, phone, card, timeline } = await world({});
+    await eventually(() => {
+      expect(card()).toBeDefined();
+      expect(timeline()).toBeDefined();
+    });
+    hub.setListed(0, false);
+    await phone.run("hub.refreshMachines", {});
+    await eventually(() => {
+      expect(card()).toBeUndefined();
+      expect(timeline()).toBeUndefined();
+    });
+  });
+
   it("says that all is quiet for a machine without chats", async () => {
     const { timeline } = await world({ threadsPerNode: 0 });
     await eventually(() =>

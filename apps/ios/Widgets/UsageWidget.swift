@@ -116,8 +116,12 @@ extension UsageGlance {
 
 struct UsageWidgetView: View {
   let entry: UsageEntry
+  /// As in `AgentWidgetView`.
+  var renderedFamily: WidgetFamily?
 
-  @Environment(\.widgetFamily) private var family
+  @Environment(\.widgetFamily) private var systemFamily
+
+  private var family: WidgetFamily { renderedFamily ?? systemFamily }
 
   var body: some View {
     content
@@ -130,7 +134,8 @@ struct UsageWidgetView: View {
       WidgetEmpty(
         symbol: "gauge.with.dots.needle.50percent", title: "Limits",
         detail: entry.glance == nil
-          ? "Open Ryco to see your limits." : "No subscription limits yet.")
+          ? "Open Ryco to see your limits." : "No subscription limits yet.",
+        family: family)
     } else {
       switch family {
       case .accessoryCircular: UsageCircle(tightest: entry.tightest)
@@ -185,12 +190,25 @@ struct UsageWidgetView: View {
 }
 
 extension UsageGlance.Row {
-  /// "5h", "Weekly" or "Work · Weekly · Opus".
+  /// "5h", "Weekly · Opus" or "5h · Work": the window first, as a long account gets cut off.
   var title: String {
-    let name =
-      kind == "weekly"
-      ? label.replacingOccurrences(of: "Weekly", with: String(localized: "Weekly")) : label
-    return account.map { "\($0) · \(name)" } ?? name
+    let name = label.components(separatedBy: " · ").map(Self.translated).joined(separator: " · ")
+    return account.map { "\(name) · \(Self.translated($0))" } ?? name
+  }
+
+  /// The words the limits come with; every other one is somebody's name.
+  private static func translated(_ word: String) -> String {
+    switch word {
+    case "Weekly": return String(localized: "Weekly")
+    case "Monthly": return String(localized: "Monthly")
+    case "Window": return String(localized: "Window")
+    case "Pooled": return String(localized: "Pooled")
+    default:
+      guard let match = word.wholeMatch(of: /Account (\d+)/), let number = Int(match.1) else {
+        return word
+      }
+      return String(localized: "Account \(number)")
+    }
   }
 
   /// The thresholds of the Limits screen.
@@ -264,7 +282,8 @@ private struct UsageCircle: View {
   var body: some View {
     if let tightest {
       Gauge(value: Double(tightest.row.remaining), in: 0...100) {
-        Text(tightest.provider.name)
+        // The system's size runs into the ring.
+        Text(tightest.provider.name).font(.system(size: 8, weight: .medium))
       } currentValueLabel: {
         Text(tightest.row.remaining, format: .number)
       }
@@ -293,9 +312,12 @@ private struct UsageRectangle: View {
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 4) {
             Text(row.map { "\(provider.name) · \($0.title)" } ?? provider.name)
+              .privacySensitive(row?.account != nil)
             Spacer(minLength: 2)
             if let row {
-              Text(verbatim: "\(row.remaining)%").layoutPriority(1)
+              Text(verbatim: "\(row.remaining)%")
+                .layoutPriority(1)
+                .accessibilityLabel(Text("\(row.remaining)% left"))
             } else {
               Text("Tap to refresh").layoutPriority(1)
             }
@@ -304,8 +326,10 @@ private struct UsageRectangle: View {
           .lineLimit(1)
           if let row { UsageBar(row: row) }
         }
+        .accessibilityElement(children: .combine)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
   }
 }

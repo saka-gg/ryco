@@ -41,9 +41,9 @@ export interface WidgetDevice extends Omit<
   /** Whether the card can show; null until the host said so. */
   readonly readPermission: () => boolean | null;
   readonly subscribePermission: (listener: () => void) => () => void;
-  /** The widget kinds on the Home and Lock Screen, and whether iOS hides previews of alerts. */
+  /** The widget kinds on the Home and Lock Screen (null when iOS did not say), and whether iOS hides previews of alerts. */
   readonly readSurfaces: () => Promise<{
-    readonly kinds: ReadonlyArray<string>;
+    readonly kinds: ReadonlyArray<string> | null;
     readonly hidesPreviews: boolean;
   }>;
   readonly clear: (kind: string) => Promise<void>;

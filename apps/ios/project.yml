@@ -105,6 +105,9 @@ targets:
     platform: iOS
     sources:
       - Tests
+      # WidgetRenderTests draws the extension's views, which nothing can import.
+      - path: Widgets
+        includes: ["Agent*.swift", "UsageWidget.swift"]
     dependencies:
       - target: Ryco
     settings:

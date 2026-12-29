@@ -405,7 +405,7 @@ nothing from the Hub. For a phone:
 - **What crosses over** is one JSON file per widget in the App Group (`GlanceStore` in RycoGlance): the entries
   ahead of time, each with its links. The extension has no push key, no keychain group and no way to the Hub.
   When the gate locks or the person signs out, the core ends the cards and clears the files.
-- **The core writes only for widgets that are on a screen**, and runs a card only when Live Activity is on in
+- **The core writes only for widgets that are on a screen**, deletes the file of one that no longer is, and runs a card only when Live Activity is on in
   the Notifications settings and allowed in iOS.
 - **Tokens** come from `AgentCards` as signals, also of a card that a push or an earlier launch started, and go
   into the registration at the Hub, when it offers that and the person switched it on. They are never logged.
@@ -413,6 +413,16 @@ nothing from the Hub. For a phone:
   open this variant.
 - **The words** are in the extension's own String Catalog: a push brings only counts, and the
   gallery reads its labels from the bundle.
+- **Names**: chat titles show also on a locked phone. Where iOS is set to never show previews of Ryco's
+  alerts, the core sends the tasks without title and project, and the views say "Task". Turning that on, a
+  sign-out, another account and a machine that leaves the list take the names off the card and the widget also
+  while no machine is connected; the card starts again once one is. A machine that is only out of reach or
+  switched off keeps them until they go out of date.
+- **Offline** the last timeline stays and goes out of date on its own. The limits go at once when their machine
+  leaves the list or this phone loses owner access to it.
+- **To see them**: `WidgetRenderTests` draws the card and every family in every state, light and dark, at the
+  default and the largest text, and fails when one is cut off. `WidgetTests` uses them on the Home Screen,
+  the Dynamic Island and the Lock Screen.
 - `AgentActivityAttributes` has to keep its name, because the Hub's start push names it.
 
 ### The Hub
@@ -700,8 +710,12 @@ CI does not build the app yet.
 - **Hub**: naming another Hub in the app, email and password sign-in without the browser, recovery codes,
   account management and who may use a machine are only in `apps/mobile`. A passkey prompt of the app's own
   would need the `webcredentials:` entitlement and an entry on the Hub; the browser's needs neither.
-- **Live Activity and widgets**: never tried against the Hub's push. `<id>.widgets` needs the App Group in the
-  team's account. The Expo app still has its own Swift and its own feed (`src/liveActivity`,
+- **Live Activity and widgets**: never tried against the Hub's push, which takes a real iPhone. It needs the
+  App Group on the app's id and on `<id>.widgets`, and Push Notifications on the app's id, in the team's
+  account; a Hub that lists the app's id as a topic, has an APNs key that may send to
+  `<id>.push-type.liveactivity`, and answers `liveActivities` (and `liveActivityStart`); then Background
+  alerts and Live Activity on in the settings. The minimal Dynamic Island, which takes a second app's
+  activity, and the widgets placed on the Lock Screen were never seen on a device. The Expo app still has its own Swift and its own feed (`src/liveActivity`,
   `modules/ryco-widgets`). The Statistics page and the widgets each keep
   their own read of the Hub's accounts.
 - **Notifications**: whether an alert that arrives in front shows is asked of the running core; while it still

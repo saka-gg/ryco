@@ -5,7 +5,6 @@ import {
   TurnId,
   WS_METHODS,
   type ClientOrchestrationCommand,
-  type OrchestrationShellSnapshot,
 } from "@ryco/contracts";
 import { HubAccountId } from "@ryco/contracts/hosted-identity";
 import {
@@ -201,7 +200,11 @@ export interface PhoneHubHarness {
 }
 
 /** The shell with a turn that runs in every thread. */
-function withRunningTurns(shell: OrchestrationShellSnapshot): OrchestrationShellSnapshot {
+function withRunningTurns<
+  Shell extends {
+    readonly threads: ReadonlyArray<{ readonly id: string; readonly runtimeMode: string }>;
+  },
+>(shell: Shell): Shell {
   const startedAt = new Date().toISOString();
   return {
     ...shell,

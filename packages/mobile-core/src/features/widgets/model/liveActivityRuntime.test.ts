@@ -41,6 +41,7 @@ function summary(
 function harness(
   options: {
     readonly left?: ReadonlyArray<{ id: string; updatedAt: number; staleAt?: number }>;
+    readonly relistsOnReturn?: boolean;
   } = {},
 ) {
   let active = true;
@@ -68,6 +69,7 @@ function harness(
         return () => listeners.delete(listener);
       },
     },
+    ...(options.relistsOnReturn === true ? { relistsOnReturn: true } : {}),
     now: () => Date.now(),
     onError: () => undefined,
   });
@@ -210,6 +212,37 @@ describe("the Live Activity runtime", () => {
     await h.runtime.stop();
   });
 
+  it("takes over a card that a push started while Ryco was away, instead of a second one", async () => {
+    const { native, runtime, setActive } = harness({ relistsOnReturn: true });
+    runtime.setEnabled(true);
+    runtime.setSummary(summary(0), true, null);
+    await flush(runtime);
+    setActive(false);
+    native.listAgentActivities.mockResolvedValue([{ id: "pushed", updatedAt: NOW }]);
+    setActive(true);
+    runtime.setSummary(summary(1), true, null);
+    await flush(runtime);
+    expect(native.startAgentActivity).not.toHaveBeenCalled();
+    expect(native.updateAgentActivity).toHaveBeenCalledTimes(1);
+    expect(native.updateAgentActivity.mock.calls[0]![0]).toBe("pushed");
+    await runtime.stop();
+  });
+
+  it("starts a new card for one that a push ended while Ryco was away", async () => {
+    const { native, runtime, setActive } = harness({ relistsOnReturn: true });
+    runtime.setEnabled(true);
+    runtime.setSummary(summary(1), true, null);
+    await flush(runtime);
+    setActive(false);
+    // It is listed no more.
+    setActive(true);
+    runtime.setSummary(summary(2), true, null);
+    await flush(runtime);
+    expect(native.updateAgentActivity).not.toHaveBeenCalled();
+    expect(native.startAgentActivity).toHaveBeenCalledTimes(2);
+    await runtime.stop();
+  });
+
   it("ends every card at once on sign-out and on an account switch", async () => {
     const h = harness();
     h.runtime.setEnabled(true);
@@ -265,6 +298,34 @@ describe("the Live Activity runtime", () => {
     h.setActive(true);
     await flush(h.runtime, 0);
     expect(h.native.startAgentActivity).toHaveBeenCalledTimes(2);
+    await h.runtime.stop();
+  });
+
+  it("forgets at once while the app is open, and on its return when it is not", async () => {
+    const h = harness();
+    h.runtime.setEnabled(true);
+    h.runtime.setSummary(summary(1), true, null);
+    await flush(h.runtime);
+    h.runtime.setSummary(summary(1), false, null);
+    h.native.dismissAgentActivities.mockClear();
+    h.runtime.forget();
+    await flush(h.runtime);
+    expect(h.native.dismissAgentActivities.mock.calls).toEqual([[false]]);
+    expect(h.native.startAgentActivity).toHaveBeenCalledTimes(1);
+    h.runtime.setSummary(summary(1), true, null);
+    await flush(h.runtime);
+    expect(h.native.startAgentActivity).toHaveBeenCalledTimes(2);
+
+    // Nothing could start a card again in the background.
+    h.setActive(false);
+    h.native.dismissAgentActivities.mockClear();
+    h.runtime.forget();
+    await flush(h.runtime);
+    expect(h.native.dismissAgentActivities).not.toHaveBeenCalled();
+    h.setActive(true);
+    await flush(h.runtime);
+    expect(h.native.dismissAgentActivities).toHaveBeenCalledWith(false);
+    expect(h.native.startAgentActivity).toHaveBeenCalledTimes(3);
     await h.runtime.stop();
   });
 });

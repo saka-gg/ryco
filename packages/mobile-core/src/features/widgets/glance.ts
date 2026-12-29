@@ -63,6 +63,7 @@ export function agentGlanceSource(core: PhoneCore) {
         summary: summarizeAgentActivity(threads, nowMs),
         /** False until some machine is live, also one without chats: nobody can say what runs. */
         known: source.environments.some(isAgentActivityEnvironmentLive),
+        machines: source.environments.map(({ environmentId }) => environmentId),
       };
     },
   );

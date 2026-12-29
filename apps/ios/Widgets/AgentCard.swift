@@ -20,16 +20,18 @@ struct AgentCard: Widget {
       let phase = state.leadPhase
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          AgentHeadline(state: state, stale: stale)
+          // The camera parts the line: what needs the person left of it, what runs right.
+          AgentHeadline(state: state, stale: stale, isShort: true)
+            .minimumScaleFactor(0.8)
             .padding(.leading, 6)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          if let lead = state.lead {
-            AgentElapsed(row: lead, stale: stale)
+          if let rest = state.headlineRest, !stale {
+            Text(rest)
               .rycoFont(size: 13, lineHeight: 16, .medium)
               .foregroundStyle(.ryco.foregroundMuted)
-              .multilineTextAlignment(.trailing)
-              .frame(maxWidth: 76, alignment: .trailing)
+              .lineLimit(1)
+              .minimumScaleFactor(0.8)
               .padding(.trailing, 6)
           }
         }
@@ -49,6 +51,7 @@ struct AgentCard: Widget {
       } compactLeading: {
         AgentMark(phase: phase, stale: stale, size: 16)
           .padding(.leading, 2)
+          .accessibilityHidden(true)
       } compactTrailing: {
         AgentIslandTrailing(state: state, stale: stale)
       } minimal: {
@@ -85,27 +88,30 @@ private struct AgentIslandTrailing: View {
     .lineLimit(1)
     .minimumScaleFactor(0.7)
     .padding(.trailing, 2)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(stale ? String(localized: "Out of date") : state.headline)
   }
 }
 
-private struct AgentCardView: View {
+struct AgentCardView: View {
   let state: AgentActivityState
   let stale: Bool
 
-  /// The Lock Screen gives a card 160 points: the headline and three tasks.
-  private static let maxRows = 3
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
-    let shown = (state.rows ?? []).prefix(Self.maxRows)
+    // The Lock Screen gives a card 160 points: the headline and three tasks, or two in large text.
+    let shown = (state.rows ?? []).prefix(textSize > .large ? 2 : 3)
     let hidden = state.counts.total - shown.count
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 8) {
-        AgentHeadline(state: state, stale: stale)
+        AgentHeadline(state: state, stale: stale).layoutPriority(1)
         Spacer(minLength: 0)
         if hidden > 0, !shown.isEmpty {
           Text("+\(hidden) more")
             .rycoFont(size: 11, lineHeight: 14)
             .foregroundStyle(.ryco.foregroundMuted)
+            .fixedSize()
         }
       }
       .padding(.horizontal, 7)
@@ -122,6 +128,6 @@ private struct AgentCardView: View {
     .padding(.vertical, 12)
     .padding(.horizontal, 9)
     // The card cannot grow with the largest text; the app shows the same list at any size.
-    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
   }
 }

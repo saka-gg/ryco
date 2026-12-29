@@ -16,11 +16,12 @@ struct SharedWidgets: WidgetTimelines {
     return .init(kinds: await kinds, hidesPreviews: settings.showPreviewsSetting == .never)
   }
 
-  private static func installedKinds() async -> [String] {
+  /// Nil when iOS does not say.
+  private static func installedKinds() async -> [String]? {
     await withCheckedContinuation { continuation in
       WidgetCenter.shared.getCurrentConfigurations { result in
-        let kinds = Set((try? result.get())?.map(\.kind) ?? [])
-        continuation.resume(returning: kinds.sorted())
+        let kinds = (try? result.get()).map { Set($0.map(\.kind)).sorted() }
+        continuation.resume(returning: kinds)
       }
     }
   }

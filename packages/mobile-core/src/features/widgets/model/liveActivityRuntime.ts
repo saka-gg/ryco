@@ -34,6 +34,11 @@ export interface LiveActivityRuntimeDeps {
    * and this device registered for push. Off when absent.
    */
   readonly pushUpdates?: () => boolean;
+  /**
+   * Looks at the cards again on every return to the app: a push may have started or ended one
+   * while it was suspended. Off when absent.
+   */
+  readonly relistsOnReturn?: boolean;
   readonly now?: () => number;
   readonly onError?: (error: unknown) => void;
 }
@@ -50,6 +55,11 @@ export interface LiveActivityRuntime {
     known: boolean,
     account: string | null,
   ) => void;
+  /**
+   * Takes down every card with the names it shows; one without them starts again once a machine is
+   * live. In the background it waits for the app's return, as only then a card can start.
+   */
+  readonly forget: () => void;
   /** Ends every card at once (sign-out), also one still showing its results, and stops. */
   readonly stop: () => Promise<void>;
   /** Resolves once the work asked for so far is done. */
@@ -88,6 +98,7 @@ export function startLiveActivityRuntime(deps: LiveActivityRuntimeDeps): LiveAct
   let stopped = false;
   // A card iOS refused, or the person swiped away, is not started again until the next foreground.
   let startBlocked = false;
+  let mustForget = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let work: Promise<void> = Promise.resolve();
 
@@ -201,12 +212,36 @@ export function startLiveActivityRuntime(deps: LiveActivityRuntimeDeps): LiveAct
     }, delayMs);
   };
 
+  /** What iOS shows now; a card that nobody else changed keeps what this runtime knows of it. */
+  const relist = async () => {
+    const listed = await deps.native.listAgentActivities();
+    cards = listed.map((card) => {
+      const own = cards.find(({ id }) => id === card.id);
+      return own !== undefined && own.updatedAt >= card.updatedAt
+        ? own
+        : {
+            id: card.id,
+            updatedAt: card.updatedAt,
+            staleAt: card.staleAt ?? null,
+            shownKey: null,
+          };
+    });
+  };
+
+  const forget = () => {
+    if (!mustForget || !foreground || stopped) return;
+    mustForget = false;
+    void enqueue(endAll);
+  };
+
   const unsubscribe = deps.appState.subscribe((active) => {
     foreground = active;
     if (active) {
       startBlocked = false;
       // Back from suspension: the machines get the stale window again to reconnect.
       if (unknownSince !== null) unknownSince = now();
+      if (deps.relistsOnReturn === true) void enqueue(relist);
+      forget();
     }
     schedule(0);
   });
@@ -243,6 +278,11 @@ export function startLiveActivityRuntime(deps: LiveActivityRuntimeDeps): LiveAct
       if (known) unknownSince = null;
       else unknownSince ??= now();
       if (switched) void enqueue(endAll);
+      schedule();
+    },
+    forget: () => {
+      mustForget = true;
+      forget();
       schedule();
     },
     stop: async () => {

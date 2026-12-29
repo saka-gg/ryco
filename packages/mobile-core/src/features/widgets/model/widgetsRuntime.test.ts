@@ -222,6 +222,50 @@ describe("the widgets runtime", () => {
     expect(h.native.writeTimeline).toHaveBeenCalledTimes(2);
   });
 
+  it("tells a machine without limits from none, for an extension that says so", async () => {
+    const h = harness(new Map([[ENV, config([])]]));
+    const runtime = start({ ...h.deps, writesEmpty: true });
+    await runtime.settled();
+    expect(writtenTimeline(h.native).timeline.entries[0].content.providers).toEqual([]);
+    expect(h.native.clear).not.toHaveBeenCalled();
+    // Offline, or somebody else's machine now: nothing can be said.
+    runtime.setEnvironments([]);
+    await runtime.settled();
+    expect(h.native.clear).toHaveBeenCalledWith(SUBSCRIPTION_USAGE_WIDGET_KIND);
+  });
+
+  it("keeps the last numbers while its machines are offline, and not those of one that left", async () => {
+    const offline = (environmentId: EnvironmentId): WidgetEnvironment => ({
+      ...owner(environmentId),
+      connectionState: "offline",
+    });
+    const h = harness(new Map([[ENV, config([provider(40)])]]));
+    // As at a launch: listed before it is connected.
+    const runtime = start({ ...h.deps, keepsOffline: true }, [offline(ENV), offline(OTHER)]);
+    await runtime.settled();
+    expect(h.native.clear).not.toHaveBeenCalled();
+    runtime.setEnvironments([owner(ENV), offline(OTHER)]);
+    // As when the app is left.
+    runtime.setEnvironments([offline(ENV), offline(OTHER)]);
+    await runtime.settled();
+    expect(h.native.writeTimeline).toHaveBeenCalledTimes(1);
+    expect(h.native.clear).not.toHaveBeenCalled();
+
+    runtime.setEnvironments([offline(OTHER)]);
+    await runtime.settled();
+    expect(h.native.clear).toHaveBeenCalledTimes(1);
+    await runtime.stop();
+  });
+
+  it("clears them when owner access goes", async () => {
+    const h = harness(new Map([[ENV, config([provider(40)])]]));
+    const runtime = start({ ...h.deps, keepsOffline: true }, [owner(ENV)]);
+    runtime.setEnvironments([{ ...owner(ENV), role: "viewer" }]);
+    await runtime.settled();
+    expect(h.native.clear).toHaveBeenCalledTimes(1);
+    await runtime.stop();
+  });
+
   it("writes again after a write failed", async () => {
     const h = harness(new Map([[ENV, config([provider(40)])]]));
     h.native.writeTimeline.mockRejectedValueOnce(new Error("disk full"));

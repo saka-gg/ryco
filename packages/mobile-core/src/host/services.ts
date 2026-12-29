@@ -325,7 +325,8 @@ export const HOST_SERVICES = {
     installed: command({
       payload: Empty,
       result: Schema.Struct({
-        kinds: Schema.Array(Schema.String),
+        /** Null when iOS did not say. */
+        kinds: Schema.NullOr(Schema.Array(Schema.String)),
         /** iOS never shows previews of Ryco's notifications ("Show Previews: Never"). */
         hidesPreviews: Schema.Boolean,
       }),

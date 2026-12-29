@@ -1130,12 +1130,23 @@ public struct HostWidgetsInstalledCall: HostServiceCall, Codable, Hashable {
   public static let name = "widgets.installed"
 
   public struct Result: Codable, Hashable, Sendable {
-    public var kinds: [String]
+    public var kinds: [String]?
     public var hidesPreviews: Bool
 
-    public init(kinds: [String], hidesPreviews: Bool) {
+    public init(kinds: [String]?, hidesPreviews: Bool) {
       self.kinds = kinds
       self.hidesPreviews = hidesPreviews
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case kinds
+      case hidesPreviews
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(self.kinds, forKey: .kinds)
+      try container.encode(self.hidesPreviews, forKey: .hidesPreviews)
     }
 
     public static func == (left: Result, right: Result) -> Bool {
@@ -1463,5 +1474,5 @@ public enum HostNetworkPathKind: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HostContract {
-  public static let fingerprint = "c38f3b198e375ecd"
+  public static let fingerprint = "591c23f328be09cc"
 }

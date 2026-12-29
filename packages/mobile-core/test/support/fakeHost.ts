@@ -252,6 +252,8 @@ export function createFakePhoneAlerts() {
 export function createFakeWidgets(installed: ReadonlyArray<string> = []) {
   return {
     installed: new Set(installed),
+    /** Whether iOS answers which widgets are on a screen. */
+    answers: true,
     /** iOS: "Show Previews: Never". */
     hidesPreviews: false,
     timelines: new Map<string, unknown>(),
@@ -442,7 +444,10 @@ export function startFakeHost(options: FakeHostOptions = {}) {
       },
     },
     widgets: {
-      installed: () => ({ kinds: [...widgets.installed], hidesPreviews: widgets.hidesPreviews }),
+      installed: () => ({
+        kinds: widgets.answers ? [...widgets.installed] : null,
+        hidesPreviews: widgets.hidesPreviews,
+      }),
       writeTimeline: ({ kind, timeline }) => {
         widgets.timelines.set(kind, JSON.parse(timeline));
         return {};

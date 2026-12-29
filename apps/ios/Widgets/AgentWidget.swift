@@ -74,8 +74,12 @@ extension AgentGlance {
 
 struct AgentWidgetView: View {
   let glance: AgentGlance?
+  /// Instead of the one iOS shows it in, which only WidgetKit can set. For `WidgetRenderTests`.
+  var renderedFamily: WidgetFamily?
 
-  @Environment(\.widgetFamily) private var family
+  @Environment(\.widgetFamily) private var systemFamily
+
+  private var family: WidgetFamily { renderedFamily ?? systemFamily }
 
   var body: some View {
     Group {
@@ -83,7 +87,8 @@ struct AgentWidgetView: View {
         content(glance.state, stale: glance.stale)
       } else {
         WidgetEmpty(
-          symbol: AgentPhase.running.symbol, title: "Tasks", detail: "Open Ryco to see the tasks.")
+          symbol: AgentPhase.running.symbol, title: "Tasks", detail: "Open Ryco to see the tasks.",
+          family: family)
       }
     }
     .widgetURL(glance?.state.leadURL)
@@ -95,7 +100,7 @@ struct AgentWidgetView: View {
     case .accessoryInline:
       Label(
         stale ? String(localized: "Out of date") : state.headline,
-        systemImage: state.leadPhase.symbol)
+        systemImage: stale ? "clock.badge.questionmark" : state.leadPhase.symbol)
     case .accessoryCircular:
       AgentCircle(state: state, stale: stale)
     case .accessoryRectangular:
@@ -117,30 +122,27 @@ private struct AgentSmall: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
-      AgentHeadline(state: state, stale: stale)
+      AgentHeadline(state: state, stale: stale, isShort: true).minimumScaleFactor(0.8)
       Spacer(minLength: 0)
       if let lead = state.lead {
-        Text(lead.title)
+        Text(lead.name)
           .rycoFont(size: 15, lineHeight: 19, .bold)
           .foregroundStyle(.ryco.foreground)
           .lineLimit(3)
           .privacySensitive()
-        if let detail = lead.detail {
-          Text(detail)
-            .rycoFont(size: 11, lineHeight: 14)
-            .foregroundStyle(.ryco.foregroundMuted)
-            .lineLimit(1)
-            .privacySensitive()
-        }
+        // The status has a line of its own: "Needs your answer" fills it.
         HStack(spacing: 4) {
-          AgentStatus(row: lead, stale: stale)
+          Text(lead.origin).lineLimit(1).privacySensitive()
           Spacer(minLength: 2)
           AgentElapsed(row: lead, stale: stale)
-            .foregroundStyle(.ryco.foregroundMuted)
             .multilineTextAlignment(.trailing)
-            .frame(maxWidth: 56, alignment: .trailing)
+            .frame(maxWidth: 42, alignment: .trailing)
+            .layoutPriority(1)
         }
-        .rycoFont(size: 11, lineHeight: 14, .medium)
+        .rycoFont(size: 11, lineHeight: 14)
+        .foregroundStyle(.ryco.foregroundMuted)
+        AgentStatus(row: lead, stale: stale)
+          .rycoFont(size: 11, lineHeight: 14, .medium)
       } else {
         AgentQuiet(state: state)
       }
@@ -160,12 +162,13 @@ private struct AgentList: View {
     let hidden = state.counts.total - rows.count
     VStack(alignment: .leading, spacing: 5) {
       HStack(spacing: 8) {
-        AgentHeadline(state: state, stale: stale)
+        AgentHeadline(state: state, stale: stale).layoutPriority(1)
         Spacer(minLength: 0)
         if hidden > 0, !rows.isEmpty {
           Text("+\(hidden) more")
             .rycoFont(size: 11, lineHeight: 14)
             .foregroundStyle(.ryco.foregroundMuted)
+            .fixedSize()
         }
       }
       .padding(.horizontal, 7)
@@ -176,8 +179,8 @@ private struct AgentList: View {
         ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
           AgentRow(row: row, stale: stale)
         }
+        Spacer(minLength: 0)
       }
-      Spacer(minLength: 0)
     }
     .padding(.horizontal, -7)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -211,6 +214,7 @@ private struct AgentCircle: View {
           .opacity(stale ? 0.5 : 1)
       }
     }
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(stale ? String(localized: "Out of date") : state.headline)
   }
@@ -223,13 +227,13 @@ private struct AgentRectangle: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 1) {
       HStack(spacing: 4) {
-        AgentMark(phase: state.leadPhase, stale: stale, size: 13)
+        AgentMark(phase: state.leadPhase, stale: stale, size: 13).accessibilityHidden(true)
         Text(stale ? String(localized: "Out of date") : state.headline)
           .font(.headline)
           .minimumScaleFactor(0.7)
       }
       if let lead = state.lead {
-        Text(lead.title).font(.subheadline).privacySensitive()
+        Text(lead.name).font(.subheadline).privacySensitive()
         HStack(spacing: 4) {
           AgentStatus(row: lead, stale: stale)
           AgentElapsed(row: lead, stale: stale)
@@ -240,6 +244,7 @@ private struct AgentRectangle: View {
     }
     .lineLimit(1)
     .frame(maxWidth: .infinity, alignment: .leading)
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
   }
 }
 
@@ -248,8 +253,7 @@ struct WidgetEmpty: View {
   let symbol: String
   let title: LocalizedStringKey
   let detail: LocalizedStringKey
-
-  @Environment(\.widgetFamily) private var family
+  let family: WidgetFamily
 
   var body: some View {
     switch family {
@@ -268,6 +272,7 @@ struct WidgetEmpty: View {
         Text(detail).font(.caption)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
+      .dynamicTypeSize(...DynamicTypeSize.xLarge)
     default:
       VStack(alignment: .leading, spacing: 3) {
         RycoSymbol(symbol, size: 22)
