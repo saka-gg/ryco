@@ -11,7 +11,11 @@ import XCTest
     let menu = app.buttons["thread.menu"].firstMatch
     try require(menu, "The menu is missing.")
     menu.tap()
-    app.buttons["Find in chat"].tap()
+    let item = app.buttons["Find in chat"].firstMatch
+    try require(item, "The menu does not offer it.")
+    item.tap()
+    // A menu that is still opening can lose the tap.
+    if !field.waitForExistence(timeout: 3), item.exists { item.tap() }
     try require(field, "Nothing to search with.")
   }
 
