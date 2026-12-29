@@ -1908,6 +1908,8 @@ public struct HubAccountPrompt: Codable, Hashable, Sendable {
 
 public struct HubAccountWords: Codable, Hashable, Sendable {
   public var status: String
+  public var codesTitle: String
+  public var codesNote: String
   public var copyCodes: String
   public var showDetails: String
   public var hideDetails: String
@@ -1915,8 +1917,10 @@ public struct HubAccountWords: Codable, Hashable, Sendable {
   public var save: String
   public var cancel: String
 
-  public init(status: String, copyCodes: String, showDetails: String, hideDetails: String, options: String, save: String, cancel: String) {
+  public init(status: String, codesTitle: String, codesNote: String, copyCodes: String, showDetails: String, hideDetails: String, options: String, save: String, cancel: String) {
     self.status = status
+    self.codesTitle = codesTitle
+    self.codesNote = codesNote
     self.copyCodes = copyCodes
     self.showDetails = showDetails
     self.hideDetails = hideDetails
@@ -1927,6 +1931,8 @@ public struct HubAccountWords: Codable, Hashable, Sendable {
 
   public static func == (left: HubAccountWords, right: HubAccountWords) -> Bool {
     guard ExactText.equal(left.status, right.status) else { return false }
+    guard ExactText.equal(left.codesTitle, right.codesTitle) else { return false }
+    guard ExactText.equal(left.codesNote, right.codesNote) else { return false }
     guard ExactText.equal(left.copyCodes, right.copyCodes) else { return false }
     guard ExactText.equal(left.showDetails, right.showDetails) else { return false }
     guard ExactText.equal(left.hideDetails, right.hideDetails) else { return false }
@@ -2827,5 +2833,5 @@ public enum HubSecurityDecision: String, Codable, Hashable, Sendable, CaseIterab
 }
 
 public enum HubContract {
-  public static let fingerprint = "fde8755c7ef8cf9a"
+  public static let fingerprint = "850236f64ef5f4ec"
 }

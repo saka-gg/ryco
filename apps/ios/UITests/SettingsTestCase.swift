@@ -50,12 +50,13 @@ import XCTest
   func control(_ id: String) -> XCUIElement { app.buttons["settings.\(id)"].firstMatch }
 
   /// Scrolls the page until the element can be tapped.
-  func reach(_ element: XCUIElement) throws {
+  func reach(_ element: XCUIElement, swipes: Int = 24) throws {
     let tabs = app.tabBars.firstMatch
-    let bottom = tabs.exists ? tabs.frame.minY : app.frame.maxY - 40
-    for swipe in 0..<24 {
+    // Under a sheet the bar exists too.
+    let bottom = tabs.exists && tabs.isHittable ? tabs.frame.minY : app.frame.maxY - 40
+    for swipe in 0..<swipes {
       if element.exists, element.isHittable, element.frame.maxY < bottom { return }
-      if swipe < 12 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
+      if swipe < swipes / 2 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
     }
     screenshot("failure")
     throw Missing(errorDescription: "\(element) cannot be reached.")

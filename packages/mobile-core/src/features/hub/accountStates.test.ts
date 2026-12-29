@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { eventually } from "../../../test/support/eventually.ts";
 import { startFakeHost } from "../../../test/support/fakeHost.ts";
 import { hubAccount, hubSession } from "../../../test/support/hubFixtures.ts";
+import { setMobileHostedModeAvailable } from "../../hostedHub/runtimeAvailability.ts";
 import { readAccountPage } from "./account.ts";
 import type { hubContract } from "./contract.ts";
 import { device } from "./model/encryptedDevices.testSupport.ts";
@@ -107,6 +108,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  setMobileHostedModeAvailable(false);
   host.dispose();
   hostedHubStore.setState(initial[0], true);
   hostedAccountStore.setState(initial[1], true);
@@ -218,10 +220,13 @@ it("shows every state of the account the app's UI tests are given", async () => 
     externalIdentityConfigurationStatus: "loading",
   });
   await keep("asking");
+  // As with a Hub: only then does the session show them.
+  setMobileHostedModeAvailable(true);
   hostedAccountStore.setState(FULL);
   hostedHubStore.setState({
     recoveryCodes: ["alfa-1111-aaaa", "bravo-2222-bbbb", "charlie-3333-cccc", "delta-4444-dddd"],
   });
+  await vi.waitFor(() => expect(readAccountPage().recoveryCodes?.codes).toHaveLength(4));
   await keep("codes");
 
   // Times are in the language and time zone of whoever runs this.

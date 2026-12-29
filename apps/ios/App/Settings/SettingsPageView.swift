@@ -92,7 +92,7 @@ struct SettingsPageView: View {
         }
         if let intro = state.intro { note(intro, .footnote) }
         ForEach(sections) { section in
-          let hasSymbols = section.value.rows.contains { $0.symbol != nil }
+          let hasSymbols = section.value.rows.allSatisfy { $0.symbol != nil }
           RycoListSection(
             section.value.title, footer: section.value.footer, hasSymbols: hasSymbols
           ) {

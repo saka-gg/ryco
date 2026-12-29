@@ -107,6 +107,7 @@ struct HubMachineRevokeView: View {
         if !isSettled && !isRevoked {
           Button(question.cancelLabel) { dismiss() }
             .disabled(phase == .pending)
+            .rycoBarFont()
             .accessibilityIdentifier("machine.revoke.cancel")
         }
       }

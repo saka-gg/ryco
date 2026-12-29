@@ -38,6 +38,14 @@ extension View {
   }
 }
 
+extension View {
+  /// The font of a word in a navigation bar. It keeps its size: the bar does not grow with the
+  /// reader's text, and a larger word would leave its button.
+  public func rycoBarFont(_ weight: RycoFontWeight = .regular) -> some View {
+    font(.dmSans(weight, size: 17))
+  }
+}
+
 /// Leaves a sheet or a cover, in the corner the system puts it. Every one
 /// with a navigation bar uses this: a sheet does not inherit the app's tint, so a plain button
 /// there is the system's blue.
@@ -87,6 +95,7 @@ struct RycoDismissControl: View {
       }
     }
     .tint(.ryco.foreground)
+    .rycoBarFont()
   }
 }
 

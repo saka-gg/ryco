@@ -34,6 +34,15 @@ struct HubAccountDetails: View {
 
   private func codes(_ recovery: HubRecoveryCodes) -> some View {
     VStack(alignment: .leading, spacing: .ryco.x3) {
+      VStack(alignment: .leading, spacing: .ryco.x1) {
+        Text(state.words.codesTitle)
+          .rycoFont(.headline, .bold)
+          .foregroundStyle(.ryco.foreground)
+          .accessibilityAddTraits(.isHeader)
+        Text(state.words.codesNote)
+          .rycoFont(.footnote)
+          .foregroundStyle(.ryco.foregroundMuted)
+      }
       ForEach(recovery.codes, id: \.self) { code in
         Text(code)
           .font(.system(.body, design: .monospaced))
@@ -62,6 +71,7 @@ struct HubAccountGroup: View {
   let words: HubAccountWords
 
   @Environment(RycoCore.self) private var core
+  @Environment(\.dynamicTypeSize) private var textSize
   @State private var opened: String?
   @State private var removing: HubAccountItem?
   @State private var renaming: HubAccountItem?
@@ -128,10 +138,11 @@ struct HubAccountGroup: View {
         VStack(alignment: .leading, spacing: 2) {
           Text(item.title).rycoFont(size: 15.5).foregroundStyle(.ryco.foreground)
           Text(item.detail).rycoFont(.caption).foregroundStyle(.ryco.foregroundMuted)
+          if textSize.isAccessibilitySize, let status = item.status { RycoStatusPill(status) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        if let status = item.status { RycoStatusPill(status) }
-        if item.rename != nil || item.remove != nil || !item.facts.isEmpty { menu(item) }
+        if !textSize.isAccessibilitySize, let status = item.status { RycoStatusPill(status) }
+        if hasMenu(item) { menu(item) }
       }
       if opened == item.id {
         ForEach(item.facts, id: \.label) { fact in
@@ -147,9 +158,14 @@ struct HubAccountGroup: View {
       }
     }
     .padding(.leading, .ryco.x4)
-    .padding(.trailing, .ryco.x2)
+    // The menu brings a margin of its own.
+    .padding(.trailing, hasMenu(item) ? .ryco.x2 : .ryco.x4)
     .padding(.vertical, .ryco.x2)
     .accessibilityIdentifier("account.item.\(item.id)")
+  }
+
+  private func hasMenu(_ item: HubAccountItem) -> Bool {
+    item.rename != nil || item.remove != nil || !item.facts.isEmpty
   }
 
   private func menu(_ item: HubAccountItem) -> some View {

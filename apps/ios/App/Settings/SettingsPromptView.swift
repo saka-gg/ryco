@@ -87,7 +87,9 @@ struct SettingsPromptView: View {
     .navigationTitle(control.title)
     // What was started goes on: leaving now would look like it did not.
     .toolbar { RycoDismissButton(.cancel, isEnabled: !isBusy) { dismiss() } }
-    .presentationDetents(control.fields.count > 2 ? [.large] : [.medium, .large])
+    // One height while there is something to type: a medium sheet moves with the keyboard, and its
+    // button moves away from under a tap.
+    .presentationDetents(control.fields.isEmpty ? [.medium, .large] : [.large])
     .interactiveDismissDisabled(isBusy)
     .onAppear { focused = control.fields.isEmpty ? nil : 0 }
     .rycoAlert(
@@ -123,7 +125,9 @@ struct SettingsPromptView: View {
             prompt: Text(field.placeholder).foregroundStyle(.ryco.placeholder)
           )
           .textFieldStyle(.plain)
-          .textContentType(.none)
+          // A machine's secret is not this person's password: iOS offers to save any other secure
+          // field to their passwords.
+          .textContentType(.oneTimeCode)
           .rycoInputSurface()
         } else if field.isMultiline {
           RycoTextField(field.placeholder, text: $texts[index], axis: .vertical)

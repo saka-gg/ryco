@@ -142,7 +142,8 @@ import XCTest
     try await node.setOnline(false)
     do {
       openLink("settings/machines/\(node.environmentID)/agents")
-      try require(control("not-connected"), "The agents say nothing.", within: 60)
+      let away = app.descendants(matching: .any)["settings.not-connected"].firstMatch
+      try require(away, "The agents say nothing.", within: 60)
       screenshotInBothAppearances("agents away")
       app.navigationBars.buttons.firstMatch.tap()
       openLink("settings/machines/\(node.environmentID)/machine")

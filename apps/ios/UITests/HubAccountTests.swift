@@ -221,7 +221,7 @@ import XCTest
       app.swipeUp()
     }
     let row = app.buttons["account.row.delete-account"]
-    try reach(row)
+    try reach(row, swipes: 80)
     row.tap()
     try require(app.buttons["account.prompt.dismiss"], "The question did not open.")
     screenshot("largest account delete 1")
@@ -231,7 +231,7 @@ import XCTest
     try await change(to: "empty", of: node)
     relaunch()
     try openAccount()
-    try reach(app.buttons["account.row.enroll-totp"])
+    try reach(app.buttons["account.row.enroll-totp"], swipes: 80)
     app.buttons["account.row.enroll-totp"].tap()
     let submit = app.buttons["account.prompt.submit"]
     try reach(submit)
@@ -251,7 +251,7 @@ import XCTest
     machine.tap()
     let revoke = app.buttons["machine.hub.revoke"]
     try require(app.staticTexts["machine.title"], "The machine did not open.")
-    try reach(revoke)
+    try reach(revoke, swipes: 60)
     screenshot("largest hub machine")
     revoke.tap()
     for part in 1...3 {

@@ -89,14 +89,26 @@ struct MachineRowLabel<Trailing: View>: View {
   let title: String
   @ViewBuilder let trailing: Trailing
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
   var body: some View {
-    HStack(spacing: .ryco.x3) {
+    // Side by side, the largest text would break in the middle of words.
+    let layout =
+      textSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+      : AnyLayout(HStackLayout(spacing: .ryco.x3))
+    layout {
       Text(title)
         .foregroundStyle(.ryco.foreground)
         .frame(maxWidth: .infinity, alignment: .leading)
-      trailing
+      if textSize.isAccessibilitySize {
+        HStack(spacing: .ryco.x3) { trailing }
+      } else {
+        trailing
+      }
     }
     .rycoFont(size: 15.5)
+    .padding(.vertical, textSize.isAccessibilitySize ? .ryco.x2 : 0)
     .padding(.leading, .ryco.x4)
     .padding(.trailing, .ryco.x3_5)
     .frame(minHeight: 48)
@@ -107,13 +119,17 @@ struct MachineRowLabel<Trailing: View>: View {
 struct MachineValue: View {
   let text: String
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
   init(_ text: String) { self.text = text }
 
   var body: some View {
     Text(text)
       .foregroundStyle(.ryco.foregroundMuted)
-      .lineLimit(1)
-      .frame(maxWidth: 190, alignment: .trailing)
+      .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
+      .frame(
+        maxWidth: textSize.isAccessibilitySize ? .infinity : 190,
+        alignment: textSize.isAccessibilitySize ? .leading : .trailing)
   }
 }
 

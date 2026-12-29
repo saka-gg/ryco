@@ -44,14 +44,24 @@ struct HubAccountPromptView: View {
           .frame(maxWidth: .infinity)
         }
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.ryco.pageInset)
     }
     .scrollDismissesKeyboard(.interactively)
     .navigationTitle(prompt.title)
     .toolbar {
+      // Longer titles than these sheets have room for beside their button.
+      ToolbarItem(placement: .principal) {
+        Text(prompt.title)
+          .rycoBarFont(.bold)
+          .lineLimit(1)
+          .minimumScaleFactor(0.75)
+          .accessibilityAddTraits(.isHeader)
+      }
       ToolbarItem(placement: .cancellationAction) {
         Button(prompt.dismissLabel) { dismiss() }
           .disabled(prompt.busy)
+          .rycoBarFont()
           .accessibilityIdentifier("account.prompt.dismiss")
       }
     }
@@ -76,6 +86,7 @@ struct HubAccountPromptView: View {
         Text(setup.noCode)
           .rycoFont(.footnote, leading: .relaxed)
           .foregroundStyle(.ryco.foregroundMuted)
+          .padding(.bottom, .ryco.x2)
           .accessibilityIdentifier("account.prompt.no-code")
       }
       Text(setup.keyLabel).rycoFont(.caption).foregroundStyle(.ryco.foregroundMuted)

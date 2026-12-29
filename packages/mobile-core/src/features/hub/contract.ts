@@ -334,6 +334,8 @@ const AccountPage = Schema.Struct({
   words: Schema.Struct({
     /** Beside a section's `status`. */
     status: Schema.String,
+    codesTitle: Schema.String,
+    codesNote: Schema.String,
     copyCodes: Schema.String,
     showDetails: Schema.String,
     hideDetails: Schema.String,

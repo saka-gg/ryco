@@ -338,6 +338,8 @@
   "prompt": null,
   "words": {
    "status": "Status",
+   "codesTitle": "Your recovery codes",
+   "codesNote": "Save them somewhere safe. Each works once, and they are not shown again.",
    "copyCodes": "Copy codes",
    "showDetails": "Show details",
    "hideDetails": "Hide details",
@@ -478,6 +480,8 @@
   "prompt": null,
   "words": {
    "status": "Status",
+   "codesTitle": "Your recovery codes",
+   "codesNote": "Save them somewhere safe. Each works once, and they are not shown again.",
    "copyCodes": "Copy codes",
    "showDetails": "Show details",
    "hideDetails": "Hide details",
@@ -795,6 +799,8 @@
   "prompt": null,
   "words": {
    "status": "Status",
+   "codesTitle": "Your recovery codes",
+   "codesNote": "Save them somewhere safe. Each works once, and they are not shown again.",
    "copyCodes": "Copy codes",
    "showDetails": "Show details",
    "hideDetails": "Hide details",
@@ -917,6 +923,8 @@
   "prompt": null,
   "words": {
    "status": "Status",
+   "codesTitle": "Your recovery codes",
+   "codesNote": "Save them somewhere safe. Each works once, and they are not shown again.",
    "copyCodes": "Copy codes",
    "showDetails": "Show details",
    "hideDetails": "Hide details",
@@ -1228,10 +1236,20 @@
   "error": null,
   "messages": [],
   "retryLabel": null,
-  "recoveryCodes": null,
+  "recoveryCodes": {
+   "codes": [
+    "alfa-1111-aaaa",
+    "bravo-2222-bbbb",
+    "charlie-3333-cccc",
+    "delta-4444-dddd"
+   ],
+   "label": "I saved the codes"
+  },
   "prompt": null,
   "words": {
    "status": "Status",
+   "codesTitle": "Your recovery codes",
+   "codesNote": "Save them somewhere safe. Each works once, and they are not shown again.",
    "copyCodes": "Copy codes",
    "showDetails": "Show details",
    "hideDetails": "Hide details",

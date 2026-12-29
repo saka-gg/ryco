@@ -94,6 +94,8 @@ const words = () => {
 /** The buttons and labels of `hub.account` that are the same for every section. */
 export const ACCOUNT_WORDS = {
   status: "Status",
+  codesTitle: "Your recovery codes",
+  codesNote: "Save them somewhere safe. Each works once, and they are not shown again.",
   copyCodes: "Copy codes",
   showDetails: "Show details",
   hideDetails: "Hide details",

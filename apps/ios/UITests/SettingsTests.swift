@@ -267,7 +267,8 @@ import XCTest
     show("settings.page", {
       state: {
         loading: null, title: "Provider accounts", intro: null, footer: null,
-        searchPlaceholder: null, cancelLabel: "Cancel", changeFailed: "Not changed",
+        canRefresh: false, searchPlaceholder: null, cancelLabel: "Cancel",
+        changeFailed: "Not changed",
       },
       lists: { sections: [section] },
     });

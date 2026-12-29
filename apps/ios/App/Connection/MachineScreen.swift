@@ -237,8 +237,15 @@ private struct MachineActionBar: View {
   let isBusy: Bool
   let run: (ConnectionMachineActionId) -> Void
 
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  /// Below each other, as four words of the largest text do not fit side by side.
+  private var isStacked: Bool { textSize.isAccessibilitySize }
+
   var body: some View {
-    HStack(spacing: 0) {
+    let layout =
+      isStacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+    layout {
       ForEach(actions, id: \.id) { action in
         Button {
           run(action.id)
@@ -247,6 +254,7 @@ private struct MachineActionBar: View {
             RycoSymbol(action.symbol, size: 20)
             Text(action.label).rycoFont(size: 11.5, .bold).lineLimit(1)
           }
+          .padding(.vertical, isStacked ? .ryco.x3 : 0)
           .foregroundStyle(.ryco.foreground)
           .opacity(action.enabled ? 1 : 0.4)
           .frame(maxWidth: .infinity, minHeight: 58)
@@ -254,9 +262,11 @@ private struct MachineActionBar: View {
         }
         .buttonStyle(.rycoPress(opacity: 1, fill: .ryco.subtle, in: .rect))
         .disabled(!action.enabled || isBusy)
-        .overlay(alignment: .leading) {
+        .overlay(alignment: isStacked ? .top : .leading) {
           if action.id != actions.first?.id {
-            Rectangle().fill(.ryco.subtleStrong).frame(width: 1).padding(.vertical, .ryco.x3_5)
+            Rectangle().fill(.ryco.subtleStrong)
+              .frame(width: isStacked ? nil : 1, height: isStacked ? 1 : nil)
+              .padding(isStacked ? .horizontal : .vertical, .ryco.x3_5)
           }
         }
         .accessibilityLabel(action.accessibilityLabel)
