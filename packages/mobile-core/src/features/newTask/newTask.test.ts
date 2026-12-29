@@ -205,6 +205,7 @@ async function open(params: Partial<FormParams> = {}, on: Host = host) {
     lists: () => form.read().lists,
     composer: () => composer.read().state,
     draft: () => draft.read().state,
+    attachments: () => draft.read().lists.attachments,
     run: (name: string, payload: Record<string, unknown> = {}) =>
       run(`newTask.${name}`, { formId, ...payload }),
     compose: (name: string, payload: Record<string, unknown>) =>
@@ -940,6 +941,9 @@ describe("a task from a branch, pull request or issue", () => {
       scopedThreadKey(unstartedChatRef(screen.formId)),
       (text) => `${text} and test it`,
     );
+    // A share waits for the next form: this one's message is on its way.
+    const share = { note: "Later", texts: [], files: [] };
+    expect(await screen.run("receiveShare", { share })).toEqual({ done: false });
     finish();
     expect(await sending).toEqual({ outcome: "sent" });
     const command = await turn();
@@ -996,5 +1000,94 @@ describe("a task from a branch, pull request or issue", () => {
       project: { environmentId: STUDIO, projectId: "site" },
     });
     expect(other.form().location?.source).toBeNull();
+  });
+});
+
+describe("what the share sheet left", () => {
+  const png = {
+    reference: "Application Support/Attachments/a/b/file.png",
+    name: "shot.png",
+    mimeType: "image/png",
+    sizeBytes: 10,
+  };
+  const shared = (files: ReadonlyArray<Record<string, unknown>> = []) => ({
+    note: "Look at this",
+    texts: ["https://ryco.dev", "Look at this"],
+    files,
+  });
+
+  it("joins the prompt and the attachments, and nothing is sent", async () => {
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    const files = [
+      { name: "shot.png", isImage: true, copy: png },
+      { name: "gone.pdf", isImage: false, copy: null },
+      { name: "gone.txt", isImage: false, copy: null },
+    ];
+    expect(await screen.run("receiveShare", { share: shared(files) })).toEqual({ done: true });
+    await eventually(() => expect(screen.draft().text).toBe("Look at this\n\nhttps://ryco.dev"));
+    await eventually(() =>
+      expect(screen.attachments()).toMatchObject([{ name: "shot.png", status: "ready" }]),
+    );
+    expect(screen.composer().notices).toContainEqual({
+      kind: "error",
+      text: "“gone.pdf” could not be read.\n“gone.txt” could not be read.",
+    });
+    expect(types()).toEqual([]);
+  });
+
+  it("says when it is not on the phone any more, until that is dismissed", async () => {
+    const screen = await open({ environmentId: STUDIO });
+    await screen.run("receiveShare", { share: null });
+    await eventually(() => expect(screen.form().notices).toMatchObject([{ id: "share" }]));
+    await screen.run("answerNotice", { notice: "share", accept: false });
+    await eventually(() => expect(screen.form().notices).toEqual([]));
+  });
+
+  it("stays where it is when its files do not fit beside those of the message", async () => {
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    const image = { name: "shot.png", isImage: true, copy: png };
+    const many = Array.from({ length: 11 }, () => image);
+    expect(await screen.run("receiveShare", { share: shared(many) })).toEqual({ done: true });
+    const second = { note: "", texts: ["Second"], files: many };
+    expect(await screen.run("receiveShare", { share: second })).toEqual({ done: false });
+    await eventually(() =>
+      expect(screen.form().notices).toMatchObject([{ id: "share", title: "Not added yet" }]),
+    );
+    expect(screen.attachments()).toHaveLength(11);
+    expect(screen.draft().text).not.toContain("Second");
+    // Text alone always fits.
+    const text = { note: "", texts: ["Third"], files: [] };
+    expect(await screen.run("receiveShare", { share: text })).toEqual({ done: true });
+    await eventually(() => expect(screen.draft().text).toContain("Third"));
+  });
+
+  it("stays where it is when its files are too large beside those of the message", async () => {
+    const screen = await open({ environmentId: STUDIO, projectId: "ryco" });
+    await screen.ready();
+    const image = (megabytes: number) => ({
+      name: "shot.png",
+      isImage: true,
+      copy: { ...png, sizeBytes: megabytes * 1024 * 1024 },
+    });
+    const large = Array.from({ length: 4 }, () => image(9));
+    expect(await screen.run("receiveShare", { share: shared(large) })).toEqual({ done: true });
+    const more = { note: "", texts: [], files: [image(9), image(9)] };
+    expect(await screen.run("receiveShare", { share: more })).toEqual({ done: false });
+    const less = { note: "", texts: [], files: [image(9)] };
+    expect(await screen.run("receiveShare", { share: less })).toEqual({ done: true });
+  });
+
+  it("is not taken by a form whose screen has gone", async () => {
+    const screen = await open({ environmentId: STUDIO });
+    await screen.ready();
+    screen.close();
+    expect(await screen.run("receiveShare", { share: shared() })).toEqual({ done: false });
+  });
+
+  it("is not taken by a form that is gone", async () => {
+    const answer = await host.run("receiveShare", { formId: "nobody", share: shared() });
+    expect(answer).toMatchObject({ value: { done: false } });
   });
 });

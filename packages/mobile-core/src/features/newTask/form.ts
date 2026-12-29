@@ -1,3 +1,5 @@
+import { i18n } from "@ryco/client-runtime/i18n";
+import { mobileShortcutsMessages } from "@ryco/client-runtime/i18n/messages/mobileShortcuts";
 import { PROMPT_LINK_LOOKUP_WAIT_MS } from "@ryco/client-runtime/promptLinks";
 import {
   getEnvironmentServerConfigsSnapshot,
@@ -5,7 +7,6 @@ import {
   subscribeEnvironmentServerConfigs,
 } from "@ryco/client-runtime/rpc";
 import { mobileTaskSourceMessages } from "@ryco/client-runtime/i18n/messages/mobileTaskSource";
-import { i18n } from "@ryco/client-runtime/i18n";
 import {
   pullRequestWorktreeSource,
   resolveChatsAvailability,
@@ -50,7 +51,9 @@ import type { PreferencesStore } from "../../preferences/preferences.ts";
 import type { ProjectEnvironment } from "../chats/model/projectsModel.ts";
 import type { workspaceSource } from "../chats/sources.ts";
 import type { Composer } from "../composer/composer.ts";
+import { attachesInline } from "../composer/model/composerAttachmentBudget.ts";
 import type { ComposerBlock } from "../composer/model/composerGate.ts";
+import type { PickedFile } from "../composer/attachments.ts";
 import {
   UNSTARTED_ENVIRONMENT_ID,
   unstartedChatRef,
@@ -63,6 +66,7 @@ import { resolveMobileNewTaskTarget, type NewTaskAttempt } from "./delivery/newT
 import { readNewTaskLaunch, readNewTaskLaunchDraftForEdit } from "./delivery/newTaskLaunch.ts";
 import { newTaskSourceAttempt } from "./delivery/newTaskSourceStart.ts";
 import type { NewTaskLaunches } from "./launches.ts";
+import { joinSharedTexts, mergeIncomingShareText } from "./model/incomingShare.ts";
 import { newTaskDraftImages, toNewTaskDispatchAttachments } from "./model/newTaskAttachments.ts";
 import {
   newTaskAttemptOf,
@@ -122,6 +126,8 @@ interface FormState extends NewTaskChoices {
   readonly preferences: "waiting" | "loading" | "ready" | "failed";
   readonly usageFallback: NewTaskUsageFallback | null;
   readonly linkNotice: string | null;
+  /** What the share sheet left is no longer on this phone, or its files do not fit beside others. */
+  readonly shareNotice: "gone" | "waits" | null;
   /** The task on the Tasks page this starts a chat for. */
   readonly task: NewTaskTaskLink | null;
   /** The pull request, issue or work item it starts from; its worktree is made when it is sent. */
@@ -129,6 +135,17 @@ interface FormState extends NewTaskChoices {
   /** That worktree is being made. */
   readonly starting: boolean;
   readonly started: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null;
+}
+
+/** What the share extension or Shortcuts handed over, its files copied into the app. */
+export interface IncomingShare {
+  readonly note: string;
+  readonly texts: ReadonlyArray<string>;
+  readonly files: ReadonlyArray<{
+    readonly name: string;
+    readonly isImage: boolean;
+    readonly copy: PickedFile | null;
+  }>;
 }
 
 export interface ProjectTarget {
@@ -182,6 +199,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     preferences: "waiting",
     usageFallback: null,
     linkNotice: null,
+    shareNotice: null,
     task: editedDraft?.task ?? null,
     source: params.pullRequest
       ? pullRequestWorktreeSource(params.pullRequest.number, params.pullRequest.title)
@@ -801,6 +819,57 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     });
   }
 
+  /** Shared files the draft shows as arriving, until the machine says which files it takes. */
+  let sharedFiles: ReadonlyArray<{ readonly id: string; readonly file: PickedFile }> = [];
+
+  const unreadable = (name: string) =>
+    i18n.translator(i18n.getSnapshot(), mobileShortcutsMessages)("share.unreadable", { name });
+
+  /** False leaves it where it is, for the next form. */
+  function receiveShare(share: IncomingShare | null): boolean {
+    if (share === null) {
+      update({ shareNotice: "gone" });
+      return true;
+    }
+    // The task is on its way, and what joins now would not go with it.
+    if (state.started !== null || composer.attachments.isSending(ref)) return false;
+    const { files } = share;
+    const sizes = files.map(({ copy }) => copy?.sizeBytes ?? 0);
+    // One that is too large for any message is taken by an empty one, which says so.
+    if (!composer.attachments.isEmpty(ref) && !composer.attachments.hasRoom(ref, sizes)) {
+      update({ shareNotice: "waits" });
+      return false;
+    }
+    const text = joinSharedTexts([share.note, ...share.texts]);
+    if (text !== "") drafts.replaceText(key, (current) => mergeIncomingShareText(current, text));
+    if (files.length === 0) return true;
+    const ids = composer.attachments.begin(
+      ref,
+      files.map(({ name, isImage }) => ({ name, kind: isImage ? "image" : "file" })),
+    );
+    const arrived: Array<{ readonly id: string; readonly file: PickedFile }> = [];
+    for (const [index, { name, copy }] of files.entries()) {
+      const id = ids[index]!;
+      if (copy) arrived.push({ id, file: copy });
+      else composer.attachments.fail(ref, id, unreadable(name));
+    }
+    sharedFiles = [...sharedFiles, ...arrived];
+    attachShared(read());
+    return true;
+  }
+
+  /** An image a message carries itself fits every machine; any other file waits for its settings. */
+  function attachShared({ config }: Form): void {
+    if (sharedFiles.length === 0) return;
+    const fits = ({ file }: (typeof sharedFiles)[number]) =>
+      config !== undefined || attachesInline(file.mimeType, file.sizeBytes);
+    const now = sharedFiles.filter(fits);
+    if (now.length === 0) return;
+    // First: attaching comes back here through `settle`.
+    sharedFiles = sharedFiles.filter((entry) => !fits(entry));
+    for (const { id, file } of now) composer.attachments.finish(ref, id, file);
+  }
+
   let machine: EnvironmentId | null = null;
   function moveToMachine(): void {
     const { environmentId } = state;
@@ -836,6 +905,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     if (seed !== null) letTasksGo();
     if (state !== before) unstartedChats.changed();
     openLink(read());
+    attachShared(read());
   }
 
   function update(changes: Partial<FormState>): void {
@@ -984,6 +1054,8 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     /** It becomes a plain chat, with everything else on the form as it is. */
     unlinkTask: () => update({ task: null }),
     dismissLinkNotice: () => update({ linkNotice: null }),
+    receiveShare,
+    dismissShareNotice: () => update({ shareNotice: null }),
     /** Takes the model the notice offers, or leaves everything as it is. */
     answerUsageFallback: (take: boolean) => {
       const { usageFallback } = state;

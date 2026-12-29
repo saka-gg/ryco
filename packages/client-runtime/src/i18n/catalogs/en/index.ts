@@ -14,6 +14,7 @@ import { mobileHomeMessages } from "./mobileHome.ts";
 import { mobileMachineMessages } from "./mobileMachine.ts";
 import { mobilePullRequestsMessages } from "./mobilePullRequests.ts";
 import { mobileSettingsMessages } from "./mobileSettings.ts";
+import { mobileShortcutsMessages } from "./mobileShortcuts.ts";
 import { mobileTaskSourceMessages } from "./mobileTaskSource.ts";
 import { mobileTasksMessages } from "./mobileTasks.ts";
 import { mobileThreadExtrasMessages } from "./mobileThreadExtras.ts";
@@ -66,6 +67,7 @@ export const SOURCE_NAMESPACES = [
   mobileMachineMessages,
   mobilePullRequestsMessages,
   mobileSettingsMessages,
+  mobileShortcutsMessages,
   mobileTaskSourceMessages,
   mobileTasksMessages,
   mobileThreadExtrasMessages,

@@ -1,5 +1,9 @@
 import type { ChatFileUploadStatus } from "@ryco/client-runtime/state/composer";
 import type { ScopedThreadRef } from "@ryco/contracts";
+import {
+  PROVIDER_SEND_TURN_MAX_ATTACHMENT_TOTAL_BYTES,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+} from "@ryco/contracts/orchestration";
 
 import type { ChatFacts, ComposerServices } from "./chatFacts.ts";
 import { composerAttachmentBudgetError } from "./model/composerAttachmentBudget.ts";
@@ -149,14 +153,36 @@ export function createAttachmentActions(
 
   /** Takes one off the files still being copied; false when it is not one of them. */
   function takeArriving(ref: ScopedThreadRef, id: string, error?: string): boolean {
-    const { arriving } = read(ref).session;
+    const { arriving, error: earlier } = read(ref).session;
     const left = arriving.filter((attachment) => attachment.id !== id);
     if (left.length === arriving.length) return false;
-    sessions.update(ref, { arriving: left, ...(error === undefined ? {} : { error }) });
+    // Of several that were left out, each is named.
+    const said =
+      error === undefined || earlier === null || earlier.split("\n").includes(error)
+        ? (error ?? earlier)
+        : `${earlier}\n${error}`;
+    sessions.update(ref, { arriving: left, error: said });
     return true;
   }
 
   return {
+    /** Whether these fit beside what the draft has, with what is still being copied. */
+    hasRoom: (ref: ScopedThreadRef, sizes: ReadonlyArray<number>): boolean => {
+      const { draft, session } = read(ref);
+      const count = draft.attachments.length + session.arriving.length + sizes.length;
+      const bytes = composerAttachmentsTotalBytes(draft.attachments);
+      return (
+        count <= PROVIDER_SEND_TURN_MAX_ATTACHMENTS &&
+        sizes.reduce((sum, size) => sum + size, bytes) <=
+          PROVIDER_SEND_TURN_MAX_ATTACHMENT_TOTAL_BYTES
+      );
+    },
+    isEmpty: (ref: ScopedThreadRef): boolean => {
+      const { draft, session } = read(ref);
+      return draft.attachments.length + session.arriving.length === 0;
+    },
+    /** A send has read the draft already: what joins it now would stay behind. */
+    isSending: (ref: ScopedThreadRef): boolean => read(ref).session.sending,
     /** Files were picked, and the app starts to copy them. Answers with an id for each. */
     begin: (
       ref: ScopedThreadRef,

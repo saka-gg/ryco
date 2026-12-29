@@ -211,6 +211,20 @@ struct ScratchNode {
       within: 30)
   }
 
+  /// A web page to share.
+  var pageURL: URL { control.appending(path: "page") }
+
+  /// Puts "Report.pdf" and the large "Holiday.mov" into the folder "Ryco tests" of the Files app.
+  func putFiles() async throws { _ = try await post("files", [String: String]()) }
+
+  /// The most memory the open share sheet used, in bytes.
+  func shareMemory() async throws -> Int {
+    Int(try await post("share-memory", [String: String]())) ?? .max
+  }
+
+  /// The text size of the whole simulator, as `simctl ui content_size` names it.
+  func setTextSize(_ size: String) async throws { _ = try await post("text-size", size) }
+
   /// Where the control server answers with the approval code the node shows at that moment.
   var approvalCodeURL: URL { control.appending(path: "approval-code") }
 

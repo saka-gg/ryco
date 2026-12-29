@@ -50,6 +50,20 @@ import SwiftUI
     return stage
   }
 
+  var hasSheet: Bool { stage(of: tab).modal != nil }
+
+  /// Whether a task or a chat is being written, on screen or below another sheet.
+  var hasNewTask: Bool {
+    var stage: Stage? = stage(of: tab)
+    while let current = stage {
+      if (current.path + [current.root].compactMap(\.self)).contains(where: { $0.name == .newTask }) {
+        return true
+      }
+      stage = current.modal
+    }
+    return false
+  }
+
   /// The chat on screen with nothing above it: its alerts have nothing to tell.
   var chatInFront: NotificationsChat? {
     ((top.path.last ?? top.root)?.route as? ThreadRoute).map {

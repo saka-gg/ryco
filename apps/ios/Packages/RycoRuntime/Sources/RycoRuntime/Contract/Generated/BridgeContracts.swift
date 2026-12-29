@@ -22,6 +22,7 @@ public enum BridgeContracts {
     "review": ReviewContract.fingerprint,
     "search": SearchContract.fingerprint,
     "settings": SettingsContract.fingerprint,
+    "shortcuts": ShortcutsContract.fingerprint,
     "sourceControl": SourceControlContract.fingerprint,
     "tasks": TasksContract.fingerprint,
     "thread": ThreadContract.fingerprint,

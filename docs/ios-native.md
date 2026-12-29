@@ -45,17 +45,20 @@ apps/ios/
     <Area>/                  <Area>Routes.swift and the area's screens
     Navigation/              Router, the tab bar, stacks and sheets, RouteRegistry
     Notifications/           alerts and taps on them
+    Outside/                 quick actions, Shortcuts, and taking what was shared
     Platform/                RycoPlatform behind the protocols the core asks for
     Support/                 views every feature uses (TopicReader)
   NotificationService/     the extension that opens the alerts the Hub sends
   Widgets/                 the extension with the Live Activity and the widgets
+  RycoShare/               the share extension
   Tests/                   unit tests inside the app: routes and navigation
   UITests/                 XCUITest, run by scripts/e2e.ts
   scripts/                 generate, run, test, lend out simulators
   Packages/RycoDesign/     colors, type, components, the gallery; see its README
   Packages/RycoPlatform/   Keychain, SQLite, Secure Enclave, lifecycle, sign-in, in plain Swift;
                            its product RycoPush is what the app shares with the notification
-                           extension, RycoGlance what it shares with the widgets
+                           extension, RycoGlance what it shares with the widgets, and RycoHandOver
+                           what the share sheet and Shortcuts hand to the app
   Packages/RycoRuntime/    the JavaScript host and the Swift side of the bridge
     Contract/Generated/      Swift types of every topic and command; never edited by hand
     Contract/                the protocols those types conform to, KeyedList
@@ -617,6 +620,34 @@ its target, which the screen opens through the router.
   the Dynamic Island and the Lock Screen.
 - `AgentActivityAttributes` has to keep its name, because the Hub's start push names it.
 
+### From outside the app
+
+Everything below opens the app with a path of the route table, so the core decides where it leads and
+what happens while the workspace is locked (see "Links").
+
+- **The share sheet.** `RycoShare/` takes text, links, images, videos and files (HEIC becomes JPEG), shows them
+  with a field for a note, and writes them into a folder of their own in the App Group (`ShareInbox` in
+  RycoHandOver), files by copy and never through memory. It then opens `tasks/new?share=<id>`, through the
+  application object among its responders, because iOS gives a share extension no other way. It has no keychain
+  group, no account and no network code.
+- **A share is never lost on the way.** Every finished folder waits until a form has it, whether or not iOS opened
+  the app: `IncomingShares` offers the oldest one when the app comes to the front and when the gate opens, one after
+  the other. It opens New Task, or joins the one that is being written. The form gets it by `newTask.receiveShare`:
+  text joins the prompt, files become attachments, nothing is sent. The core answers whether it took it; one that has
+  no room stays for the next form. The folder goes once a form has it, and after a day in any case; what the sheet
+  never finished goes after an hour. If iOS does not open the app, the sheet says that the share waits.
+- **Quick actions.** New chat and Search stand in `App/Info.plist` and work before the first start. The core adds
+  the chat that needs the person most (`shortcuts.outside`): one with a question before one that failed. It is named
+  unless iOS shows no notification previews or thread content is not remembered; then it says "A chat needs you".
+- **Shortcuts and Siri.** `App/Outside/ChatIntents.swift` has "Start a chat", which hands its prompt over as a
+  share, so it stands in no link, and "Open chat", which picks from the titles the app saved in the App Group
+  (`KnownChats`). Both files are readable only while the phone is unlocked. The titles and the quick action are
+  removed when the gate locks, those of a machine that was removed before it answered go at the next start, and
+  they leave out what sharing mode hides, temporary chats and the chats their agents started (`lastingThreads`). No phrase and no donation names a chat.
+
+The texts iOS shows without the core running (the share sheet, the names of actions) are in string catalogs beside
+the Swift files, in English and German. They follow the phone's language, not the one chosen in Settings.
+
 ### The Hub
 
 `hostedHub/` signs in, keeps the relay connections and owns their recovery, for this app and for
@@ -969,9 +1000,12 @@ reading: German with an English paragraph, emoji, a table and a wide line of cod
 - **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the list only tells VoiceOver. The banner with the
   time left, "Keep this chat" (`features/thread/header.ts` does not pass `temporary`) and the timer mark are missing.
   A saved copy of chats must leave them out, as `environmentSnapshotCodec.ts` in `apps/mobile` does.
-- **New task** (`App/Tasks`): the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
-  (`share`) and the Home Screen quick actions. The route parses `share`, and nothing reads it. A default model whose agent is turned off on the machine is
-  offered all the same, as in the Expo app.
+- **New task** (`App/Tasks`): the device menu (`NewTaskDeviceMenu`). A default model whose agent is turned off on the
+  machine is offered all the same, as in the Expo app.
+- **From outside the app**: a phone build needs the App Group `group.<id>` on `<id>.share`. A form closed after it
+  took a share loses it as it loses any task that was not sent, with the files it still showed as arriving. The app
+  is also declared in German, so the system's own buttons and dates are German on a German phone while much of
+  the app is still English.
 - **Tasks** (`App/Tasks`): the schedules over the list (`ScheduledSection` in `apps/mobile`), and adding a
   task from a chat or a pull request (`TaskCaptureHost`, with its link on the capture). A task's file only shows its name, as in the Expo app.
 - **Automations** (`App/Schedules`): starting one from a webhook, its secret, letting runs start without asking,

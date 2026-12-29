@@ -50,7 +50,7 @@ const SourceRow = Schema.Struct({
 }).annotate({ identifier: "SourceRow" });
 
 const Notice = Schema.Struct({
-  id: Schema.Literals(["task", "preferences", "usage-limit", "link"]).annotate({
+  id: Schema.Literals(["task", "preferences", "usage-limit", "link", "share"]).annotate({
     identifier: "NoticeId",
   }),
   title: Schema.NullOr(Schema.String),
@@ -307,6 +307,39 @@ export const newTaskContract = defineFeature("newTask", {
     answerNotice: command({
       payload: Schema.Struct({ ...Form.fields, notice: Notice.fields.id, accept: Schema.Boolean }),
       result: Empty,
+    }),
+    /**
+     * What the share sheet or Shortcuts left for this form, which the app has copied. It joins
+     * what is written already, and nothing is sent. Null: it is not on this iPhone any more.
+     */
+    receiveShare: command({
+      payload: Schema.Struct({
+        ...Form.fields,
+        share: Schema.NullOr(
+          Schema.Struct({
+            /** What the person wrote beside it. */
+            note: Schema.String,
+            texts: Schema.Array(Schema.String),
+            files: Schema.Array(
+              Schema.Struct({
+                name: Schema.String,
+                isImage: Schema.Boolean,
+                /** The app's copy; null when the other app did not hand it over. */
+                copy: Schema.NullOr(
+                  Schema.Struct({
+                    reference: Schema.String,
+                    name: Schema.String,
+                    mimeType: Schema.String,
+                    sizeBytes: Schema.Int,
+                  }).annotate({ identifier: "SharedCopy" }),
+                ),
+              }).annotate({ identifier: "SharedFile" }),
+            ),
+          }).annotate({ identifier: "Share" }),
+        ),
+      }),
+      /** False: the form is gone, sends already, or has no room. The share is still to be taken. */
+      result: Done,
     }),
     /** Again from the step that failed, or once the machine is back. */
     retryLaunch: command({ payload: Launch, result: Done }),

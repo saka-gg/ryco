@@ -14,6 +14,7 @@ import mobileHome from "./mobileHome.ts";
 import mobileMachine from "./mobileMachine.ts";
 import mobilePullRequests from "./mobilePullRequests.ts";
 import mobileSettings from "./mobileSettings.ts";
+import mobileShortcuts from "./mobileShortcuts.ts";
 import mobileTaskSource from "./mobileTaskSource.ts";
 import mobileTasks from "./mobileTasks.ts";
 import mobileThreadExtras from "./mobileThreadExtras.ts";
@@ -66,6 +67,7 @@ const messages: LocaleMessages = {
   mobileMachine,
   mobilePullRequests,
   mobileSettings,
+  mobileShortcuts,
   mobileTaskSource,
   mobileTasks,
   mobileThreadExtras,

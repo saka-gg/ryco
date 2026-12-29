@@ -15,6 +15,7 @@ import { pullRequestsContract } from "./features/pullRequests/contract.ts";
 import { reviewContract } from "./features/review/contract.ts";
 import { searchContract } from "./features/search/contract.ts";
 import { settingsContract } from "./features/settings/contract.ts";
+import { shortcutsContract } from "./features/shortcuts/contract.ts";
 import { sourceControlContract } from "./features/sourceControl/contract.ts";
 import { tasksContract } from "./features/tasks/contract.ts";
 import { threadContract } from "./features/thread/contract.ts";
@@ -39,6 +40,7 @@ export const CONTRACTS: ReadonlyArray<FeatureContract> = [
   reviewContract,
   searchContract,
   settingsContract,
+  shortcutsContract,
   sourceControlContract,
   tasksContract,
   threadContract,

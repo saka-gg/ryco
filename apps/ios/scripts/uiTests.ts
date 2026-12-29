@@ -24,6 +24,19 @@ const derivedData = execFileSync(
 const APP = "dev.ryco.app.native";
 const results = path.join(derivedData, "e2e");
 
+const SHARED_PAGE = `<!doctype html><meta name="viewport" content="width=device-width">
+<title>A page to share</title><h1>A page to share</h1>`;
+/** For the Files app; the video is as large as a few minutes from the camera, and empty. */
+const SHARED_FOLDER = "Ryco tests";
+const SHARED_VIDEO_BYTES = 600 * 1024 * 1024;
+const SHARED_PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj
+trailer<</Root 1 0 R>>
+%%EOF
+`;
+
 /** Requests of one run's own, by path. */
 export type ControlRequests = Readonly<Record<string, (body: string) => Promise<string>>>;
 
@@ -46,6 +59,11 @@ export type ControlRequests = Readonly<Record<string, (body: string) => Promise<
  * `POST /offline` and `POST /online` to stop the node and start it again, with `{node: "forge"}` the
  * one with the forge, and
  * `POST /freeze` and `POST /thaw` for what iOS does to an app in the background.
+ * `POST /files` puts a document and a large video into the Files app, gone again after the run,
+ * `POST /share-memory` answers with the most memory the share extension used so far, in bytes.
+ * `POST /text-size` sets the text size of the whole simulator to the body, such as `large`; the
+ * run ends with `large`, the size a phone comes with.
+ * `GET /page` is a web page to share, and
  * `GET /ryco-core.js` is the core of the build under test, as a script server
  * would serve it.
  */
@@ -131,6 +149,16 @@ async function startControl(
       return "";
     }
     if (request.url === "/connection-log") return app.connectionLog();
+    if (request.url === "/files") {
+      app.putFiles();
+      return "";
+    }
+    if (request.url === "/share-memory") return app.shareMemory();
+    if (request.url === "/text-size") {
+      app.setTextSize(JSON.parse(body) as string);
+      return "";
+    }
+    if (request.url === "/page") return SHARED_PAGE;
     if (request.url === "/ryco-core.js") {
       return fs.promises.readFile(
         path.join(derivedData, "Build/Products/Development-iphonesimulator/Ryco.app/ryco-core.js"),
@@ -143,7 +171,10 @@ async function startControl(
   };
   const server = http.createServer((request, response) => {
     answer(request).then(
-      (body) => response.end(body),
+      (body) => {
+        if (body === SHARED_PAGE) response.setHeader("content-type", "text/html");
+        response.end(body);
+      },
       (error: unknown) => response.writeHead(500).end(String(error)),
     );
   });
@@ -173,8 +204,53 @@ function simulatorApp(simulator: string) {
     frozen = Number.parseInt(found[0]!, 10);
     process.kill(frozen, name);
   };
+  /** The folder of "On My iPhone" in the Files app. */
+  const files = () => {
+    const info = ["simctl", "get_app_container", simulator, "com.apple.DocumentsApp", "groups"];
+    const groups = execFileSync("xcrun", info, { encoding: "utf8" });
+    const storage = /group\.com\.apple\.FileProvider\.LocalStorage\t(.+)/.exec(groups)?.[1];
+    if (storage === undefined) throw new Error("The simulator has no Files app.");
+    return path.join(storage, "File Provider Storage", SHARED_FOLDER);
+  };
+  let hasFiles = false;
+  let hasTextSize = false;
+  const setTextSize = (size: string) => {
+    hasTextSize = true;
+    execFileSync("xcrun", ["simctl", "ui", simulator, "content_size", size]);
+  };
   return {
+    setTextSize,
     signal,
+    putFiles: () => {
+      hasFiles = true;
+      fs.mkdirSync(files(), { recursive: true });
+      fs.writeFileSync(path.join(files(), "Report.pdf"), SHARED_PDF);
+      const video = path.join(files(), "Holiday.mov");
+      fs.writeFileSync(video, "");
+      fs.truncateSync(video, SHARED_VIDEO_BYTES);
+    },
+    /** What the tests changed in the simulator. */
+    restore: () => {
+      if (hasFiles) fs.rmSync(files(), { recursive: true, force: true });
+      if (hasTextSize) setTextSize("large");
+    },
+    shareMemory: () => {
+      const processes = execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" });
+      const found = processes
+        .split("\n")
+        .find((line) => line.includes(`/${simulator}/`) && line.includes("/RycoShare.appex/"));
+      if (found === undefined) throw new Error("The share sheet is not open.");
+      const report = execFileSync(
+        "footprint",
+        ["-f", "bytes", String(Number.parseInt(found, 10))],
+        {
+          encoding: "utf8",
+        },
+      );
+      const peak = /phys_footprint_peak: (\d+)/.exec(report)?.[1];
+      if (peak === undefined) throw new Error(`No peak in:\n${report}`);
+      return peak;
+    },
     /** What the app wrote for `ryco-native://debug/connection-log`. */
     connectionLog: () => {
       const container = ["simctl", "get_app_container", simulator, APP, "data"];
@@ -338,6 +414,7 @@ export async function runUITests(run: UITestRun): Promise<void> {
       });
     } finally {
       control.close();
+      app.restore();
       // A test that failed may have left it stopped, and nothing could end it then.
       app.signal("SIGCONT");
     }

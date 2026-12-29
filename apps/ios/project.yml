@@ -52,7 +52,10 @@ targets:
       - package: RycoRuntime
       - package: RycoPlatform
         product: RycoGlance
+      - package: RycoPlatform
+        product: RycoHandOver
       - target: RycoNotificationService
+      - target: RycoShare
       - target: RycoWidgets
     settings:
       INFOPLIST_FILE: App/Info.plist
@@ -125,6 +128,22 @@ targets:
       GENERATE_INFOPLIST_FILE: YES
       PRODUCT_BUNDLE_IDENTIFIER: $(RYCO_BUNDLE_ID).uitests
       TEST_TARGET_NAME: Ryco
+
+  # What other apps share into Ryco. It writes the App Group and opens the app, nothing more.
+  RycoShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - RycoShare
+    dependencies:
+      - package: RycoDesign
+      - package: RycoPlatform
+        product: RycoHandOver
+    settings:
+      INFOPLIST_FILE: RycoShare/Info.plist
+      CODE_SIGN_ENTITLEMENTS: RycoShare/RycoShare.entitlements
+      PRODUCT_NAME: RycoShare
+      PRODUCT_BUNDLE_IDENTIFIER: $(RYCO_BUNDLE_ID).share
 
 schemes:
   Ryco Development:

@@ -113,6 +113,47 @@ private actor FakePushKeys: PushKeys {
     #expect(seen.map(Self.sortedKeys) == expected)
   }
 
+  /// Every call but those that wait for a person goes through its service's queue, and one without a
+  /// queue fails each time, as the crash log's did.
+  @Test func everyServiceOfTheContractIsAnswered() async throws {
+    var contract = URL(filePath: #filePath)
+    for _ in 0..<3 { contract.deleteLastPathComponent() }
+    contract.append(path: "Sources/RycoRuntime/Contract/Generated/HostContract.swift")
+    let calls = try String(contentsOf: contract, encoding: .utf8)
+      .matches(of: /static let name = "([a-z-]+\.[A-Za-z]+)"/).map { String($0.1) }
+    #expect(calls.contains("crash-log.write") && calls.count > 30)
+    // Nothing they ask for is there, so each fails or answers; none may be unknown.
+    let core = try scriptedCore(
+      start: calls.enumerated().map { "host.callService(\($0.offset + 1), '\($0.element)', '{}');" }
+        .joined(separator: "\n"), receive: Self.replies)
+    await running(core)
+    var seen: [String] = []
+    for _ in 0..<1000 where seen.count < calls.count {
+      seen = await replies(core).components(separatedBy: "; ").filter { !$0.isEmpty }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(seen.count == calls.count)
+    #expect(seen.filter { $0.contains("The app has no service") } == [])
+  }
+
+  @Test func aCrashIsWrittenAndRead() async throws {
+    let core = try scriptedCore(
+      start: """
+        const call = (id, name, payload) => host.callService(id, name, JSON.stringify(payload));
+        call(1, "crash-log.read", {});
+        call(2, "crash-log.write", { text: "It crashed" });
+        call(3, "crash-log.read", {});
+        """, receive: Self.replies)
+    await running(core)
+    let expected = [#"1 {"text":null}"#, "2 {}", #"3 {"text":"It crashed"}"#]
+    var seen: [String] = []
+    for _ in 0..<200 where seen.count < expected.count {
+      seen = await replies(core).components(separatedBy: "; ").filter { !$0.isEmpty }
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(seen == expected)
+  }
+
   @Test func pushAnswersAndAWaitForATokenHoldsNothingUp() async throws {
     var services = PlatformServices.inMemory()
     let notifications = SlowNotifications()

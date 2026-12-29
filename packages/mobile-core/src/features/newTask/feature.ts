@@ -3,6 +3,7 @@ import { CHAT_PROJECT_LABEL } from "@ryco/client-runtime/state/composer";
 import { useStore, type Project } from "@ryco/client-runtime/state/threads";
 import { EnvironmentId, ProjectId, ThreadId } from "@ryco/contracts/base-schemas";
 import { WorktreeId } from "@ryco/contracts/worktree";
+import { mobileShortcutsMessages } from "@ryco/client-runtime/i18n/messages/mobileShortcuts";
 import { readEnvironmentServerConfig } from "@ryco/client-runtime/rpc";
 import { promptLinkSearchFromParams } from "@ryco/shared/promptLinks";
 
@@ -171,6 +172,17 @@ function noticesOf({ state, usageFallback }: Reading): FormState["notices"] {
       id: "link",
       title: "Prompt from a link",
       text: state.linkNotice,
+      isError: false,
+      action: null,
+      dismissable: true,
+    });
+  }
+  if (state.shareNotice) {
+    const t = i18n.translator(i18n.getSnapshot(), mobileShortcutsMessages);
+    notices.push({
+      id: "share",
+      title: t(state.shareNotice === "gone" ? "share.goneTitle" : "share.waitsTitle"),
+      text: t(state.shareNotice === "gone" ? "share.gone" : "share.waits"),
       isError: false,
       action: null,
       dismissable: true,
@@ -415,11 +427,17 @@ export function newTaskFeature(core: PhoneCore): Feature {
           if (notice === "preferences") form.reloadPreferences();
           else if (notice === "link") form.dismissLinkNotice();
           else if (notice === "task") form.unlinkTask();
+          else if (notice === "share") form.dismissShareNotice();
           else form.answerUsageFallback(accept);
           return true;
         });
         return {};
       },
+      // A form whose screen has gone would take the share with it.
+      receiveShare: async ({ formId, share }) =>
+        (forms.get(formId)?.views ?? 0) > 0
+          ? onForm(formId, (form) => form.receiveShare(share))
+          : { done: false },
       retryLaunch: async (payload) => ({
         done: launches.retry(newTaskLaunchKey(...refOf(payload))),
       }),

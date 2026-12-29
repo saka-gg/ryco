@@ -71,6 +71,15 @@ public struct AttachmentStore: Sendable {
     try await worker.run { try add(name: name) { try data.write(to: $0) } }
   }
 
+  /// Deletes copies nothing took.
+  public func remove(_ references: [String]) async {
+    try? await copies.run {
+      for file in references.compactMap(url(for:)) {
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+      }
+    }
+  }
+
   /// The bytes, and what they are.
   public func read(_ reference: String) async throws -> (data: Data, mimeType: String) {
     guard let file = url(for: reference) else { throw AttachmentStoreError.unknownReference }
