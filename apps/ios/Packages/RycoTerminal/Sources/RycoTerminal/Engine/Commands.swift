@@ -120,7 +120,10 @@ extension TerminalEmulator {
     }
   }
 
-  mutating func reply(_ text: String) { replies += "\u{1B}" + text }
+  mutating func reply(_ text: String) {
+    // Nobody asks for so much at once, except to have it typed into the shell.
+    if replies.utf8.count < 4_096 { replies += "\u{1B}" + text }
+  }
 
   // MARK: The cursor
 

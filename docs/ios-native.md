@@ -54,6 +54,7 @@ apps/ios/
   Packages/RycoDesign/     colors, type, components, the gallery; see its README
   Packages/RycoPlatform/   Keychain, SQLite, Secure Enclave, lifecycle, sign-in, in plain Swift;
                            its product RycoPush is what the app shares with the extension
+  Packages/RycoTerminal/   the terminal: an engine that reads output as xterm.js does, and its view
   Packages/RycoRuntime/    the JavaScript host and the Swift side of the bridge
     Contract/Generated/      Swift types of every topic and command; never edited by hand
     Contract/                the protocols those types conform to, KeyedList
@@ -356,6 +357,36 @@ of the conversation. A machine that is away takes the task once it is back: it w
 Expo app also uses (`ryco.newTaskOutbox.v1`), the chats list shows it under "Waiting to start", and it is held
 while a form edits it. After a restart a waiting task knows its own project and worktree, also before the
 machine sent its projects again.
+
+### The terminal
+
+`App/Terminal/` draws the `terminal` feature: a chat's shells, one at a time. `Packages/RycoTerminal` has an
+engine of its own (`Engine/`: parser, cells, history, no UIKit) and the view that paints its cells with Core
+Text (`View/`). The machine cleans the output it replays by the rules of xterm.js's parser, and the web app and
+the desktop draw with xterm.js, so the engine follows xterm.js 6 case by case. The screens its tests expect were
+recorded from xterm.js; after a change to `Engine/`, compare more of them than the committed ones:
+
+```sh
+bun apps/ios/scripts/terminalFixtures.ts --random 20000 --seed 1 --out /tmp/more.json
+RYCO_TERMINAL_FIXTURES=/tmp/more.json swift test --package-path apps/ios/Packages/RycoTerminal
+```
+
+A few in twenty thousand differ through faults of xterm.js; the test says which kinds.
+
+- **Who decides.** The controller both phone apps use (`features/terminal/model/terminalController.ts`) opens,
+  hydrates and closes shells and says whether the person may type (`writable`). Swift turns keys into bytes,
+  because only the engine knows what a program wants for an arrow or a paste.
+- **Output** is a list of numbered rows (`outputFeed.ts`): start over, write, clear, forget. `TerminalPlayer`
+  reads them off the main thread, in order, and `progress` names the last one read, which lets the controller
+  send more. A `TerminalEmulator` is a value: what the view shows is a copy that later output does not touch.
+- **`session`** changes when the emulators have to start over. A command names the session it is for and does
+  nothing in another. `resize` is the first command of each; a shell starts at the size it is drawn at.
+- **What is typed is kept nowhere**, and output only in memory: closing the app forgets it, and the machine has
+  it. `secretInput` is on while a password or a code is asked for (`terminalSecretPrompt.ts`, by the prompt's
+  words, and during every hand-off): the keyboard becomes a secure one, a paste is not quoted, and the screen
+  is covered as soon as the app is not in front. In the background it always is.
+- **A hand-off** is the chat's request with `show`. Its terminal is registered on the phone while it waits, also
+  when the phone never heard of it; one closed here stays closed until somebody taps Show.
 
 ### Notifications
 
@@ -732,6 +763,11 @@ CI does not build the app yet.
   voice and speed of read aloud. The workspace page misses Expo's "Update everything".
 - **Composer** (`App/Composer`): dictation, a goal's screen (`/goal` sets one), the context window's details and
   the prompt cache note of the model picker are missing.
+- **Terminal** (`App/Terminal`): characters that need composing (Chinese, Japanese, Korean) cannot be typed, taps
+  do not reach a program as mouse clicks, scrolling a full-screen program has no momentum, links in the output
+  are plain text, terminals cannot be renamed, and running a project's scripts is a placeholder
+  (`ThreadScriptsRoute`). What is typed in the first moment after coming back to the app, before the machine
+  was asked again, is dropped, as in the Expo app. VoiceOver reads what is on screen but does not announce new output.
 - **Which identity the released app gets.** The three variants have ids and URL schemes of their own so
   they install beside the Expo app. Taking over its id would keep people's installs, but its saved
   pairings live in Expo's storage and would have to be migrated.

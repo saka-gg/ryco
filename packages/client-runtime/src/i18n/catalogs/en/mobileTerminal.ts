@@ -88,9 +88,7 @@ export const mobileTerminalMessages = defineMessages("mobileTerminal", {
   "action.hideKeyboard": "Hide keyboard",
   "action.toEnd": "Go to the end",
   "action.cancel": "Cancel",
-  "action.done": "Done",
   "action.dismiss": "Dismiss",
-  "action.type": "Type here",
 
   "key.escape": "Escape",
   "key.tab": "Tab",
@@ -112,7 +110,6 @@ export const mobileTerminalMessages = defineMessages("mobileTerminal", {
 
   "output.label": "Terminal output",
   "output.empty": "Nothing printed yet",
-  "output.newOutput": "New output",
   "output.covered": "Hidden while Ryco is not in front",
   "input.label": "Terminal input",
   "input.secret": "What you type is not shown",

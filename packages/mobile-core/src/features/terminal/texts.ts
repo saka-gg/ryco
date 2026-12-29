@@ -40,7 +40,6 @@ const keyNames = (t: TerminalTranslator): ReadonlyArray<Omit<WireTerminalKey, "i
 ];
 
 export const terminalLabels = (t: TerminalTranslator): WireTerminalState["labels"] => ({
-  title: t("title"),
   list: t("list.title"),
   newTerminal: t("list.new"),
   menu: t("action.menu"),
@@ -60,12 +59,9 @@ export const terminalLabels = (t: TerminalTranslator): WireTerminalState["labels
   hideKeyboard: t("action.hideKeyboard"),
   toEnd: t("action.toEnd"),
   cancel: t("action.cancel"),
-  done: t("action.done"),
   dismiss: t("action.dismiss"),
-  type: t("action.type"),
   output: t("output.label"),
   noOutput: t("output.empty"),
-  newOutput: t("output.newOutput"),
   covered: t("output.covered"),
   input: t("input.label"),
   secretInput: t("input.secret"),

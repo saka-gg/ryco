@@ -31,7 +31,11 @@ import {
   type TerminalControllerPorts,
   type TerminalControllerView,
 } from "./model/terminalController.ts";
-import { createMobileTerminalId, type TerminalTabModel } from "./model/terminalSessionModel.ts";
+import {
+  createMobileTerminalId,
+  MOBILE_DEFAULT_TERMINAL_ID,
+  type TerminalTabModel,
+} from "./model/terminalSessionModel.ts";
 import { createOutputFeed, type OutputFeed } from "./outputFeed.ts";
 import {
   closeQuestion,
@@ -50,7 +54,6 @@ const COLORS = {
   foreground: TERMINAL_COLORS.foreground!,
   background: TERMINAL_COLORS.background!,
   cursor: TERMINAL_COLORS.cursor!,
-  selection: TERMINAL_COLORS.selection!,
   ansi: ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
     .flatMap((_, index, names) =>
       index === 0 ? [...names, ...names.map((name) => `bright-${name}`)] : [],
@@ -73,9 +76,12 @@ export interface OpenTerminals {
   readonly sessions: Map<string, OpenTerminal>;
   /** The terminal a chat's screen was asked to show, by chat, until it does. */
   readonly wanted: Map<string, string>;
+  /**
+   * The handed-over terminals this phone was told of, by chat, while they wait. One that was closed
+   * here stays closed until somebody asks for it again.
+   */
+  readonly handedOver: Map<string, ReadonlySet<string>>;
 }
-
-let sessions = 0;
 
 /** A chat's terminals: the shared controller, with the phone's emulators as its renderer. */
 export function terminalScreenTopic(
@@ -128,14 +134,30 @@ export function terminalScreenTopic(
     controller.selectTerminal(wanted);
   };
 
+  /** A handed-over terminal runs on the machine, whether this phone heard it start or not. */
+  const registerWaiting = () => {
+    const told = open.handedOver.get(reader.key);
+    for (const terminalId of waiting) {
+      if (told?.has(terminalId) && open.wanted.get(reader.key) !== terminalId) continue;
+      const state = store.getState();
+      const isFirst = state.terminalStateByThreadKey[reader.key] === undefined;
+      state.ensureTerminal(reader.ref, terminalId, { active: isFirst });
+      // A chat's first record comes with a terminal nobody started, and showing that starts it.
+      if (isFirst && terminalId !== MOBILE_DEFAULT_TERMINAL_ID) {
+        state.closeTerminal(reader.ref, MOBILE_DEFAULT_TERMINAL_ID);
+      }
+    }
+    if (waiting.length > 0) open.handedOver.set(reader.key, new Set(waiting));
+    else open.handedOver.delete(reader.key);
+  };
+
   /** A new renderer asks the app to start its emulators over. */
   const connect = () => {
     const connected = controller.getSnapshot().rendererGeneration;
     if (connected === generation) return;
     generation = connected;
     open.sessions.delete(session);
-    sessions += 1;
-    session = `${sessions}`;
+    session = core.platform.randomUUID();
     let isReady = false;
     const next = createOutputFeed({
       receive: (message) => controller.receive(message, connected),
@@ -146,7 +168,10 @@ export function terminalScreenTopic(
     open.sessions.set(session, {
       controller,
       feed: next,
-      showWanted,
+      showWanted: () => {
+        registerWaiting();
+        showWanted();
+      },
       resize: (columns, rows) => {
         next.resize(columns, rows);
         if (isReady) return;
@@ -197,10 +222,7 @@ export function terminalScreenTopic(
       controller.update(inputs);
     }
     connect();
-    // A handed-over terminal runs on the machine, whether this phone heard it start or not.
-    for (const terminalId of waiting) {
-      store.getState().ensureTerminal(reader.ref, terminalId, { active: false });
-    }
+    registerWaiting();
     showWanted();
   };
 
@@ -232,7 +254,7 @@ export function terminalScreenTopic(
             isOffline,
             exitCode: shown?.exitCode ?? null,
           })
-        : { placeholder: null, loading: labelsOf({ t }).title, notice: null };
+        : { placeholder: null, loading: t("title"), notice: null };
       return {
         state: {
           session,

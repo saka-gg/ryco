@@ -46,7 +46,7 @@ export default {
   "notice.readOnly": "Du kannst diesen Rechner nur ansehen, nicht tippen.",
   "notice.ended": "Dieses Terminal ist beendet.",
   "notice.endedWithCode": "Dieses Terminal ist mit Code {code} beendet.",
-  "notice.failed": "Dieses Terminal hat mit einem Fehler angehalten.",
+  "notice.failed": "Dieses Terminal wurde mit einem Fehler beendet.",
 
   "close.title": "Dieses Terminal schließen?",
   "close.message": "Was darin läuft, wird auf dem Rechner beendet.",
@@ -93,9 +93,7 @@ export default {
   "action.hideKeyboard": "Tastatur ausblenden",
   "action.toEnd": "Zum Ende",
   "action.cancel": "Abbrechen",
-  "action.done": "Fertig",
   "action.dismiss": "Ausblenden",
-  "action.type": "Hier tippen",
 
   "key.escape": "Escape",
   "key.tab": "Tabulator",
@@ -117,7 +115,6 @@ export default {
 
   "output.label": "Terminal-Ausgabe",
   "output.empty": "Noch keine Ausgabe",
-  "output.newOutput": "Neue Ausgabe",
   "output.covered": "Verborgen, solange Ryco nicht im Vordergrund ist",
   "input.label": "Terminal-Eingabe",
   "input.secret": "Was du tippst, wird nicht angezeigt",

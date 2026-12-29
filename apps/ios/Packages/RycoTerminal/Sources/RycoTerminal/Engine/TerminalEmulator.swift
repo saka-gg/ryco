@@ -33,6 +33,8 @@ public struct TerminalEmulator: Sendable {
   public internal(set) var isCursorVisible = true
   public internal(set) var cursorShape: CursorShape?
   public internal(set) var palette: TerminalPalette
+  /// Which terminal this is a picture of, for whoever shows it: a new start is another one.
+  public internal(set) var identity = 0
   /// Rows were joined or broken anew, so numbers from before mean other rows.
   public private(set) var layout = 0
 
@@ -61,7 +63,9 @@ public struct TerminalEmulator: Sendable {
   /// The width of the character just printed, when nothing came between; a mark joins it.
   private var preceding = 0
 
-  private static let longestText = 10_000_000
+  /// Of a command's text. xterm.js reads ten million, which is more than this phone can spare for
+  /// a program that means harm; what programs really send is far below.
+  private static let longestText = 65_536
 
   public init(columns: Int, rows: Int, scrollback: Int = 5_000, palette: TerminalPalette) {
     let (columns, rows) = (max(2, columns), max(1, rows))
@@ -304,8 +308,9 @@ public struct TerminalEmulator: Sendable {
     guard preceding > 0, buffer.x >= preceding, buffer.x - preceding < columns else { return }
     let text = buffer.current.text(at: buffer.x - preceding).unicodeScalars.map(\.value)
     guard !text.isEmpty else { return }
-    // A number can be two billion, and one character carry many marks.
-    let count = min(count, max(1, 100_000 / text.count))
+    // A number can be two billion, and one character carry many marks. No program repeats more
+    // than a screen, and one that asks for it over and over must not stop everything else.
+    let count = min(count, max(1, max(columns * rows, 1_000) / text.count))
     let codes = ContiguousArray((0..<count).flatMap { _ in text })
     codes.withUnsafeBufferPointer { print($0) }
   }

@@ -260,6 +260,37 @@ describe("a chat's terminal", () => {
     );
   });
 
+  it("starts nothing beside a handed-over terminal", async () => {
+    host.sync({ activities: [handOff("agent-1")] });
+    const screen = openScreen();
+    await screen.run("resize", { columns: 48, rows: 30 });
+    await screen.until(() =>
+      expect(screen.read().state).toMatchObject({ terminalId: "agent-1", handedOver: true }),
+    );
+    await vi.waitFor(() => expect(host.machine.terminal.open).toHaveBeenCalled());
+    await host.settle();
+    expect(screen.read().lists.terminals).toHaveLength(1);
+    expect(host.machine.terminal.open.mock.calls.map(([input]) => input.terminalId)).toEqual([
+      "agent-1",
+    ]);
+  });
+
+  it("leaves a handed-over terminal closed that was closed here", async () => {
+    host.sync({ activities: [handOff("agent-1")] });
+    const screen = openScreen();
+    await screen.run("resize", { columns: 48, rows: 30 });
+    await screen.until(() => expect(screen.read().state.canChange).toBe(true));
+    await screen.run("close", { terminalId: "agent-1", deleteOutput: false });
+    await screen.until(() => expect(screen.read().lists.terminals).toHaveLength(0));
+    host.sync({ activities: [handOff("agent-1"), handOff("agent-1")] });
+    await host.settle();
+    expect(screen.read().lists.terminals).toHaveLength(0);
+
+    await run("show", { ...HERE, terminalId: "agent-1" });
+    host.sync({ activities: [handOff("agent-1")] });
+    await screen.until(() => expect(screen.read().state.terminalId).toBe("agent-1"));
+  });
+
   it("starts no terminal for a link that names an unknown one", async () => {
     await run("show", { ...HERE, terminalId: "nowhere" });
     const screen = openScreen();

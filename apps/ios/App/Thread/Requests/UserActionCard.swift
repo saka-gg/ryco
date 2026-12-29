@@ -5,6 +5,8 @@ import SwiftUI
 /// Something only the reader can do on the machine, such as signing in.
 struct UserActionCard: View {
   let action: ThreadUserAction
+  /// Opens the terminal it is about, from where that is not on screen.
+  var showTerminal: ((_ terminalId: String) -> Void)?
 
   @Environment(ThreadActions.self) private var actions
   @Environment(\.openURL) private var openURL
@@ -29,11 +31,18 @@ struct UserActionCard: View {
         Text(outcome).rycoFont(.footnote, .medium).padding(.top, .ryco.x3)
           .accessibilityIdentifier("thread.user-action.outcome")
       } else {
+        if let show = action.show, let showTerminal {
+          Button(show.label) { showTerminal(show.terminalId) }
+            .buttonStyle(.rycoDecision(isPrimary: true))
+            .padding(.top, .ryco.x4)
+            .accessibilityIdentifier("thread.user-action.show")
+        }
         Button(action.sendingLabel ?? action.doneLabel) {
           actions.finishUserAction(action.id, done: true)
         }
-        .buttonStyle(.rycoDecision(isPrimary: true))
-        .padding(.top, .ryco.x4)
+        // The terminal comes first; Done is for afterwards.
+        .buttonStyle(.rycoDecision(isPrimary: action.show == nil || showTerminal == nil))
+        .padding(.top, action.show == nil || showTerminal == nil ? .ryco.x4 : .ryco.x2)
         .disabled(!action.canAnswer)
         .accessibilityIdentifier("thread.user-action.done")
         CardPlainButton(action.declineLabel) { actions.finishUserAction(action.id, done: false) }

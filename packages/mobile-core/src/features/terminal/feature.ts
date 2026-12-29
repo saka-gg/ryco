@@ -13,7 +13,7 @@ import { pasteQuestion } from "./texts.ts";
 
 /** The shells of a chat's folder on its machine. */
 export function terminalFeature(core: PhoneCore): Feature {
-  const open: OpenTerminals = { sessions: new Map(), wanted: new Map() };
+  const open: OpenTerminals = { sessions: new Map(), wanted: new Map(), handedOver: new Map() };
   /** Runs on the session's screen; one that is gone meanwhile has nothing left to do. */
   const on = ({ session }: { readonly session: string }, act: (terminal: OpenTerminal) => void) => {
     const terminal = open.sessions.get(session);

@@ -42,14 +42,12 @@ const Colors = Schema.Struct({
   foreground: Schema.String,
   background: Schema.String,
   cursor: Schema.String,
-  selection: Schema.String,
   /** The sixteen ANSI colors, in their order. */
   ansi: Schema.Array(Schema.String),
 }).annotate({ identifier: "Colors" });
 
 /** The screen's fixed texts, in the app's language. */
 const Labels = Schema.Struct({
-  title: Schema.String,
   list: Schema.String,
   newTerminal: Schema.String,
   menu: Schema.String,
@@ -69,12 +67,9 @@ const Labels = Schema.Struct({
   hideKeyboard: Schema.String,
   toEnd: Schema.String,
   cancel: Schema.String,
-  done: Schema.String,
   dismiss: Schema.String,
-  type: Schema.String,
   output: Schema.String,
   noOutput: Schema.String,
-  newOutput: Schema.String,
   covered: Schema.String,
   input: Schema.String,
   secretInput: Schema.String,

@@ -30,6 +30,8 @@ packages:
     path: Packages/RycoPlatform
   RycoRuntime:
     path: Packages/RycoRuntime
+  RycoTerminal:
+    path: Packages/RycoTerminal
 
 targets:
   Ryco:
@@ -49,6 +51,7 @@ targets:
       - package: RycoPlatform
         product: RycoPush
       - package: RycoRuntime
+      - package: RycoTerminal
       - target: RycoNotificationService
     settings:
       INFOPLIST_FILE: App/Info.plist

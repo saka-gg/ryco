@@ -8,10 +8,19 @@ struct RequestCards: View {
   let store: TopicStore<ThreadRequestsTopic>
   let screenHeight: CGFloat
 
+  @Environment(Router.self) private var router
+  @Environment(ThreadActions.self) private var actions
+
   @State private var contentHeight: CGFloat = 0
   /// The card being typed into, whose answer button stays in sight over the keyboard.
   @State private var writing: String?
   @State private var visibleHeight: CGFloat = 0
+
+  private func showTerminal(_ terminalId: String) {
+    router.open(
+      ThreadTerminalRoute(
+        environmentId: actions.environmentId, threadId: actions.threadId, terminalId: terminalId))
+  }
 
   var body: some View {
     let lists = store.lists
@@ -25,7 +34,7 @@ struct RequestCards: View {
             ForEach(lists.approvals.rows) { ApprovalCard(approval: $0.value) }
             ForEach(lists.questions.rows) { QuestionCard(question: $0.value) }
             ForEach(lists.secrets.rows) { SecretCard(request: $0.value, writing: $writing) }
-            ForEach(lists.userActions.rows) { UserActionCard(action: $0.value) }
+            ForEach(lists.userActions.rows) { UserActionCard(action: $0.value, showTerminal: showTerminal) }
             ForEach(lists.proposals.rows) { ProposalCard(proposal: $0.value) }
           }
           .padding(.vertical, .ryco.x1)

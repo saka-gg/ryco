@@ -708,14 +708,12 @@ public struct TerminalColors: Codable, Hashable, Sendable {
   public var foreground: String
   public var background: String
   public var cursor: String
-  public var selection: String
   public var ansi: [String]
 
-  public init(foreground: String, background: String, cursor: String, selection: String, ansi: [String]) {
+  public init(foreground: String, background: String, cursor: String, ansi: [String]) {
     self.foreground = foreground
     self.background = background
     self.cursor = cursor
-    self.selection = selection
     self.ansi = ansi
   }
 
@@ -723,14 +721,12 @@ public struct TerminalColors: Codable, Hashable, Sendable {
     guard ExactText.equal(left.foreground, right.foreground) else { return false }
     guard ExactText.equal(left.background, right.background) else { return false }
     guard ExactText.equal(left.cursor, right.cursor) else { return false }
-    guard ExactText.equal(left.selection, right.selection) else { return false }
     guard ExactText.equal(left.ansi, right.ansi) else { return false }
     return true
   }
 }
 
 public struct TerminalLabels: Codable, Hashable, Sendable {
-  public var title: String
   public var list: String
   public var newTerminal: String
   public var menu: String
@@ -750,18 +746,14 @@ public struct TerminalLabels: Codable, Hashable, Sendable {
   public var hideKeyboard: String
   public var toEnd: String
   public var cancel: String
-  public var done: String
   public var dismiss: String
-  public var type: String
   public var output: String
   public var noOutput: String
-  public var newOutput: String
   public var covered: String
   public var input: String
   public var secretInput: String
 
-  public init(title: String, list: String, newTerminal: String, menu: String, reload: String, clear: String, restart: String, close: String, closeAndDelete: String, `copy`: String, copyAll: String, copied: String, paste: String, selectAll: String, largerText: String, smallerText: String, showKeyboard: String, hideKeyboard: String, toEnd: String, cancel: String, done: String, dismiss: String, type: String, output: String, noOutput: String, newOutput: String, covered: String, input: String, secretInput: String) {
-    self.title = title
+  public init(list: String, newTerminal: String, menu: String, reload: String, clear: String, restart: String, close: String, closeAndDelete: String, `copy`: String, copyAll: String, copied: String, paste: String, selectAll: String, largerText: String, smallerText: String, showKeyboard: String, hideKeyboard: String, toEnd: String, cancel: String, dismiss: String, output: String, noOutput: String, covered: String, input: String, secretInput: String) {
     self.list = list
     self.newTerminal = newTerminal
     self.menu = menu
@@ -781,19 +773,15 @@ public struct TerminalLabels: Codable, Hashable, Sendable {
     self.hideKeyboard = hideKeyboard
     self.toEnd = toEnd
     self.cancel = cancel
-    self.done = done
     self.dismiss = dismiss
-    self.type = type
     self.output = output
     self.noOutput = noOutput
-    self.newOutput = newOutput
     self.covered = covered
     self.input = input
     self.secretInput = secretInput
   }
 
   public static func == (left: TerminalLabels, right: TerminalLabels) -> Bool {
-    guard ExactText.equal(left.title, right.title) else { return false }
     guard ExactText.equal(left.list, right.list) else { return false }
     guard ExactText.equal(left.newTerminal, right.newTerminal) else { return false }
     guard ExactText.equal(left.menu, right.menu) else { return false }
@@ -813,12 +801,9 @@ public struct TerminalLabels: Codable, Hashable, Sendable {
     guard ExactText.equal(left.hideKeyboard, right.hideKeyboard) else { return false }
     guard ExactText.equal(left.toEnd, right.toEnd) else { return false }
     guard ExactText.equal(left.cancel, right.cancel) else { return false }
-    guard ExactText.equal(left.done, right.done) else { return false }
     guard ExactText.equal(left.dismiss, right.dismiss) else { return false }
-    guard ExactText.equal(left.type, right.type) else { return false }
     guard ExactText.equal(left.output, right.output) else { return false }
     guard ExactText.equal(left.noOutput, right.noOutput) else { return false }
-    guard ExactText.equal(left.newOutput, right.newOutput) else { return false }
     guard ExactText.equal(left.covered, right.covered) else { return false }
     guard ExactText.equal(left.input, right.input) else { return false }
     guard ExactText.equal(left.secretInput, right.secretInput) else { return false }
@@ -827,5 +812,5 @@ public struct TerminalLabels: Codable, Hashable, Sendable {
 }
 
 public enum TerminalContract {
-  public static let fingerprint = "3e0ea3a5ea216a9c"
+  public static let fingerprint = "c48e5d524c022359"
 }

@@ -1,3 +1,5 @@
+import Foundation
+
 /// A key that is not a character.
 public enum TerminalKey: Hashable, Sendable {
   case up, down, left, right, home, end, pageUp, pageDown
@@ -55,6 +57,28 @@ extension TerminalEmulator {
   private func numberedKey(_ number: Int, _ modifiers: TerminalModifiers) -> String {
     let suffix = modifiers.isEmpty ? "" : ";\(modifiers.rawValue + 1)"
     return "\(Self.escape)[\(number)\(suffix)~"
+  }
+
+  /// Typed text with the modifiers held for it: Control makes its first character a control
+  /// character, as far as there is one, and Option puts an escape before it.
+  public static func input(_ text: String, _ modifiers: TerminalModifiers) -> String {
+    var text = text.replacingOccurrences(of: "\n", with: "\r")
+    if modifiers.contains(.control), let first = text.first, let code = controlCode(first) {
+      text = String(Character(code)) + text.dropFirst()
+    }
+    return (modifiers.contains(.option) && !text.isEmpty ? escape : "") + text
+  }
+
+  private static func controlCode(_ character: Character) -> Unicode.Scalar? {
+    guard let value = character.uppercased().unicodeScalars.first?.value else { return nil }
+    switch value {
+    case 0x40...0x5F: return Unicode.Scalar(value & 0x1F)
+    case 0x20: return Unicode.Scalar(0)
+    // What a keyboard sends for Control and these.
+    case 0x2D, 0x2F: return Unicode.Scalar(0x1F)
+    case 0x3F: return Unicode.Scalar(0x7F)
+    default: return nil
+    }
   }
 
   /// What the program hears when its screen gets and loses the keyboard, if it asked.

@@ -21,6 +21,29 @@ struct EngineTests {
     #expect(live.wholeText == "after")
   }
 
+  /// Output that means harm costs no more than other output.
+  @Test func enormousRequestsStaySmall() {
+    var live = terminal(columns: 40, rows: 20, scrollback: 5_000)
+    for _ in 0..<500 { live.write("a\u{1B}[2147483647b") }
+    #expect(live.lineCount <= 500 * 26)
+    live.write("\u{1B}]4;" + String(repeating: "0;?;", count: 100_000) + "\u{7}")
+    #expect(live.takeReplies().isEmpty)
+    for _ in 0..<5_000 { live.write("\u{1B}[6n") }
+    #expect(live.takeReplies().utf8.count < 5_000)
+    live.write("\u{1B}[6n")
+    #expect(live.takeReplies().hasSuffix("R"))
+  }
+
+  @Test func modifiersHeldForTheNextCharacter() {
+    #expect(TerminalEmulator.input("c", .control) == "\u{3}")
+    #expect(TerminalEmulator.input("C", .control) == "\u{3}")
+    #expect(TerminalEmulator.input("[", .control) == "\u{1B}")
+    #expect(TerminalEmulator.input("ä", .control) == "ä")
+    #expect(TerminalEmulator.input("b", .option) == "\u{1B}b")
+    #expect(TerminalEmulator.input("a\nb", []) == "a\rb")
+    #expect(TerminalEmulator.input("", .option) == "")
+  }
+
   @Test func linesKeepTheirNumbersWhileOldOnesLeave() {
     var live = terminal(scrollback: 10)
     live.write((1...12).map { "line \($0)\r\n" }.joined())
