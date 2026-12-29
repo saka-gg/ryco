@@ -12,6 +12,7 @@ private struct TasksTab: View {
   @Environment(TaskWords.self) private var words
   @Environment(Router.self) private var router
   @Environment(Stage.self) private var stage
+  @Environment(\.dynamicTypeSize) private var textSize
   /// What is searched for; nil while nothing is.
   @State private var query: String?
   @State private var capture: TaskCapture?
@@ -23,13 +24,18 @@ private struct TasksTab: View {
       TasksList(tasks: tasks, state: state, isSearching: query != nil, onCapture: startCapture)
         // Another filter's list is another list, which starts at its top.
         .id(state.listKey)
-        .toolbar { TasksToolbar(state: state, onSearch: { query = "" }) }
+        .toolbar {
+          TasksToolbar(
+            state: state, isNewInBar: takesNew(state) && textSize.isAccessibilitySize,
+            onSearch: { query = "" }, onCapture: startCapture)
+        }
         .toolbarVisibility(query == nil ? .automatic : .hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
           if query != nil { TasksSearchBar(prompt: state.searchPlaceholder, query: $query) }
         }
         .overlay(alignment: .bottomTrailing) {
-          if state.canAdd, state.mode != .groups {
+          // Over text this large it would always cover a word: it stands in the bar instead.
+          if takesNew(state), !textSize.isAccessibilitySize {
             RycoFloatingActionButton(words.newTask, glyph: .plus, action: startCapture)
               .accessibilityIdentifier("tasks.new")
               .padding(.trailing, .ryco.x5)
@@ -52,6 +58,10 @@ private struct TasksTab: View {
     .onChange(of: isInFront, initial: true) { _, isInFront in
       core.keep(TasksSetFocusedCommand(focused: isInFront))
     }
+  }
+
+  private func takesNew(_ state: TasksListTopic.State) -> Bool {
+    state.canAdd && state.mode != .groups
   }
 
   private func startCapture() {
@@ -108,7 +118,10 @@ private struct TasksSearchBar: View {
 
 private struct TasksToolbar: ToolbarContent {
   let state: TasksListTopic.State
+  /// The button for a new task stands here instead of over the list.
+  let isNewInBar: Bool
   let onSearch: () -> Void
+  let onCapture: () -> Void
 
   @Environment(RycoCore.self) private var core
   @Environment(Router.self) private var router
@@ -117,9 +130,9 @@ private struct TasksToolbar: ToolbarContent {
   var body: some ToolbarContent {
     if !state.machines.isEmpty {
       if #available(iOS 26, *) {
-        // The picker draws its own avatar and pill.
+        // The control draws its own pill, the icon takes the bar's glass.
         ToolbarItem(placement: .topBarLeading) { machinePicker }
-          .sharedBackgroundVisibility(.hidden)
+          .sharedBackgroundVisibility(isNewInBar ? .automatic : .hidden)
       } else {
         ToolbarItem(placement: .topBarLeading) { machinePicker }
       }
@@ -128,6 +141,10 @@ private struct TasksToolbar: ToolbarContent {
           RycoHeaderIconButton(words.searchTasks, systemImage: "magnifyingglass", action: onSearch)
             .accessibilityIdentifier("tasks.search")
           if !state.projects.isEmpty { projectFilter }
+          if isNewInBar {
+            RycoHeaderIconButton(words.newTask, systemImage: "plus", action: onCapture)
+              .accessibilityIdentifier("tasks.new")
+          }
         }
       }
     }
@@ -142,7 +159,9 @@ private struct TasksToolbar: ToolbarContent {
         core.send(TasksSelectMachineCommand(machineId: $0))
       },
       title: state.pickerTitle,
-      allStatus: state.machinesStatus, allDetail: state.machinesDetail
+      allStatus: state.machinesStatus, allDetail: state.machinesDetail,
+      // Three buttons and the name of a machine leave the title no room.
+      look: isNewInBar ? .icon : .control
     ) {
       router.open(ConnectionsRoute())
     }
