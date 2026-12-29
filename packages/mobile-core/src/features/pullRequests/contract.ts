@@ -304,6 +304,8 @@ const Header = Schema.Struct({
   url: Text,
   /** "Open on GitHub". */
   openLabel: Schema.String,
+  /** The menu beside the title, for VoiceOver: "Actions for #51". */
+  menuLabel: Schema.String,
   /** The link for the Ryco web app, as the menu and as VoiceOver say it; null without one. */
   copyWebLink: Schema.NullOr(
     Schema.Struct({ label: Schema.String, accessibilityLabel: Schema.String }).annotate({

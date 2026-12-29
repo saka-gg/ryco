@@ -91,6 +91,8 @@ private struct NewTaskWorkspaceSheet: View {
   @Environment(\.dismiss) private var dismiss
   /// The names of a new worktree need the room of the whole sheet.
   @State private var detent: PresentationDetent
+  /// Kept here, not by a link in the row: the row changes while the reader looks for a source.
+  @State private var choosesSource = false
 
   init(formId: String, location: NewTaskLocation, worktrees: [KeyedRow<NewTaskWorktree>]) {
     self.formId = formId
@@ -140,6 +142,9 @@ private struct NewTaskWorkspaceSheet: View {
       .navigationTitle("Workspace")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { RycoDismissButton(.done) { dismiss() } }
+      .navigationDestination(isPresented: $choosesSource) {
+        NewTaskSourcePicker(formId: formId) { dismiss() }
+      }
     }
     .presentationDetents([.medium, .large], selection: $detent)
     .presentationDragIndicator(.visible)
@@ -147,8 +152,8 @@ private struct NewTaskWorkspaceSheet: View {
 
   /// The pull request, issue or work item it starts from, and the way to another one.
   private func sourceEntry(_ entry: NewTaskSourceEntry) -> some View {
-    NavigationLink {
-      NewTaskSourcePicker(formId: formId) { dismiss() }
+    Button {
+      choosesSource = true
     } label: {
       HStack(spacing: .ryco.x3) {
         icon("arrow.triangle.pull")

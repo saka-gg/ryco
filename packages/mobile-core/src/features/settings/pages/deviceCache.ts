@@ -75,7 +75,7 @@ export function createDeviceCache({ savedContent, settings }: SettingsCore) {
         confirm: {
           title: `Clear cache for ${usage.label}?`,
           message:
-            "Removes this device’s downloaded task summaries and project images from this phone. Originals, message drafts, and queued messages stay intact. Connected devices can download fresh data as you use the app.",
+            "Removes this device’s downloaded task summaries, saved pull requests, unsent pull request reviews and project images from this phone. Originals, message drafts, and queued messages stay intact. Connected devices can download fresh data as you use the app.",
           confirmLabel: "Clear cache",
         },
         act: () => clear(usage),

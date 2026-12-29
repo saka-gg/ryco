@@ -260,6 +260,7 @@ export function detailHeader(input: {
     author: header.author ? t("detail.author", { author: `@${header.author}` }) : null,
     url: header.url,
     openLabel: t("detail.open", { host: input.hostName }),
+    menuLabel: t("detail.menu", { reference: `#${header.number}` }),
     copyWebLink: input.canCopyWebLink
       ? { label: t("detail.webLink"), accessibilityLabel: t("detail.webLinkLabel") }
       : null,

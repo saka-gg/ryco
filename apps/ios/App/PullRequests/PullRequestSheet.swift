@@ -45,8 +45,12 @@ struct PullRequestSheet: View {
     }
   }
 
-  /// Written and not kept anywhere. A review is kept as it is written.
-  private var hasText: Bool { last?.kind != .review && [title.text, text.text] != start }
+  /// Written and not kept anywhere, also when it came back refused. A review is kept as it is
+  /// written.
+  private var hasText: Bool {
+    guard let last, last.kind != .review else { return false }
+    return [title.text, text.text] != start || (last.bodyText != nil && last.error != nil)
+  }
 
   private func close() { core.send(PullRequestsCloseSheetCommand(viewId: viewId)) }
 

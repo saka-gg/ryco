@@ -277,8 +277,7 @@ export function pullRequestActionsControl(
           done(result);
         },
         (cause: unknown) => {
-          set({ pending: null });
-          set({ error: describeFailure(cause) });
+          set({ pending: null, error: describeFailure(cause) });
           if (isHeadMovedError(cause)) {
             deps.refreshReads({ environmentId, cwd, number, scope: CHECKOUT_SCOPE });
           }
@@ -489,16 +488,27 @@ export function pullRequestActionsControl(
   const rerunFailedChecks = (runIds: ReadonlyArray<string>) => {
     if (cwd === null || runIds.length === 0) return;
     if (!canRerunPullRequestChecks({ detail, capabilities, role: input.role })) return;
+    const scope = { checkout: false, detail: true, activity: false, lists: false };
     send(
       "rerun",
       async (client) => {
-        for (const runId of runIds) {
-          await client.sourceControl.rerunWorkflow(
-            buildWorkflowRerunInput(cwd, runId, FAILED_JOBS),
-          );
+        let restarted = false;
+        try {
+          for (const runId of runIds) {
+            await client.sourceControl.rerunWorkflow(
+              buildWorkflowRerunInput(cwd, runId, FAILED_JOBS),
+            );
+            restarted = true;
+          }
+        } catch (cause) {
+          // The ones before it run again: they are not offered a second time.
+          if (restarted && environmentId !== null && number !== null) {
+            deps.refreshReads({ environmentId, cwd, number, scope });
+          }
+          throw cause;
         }
       },
-      () => ({ checkout: false, detail: true, activity: false, lists: false }),
+      () => scope,
       () => set({ notice: workflowRerunNotice(FAILED_JOBS) }),
       (cause) => describeWorkflowRerunError(cause).message,
     );

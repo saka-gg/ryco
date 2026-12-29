@@ -93,7 +93,10 @@ import XCTest
     app.navigationBars.buttons.firstMatch.tap()
     try require(app.buttons["chats.new"], "The screen cannot be left meanwhile.")
     screenshot("left while the worktree is made")
-    try require(chatRow(titled: task), "The list does not show the task.", within: 90)
+    // The machine names the chat after the pull request.
+    try require(
+      chatRow(titled: "Read prices from the new table"), "The list does not show the chat.",
+      within: 90)
 
     // The same with a worktree that cannot be made.
     app.buttons["chats.new"].tap()
@@ -102,23 +105,21 @@ import XCTest
     try chooseAgentOfTheNode()
     let other = unique("Say hello")
     type(other)
-    try await node.setForge("fetch", .late(5))
+    try await node.setForge("fetch", .refusedAfter(5))
     app.buttons["composer.send"].tap()
     try waitUntil(location, "does not say that it is being made") {
       ($0.value as? String ?? "").contains("Creating")
     }
     app.navigationBars.buttons.firstMatch.tap()
-    try await node.setForge("fetch", .refused)
     let question = app.alerts.firstMatch
-    guard question.waitForExistence(timeout: 60) else {
-      // The slow fetch had begun before it could be refused, and went through.
-      try require(chatRow(titled: other), "The task is neither started nor asked about.")
-      return
-    }
+    try require(question, "Nothing asks what to do with the task.", within: 60)
     screenshotInBothAppearances("worktree failed after leaving")
     try await node.setForge("fetch", nil)
     question.buttons["Try again"].tap()
-    try require(chatRow(titled: other), "The list does not show the task.", within: 90)
+    try require(
+      chatRow(titled: "Show prices per region"), "The list does not show the chat.", within: 90)
+    chatRow(titled: "Show prices per region").tap()
+    try require(sent(containing: other).firstMatch, "The chat does not show the task.", within: 90)
   }
 
   func testChoosesASource() async throws {
@@ -130,11 +131,11 @@ import XCTest
     try require(source("pr:51"), "The pull requests are missing.", within: 60)
     screenshotInBothAppearances("source pull requests")
 
-    search("voucher")
+    try search("voucher")
     try require(source("pr:57"), "The search does not find it.")
     try waitUntil(source("pr:51"), "matches the search") { !$0.exists }
     screenshot("source search")
-    search("nothing like this")
+    try search("nothing like this")
     let nothing = element("newtask.source.empty")
     try require(nothing, "Nothing says that there is none.", within: 40)
     screenshotInBothAppearances("source without a match")
@@ -147,7 +148,7 @@ import XCTest
     try require(source("issue:500"), "The issues are missing.", within: 60)
     screenshotInBothAppearances("source issues")
     // Older than what the list holds: the host is asked.
-    search("very first order")
+    try search("very first order")
     let old = app.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH 'newtask.source.issue:' AND label CONTAINS 'very first'")
     ).firstMatch
@@ -302,8 +303,9 @@ import XCTest
     field.typeText(text)
   }
 
-  private func search(_ words: String) {
+  private func search(_ words: String) throws {
     let search = app.textFields["newtask.source.search"].firstMatch
+    try require(search, "There is nothing to search with.")
     if !search.hasFocus { search.tap() }
     let held = self.text(of: search)
     search.typeText(

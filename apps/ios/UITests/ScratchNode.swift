@@ -95,12 +95,15 @@ struct ScratchNode {
     case refused
     /// Answers this many seconds late.
     case late(Int)
+    /// Refuses only then.
+    case refusedAfter(Int)
 
     func encode(to encoder: any Encoder) throws {
       var container = encoder.singleValueContainer()
       switch self {
       case .refused: try container.encode("refuse")
       case .late(let seconds): try container.encode(seconds)
+      case .refusedAfter(let seconds): try container.encode("refuse after \(seconds)")
       }
     }
   }
@@ -111,7 +114,9 @@ struct ScratchNode {
       var what: String
       var trouble: Trouble?
     }
-    _ = try await post("forge-trouble", Request(what: what, trouble: trouble))
+    _ = try await post(
+      "forge-trouble", body: JSONEncoder().encode(Request(what: what, trouble: trouble)),
+      within: 30)
   }
 
   /// Where the control server answers with the approval code the node shows at that moment.
@@ -137,11 +142,13 @@ struct ScratchNode {
     try await post(path, body: JSONEncoder().encode(body))
   }
 
-  private func post(_ path: String, body: Data) async throws -> String {
+  private func post(_ path: String, body: Data, within seconds: Double = 180) async throws
+    -> String
+  {
     var request = URLRequest(url: control.appending(path: path))
     request.httpMethod = "POST"
     // Starting a second node takes a while.
-    request.timeoutInterval = 180
+    request.timeoutInterval = seconds
     request.httpBody = body
     let (data, response) = try await URLSession.shared.data(for: request)
     let text = String(decoding: data, as: UTF8.self)

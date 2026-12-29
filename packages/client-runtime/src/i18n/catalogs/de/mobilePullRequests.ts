@@ -53,6 +53,7 @@ export default {
   "detail.files": { one: "{count} Datei", other: "{count} Dateien" },
   "detail.binary": "binär",
   "detail.diff": "{additions} hinzugefügt, {deletions} entfernt",
+  "detail.menu": "Aktionen für {reference}",
   "detail.webLink": "Weblink kopieren",
   "detail.webLinkLabel": "Ryco-Weblink zum Review kopieren",
   "detail.chats": "Chats",

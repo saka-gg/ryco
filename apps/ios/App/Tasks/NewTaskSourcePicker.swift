@@ -60,9 +60,10 @@ private struct NewTaskSourceList: View {
     }
     .scrollDismissesKeyboard(.immediately)
     .refreshable { await core.attempt(NewTaskRefreshSourcesCommand(formId: formId)) }
+    // Before the inset: its parts have names of their own.
+    .accessibilityIdentifier("newtask.source.list")
     .safeAreaInset(edge: .top, spacing: 0) { head }
     .sensoryFeedback(.selection, trigger: picks)
-    .accessibilityIdentifier("newtask.source.list")
   }
 
   private var head: some View {
@@ -83,8 +84,8 @@ private struct NewTaskSourceList: View {
         .onChange(of: query) {
           core.send(NewTaskSearchSourcesCommand(formId: formId, query: query))
         }
-        .padding(.horizontal, .ryco.pageInset)
         .accessibilityIdentifier("newtask.source.search")
+        .padding(.horizontal, .ryco.pageInset)
     }
     .padding(.vertical, .ryco.x2)
     .background(.ryco.screen)

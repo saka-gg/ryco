@@ -184,8 +184,17 @@ import XCTest
     screenshot("approve")
     alert.buttons["Cancel"].tap()
     try waitUntil(alert, "did not close") { !$0.exists }
+    XCTAssertFalse(element("pullrequest.message").exists, "Leaving the question sent something.")
+    approve.tap()
+    try require(alert, "Approving did not ask the second time.")
+    alert.buttons["Approve"].tap()
+    try waitUntil(element("pullrequest.message"), "does not say that it is approved", within: 40) {
+      $0.exists && $0.label.contains("Approved")
+    }
+    let review = app.buttons["pullrequest.review"]
+    try waitUntil(review, "is not offered again", within: 40) { $0.exists && $0.isEnabled }
 
-    app.buttons["pullrequest.review"].tap()
+    review.tap()
     let changes = app.buttons["pullrequest.sheet.option.request_changes"]
     try require(changes, "The review did not open.")
     changes.tap()
@@ -208,6 +217,10 @@ import XCTest
     if alert.waitForExistence(timeout: 3) { alert.buttons.element(boundBy: 1).tap() }
     try waitUntil(text, "did not close", within: 40) { !$0.exists }
     try reach(said(summary))
+    let verdict = NSPredicate(format: "label CONTAINS[c] 'requested changes'")
+    XCTAssertTrue(
+      app.descendants(matching: .any).matching(verdict).firstMatch.exists,
+      "The review does not ask for changes.")
     screenshot("reviewed")
 
     let update = app.buttons["pullrequest.merge"]
@@ -310,7 +323,10 @@ import XCTest
     let end = Date.now.addingTimeInterval(90)
     while !empty.exists, !notice.exists, Date.now < end { _ = empty.waitForExistence(timeout: 1) }
     screenshotInBothAppearances("list refused")
-    XCTAssertTrue(empty.exists || notice.exists, "Nothing says why there is no list.")
+    let reason = NSPredicate(format: "label CONTAINS[c] 'server is busy'")
+    XCTAssertTrue(
+      app.descendants(matching: .any).matching(reason).firstMatch.exists,
+      "Nothing says why there is no list.")
     try await node.setForge("pulls", nil)
     let again = app.buttons.matching(
       NSPredicate(format: "label IN {'Try again', 'Retry', 'Refresh'}")

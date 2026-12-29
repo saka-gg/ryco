@@ -16,7 +16,7 @@ import {
   initialDraftModelSelection,
   readEffectiveProjectPreferences,
 } from "@ryco/client-runtime/state/settings";
-import { scopedThreadKey } from "@ryco/client-runtime/scoped";
+import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import {
   usageLimitNoticePresentation,
   useStore,
@@ -177,6 +177,8 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
     started: null,
   };
   let closed = false;
+  /** What the field held when the screen was closed while its chat was being made. */
+  let left: string | null = null;
   let initialized = editedDraft !== null;
   /** Picked by hand: the project's defaults do not change it any more. */
   let modelEdited = editedDraft !== null;
@@ -392,7 +394,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
         block: blockOf(form),
         queueing: readiness.queueing,
         note: readiness.queueNotice,
-        started: state.started !== null,
+        started: state.starting || state.started !== null,
       };
     },
     change: (settings) => {
@@ -454,6 +456,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
       let { attempt } = launched;
       if (source && project) {
         attempt = await startFrom(source, project, launched);
+        carryOver(text, environmentId, attempt.ids.threadId);
       } else if (readiness.queueing) launches.queue(launched);
       else launches.start(launched);
       // The edited task replaces the one it came from, now that it is on its way.
@@ -463,6 +466,16 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
       update({ started: { environmentId, threadId: attempt.ids.threadId } });
     },
   };
+
+  /** What was written on while the machine made the worktree waits in the chat it was meant for. */
+  function carryOver(sent: string, environmentId: EnvironmentId, chatId: ThreadId): void {
+    const written = left ?? drafts.read(key).text;
+    const more = (written.startsWith(sent) ? written.slice(sent.length) : written).trim();
+    if (!more) return;
+    drafts.replaceText(scopedThreadKey(scopeThreadRef(environmentId, chatId)), (held) =>
+      held.trim() ? `${held}\n\n${more}` : more,
+    );
+  }
 
   /**
    * One chat per source: a second try for the same one finds what the machine already made. Never
@@ -900,6 +913,7 @@ export function createNewTaskForm(deps: NewTaskFormDeps, params: NewTaskFormPara
       repository.stop();
       leaveSeat();
       letGo?.();
+      if (state.starting) left = drafts.read(key).text;
       composer.forgetChat(ref);
     },
   };

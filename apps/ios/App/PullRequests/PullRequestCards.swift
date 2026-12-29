@@ -179,7 +179,7 @@ struct PullRequestMenu: ToolbarContent {
         Image(systemName: "ellipsis")
       }
       .tint(.ryco.foreground)
-      .accessibilityLabel(header.reference)
+      .accessibilityLabel(header.menuLabel)
       .accessibilityIdentifier("pullrequest.menu")
     }
   }

@@ -9,6 +9,7 @@ import * as path from "node:path";
 
 import { onlyTestingArguments } from "./onlyTests.ts";
 import { AGENT_REPLY, AGENT_REPLY_END } from "./scratchAgent.ts";
+import type { ForgeTrouble } from "./scratchForge.ts";
 import type { ScratchNode, ScratchNodeOptions } from "./scratchNode.ts";
 import { takeSimulator } from "./simulator.ts";
 
@@ -64,7 +65,7 @@ async function startControl(
     if (request.url === "/forge-trouble") {
       const { what, trouble } = JSON.parse(body) as {
         what: string;
-        trouble?: "refuse" | number;
+        trouble?: ForgeTrouble;
       };
       (await forgeNode()).trouble(what, trouble ?? null);
       return "";

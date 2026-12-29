@@ -186,6 +186,10 @@ export function openPullRequestDetail(
   const asked = createCell<Asked | null>(null);
   /** Threads the reader just resolved or reopened, until the host's own answer says the same. */
   const chosenThreads = createCell<ReadonlyMap<string, boolean>>(new Map());
+  /** The one of them that is on its way. */
+  let sentThread: string | null = null;
+  /** The form that is on its way, with its text, in case it is closed before the host answers. */
+  let sentForm: OpenSheet | null = null;
   let opened = 0;
   let onScreen = true;
   let nowMs = Date.now();
@@ -359,14 +363,25 @@ export function openPullRequestDetail(
     const chosen = chosenThreads.read();
     if (chosen.size === 0) return;
     const { pending, error } = memory.read();
+    if (pending === "thread-resolve") return;
+    const refused = error === null ? null : sentThread;
+    sentThread = null;
     const left = [...chosen].filter(([id, resolved]) => {
-      if (pending === "thread-resolve") return true;
       // It did not go out: the row says again what is true, and the message why.
-      if (error !== null) return false;
+      if (id === refused) return false;
       const thread = now.activity.data?.reviewThreads?.find((entry) => entry.id === id);
       return thread !== undefined && thread.isResolved !== resolved;
     });
     if (left.length !== chosen.size) chosenThreads.write(new Map(left));
+  }
+
+  /** A form closed while it was sent comes back when it was refused: its text is nowhere else. */
+  function followSentForm() {
+    const { pending, error } = memory.read();
+    if (sentForm === null || pending !== null) return;
+    const form = sentForm;
+    sentForm = null;
+    if (error !== null && sheet.read() === null) sheet.write(form);
   }
 
   function linkKey(cwd: string | null, invalid: boolean): string | null {
@@ -454,6 +469,7 @@ export function openPullRequestDetail(
     followLink(now);
     followDraftOwner(now);
     followChosenThreads(now);
+    followSentForm();
     // A form whose action went away (the pull request was merged) closes, and stays closed.
     if (
       (kind === "review" || kind === "merge") &&
@@ -470,8 +486,9 @@ export function openPullRequestDetail(
   const visible = () => onScreen && appLifecycle.isForeground();
   /** A running CI moves on its own while the screen is looked at. */
   function followChecks(now: Pick<Snapshot, "detail" | "checks">) {
+    // A question is about the answer on screen: a new one would take it back.
     const intervalMs =
-      visible() && now.detail.data?.state === "open"
+      visible() && asked.read() === null && now.detail.data?.state === "open"
         ? pullRequestLiveChecksIntervalMs(now.checks.overall, now.checks.groups.running.length)
         : null;
     if (intervalMs === (live?.intervalMs ?? null)) return;
@@ -569,7 +586,7 @@ export function openPullRequestDetail(
       role: now.environment?.role,
       blocked: !now.offering,
       chosen: chosenThreads.read(),
-      busy: memory.read().pending !== null,
+      busy: now.control.pending !== null || now.control.blockedReason !== null,
     };
   }
   const mayWith = (now: Snapshot, threadId: string | null) => {
@@ -847,6 +864,56 @@ export function openPullRequestDetail(
     });
   }
 
+  function submitForm(
+    form: OpenSheet,
+    {
+      control,
+      done,
+      text,
+      title,
+      body,
+    }: {
+      readonly control: PullRequestActionsControl;
+      readonly done: () => void;
+      readonly text: string;
+      readonly title: string | null;
+      readonly body: string | null;
+    },
+  ) {
+    switch (form.kind) {
+      case "review":
+        if (body !== null) draftOf({ control }).setSummary(body);
+        draftOf({ control }).submit(done);
+        return;
+      case "merge":
+        control.runMerge(done);
+        return;
+      case "edit": {
+        const next = { title: title ?? form.title, body: body ?? form.body };
+        const edit = pullRequestDetailsEdit(form.start, next);
+        if (edit !== null && next.title.trim())
+          control.runUpdate(edit, pullRequestText()("saved"), done);
+        return;
+      }
+      case "comment":
+        if (text) control.addComment(text, done);
+        return;
+      case "reply":
+        if (text && form.threadId !== null) control.replyToThread(form.threadId, text, done);
+        return;
+      case "reviewers":
+      case "labels": {
+        const edit = pullRequestListEdit(form.initial, form.chosen);
+        if (edit === null) return;
+        control.runUpdate(
+          { kind: form.kind, ...edit },
+          pullRequestText()(`${form.kind}.updated`),
+          done,
+        );
+      }
+    }
+  }
+
   const complete = createCompletions({
     people: async () => {
       if (!wantsPeople) {
@@ -911,6 +978,11 @@ export function openPullRequestDetail(
     openCurrent: () => position.write({ tab: tab.read() }),
     webLink: () => webLinkOf(snapshot()),
     openSheet: (kind, threadId) => {
+      // One is still on its way: it comes back as it was sent, and closes or says why it failed.
+      if (sentForm !== null) {
+        sheet.write(sentForm);
+        return;
+      }
       const now = snapshot();
       const { control, detail } = now;
       if (detail.data === null || !now.offering) return;
@@ -926,7 +998,10 @@ export function openPullRequestDetail(
           : kind === "reply"
             ? mayWith(now, threadId).reply
             : control.edits[kind];
-      if (offered) sheet.write(openSheetFor(nextId(), kind, threadId, detail.data));
+      if (!offered) return;
+      // What went wrong before has nothing to do with this form.
+      if (control.pending === null) memory.write({ ...memory.read(), error: null });
+      sheet.write(openSheetFor(nextId(), kind, threadId, detail.data));
     },
     closeSheet: () => sheet.write(null),
     editSheet: (title, body) => {
@@ -985,38 +1060,10 @@ export function openPullRequestDetail(
       const { control } = snapshot();
       const done = closing(form.id);
       const text = (body ?? form.body).trim();
-      switch (form.kind) {
-        case "review":
-          if (body !== null) draftOf({ control }).setSummary(body);
-          draftOf({ control }).submit(done);
-          return;
-        case "merge":
-          control.runMerge(done);
-          return;
-        case "edit": {
-          const next = { title: title ?? form.title, body: body ?? form.body };
-          const edit = pullRequestDetailsEdit(form.start, next);
-          if (edit !== null && next.title.trim())
-            control.runUpdate(edit, pullRequestText()("saved"), done);
-          return;
-        }
-        case "comment":
-          if (text) control.addComment(text, done);
-          return;
-        case "reply":
-          if (text && form.threadId !== null) control.replyToThread(form.threadId, text, done);
-          return;
-        case "reviewers":
-        case "labels": {
-          const edit = pullRequestListEdit(form.initial, form.chosen);
-          if (edit === null) return;
-          control.runUpdate(
-            { kind: form.kind, ...edit },
-            pullRequestText()(`${form.kind}.updated`),
-            done,
-          );
-        }
-      }
+      const written = { ...form, title: title ?? form.title, body: body ?? form.body };
+      submitForm(form, { control, done, text, title, body });
+      const isWritten = form.kind === "comment" || form.kind === "reply" || form.kind === "edit";
+      if (isWritten && memory.read().pending !== null) sentForm = written;
     },
     ask: (about) => {
       const now = snapshot();
@@ -1071,8 +1118,10 @@ export function openPullRequestDetail(
       }
     },
     resolveThread: (threadId, resolved) => {
-      if (memory.read().pending !== null) return;
-      snapshot().control.setThreadResolved(threadId, resolved);
+      const now = snapshot();
+      if (now.control.pending !== null || now.rechecking) return;
+      sentThread = threadId;
+      now.control.setThreadResolved(threadId, resolved);
       if (memory.read().pending !== "thread-resolve") return;
       chosenThreads.write(new Map(chosenThreads.read()).set(threadId, resolved));
     },

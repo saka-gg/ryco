@@ -49,6 +49,7 @@ export const mobilePullRequestsMessages = defineMessages("mobilePullRequests", {
   "detail.files": { one: "{count} file", other: "{count} files" },
   "detail.binary": "binary",
   "detail.diff": "{additions} additions, {deletions} deletions",
+  "detail.menu": "Actions for {reference}",
   "detail.webLink": "Copy web link",
   "detail.webLinkLabel": "Copy Ryco web review link",
   "detail.chats": "Chats",

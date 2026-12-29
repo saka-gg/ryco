@@ -23,6 +23,8 @@ const VERSION = "gh version 2.80.0 (2026-01-01)";
  */
 export const FORGE_TROUBLES = ["resolve", "rerun", "issues", "pulls", "fetch"] as const;
 type Trouble = (typeof FORGE_TROUBLES)[number];
+/** Refused at once, this many seconds late, or refused only after them. */
+export type ForgeTrouble = "refuse" | number | `refuse after ${number}`;
 
 interface Check {
   readonly name: string;
@@ -63,6 +65,8 @@ interface Pull {
   readonly isDraft: boolean;
   readonly createdAt: string;
   updatedAt: string;
+  /** The only way this one can be merged. */
+  readonly mergesBy?: "rebase";
   mergeState: "CLEAN" | "BLOCKED" | "BEHIND" | "DIRTY" | "UNSTABLE";
   labels: ReadonlyArray<string>;
   readonly reviewRequests: string[];
@@ -189,6 +193,7 @@ function seed(): Pull[] {
       title: "Update the image library",
       author: "ben",
       head: "chore/image-library",
+      mergesBy: "rebase",
       labels: ["dependencies"],
       body: "Smaller thumbnails, same quality.",
       reviews: [{ ...comment("PRR_3", "anna", "", 7), state: "APPROVED" }],
@@ -271,10 +276,15 @@ while read -r line; do
   case "$line" in
     capabilities) printf 'connect\\n\\n' ;;
     "connect git-upload-pack")
-      case "$(cat "$forge/trouble-fetch" 2>/dev/null)" in
+      trouble=$(cat "$forge/trouble-fetch" 2>/dev/null)
+      case "$trouble" in
         "") ;;
-        refuse) echo "fatal: The server is busy. Try again in a minute." >&2; exit 1 ;;
-        *) sleep "$(cat "$forge/trouble-fetch")" ;;
+        refuse*)
+          [ "$trouble" = refuse ] || sleep "$(echo "$trouble" | tr -cd 0-9)"
+          echo "fatal: The server is busy. Try again in a minute." >&2
+          exit 1
+          ;;
+        *) sleep "$trouble" ;;
       esac
       echo
       exec git-upload-pack "$forge/remote.git"
@@ -285,11 +295,11 @@ while read -r line; do
 done
 `;
 
-/** Has something go wrong from now on: refused, or this many seconds late. Null ends it. */
+/** Has something go wrong from now on. Null ends it. */
 export function setForgeTrouble(
   directory: string,
   what: string,
-  trouble: "refuse" | number | null,
+  trouble: ForgeTrouble | null,
 ): void {
   if (!FORGE_TROUBLES.some((known) => known === what)) throw new Error(`No such trouble: ${what}`);
   const place = path.join(directory, `trouble-${what}`);
@@ -628,8 +638,11 @@ function meetTrouble(what: Trouble): void {
   } catch {
     return;
   }
-  if (trouble === "refuse") throw new Error("HTTP 502: The server is busy. Try again in a minute.");
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(trouble) * 1000);
+  const seconds = Number(trouble.replace(/^refuse(?: after )?/u, ""));
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
+  if (trouble.startsWith("refuse")) {
+    throw new Error("HTTP 502: The server is busy. Try again in a minute.");
+  }
 }
 
 const directory = process.env["RYCO_SCRATCH_FORGE"] ?? "";
@@ -738,6 +751,7 @@ function graph(query: string, variables: Variables): unknown {
   }
   if (query.includes("updatePullRequestBranch")) {
     const pull = find(pulls, String(variables["pullRequestId"]).replace("PR_", ""));
+    if (variables["expectedHeadOid"] !== pull.headSha) throw new Error("The head changed.");
     pull.headSha = sha(pull.number + 0x1000);
     pull.mergeState = "CLEAN";
     change(pulls, pull);
@@ -865,6 +879,9 @@ function api(args: ReadonlyArray<string>): unknown {
     const pull = find(pulls, Number(number));
     if (input()["sha"] !== pull.headSha) {
       return { status: "failed", details: { message: "The head changed." } };
+    }
+    if (pull.mergesBy !== undefined && input()["merge_method"] !== pull.mergesBy) {
+      return { status: "failed", details: { message: `Merge this one by ${pull.mergesBy}.` } };
     }
     pull.state = "MERGED";
     change(pulls, pull);

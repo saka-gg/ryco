@@ -15,6 +15,7 @@ import {
   FORGE_REMOTE,
   publishToScratchForge,
   setForgeTrouble,
+  type ForgeTrouble,
   writeScratchForge,
 } from "./scratchForge.ts";
 
@@ -61,7 +62,7 @@ export interface ScratchNode {
   /** The id of the approval a chat waits for. */
   readonly pendingApproval: (threadId: string) => Promise<string>;
   /** Has its forge refuse something or take this many seconds, until it is told null. */
-  readonly trouble: (what: string, trouble: "refuse" | number | null) => void;
+  readonly trouble: (what: string, trouble: ForgeTrouble | null) => void;
   /** Runs the node's own command line and answers with what it prints. */
   readonly cli: (...args: ReadonlyArray<string>) => Promise<string>;
   /** Stops the server and keeps its data. */

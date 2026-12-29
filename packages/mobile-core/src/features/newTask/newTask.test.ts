@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { scopedThreadKey } from "@ryco/client-runtime/scoped";
+import { scopedThreadKey, scopeThreadRef } from "@ryco/client-runtime/scoped";
 import { useStore } from "@ryco/client-runtime/state/threads";
+import { ThreadId } from "@ryco/contracts/base-schemas";
 
 import {
   LAPTOP,
@@ -785,6 +786,35 @@ describe("a task from a branch, pull request or issue", () => {
     await turn();
   });
 
+  it("keeps for the chat what was written while its worktree was made", async () => {
+    let finish = () => {};
+    createWorktree.mockImplementationOnce(
+      ({ threadId }) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ worktreeId: "wt-new", sessionId: threadId });
+        }),
+    );
+    const screen = await open({
+      environmentId: STUDIO,
+      projectId: "ryco",
+      sourcePullRequest: "12",
+    });
+    await screen.ready();
+    const { drafts } = host.core.composer.services;
+    const sending = screen.send("Review it");
+    await eventually(() => expect(screen.composer().controlsEnabled).toBe(false));
+    drafts.replaceText(
+      scopedThreadKey(unstartedChatRef(screen.formId)),
+      (text) => `${text} and test it`,
+    );
+    finish();
+    expect(await sending).toEqual({ outcome: "sent" });
+    const command = await turn();
+    expect(command).toMatchObject({ message: { text: "Review it" } });
+    const chat = scopeThreadRef(STUDIO, ThreadId.make(String(command?.threadId)));
+    expect(drafts.read(scopedThreadKey(chat)).text).toBe("and test it");
+  });
+
   it("asks before it loses a task whose screen was closed while its worktree was made", async () => {
     let fail = () => {};
     createWorktree.mockImplementationOnce(
@@ -801,6 +831,8 @@ describe("a task from a branch, pull request or issue", () => {
     expect(host.core.composer.services.unstartedChats.get(seat)).toBeDefined();
     const sending = screen.send("Review it");
     await eventually(() => expect(screen.form().location?.source?.busy).toBe(true));
+    const { drafts } = host.core.composer.services;
+    drafts.replaceText(seat, (text) => `${text} and test it`);
     screen.close();
     await eventually(() =>
       expect(host.core.composer.services.unstartedChats.get(seat)).toBeUndefined(),
@@ -811,7 +843,11 @@ describe("a task from a branch, pull request or issue", () => {
     expect(question).toMatchObject({ title: "“#12” was not started", message: "No connection." });
     await host.runCommand("composer.answerQuestion", { id: question?.id, choice: "retry" });
     expect(await sending).toEqual({ outcome: "sent" });
-    expect(await turn()).toMatchObject({ message: { text: "Review it" } });
+    const command = await turn();
+    expect(command).toMatchObject({ message: { text: "Review it" } });
+    // What was written on before the screen was closed is not lost with it.
+    const chat = scopeThreadRef(STUDIO, ThreadId.make(String(command?.threadId)));
+    expect(drafts.read(scopedThreadKey(chat)).text).toBe("and test it");
     questions.close();
   });
 
