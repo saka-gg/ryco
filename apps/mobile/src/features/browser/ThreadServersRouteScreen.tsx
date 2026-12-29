@@ -25,7 +25,10 @@ import {
   ToolRow,
   ToolTextField,
 } from "../sourceControl/gitToolsParts";
-import { nodeBrowserUnavailableMessage, serverRows } from "./browserPreviewModel";
+import {
+  nodeBrowserUnavailableMessage,
+  serverRows,
+} from "@ryco/mobile-core/features/browser/model/browserPreviewModel";
 
 type ThreadServersRouteProps = StaticScreenProps<{
   readonly environmentId: string;

@@ -9,13 +9,12 @@
  * @module devicePickerModel
  */
 import {
-  DEVICE_PICKER_STATUS_LABELS,
-  DEVICE_PLATFORM_LABELS,
   deviceSetupBlocked,
   devicePickerStatus,
   devicePlatformSummary,
   groupPickerDevices,
   threadAttachments,
+  type DevicePickerGroup,
   type DevicePickerStatus,
   type DevicePlatformTone,
 } from "@ryco/client-runtime/state/device/picker";
@@ -35,8 +34,22 @@ import type {
   ThreadDeviceState,
 } from "@ryco/contracts";
 
-import { errorMessageOr } from "../../lib/errorMessage";
+import { errorMessageOr } from "../../../errorMessage.ts";
+import { englishRemoteText, type RemoteText } from "../../../i18n/remoteText.ts";
+
 // ── The device list ──────────────────────────────────────────────────
+
+const STATUS_TEXT = {
+  running: "device.running",
+  starting: "device.starting",
+  stopping: "device.stopping",
+  stopped: "device.stopped",
+} as const satisfies Record<DevicePickerStatus, string>;
+
+const PLATFORM_TEXT = {
+  "ios-simulator": { one: "device.iosSimulator", many: "device.iosSimulators" },
+  "android-emulator": { one: "device.androidEmulator", many: "device.androidEmulators" },
+} as const satisfies Record<DevicePlatform, { readonly one: string; readonly many: string }>;
 
 export type DeviceRowAction = "start" | "attach";
 
@@ -57,6 +70,16 @@ export interface DeviceListSection {
   readonly rows: readonly DeviceListRow[];
 }
 
+/** "Android Emulators · build-mac": the platform, with its host once devices are split per host. */
+function groupLabel(group: DevicePickerGroup, text: RemoteText): string {
+  const [first] = group.devices;
+  if (first === undefined) return group.label;
+  const platform = text(PLATFORM_TEXT[first.platform].many);
+  return group.key === first.platform || first.host === undefined
+    ? platform
+    : `${platform} · ${first.host.name}`;
+}
+
 /**
  * Every device the node can run, grouped as the web picker groups them (iOS, then Android,
  * per host once SSH hosts exist, running devices first), each with what a press does.
@@ -65,20 +88,22 @@ export function deviceListSections(input: {
   readonly devices: readonly DeviceDescriptor[];
   readonly hosts?: readonly DeviceHostSummary[] | undefined;
   readonly threadState: ThreadDeviceState | null;
+  readonly text?: RemoteText;
 }): readonly DeviceListSection[] {
+  const text = input.text ?? englishRemoteText;
   const starting = new Set<string>(input.threadState?.startingDeviceUdids ?? []);
   const attachments = threadAttachments(input.threadState);
   return groupPickerDevices(input.devices, { hosts: input.hosts, starting }).map((group) => ({
     key: group.key,
-    label: group.label,
+    label: groupLabel(group, text),
     rows: group.devices.map((device) => {
       const status = devicePickerStatus(device, starting);
       const attachment = attachments.find((entry) => entry.udid === device.udid) ?? null;
       // A person's choice keeps the device: attaching one the agent picked makes it theirs.
       const attached = attachment !== null && attachment.source === "user";
-      const parts = [device.runtime, DEVICE_PICKER_STATUS_LABELS[status]];
+      const parts = [device.runtime, text(STATUS_TEXT[status])];
       if (attachment !== null)
-        parts.push(attachment.source === "agent" ? "Agent's device" : "On this thread");
+        parts.push(text(attachment.source === "agent" ? "device.agents" : "device.onThread"));
       return {
         device,
         status,
@@ -97,11 +122,11 @@ export function deviceListSections(input: {
 
 // ── The thread's devices ─────────────────────────────────────────────
 
-const ATTACH_PHASE_TEXT: Record<DeviceAttachPhase, string> = {
-  booting: "Starting up…",
-  "waiting-for-display": "Waiting for the screen…",
-  connecting: "Connecting…",
-};
+const ATTACH_PHASE_TEXT = {
+  booting: "device.booting",
+  "waiting-for-display": "device.waitingForDisplay",
+  connecting: "device.connecting",
+} as const satisfies Record<DeviceAttachPhase, string>;
 
 export interface AttachedDeviceCard {
   readonly udid: DeviceUdid;
@@ -121,6 +146,7 @@ export interface AttachedDeviceCard {
 export function attachedDeviceCards(
   threadState: ThreadDeviceState | null,
   devices: readonly DeviceDescriptor[],
+  text: RemoteText = englishRemoteText,
 ): readonly AttachedDeviceCard[] {
   const starting = new Set<string>(threadState?.startingDeviceUdids ?? []);
   return threadAttachments(threadState)
@@ -131,12 +157,12 @@ export function attachedDeviceCards(
       const phase = attachment.attachPhase;
       const statusLabel =
         phase !== null
-          ? ATTACH_PHASE_TEXT[phase]
+          ? text(ATTACH_PHASE_TEXT[phase])
           : attachment.lastError !== null
-            ? "Failed"
+            ? text("device.failed")
             : status === null
-              ? "Unavailable"
-              : DEVICE_PICKER_STATUS_LABELS[status];
+              ? text("device.unavailable")
+              : text(STATUS_TEXT[status]);
       const tone =
         attachment.lastError !== null && phase === null
           ? ("error" as const)
@@ -147,7 +173,7 @@ export function attachedDeviceCards(
               : ("stopped" as const);
       return {
         udid: attachment.udid,
-        name: device?.name ?? "Device",
+        name: device?.name ?? text("device.device"),
         runtime: device?.runtime ?? null,
         platform: device?.platform ?? null,
         source: attachment.source,
@@ -199,17 +225,47 @@ export interface DevicesNotice {
   readonly action: { readonly label: string; readonly kind: "finish-setup" | "turn-on" } | null;
 }
 
+/** `devicePlatformSummary`'s words, in the reader's language. */
+function platformSummaryText(
+  availability: DeviceAvailability,
+  tone: DevicePlatformTone,
+  text: RemoteText,
+): string {
+  switch (availability.kind) {
+    case "available":
+      return text("platform.ready");
+    case "degraded":
+      return text("platform.limited", {
+        capabilities: availability.capabilities
+          .filter((capability) => !capability.ok)
+          .map((capability) => capability.id)
+          .join(", "),
+      });
+    case "setup-required":
+      return tone === "ready"
+        ? text("platform.helperPending")
+        : text("platform.stepsLeft", {
+            count: availability.steps.filter((step) => !step.done).length,
+          });
+    case "unsupported-platform":
+      return text("platform.unsupported", { platform: availability.platform });
+    case "helper-unavailable":
+      return availability.message;
+  }
+}
+
 /** Each platform's answer in a line, from a node's listing (older nodes report none). */
 export function devicePlatformLines(
   platforms: readonly DevicePlatformAvailability[] | undefined,
+  text: RemoteText = englishRemoteText,
 ): readonly DevicePlatformLine[] {
   return (platforms ?? []).map((entry) => {
-    const { tone, summary } = devicePlatformSummary(entry.availability);
+    const { tone } = devicePlatformSummary(entry.availability);
     return {
       platform: entry.platform,
-      label: DEVICE_PLATFORM_LABELS[entry.platform],
+      label: text(PLATFORM_TEXT[entry.platform].one),
       tone,
-      summary,
+      summary: platformSummaryText(entry.availability, tone, text),
     };
   });
 }
@@ -231,31 +287,32 @@ export function threadDevicesNotice(input: {
   readonly attachedRunning: boolean;
   /** This session may change the node's settings. */
   readonly canManage: boolean;
+  readonly text?: RemoteText;
 }): DevicesNotice | null {
+  const text = input.text ?? englishRemoteText;
   const base = { platforms: input.platforms, steps: [], action: null };
   if (!input.connected)
     return {
       ...base,
       kind: "unavailable",
-      title: "Not connected",
-      detail: "Devices show once this node is connected.",
+      title: text("notice.offlineTitle"),
+      detail: text("notice.offlineDetail"),
     };
   if (input.gate.showSetup && !input.hasAttachment)
     return {
       ...base,
       kind: "setup-due",
-      title: "Set up simulators",
-      detail:
-        "Run iOS Simulators and Android Emulators from Ryco, here and in the device tools agents use. Nothing starts until you pick a device.",
-      action: input.canManage ? { label: "Finish setup", kind: "finish-setup" } : null,
+      title: text("notice.setupDueTitle"),
+      detail: text("notice.setupDueDetail"),
+      action: input.canManage ? { label: text("notice.finishSetup"), kind: "finish-setup" } : null,
     };
   if (input.gate.devicesOff)
     return {
       ...base,
       kind: "off",
-      title: "Simulators are off on this node",
-      detail: "Turn on Use simulators to open devices here and give agents the device tools.",
-      action: input.canManage ? { label: "Turn on", kind: "turn-on" } : null,
+      title: text("notice.offTitle"),
+      detail: text("notice.offDetail"),
+      action: input.canManage ? { label: text("notice.turnOn"), kind: "turn-on" } : null,
     };
   const availability = input.availability;
   if (!deviceSetupBlocked(availability)) return null;
@@ -263,22 +320,22 @@ export function threadDevicesNotice(input: {
     return {
       ...base,
       kind: "loading",
-      title: "Checking simulator support…",
+      title: text("notice.checking"),
       detail: "",
     };
   if (availability.kind === "unsupported-platform")
     return {
       ...base,
       kind: "unsupported",
-      title: "Device emulation is unavailable",
-      detail: `This node runs on ${availability.platform}. Connect Ryco to a Mac with Xcode, or a Mac, Linux or Windows machine with the Android SDK.`,
+      title: text("notice.unsupportedTitle"),
+      detail: text("notice.unsupportedDetail", { platform: availability.platform }),
     };
   if (availability.kind === "helper-unavailable") {
     if (input.attachedRunning) return null;
     return {
       ...base,
       kind: "helper",
-      title: "Simulator helper could not start",
+      title: text("notice.helperTitle"),
       detail: availability.message,
     };
   }
@@ -286,8 +343,8 @@ export function threadDevicesNotice(input: {
   return {
     ...base,
     kind: "setup",
-    title: "Set up simulators and emulators",
-    detail: "Finish these on the node. Ryco checks again every few seconds.",
+    title: text("notice.setupTitle"),
+    detail: text("notice.setupDetail"),
     steps: availability.steps
       .filter((step) => !step.done && step.id !== "build-device-helper")
       .map((step) => ({ label: step.label, detail: step.detail?.trim() || null })),
@@ -303,8 +360,12 @@ export {
   type DevicePickerApi,
 } from "@ryco/client-runtime/state/device/picker";
 
-export function bootLimitText(limit: number, requestedName: string): string {
-  return `Ryco keeps at most ${limit} simulators it booted running. Shut one down to start ${requestedName}.`;
+export function bootLimitText(
+  limit: number,
+  requestedName: string,
+  text: RemoteText = englishRemoteText,
+): string {
+  return text("bootLimit.text", { limit, name: requestedName });
 }
 
 /** An error's own words, or the fallback when it has none. */
@@ -330,17 +391,17 @@ export function installAppRequest(
   udid: DeviceUdid,
   platform: DevicePlatform | null,
   typed: string,
+  text: RemoteText = englishRemoteText,
 ): DeviceFormResult<DeviceInstallAppInput> {
   const appPath = typed.trim().replace(/[\\/]+$/, "");
   if (appPath === "") return { ok: false, reason: null };
-  if (appPath.length > MAX_APP_PATH_LENGTH) return { ok: false, reason: "That path is too long." };
-  if (!ABSOLUTE_PATH.test(appPath))
-    return { ok: false, reason: "Use the full path on the node, starting with /." };
+  if (appPath.length > MAX_APP_PATH_LENGTH) return { ok: false, reason: text("app.pathTooLong") };
+  if (!ABSOLUTE_PATH.test(appPath)) return { ok: false, reason: text("app.pathNotAbsolute") };
   const lower = appPath.toLowerCase();
   if (platform === "android-emulator" && !lower.endsWith(".apk"))
-    return { ok: false, reason: "An Android emulator installs an .apk file." };
+    return { ok: false, reason: text("app.needsApk") };
   if (platform === "ios-simulator" && !lower.endsWith(".app"))
-    return { ok: false, reason: "An iOS Simulator installs a built .app bundle." };
+    return { ok: false, reason: text("app.needsBundle") };
   return { ok: true, input: { udid, appPath } };
 }
 
@@ -348,11 +409,12 @@ export function installAppRequest(
 export function launchAppRequest(
   udid: DeviceUdid,
   typed: string,
+  text: RemoteText = englishRemoteText,
 ): DeviceFormResult<DeviceLaunchAppInput> {
   const bundleId = typed.trim();
   if (bundleId === "") return { ok: false, reason: null };
   if (bundleId.length > MAX_BUNDLE_ID_LENGTH || /\s/.test(bundleId))
-    return { ok: false, reason: "A bundle id has no spaces, like com.example.app." };
+    return { ok: false, reason: text("app.bundleIdSpaces") };
   return { ok: true, input: { udid, bundleId } };
 }
 
@@ -403,18 +465,25 @@ export function recordingElapsedText(startedAt: string, nowMs: number): string {
 }
 
 /** The recording row's line. */
-export function recordingStatusText(state: DeviceRecordingState, nowMs: number): string {
+export function recordingStatusText(
+  state: DeviceRecordingState,
+  nowMs: number,
+  text: RemoteText = englishRemoteText,
+): string {
   switch (state.kind) {
     case "starting":
-      return "Starting…";
+      return text("recording.starting");
     case "recording":
-      return `Recording · ${recordingElapsedText(state.startedAt, nowMs)}`;
+      return text("recording.running", { elapsed: recordingElapsedText(state.startedAt, nowMs) });
     case "stopping":
-      return "Saving…";
+      return text("recording.saving");
     case "idle":
       return state.saved === null
-        ? "Saved on the node when you stop."
-        : `Saved ${recordingDurationText(state.saved.durationMs)} to ${state.saved.path}`;
+        ? text("recording.idle")
+        : text("recording.saved", {
+            duration: recordingDurationText(state.saved.durationMs),
+            path: state.saved.path,
+          });
   }
 }
 

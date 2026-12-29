@@ -7,7 +7,7 @@ import {
   deviceDriveAllowed,
   threadDevicePreview,
   viewPointToDevicePoint,
-} from "./deviceViewerModel";
+} from "./deviceViewerModel.ts";
 
 const udid = "sim-1" as DeviceUdid;
 const iphone = {

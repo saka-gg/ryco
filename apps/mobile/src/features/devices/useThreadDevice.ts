@@ -4,7 +4,7 @@ import type { EnvironmentId, ThreadId } from "@ryco/contracts";
 import { useEffect, useMemo } from "react";
 
 import { useEnvironmentApi } from "../../connection/useEnvironmentApi";
-import { threadDevicePreview } from "./deviceViewerModel";
+import { threadDevicePreview } from "@ryco/mobile-core/features/devices/model/deviceViewerModel";
 
 /**
  * Reads already made, by environment, thread and connection generation. Reading a thread's

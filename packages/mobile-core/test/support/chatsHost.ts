@@ -199,6 +199,7 @@ export async function startMachinesHost<Contract extends FeatureContract>(
         crashLog.text = text;
       },
     },
+    remoteFrames: { show: () => undefined },
     attachmentFiles: {
       readDataUrl: () => Promise.reject(new Error("No files.")),
       save: () => Promise.reject(new Error("No files.")),

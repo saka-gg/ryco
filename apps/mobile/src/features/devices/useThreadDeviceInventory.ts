@@ -12,7 +12,7 @@ import type {
 import { useCallback, useEffect, useState } from "react";
 
 import { useOnScreen } from "../../platform/useAppActive";
-import { deviceErrorMessage } from "./devicePickerModel";
+import { deviceErrorMessage } from "@ryco/mobile-core/features/devices/model/devicePickerModel";
 import { useThreadDevice } from "./useThreadDevice";
 
 const NOOP = () => undefined;

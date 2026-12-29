@@ -117,6 +117,7 @@ it("does not quote a configuration it cannot read", () => {
         send: () => undefined,
         callService: () => undefined,
         cancelService: () => undefined,
+        showRemoteFrame: () => undefined,
       },
       contracts: {},
     });

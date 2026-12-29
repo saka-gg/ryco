@@ -17,7 +17,7 @@ import {
 import type { MessageId } from "@ryco/contracts";
 
 import { toThreadInboxEnvironment, type InboxEnvironment } from "../../chats/model/inboxModel.ts";
-import type { buildThreadHeaderModel } from "./threadHeaderModel.ts";
+import type { buildThreadHeaderModel, ThreadHeaderModel } from "./threadHeaderModel.ts";
 
 /** The thread screen's decisions that depend only on what they are given. */
 
@@ -159,4 +159,31 @@ export function actionableThreadPlanId(
   return latestPlan !== null && hasActionableProposedPlan(latestPlan) && canTakeTurn
     ? latestPlan.id
     : null;
+}
+
+/** The workspace tools the header menu offers for this thread. */
+export function threadWorkspaceTools(input: {
+  readonly headerModel: Pick<ThreadHeaderModel, "filesVisible" | "terminalVisible"> | null;
+  readonly capabilities:
+    | {
+        readonly projectContentSearch?: boolean | undefined;
+        readonly threadLocalServers?: boolean | undefined;
+        readonly worktreeNotes?: boolean | undefined;
+      }
+    | undefined;
+  readonly nodeBrowserAvailable: boolean;
+  readonly hasProject: boolean;
+  /** A real checkout (a project-less chat has no repository). */
+  readonly hasCheckout: boolean;
+  readonly deviceAvailability: { readonly kind: string } | null;
+}) {
+  const { headerModel, capabilities } = input;
+  return {
+    findInFiles: headerModel?.filesVisible === true && capabilities?.projectContentSearch === true,
+    scripts: headerModel?.terminalVisible === true && input.hasProject,
+    servers: capabilities?.threadLocalServers === true || input.nodeBrowserAvailable,
+    notes: input.hasCheckout && capabilities?.worktreeNotes === true,
+    devices:
+      input.deviceAvailability !== null && input.deviceAvailability.kind !== "unsupported-platform",
+  };
 }

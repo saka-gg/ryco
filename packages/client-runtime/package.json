@@ -739,6 +739,10 @@
       "types": "./src/i18n/catalogs/en/mobileMachine.ts",
       "import": "./src/i18n/catalogs/en/mobileMachine.ts"
     },
+    "./i18n/messages/mobileRemote": {
+      "types": "./src/i18n/catalogs/en/mobileRemote.ts",
+      "import": "./src/i18n/catalogs/en/mobileRemote.ts"
+    },
     "./i18n/messages/mobileSettings": {
       "types": "./src/i18n/catalogs/en/mobileSettings.ts",
       "import": "./src/i18n/catalogs/en/mobileSettings.ts"

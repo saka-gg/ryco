@@ -18,7 +18,7 @@ import {
   tabsInScope,
   typingEvents,
   viewportToRestore,
-} from "./browserPreviewModel";
+} from "./browserPreviewModel.ts";
 
 const tab = (overrides: Partial<NodeBrowserTab>): NodeBrowserTab =>
   ({

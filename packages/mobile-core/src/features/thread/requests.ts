@@ -25,6 +25,8 @@ import {
 import {
   USER_ACTION_DECLINE_LABEL,
   USER_ACTION_DONE_LABEL,
+  USER_ACTION_OPEN_TAB_LABEL,
+  USER_ACTION_REMOTE_VIEW_HINT,
   userActionContinueElsewhereHint,
   userActionRequestLabel,
 } from "@ryco/client-runtime/userActionRequests";
@@ -55,6 +57,7 @@ import { createThreadTimelineBuilder } from "./model/threadTimelineModel.ts";
 import {
   mobileUserActionRequestCards,
   USER_ACTION_EXPIRY_RECHECK_MS,
+  userActionOpenTabRoute,
   type MobileUserActionRequestCards,
 } from "./model/userActionRequestCardModel.ts";
 import { createThreadReader, type ThreadReader, type ThreadView } from "./reader.ts";
@@ -232,12 +235,18 @@ function wireSecret(
 }
 
 function wireUserAction(
+  reader: ThreadReader,
   request: MobileUserActionRequestCards["requests"][number],
   { access, hints }: MobileUserActionRequestCards,
   pending: PendingAnswer = IDLE,
 ): WireUserAction {
   const hint = hints.get(request.requestId);
   const outcome = pending.outcome ?? null;
+  const openTab = userActionOpenTabRoute({
+    ...reader.ref,
+    request,
+    canAnswer: access.canAnswer,
+  });
   return {
     id: request.requestId,
     surface: request.surface,
@@ -249,8 +258,12 @@ function wireUserAction(
       host,
       warning: international ? USER_ACTION_HINT_INTERNATIONAL_NOTE : null,
     })),
-    // This app shows neither terminals nor the machine's browser yet.
-    hints: [userActionContinueElsewhereHint(request.surface)],
+    hints: [
+      openTab === null
+        ? userActionContinueElsewhereHint(request.surface)
+        : USER_ACTION_REMOTE_VIEW_HINT,
+    ],
+    openTab: openTab && { tabId: openTab.params.tabId, label: USER_ACTION_OPEN_TAB_LABEL },
     doneLabel: USER_ACTION_DONE_LABEL,
     declineLabel: USER_ACTION_DECLINE_LABEL,
     canAnswer: access.canAnswer && pending.sending === null && outcome === null,
@@ -404,7 +417,12 @@ export function requestsTopic(
             wireSecret(request, secrets.access, answerOf("secret", request.requestId)),
           ),
           userActions: userActions.requests.map((request) =>
-            wireUserAction(request, userActions, answerOf("user-action", request.requestId)),
+            wireUserAction(
+              reader,
+              request,
+              userActions,
+              answerOf("user-action", request.requestId),
+            ),
           ),
           proposals: proposals.map((proposal) =>
             wireProposal(proposal, view, answerOf("proposal", proposal.proposalId)),

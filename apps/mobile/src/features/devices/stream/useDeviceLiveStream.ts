@@ -10,7 +10,7 @@ import {
 } from "@ryco/shared/deviceLiveInput";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { devicePressInput } from "../deviceViewerModel";
+import { devicePressInput } from "@ryco/mobile-core/features/devices/model/deviceViewerModel";
 import {
   decodeDeviceStreamPageMessage,
   encodeBase64,

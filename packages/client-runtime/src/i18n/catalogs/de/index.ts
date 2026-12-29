@@ -8,6 +8,7 @@ import hubApps from "./hubApps.ts";
 import hubEnrollment from "./hubEnrollment.ts";
 import hubNearby from "./hubNearby.ts";
 import mobileMachine from "./mobileMachine.ts";
+import mobileRemote from "./mobileRemote.ts";
 import mobileSettings from "./mobileSettings.ts";
 import nodeRevoke from "./nodeRevoke.ts";
 import projectSettingsDialog from "./projectSettingsDialog.ts";
@@ -51,6 +52,7 @@ const messages: LocaleMessages = {
   hubEnrollment,
   hubNearby,
   mobileMachine,
+  mobileRemote,
   mobileSettings,
   nodeRevoke,
   projectSettingsDialog,

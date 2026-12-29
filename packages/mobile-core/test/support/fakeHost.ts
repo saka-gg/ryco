@@ -431,6 +431,7 @@ export function startFakeHost(options: FakeHostOptions = {}) {
       send: client.send,
       callService: (id, name, payload) => queueMicrotask(() => void answer(id, name, payload)),
       cancelService: (id) => running.get(id)?.abort(),
+      showRemoteFrame: () => undefined,
     },
     contracts: {},
     validateOutput: true,

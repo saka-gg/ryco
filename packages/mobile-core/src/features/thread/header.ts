@@ -8,6 +8,9 @@ import {
   usageLimitBannerDescription,
 } from "@ryco/client-runtime/state/threads";
 
+import { useDeviceStateStore } from "@ryco/client-runtime/state/device";
+import { isChatProject } from "@ryco/shared/projectKind";
+
 import type { TopicSource, TopicValue } from "../../bridge/implement.ts";
 import { derived, subscribeAll } from "../../bridge/source.ts";
 import type { threadContract, ThreadParams, WireBanner, WireMenuSection } from "./contract.ts";
@@ -18,6 +21,7 @@ import {
   firstThreadSettlementEntry,
   threadErrorBannerMessage,
   threadHeaderSettlement,
+  threadWorkspaceTools,
   visibleFailedTurnNotice,
 } from "./model/threadDetailModel.ts";
 import {
@@ -76,6 +80,9 @@ function menuItemId(
     case "compact":
     case "stop-session":
     case "delete":
+    case "device":
+    case "devices":
+    case "servers":
       return action.id;
     case "settlement":
       return model.settlementAction?.kind ?? null;
@@ -331,13 +338,23 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
           ...(entry ? { settlement: threadHeaderSettlement(entry) } : {}),
         })
       : null;
+    const devices = useDeviceStateStore.getState().threadByKey[reader.key];
+    const tools = threadWorkspaceTools({
+      headerModel: model,
+      capabilities: view.config?.environment.capabilities,
+      hasProject: view.project !== null,
+      hasCheckout: view.project !== null && !isChatProject(view.project),
+      nodeBrowserAvailable: view.config?.nodeBrowser?.available === true,
+      deviceAvailability: devices?.availability ?? null,
+    });
     const sections =
       model === null || !thread
         ? []
         : buildThreadHeaderMenu({
             model,
             sourceControlAvailable: false,
-            deviceAvailable: false,
+            deviceAvailable: (devices?.attachedDeviceUdid ?? null) !== null,
+            tools,
             sideChatAvailable: false,
             forkAvailable: false,
             addTaskAvailable: false,
@@ -352,11 +369,14 @@ export function createThreadHeader(services: ThreadServices, reader: ThreadReade
               view.cached.actionsDisabled ||
               overlays.busy.get(reader.key) !== undefined,
           });
-    const menu = sections.flatMap(({ id, actions, more }): WireMenuSection[] =>
-      id === "workspace" || model === null
+    const menu =
+      model === null
         ? []
-        : [{ id, items: menuItems(actions, model), more: menuItems(more ?? [], model) }],
-    );
+        : sections.map(({ id, actions, more }): WireMenuSection => ({
+            id,
+            items: menuItems(actions, model),
+            more: menuItems(more ?? [], model),
+          }));
     const evaluations = [settlement?.nextSettlementEvaluationAtMs, usageLimit?.refreshAtMs].filter(
       (at): at is number => typeof at === "number",
     );
@@ -453,6 +473,7 @@ export function headerTopic(
       const stop = subscribeAll(
         [
           reader.subscribe,
+          (changed) => useDeviceStateStore.subscribe(changed),
           ...[banners, busy, dismissedTurns, renames].map(({ subscribe }) => subscribe),
         ],
         onChange,

@@ -1,12 +1,15 @@
 import {
   AgentControlProposalId,
   AgentControlRequestId,
+  DeviceUdid,
   ProviderInstanceId,
   THREAD_FILES_ARRIVING_ACTIVITY_KIND,
   ThreadId,
   type AgentControlProposalView,
+  type DeviceAvailability,
 } from "@ryco/contracts";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { useDeviceStateStore } from "@ryco/client-runtime/state/device";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import {
   activity,
@@ -789,6 +792,26 @@ describe("requests to finish something by hand", () => {
     });
   });
 
+  it("opens a handed-over browser tab only where the machine serves it", () => {
+    const tab = (fields: object) =>
+      activity("action", "user-action.requested", {
+        requestId: ACTION_ID,
+        surface: "browser",
+        need: "sign-in",
+        message: "Sign in to the shop.",
+        target: "tab-1",
+        expiresAt: EXPIRES,
+        ...fields,
+      });
+    host.sync(waiting(tab({ remoteView: true })));
+    const requests = host.open("requests");
+    expect(requests.read().lists.userActions).toMatchObject([
+      { openTab: { tabId: `handoff-${"e".repeat(32)}`, label: "Open tab" } },
+    ]);
+    host.sync(waiting(tab({})));
+    expect(host.open("requests").read().lists.userActions).toMatchObject([{ openTab: null }]);
+  });
+
   it("waits for the connection", async () => {
     host.sync(waiting(handOff));
     host.goOffline();
@@ -897,6 +920,50 @@ describe("the header", () => {
       enabled: false,
       subtitle: "Stop the current turn first.",
     });
+  });
+
+  it("offers the servers and the devices where the machine has them", async () => {
+    const header = openHeader();
+    const remote = async () => {
+      await host.settle();
+      return items(header)
+        .map(({ id }) => id)
+        .filter((id) => ["servers", "device", "devices"].includes(id))
+        .toSorted();
+    };
+    expect(await remote()).toEqual([]);
+
+    host.setConfig((config) => ({
+      ...config,
+      environment: {
+        ...config.environment,
+        capabilities: { ...config.environment.capabilities, threadLocalServers: true },
+      },
+    }));
+    expect(await remote()).toEqual(["servers"]);
+
+    const devices = useDeviceStateStore.getState();
+    onTestFinished(() => useDeviceStateStore.setState({ threadByKey: devices.threadByKey }));
+    const attach = (attachedDeviceUdid: DeviceUdid | null, availability: DeviceAvailability) =>
+      useDeviceStateStore.setState({
+        threadByKey: {
+          [`${HERE.environmentId}:${THREAD}`]: {
+            threadId: ThreadId.make(THREAD),
+            version: 1,
+            attachedDeviceUdid,
+            devices: [],
+            agentActive: false,
+            availability,
+            lastError: null,
+          },
+        },
+      });
+    attach(null, { kind: "available" });
+    expect(await remote()).toEqual(["devices", "servers"]);
+    attach(DeviceUdid.make("PHONE-1"), { kind: "available" });
+    expect(await remote()).toEqual(["device", "devices", "servers"]);
+    attach(null, { kind: "unsupported-platform", platform: "linux" });
+    expect(await remote()).toEqual(["servers"]);
   });
 
   it("says why a saved copy cannot be changed", async () => {
