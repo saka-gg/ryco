@@ -136,7 +136,7 @@ export function Download() {
       <div
         className={cn(
           SECTION_X,
-          "grid gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-20",
+          "grid grid-cols-1 gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-20",
         )}
       >
         <div>
