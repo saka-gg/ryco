@@ -733,8 +733,8 @@ CI does not build the app yet.
 - **Temporary chats** ([temporary-chats.md](temporary-chats.md)): the list only tells VoiceOver. The banner with the
   time left, "Keep this chat" (`features/thread/header.ts` does not pass `temporary`) and the timer mark are missing.
   A saved copy of chats must leave them out, as `environmentSnapshotCodec.ts` in `apps/mobile` does.
-- **Token saving** ([token-saving.md](token-saving.md)): off unless a machine switches it on, but the composer always
-  offers the token modes (`features/composer/modelControl.ts` has to ask `tokenSavingOn`).
+- **Token saving** ([token-saving.md](token-saving.md)): the composer offers the token modes only where it is on; the
+  switch itself belongs to a machine's settings, which are a placeholder.
 - **New task** (`App/Tasks`): starting from a branch, pull request, issue or work item (`NewTaskSourcePicker` in
   `apps/mobile`), the device menu (`NewTaskDeviceMenu`), the share extension and what it hands over
   (`share`), a task of the Tasks page (`localTaskId`) and the Home Screen quick actions. The route parses

@@ -133,6 +133,7 @@ const AccessControl = Schema.Struct({
   access: Schema.Array(Choice),
   /** Empty: this provider has one mode. */
   mode: Schema.Array(Choice),
+  /** Empty: the machine's token saving is off. */
   tokens: Schema.Array(Choice),
 }).annotate({ identifier: "AccessControl" });
 

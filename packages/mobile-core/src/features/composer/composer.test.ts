@@ -633,7 +633,26 @@ describe("model and access", () => {
     await eventually(() => expect(view.chat().access?.caution).toBe(true));
   });
 
+  it("offers token modes only while the machine's token saving is on", async () => {
+    const view = await open();
+    expect(view.chat().access?.tokens).toEqual([]);
+    expect(await run("setPolicy", { policy: "tokens", value: "balanced" })).toEqual({
+      done: false,
+    });
+    chat.setTokenSaving(true);
+    await eventually(() =>
+      expect(view.chat().access?.tokens.map(({ id }) => id)).toEqual([
+        "off",
+        "balanced",
+        "aggressive",
+      ]),
+    );
+    expect(await run("setPolicy", { policy: "tokens", value: "balanced" })).toEqual({ done: true });
+    expect(chat.commands("thread.token-mode.set")).toMatchObject([{ tokenMode: "balanced" }]);
+  });
+
   it("holds both while the machine is away", async () => {
+    chat.setTokenSaving(true);
     const view = await open();
     chat.disconnect();
     await eventually(() => expect(view.chat().controlsEnabled).toBe(false));

@@ -23,6 +23,7 @@ import {
   getModelSelectionOptionDescriptors,
   getProviderOptionCurrentValue,
 } from "@ryco/shared/model";
+import { tokenSavingOn } from "@ryco/shared/tokenSaving";
 
 import type { ChatFacts, ComposerServices, OpenChat } from "./chatFacts.ts";
 import { errorMessage } from "./errorMessage.ts";
@@ -159,6 +160,10 @@ export function modelControlOf(chat: ChatFacts) {
   };
 }
 
+/** Token modes are only offered while the machine's token saving is on (docs/token-saving.md). */
+const tokenModesOf = ({ config }: ChatFacts) =>
+  config && tokenSavingOn(config.settings) ? tokenModeOptions : [];
+
 /** The access, mode and token menus, with the reason a choice is not offered. */
 export function accessControlOf(chat: ChatFacts) {
   const { thread, providers, selectedModel, driver, tokenMode } = chat;
@@ -189,7 +194,7 @@ export function accessControlOf(chat: ChatFacts) {
     accessibilityLabel: model.pillAccessibilityLabel,
     access: model.access.segments.map(choice),
     mode: model.mode?.segments.map(choice) ?? [],
-    tokens: tokenModeOptions.map((value) => {
+    tokens: tokenModesOf(chat).map((value) => {
       const { label, triggerLabel, description, icon } = tokenModeConfig[value];
       return {
         id: value,
@@ -388,7 +393,7 @@ export function createModelActions(
       if (!editable(chat)) return false;
       const { threadId } = ref;
       if (policy === "tokens") {
-        const mode = tokenModeOptions.find((option) => option === value);
+        const mode = tokenModesOf(chat).find((option) => option === value);
         if (!mode || mode === chat.tokenMode || chat.thread.archivedAt !== null) return false;
         if (chat.unstarted) return changeUnstarted(chat.unstarted, { tokenMode: mode });
         return change(chat, (api) =>

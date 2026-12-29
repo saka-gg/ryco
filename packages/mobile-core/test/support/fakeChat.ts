@@ -133,10 +133,11 @@ export function createFakeChat() {
       } as never,
       environmentId,
     );
+  let tokenSaving = false;
   const writeConfig = () =>
     writeEnvironmentServerConfig(environmentId, {
       environment: { capabilities },
-      settings: {},
+      settings: { tokenSaving },
       providers: [
         provider("codex-1", "codex", ["gpt-a", "gpt-b"]),
         provider("claude-1", "claudeAgent", ["opus"]),
@@ -182,6 +183,10 @@ export function createFakeChat() {
         .filter((command): command is CommandOf<Type> => command.type === type),
     allow: (names: ReadonlyArray<string>) => {
       capabilities = Object.fromEntries(names.map((name) => [name, true]));
+      writeConfig();
+    },
+    setTokenSaving: (on: boolean) => {
+      tokenSaving = on;
       writeConfig();
     },
     startTurn: () =>
