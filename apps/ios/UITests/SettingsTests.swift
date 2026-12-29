@@ -75,6 +75,8 @@ import XCTest
     try await eventually("iOS did not change the icon.") { confirm.contains { $0.exists } }
     screenshot("app icon changed")
     confirm.first { $0.exists }?.tap()
+    // A tap while the alert still fades out goes nowhere.
+    try await eventually("The alert stayed.") { !confirm.contains { $0.exists } }
     XCTAssertTrue(icon.isSelected)
     // The simulator is shared: the next run starts with the app's own icon.
     let own = app.buttons.matching(

@@ -188,15 +188,13 @@ import XCTest
     // A pull while it still reads would join that read, which succeeds.
     try waitUntil(note, "stays after the list was read", within: 60) { !$0.exists }
     try await node.setForge("pulls", .refused)
-    let list = element("newtask.source.list")
-    list.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.1))
-      .press(
-        forDuration: 0.1,
-        thenDragTo: list.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.9)))
+    // From a row: the search field above them would pull the sheet away.
+    let row = source("pr:51").coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+    row.press(forDuration: 0.1, thenDragTo: row.withOffset(.init(dx: 0, dy: 400)))
     let said = note.waitForExistence(timeout: 40)
     screenshotInBothAppearances("source refused")
     XCTAssertTrue(said, "Nothing says that the list is an old one.")
-    XCTAssertTrue(source("pr:51").exists, "The known list went away.")
+    try require(source("pr:51"), "The known list went away.")
     try await node.setForge("pulls", nil)
 
     kind("Jira").tap()

@@ -740,7 +740,9 @@ describe("a task from a branch, pull request or issue", () => {
     await screen.ready();
     const sources = await sourcesOf(screen, "workItem");
     await eventually(() =>
-      expect(sources.read().state.empty?.detail).toBe("This project is not linked to Jira yet."),
+      expect(sources.read().state.empty?.detail).toBe(
+        "This project is not linked to Jira yet. Check its Jira link in Ryco on your computer.",
+      ),
     );
     sources.close();
   });

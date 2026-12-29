@@ -209,8 +209,13 @@ export function openTaskSourceBrowser(
   }
 
   const reasonOf = (cause: unknown) => {
-    // Jira's errors carry their sentence in `detail` and have no message.
-    const said = isWorkItemError(cause) ? cause.detail : (cause as Error)?.message;
+    if (isWorkItemError(cause)) {
+      // Its sentence is in `detail`; the message is empty.
+      return cause.operation === "workItems.resolveProject"
+        ? taskSourceText()("jiraLink", { reason: cause.detail })
+        : cause.detail;
+    }
+    const said = (cause as Error)?.message;
     return typeof said === "string" && said.trim() !== ""
       ? hostReason(said)
       : taskSourceText()("failedDetail");

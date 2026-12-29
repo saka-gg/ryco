@@ -30,6 +30,7 @@ export const mobileTaskSourceMessages = defineMessages("mobileTaskSource", {
   noMatchDetail: "Try fewer or other words.",
   failed: "The list could not be read",
   failedDetail: "The machine did not answer.",
+  jiraLink: "{reason} Check its Jira link in Ryco on your computer.",
   offline: "The machine is not connected",
   offlineDetail: "Its list appears here once it is back.",
   retry: "Try again",

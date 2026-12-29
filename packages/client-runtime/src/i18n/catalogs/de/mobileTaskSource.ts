@@ -34,6 +34,7 @@ export default {
   noMatchDetail: "Versuch es mit weniger oder anderen Wörtern.",
   failed: "Die Liste konnte nicht gelesen werden",
   failedDetail: "Der Rechner hat nicht geantwortet.",
+  jiraLink: "{reason} Prüfe die Jira-Verknüpfung in Ryco auf deinem Computer.",
   offline: "Der Rechner ist nicht verbunden",
   offlineDetail: "Seine Liste erscheint hier, sobald er wieder da ist.",
   retry: "Erneut versuchen",
