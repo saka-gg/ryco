@@ -94,9 +94,17 @@ export const prepareClaudeCodeSpawn = (
     };
     return {
       spawnClaudeCodeProcess,
-      stderrTail: () => redactedTail(tail).trim(),
+      stderrTail: () => lastChars(withoutExitCause(redactDiagnosticText(tail))).trim(),
     };
   });
+
+/**
+ * Claude Code ends its stderr with a `cli_exit_cause=…` line for the program that started it.
+ * The SDK (0.3.358) leaves that line out of the tail it shows, so this spawn does too.
+ */
+function withoutExitCause(text: string): string {
+  return text.replace(/^cli_exit_cause=.*$/gmu, "");
+}
 
 /**
  * The last {@link CLAUDE_STDERR_TAIL_CHARS} characters of the redacted text. Redacted before the

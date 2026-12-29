@@ -170,11 +170,17 @@ export interface ClaudeTurnState {
   /** CLI segments sealed while the turn waited for a steer's segment. */
   sealedSegmentCount: number;
   /**
-   * Set between a sealed segment and the next root frame: the CLI promised another result, and
-   * no segment of this turn is running.
+   * Set between a sealed segment and the next root frame: a steer's request is still to come,
+   * and no segment of this turn is running. `announced` is false while only the steer's abort
+   * says so (Claude Code reported no queued work): that wait ends after a grace period unless
+   * Claude Code starts a request first.
    */
   awaitingSteerContinuation:
-    | { readonly since: string; readonly segmentStatus: ProviderRuntimeTurnStatus }
+    | {
+        readonly since: string;
+        readonly segmentStatus: ProviderRuntimeTurnStatus;
+        readonly announced: boolean;
+      }
     | undefined;
   /**
    * The uuid of the `/compact` the compaction policy sent after this turn's own work completed.

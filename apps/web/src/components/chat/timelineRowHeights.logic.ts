@@ -111,6 +111,8 @@ const BUBBLE_PADDING_INLINE_REM = 1.5;
 const BUBBLE_PADDING_BLOCK_REM = 1;
 /** Message action row: `mt-1` (user) or `mt-1.5` (assistant) above `size-6` buttons. */
 const MESSAGE_ACTIONS_REM = 1.5;
+/** The "picking this up" line under a steered message (`SteeredMessagePickup`). */
+const STEER_PICKUP_REM = 1.75;
 const USER_ACTIONS_GAP_REM = 0.25;
 const ASSISTANT_ACTIONS_GAP_REM = 0.375;
 /** Assistant meta text without buttons: `text-[10px]`. */
@@ -721,6 +723,7 @@ function estimateUserMessage(row: MessageRow, layout: TimelineRowLayout): number
     BUBBLE_PADDING_BLOCK_REM * remPx +
     content +
     (USER_ACTIONS_GAP_REM + MESSAGE_ACTIONS_REM) * remPx +
+    (row.steer?.pickingUp ? STEER_PICKUP_REM * remPx : 0) +
     ROW_PAD_REM * remPx
   );
 }
@@ -1027,6 +1030,7 @@ function computeSignature(row: MessagesTimelineRow): string {
         row.forkFrom ? 1 : 0,
         row.revertTurnCount === undefined ? 0 : 1,
         message.dispatchMode === "steer" ? 1 : 0,
+        row.steer?.pickingUp ? 1 : 0,
       ].join("|");
     }
     case "work": {
