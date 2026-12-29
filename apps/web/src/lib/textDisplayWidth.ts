@@ -7,6 +7,8 @@
  * @module textDisplayWidth
  */
 
+import { splitGraphemes } from "./graphemes";
+
 const ZERO_WIDTH = /^[\p{Mn}\p{Me}\p{Cf}\p{Cc}ᅠ-ᇿힰ-퟿]$/u;
 const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}️|⃣/u;
 
@@ -50,24 +52,11 @@ function graphemeWidth(grapheme: string): number {
   return isWide(first) ? 2 : 1;
 }
 
-let segmenter: Intl.Segmenter | null | undefined;
-
-function graphemes(value: string): Iterable<string> {
-  if (segmenter === undefined) {
-    segmenter =
-      typeof Intl.Segmenter === "function"
-        ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
-        : null;
-  }
-  if (segmenter === null) return Array.from(value);
-  return Array.from(segmenter.segment(value), (segment) => segment.segment);
-}
-
 /** The number of monospace columns `value` takes. */
 export function textDisplayWidth(value: string): number {
   // ASCII printable text is the common case: one column per character.
   if (/^[\x20-\x7e]*$/.test(value)) return value.length;
   let width = 0;
-  for (const grapheme of graphemes(value)) width += graphemeWidth(grapheme);
+  for (const grapheme of splitGraphemes(value) ?? value) width += graphemeWidth(grapheme);
   return width;
 }

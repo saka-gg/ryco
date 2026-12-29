@@ -312,6 +312,10 @@ export const DiagnosticsTraceSinkHealth = Schema.Struct({
   writeFailures: NonNegativeInt,
   retryDelayMs: NonNegativeInt,
   lastWriteFailureAt: Schema.NullOr(IsoDateTime),
+  /** Which step failed last (open, prune, rotate, write) and its system error code. */
+  lastWriteFailure: Schema.optionalKey(
+    Schema.Struct({ stage: Schema.String, code: Schema.NullOr(Schema.String) }),
+  ),
 });
 export type DiagnosticsTraceSinkHealth = typeof DiagnosticsTraceSinkHealth.Type;
 

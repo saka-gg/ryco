@@ -5,7 +5,7 @@ import zlib from "node:zlib";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { AsyncRotatingFileSink } from "./logging.ts";
+import { AsyncRotatingFileSink, type LogFileSinkError } from "./logging.ts";
 
 const tempRoots: string[] = [];
 
@@ -21,6 +21,22 @@ afterEach(() => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+const systemError = (code: string) => Object.assign(new Error(`simulated ${code}`), { code });
+
+/** Collects unhandled rejections while `run` works; Node reports them after a full turn. */
+async function unhandledRejectionsDuring(run: () => Promise<void>): Promise<unknown[]> {
+  const unhandled: unknown[] = [];
+  const onRejection = (error: unknown) => unhandled.push(error);
+  process.on("unhandledRejection", onRejection);
+  try {
+    await run();
+    await new Promise((resolve) => setImmediate(resolve));
+  } finally {
+    process.off("unhandledRejection", onRejection);
+  }
+  return unhandled;
+}
 
 describe("AsyncRotatingFileSink", () => {
   it("writes a batch in order through one held handle", async () => {
@@ -129,5 +145,74 @@ describe("AsyncRotatingFileSink", () => {
       "desktop-main.log.11",
       "desktop-main.log.3",
     ]);
+  });
+
+  it("reports a failed prune once and never lets it block writing", async () => {
+    const filePath = path.join(makeTempDir(), "thread.log");
+    // Fails at start and again on the retry with the first write.
+    const rmSpy = vi.spyOn(fs.promises, "rm").mockRejectedValue(systemError("EPERM"));
+    const errors: LogFileSinkError[] = [];
+
+    const unhandled = await unhandledRejectionsDuring(async () => {
+      const sink = new AsyncRotatingFileSink({
+        filePath,
+        maxBytes: 1_024,
+        maxFiles: 2,
+        throwOnError: true,
+        onInitializeError: (error) => errors.push(error),
+      });
+      await vi.waitFor(() => expect(errors).toHaveLength(1));
+      await sink.write("first\n");
+      await sink.write("second\n");
+      await sink.close();
+    });
+
+    expect(unhandled).toEqual([]);
+    expect(errors.map(({ stage, code }) => ({ stage, code }))).toEqual([
+      { stage: "prune", code: "EPERM" },
+    ]);
+    expect(rmSpy).toHaveBeenCalledTimes(2);
+    expect(fs.readFileSync(filePath, "utf8")).toBe("first\nsecond\n");
+  });
+
+  it("prunes with the first write when the prune at start failed", async () => {
+    const filePath = path.join(makeTempDir(), "thread.log");
+    fs.writeFileSync(`${filePath}.3`, "old");
+    vi.spyOn(fs.promises, "rm").mockRejectedValueOnce(systemError("EBUSY"));
+
+    const sink = new AsyncRotatingFileSink({
+      filePath,
+      maxBytes: 1_024,
+      maxFiles: 2,
+      throwOnError: true,
+    });
+    await sink.flush();
+    expect(fs.existsSync(`${filePath}.3`)).toBe(true);
+    await sink.write("line\n");
+    await sink.close();
+
+    expect(fs.existsSync(`${filePath}.3`)).toBe(false);
+  });
+
+  it("creates the directory with a later write when it failed before", async () => {
+    const filePath = path.join(makeTempDir(), "logs", "thread.log");
+    vi.spyOn(fs.promises, "mkdir")
+      .mockRejectedValueOnce(systemError("EACCES"))
+      .mockRejectedValueOnce(systemError("EACCES"));
+
+    const unhandled = await unhandledRejectionsDuring(async () => {
+      const sink = new AsyncRotatingFileSink({
+        filePath,
+        maxBytes: 1_024,
+        maxFiles: 2,
+        throwOnError: true,
+      });
+      await expect(sink.write("lost\n")).rejects.toMatchObject({ stage: "open", code: "EACCES" });
+      await sink.write("kept\n");
+      await sink.close();
+    });
+
+    expect(unhandled).toEqual([]);
+    expect(fs.readFileSync(filePath, "utf8")).toBe("kept\n");
   });
 });

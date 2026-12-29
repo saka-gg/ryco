@@ -394,4 +394,47 @@ describe("TraceSink", () => {
       }),
     ),
   );
+
+  it.effect("counts a failed setup before the first record and recovers with the next write", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ryco-trace-sink-"));
+        const tracePath = path.join(tempDir, "server.trace.ndjson");
+        const unhandled: Array<unknown> = [];
+        const onRejection = (error: unknown) => unhandled.push(error);
+        process.on("unhandledRejection", onRejection);
+        const rmSpy = vi
+          .spyOn(fs.promises, "rm")
+          .mockRejectedValueOnce(
+            Object.assign(new Error("forced prune failure"), { code: "EPERM" }),
+          );
+
+        try {
+          const sink = yield* makeTraceSink({
+            filePath: tracePath,
+            maxBytes: 1024,
+            maxFiles: 2,
+            batchWindowMs: 10_000,
+          });
+          yield* Effect.promise(() =>
+            vi.waitFor(() => assert.equal(sink.health().writeFailures, 1)),
+          );
+          yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)));
+          assert.deepStrictEqual(unhandled, []);
+          assert.deepStrictEqual(sink.health().lastWriteFailure, { stage: "prune", code: "EPERM" });
+          assert.notEqual(sink.health().lastWriteFailureAt, null);
+
+          sink.push(makeRecord("alpha"));
+          yield* sink.flush;
+          assert.equal(sink.health().writeFailures, 1);
+          assert.equal(sink.health().bufferedRecords, 0);
+          assert.include(fs.readFileSync(tracePath, "utf8"), '"name":"alpha"');
+        } finally {
+          process.off("unhandledRejection", onRejection);
+          rmSpy.mockRestore();
+          fs.rmSync(tempDir, { recursive: true, force: true });
+        }
+      }),
+    ),
+  );
 });

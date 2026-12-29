@@ -23,8 +23,8 @@ import {
 } from "lucide-react";
 import { BrandIcon } from "@/assets/brands";
 import { RycoMark } from "@/assets/RycoLogo";
-import { CHANGELOG_RELEASES } from "@/data/changelog";
 import { LATEST_MORE } from "@/data/content";
+import { LATEST_RELEASE } from "@/data/latestRelease";
 import { cn } from "@/lib/cn";
 import { gsap, useGsap } from "@/lib/motion";
 import { Spinner } from "./stage/Stage";
@@ -601,12 +601,15 @@ function Marquee({ items, reverse }: { items: readonly string[]; reverse?: boole
   const row = (copy: number) => (
     <ul
       aria-hidden={copy > 0}
-      className={cn("flex shrink-0 gap-2.5 pr-2.5", copy > 0 && "motion-reduce:hidden")}
+      className={cn(
+        "flex shrink-0 gap-2.5 pr-2.5 motion-reduce:shrink motion-reduce:flex-wrap",
+        copy > 0 && "motion-reduce:hidden",
+      )}
     >
       {items.map((t) => (
         <li
           key={t}
-          className="whitespace-nowrap rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 text-[13.5px] text-ink/70"
+          className="whitespace-nowrap rounded-full border border-white/10 bg-white/[0.02] px-4 py-2 text-[13.5px] text-ink/70 motion-reduce:whitespace-normal"
         >
           {t}
         </li>
@@ -630,8 +633,6 @@ function Marquee({ items, reverse }: { items: readonly string[]; reverse?: boole
 }
 
 export function Latest() {
-  const latest = CHANGELOG_RELEASES[0];
-
   const scope = useGsap<HTMLElement>((root) => {
     revealText(root.querySelector("[data-new-title]")!, { by: "chars", widen: true });
     revealText(root.querySelector("[data-new-sub]")!, { delay: 0.15 });
@@ -673,9 +674,9 @@ export function Latest() {
             data-new-version
             className="rounded-full bg-accent px-2.5 py-0.5 font-mono text-[11.5px] font-semibold text-accent-ink"
           >
-            v{latest.version}
+            v{LATEST_RELEASE.version}
           </span>
-          Latest release · {latest.date}
+          Latest release · {LATEST_RELEASE.date}
           <ArrowUpRight className="size-3.5 transition-transform duration-500 ease-ryco group-hover/v:-translate-y-0.5 group-hover/v:translate-x-0.5" />
         </Link>
         <h2
