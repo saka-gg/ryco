@@ -14,6 +14,7 @@ interface Item {
   readonly value: string;
   readonly searchTerms: ReadonlyArray<string>;
   readonly idSearchTerms?: ReadonlyArray<string>;
+  readonly matchedQuery?: string;
   readonly disabled?: boolean;
 }
 
@@ -125,6 +126,28 @@ describe("filterCommandPaletteGroups", () => {
     expect(values(groups("0f3a9c"))).toEqual([["threads-search", ["thread:term", "thread:id"]]]);
     expect(values(groups("thread"))).toEqual([]);
     expect(values(groups("THREAD-0F3A9C"))).toEqual([["threads-search", ["thread:id"]]]);
+  });
+
+  it("keeps an item a server found for this query, after term matches, and no other query", () => {
+    const found = { ...item("message:found", "an excerpt"), matchedQuery: "Clipped  match" };
+    const groups = (query: string) =>
+      filterCommandPaletteGroups<Item>({
+        activeGroups: [],
+        query,
+        isInSubmenu: false,
+        searchGroups: [
+          {
+            value: "messages-search",
+            label: "Messages",
+            items: [found, item("message:term", "a clipped match")],
+          },
+        ],
+      });
+    expect(values(groups(" clipped match"))).toEqual([
+      ["messages-search", ["message:term", "message:found"]],
+    ]);
+    expect(values(groups("clipped"))).toEqual([["messages-search", ["message:term"]]]);
+    expect(values(groups("excerpt"))).toEqual([["messages-search", ["message:found"]]]);
   });
 });
 

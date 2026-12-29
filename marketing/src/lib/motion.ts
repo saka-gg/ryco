@@ -126,12 +126,19 @@ export function usePauseOffscreenLoops() {
  * positions computed with fallback metrics drift by tens of pixels once
  * Archivo and DM Sans arrive (headings re-wrap), so reveals, the nav spy and
  * the footer wordmark would otherwise fire at the wrong scroll offsets.
+ *
+ * A visit to `/#download` then lands on its section: this route loads lazily,
+ * so the browser finds no such element when it handles the hash itself. A
+ * restored or already scrolled page keeps its place.
  */
 export function useRefreshAfterFonts() {
   useEffect(() => {
     let live = true;
     void document.fonts?.ready.then(() => {
-      if (live) ScrollTrigger.refresh();
+      if (!live) return;
+      ScrollTrigger.refresh();
+      const id = window.location.hash.slice(1);
+      if (id && window.scrollY === 0) scrollToId(id, true);
     });
     return () => {
       live = false;
@@ -144,11 +151,11 @@ export function useRefreshAfterFonts() {
  * keyboard focus there too: these are skip links, so the next Tab must
  * continue inside the target section rather than back in the nav.
  */
-export function scrollToId(id: string) {
+export function scrollToId(id: string, immediate = false) {
   const el = document.getElementById(id);
   if (!el) return;
-  if (lenis) lenis.scrollTo(el, { offset: -72 });
-  else el.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  if (lenis) lenis.scrollTo(el, { offset: -72, immediate });
+  else el.scrollIntoView({ behavior: immediate || prefersReducedMotion() ? "auto" : "smooth" });
   if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
   el.focus({ preventScroll: true });
 }

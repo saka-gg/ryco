@@ -2,9 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   appCrashRecords,
+  combineCrashLogs,
+  type CrashLog,
   formatCrashReport,
   mergeCrashRecords,
   parseStartupCrashRecords,
+  readAppCrashLog,
+  readStartupCrashLog,
 } from "./crashLogModel";
 
 const startupEntry = (timestamp: number, description: string) => ({
@@ -18,6 +22,8 @@ const startupEntry = (timestamp: number, description: string) => ({
     "    at <anonymous> (<anonymous>)",
   ].join("\n"),
 });
+
+const EMPTY: CrashLog = { status: "read", records: [] };
 
 describe("crash log model", () => {
   it("reads expo-updates startup crashes like T3, and skips everything else", () => {
@@ -103,9 +109,10 @@ describe("crash log model", () => {
   });
 
   it("puts the version, update and launch fallback above the crashes", () => {
-    const report = formatCrashReport([], {
+    const report = formatCrashReport(combineCrashLogs(EMPTY, EMPTY), {
       version: "0.1.0",
-      build: "preview",
+      variant: "preview",
+      buildNumber: "42",
       updateId: "update-1",
       channel: "preview",
       runtimeVersion: "fingerprint-1",
@@ -113,11 +120,92 @@ describe("crash log model", () => {
     });
     expect(report.split("\n")).toEqual([
       "Ryco 0.1.0 (preview)",
+      "Build: 42",
       "Runtime: fingerprint-1",
       "Channel: preview",
       "Update: update-1",
       "This launch fell back to the bundled version: Failed to launch update.bundle",
       "No crashes recorded.",
     ]);
+  });
+
+  describe("reading the logs", () => {
+    const now = Date.parse("2026-10-31T06:00:00.000Z");
+    const unavailable: CrashLog = { status: "unavailable" };
+    const reportLines = (app: CrashLog, startup: CrashLog) =>
+      formatCrashReport(combineCrashLogs(app, startup), {
+        version: "0.1.0",
+        variant: "production",
+        buildNumber: null,
+        updateId: null,
+        channel: null,
+        runtimeVersion: null,
+        emergencyLaunchReason: null,
+      }).split("\n");
+    const header = ["Ryco 0.1.0 (production)", "Build: unknown"];
+
+    it("tells an empty update log from a failed read and from updates being off", async () => {
+      expect(await readStartupCrashLog({ enabled: true, readEntries: async () => [] })).toEqual(
+        EMPTY,
+      );
+      expect(
+        await readStartupCrashLog({
+          enabled: true,
+          readEntries: () => Promise.reject(new Error("log unreadable")),
+        }),
+      ).toEqual(unavailable);
+      expect(
+        await readStartupCrashLog({
+          enabled: false,
+          readEntries: () => Promise.reject(new Error("updates are off")),
+        }),
+      ).toEqual({ status: "disabled" });
+    });
+
+    it("reads a missing app log as empty, and a failing or damaged one as unavailable", () => {
+      expect(readAppCrashLog(() => null, now)).toEqual(EMPTY);
+      expect(readAppCrashLog(() => "[]", now)).toEqual(EMPTY);
+      expect(readAppCrashLog(() => "[{", now)).toEqual(unavailable);
+      expect(readAppCrashLog(() => "{}", now)).toEqual(unavailable);
+      expect(
+        readAppCrashLog(() => {
+          throw new Error("no access");
+        }, now),
+      ).toEqual(unavailable);
+    });
+
+    it("says there were no crashes only when no read failed", () => {
+      expect(reportLines(EMPTY, EMPTY)).toEqual([...header, "No crashes recorded."]);
+      expect(reportLines(EMPTY, { status: "disabled" })).toEqual([
+        ...header,
+        "Startup crash log: off (updates are disabled)",
+        "No crashes recorded.",
+      ]);
+      expect(reportLines(EMPTY, unavailable)).toEqual([
+        ...header,
+        "Startup crash log: could not be read",
+        "Crash history incomplete: no crashes in the log that could be read.",
+      ]);
+      expect(reportLines(unavailable, unavailable)).toEqual([
+        ...header,
+        "Startup crash log: could not be read",
+        "App crash log: could not be read",
+        "Crash history unavailable.",
+      ]);
+      expect(reportLines(unavailable, { status: "disabled" }).at(-1)).toBe(
+        "Crash history unavailable.",
+      );
+    });
+
+    it("keeps the crashes one log had and notes that the other failed", () => {
+      const startup: CrashLog = {
+        status: "read",
+        records: parseStartupCrashRecords([startupEntry(1_000, "Error: at launch")]),
+      };
+      const lines = reportLines(unavailable, startup);
+      expect(lines).toContain("App crash log: could not be read");
+      expect(lines.join("\n")).toContain("Error: at launch");
+      expect(lines.join("\n")).not.toContain("No crashes recorded.");
+    });
   });
 });

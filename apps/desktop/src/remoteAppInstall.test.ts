@@ -9,7 +9,13 @@ import {
   REMOTE_INSTALL_COUNTDOWN_MS,
   type RemoteAppInstallerEffects,
 } from "./remoteAppInstall.ts";
-import { createInitialDesktopUpdateState } from "./updateMachine.ts";
+import {
+  createInitialDesktopUpdateState,
+  reduceDesktopUpdateStateOnCheckFailure,
+  reduceDesktopUpdateStateOnCheckStart,
+  reduceDesktopUpdateStateOnUpdateAvailable,
+} from "./updateMachine.ts";
+import { canDownloadDesktopUpdate } from "./updateState.ts";
 
 const NOW = Date.parse("2026-10-21T10:00:00.000Z");
 
@@ -38,6 +44,9 @@ function harness(
       update = { ...update, status: "available", availableVersion: "1.1.0" };
     }),
     downloadUpdate: vi.fn(async () => {
+      // The updater's own precondition: it joins a running download and otherwise refuses,
+      // without an error, unless a check confirmed the offer.
+      if (update.status !== "downloading" && !canDownloadDesktopUpdate(update)) return;
       update = {
         ...update,
         status: "downloaded",
@@ -334,6 +343,97 @@ describe("remote app install", () => {
       message: "This app already runs 1.0.0.",
     });
     expect(current.effects.checkForUpdate).not.toHaveBeenCalled();
+  });
+
+  const CHECKED_AT = new Date(NOW).toISOString();
+  const offered = (version: string) =>
+    reduceDesktopUpdateStateOnUpdateAvailable(
+      { ...createInitialDesktopUpdateState("1.0.0", "latest"), enabled: true },
+      version,
+      CHECKED_AT,
+    );
+  // Both keep `availableVersion` from the earlier offer.
+  const unconfirmedOffer = (status: "checking" | "error") => {
+    const checking = reduceDesktopUpdateStateOnCheckStart(offered("1.1.0"), CHECKED_AT);
+    return status === "checking"
+      ? checking
+      : reduceDesktopUpdateStateOnCheckFailure(checking, "feed unavailable", CHECKED_AT);
+  };
+
+  it.each(["checking", "error"] as const)(
+    "checks an earlier offer of the same version again while the state is %s",
+    async (status) => {
+      const { installer, effects } = harness(unconfirmedOffer(status));
+
+      await installer.request("req-1", "1.1.0");
+
+      expect(effects.checkForUpdate).toHaveBeenCalledTimes(1);
+      expect(effects.downloadUpdate).toHaveBeenCalledTimes(1);
+      expect(installer.current()).toMatchObject({ phase: "countdown" });
+    },
+  );
+
+  it.each(["checking", "error"] as const)(
+    "never downloads an earlier offer the feed no longer confirms (state %s)",
+    async (status) => {
+      const failing = harness(unconfirmedOffer(status), {
+        checkForUpdate: vi.fn(async () => {
+          failing.setUpdate(
+            reduceDesktopUpdateStateOnCheckFailure(
+              failing.effects.updateState(),
+              "offline",
+              CHECKED_AT,
+            ),
+          );
+        }),
+      });
+      await failing.installer.request("req-1", "1.1.0");
+      expect(failing.installer.current()).toMatchObject({
+        phase: "failed",
+        message: "Could not check for updates: offline",
+      });
+
+      const replaced = harness(unconfirmedOffer(status), {
+        checkForUpdate: vi.fn(async () => replaced.setUpdate(offered("1.2.0"))),
+      });
+      await replaced.installer.request("req-2", "1.1.0");
+      expect(replaced.installer.current()).toMatchObject({
+        phase: "failed",
+        message: "This app's update feed offers 1.2.0, not 1.1.0.",
+      });
+
+      // A check that did not run leaves the state as it was.
+      const skipped = harness(unconfirmedOffer("checking"), {
+        checkForUpdate: vi.fn(async () => undefined),
+      });
+      await skipped.installer.request("req-3", "1.1.0");
+      expect(skipped.installer.current()).toMatchObject({
+        phase: "failed",
+        message: "Could not check for updates.",
+      });
+
+      for (const { effects } of [failing, replaced, skipped]) {
+        expect(effects.downloadUpdate).not.toHaveBeenCalled();
+        expect(effects.countdownStarted).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("names the version already downloaded or downloading when it is another one", async () => {
+    for (const status of ["downloading", "downloaded"] as const) {
+      const { installer, effects } = harness({
+        status,
+        availableVersion: "1.2.0",
+        downloadedVersion: status === "downloaded" ? "1.2.0" : null,
+      });
+      await installer.request("req-1", "1.1.0");
+      expect(installer.current()).toMatchObject({
+        phase: "failed",
+        message: "This app's update feed offers 1.2.0, not 1.1.0.",
+      });
+      expect(effects.checkForUpdate).not.toHaveBeenCalled();
+      expect(effects.downloadUpdate).not.toHaveBeenCalled();
+    }
   });
 
   it("ends the countdown when someone here starts the install themselves", async () => {

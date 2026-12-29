@@ -167,4 +167,36 @@ describe("check:changed", () => {
     expect(isImportGraphBlind('import { parse } from "./parse.ts";')).toBe(false);
     expect(isImportGraphBlind('vi.mock("./parse.ts", () => ({}));')).toBe(false);
   });
+
+  it("selects tests that read repo files and also write to a temp directory", () => {
+    // Reads main.ts and preload.ts from disk and bundles them into a temp directory.
+    for (const path of [
+      "apps/desktop/src/desktopMainBundleSplitting.test.ts",
+      "apps/desktop/src/desktopWorkspaceIpc.test.ts",
+      "apps/mobile/modules/ryco-push/test/pushSealOpener.test.ts",
+    ]) {
+      expect(isImportGraphBlind(repoFile(path)), path).toBe(true);
+    }
+    const mixed = (locate: string) =>
+      isImportGraphBlind(
+        `const out = mkdtempSync(join(tmpdir(), "x")); const file = ${locate}; readFileSync(file);`,
+      );
+    expect(mixed("new URL(\n  relativePath,\n  import.meta.url,\n)")).toBe(true);
+    expect(mixed('join(import.meta.dirname, "..")')).toBe(true);
+    expect(mixed("path.resolve(__dirname, name)")).toBe(true);
+    // The working directory handed to a service, or a module loader, is not a source read.
+    expect(mixed('ServerConfig.layerTest(process.cwd(), { prefix: "x" })')).toBe(false);
+    expect(mixed("createRequire(import.meta.url)")).toBe(false);
+    // A changed fixture already runs its whole package.
+    expect(mixed('new URL("./fixtures/session.json", import.meta.url)')).toBe(false);
+    expect(mixed('join(import.meta.dirname, "../testFixtures/peer.sh")')).toBe(false);
+    // Temp-only suites stay on the import graph.
+    for (const path of [
+      "apps/server/src/git/GitManager.test.ts",
+      "apps/server/src/keybindings.test.ts",
+      "apps/server/src/server.test.ts",
+    ]) {
+      expect(isImportGraphBlind(repoFile(path)), path).toBe(false);
+    }
+  });
 });

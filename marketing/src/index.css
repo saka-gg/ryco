@@ -257,6 +257,10 @@ body {
   .ry-pulse {
     opacity: 0;
   }
+  .ry-marquee,
+  .ry-marquee-rev {
+    animation: none;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

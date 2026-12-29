@@ -109,6 +109,12 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run typecheck --summarize ${{ inputs['affected-base'] != '' && '--affected' || '' }}
 
+      # Root files like .mise.toml belong to no workspace, so no affected test
+      # run selects this check; it takes about a second here.
+      - name: Toolchain pins
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bun run --cwd scripts test -- toolchain-pins.test.ts
+
       - name: Save Turbo cache
         if: ${{ !cancelled() && steps.setup.outputs['turbo-cache-key'] != '' }}
         uses: ./.github/actions/save-turbo-cache
@@ -133,6 +139,7 @@ jobs:
       release: ${{ steps.pick.outputs.release }}
       mobile: ${{ steps.pick.outputs.mobile }}
       windows: ${{ steps.pick.outputs.windows }}
+      marketing: ${{ steps.pick.outputs.marketing }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -753,3 +760,54 @@ jobs:
         with:
           path: ${{ runner.temp }}/metro/metro-cache
           key: ${{ steps.metro-key.outputs.key }}
+
+  # The standalone site has its own lockfile outside the workspace globs, so no
+  # Turbo task, bundle budget or browser shard above ever builds it. Its install
+  # is 52 packages and its build a few seconds: no project setup and no caches.
+  marketing:
+    name: Marketing site
+    needs: test-matrix
+    if: ${{ needs.test-matrix.outputs.marketing == 'true' }}
+    runs-on: ${{ fromJSON(format(vars.CI_LINUX || '["ubuntu-24.04"]', github.run_id, github.run_attempt)) }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: marketing
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs['checkout-ref'] != '' && inputs['checkout-ref'] || github.ref }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck and build
+        run: bun run build
+
+      # Without --with-deps: the runner image already carries Chromium's
+      # libraries, and the packages it lacks are fonts, which these checks do
+      # not need. The Playwright CDN occasionally fails a request, so retry.
+      - name: Install Chromium
+        run: |
+          for attempt in 1 2 3; do
+            bun x --no-install playwright install --only-shell chromium && exit 0
+            echo "::warning::Chromium install failed (attempt ${attempt} of 3)."
+            sleep $((attempt * 5))
+          done
+          exit 1
+
+      - name: Check the built pages
+        run: bun run check:pages

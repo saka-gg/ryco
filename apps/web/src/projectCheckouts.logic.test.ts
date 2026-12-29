@@ -103,6 +103,24 @@ describe("projectCheckoutQualifier", () => {
       null, // the only checkout of "other"
     ]);
   });
+
+  it("counts a list's checkouts once however many rows and menus ask", () => {
+    let reads = 0;
+    const options = Array.from({ length: 200 }, (_, index) => ({
+      ...buildProjectCheckoutOptions(snapshots)[1]!,
+      get repositoryKey() {
+        reads += 1;
+        return `repo-${Math.floor(index / 2)}`;
+      },
+    }));
+    for (let menu = 0; menu < 3; menu += 1) {
+      expect(options.every((option) => projectCheckoutQualifier(option, options) !== null)).toBe(
+        true,
+      );
+    }
+    // One read per option to count, then one per row in each of the three menus.
+    expect(reads).toBe(options.length * 4);
+  });
 });
 
 describe("resolveProjectCheckout", () => {

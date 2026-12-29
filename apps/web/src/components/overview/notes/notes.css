@@ -191,6 +191,28 @@
   overflow-wrap: anywhere;
 }
 
+.notes-problem-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.notes-problem-actions button {
+  color: var(--foreground);
+  cursor: pointer;
+  font-weight: 500;
+  border-radius: 4px;
+}
+
+.notes-problem-actions button:hover {
+  text-decoration: underline;
+}
+
+.notes-problem-actions button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 /* ── reduced motion ── */
 .notes-pane[data-motion="reduced"],
 [data-motion="reduced"] .notes-pane {

@@ -33,7 +33,9 @@ src/
   data/content.ts        copy and product facts (providers, platforms, shots, Cloud, mobile, FAQ)
   data/changelog.ts      re-exports the release notes from packages/shared/src/releaseNotes.ts
                          (also the app's What's new and the GitHub releases, docs/release-notes.md);
-                         the first entry also leads What's new
+                         imported only by the changelog route
+  data/latestRelease.ts  the newest version and date, inlined by vite.config.ts so the homepage
+                         never loads the release history
   lib/motion.ts          GSAP registration, eases, useGsap(), Lenis, reduced-motion hook
   lib/useMediaQuery.ts   shared narrow-screen query
   site/HomePage.tsx      composes the sections below
@@ -76,7 +78,8 @@ bun run dev        # http://localhost:5174
 
 ```bash
 bun run build      # effect-tsgo tsrs --noEmit && vite build
-node scripts/errcheck.mjs   # loads / and /changelog with motion on, reports console errors
+bun run check:pages   # loads the built / and /changelog at desktop and phone width; fails on errors,
+                      # 404s, overflow or dead in-page links (CI runs both commands)
 MOTION=off node scripts/shoot.mjs   # settled (reduced-motion) captures into screenshots/
 ```
 

@@ -292,6 +292,7 @@ export function makeNotesBinding(
     status: "ready",
     loaded: true,
     error: null,
+    problemFor: () => null,
     view: "worktree",
     setView: () => {},
     worktreeViewDisabledReason: null,
