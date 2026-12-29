@@ -21,6 +21,8 @@ import type { InboxSidebarRow } from "./inboxSidebarModel";
 import { InboxStatusGlyph } from "./InboxStatusGlyph";
 import { useInboxClock } from "./useInboxListMotion";
 
+export { InboxPullRequestList } from "./InboxPullRequestList";
+
 /** What a row hands the shared preview card when it becomes the hovered trigger. */
 export interface InboxRowPreviewPayload {
   readonly row: InboxSidebarRow;
